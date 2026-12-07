@@ -29,6 +29,24 @@ inline bool sunVsmRigidPoseBounds(const Model& model,const mat4& world,
     }
     return proof.finish(out);
 }
+// Immutable ordinary opaque model preview. This is a geometry/material
+// proof only; the native host must independently certify every other owner,
+// resource lifetime and world epoch. Renderer still checks actual GPU draws.
+inline bool sunVsmOpaqueRigidPreviewBounds(const Model& m,SunVsmWorldBounds& out){
+    if(!m.vb.valid()||!m.ib.valid()||!m.clips.empty()||m.batching.autoLod||
+       m.nodes.size()!=m.bindWorld.size()||m.materials.empty())return false;
+    for(const auto& mat:m.materials)
+        if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.shaderGraph||
+           mat.shading!=ShadingModel::Pbr||
+           (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0))return false;
+    for(const auto& n:m.nodes)if(n.runtimeMutable)return false;
+    for(const auto& mesh:m.meshes){
+        if(!mesh.lods.empty()||mesh.deformable)return false;
+        for(const auto& p:mesh.primitives)
+            if(!p.indexCount||p.material<0||size_t(p.material)>=m.materials.size())return false;
+    }
+    return sunVsmRigidPoseBounds(m,mat4{},m.bindWorld,out);
+}
 inline bool sunVsmPoseInsideEnvelope(const SunVsmWorldBounds& pose,const SunVsmWorldBounds& envelope){
     return pose.valid()&&envelope.valid()&&
         pose.lo.x>=envelope.lo.x&&pose.lo.y>=envelope.lo.y&&pose.lo.z>=envelope.lo.z&&

@@ -1530,6 +1530,24 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
         r3d_->beginScene(renderCam,renderW,renderH);
+        // Keep authored policy live across frames, distinguish a ready
+        // forest landscape from whole-game caster admission. GameView,
+        // FX and other producers still have no complete game certificate;
+        // never request a partial shadow view merely because WorldScene
+        // can publish its own finite envelope.
+        if(sunVsmSettings_.enabled()){
+            const char* status=planet()?"planetary source not certified":
+                cavernsVisual_?"cavern source not certified":
+                worldScene_?(worldScene_->sunVsmForestLandscapeReady()?
+                    "finite forest landscape ready; GameView/FX not certified":
+                    "WorldScene forest landscape not certified; GameView/FX not certified"):
+                    "GameView/FX not certified";
+            if(sunVsmLastStatus_!=status){
+                sunVsmLastStatus_=status;
+                std::fprintf(stderr,"[lighting] VSM %s: %s; conventional shadows\n",
+                    render::sunVsmModeName(sunVsmSettings_.mode),status);
+            }
+        }
         // WorldScene proves either all authored cells or a bounded receiver
         // column and its ray-support halo. Caverns proves a current 3D box.
         // A bounded dry planet may use its own exact six-face source proof.
