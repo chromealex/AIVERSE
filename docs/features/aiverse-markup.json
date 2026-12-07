@@ -140,7 +140,9 @@
     "apps/studio-web/src/panels/markupFrameLifecycle.ts",
     "apps/studio-web/tests/markupFrameLifecycle.test.mjs",
     "tests/markup/markup_perf.cpp",
-    "tools/agent_bridge/audit_markup.py"
+    "tools/agent_bridge/audit_markup.py",
+    "tools/markup-prepare-acceptance.py",
+    "docs/markup-interactive-acceptance.md"
   ],
   "traits": {
     "editable": true,
@@ -254,10 +256,11 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification. Stage 12I-C5G: MarkupPerf collects existing CPU sections/GPU timeline when available; the CTest wall time is not a workload/overhead benchmark. Capture/clip, readback and memory budget measurements on a real scene, including release baseline, remain needed. Stage 12I-C8B: local Debug clip instrumentation authored (host wall time/payload, not GPU readback duration, RSS or baseline benchmark). Real measurements NOT RUN.",
+      "note": "Pending implementation and verification. Stage 12I-C5G: MarkupPerf collects existing CPU sections/GPU timeline when available; the CTest wall time is not a workload/overhead benchmark. Capture/clip, readback and memory budget measurements on a real scene, including release baseline, remain needed. Stage 12I-C8B: local Debug clip instrumentation authored (host wall time/payload, not GPU readback duration, RSS or baseline benchmark). Real measurements NOT RUN. Stage 12I-C10A: repeatable real scene clip-off/on and separate Release baseline procedure documented, including host wall time, RGBA payload and RSS distinctions. Measurements NOT RUN.",
       "evidence": [
         "docs/evidence/markup/stage12ic5g-surface-audit.md",
-        "engine/markup/MarkupPerf.h"
+        "engine/markup/MarkupPerf.h",
+        "docs/markup-interactive-acceptance.md"
       ]
     },
     "platforms": {
@@ -294,9 +297,11 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification. Stage 12I-C5G: A CPU repro fixture is not a user-facing runnable example. Prepare or identify a disposable project reproducing Game/Scene, inspector, archive/agent and retention workflow; do not publish private project data.",
+      "note": "Pending implementation and verification. Stage 12I-C5G: A CPU repro fixture is not a user-facing runnable example. Prepare or identify a disposable project reproducing Game/Scene, inspector, archive/agent and retention workflow; do not publish private project data. Stage 12I-C10A: reusable preparation script copies only committed synthetic client-command-controls project into unique external scratch directory; guide defines deliberate scout coordinate discrepancy and full interactive workflow. Script and actual example launch NOT RUN.",
       "evidence": [
-        "docs/evidence/markup/stage12ic5g-surface-audit.md"
+        "docs/evidence/markup/stage12ic5g-surface-audit.md",
+        "tools/markup-prepare-acceptance.py",
+        "docs/markup-interactive-acceptance.md"
       ]
     },
     "tests": {
@@ -369,7 +374,8 @@
         "docs/agent-handoffs/markup-stage12ic9d-dual-mcp-audit.md",
         "docs/agent-handoffs/markup-stage12ic9e-release-acceptance.md",
         "docs/agent-handoffs/markup-stage12ic9f-workspace-mcp-acceptance.md",
-        "docs/agent-handoffs/markup-stage12ic9g-bridge-mcp-acceptance.md"
+        "docs/agent-handoffs/markup-stage12ic9g-bridge-mcp-acceptance.md",
+        "docs/agent-handoffs/markup-stage12ic10a-interactive-fixture.md"
       ]
     },
     "documentation": {
