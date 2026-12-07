@@ -14,7 +14,9 @@ node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
 root="$BUILD_ROOT/markup-stage12-$(uname -m)"
 mkdir -p "$root"
 web_root="$(mktemp -d "$root/web.XXXXXX")"
-git archive HEAD apps/studio-web engine/assets/branding/mark.png | tar -xf - -C "$web_root"
+# Preserve repo-relative imports of the generated Project panel and shared branding.
+git archive "$sha" apps/studio-web apps/editor/core/type-blocks.json engine/assets/branding/mark.png | tar -xf - -C "$web_root"
+[[ -s "$web_root/apps/editor/core/type-blocks.json" ]] || { echo 'Missing archived Studio type-block schema.' >&2; exit 2; }
 web="$web_root/apps/studio-web"
 export npm_config_cache="$root/npm-cache"
 npm --prefix "$web" install --no-audit --no-fund
