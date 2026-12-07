@@ -913,7 +913,35 @@ static void testResidentRasterRoles(){
         }
 }
 
+static void testResidentRasterPassAccounting(){
+    using P=SunVsmResidentRasterPass;using R=SunVsmResidentRasterRole;
+    const auto pass=[](int phase,bool main,bool aux,bool far=false,bool probe=false,
+                       bool mirror=false,bool material=false,bool surface=false){
+        return sunVsmResidentRasterPass(phase,main,aux,far,probe,mirror,material,surface);
+    };
+    AIVERSE_TEST_CHECK(pass(0,true,false)==P::SunNear);
+    AIVERSE_TEST_CHECK(pass(0,true,true,true)==P::SunFar);
+    AIVERSE_TEST_CHECK(pass(0,true,true)==P::Spot);
+    AIVERSE_TEST_CHECK(pass(0,false,true,false,true)==P::ProbeShadow);
+    AIVERSE_TEST_CHECK(pass(1,false,true)==P::WaterReflection);
+    AIVERSE_TEST_CHECK(pass(1,false,true,false,false,true)==P::PlanarMirror);
+    AIVERSE_TEST_CHECK(pass(1,false,true,false,true)==P::ProbeColour);
+    AIVERSE_TEST_CHECK(pass(1,true,false)==P::Camera);
+    AIVERSE_TEST_CHECK(pass(1,true,true,false,false,false,true)==P::MaterialReceiver);
+    AIVERSE_TEST_CHECK(pass(1,true,true,false,false,false,false,true)==P::SurfaceReceiver);
+    AIVERSE_TEST_CHECK(pass(2,true,false)==P::Count&&pass(1,true,true)==P::Count);
+    SunVsmResidentRasterStats stats;
+    stats.record(R::Ordinary,P::Camera,20);
+    stats.record(R::OriginalShadowAndAuxiliary,P::SunNear,4);
+    stats.record(R::CameraReceiver,P::Camera,2);
+    stats.record(R::CameraReceiver,P::Count,1);
+    AIVERSE_TEST_CHECK(stats.originalTriangles[size_t(P::SunNear)]==4&&
+        stats.receiverTriangles[size_t(P::Camera)]==2&&
+        stats.originalTriangles[size_t(P::Camera)]==0&&stats.unexpectedPasses==1);
+}
+
 int main(){
+    testResidentRasterPassAccounting();
     testResidentRasterRoles();
     testCoarseResidentReceiverReceipt();
     testExactResidentReceiverReceipt();

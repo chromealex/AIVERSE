@@ -594,6 +594,7 @@ enum DrawFlags : uint32_t {
 };
 
 struct ModelRenderStats {
+    SunVsmResidentRasterStats sunVsmResidentRaster{};
     uint64_t rigidHeroTriangles = 0, rigidHeroDenials = 0;
     uint64_t nodes = 0, culledNodes = 0, lodNodes[4] = {};
     // Main-camera source nodes only; excludes shadow/reflection repetitions.

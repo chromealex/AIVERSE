@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <array>
+#include <cstddef>
 
 namespace aiverse::render {
 // An explicit per-item role, independent of frustum reculling. Ordinary
@@ -25,4 +27,33 @@ constexpr bool sunVsmResidentRasterAllowed(SunVsmResidentRasterRole role,
     }
     return false;
 }
+// Diagnostic direct indexed submission buckets, not GPU timing or pixel
+// coverage. The flags identify the actual renderer pass, not a second view.
+enum class SunVsmResidentRasterPass : uint8_t {
+    SunNear, SunFar, Spot, ProbeShadow, WaterReflection, PlanarMirror,
+    ProbeColour, Camera, MaterialReceiver, SurfaceReceiver, Count
+};
+constexpr SunVsmResidentRasterPass sunVsmResidentRasterPass(
+        int phase,bool mainView,bool auxiliary,bool far,bool probe,
+        bool mirror,bool material,bool surface) noexcept {
+    using P=SunVsmResidentRasterPass;
+    if(phase==0)return probe?P::ProbeShadow:far?P::SunFar:auxiliary?P::Spot:P::SunNear;
+    if(phase!=1)return P::Count;
+    if(!mainView)return probe?P::ProbeColour:mirror?P::PlanarMirror:P::WaterReflection;
+    if(material)return P::MaterialReceiver;
+    if(surface)return P::SurfaceReceiver;
+    return auxiliary?P::Count:P::Camera;
+}
+struct SunVsmResidentRasterStats {
+    static constexpr std::size_t kPasses=static_cast<std::size_t>(SunVsmResidentRasterPass::Count);
+    std::array<uint64_t,kPasses> originalTriangles{},receiverTriangles{};
+    uint64_t checkedDrawFailures=0,unexpectedPasses=0;
+    void record(SunVsmResidentRasterRole role,SunVsmResidentRasterPass pass,uint64_t triangles) noexcept {
+        if(role==SunVsmResidentRasterRole::Ordinary)return;
+        const auto n=static_cast<std::size_t>(pass);
+        if(n>=kPasses){++unexpectedPasses;return;}
+        (role==SunVsmResidentRasterRole::OriginalShadowAndAuxiliary?
+            originalTriangles:receiverTriangles)[n]+=triangles;
+    }
+};
 } // namespace aiverse::render

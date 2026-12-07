@@ -4461,6 +4461,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     const bool tracePreparation = !submit && std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
     const auto prepStart = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const ModelItem& it = modelItems_[items[0]];
+    const bool residentSplit=it.sunVsmResidentRasterRole!=SunVsmResidentRasterRole::Ordinary;
+    // The diagnostic split is direct-only. Re-check at the final encoder
+    // boundary too; no replay/indirect or unexpected pass can consume it.
+    if(residentSplit&&(!submit||count!=1||gpuInstances||instancePalette||tilePass||checkedMacro||
+       !sunVsmResidentRasterAllowed(it.sunVsmResidentRasterRole,phase,geometryMainView_,
+           auxiliaryModelPass_,lumaMaterialCapture_||lumaSurfaceCapture_))){
+        ++modelStats_.sunVsmResidentRaster.unexpectedPasses;return false;
+    }
     // Renderer material batching groups GPU-equivalent source materials,
     // but an external VT resolver can assign different physical atlases.
     // Validate each batch that shares GPU parent texture bindings.
@@ -5066,6 +5074,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
                     int32_t(it.model->gpuBaseVertex),count,canonicalVulkan))return false;
         }
+    }else if(residentSplit){
+        // No Metal mesh shader shortcut for the certified indexed ranges.
+        // Count only a checked RHI submission; a refused draw is not evidence.
+        if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
+                int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)||!dev_->gpuHealthy()){
+            ++modelStats_.sunVsmResidentRaster.checkedDrawFailures;
+            currentPipe_={};lastItem_=nullptr;return false;
+        }
     }else if(surfaceRayBound){
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
                int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
@@ -5113,6 +5129,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                               int32_t(it.model->gpuBaseVertex), count);
     }
+    if(residentSplit)
+        modelStats_.sunVsmResidentRaster.record(it.sunVsmResidentRasterRole,
+            sunVsmResidentRasterPass(phase,geometryMainView_,auxiliaryModelPass_,farShadowPass_,
+                probeBakePass_,planarMirrorPass_,lumaMaterialCapture_,lumaSurfaceCapture_),it.indexCount/3u);
     if(localSurfaceReceiver){
         ++localVsmSurfaceStats_.modelDraws;
         if(animatedVsmBatch){++localVsmSurfaceStats_.animatedInstancedDraws;
