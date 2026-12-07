@@ -1,5 +1,6 @@
 #pragma once
 #include "MortonSnapshotPolicy.h"
+#include "SpatialPerformanceRouter.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -43,9 +44,9 @@ public:
     }
     void reset(){key_={};frame_=0;estimates_={};preferred_={};}
     bool record(const MortonTimingKey& key,MortonCostRoute route,uint64_t frame,
-                double cpuMs,double gpuMs) {
+                double cpuMs,double gpuMs,SpatialMeasurement source) {
         const auto i=size_t(route);
-        if(!key_.valid()||!(key==key_)||i>=estimates_.size()||!frame||
+        if(!spatialMeasurementAdmissible(true,source)||!key_.valid()||!(key==key_)||i>=estimates_.size()||!frame||
            frame>frame_||frame_-frame>128||
            !std::isfinite(cpuMs)||!std::isfinite(gpuMs)||cpuMs<0||gpuMs<=0||
            cpuMs>60000||gpuMs>60000)return false;
@@ -75,9 +76,9 @@ public:
            candidate.cpuMs>baseline.cpuMs*1.05||candidate.gpuMs>baseline.gpuMs*1.05) {
             preferred_[i]=false;return false;
         }
-        const double factor=preferred_[i]?0.95:0.85;
-        preferred_[i]=candidate.cpuMs+candidate.gpuMs<
-            (baseline.cpuMs+baseline.gpuMs)*factor;
+        const double improvement=preferred_[i]?0.05:0.15;
+        preferred_[i]=spatialMeasuredImprovement(candidate.cpuMs+candidate.gpuMs,
+            baseline.cpuMs+baseline.gpuMs,improvement);
         return preferred_[i];
     }
 private:
