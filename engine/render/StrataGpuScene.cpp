@@ -290,6 +290,19 @@ bool GpuMetadataScene::localClusterBounds(const std::string& key,
     return true;
 }
 
+bool GpuMetadataScene::worldClusterBounds(const std::string& key,
+        const Model& model, const ModelAsset& asset, uint32_t primitive,
+        const float (&objectToWorld)[16], spatial::GpuBounds& out) const {
+    ClusterBounds bounds;
+    if (!localClusterBounds(key, model, asset, primitive, bounds)) return false;
+    spatial::GpuBounds local{};
+    for (size_t axis=0; axis<3; ++axis) {
+        local.lo[axis]=bounds.min[axis];
+        local.hi[axis]=bounds.max[axis];
+    }
+    return spatial::affineWorldBounds(local, objectToWorld, out);
+}
+
 bool GpuMetadataScene::indexBinding(const std::string& key,
                                     const Model& model,
                                     IndexBinding& out) const {
