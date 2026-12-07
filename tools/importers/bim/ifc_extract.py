@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import re
 from ifc_stair_dimensions import stair_dimensions
+from ifc_stair_geometry import extract_stair_geometry
 
 VERSION = "0.8.5"
 MAX_BYTES = 64 * 1024 * 1024
@@ -261,6 +262,7 @@ def extract(model, placement, unit_scale, np):
         except Exception as exc:
             reject(d,exc)
     storey_rows = {row["id"]:row for row in out["storeys"]}
+    space_bounds = {row["id"]:row["bounds"] for row in out["spaces"]}
     # An IFC landing is never inferred from proximity. These are explicit
     # semantic associations; a host must still validate its own plan.
     claimed = {}
@@ -287,6 +289,16 @@ def extract(model, placement, unit_scale, np):
                 # Missing or inconsistent attributes are not evidence. Preserve
                 # semantic topology and never substitute nominal dimensions.
                 pass
+        if "stairDimensions" in row:
+            try:
+                row["stairGeometry"] = extract_stair_geometry(
+                    element, world, placement, np, unit_scale, row["stairDimensions"],
+                    space_bounds[pair[0]], space_bounds[pair[1]])
+            except Exception:
+                # The candidate is retained, but unsupported Body geometry is
+                # never replaced by a generated staircase.
+                diagnostics.append({"id":guid(element),"type":element.is_a(),
+                                    "reason":"unsupported or unverified straight stair Body geometry"})
         out["verticalConnectors"].append(row)
     return out
 

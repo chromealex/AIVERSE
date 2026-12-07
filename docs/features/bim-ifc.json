@@ -19,7 +19,10 @@
     "docs/agent-handoffs/bim-ifc-stage3.md",
     "tools/importers/bim/ifc_stair_dimensions.py",
     "tools/importers/bim/test_ifc_stair_dimensions.py",
-    "docs/agent-handoffs/bim-ifc-stage4a.md"
+    "docs/agent-handoffs/bim-ifc-stage4a.md",
+    "tools/importers/bim/ifc_stair_geometry.py",
+    "tools/importers/bim/test_ifc_stair_geometry.py",
+    "docs/agent-handoffs/bim-ifc-stage4b.md"
   ],
   "traits": {
     "editable": false,
@@ -30,7 +33,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2a optional explicit single-flight dimension evidence; no geometry or passability inferred.",
+      "note": "H15c.2b narrow explicit straight stair solid evidence; no clearance, slab void or passability inferred.",
       "evidence": []
     },
     "architecture": {
@@ -102,13 +105,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H15c.2a standalone dimension helper 3/3 tests passed; extractor integration and real IFC parser not run.",
+      "note": "H15c.2b focused geometry and synthetic representation adapter 5/5 PASS; full parser and integration not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
         "tools/importers/bim/test_ifc_boundaries.py",
         "tools/importers/bim/test_ifc_vertical.py",
-        "tools/importers/bim/test_ifc_stair_dimensions.py"
+        "tools/importers/bim/test_ifc_stair_dimensions.py",
+        "tools/importers/bim/test_ifc_stair_geometry.py"
       ]
     },
     "handoff": {
@@ -118,7 +122,8 @@
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
         "docs/agent-handoffs/bim-ifc-stage3.md",
-        "docs/agent-handoffs/bim-ifc-stage4a.md"
+        "docs/agent-handoffs/bim-ifc-stage4a.md",
+        "docs/agent-handoffs/bim-ifc-stage4b.md"
       ]
     },
     "documentation": {
