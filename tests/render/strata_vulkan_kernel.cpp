@@ -399,6 +399,21 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
         !adaptive.parityProbePending());
     AIVERSE_TEST_CHECK(adaptive.pollParityProbe(dev,owner,"vk-spatial",model,asset,1,3)
         .status==SpatialParityStatus::None);
+    AIVERSE_TEST_CHECK(adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,view,1,2));
+    AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,view,1,3));
+    auto changedView=view;
+    changedView.errorThresholdPixels*=2;
+    AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,changedView,1,2));
+    changedView=view;changedView.viewProjection=mat4::translate({.1f,0,0});
+    AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,changedView,1,2));
+    auto changedInstances=instances;
+    std::swap(changedInstances[0],changedInstances[1]);
+    AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
+    changedInstances=instances;
+    changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
+    AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
+    model.markMaterialChanged();
+    AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,view,1,2));
     AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
     std::cout<<"[strata-vulkan] owned SPATIUM independent A/B probe PASS\n";
     AIVERSE_TEST_CHECK(adaptive.shutdown(dev)&&spatialOwner.shutdown(dev)&&noBudget.shutdown(dev));
