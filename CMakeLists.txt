@@ -476,7 +476,8 @@ target_link_libraries(aiverse_game PUBLIC aiverse_engine)
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,
 # the race adapter. The grid-map host (engine/game/Driving.cpp) and the metre-map host (engine/actor/ActorVehicles.cpp)
 # only implement its world queries.
-add_library(aiverse_vehicles STATIC engine/vehicles/Vehicles.cpp engine/vehicles/VehicleRace.cpp)
+add_library(aiverse_vehicles STATIC engine/vehicles/Vehicles.cpp engine/vehicles/VehicleRules.cpp
+    engine/vehicles/VehiclePersistence.cpp engine/vehicles/VehicleStep.cpp engine/vehicles/VehicleRace.cpp)
 add_library(AIVERSE::vehicles ALIAS aiverse_vehicles)
 target_include_directories(aiverse_vehicles PUBLIC "${PROJECT_SOURCE_DIR}")   # engine never includes libraries/ (docs/architecture-layers.md)
 target_link_libraries(aiverse_vehicles PUBLIC aiverse_engine)
@@ -1951,7 +1952,7 @@ target_include_directories(aiverse_view_visibility PUBLIC "${PROJECT_SOURCE_DIR}
 target_link_libraries(aiverse_view_visibility PUBLIC aiverse_models)
 
 # Spline roads, shared by every project and client (docs/roads.md): data + geometry (Fixed, no GPU) and the view.
-add_library(aiverse_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadTypes.cpp)
+add_library(aiverse_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
 add_library(AIVERSE::roads ALIAS aiverse_roads)
 target_include_directories(aiverse_roads PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(aiverse_roads PUBLIC aiverse_engine)
