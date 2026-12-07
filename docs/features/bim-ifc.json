@@ -157,7 +157,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "Sparse touched-cell staging replaces world copy, 10000 unrelated-collider regression authored, wall-clock benchmark not run.",
       "evidence": []
     },
     "platforms": {
@@ -182,7 +182,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Prior 13 CTests and 19 Python tests verified. New sparse and authored ECS tests authored, execution pending.",
+      "note": "Actual prior CI 47803676311: 13/13 CTests including fixture and 19/19 Python tests. New sparse and ECS authored cases in queued run 47806365828 at 2f0af92f; no new PASS claimed.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -220,7 +220,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6e records exact implementation SHA, prior 11/11 native CI and pending new authored collision acceptance.",
+      "note": "Stage 6f records implementation SHA, actual prior 13 CTests/19 Python tests, and current pending verification.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -244,7 +244,8 @@
         "docs/agent-handoffs/bim-ifc-stage6b.md",
         "docs/agent-handoffs/bim-ifc-stage6c.md",
         "docs/agent-handoffs/bim-ifc-stage6d.md",
-        "docs/agent-handoffs/bim-ifc-stage6e.md"
+        "docs/agent-handoffs/bim-ifc-stage6e.md",
+        "docs/agent-handoffs/bim-ifc-stage6f.md"
       ]
     },
     "documentation": {
