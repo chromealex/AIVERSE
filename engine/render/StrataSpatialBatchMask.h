@@ -16,9 +16,11 @@ public:
     StrataSpatialBatchMask(const StrataSpatialBatchMask&)=delete;
     StrataSpatialBatchMask& operator=(const StrataSpatialBatchMask&)=delete;
 
+    using RouteGate=std::function<bool(spatial::MortonSnapshotRoute)>;
     bool prepare(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
         const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
-        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch,bool independentlyCertified){
+        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch,bool independentlyCertified,
+        const RouteGate& gate={}){
         const auto frame=d.frameSerial(),fence=d.gpuSubmissionFence();
         if((device_&&device_!=&d)||!frame||frame<=lastFrame_||!fence||
            !d.gpuHealthy()||!d.canUpdateSharedBuffers()||!independentlyCertified||
@@ -39,6 +41,9 @@ public:
             const spatial::MortonDeltaState empty{};
             if(!proposeSpatialSnapshotDelta(packet,same?slot.delta:empty,scene,i+1,sourceEpoch,proposal))
                 continue;
+            const auto predicted=spatial::chooseMortonSnapshotRoute(same&&slot.delta.stamp.valid(),
+                slot.delta.stamp,proposal.update);
+            if(predicted==spatial::MortonSnapshotRoute::Refused||(gate&&!gate(predicted)))continue;
             if(!slot.handles[0].valid()&&!allocate(d,slot))continue;
             const auto& h=slot.handles;
             SpatialDiagnosticInput input{};
@@ -60,6 +65,10 @@ public:
                !prefilter_.prepare(d,input,uint32_t(instances.size()),packet.metadata,slot.route)){
                 prefilter_.invalidate();
                 for(auto& s:slots_)s.delta={};
+                return false;
+            }
+            if(slot.route!=predicted){
+                prefilter_.invalidate();for(auto& s:slots_)s.delta={};
                 return false;
             }
             slot.delta=std::move(proposal.next);slot.owner=&owner;slot.model=&model;
@@ -138,6 +147,9 @@ public:
     bool requestReadback(gfx::Device& d,const GpuSelectionSubmission& s,GpuSelectionReadbackFn callback){
         if(device_!=&d){if(callback)callback({});return false;}
         return selector_.requestReadback(d,s,std::move(callback));
+    }
+    spatial::MortonSnapshotRoute maintenanceRoute()const{
+        return active_<kSlots?slots_[active_].route:spatial::MortonSnapshotRoute::Refused;
     }
     uint64_t accelerationLogicalBytes()const{return bytes_;}
     void invalidate(){
