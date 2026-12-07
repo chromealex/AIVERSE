@@ -6,6 +6,7 @@
 
 #include "StrataGpuScene.h"
 #include "StrataView.h"
+#include "StrataSpatialPrefilter.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -121,6 +122,7 @@ struct GpuSelectionSubmission {
     uint64_t frameSerial = 0;
     size_t submission = 0;
     bool temporalApplied = false;
+    bool spatialPrefilterApplied = false; // diagnostic encode receipt; mask may fail open
     // GPU-written temporal mask for this submission; diagnostics only.
     // Only readable asynchronously AFTER a completed GPU frame.
     gfx::BufferHandle temporalState;
@@ -197,6 +199,12 @@ public:
                   const std::vector<GpuSceneInstance>& instances,
                   const GpuPassConfig& config, uint64_t frameSerial,
                   GpuSelectionSubmission& out);
+    // Diagnostic-only spatial prefilter. Caller owns exclusive buffer and
+    // immutable metadata/ordinal leases through last GPU consumption, even
+    // on refusal. No production indirect buffer is exposed by this route.
+    bool dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
+        const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& config,
+        const SpatialDiagnosticInput& input,GpuSelectionSubmission& out);
     // Explicit Metal/Vulkan shadow frontier, not a main raster selection.
     // Always disables frustum culling/temporal hysteresis and uses checked
     // uploads in a dedicated current-fence slot. One rigid primitive only.
@@ -257,13 +265,16 @@ private:
     bool dispatchImpl(gfx::Device& dev,gfx::BufferHandle metadata,
                   const std::vector<GpuSceneInstance>& instances,
                   const GpuPassConfig& config,uint64_t frameSerial,
-                  GpuSelectionSubmission& out,bool checkedCaster);
+                  GpuSelectionSubmission& out,bool checkedCaster,
+                  const SpatialDiagnosticInput* spatialInput=nullptr);
     struct Buffers {
         gfx::BufferHandle instances, ranges, counters, indirect, casterOffsets;
         size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0, casterOffsetBytes=0;
         const gfx::Device* casterDevice=nullptr;
         uint64_t casterFence=0;
         uint32_t casterCapacity=0;
+        const gfx::Device* spatialDevice=nullptr;
+        uint64_t spatialFence=0;
         const gfx::Device* rasterDevice=nullptr;
         gfx::BufferHandle rasterMetadata{};
         uint32_t rasterBound=0,rasterCapacity=0,rasterPrimitive=0,rasterToken=0;
@@ -275,7 +286,8 @@ private:
     std::array<std::vector<Buffers>, kFramesInFlight> slots_{};
     std::array<uint64_t, kFramesInFlight> epochs_{};
     std::array<size_t, kFramesInFlight> cursors_{};
-    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{};
+    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{},spatialPipeline_{};
+    StrataSpatialPrefilter spatialPrefilter_;
     gfx::ComputeHandle indirectClearPipeline_{};
     gfx::ComputeHandle indirectSafetyPipeline_{};
     static bool allocate(gfx::Device& dev, gfx::BufferHandle& handle,

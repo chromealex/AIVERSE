@@ -42,6 +42,9 @@ layout(std430,set=0,binding=6) buffer NextRefinement {
 } temporalNext;
 #endif
 
+#if defined(STRATA_SPATIAL_MASK)
+layout(std430,set=0,binding=7) readonly buffer SpatialMask {uint words[];} spatialMask;
+#endif
 layout(push_constant) uniform Params {
     mat4 viewProjection;
     uint instanceCount, outputCapacity, width, height;
@@ -135,6 +138,10 @@ void main(){
        rootBase>rootCount||primitiveRoots>rootCount-rootBase){
         invalid();return;
     }
+#if defined(STRATA_SPATIAL_MASK)
+    // Invalid mask retains all instances. Only the diagnostic variant binds it.
+    if(spatialMask.words[0]==0u&&spatialMask.words[tid+1u]==0u)return;
+#endif
     mat4 clip=params.viewProjection*instance.objectToWorld;
     // The host enables this guard only for one instance. A failed bound
     // sets invalid so the existing safety pass emits the whole original
@@ -228,6 +235,14 @@ void main(){
 // Preserve the existing source pointer for native compile fixtures.
 inline const char* const kVulkanGpuCulling=vulkanGpuCullingShader();
 
+inline const char* vulkanSpatialCullingShader(){
+    static const std::string source=[](){
+        std::string s=vulkanGpuCullingShader();
+        s.insert(s.find('\n')+1,"#define STRATA_SPATIAL_MASK 1\n");
+        return s;
+    }();
+    return source.c_str();
+}
 inline const char* vulkanCompleteCasterCullingShader(){
     // Keep #version first for the buffer-push compiler.
     static const std::string source=[](){

@@ -92,6 +92,9 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
                     device atomic_uint* counters [[buffer(3)]],
                     device const uint* previousRefined [[buffer(5)]],
                     device uint* nextRefined [[buffer(6)]],
+#if defined(STRATA_SPATIAL_MASK)
+                    device const uint* spatialMask [[buffer(7)]],
+#endif
                     constant Params& params [[buffer(8)]],
                     uint tid [[thread_position_in_grid]]) {
     if (tid >= params.instanceCount) return;
@@ -122,6 +125,9 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
         markInvalid(counters);
         return;
     }
+#if defined(STRATA_SPATIAL_MASK)
+    if(spatialMask[0]==0u&&spatialMask[tid+1u]==0u)return;
+#endif
     const float4x4 objectToClip = params.viewProjection *
         float4x4(inst.c0, inst.c1, inst.c2, inst.c3);
 
@@ -222,6 +228,10 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
     }
 }
 )MSL";
+    return source.c_str();
+}
+const char* metalSpatialCullingShader(){
+    static const std::string source=std::string("#define STRATA_SPATIAL_MASK 1\n")+metalCullingShader();
     return source.c_str();
 }
 // The GPU resets ALL refined bits for the current frame; only traversed
@@ -613,6 +623,17 @@ bool GpuClusterCulling::dispatch(gfx::Device& dev,gfx::BufferHandle metadata,
         uint64_t frameSerial,GpuSelectionSubmission& out) {
     return dispatchImpl(dev,metadata,instances,config,frameSerial,out,false);
 }
+bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
+        const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& config,
+        const SpatialDiagnosticInput& input,GpuSelectionSubmission& out){
+    out={};
+    if(!config.frustumCull||config.hysteresisFraction!=0.f||config.maxRasterIndexCount||
+       config.gpuFallbackEnabled||!input.certified||input.frameSerial!=dev.frameSerial()||
+       !dev.canUpdateSharedBuffers()||!dev.gpuSubmissionFence()||!dev.gpuHealthy()||
+       (dev.info().backend==gfx::Backend::Vulkan&&!dev.supportsBufferPushConstantCompute(8)))
+        return false;
+    return dispatchImpl(dev,metadata,instances,config,input.frameSerial,out,false,&input);
+}
 bool GpuClusterCulling::dispatchCompleteCasterFrontier(gfx::Device& dev,gfx::BufferHandle metadata,
         const GpuSceneInstance& instance,const GpuPassConfig& view,GpuSelectionSubmission& out) {
     const auto backend=dev.info().backend;
@@ -644,7 +665,8 @@ bool GpuClusterCulling::ownsCompleteCasterFrontier(const gfx::Device& dev,
 bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         gfx::BufferHandle gpuMetadataV2,const std::vector<GpuSceneInstance>& instances,
         const GpuPassConfig& config,uint64_t frameSerial,GpuSelectionSubmission& out,
-        bool checkedCaster) {
+        bool checkedCaster,const SpatialDiagnosticInput* spatialInput) {
+    const bool filtered=spatialInput!=nullptr;
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
     const bool casterVk=vulkan&&checkedCaster;
     const bool indirectVk=vulkan&&!checkedCaster;
@@ -687,10 +709,10 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     // epoch: otherwise a stale frame-slot could be overwritten in-flight.
     if (dev.frameSerial() != 0 && dev.frameSerial() != frameSerial)
         return false;
-    auto& selectionPipeline=casterVk?casterVulkanPipeline_:pipeline_;
+    auto& selectionPipeline=filtered?spatialPipeline_:(casterVk?casterVulkanPipeline_:pipeline_);
     if (!selectionPipeline.valid()) {
-        selectionPipeline = dev.createCompute({vulkan ? nullptr : metalCullingShader(),
-                                       casterVk?vulkanCompleteCasterCullingShader():vulkan?kVulkanGpuCulling:nullptr,
+        selectionPipeline = dev.createCompute({vulkan ? nullptr : (filtered?metalSpatialCullingShader():metalCullingShader()),
+                                       casterVk?vulkanCompleteCasterCullingShader():vulkan?(filtered?vulkanSpatialCullingShader():kVulkanGpuCulling):nullptr,
                                        "Strata diagnostic GPU cluster culling",gfx::VulkanComputeLayout::BufferPushConstants});
         if (!selectionPipeline.valid()) return false;
     }
@@ -728,9 +750,12 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
             return false;
         // Checked caster buffers may also be consumed by scan/expansion
         // after selection. Frame-slot completion alone is not their proof.
-        for(const auto& old:slots_[index])
+        for(const auto& old:slots_[index]){
             if(old.casterFence&&(old.casterDevice!=&dev||
                dev.gpuCompletedFence()<old.casterFence))return false;
+            if(old.spatialFence&&(old.spatialDevice!=&dev||
+               dev.gpuCompletedFence()<old.spatialFence))return false;
+        }
         epochs_[index] = frameSerial;
         cursors_[index] = 0;
     }
@@ -740,6 +765,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     if (submission == pool.size()) pool.emplace_back();
     auto& slot = pool[submission];
     slot.casterDevice=nullptr;slot.casterFence=0;slot.casterCapacity=0;
+    slot.spatialDevice=nullptr;slot.spatialFence=0;
     slot.rasterBound=0; // publish only after the guarded dispatch is encoded
     const size_t inputBytes = instances.size() * sizeof(GpuSceneInstance);
     const size_t outputBytes =
@@ -811,6 +837,16 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         ++cursors_[index];
         slot.casterDevice=&dev;slot.casterFence=dev.gpuSubmissionFence();
         if(!dev.updateStorageBufferChecked(slot.instances,instances.data(),inputBytes))return false;
+    }else if(filtered){
+        // Consume slot before any partial filtered encode. External buffers
+        // remain leased by the caller, including on failure.
+        for(auto h:spatialInput->handles())
+            if(h==slot.instances||h==slot.ranges||h==slot.counters||
+               h==slot.indirect||h==slot.casterOffsets)return false;
+        ++cursors_[index];
+        slot.spatialDevice=&dev;slot.spatialFence=dev.gpuSubmissionFence();
+        if(!spatialPrefilter_.prepare(dev,*spatialInput,uint32_t(instances.size()),gpuMetadataV2)||
+           !dev.updateStorageBufferChecked(slot.instances,instances.data(),inputBytes))return false;
     }else dev.updateBuffer(slot.instances, instances.data(), inputBytes);
     // GPU-only temporal mask reset; the previous frame's buffer is
     // strictly read-only and kept alive by the bounded triple ring.
@@ -823,7 +859,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         dev.endCompute();
         if(!cleared)return false;
     }
-    if(checkedCaster){
+    if(checkedCaster||filtered){
         if(!dev.updateStorageBufferChecked(slot.counters,&zero,sizeof(zero)))return false;
     }else dev.updateBuffer(slot.counters, &zero, sizeof(zero));
     if(indirectVk){
@@ -853,6 +889,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         dev.setComputeBuffer(5,slot.counters);
         dev.setComputeBuffer(6,slot.counters);
     }
+    if(filtered)dev.setComputeBuffer(7,spatialInput->mask);
     GpuSelectionUniforms uniforms{};
     std::memcpy(uniforms.viewProjection, config.viewProjection.m,
                 sizeof(uniforms.viewProjection));
@@ -923,7 +960,8 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     GpuSelectionSubmission ready{};
     ready.ranges = slot.ranges;
     ready.counters = slot.counters;
-    if(indirectVk)ready.indirect=slot.indirect;
+    if(indirectVk&&!filtered)ready.indirect=slot.indirect;
+    ready.spatialPrefilterApplied=filtered;
     ready.capacity = config.maxOutputClusters;
     ready.submittedInstances = uint32_t(instances.size());
     ready.frameSerial = frameSerial;
@@ -951,6 +989,8 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         if(slot.casterFence!=dev.gpuSubmissionFence())return false;
         slot.casterCapacity=config.maxOutputClusters;
         ready.casterOffsets=slot.casterOffsets;
+    }else if(filtered){
+        if(!dev.gpuHealthy()||slot.spatialFence!=dev.gpuSubmissionFence())return false;
     }else ++cursors_[index];
     if(indirectVk&&config.maxRasterIndexCount){
         slot.rasterDevice=&dev;slot.rasterMetadata=gpuMetadataV2;
@@ -1000,11 +1040,13 @@ void GpuClusterCulling::shutdown(gfx::Device& dev) {
     releaseTemporal(dev);
     if (pipeline_.valid()) dev.destroyCompute(pipeline_);
     if(casterVulkanPipeline_.valid())dev.destroyCompute(casterVulkanPipeline_);
+    if(spatialPipeline_.valid())dev.destroyCompute(spatialPipeline_);
+    spatialPrefilter_.shutdown(dev);
     if (indirectClearPipeline_.valid())
         dev.destroyCompute(indirectClearPipeline_);
     if (indirectSafetyPipeline_.valid())
         dev.destroyCompute(indirectSafetyPipeline_);
-    pipeline_ = {};casterVulkanPipeline_={};
+    pipeline_ = {};casterVulkanPipeline_={};spatialPipeline_={};
     indirectClearPipeline_ = {};
     indirectSafetyPipeline_ = {};
 }
