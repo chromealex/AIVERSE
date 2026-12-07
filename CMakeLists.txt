@@ -4539,6 +4539,13 @@ if(AIVERSE_BUILD_STRATA)
             set_tests_properties(strata_metal_spatium_pbr_batched PROPERTIES
                 ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_BATCHED=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-batched"
                 LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+            option(AIVERSE_SPATIUM_METAL_PBR_COST_TESTS "Collect paired native Metal whole-frame timing after strict PBR parity" OFF)
+            if(AIVERSE_SPATIUM_METAL_PBR_COST_TESTS)
+                add_test(NAME strata_metal_spatium_pbr_cost COMMAND aiverse_strata_metal_raster_parity)
+                set_tests_properties(strata_metal_spatium_pbr_cost PROPERTIES
+                    ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_BATCHED=1;AIVERSE_SPATIUM_METAL_PBR_COST=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-cost"
+                    LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR;PERF" TIMEOUT 240 RUN_SERIAL TRUE)
+            endif()
         endif()
         # Stage 12: actual Renderer3D 2-view pixel and shadow Depth32Float
         # parity, using the SAME GlobalGeometryPool and no extra draw owner.

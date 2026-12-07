@@ -120,3 +120,7 @@ The CPU reservation contract is exhaustively tested over 16-bit masks. The opt-i
 ## Stage 32A — paired Metal frame-cost policy
 
 Whole-frame comparison must keep CPU wall and completed physical GPU durations separate; their sum is not frame latency. Paired observations require exact workload/revision identity, complete route coverage, no host fallback, monotonic nearby frames and five fresh pairs. A diagnostic preference permits at most 2% regression on either clock and requires >15% improvement on at least one, in addition to independent acceptance. No automatic route change.
+
+## Stage 32B — physical Metal paired cost fixture
+
+Opt-in native test `strata_metal_spatium_pbr_cost` first verifies five-original raster/status parity, then alternates ordinary and spatial ICB frames after warmup. Existing Device timing router correlates all 24 completed GPU command-buffer intervals with independent CPU encode intervals. No screenshot/readback is requested on timed frames. Twelve complete pairs are required; a slower route is valid evidence, not a failure. This isolated fixture cannot certify a deployed workload or enable production routing.

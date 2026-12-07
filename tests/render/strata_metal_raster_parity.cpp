@@ -5,6 +5,8 @@
 #include "engine/render/StrataRenderRouting.h"
 #include "engine/render/StrataSpatialBatchMask.h"
 #include "engine/render/StrataMetalIcbProbe.h"
+#include "engine/render/StrataMetalFrameCost.h"
+#include <chrono>
 #include "engine/render/GlobalGeometryPool.h"
 #include "engine/platform/Platform.h"
 
@@ -42,7 +44,14 @@ struct Fixture {
     strata::GpuMetadataScene residency;
     strata::StrataSpatialBatchMask spatialBatch{strata::SpatialSnapshotGpuLimits{8,8u*1024u*1024u,UINT64_MAX,true}};
     std::array<strata::StrataMetalIcbProbe,2> icbProbes;
-    bool requireIcb=false, multiIcb=false, batchedIcb=false;
+    bool requireIcb=false, multiIcb=false, batchedIcb=false, requireCost=false;
+    bool costVerified=false;
+    static constexpr int kCostWarmup=6,kCostPairs=12,kCostFrames=2*kCostPairs;
+    int costBegin=0;
+    gfx::GpuTimingRouter::Subscriber costSubscriber=0;
+    std::array<strata::MetalFrameCostSample,kCostFrames> costSamples{};
+    std::array<bool,kCostFrames> costReceived{};
+    strata::MetalFrameCostPolicy costPolicy;
     uint32_t probeCount()const{return multiIcb?2u:1u;}
     uint32_t originalCount()const{return batchedIcb?5u:multiIcb?3u:1u;}
     uint32_t probeOrdinal(uint32_t i)const{return batchedIcb?2u+2u*i:i;}
@@ -334,21 +343,83 @@ struct Fixture {
         verified=true;
     }
 
+    // Whole Metal command-buffer duration, not a compute-only interval.
+    // The Device router owns timing collection; this mailbox is isolated.
+    void pollCost(gfx::Device& d){
+        auto& router=d.gpuTimingRouter();
+        router.poll(d);
+        for(const auto& timing:router.take(costSubscriber)){
+            bool found=false;
+            for(size_t i=0;i<costSamples.size();++i)if(costSamples[i].frame==timing.tag){
+                if(costReceived[i]||!timing.valid||!std::isfinite(timing.milliseconds)||timing.milliseconds<=0){
+                    fail("invalid or duplicate completed Metal frame timing");return;
+                }
+                costSamples[i].gpuMs=timing.milliseconds;costReceived[i]=true;found=true;break;
+            }
+            if(!found){fail("unmatched Metal frame timing");return;}
+        }
+    }
+
+    bool finishCost(gfx::Device& d){
+        for(bool got:costReceived)if(!got)return false;
+        for(size_t i=0;i<costSamples.size();i+=2){
+            const auto& a=costSamples[i];const auto& b=costSamples[i+1];
+            if(!costPolicy.record(a,b)){fail("Metal paired cost rejected");return true;}
+            std::printf("[spatium-cost] pair=%zu legacy_cpu_ms=%.6f legacy_gpu_ms=%.6f icb_cpu_ms=%.6f icb_gpu_ms=%.6f\n",
+                i/2,a.cpuMs,a.gpuMs,b.cpuMs,b.gpuMs);
+        }
+        // A slower route is a valid benchmark result, not a test failure.
+        // This preference is for this exact fixture ONLY, never admission.
+        std::printf("[spatium-cost] pairs=%u cpu_ratio=%.6f gpu_ratio=%.6f fixture_prefer=%d\n",
+            costPolicy.pairs(),costPolicy.cpuRatio(),costPolicy.gpuRatio(),
+            int(costPolicy.prefer(costSamples[0].key,d.frameSerial(),verified)));
+        costVerified=costPolicy.pairs()==kCostPairs;
+        return true;
+    }
+
     void runFrame(gfx::Device& d) {
         ++frame;
         if (failed) { platform::requestQuit(); return; }
-        if (frame > 90) { fail("GPU screenshot capture timeout"); platform::requestQuit(); return; }
-        if (frame > 43) {
-            bool all = true;
-            for (bool got : received) all = all && got;
+        if ((!verified&&frame>90)||frame>240) {
+            fail("GPU raster or cost completion timeout");platform::requestQuit();return;
+        }
+        if(frame>43&&!verified){
+            bool all=true;
+            for(bool got:received)all=all&&got;
             if(requireIcb)all=all&&statusReceived[size_t(Mode::Fine)]==probeCount()&&statusReceived[size_t(Mode::Coarse)]==probeCount();
-            if (all) { verify(); platform::requestQuit(); }
+            if(all){
+                verify();
+                if(failed||!requireCost){platform::requestQuit();return;}
+                costSubscriber=d.gpuTimingRouter().subscribe();
+                if(!costSubscriber){fail("Metal timing subscriber refused");return;}
+                costBegin=frame;
+            }
             return;
         }
-
-        Mode mode = frame <= 8 ? Mode::Empty :
-                    frame <= 19 ? Mode::Legacy :
-                    frame <= 30 ? Mode::Fine : Mode::Coarse;
+        const bool costPhase=verified&&requireCost;
+        const int costIndex=costPhase?frame-costBegin-kCostWarmup-1:-1;
+        if(costPhase){
+            pollCost(d);
+            if(failed){platform::requestQuit();return;}
+            if(costIndex>=kCostFrames){
+                if(finishCost(d))platform::requestQuit();
+                return;
+            }
+        }
+        const Mode mode=costPhase?((frame-costBegin)%2?Mode::Legacy:Mode::Fine):
+                    frame<=8?Mode::Empty:frame<=19?Mode::Legacy:frame<=30?Mode::Fine:Mode::Coarse;
+        strata::MetalFrameCostSample* cost=nullptr;
+        if(costPhase&&costIndex>=0){
+            cost=&costSamples[size_t(costIndex)];
+            cost->key={1,source.geometryRevision,source.materialRevision,kWidth,kHeight,originalCount(),probeCount()};
+            cost->route=mode==Mode::Legacy?strata::MetalFrameRoute::Legacy:strata::MetalFrameRoute::SpatialIcb;
+            cost->frame=d.frameSerial();
+            cost->physical=d.info().executionKind==gfx::GpuExecutionKind::Physical;
+            if(!cost->physical||!d.gpuTimingRouter().request(d,costSubscriber,cost->frame)){
+                fail("physical Metal whole-frame timing unavailable");return;
+            }
+        }
+        const auto costStart=std::chrono::steady_clock::now();
         Camera cam;
         cam.target={0,0,0};
         cam.distance=5.f;
@@ -430,12 +501,22 @@ struct Fixture {
         // Capture in the MIDDLE of each steady mode, not on its final
         // frame. Even if the backend delays its capture by 1-2 frames,
         // the captured drawable still belongs to the requested mode.
-        if (frame == 4) capture(d,Mode::Empty);
-        if (frame == 15) capture(d,Mode::Legacy);
-        if (frame == 26) capture(d,Mode::Fine);
-        if (frame == 37) capture(d,Mode::Coarse);
+        if (!costPhase&&frame == 4) capture(d,Mode::Empty);
+        if (!costPhase&&frame == 15) capture(d,Mode::Legacy);
+        if (!costPhase&&frame == 26) capture(d,Mode::Fine);
+        if (!costPhase&&frame == 37) capture(d,Mode::Coarse);
         if (!renderer.modelError().empty()) fail(renderer.modelError());
         d.endPass();
+        if(cost){
+            cost->cpuMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-costStart).count();
+            const auto& icb=renderer.modelStats();
+            cost->submitted=uint32_t(icb.strataMetalIcbSubmitted);
+            cost->hostFallbacks=uint32_t(icb.strataMetalIcbFallbacks);
+            cost->complete=!failed&&d.gpuHealthy()&&d.frameSerial()==cost->frame&&
+                stats.instances[1]==opaqueInstances[0]+originalCount()&&
+                modelSubmissions[size_t(mode)]==originalCount()&&
+                icb.strataMetalIcbPrepared==(mode==Mode::Fine?probeCount():0u);
+        }
         // Metal blits are forbidden inside the graphics pass. Sample the
         // same frames used for the image A/B, and wait for both callbacks.
         if(requireIcb&&(frame==26||frame==37)){
@@ -458,6 +539,7 @@ struct Fixture {
 
     void shutdown() {
         if (!device) return;
+        if(costSubscriber){device->gpuTimingRouter().unsubscribe(costSubscriber);costSubscriber=0;}
         device->destroyBuffer(floor.vb);
         device->destroyBuffer(floor.ib);
         renderer.shutdown();
@@ -489,6 +571,8 @@ int aiverseMain(int,char**) {
         fixture.batchedIcb=fixture.requireIcb&&std::string(flag)=="1";
         fixture.multiIcb=fixture.multiIcb||fixture.batchedIcb;
     }
+    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_COST"))
+        fixture.requireCost=fixture.requireIcb&&fixture.batchedIcb&&std::string(flag)=="1";
     platform::AppConfig cfg;
     cfg.title="Strata real Metal Renderer3D raster A/B";
     cfg.width=kWidth; cfg.height=kHeight; cfg.highDpi=false;
@@ -499,7 +583,7 @@ int aiverseMain(int,char**) {
     cb.frame=[&](gfx::Device& d,double) { fixture.runFrame(d); };
     cb.shutdown=[&] { fixture.shutdown(); };
     platform::run(cfg,cb);
-    if (fixture.failed || !fixture.verified) return 1;
+    if (fixture.failed || !fixture.verified || (fixture.requireCost&&!fixture.costVerified)) return 1;
     for (bool got : fixture.received) if (!got) return 1;
     return 0;
 }
