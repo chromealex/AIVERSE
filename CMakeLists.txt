@@ -2491,6 +2491,17 @@ if(AIVERSE_BUILD_TOOLS)
     target_compile_definitions(aiverse_i18n_tool PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
+# A narrow acceptance executable may link the packaged archive without
+# enabling the full headless runner or relaxing any OFF-mode admission rule.
+option(AIVERSE_BUILD_GAMECORE_MODULE_PARITY "Build native packaged GameCore acceptance probe" OFF)
+if(AIVERSE_BUILD_GAMECORE_MODULE_PARITY)
+    if(NOT AIVERSE_DESKTOP OR EMSCRIPTEN)
+        message(FATAL_ERROR "GameCore module parity probe requires native desktop")
+    endif()
+    add_executable(aiverse_gamecore_module_parity tests/build/gamecore_module_parity.cpp)
+    target_link_libraries(aiverse_gamecore_module_parity PRIVATE aiverse_game)
+endif()
+
 if(AIVERSE_BUILD_HEADLESS)
     add_executable(aiverse_headless apps/headless/main.cpp)
     target_link_libraries(aiverse_headless PRIVATE aiverse_game)

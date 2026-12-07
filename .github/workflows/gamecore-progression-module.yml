@@ -34,6 +34,7 @@ on:
       - 'tests/build/progression_module_evidence.cpp'
       - 'tools/gamecore_wasm_size.py'
       - 'tools/gamecore_human_fixture.py'
+      - 'tests/build/gamecore_module_parity.cpp'
       - 'platform/web/smoke.mjs'
       - '.github/workflows/gamecore-progression-module.yml'
   workflow_dispatch:
@@ -139,4 +140,37 @@ jobs:
         with:
           name: gamecore-wasm-sizes
           path: wasm-sizes/*.json
+          if-no-files-found: warn
+  parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare native acceptance fixture
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
+          python3 tools/pkg/fetch_templates.py --out "$RUNNER_TEMP/templates" --only skirmish
+          python3 tools/gamecore_human_fixture.py "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/gamecore-fixture" > "$RUNNER_TEMP/human-map-index"
+      - name: Full archive replay and save
+        run: |
+          cmake -S . -B build/parity -G Ninja -DCMAKE_BUILD_TYPE=Release "-DAIVERSE_TEMPLATES_DIR=$RUNNER_TEMP/templates" -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_GAMECORE_MODULE_PARITY=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/parity --parallel 3 --target aiverse_gamecore_module_parity
+          cp build/parity/aiverse_gamecore_module_parity "$RUNNER_TEMP/full-parity"
+          "$RUNNER_TEMP/full-parity" "$RUNNER_TEMP/gamecore-fixture" "$(cat "$RUNNER_TEMP/human-map-index")" parity-full full
+      - name: Minimal archive replay and cross-build restore
+        run: |
+          cmake -S . -B build/parity -DAIVERSE_GAME_WITH_PROGRESSION=OFF -DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF -DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF -DAIVERSE_GAME_WITH_DIRECT_CONTROL=OFF -DAIVERSE_GAME_WITH_RAID=OFF -DAIVERSE_GAME_WITH_DRIVING=OFF -DAIVERSE_GAME_WITH_USER_SCRIPTS=OFF -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=OFF
+          cmake --build build/parity --parallel 3 --target aiverse_gamecore_module_parity
+          build/parity/aiverse_gamecore_module_parity "$RUNNER_TEMP/gamecore-fixture" "$(cat "$RUNNER_TEMP/human-map-index")" parity-minimal minimal parity-full
+          "$RUNNER_TEMP/full-parity" "$RUNNER_TEMP/gamecore-fixture" "$(cat "$RUNNER_TEMP/human-map-index")" parity-full full parity-minimal
+          cmp parity-full/checkpoint.bin parity-minimal/checkpoint.bin
+          cmp parity-full/final.bin parity-minimal/final.bin
+          cmp parity-full/match.rpl parity-minimal/match.rpl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gamecore-native-parity
+          path: |
+            parity-full/
+            parity-minimal/
           if-no-files-found: warn
