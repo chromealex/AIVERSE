@@ -9,6 +9,7 @@
 #include "StrataView.h"
 #include "StrataGpuScene.h"
 #include "StrataGpuCulling.h"
+#include "StrataSpatialAdaptive.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
 #include "LumaStrataCasterSource.h"
@@ -165,6 +166,62 @@ bool GeometryScene::dispatchStrataGpuView(
 #endif
 }
 
+bool GeometryScene::dispatchStrataSpatialDiagnostic(
+    gfx::Device& device,const std::string& sourceKey,const strata::GpuPassConfig& pass,
+    uint64_t sceneEpoch,uint64_t sourceEpoch,uint64_t workloadClass,uint64_t workloadEpoch,
+    bool parityCertified,bool allowTrials,strata::GpuSelectionSubmission& out) {
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    out={};
+    if (!strataGpuCullingEnabled_ || !strataStagingEnabled_ ||
+        !strataGpuMetadataEnabled_ || !strataGpuMetadata_ || !strataStaging_ ||
+        strataGpuDevice_ != &device || !sceneEpoch || !sourceEpoch ||
+        !workloadClass || !workloadEpoch || !device.gpuHealthy() ||
+        !device.frameSerial() || !device.gpuSubmissionFence() ||
+        !device.canUpdateSharedBuffers()) return false;
+    const auto modelIt=models_.find(sourceKey);
+    const auto* asset=strataStaging_->find(sourceKey);
+    if(modelIt==models_.end()||!modelIt->second||!asset||
+        !strataGpuMetadata_->findCasterMetadata(sourceKey,*modelIt->second,*asset).valid())
+        return false;
+    std::vector<strata::GpuSceneInstance> instances;
+    if(!collectStrataGpuInstances(sourceKey,instances))return false;
+    // The existing GeometryScene owns both the metadata and the diagnostic
+    // acceleration adapter. Do not retain it across scene retirement.
+    if(!strataSpatialAdaptive_){
+        strata::SpatialSnapshotGpuLimits limits{};
+        const auto plan=spatial::planMortonBvh(limits.capacity);
+        if(!plan.valid)return false;
+        const auto maintenance=spatial::planMortonMaintenance(plan,plan.entries);
+        limits.maxMaintenanceWork=std::max({plan.buildWork+uint64_t(plan.entries),
+            plan.refitWork,maintenance.work});
+        strataSpatialAdaptive_=std::make_shared<strata::StrataSpatialAdaptive>(limits);
+    }
+    const spatial::MortonTimingKey timing{workloadClass,workloadEpoch,uint32_t(instances.size())};
+    return strataSpatialAdaptive_->dispatch(device,*strataGpuMetadata_,sourceKey,
+        *modelIt->second,*asset,instances,pass,sceneEpoch,sourceEpoch,timing,
+        parityCertified,allowTrials,out);
+#else
+    (void)device;(void)sourceKey;(void)pass;(void)sceneEpoch;(void)sourceEpoch;
+    (void)workloadClass;(void)workloadEpoch;(void)parityCertified;(void)allowTrials;(void)out;
+    return false;
+#endif
+}
+
+bool GeometryScene::requestStrataSpatialReadback(
+    gfx::Device& device,const strata::GpuSelectionSubmission& submission,
+    std::function<void(strata::GpuSelectionReadback)> callback) {
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if (!strataSpatialAdaptive_ || strataGpuDevice_!=&device) {
+        if(callback)callback({});
+        return false;
+    }
+    return strataSpatialAdaptive_->requestReadback(device,submission,std::move(callback));
+#else
+    (void)device;(void)submission;(void)callback;
+    return false;
+#endif
+}
+
 bool GeometryScene::strataGpuIndexBinding(const std::string& sourceKey,
                                            StrataIndexBinding& out) const {
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -247,11 +304,15 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
     // require the existing idle barrier before destruction.
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if (!completedSubmission && (!strataPortableSources_.empty() || strataGpuMetadata_ ||
-         strataGpuCulling_) && !dev.waitForResourceIdle())
+         strataGpuCulling_ || strataSpatialAdaptive_) && !dev.waitForResourceIdle())
         throw std::runtime_error(
             "geometry scene: STRATA GPU resources require idle before reload");
 #endif
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    // Settle the diagnostic owner before touching its borrowed metadata.
+    if(strataSpatialAdaptive_&&!strataSpatialAdaptive_->shutdown(dev))
+        throw std::runtime_error("geometry scene: SPATIUM diagnostic fence incomplete");
+    strataSpatialAdaptive_.reset();
     // Renderer3D has consumed the previous draw epoch before scene unload.
     // Release alias borrowers BEFORE their index sidecars / source Models.
     strataPortableDrawModels_.clear();
@@ -336,7 +397,7 @@ bool GeometryScene::deferredShutdownEligible()const noexcept {
     return !strataStagingEnabled_ && !strataPortableRenderingEnabled_ &&
            !strataGpuMetadataEnabled_ && !strataGpuCullingEnabled_ &&
            failedStages_.empty() && !strataGpuMetadata_ &&
-           !strataGpuCulling_ && strataPortableSources_.empty() &&
+           !strataGpuCulling_ && !strataSpatialAdaptive_ && strataPortableSources_.empty() &&
            strataCompactBuffers_.empty() && strataGlobalIndexLeases_.empty();
 }
 bool GeometryScene::beginDeferredShutdown(gfx::Device& dev) {
@@ -354,7 +415,7 @@ bool GeometryScene::beginDeferredShutdownAfterFence(gfx::Device& dev,uint64_t la
     if((strataPortableDevice_&&strataPortableDevice_!=&dev)||
        (strataGpuDevice_&&strataGpuDevice_!=&dev))return false;
     if(deferredShutdownStarted_)return true;
-    if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||
+    if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||strataSpatialAdaptive_||
        strataGpuMetadataEnabled_||strataGpuCullingEnabled_)return false;
     // The owner has detached all draws and aliases before the covering
     // fence. Release sidecars, page reservations and borrowed aliases in
@@ -430,6 +491,7 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     strataStaging_=std::move(staged->strataStaging_);
     strataGpuMetadata_=std::move(staged->strataGpuMetadata_);
     strataGpuCulling_=std::move(staged->strataGpuCulling_);
+    strataSpatialAdaptive_=std::move(staged->strataSpatialAdaptive_);
     strataPortableSources_=std::move(staged->strataPortableSources_);
     strataGlobalIndexLeases_=std::move(staged->strataGlobalIndexLeases_);
     strataPortableDrawModels_=std::move(staged->strataPortableDrawModels_);
