@@ -124,3 +124,7 @@ Whole-frame comparison must keep CPU wall and completed physical GPU durations s
 ## Stage 32B — physical Metal paired cost fixture
 
 Opt-in native test `strata_metal_spatium_pbr_cost` first verifies five-original raster/status parity, then alternates ordinary and spatial ICB frames after warmup. Existing Device timing router correlates all 24 completed GPU command-buffer intervals with independent CPU encode intervals. No screenshot/readback is requested on timed frames. Twelve complete pairs are required; a slower route is valid evidence, not a failure. This isolated fixture cannot certify a deployed workload or enable production routing.
+
+## Stage 32C — explicit mixed generic Metal ICB
+
+An additional default-off diagnostic flag permits the existing generic GPU grouping beside successfully prepared SPATIUM probes only under explicit non-adaptive authored policy without HiZ or GPU LOD/fade. All queued originals are excluded from generic selection/cache and checked again at execution. Already-covered generic items are barriers to ordinary batching in the mixed pass. Native five-original fixture requires two generic, two SPATIUM and one ordinary original, with exact pixel/status parity. Native execution and cost comparison are still pending.

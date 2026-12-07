@@ -5040,10 +5040,27 @@ void Renderer3D::prepareGpuModelDraws() {
     gpuPreflightGroups_ = gpuBatchCacheHits_ = gpuBatchCacheMisses_ = 0;
     gpuModelSlots_.clear();
     gpuModelRecords_.clear();
-    // Experimental per-item requests are exclusive with generic GPU
-    // grouping when any candidate prepares. CPU batching remains legal
-    // between individually reserved original items. Default is unchanged.
-    if(prepareStrataMetalIcbProbe())return;
+    // Keep the existing default exclusive experiment. The additional
+    // mixed-generic tier is explicit, stateless and non-adaptive; no HiZ,
+    // LOD fade, auxiliary or temporal receiver contract is widened here.
+    const bool spatialPrepared=prepareStrataMetalIcbProbe();
+    strata::MetalIcbReservations spatialReserved;
+    if(spatialPrepared){
+        const auto on=[](const char* name){
+            const char* flag=std::getenv(name);return flag&&std::strcmp(flag,"1")==0;
+        };
+        if(!on("AIVERSE_SPATIUM_METAL_MIXED_GENERIC")||
+           !on("AIVERSE_GPU_ENCODED_ICB")||!GpuDrawPolicy::current().explicitAuthored||
+           gpuHiZEnabled_||on("AIVERSE_BATCH_AUTO")||on("AIVERSE_GPU_ICB_ADAPTIVE")||
+           on("AIVERSE_ADAPTIVE_DRAW_GROUPS")||
+           std::any_of(modelItems_.begin(),modelItems_.end(),[](const ModelItem& it){
+               return it.gpuLodAvailable||it.gpuLodFadeWidth>0;
+           }))return;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+        for(const auto& q:strataMetalIcbRequests_)spatialReserved.reserve(q->item);
+#endif
+    }
+    if(!dev_||!dev_->gpuHealthy())return;
     // Dynamic probe GI uses the ICB argument-buffer tex13 and inherited U6.
     // Baked lightmaps/probes and deforming/graph models keep their own fallback.
 
@@ -5072,6 +5089,7 @@ void Renderer3D::prepareGpuModelDraws() {
     eligibleIndices.reserve(modelItems_.size());
     const ModelItem* approvedLod=nullptr;
     for (uint32_t i = 0; i < modelItems_.size(); ++i) {
+        if(spatialReserved.contains(i))continue;
         const ModelItem& it = modelItems_[i];
         // Consecutive rigid LOD owners often share immutable mesh, material
         // and flag policy. Reuse that verdict only within this scan. Visibility,
@@ -5435,7 +5453,7 @@ void Renderer3D::prepareGpuModelDraws() {
             if (members.empty()) { cacheValid = false; break; }
             const auto& first = modelItems_[members.front()];
             for (uint32_t member : members) {
-                if (member >= modelItems_.size()) { cacheValid = false; break; }
+                if (member >= modelItems_.size()||spatialReserved.contains(member)) { cacheValid = false; break; }
                 const auto& candidate = modelItems_[member];
                 if (first.model->vb != candidate.model->vb ||
                     first.model->ib != candidate.model->ib ||
@@ -6682,13 +6700,20 @@ void Renderer3D::renderModels(int phase) {
     if(phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!aoReplayCapture_&&!aoReplayExecuting_)
         for(const auto& q:strataMetalIcbRequests_)strataReservations.reserve(q->item);
 #endif
+    // The mixed experiment also has an already-encoded generic prefix.
+    // Coverage changes only after successful native submission. Ordinary
+    // batches must not cross a covered item, even when it sorts mid-run.
+    const auto coveredByMixedGeneric=[&](uint32_t item){
+        return strataReservations.mask&&item<gpuEncodedCovered_.size()&&gpuEncodedCovered_[item]!=0;
+    };
     // Share exact ordinary CPU instance grouping, including the original
     // sorted order and hardware instance limit, with the native MRT path.
     auto directBatchEnd=[&](size_t i){
         size_t j=i+1;
-        if(!strataReservations.contains(order_[i])&&batchable(modelItems_[order_[i]]))
+        if(!strataReservations.contains(order_[i])&&!coveredByMixedGeneric(order_[i])&&batchable(modelItems_[order_[i]]))
             while(j<order_.size()&&j-i<size_t(instanceLimit_)&&batchable(modelItems_[order_[j]])&&
-                  strataReservations.canGroup(order_[i],order_[j])&&sameBatch(order_[i],order_[j]))++j;
+                  !coveredByMixedGeneric(order_[j])&&strataReservations.canGroup(order_[i],order_[j])&&
+                  sameBatch(order_[i],order_[j]))++j;
         return j;
     };
     // Invariant across all model batches in this pass. Avoid environment
@@ -6741,7 +6766,8 @@ void Renderer3D::renderModels(int phase) {
     // or teach adaptive policies with speculative groups.
     const auto mdiFirstEligible=[&](uint32_t firstIndex){
         const auto& first=modelItems_[firstIndex];
-        return !strataReservations.contains(firstIndex)&&!first.vertexOverride.valid() && !first.model->geometry &&
+        return !strataReservations.contains(firstIndex)&&!coveredByMixedGeneric(firstIndex)&&
+                !first.vertexOverride.valid() && !first.model->geometry &&
                 first.gi == 0 && !first.materialRole && !first.shadowRole &&
                 !first.baked && first.joints < 0 && first.morph < 0 &&
                 !first.paletteMaterials && first.tint.w >= .99f&&
@@ -6749,7 +6775,8 @@ void Renderer3D::renderModels(int phase) {
     };
     const auto mdiCompatible=[&](uint32_t firstIndex,uint32_t candidateIndex,bool pooledStatic){
         const auto& first=modelItems_[firstIndex];const auto& y=modelItems_[candidateIndex];
-        return strataReservations.canGroup(firstIndex,candidateIndex)&&(!pooledStatic ||
+        return strataReservations.canGroup(firstIndex,candidateIndex)&&
+            !coveredByMixedGeneric(firstIndex)&&!coveredByMixedGeneric(candidateIndex)&&(!pooledStatic ||
             (staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
              eligibleStaticPage(y) &&
              (first.model == y.model ||
@@ -6915,7 +6942,7 @@ void Renderer3D::renderModels(int phase) {
             for (size_t itemOrdinal=0;itemOrdinal<group.items.size();++itemOrdinal) {
                 if (!stable) break;
                 const uint32_t index=group.items[itemOrdinal];
-                if (index >= modelItems_.size()) { stable=false; break; }
+                if (index >= modelItems_.size()||strataReservations.contains(index)) { stable=false; break; }
                 const auto& item = modelItems_[index];
                 if(macro::fusedMacroMaterialEnabled(*item.mat)!=group.fusedMacro){stable=false;break;}
                 ModelVirtualTextureBinding current;

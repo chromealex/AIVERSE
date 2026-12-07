@@ -44,7 +44,7 @@ struct Fixture {
     strata::GpuMetadataScene residency;
     strata::StrataSpatialBatchMask spatialBatch{strata::SpatialSnapshotGpuLimits{8,8u*1024u*1024u,UINT64_MAX,true}};
     std::array<strata::StrataMetalIcbProbe,2> icbProbes;
-    bool requireIcb=false, multiIcb=false, batchedIcb=false, requireCost=false;
+    bool requireIcb=false, multiIcb=false, batchedIcb=false, requireCost=false, mixedGeneric=false;
     bool costVerified=false;
     static constexpr int kCostWarmup=6,kCostPairs=12,kCostFrames=2*kCostPairs;
     int costBegin=0;
@@ -190,6 +190,7 @@ struct Fixture {
         renderer.setModelMultiDrawEnabled(batchedIcb);
         renderer.setModelInstancingEnabled(batchedIcb);
         renderer.setGpuAuthoredDrawEnabled(false);
+        if(mixedGeneric)renderer.setGpuTwoPassOcclusionEnabled(false);
         renderer.setStaticCrossModelBatchMode(
             Renderer3D::StaticCrossModelBatchMode::Forbid);
         renderer.lighting.fogDensity = 0.f;
@@ -425,6 +426,7 @@ struct Fixture {
         cam.distance=5.f;
         cam.pitch=.2f;
         cam.yaw=0.f;
+        if(mixedGeneric)renderer.setGpuAuthoredDrawEnabled(mode==Mode::Fine||mode==Mode::Coarse);
         renderer.beginScene(cam,kWidth,kHeight);
         renderer.drawMesh(floor, {}, {.6f,.6f,.6f,1.f});
 
@@ -451,6 +453,10 @@ struct Fixture {
                     draw.world.m[0]=draw.world.m[5]=draw.world.m[10]=.5f;
                     draw.world.m[12]=x[i];draw.world.m[13]=y[i];
                 }else if(multiIcb)draw.world.m[12]=i==0?-1.65f:i==1?1.65f:0.f;
+                // The two unreserved leading originals use generic GPU
+                // ICB; original 3 remains ordinary CPU. Reserved 2/4 may
+                // never enter a generic group, even if otherwise eligible.
+                if(mixedGeneric&&i!=3)draw.flags|=kDrawStatic;
                 renderer.drawModel(draw);
                 instances.push_back(strata::makeGpuSceneInstance(draw.world*source.bindWorld[0],0,12345+i));
             }
@@ -491,7 +497,14 @@ struct Fixture {
                 fail("PBR ICB did not exclusively submit");return;
             }
         }
-        if(batchedIcb&&drawn&&!renderer.modelStats().instancedDraws){
+        const bool genericFrame=mixedGeneric&&(mode==Mode::Fine||mode==Mode::Coarse);
+        if(genericFrame){
+            const auto generic=renderer.gpuModelDrawStats();
+            if(generic.eligible!=2||generic.gpuEncodedCommands!=2||generic.gpuEncodedSubmissions!=1||
+               generic.gpuIcbExecuteFailed||generic.gpuIcbRejected){
+                fail("mixed generic/SPATIUM ICB did not exclusively submit two generic originals");return;
+            }
+        }else if(batchedIcb&&drawn&&!renderer.modelStats().instancedDraws){
             fail("mixed ICB fixture lost ordinary CPU instancing");return;
         }
         auto stats = renderer.profile();
@@ -571,8 +584,10 @@ int aiverseMain(int,char**) {
         fixture.batchedIcb=fixture.requireIcb&&std::string(flag)=="1";
         fixture.multiIcb=fixture.multiIcb||fixture.batchedIcb;
     }
+    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_MIXED_GENERIC"))
+        fixture.mixedGeneric=fixture.requireIcb&&fixture.batchedIcb&&std::string(flag)=="1";
     if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_COST"))
-        fixture.requireCost=fixture.requireIcb&&fixture.batchedIcb&&std::string(flag)=="1";
+        fixture.requireCost=fixture.requireIcb&&fixture.batchedIcb&&!fixture.mixedGeneric&&std::string(flag)=="1";
     platform::AppConfig cfg;
     cfg.title="Strata real Metal Renderer3D raster A/B";
     cfg.width=kWidth; cfg.height=kHeight; cfg.highDpi=false;
