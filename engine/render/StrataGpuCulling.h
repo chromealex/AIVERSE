@@ -190,6 +190,8 @@ struct GpuTemporalStats {
 // One diagnostic selection dispatch per source and view; caller must retain
 // the source's staged metadata+pooled index leases until GPU completion.
 // No indirect command buffer is produced or consumed here.
+class StrataSpatialBatchMask;
+
 class GpuClusterCulling {
 public:
     GpuClusterCulling() = default;
@@ -251,6 +253,18 @@ public:
         gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
         uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex)const noexcept;
 private:
+    friend class StrataSpatialBatchMask;
+    // Only the batch owner may submit a read-only ordinal from its current
+    // immutable mask. Do not expose a caller-authored mask as draw authority.
+    struct BatchMaskSlice {
+        gfx::BufferHandle mask{},metadata{};
+        uint32_t count=0,ordinal=0;
+        uint64_t frame=0,fence=0;
+        spatial::MortonSnapshotRoute route=spatial::MortonSnapshotRoute::Refused;
+    };
+    bool dispatchBatchMaskDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
+        const GpuSceneInstance& instance,const GpuPassConfig& config,
+        const BatchMaskSlice& slice,GpuSelectionSubmission& out);
     struct TemporalKey {
         uint32_t metadata=0, instanceToken=0, primitive=0, pass=0;
         uint64_t revision=0;
@@ -288,7 +302,8 @@ private:
                   const std::vector<GpuSceneInstance>& instances,
                   const GpuPassConfig& config,uint64_t frameSerial,
                   GpuSelectionSubmission& out,bool checkedCaster,
-                  const SpatialDiagnosticInput* spatialInput=nullptr);
+                  const SpatialDiagnosticInput* spatialInput=nullptr,
+                  const BatchMaskSlice* batchMask=nullptr);
     struct Buffers {
         gfx::BufferHandle instances, ranges, counters, indirect, casterOffsets;
         size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0, casterOffsetBytes=0;
