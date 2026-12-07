@@ -76,6 +76,34 @@ public:
         return true;
     }
     enum class MotionCheck { Clear, Obstructed, OwnershipFault };
+    // Conservative clear aperture between the two fully open landing leaves.
+    // This is the leaf gap, not a proof of a traversable landing or a nav link.
+    std::optional<world::Bounds> landingAperture(const Controller& controller,uint32_t floor)const{
+        if(!spatial_||faulted_||!published_||!layout_||
+           !controller.readyAt(floor)||preflight(controller)!=MotionCheck::Clear)return {};
+        const auto pair=layout_->landingDoorPair(floor);
+        if(!pair)return {};
+        auto boundsFor=[&](const std::string& node)->std::optional<world::Bounds>{
+            const auto it=ids_.find(node);
+            if(it==ids_.end()||it->second.empty())return {};
+            auto box=leases_.at(it->second.front()).bounds;
+            for(auto id:it->second){
+                const auto& b=leases_.at(id).bounds;
+                box.min={fxMin(box.min.x,b.min.x),fxMin(box.min.y,b.min.y),fxMin(box.min.z,b.min.z)};
+                box.max={fxMax(box.max.x,b.max.x),fxMax(box.max.y,b.max.y),fxMax(box.max.z,b.max.z)};
+            }
+            return box;
+        };
+        const auto a=boundsFor(pair->negative),b=boundsFor(pair->positive);
+        if(!a||!b)return {};
+        world::Bounds gap{
+            {fxMax(a->min.x,b->min.x),fxMax(a->min.y,b->min.y),fxMax(a->min.z,b->min.z)},
+            {fxMin(a->max.x,b->max.x),fxMin(a->max.y,b->max.y),fxMin(a->max.z,b->max.z)}};
+        if(pair->alongX){gap.min.x=a->max.x;gap.max.x=b->min.x;}
+        else{gap.min.z=a->max.z;gap.max.z=b->min.z;}
+        if(!valid(gap))return {};
+        return gap;
+    }
     // Query only committed geometry under the existing world owner phase.
     // The motor supplies the complete body bounds, not just its origin.
     bool admitsPassenger(const Controller& controller,const world::Bounds& body,
