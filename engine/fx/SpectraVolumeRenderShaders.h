@@ -3,6 +3,15 @@
 #include <string>
 #include "SpectraFunctionalRenderShaders.h"
 namespace aiverse::spectra::volume::render_shaders {
+// WebGL has no compute backend; do not materialize GPU-only sources.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kBody="";
+inline const std::string kMetalSource{},kGLSLSource{};
+inline std::string functionalVariant(std::string,bool,bool=false){return {};}
+inline const std::string kFunctionalMetalSource{},kFunctionalGLSLSource{};
+inline const std::string kBatchMetalSource{},kBatchGLSLSource{};
+inline const std::string kHybridMetalSource{},kHybridGLSLSource{};
+#else
 inline constexpr const char* kBody=R"VOL(
 struct MediumField {float4 optical;float scatter;};
 #if !defined(FUNCTIONAL_VOLUME)
@@ -417,6 +426,7 @@ inline const std::string kHybridMetalSource{};
 inline const std::string kHybridMetalSource=functionalVariant(kMetalSource,true,true);
 #endif
 inline const std::string kHybridGLSLSource=functionalVariant(kGLSLSource,false,true);
+#endif
 inline const char* const kMetal=kMetalSource.c_str();
 inline const char* const kGLSL=kGLSLSource.c_str();
 }

@@ -14,6 +14,17 @@
 #include "engine/render/GiGpuSmallSceneShaders.h"
 #include "engine/render/GiGpuVulkanShaders.h"
 #include "engine/fx/SpectraFxCrystalParticleShaders.h"
+#include "engine/fx/SpectraFxComputeShaders.h"
+#include "engine/fx/SpectraGpuShaders.h"
+#include "engine/fx/SpectraParticleDepositShaders.h"
+#include "engine/fx/SpectraParticleVolumeShaders.h"
+#include "engine/fx/SpectraVolumeParticleSortShaders.h"
+#include "engine/fx/SpectraVolumeGpuShaders.h"
+#include "engine/fx/SpectraVolumeRenderShaders.h"
+#include "engine/fx/SpectraFunctionalRenderShaders.h"
+#include "engine/fx/SpectraFxGpuAlphaSort.h"
+#include "engine/fx/SpectraFxGpuCompaction.h"
+#include "engine/fx/SpectraVolumetricParticleShaders.h"
 #include "engine/render/GeometryClipmapMacroCompositeShaders.h"
 #include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include <fstream>
@@ -62,7 +73,61 @@ constexpr bool raySourceContract(){
     return true;
 }
 static_assert(raySourceContract());
+constexpr const char* kSpectraNativeComputeSources[]={
+    aiverse::fx::kSpectraFxComputeGLSL,aiverse::fx::kSpectraFxComputeMetal,
+    aiverse::fx::kSpectraFxAlphaSortMetal,aiverse::fx::kSpectraFxCompactMetal,
+    aiverse::spectra::shaders::kGLSL,aiverse::spectra::shaders::kMetal,
+    aiverse::spectra::shaders::kCompactAllocationGLSL,aiverse::spectra::shaders::kCompactAllocationMetal,
+    aiverse::spectra::volume::deposition::glsl,aiverse::spectra::volume::deposition::metal,
+    aiverse::spectra::volume_coupling::glsl,aiverse::spectra::volume_coupling::metal,
+    aiverse::spectra::volume_sort::glsl,aiverse::spectra::volume_sort::metal,
+    aiverse::spectra::volume::shaders::kBody,
+    aiverse::spectra::volume::render_shaders::kBody,
+    aiverse::spectra::volume::render_shaders::kFunctionalSampler
+};
+constexpr bool spectraComputeStorageContract(){
+    for(const auto* source:kSpectraNativeComputeSources){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0')return false;
+#else
+        if(!source||std::string_view(source).size()<100)return false;
+#endif
+    }
+    return true;
+}
+static_assert(spectraComputeStorageContract());
 int main(int argc,char** argv) {
+    namespace volume=aiverse::spectra::volume;
+    namespace volumeRender=aiverse::spectra::volume::render_shaders;
+    const std::string* volumeSources[]={
+        &volume::shaders::kMetalSource,&volume::shaders::kGLSLSource,
+        &volumeRender::kMetalSource,&volumeRender::kGLSLSource,
+        &volumeRender::kFunctionalMetalSource,&volumeRender::kFunctionalGLSLSource,
+        &volumeRender::kBatchMetalSource,&volumeRender::kBatchGLSLSource,
+        &volumeRender::kHybridMetalSource,&volumeRender::kHybridGLSLSource
+    };
+    for(const auto* source:volumeSources){
+#if defined(__EMSCRIPTEN__)
+        if(!source->empty()){
+            std::cerr<<"FAIL SpectraFX compute volume source retained\n";return 1;
+        }
+#else
+        if(source->size()<1000){
+            std::cerr<<"FAIL SpectraFX compute volume source missing\n";return 1;
+        }
+#endif
+    }
+#if defined(__EMSCRIPTEN__)
+    if(!volumeRender::functionalVariant("unused",false,true).empty()){
+        std::cerr<<"FAIL SpectraFX Web volume variant generated\n";return 1;
+    }
+#endif
+    if(std::string_view(aiverse::spectra::shaders::kProceduralBillboardGLSLVertex).empty()||
+       std::string_view(aiverse::spectra::shaders::kProceduralBillboardGLSLFragment).empty()||
+       std::string_view(aiverse::spectra::volumetric_particles::vertex).empty()||
+       std::string_view(aiverse::spectra::volumetric_particles::fragment).empty()){
+        std::cerr<<"FAIL portable SpectraFX raster shader missing\n";return 1;
+    }
     const auto rtGlsl=rtrefl::glslKernel(32),rtMetal=rtrefl::mslKernel(32);
 #if defined(__EMSCRIPTEN__)
     if(!rtGlsl.empty()||!rtMetal.empty()||!rtrefl::glslKernelCommon(32).empty()||

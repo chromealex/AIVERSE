@@ -26,6 +26,9 @@ kernel void cs_main(uint id [[thread_position_in_grid]],device Particle* particl
 }
 )METAL";
 #endif
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* glsl = "";
+#else
 inline constexpr const char* glsl=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct Particle {vec4 positionAge,velocityLife,tint,size;};
@@ -45,4 +48,5 @@ void main(){
  p.velocityLife.xyz=mix(p.velocityLife.xyz,v,u.control.x);particles[id]=p;
 }
 )GLSL";
+#endif
 }

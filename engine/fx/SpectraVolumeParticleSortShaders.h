@@ -39,6 +39,9 @@ kernel void cs_main(uint id [[thread_position_in_grid]],
 }
 )MSL";
 #endif
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* glsl = "";
+#else
 inline constexpr const char* glsl=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct Record {float x,y,z,u,v;uint rgba;float g0,g1,g2,g3;};
@@ -73,4 +76,5 @@ void main(){
  if(id<count&&keys[id].index<count)outputRecords[id]=records[keys[id].index];
 }
 )GLSL";
+#endif
 }
