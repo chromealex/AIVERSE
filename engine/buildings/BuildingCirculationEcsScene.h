@@ -60,6 +60,25 @@ public:
         });
         return true;
     }
+    // Opt-in authored, vacant lift using this same ECS owner and advance()
+    // path. The caller supplies authoritative obstruction sensing. Existing
+    // procedural boarding/command geometry is deliberately not reused.
+    bool attachAuthored(World& ecs,world::SpatialWorld& spatial,nav::Mesh* navmesh,
+                        const Json& doc,uint32_t feature,
+                        const BuildingLiftAuthoredCollision::Ids& ids,
+                        uint64_t sceneId,BuildingCirculationScene::ObstructionProbe probe,
+                        std::string* error=nullptr,
+                        const BuildingCirculationCheckpoint* restored=nullptr){
+        const BuildingCirculationCheckpoint empty{};
+        if(ecs_||!sceneId||(restored&&!restored->riders.empty())||
+           !validatePassengers(ecs,sceneId,restored?*restored:empty)){
+            if(error)*error="Authored lift needs a vacant ECS scene";return false;
+        }
+        if(!scene_.attachAuthored(spatial,navmesh,doc,feature,ids,std::move(probe),error,restored))return false;
+        ecs_=&ecs;sceneId_=sceneId;lastPublishComplete_=true;
+        commandAuthority_.reset();return true;
+    }
+    bool callAuthored(uint32_t floor){return ecs_&&scene_.callAuthored(floor);}
     bool attachLandingDoors(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                             const std::map<BuildingLiftDoorKey,BuildingLiftDoorIds>& ids,
                             std::string* error=nullptr){
@@ -106,7 +125,7 @@ public:
     bool configureAuthenticatedCommands(OwnsActor owns,AtLanding landing,
                                         std::string* error=nullptr){
         if(!ecs_||!scene_.attached()||scene_.faulted()||
-           !owns||!landing){
+           scene_.authoredMode()||!owns||!landing){
             if(error)*error="ECS lift command policy requires a live scene and both guards";
             return false;
         }
@@ -221,7 +240,7 @@ public:
                                std::vector<uint8_t>& out,
                                std::string* error=nullptr)const{
         if(!ecs_||!scene_.attached()||scene_.faulted()||
-           !lastPublishComplete_||sceneId_==0){
+           scene_.authoredMode()||!lastPublishComplete_||sceneId_==0){
             if(error)*error="Cannot publish lift frame before owner commit";
             return false;
         }
@@ -249,6 +268,7 @@ public:
     }
     void detach(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                 bool clearPassengers=true){
+        if(!scene_.usesSpatialWorld(spatial)){scene_.fault(navmesh);return;}
         commandAuthority_.reset(); // drops authenticated callbacks before detaching their world
         // Clear only the caller's old ECS attachment markers. Game owner
         // remains responsible for safe despawn/relocation at unload.

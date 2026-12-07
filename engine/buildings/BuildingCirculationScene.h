@@ -7,6 +7,8 @@
 #include "engine/buildings/BuildingCirculationHost.h"
 #include "engine/buildings/BuildingLiftColliderOwner.h"
 #include "engine/buildings/BuildingLiftDoorOwner.h"
+#include "engine/buildings/BuildingLiftAuthoredCollision.h"
+#include <memory>
 #include <engine/systems/RuntimeBuildingGenerator.h>
 #include <functional>
 #include <map>
@@ -94,6 +96,45 @@ public:
         return true;
     }
 
+    // Exclusive imported-geometry mode, initially vacant. The obstruction
+    // callback belongs to the existing authoritative owner, not a client.
+    // No generated collision, boarding, navigation links or network admission.
+    bool attachAuthored(world::SpatialWorld& spatial,nav::Mesh* navmesh,
+                        const Json& doc,uint32_t feature,
+                        const BuildingLiftAuthoredCollision::Ids& ids,
+                        ObstructionProbe probe,std::string* error=nullptr,
+                        const BuildingCirculationCheckpoint* restored=nullptr){
+        auto fail=[&](const char* why){if(error)*error=why;return false;};
+        if(attached_||!probe)return fail("Authored lift requires an unused scene and obstruction probe");
+        auto layout=BuildingLiftAuthoredLayout::read(doc["motion"],feature,error);
+        BuildingCirculationHost staged;
+        if(!layout||!staged.initializeAuthored(*layout,feature,error))return false;
+        if(restored&&(!restored->riders.empty()||!staged.restoreCheckpoint(*restored)))
+            return fail("Invalid vacant authored checkpoint");
+        auto owner=std::make_unique<BuildingLiftAuthoredCollision>();
+        if(!owner->attach(spatial,doc,feature,staged.lifts().at(feature),ids,
+                [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
+            return fail("Authored lift collision registration failed");
+        host_=std::move(staged);authored_=std::move(owner);authoredWorld_=&spatial;
+        authoredFeature_=feature;obstructionProbe_=std::move(probe);
+        attached_=true;faulted_=false;
+        if(error)error->clear();
+        return true;
+    }
+    bool authoredMode()const noexcept{return bool(authored_);}
+    bool usesSpatialWorld(const world::SpatialWorld& spatial)const noexcept{
+        return !authored_||authoredWorld_==&spatial;
+    }
+    const BuildingLiftAuthoredFrame* authoredFrame()const noexcept{
+        return authored_&&!faulted_&&authored_->published()?&*authored_->published():nullptr;
+    }
+    bool callAuthored(uint32_t floor){
+        if(!authored_||faulted_||!host_.riderBindings().empty())return false;
+        const auto& lift=host_.lifts().at(authoredFeature_);
+        return lift.snapshot().passengerCount==0&&lift.readyAt(lift.snapshot().currentFloor)&&
+            host_.callLift(authoredFeature_,floor);
+    }
+
     // Optional physical landing doors: game supplies collision IDs from its
     // own allocation pool. Open landings contain no door leaf AABBs.
     // The scene remains usable without doors for headless/server prototypes,
@@ -101,7 +142,7 @@ public:
     bool attachDoors(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                      const std::map<BuildingLiftDoorKey,BuildingLiftDoorIds>& ids,
                      std::string* error=nullptr){
-        if(!attached_||faulted_||doors_.enabled()){
+        if(!attached_||faulted_||authored_||doors_.enabled()){
             if(error)*error="Scene unavailable or doors already attached";
             return false;
         }
@@ -109,7 +150,7 @@ public:
                              ids,width_,depth_,origin_,yaw_,error);
     }
     bool doorsOpenAt(uint32_t feature,uint32_t floor)const {
-        if(!attached_||faulted_)return false;
+        if(!attached_||faulted_||authored_)return false; // imported boarding not admitted
         const auto it=host_.lifts().find(feature);
         return it!=host_.lifts().end()&&it->second.readyAt(floor)&&
                (!doors_.enabled()||doors_.openAt(feature,floor));
@@ -127,6 +168,28 @@ public:
             result.error=(!attached_?"Circulation scene is not attached":
                 faulted_?"Circulation scene needs collision reconciliation":
                 "Tick delta must be 1..1000ms");
+            return result;
+        }
+        if(authored_){
+            auto fail=[&](const char* why){
+                result.published=false;result.error=why;faulted_=true;
+                if(navmesh)navmesh->markAllDirty();
+                return result;
+            };
+            if(!usesSpatialWorld(spatial)||!obstructionProbe_||!host_.riderBindings().empty()||
+               host_.lifts().size()!=1||!host_.lifts().contains(authoredFeature_))
+                return fail("Authored lift owner or occupancy invalid");
+            const auto& lift=host_.lifts().at(authoredFeature_);
+            if(lift.snapshot().passengerCount)return fail("Authored passenger admission unavailable");
+            if(lift.snapshot().phase==BuildingLiftPhase::Closing&&
+               obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor))
+                host_.interruptLiftDoorClosing(authoredFeature_);
+            result.tick=host_.advance(elapsedMs);
+            if(!authored_->synchronize(host_.lifts().at(authoredFeature_),
+                    [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
+                return fail("Authored lift collision publication failed");
+            result.publishedPlatforms=result.tick.platformMovements;
+            result.navDirty=navmesh&&navmesh->dirty();
             return result;
         }
         // Door closing is fail-closed for gameplay: with physical landing
@@ -180,7 +243,7 @@ public:
     // collision-backed nav::Source. No implicit rebuilding on the render
     // thread. A stale nav revision will otherwise reject route queries.
     bool rebuildNavigation(const nav::Mesh& mesh,std::string* error=nullptr){
-        if(!attached_||faulted_||mesh.dirty()){
+        if(!attached_||faulted_||authored_||mesh.dirty()){
             if(error)*error="Circulation scene unavailable or navmesh dirty";
             return false;
         }
@@ -191,6 +254,14 @@ public:
     // building collision, assets and ECS entities remain owned by the game.
     void detach(world::SpatialWorld& spatial,nav::Mesh* navmesh){
         if(!attached_)return;
+        if(authored_){
+            if(!usesSpatialWorld(spatial)){fault(navmesh);return;}
+            if(!authored_->detach([navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);})&&navmesh)
+                navmesh->markAllDirty();
+            authored_.reset();authoredWorld_=nullptr;authoredFeature_=0;
+            host_.clear();attached_=false;faulted_=false;obstructionProbe_={};
+            return;
+        }
         doors_.detach(spatial,navmesh);
         std::vector<uint32_t> ids;
         for(const auto& [feature,lift]:host_.lifts()){
@@ -215,6 +286,9 @@ private:
     BuildingCirculationHost host_;
     BuildingLiftColliderOwner colliders_;
     BuildingLiftDoorOwner doors_;
+    std::unique_ptr<BuildingLiftAuthoredCollision> authored_;
+    world::SpatialWorld* authoredWorld_=nullptr;
+    uint32_t authoredFeature_=0;
     ObstructionProbe obstructionProbe_;
     Vec3 origin_{};
     float width_=0,depth_=0;

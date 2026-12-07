@@ -1,6 +1,6 @@
 #pragma once
 // Imported geometry publication into the existing SpatialWorld. No controller,
-// independent tick, ECS or alternate solver. Bounded staged-copy prototype.
+// independent tick, ECS or alternate solver. Sparse owner-phase box batches.
 #include "engine/buildings/BuildingLiftAuthoredPose.h"
 #include "engine/world/SpatialWorld.h"
 #include <map>
@@ -60,21 +60,16 @@ public:
         }catch(const std::invalid_argument&){return false;}
         if(ids.size()!=boxes.size())return false;
         std::map<uint32_t,world::Bounds> desired;
-        if(!build(*frame,boxes,ids,desired)||spatial.colliders().size()>8192||
-           desired.size()>8192-spatial.colliders().size())return false;
-        for(const auto& [id,b]:desired){(void)b;if(spatial.colliderGeneration(id))return false;}
-        // Stage privately; no reader can observe partial registration. This
-        // intentionally uses the legacy full-copy path, not a hot-path claim.
-        const auto version=spatial.mutationVersion();
-        world::SpatialWorld staged=spatial;
+        if(!build(*frame,boxes,ids,desired))return false;
+        std::vector<world::BoxUpdate> updates;updates.reserve(desired.size());
         std::map<uint32_t,Lease> leases;
         for(const auto& [id,b]:desired){
-            if(!staged.add({id,b}))return false;
-            leases.emplace(id,Lease{id,staged.colliderGeneration(id),b});
+            updates.push_back({id,0,b});
+            leases.emplace(id,Lease{id,0,b});
         }
-        // Finish allocations before committing.
         auto savedIds=ids;
-        if(!spatial.publishCopyIfCurrent(std::move(staged),version))return false;
+        if(!spatial.applyBoxBatch(updates))return false;
+        for(auto& [id,l]:leases)l.generation=spatial.colliderGeneration(id);
         spatial_=&spatial;layout_=std::move(layout);boxes_=std::move(boxes);ids_=std::move(savedIds);
         leases_=std::move(leases);published_=std::move(frame);
         for(const auto& [id,l]:leases_){(void)id;dirty(l.bounds);}
@@ -95,17 +90,15 @@ public:
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
         if(changed.empty()){published_=std::move(frame);return true;}
-        if(spatial_->colliders().size()>8192)return fail();
-        const auto version=spatial_->mutationVersion();
-        world::SpatialWorld staged=*spatial_;
-        auto next=leases_;
+        std::vector<world::BoxUpdate> updates;updates.reserve(changed.size());
+        for(auto id:changed)updates.push_back({id,leases_.at(id).generation,desired.at(id)});
+        if(!spatial_->applyBoxBatch(updates))return fail();
         for(auto id:changed){
-            if(!staged.removeIfGeneration(id,next.at(id).generation)||!staged.add({id,desired.at(id)}))return fail();
-            next.at(id)={id,staged.colliderGeneration(id),desired.at(id)};
+            auto& l=leases_.at(id);dirty(l.bounds);
+            l={id,spatial_->colliderGeneration(id),desired.at(id)};
+            dirty(l.bounds);
         }
-        if(!spatial_->publishCopyIfCurrent(std::move(staged),version))return fail();
-        for(auto id:changed){dirty(leases_.at(id).bounds);dirty(next.at(id).bounds);}
-        leases_=std::move(next);published_=std::move(frame);
+        published_=std::move(frame);
         return true;
     }
     // Explicit teardown before SpatialWorld destruction or restore. Never

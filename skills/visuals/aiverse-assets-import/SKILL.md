@@ -50,3 +50,5 @@ For synthetic sliding elevator doors, use lift_doors.py with the shared cabin/sh
 Synthetic authored lift motion uses lift_motion_layout.py and BuildingLiftAuthoredLayout with the existing BuildingLiftController. Millimetre local reference poses, platform bottom datum and explicit stop masks; do not create a second phase machine. Presentation binding only until the existing host/collider owner is adapted and verified.
 
 Synthetic authored lift collision uses collision_layout and BuildingLiftAuthoredCollision with the existing controller and SpatialWorld. It is an opt-in bounded staged-copy prototype; use host-reserved IDs and navigation invalidation, never duplicate generated colliders. Host fault/restore, live obstruction and actual integration remain separate.
+
+Authored vacant lifts may use BuildingCirculationEcsScene::attachAuthored with a reviewed immutable collision layout and authoritative obstruction callback. Sparse SpatialWorld box updates avoid copying unrelated geometry. Do not mix generated and imported colliders or enable unverified passenger/replica routes.

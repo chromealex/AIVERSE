@@ -110,7 +110,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4f in progress: sparse generation-checked box batch and exclusive vacant authored lift mode in existing ECS circulation owner.",
+      "note": "H15c.4f sparse generation-checked SpatialWorld box batch and opt-in vacant authored ECS scene mode; host adoption pending.",
       "evidence": []
     },
     "architecture": {
@@ -182,7 +182,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual prior 11/11 native CTests verified from logs. New native and Python cases queued in run 47803676311 at 770875f5; no new PASS claimed.",
+      "note": "Prior 13 CTests and 19 Python tests verified. New sparse and authored ECS tests authored, execution pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -213,7 +213,9 @@
         "tests/building_lift_authored.cpp",
         "tools/importers/bim/test_lift_motion_layout.py",
         "tests/building_lift_authored_collision.cpp",
-        "tools/importers/bim/test_lift_collision_fixture.py"
+        "tools/importers/bim/test_lift_collision_fixture.py",
+        "tests/building_lift_authored_ecs.cpp",
+        "tests/spatial_box_batch.cpp"
       ]
     },
     "handoff": {
