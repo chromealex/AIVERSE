@@ -76,6 +76,25 @@ public:
         return true;
     }
     enum class MotionCheck { Clear, Obstructed, OwnershipFault };
+    // Query only committed geometry under the existing world owner phase.
+    // The motor supplies the complete body bounds, not just its origin.
+    bool admitsPassenger(const Controller& controller,const world::Bounds& body,
+                         Fixed feetTolerance)const{
+        if(!spatial_||faulted_||!published_||!layout_||
+           preflight(controller)!=MotionCheck::Clear||
+           !layout_->supportsPassenger(controller,body.min,body.max,feetTolerance))return false;
+        // Conservative full-volume clearance against authored cabin/door/
+        // shaft boxes. Touching the floor is allowed, penetration is not.
+        for(const auto& [id,lease]:leases_){
+            (void)id;
+            const auto& c=lease.bounds;
+            if(body.min.x<c.max.x&&body.max.x>c.min.x&&
+               body.min.y<c.max.y&&body.max.y>c.min.y&&
+               body.min.z<c.max.z&&body.max.z>c.min.z)return false;
+        }
+        return true;
+    }
+
     // Read-only preflight of a temporary controller; caller holds the same
     // exclusive world phase through subsequent publication.
     MotionCheck preflight(const Controller& controller)const{
