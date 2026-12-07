@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from ifc_stair_dimensions import stair_dimensions
 from ifc_stair_geometry import extract_stair_geometry
+from ifc_slab_openings import slab_openings
 
 VERSION = "0.8.5"
 MAX_BYTES = 64 * 1024 * 1024
@@ -262,6 +263,13 @@ def extract(model, placement, unit_scale, np):
         except Exception as exc:
             reject(d,exc)
     storey_rows = {row["id"]:row for row in out["storeys"]}
+    voids, void_diagnostics = slab_openings(model.by_type("IfcRelVoidsElement"), prism, ancestor, guid,
+                                            storey_rows, ids | {d["openingId"] for d in out["doors"]})
+    if len(voids) > 2048:
+        raise ValueError("slab opening output budget")
+    if voids:
+        out["slabOpenings"] = voids
+    diagnostics.extend(void_diagnostics)
     space_bounds = {row["id"]:row["bounds"] for row in out["spaces"]}
     # An IFC landing is never inferred from proximity. These are explicit
     # semantic associations; a host must still validate its own plan.

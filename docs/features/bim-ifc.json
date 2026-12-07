@@ -22,7 +22,10 @@
     "docs/agent-handoffs/bim-ifc-stage4a.md",
     "tools/importers/bim/ifc_stair_geometry.py",
     "tools/importers/bim/test_ifc_stair_geometry.py",
-    "docs/agent-handoffs/bim-ifc-stage4b.md"
+    "docs/agent-handoffs/bim-ifc-stage4b.md",
+    "tools/importers/bim/ifc_slab_openings.py",
+    "tools/importers/bim/test_ifc_slab_openings.py",
+    "docs/agent-handoffs/bim-ifc-stage4c.md"
   ],
   "traits": {
     "editable": false,
@@ -33,7 +36,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2b narrow explicit straight stair solid evidence; no clearance, slab void or passability inferred.",
+      "note": "H15c.2c explicit rectangular slab through-void evidence only; no mesh subtraction or inferred connectivity.",
       "evidence": []
     },
     "architecture": {
@@ -105,14 +108,15 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H15c.2b focused geometry and synthetic representation adapter 5/5 PASS; full parser and integration not run.",
+      "note": "H15c.2c isolated through-void and synthetic relation tests 3/3 PASS; real parser/full integration not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
         "tools/importers/bim/test_ifc_boundaries.py",
         "tools/importers/bim/test_ifc_vertical.py",
         "tools/importers/bim/test_ifc_stair_dimensions.py",
-        "tools/importers/bim/test_ifc_stair_geometry.py"
+        "tools/importers/bim/test_ifc_stair_geometry.py",
+        "tools/importers/bim/test_ifc_slab_openings.py"
       ]
     },
     "handoff": {
@@ -123,7 +127,8 @@
         "docs/agent-handoffs/bim-ifc-stage2.md",
         "docs/agent-handoffs/bim-ifc-stage3.md",
         "docs/agent-handoffs/bim-ifc-stage4a.md",
-        "docs/agent-handoffs/bim-ifc-stage4b.md"
+        "docs/agent-handoffs/bim-ifc-stage4b.md",
+        "docs/agent-handoffs/bim-ifc-stage4c.md"
       ]
     },
     "documentation": {
