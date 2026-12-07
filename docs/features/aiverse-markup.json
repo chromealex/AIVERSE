@@ -70,7 +70,10 @@
     "apps/studio-web/src/panels/GameMarkup.css",
     "apps/studio-web/src/panels/GamePanel.tsx",
     "apps/studio-web/src/types.ts",
-    "apps/studio-web/src/mock.ts"
+    "apps/studio-web/src/mock.ts",
+    "apps/studio-web/src/panels/gameMarkupGeometry.ts",
+    "apps/studio-web/tests/gameMarkupGeometry.test.mjs",
+    "apps/studio-web/package.json"
   ],
   "traits": {
     "editable": true,
