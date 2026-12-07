@@ -128,6 +128,23 @@ public:
     const BuildingLiftAuthoredFrame* authoredFrame()const noexcept{
         return authored_&&!faulted_&&authored_->published()?&*authored_->published():nullptr;
     }
+    // Native owner opt-in; admission and actor collision synchronization
+    // are responsibilities of the existing ECS/physics owner.
+    bool enableAuthoredPassengers(){
+        if(!authored_||faulted_||!host_.riderBindings().empty())return false;
+        authoredPassengers_=true;return true;
+    }
+    bool authoredPassengerLanding(uint32_t feature,uint32_t floor)const{
+        if(!authoredPassengers_||!authoredFrame()||feature!=authoredFeature_)return false;
+        const auto& lift=host_.lifts().at(feature);
+        return lift.readyAt(floor);
+    }
+    bool requestAuthoredDestination(uint32_t feature,uint32_t floor){
+        if(!authoredPassengers_||!authoredFrame()||feature!=authoredFeature_)return false;
+        const auto& lift=host_.lifts().at(feature);
+        return lift.readyAt(lift.snapshot().currentFloor)&&
+            host_.requestLiftDestination(feature,floor);
+    }
     bool callAuthored(uint32_t floor){
         if(!authored_||faulted_||!host_.riderBindings().empty())return false;
         const auto& lift=host_.lifts().at(authoredFeature_);
@@ -176,14 +193,16 @@ public:
                 if(navmesh)navmesh->markAllDirty();
                 return result;
             };
-            if(!usesSpatialWorld(spatial)||!obstructionProbe_||!host_.riderBindings().empty()||
+            if(!usesSpatialWorld(spatial)||!obstructionProbe_||(!authoredPassengers_&&!host_.riderBindings().empty())||
                host_.lifts().size()!=1||!host_.lifts().contains(authoredFeature_))
                 return fail("Authored lift owner or occupancy invalid");
             using MotionCheck=BuildingLiftAuthoredCollision::MotionCheck;
             uint32_t remaining=elapsedMs;
             while(remaining){
                 const auto& lift=host_.lifts().at(authoredFeature_);
-                if(lift.snapshot().passengerCount)return fail("Authored passenger admission unavailable");
+                if(lift.snapshot().passengerCount!=host_.riderBindings().size()||
+                   (!authoredPassengers_&&lift.snapshot().passengerCount))
+                    return fail("Authored passenger ownership invalid");
                 const bool closing=lift.snapshot().phase==BuildingLiftPhase::Closing;
                 auto preview=lift;
                 bool reopen=closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor);
@@ -223,6 +242,10 @@ public:
                     tick.platformMovements.begin(),tick.platformMovements.end());
                 result.publishedPlatforms.insert(result.publishedPlatforms.end(),
                     tick.platformMovements.begin(),tick.platformMovements.end());
+                result.tick.riderMovements.insert(result.tick.riderMovements.end(),
+                    tick.riderMovements.begin(),tick.riderMovements.end());
+                result.publishedRiders.insert(result.publishedRiders.end(),
+                    tick.riderMovements.begin(),tick.riderMovements.end());
                 remaining-=step;
             }
             result.navDirty=navmesh&&navmesh->dirty();
@@ -294,7 +317,7 @@ public:
             if(!usesSpatialWorld(spatial)){fault(navmesh);return;}
             if(!authored_->detach([navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);})&&navmesh)
                 navmesh->markAllDirty();
-            authored_.reset();authoredWorld_=nullptr;authoredFeature_=0;
+            authored_.reset();authoredWorld_=nullptr;authoredFeature_=0;authoredPassengers_=false;
             host_.clear();attached_=false;faulted_=false;obstructionProbe_={};
             return;
         }
@@ -325,6 +348,7 @@ private:
     std::unique_ptr<BuildingLiftAuthoredCollision> authored_;
     world::SpatialWorld* authoredWorld_=nullptr;
     uint32_t authoredFeature_=0;
+    bool authoredPassengers_=false;
     ObstructionProbe obstructionProbe_;
     Vec3 origin_{};
     float width_=0,depth_=0;
