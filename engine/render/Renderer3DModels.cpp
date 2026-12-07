@@ -1994,6 +1994,34 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
 void Renderer3D::drawModel(const ModelDraw& d) {
     drawModelImpl(d,true);
 }
+bool Renderer3D::submitCheckedSunVsmResidentPacket(const strata::ResidentViewPacket& packet,
+        const Model& original,const mat4& world,uint32_t layers){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!dev_||!sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
+       !geometryMainView_||auxiliaryModelPass_||probeBakePass_||modelSubmissionMainEncoded_||
+       sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
+       !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
+       gpuAuthoredDrawEnabled_||modelInstancingEnabled_||capture_||modelPacketTap_||
+       rayTracingSceneEnabled()||automaticAoCaptureActive()||
+       !packet.matchesExactReceiver(*dev_,original,sunVsmAudience_.view,world,
+           viewProj_,sceneW_,sceneH_,clipDepthZeroToOne()))return false;
+    ModelDraw source;source.model=&original;source.world=world;source.layers=layers;
+    source.sunVsmStaticCaster=true;
+    captureSunVsmModel(source);
+    // The full-resolution original is the only caster identity. The alias
+    // contains the exact same oriented triangles, so even if cohort or
+    // shader admission fails it remains a valid conventional indexed draw.
+    ModelDraw colour;colour.model=&packet.model();colour.world=world;
+    colour.layers=layers;colour.flags=kDrawStatic;
+    const auto first=modelItems_.size();
+    drawModelImpl(colour,false);
+    for(size_t i=first;i<modelItems_.size();++i)
+        if(modelItems_[i].model==colour.model)modelItems_[i].sunVsmResidentPacket=&packet;
+    return true;
+#else
+    (void)packet;(void)original;(void)world;(void)layers;return false;
+#endif
+}
 void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     // Resolve the exact owner wind parameters BEFORE capturing the source.
     // Recursive resubmission preserves the caller's capture policy; never
@@ -4613,12 +4641,21 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
+    bool exactResidentReceiver=false;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(dev_&&it.sunVsmResidentPacket&&!instanced&&sunVsmCheckedBorrowing()&&
+       it.sunVsmResidentPacket->view()==sunVsmAudience_.view&&
+       &it.sunVsmResidentPacket->model()==it.model&&it.sunVsmResidentPacket->current(*dev_)&&
+       it.prim&&it.rigid&&it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
+       !it.gpuIndexed.valid()&&!it.gpuLodAvailable)
+        exactResidentReceiver=true;
+#endif
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
     if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
        !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
-       !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
+       (!it.model->hasPortableImageAlias()||exactResidentReceiver)&&!it.materialRole&&!it.particleSide&&
        (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
        (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
        (!it.mat->shaderGraph||it.sunVsmCertifiedWind)&&!it.paletteMaterials){
@@ -4627,7 +4664,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto savedError=modelError_;
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
-        if((!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
+        if(!exactResidentReceiver&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
             const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
             if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
@@ -4988,7 +5025,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(it.model->hasPortableImageAlias())++macroSurfaceRayBudget_.stats.portableDraws;
     }else {
         bool encoded=false;
-        if (phase==1 && !virtualReceiver && !gpuInstances && it.model->hasPortableImageAlias() &&
+        if (phase==1 && !virtualReceiver && !gpuInstances && !it.sunVsmResidentPacket &&
+            it.model->hasPortableImageAlias() &&
             dev_->info().backend==gfx::Backend::Metal && (count==1 || (count>1 && (it.flags&kDrawStatic))) &&
             instData_.size()>=36) {
             struct MeshDraw { float instance[36]; mat4 view; ModelMaterialUniforms material; };
@@ -5038,6 +5076,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(sunVsmColourPass_&&phase==1){
         if(virtualReceiver){
             ++sunVsmLightingStats_.modelDraws;
+            if(exactResidentReceiver)++sunVsmLightingStats_.residentStrataModelDraws;
             if(animatedVsmBatch){++sunVsmLightingStats_.animatedInstancedDraws;
                 sunVsmLightingStats_.animatedInstanceMembers+=count;}
             if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;

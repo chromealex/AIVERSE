@@ -103,6 +103,7 @@ namespace strata {
     class GpuMetadataScene;
     class GpuClusterCulling;
     class PortableSource;
+    class ResidentViewPacket;
 }
 
 class GiMainGpuBridge;
@@ -911,6 +912,7 @@ public:
         double borrowCohortCompareUs=0;
         size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
         size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
+        uint64_t residentStrataModelDraws=0; // actual exact indexed VSM receiver draws
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
@@ -1195,6 +1197,12 @@ public:
     GpuWarmStats gpuWarmStats() const noexcept;
     bool warmModelPipelines(const Model& model, const std::vector<Material>* materials = nullptr);
     void drawModel(const ModelDraw& d);
+    // Explicit native checked borrower route. Retain the immutable packet
+    // and its original/sidecar through all CPU consumers and the GPU fence.
+    // False means no source capture or colour submission; caller may draw
+    // the original once. Exact leaf coverage only, not a coarse LOD path.
+    bool submitCheckedSunVsmResidentPacket(const strata::ResidentViewPacket&,
+        const Model& original,const mat4& world,uint32_t layers=1);
     // Diagnostic-only per-ModelDraw Strata preflight (legacy draws untouched).
     // Only GeometryScene's opt-in native static scene calls this in Stage 10.
     // No render pass, GPU commands, source cache or ECS state is mutated.
@@ -2706,6 +2714,9 @@ private:
         bool sunVsmCertifiedVertexStream=false; // current draw's explicit content/bounds certificate
         bool sunVsmCertifiedShaderPose=false;
         bool sunVsmCertifiedWind=false;
+        // Set only by the explicit checked borrower entry point, never
+        // copied from a public ModelDraw or inferred from a portable alias.
+        const strata::ResidentViewPacket* sunVsmResidentPacket=nullptr;
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.
         gfx::BufferHandle vertexOverride{};
