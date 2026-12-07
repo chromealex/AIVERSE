@@ -182,7 +182,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 5d records exact implementation SHA, actual local tests and native workflow.",
+      "note": "Stage 5e records implementation SHA and real isolated assembly tests plus prior native orientation CI.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -200,7 +200,8 @@
         "docs/agent-handoffs/bim-ifc-stage5a.md",
         "docs/agent-handoffs/bim-ifc-stage5b.md",
         "docs/agent-handoffs/bim-ifc-stage5c.md",
-        "docs/agent-handoffs/bim-ifc-stage5d.md"
+        "docs/agent-handoffs/bim-ifc-stage5d.md",
+        "docs/agent-handoffs/bim-ifc-stage5e.md"
       ]
     },
     "documentation": {
