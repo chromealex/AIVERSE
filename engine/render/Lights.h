@@ -40,6 +40,7 @@ class LocalVsmCasterPages;
 struct LocalVsmLegacyLightMapState;
 struct LocalShadowProjectionSet;
 struct LocalShadowRequest;
+struct LocalVsmSurfacePacket;
 
 enum class IndirectQuality { Off, Mobile, High };
 
@@ -216,6 +217,7 @@ public:
     const mat4& spotShadowMatrix() const { return spotVP_; }
     // Current-frame borrow, after the ordinary spot pass; no Luma ownership.
     bool acceptLocalVsmLightMap(const LocalVsmCasterPages& owner);
+    bool buildLocalVsmSurfacePacket(const LocalVsmCasterPages& owner,LocalVsmSurfacePacket& out)const;
     bool localVsmGroundRequests(const LocalShadowProjectionSet&,std::vector<LocalShadowRequest>& out)const;
     void clearLocalVsmLightMap()noexcept{localVsmMap_.reset();}
     void renderMap();            // Renderer3D::render, before the main pass (own render pass)
