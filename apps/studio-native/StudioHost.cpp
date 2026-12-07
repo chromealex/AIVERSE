@@ -34,6 +34,7 @@
 #include "apps/studio-native/StudioWorldProcessesEditing.h"
 #include "apps/studio-native/StudioHumanLookDocument.h"
 #include "apps/studio-native/StudioGameInput.h"
+#include "apps/studio-native/StudioMarkupDraft.h"
 #include "apps/studio-native/StudioBuildingGeneration.h"
 #include "apps/studio-native/StudioBuildingPanelPreview.h"
 #include "apps/studio-native/StudioTerrainGeometry.h"
@@ -1049,6 +1050,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     gameFrameTime_ = 0;
 }
 void StudioHost::stopGame() {
+    gameMarkupPreview_.reset();
     if (!game_) return;
     buildingGraphOverlayScene_=0;
     session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
@@ -1151,7 +1153,9 @@ void StudioHost::pollScriptChanges() {
 void StudioHost::tickGame() {
     const double now = platform_.now(), dt = gameFrameTime_ > 0 ? now - gameFrameTime_ : 0;
     gameFrameTime_ = now;
-    if (!game_) {session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});return;}
+    if (!game_) {gameMarkupPreview_.reset();session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});return;}
+    game_->pollMarkupCapture();
+    if(gameMarkupPreview_&&gameMarkupPreview_->lease!=game_->markupLease())gameMarkupPreview_.reset();
     const auto invalidate=[&]{
         if(!wpLiveSnapshot_.getBool("active"))return;
         const bool planet=wpLiveSnapshot_.getStr("topology")=="planet";
@@ -5904,6 +5908,88 @@ bool StudioHost::handleHostMethod(const Json& req) {
     });
     if (method == "studio.gameScriptLog") return answer([&] { return game_ ? game_->scriptLog(false) : Json::array(); });
     if (method == "studio.gameDevices") return answer([&] { return studioGameDevices(); });
+    if (method=="studio.gameMarkup") return answer([&] {
+        if(!game_||params.getStr("expectedProject")!=session_->workspace().project.dir||
+           params.getStr("expectedEpoch")!=std::to_string(game_->runtimeEpoch()))
+            throw std::runtime_error("MARKUP Game project or runtime changed");
+        const auto action=params.getStr("action");
+        Json result=Json::object();
+        if(action=="start") {
+            if(!gamePlacement_.visible||!platform_.surfaceDrawable(StudioSurface::Game))
+                throw std::runtime_error("Show the Game viewport before starting MARKUP");
+            if(!game_->beginMarkupCapture())
+                throw std::runtime_error(game_->markupCaptureError().empty()?"MARKUP is already active. Close it or wait for its lease to expire.":game_->markupCaptureError());
+            gameMarkupPreview_.reset();
+        } else {
+            const auto lease=params.getStr("lease");
+            if(lease.empty()||lease.size()>48||lease!=game_->markupLease()) {
+                if(action=="status"||action=="close") {
+                    result.set("active",Json::fromBool(false));
+                    result.set("ready",Json::fromBool(false));
+                    result.set("error",Json::string(game_->markupCaptureError()));
+                    return result;
+                }
+                throw std::runtime_error("MARKUP lease expired or changed");
+            }
+            if(action=="close") {
+                gameMarkupPreview_.reset();
+                if(!game_->endMarkupCapture())throw std::runtime_error("Game owner refused to resume. Retry Close or Stop the game.");
+            } else {
+                if(!game_->renewMarkupLease(lease))throw std::runtime_error("MARKUP lease expired");
+                if(action!="status") {
+                    const auto* frame=game_->markupFrame();
+                    if(!frame)throw std::runtime_error("MARKUP frame is not ready");
+                    if(action=="frame") {
+                        auto image=markup::attachmentImage(frame->key,frame->rgba,{},1280);
+                        if(!image)throw std::runtime_error("MARKUP frame conversion failed");
+                        auto png=encodePng(image->rgba,image->width,image->height);
+                        if(png.empty()||png.size()>8u*1024u*1024u)throw std::runtime_error("MARKUP image limit exceeded");
+                        result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                        result.set("width",Json::number(int64_t(image->width)));
+                        result.set("height",Json::number(int64_t(image->height)));
+                    } else if(action=="preview") {
+                        gameMarkupPreview_.reset();
+                        const auto draft=studioMarkupDraft(*frame,params["draft"]);
+                        const auto text=markup::agentClipboardText(draft.annotation,{frame->key,frame->tick,{}});
+                        auto image=markup::attachmentImage(frame->key,frame->rgba,draft.annotation.strokes,1280);
+                        if(!text||!image)throw std::runtime_error("MARKUP export rejected by work or data limits");
+                        markup::applyRedactions(*image,draft.redactions.rects());
+                        auto png=encodePng(image->rgba,image->width,image->height);
+                        if(png.empty()||png.size()>8u*1024u*1024u)throw std::runtime_error("MARKUP export image limit exceeded");
+                        auto scrubbed=markup::scrubText("Studio Game View\n"+*text,draft.redactions.terms());
+                        auto id=std::to_string(++gameMarkupPreviewSerial_);
+                        result.set("previewId",Json::string(id));
+                        result.set("text",Json::string(scrubbed));
+                        result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                        gameMarkupPreview_=GameMarkupPreview{lease,std::move(id),std::move(scrubbed),std::move(png)};
+                    } else if(action=="copyText"||action=="copyImage") {
+                        if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
+                           gameMarkupPreview_->id!=params.getStr("previewId"))
+                            throw std::runtime_error("Prepare and review a new MARKUP preview first");
+                        if(action=="copyText") {
+                            platform::setClipboardText(gameMarkupPreview_->text);
+                            result.set("message",Json::string("Text clipboard write requested. Select the preview text if clipboard is unavailable."));
+                        } else {
+                            const auto& png=gameMarkupPreview_->png;
+                            if(!platform::setClipboardPng(std::vector<uint8_t>(png.begin(),png.end())))
+                                throw std::runtime_error("Image clipboard unavailable on this host");
+                            result.set("message",Json::string("Annotated image copied."));
+                        }
+                    } else throw std::runtime_error("Unknown MARKUP operation");
+                }
+            }
+        }
+        result.set("active",Json::fromBool(game_->markupActive()));
+        result.set("ready",Json::fromBool(game_->markupFrame()!=nullptr));
+        result.set("lease",Json::string(game_->markupLease()));
+        result.set("error",Json::string(game_->markupCaptureError()));
+        if(const auto* frame=game_->markupFrame()) {
+            result.set("epoch",Json::string(std::to_string(frame->key.epoch)));
+            result.set("serial",Json::string(std::to_string(frame->key.serial)));
+            result.set("tick",Json::string(std::to_string(frame->tick)));
+        }
+        return result;
+    });
     if (method == "studio.gameStart" || method == "studio.gameStop" || method == "studio.gameState" ||
         method == "studio.gameControl" || method == "studio.gameDevice") return answer([&] {
         auto ensureGame = [&] { if (!game_) game_ = std::make_unique<StudioGameSurface>(platform_.createDevice(StudioSurface::Game)); };
