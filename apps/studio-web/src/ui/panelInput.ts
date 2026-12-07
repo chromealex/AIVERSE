@@ -37,7 +37,9 @@ export class PanelInput {
   private generation=0;
   private pointerId:number|null=null;
   private needsReset=false;
-  constructor(private invoke:PanelInputInvoke,private options:PanelInputOptions){}
+  private invoke:PanelInputInvoke;
+  private options:PanelInputOptions;
+  constructor(invoke:PanelInputInvoke,options:PanelInputOptions){this.invoke=invoke;this.options=options;}
   // Install capture listeners on one element; returns the detach function.
   attach(element:HTMLElement|SVGElement){
     if(element instanceof HTMLElement&&element.tabIndex<0)element.tabIndex=0;
@@ -144,8 +146,10 @@ export class PanelInput {
 // Push-to-talk session for one panel viewport: grammar once, then start → poll until done (or cancel).
 export class PanelVoice {
   private timer:ReturnType<typeof setTimeout>|undefined;
-  constructor(private invoke:PanelVoiceInvoke,private options:{panel:string;viewport:string;
-    onEvents:(events:PanelInputEvent[])=>void;onPhase?:(reply:PanelVoiceReply)=>void;onError?:(error:unknown)=>void}){}
+  private invoke:PanelVoiceInvoke;
+  private options:{panel:string;viewport:string;
+    onEvents:(events:PanelInputEvent[])=>void;onPhase?:(reply:PanelVoiceReply)=>void;onError?:(error:unknown)=>void};
+  constructor(invoke:PanelVoiceInvoke,options:PanelVoice['options']){this.invoke=invoke;this.options=options;}
   private call(action:'grammar'|'start'|'poll'|'stop'|'cancel',extra:{commands?:PanelVoiceCommand[];language?:string}={}){
     return this.invoke('studio.panelInput.voice',{panel:this.options.panel,viewport:this.options.viewport,action,...extra});
   }
