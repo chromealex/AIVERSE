@@ -289,7 +289,7 @@ public:
     // Explicit isolated calibration frame; do not invoke inside a render
     // pass or live draw traversal. Repeated calls alternate whole groups.
     bool stepStrataSpatialBatchCalibration(gfx::Device& device,
-        const std::string& sourceKey,const strata::GpuPassConfig& pass);
+        const std::string& sourceKey,const strata::GpuPassConfig& pass,bool scheduleTrial=true);
     bool strataVulkanGpuIndirectEnabled() const {
         return strataVulkanGpuIndirectEnabled_;
     }
