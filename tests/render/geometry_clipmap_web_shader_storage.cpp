@@ -6,8 +6,36 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 using namespace aiverse::render;
+// The source stubs are deliberately non-null and independent of comment opt-out.
+constexpr const char* kTerrainNativeOnlySources[]={
+    shaders::kTerrainFarControlMSL,
+    shaders::kGeometryClipmapMSL,
+    shaders::kGeometryClipmapTransitionMSL,
+    shaders::kTerrainMacroCombinedReliefMSL,
+    shaders::kTerrainMacroCompositeSlotsMSL,
+    shaders::kTerrainMacroGrainMSL,
+    shaders::kTerrainMacroReliefGuardMSL,
+    shaders::kTerrainMacroResidualMSL,
+    shaders::kGeometryClipmapPbrFragmentMSL,
+    shaders::kTerrainVirtualUniformMSL,
+    shaders::kTerrainVirtualTapMSL,
+    shaders::kTerrainVirtualColorMSL,
+    shaders::kTerrainVirtualFeedbackMSL
+};
+constexpr bool terrainNativeStorageContract(){
+    for(const auto* source:kTerrainNativeOnlySources){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0')return false;
+#else
+        if(!source||std::string_view(source).size()<100)return false;
+#endif
+    }
+    return true;
+}
+static_assert(terrainNativeStorageContract());
 int main(int argc,char** argv){
     if(argc!=2)return 2;
     std::ofstream out(argv[1],std::ios::binary);
@@ -29,6 +57,10 @@ int main(int argc,char** argv){
     };
     using Phase=macro::TileModelPass;
     try{
+#if defined(__EMSCRIPTEN__)
+        if(!shaders::terrainMacroResidualSourceMsl().empty())
+            throw std::logic_error("Web generated residual MSL");
+#endif
         for(bool seam:{false,true}){
             check(shaders::geometryClipmapPbrShaderSource(seam));
             for(bool feedback:{false,true}){

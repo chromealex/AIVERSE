@@ -29,6 +29,9 @@ uint terrainControlReadFar(highp sampler2D nearMap,highp sampler2D farMap,
     return outsideWord;
 }
 )GLSL";
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kTerrainFarControlMSL="";
+#else
 inline constexpr const char* kTerrainFarControlMSL=R"MSL(
 struct U4 {
     int4 farWindows[24];
@@ -55,6 +58,7 @@ static uint terrainControlReadFar(texture2d<float,access::read> nearMap,
     return outsideWord;
 }
 )MSL";
+#endif
 
 // Direct PBR and feedback use slot 7; virtual color uses slot 13, after
 // the six canonical VT atlas/table slots. U4 is shared in every variant.

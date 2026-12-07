@@ -259,6 +259,9 @@ MacroRayHit terrainMacroTraceResidual(TerrainMacroResidualRay r,
     return hit;
 }
 )GLSL";
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kTerrainMacroResidualMSL="";
+#else
 inline constexpr const char* kTerrainMacroResidualMSL=R"MSL(
 struct TerrainMacroResidualSlot {
     float4 rows;
@@ -513,6 +516,7 @@ static MacroRayHit terrainMacroTraceResidual(texture2d_array<float,access::read>
     return hit;
 }
 )MSL";
+#endif
 
 inline std::string terrainMacroResidualSourceGlsl() {
     auto kernel=std::string(kTerrainMacroResidualGLSL);
@@ -526,6 +530,9 @@ inline std::string terrainMacroResidualSourceGlsl() {
     kernel.replace(at,end-at+1,anchor);return kernel;
 }
 inline std::string terrainMacroResidualSourceMsl() {
+#if defined(__EMSCRIPTEN__)
+    return {};
+#else
     auto kernel=std::string(kTerrainMacroResidualMSL);
     auto anchor=terrainMacroArrayAnchorMsl();
     terrainVirtualReplace(anchor,"terrainMacroAnchorHeight(","terrainMacroResidualSourceHeight(");
@@ -535,6 +542,7 @@ inline std::string terrainMacroResidualSourceMsl() {
     const auto end=kernel.find(';',at);
     if(at==std::string::npos||end==std::string::npos)throw std::logic_error("Terrain residual anchor prototype");
     kernel.replace(at,end-at+1,anchor);return kernel;
+#endif
 }
 
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(

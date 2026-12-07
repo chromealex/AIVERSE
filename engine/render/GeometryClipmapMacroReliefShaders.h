@@ -75,6 +75,9 @@ bool terrainMacroReliefEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec2 d
         all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
 }
 )GLSL";
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kTerrainMacroReliefGuardMSL="";
+#else
 inline constexpr const char* kTerrainMacroReliefGuardMSL=R"MSL(
 static bool terrainMacroReliefEligible(constant U2& u,TerrainControlDecoded c,int2 cell,
         float2 p,float2 dx,float2 dy,float3 n,TerrainMacroGrainSlot mp,float2 uv,float2 ux,float2 uy) {
@@ -98,6 +101,7 @@ static bool terrainMacroReliefEligible(constant U2& u,TerrainControlDecoded c,in
         all(frac>float2(margin))&&all(frac<float2(1.0f-margin));
 }
 )MSL";
+#endif
 
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
         bool transition,bool vt,bool far,macro::TileModelPass phase) {

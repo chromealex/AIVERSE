@@ -99,6 +99,9 @@ void main() {
 }
 )GLSL";
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kGeometryClipmapPbrFragmentMSL="";
+#else
 inline constexpr const char* kGeometryClipmapPbrFragmentMSL=R"MSL(
 struct U2 {
     float4 palette[32];
@@ -180,6 +183,7 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U1& f [[buffer(2)]],
     return float4(rtsEncodeScene(rtsToneScene(col,f.skyColor.w>0.5)),1.0);
 }
 )MSL";
+#endif
 
 struct GeometryClipmapPbrShaderSource {std::string vertex,fragment,metal;};
 inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transition) {

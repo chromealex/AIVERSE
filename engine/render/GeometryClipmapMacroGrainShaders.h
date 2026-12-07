@@ -63,6 +63,9 @@ bool terrainMacroGrainEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec2 dx
         all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
 }
 )GLSL";
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kTerrainMacroGrainMSL="";
+#else
 inline constexpr const char* kTerrainMacroGrainMSL=R"MSL(
 struct TerrainMacroGrainSlot {
     float4 metric,detail; uint4 keys; float4 grain,shape,view,pigment;
@@ -88,6 +91,7 @@ static bool terrainMacroGrainEligible(constant U2& u,TerrainControlDecoded c,int
         all(frac>float2(margin))&&all(frac<float2(1.0f-margin));
 }
 )MSL";
+#endif
 
 // None is the main native colour path; the other three are scratch
 // permutations. Base never changes depth. Candidate only certifies a

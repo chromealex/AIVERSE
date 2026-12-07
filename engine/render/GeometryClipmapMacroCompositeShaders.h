@@ -125,6 +125,9 @@ bool terrainMacroCompositeEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec
     return margin<0.5&&all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
 }
 )GLSL";
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kTerrainMacroCompositeSlotsMSL="";
+#else
 inline constexpr const char* kTerrainMacroCompositeSlotsMSL=R"MSL(
 static bool terrainMacroHasComposite(TerrainMacroGrainSlot s) {
     return s.keys.w!=0u&&s.pigment.z==1.0f;
@@ -148,4 +151,5 @@ static bool terrainMacroCompositeEligible(constant U2& u,TerrainControlDecoded c
     return margin<0.5f&&all(f>float2(margin))&&all(f<float2(1.0f-margin));
 }
 )MSL";
+#endif
 } // namespace aiverse::render::shaders
