@@ -67,7 +67,10 @@
     "engine/physics/StaticBoxOrientation.h",
     "tests/physics/static_box_orientation.cpp",
     "tests/physics/static_box_oriented_scene.cpp",
-    "docs/agent-handoffs/bim-ifc-stage5d.md"
+    "docs/agent-handoffs/bim-ifc-stage5d.md",
+    "tools/importers/bim/stair_assembly.py",
+    "tools/importers/bim/test_stair_assembly.py",
+    "docs/agent-handoffs/bim-ifc-stage5e.md"
   ],
   "traits": {
     "editable": false,
@@ -78,7 +81,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3d optional rigid oriented boxes through existing static batch and Scene; no SDK runtime adoption.",
+      "note": "H15c.3e in progress: explicit synthetic stair assembly, shared mesh/collision generation, individual owner IDs.",
       "evidence": []
     },
     "architecture": {
@@ -88,7 +91,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Oriented descriptor API and two focused fixtures authored; native CI result pending.",
+      "note": "Native CI 47791874548 at 49c726a15de49b10c1721773b8c556253992d4f5 passed 9/9; current assembly offline, SDK adoption pending.",
       "evidence": []
     },
     "skill": {
