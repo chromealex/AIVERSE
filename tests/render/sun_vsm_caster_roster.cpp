@@ -252,13 +252,15 @@ void sharedCasterCohort(){
     secondary.begin();
     AIVERSE_TEST_CHECK(secondary.add(b)&&secondary.add(a)&&secondary.exclude(y)&&secondary.exclude(x));
     AIVERSE_TEST_CHECK(cohort.matches(secondary,10)&&!cohort.matches(secondary,11));
+    AIVERSE_TEST_CHECK(cohort.compare(secondary,11)==SunVsmCohortComparison::Fence);
+    AIVERSE_TEST_CHECK(cohort.drawCount()==2&&cohort.exclusionCount()==2&&cohort.recordStorageBytes()>0);
     secondary.refuse(SunVsmCasterRefusal::Incomplete);
-    AIVERSE_TEST_CHECK(!cohort.matches(secondary,10));
+    AIVERSE_TEST_CHECK(cohort.compare(secondary,10)==SunVsmCohortComparison::Refused);
     secondary.begin();AIVERSE_TEST_CHECK(secondary.add(a)&&secondary.add(b)&&secondary.exclude(x));
-    AIVERSE_TEST_CHECK(!cohort.matches(secondary,10));
+    AIVERSE_TEST_CHECK(cohort.compare(secondary,10)==SunVsmCohortComparison::Exclusion);
     secondary.begin();++b.geometryRevision;
     AIVERSE_TEST_CHECK(secondary.add(a)&&secondary.add(b)&&secondary.exclude(x)&&secondary.exclude(y));
-    AIVERSE_TEST_CHECK(!cohort.matches(secondary,10));
+    AIVERSE_TEST_CHECK(cohort.compare(secondary,10)==SunVsmCohortComparison::Record);
     auto terrain=record(3,0,false);terrain.layout=SunVsmCasterLayout::Terrain;
     terrain.sourceGeneration=1;terrain.terrainVertexCount=4;terrain.terrainFence=10;
     terrain.terrainMorph={0,5,0,10,20};

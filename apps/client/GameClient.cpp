@@ -1412,6 +1412,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     std::optional<render::SunVsmWorldBounds> lensSunVsmBounds;
     uint64_t lensSunVsmEpoch=0;
     bool lensSunVsmFixedTerrain=false;
+    uint64_t lensSunVsmVisualEpoch=0;
+    std::weak_ptr<const render::SunVsmPagePublication> lensSunVsmPublication;
     const render::SunVsmAudience lensSunVsmPrimary{1,3,1,UINT32_MAX,0};
     if (sim_) {
         if (planet()) { // orbit camera -> view-world Camera; space is black
@@ -1780,6 +1782,17 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if(!owner||!owner->stats().roster.complete||
                owner->stats().refusal!=render::SunVsmCasterRefusal::None)
                 lensSunVsmBounds.reset();
+            else if(lensSunVsmFixedTerrain&&!worldScene_&&!cavernsVisual_&&
+                r3d_->sunVsmLightingStats().admitted){
+                const char* checked=std::getenv("AIVERSE_VSM_CHECKED_LENS");
+                const auto epoch=view_->publishedVisualFrame().id;
+                if(checked&&std::strcmp(checked,"1")==0&&
+                   view_->sunVsmCheckedReplayEligible(*scene_,gs.grid,time_,epoch,sunVsmViewRevision_)&&
+                   lensModelSnapshot_->canSubmitFinalizedModels(r3d_->modelRenderPolicyOverrides())){
+                    lensSunVsmPublication=r3d_->publishSunVsmForViews(epoch);
+                    lensSunVsmVisualEpoch=epoch;
+                }
+            }
         }
         sunVsmPolicy.reset();
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
@@ -1842,10 +1855,28 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             !hybridAoFrame_.rejected&&lensModelSnapshot_->dropped()==0&&
             !worldScene_&&!cavernsVisual_&&!planet();
         fx_->retainVolumeViews(lensCameras_->host().entities());
+        std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> checkedLensPolicy;
         auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
+                checkedLensPolicy.reset();
                 if(lensSunVsmBounds&&lensSunVsmFixedTerrain&&camera.visibilityMask==UINT32_MAX)
                     renderer.setSunVsmFixedTerrainBase(true);
+                if(!lensSunVsmPublication.expired()&&lensSunVsmVisualEpoch==visualId.presentationFrame&&
+                   !secondaryAoCoverage&&!camera.camera.obliqueClip&&camera.visibilityMask==UINT32_MAX&&
+                   !worldScene_&&!cavernsVisual_&&spectator_&&
+                   view_->sunVsmCheckedReplayEligible(*scene_,mod().state(*sim_).grid,time_,
+                       visualId.presentationFrame,sunVsmViewRevision_)){
+                    auto policy=renderer.modelRenderPolicyOverrides();
+                    policy.lod=policy.multiDraw=policy.gpuAuthored=false;
+                    if(snapshot.canSubmitFinalizedModels(policy)){
+                        checkedLensPolicy.emplace(renderer,policy);
+                        auto audience=lensSunVsmPrimary;audience.view=camera.entity.packed();
+                        audience.layers=camera.visibilityMask;
+                        if(!renderer.requestCheckedBorrowedSunVsmLighting(lensSunVsmPublication,
+                               audience,visualId.presentationFrame,lensSunVsmEpoch))
+                            checkedLensPolicy.reset();
+                    }
+                }
                 if(worldScene_ && !planet())
                     worldScene_->draw(renderer,world::Cell{0,0,0},1);
                 if(cavernsVisual_ && !planet())cavernsVisual_->draw(renderer);
@@ -1862,10 +1893,30 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 renderer.lights.replayPrepared(lensLightingSnapshot);
                 // Re-submit final pose/material/attachment packets directly.
                 // GameView::draw and MotionWeave::update are NOT repeated.
-                snapshot.submit(renderer,camera.entity.packed());
+                if(renderer.sunVsmCheckedBorrowing()){
+                    // Fixed terrain independently enumerated by GameView.
+                    // All remaining model/mesh packets replay once, exactly.
+                    snapshot.submitGeometry(renderer);
+                    if(!snapshot.submitFinalizedModels(renderer)){
+                        renderer.rejectSunVsmCasterSource();
+                        // Geometry was already submitted; replay only models.
+                        snapshot.forEachFallback([&](const render::ModelDraw& d){renderer.drawModel(d);});
+                        snapshot.forEachPrepared([&](const view::View& source,const view::Object& packet){
+                            source.submitOne(renderer,packet,camera.entity.packed());
+                        });
+                    }
+                }else snapshot.submit(renderer,camera.entity.packed());
             };
         auto afterLens=[&](const render::EcsCameraView& camera,
                      render::Renderer3D& renderer,int width,int height) {
+                if(checkedLensPolicy&&std::getenv("AIVERSE_LENS_LOG")){
+                    const auto& st=renderer.sunVsmLightingStats();
+                    std::fprintf(stderr,"[lens vsm] view=%llu matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu\n",
+                        static_cast<unsigned long long>(camera.entity.packed()),int(st.borrowCohortMatched),
+                        int(st.admitted),unsigned(st.borrowCohortResult),st.borrowCohortRecords,
+                        st.borrowCohortExclusions,st.borrowCohortCompareUs,st.borrowCohortCpuBytes);
+                }
+                checkedLensPolicy.reset();
                 // The already updated particle population is reprojected
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_->renderPrepared(camera.camera,renderer.viewProj(),
@@ -1876,9 +1927,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     if(auto* post=lensCameras_->host().postFx().prismaForView(camera.entity))
                         fx_->contributeVolumes(*post,camera.entity.packed());
             };
-        // Feedback-only benchmark integration. Secondary cameras still
-        // select their own colour LOD and use conventional shadow maps.
-        // Never promote this advisory demand into a caster certificate.
+        // Independent feedback remains active even when the narrow checked
+        // replay is refused. Ordinary production cameras are unchanged.
         const auto result=lensSunVsmBounds?
             lensCameras_->renderPreparedWithSunVsmFeedback(*lensModelSnapshot_,visualId,float(dt),
                 lensSunVsmPrimary,*lensSunVsmBounds,lensSunVsmEpoch,submitLens,{},afterLens,secondaryAoCoverage):

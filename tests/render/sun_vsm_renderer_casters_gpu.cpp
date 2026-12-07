@@ -266,7 +266,9 @@ struct Fixture {
                 submit();renderer.render(output,&prisma);
                 const auto stats=renderer.sunVsmLightingStats();
                 AIVERSE_TEST_CHECK(stats.admitted&&stats.borrowedPages&&stats.meshDraws>0&&stats.modelDraws>0&&
-                    stats.borrowCohortChecked&&stats.borrowCohortMatched);
+                    stats.borrowCohortChecked&&stats.borrowCohortMatched&&
+                    stats.borrowCohortResult==uint8_t(SunVsmCohortComparison::Match)&&
+                    stats.borrowCohortRecords>0&&stats.borrowCohortCpuBytes>0);
                 const auto* owner=renderer.sunVsmCasterPages();
                 AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0&&
                     owner->stats().dynamicDepth.pagesRendered==0);
@@ -284,7 +286,8 @@ struct Fixture {
                 renderer.render(output,&prisma);
                 const auto mismatch=renderer.sunVsmLightingStats();
                 AIVERSE_TEST_CHECK(mismatch.borrowCohortChecked&&!mismatch.borrowCohortMatched&&
-                    !mismatch.admitted&&!mismatch.borrowedPages);
+                    !mismatch.admitted&&!mismatch.borrowedPages&&
+                    mismatch.borrowCohortResult==uint8_t(SunVsmCohortComparison::Count));
                 renderer.resolvePrisma();gpu.endPass();
                 AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
 

@@ -1109,7 +1109,7 @@ bool Renderer3D::requestCheckedBorrowedSunVsmLighting(std::weak_ptr<const SunVsm
         const SunVsmAudience& audience,uint64_t ownerPublication,uint64_t worldEpoch,uint64_t alphaEpoch){
     auto publication=source.lock();
     if(!dev_||!publication||!publication->cohort.valid()||!sunVsmCasterPages_||
-       !sunVsmCasterPages_->sameFenceOwner(*dev_)||modelLodEnabled_)return false;
+       !sunVsmCasterPages_->sameFenceOwner(*dev_)||!sunVsmCasterPages_->ownsPublication(*publication)||modelLodEnabled_)return false;
     const bool fixedTerrain=publication->cohort.hasFixedTerrain();
     if(fixedTerrain&&!sunVsmFixedTerrainEye(cam_.eye()))return false;
     if(!requestBorrowedSunVsmLighting(source,audience,ownerPublication,worldEpoch))return false;
@@ -1496,7 +1496,15 @@ void Renderer3D::renderSunVsmCasterPages() {
                publication->readable(*dev_,sunVsmAudience_,sunVsmBorrowOwner_,sunVsmBorrowEpoch_)){
                 auto& roster=sunVsmCasterPages_->roster();
                 collectSunVsmImmediateCasters(roster);
-                sunVsmBorrowMatched_=publication->cohort.matches(roster,dev_->gpuSubmissionFence());
+                const auto started=std::chrono::steady_clock::now();
+                const auto result=publication->cohort.compare(roster,dev_->gpuSubmissionFence());
+                sunVsmLightingStats_.borrowCohortCompareUs=
+                    std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-started).count();
+                sunVsmLightingStats_.borrowCohortResult=uint8_t(result);
+                sunVsmLightingStats_.borrowCohortRecords=publication->cohort.drawCount();
+                sunVsmLightingStats_.borrowCohortExclusions=publication->cohort.exclusionCount();
+                sunVsmLightingStats_.borrowCohortCpuBytes=publication->cohort.recordStorageBytes();
+                sunVsmBorrowMatched_=result==SunVsmCohortComparison::Match;
             }
             sunVsmLightingStats_.borrowCohortMatched=sunVsmBorrowMatched_;
         }

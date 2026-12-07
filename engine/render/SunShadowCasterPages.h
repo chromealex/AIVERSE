@@ -415,6 +415,9 @@ private:
 // Exact bounded CPU depth identity. This is intentionally not a hash and
 // does not certify that the host enumerated all source owners. A host must
 // independently certify completeness for each replay. No GPU sidecars escape.
+enum class SunVsmCohortComparison : uint8_t {
+    Match, Unavailable, Fence, Refused, Count, InvalidRecord, Record, Exclusion, Allocation
+};
 class SunVsmCasterCohort {
     std::vector<SunVsmCasterDraw> draws_;
     std::vector<std::array<float,6>> exclusions_;
@@ -450,24 +453,41 @@ public:
     bool hasFixedTerrain()const noexcept{
         return valid_&&std::any_of(draws_.begin(),draws_.end(),[](const auto& d){return d.terrainFixedBase;});
     }
-    bool matches(const SunVsmCasterRoster& candidate,uint64_t fence)const{
-        if(!valid_||fence!=fence_||candidate.stats().refusal!=SunVsmCasterRefusal::None||
-           candidate.draws().size()!=draws_.size()||
-           candidate.excludedWorldBounds().size()!=exclusions_.size())return false;
-        for(const auto& d:candidate.draws())if(!eligible(d,fence))return false;
+    size_t drawCount()const noexcept{return draws_.size();}
+    size_t exclusionCount()const noexcept{return exclusions_.size();}
+    // CPU vector storage only; shared animation allocations and allocator
+    // overhead are not included. This is not a GPU memory measurement.
+    size_t recordStorageBytes()const noexcept{
+        return draws_.capacity()*sizeof(SunVsmCasterDraw)+exclusions_.capacity()*sizeof(std::array<float,6>);
+    }
+    SunVsmCohortComparison compare(const SunVsmCasterRoster& candidate,uint64_t fence)const{
+        using Result=SunVsmCohortComparison;
+        if(!valid_)return Result::Unavailable;
+        if(fence!=fence_)return Result::Fence;
+        if(candidate.stats().refusal!=SunVsmCasterRefusal::None)return Result::Refused;
+        if(candidate.draws().size()!=draws_.size())return Result::Count;
+        if(candidate.excludedWorldBounds().size()!=exclusions_.size())return Result::Exclusion;
+        for(const auto& d:candidate.draws())if(!eligible(d,fence))return Result::InvalidRecord;
         try{
-            std::vector<const SunVsmCasterDraw*> sorted;sorted.reserve(draws_.size());
-            for(const auto& d:candidate.draws())sorted.push_back(&d);
-            std::sort(sorted.begin(),sorted.end(),[](auto x,auto y){return *x<*y;});
-            for(size_t i=0;i<draws_.size();++i)
-                if(draws_[i]<*sorted[i]||*sorted[i]<draws_[i])return false;
+            auto same=[](const auto& a,const auto& b){return !(a<b)&&!(b<a);};
+            // Identically ordered submissions avoid a temporary sort.
+            if(!std::equal(draws_.begin(),draws_.end(),candidate.draws().begin(),same)){
+                std::vector<const SunVsmCasterDraw*> sorted;sorted.reserve(draws_.size());
+                for(const auto& d:candidate.draws())sorted.push_back(&d);
+                std::sort(sorted.begin(),sorted.end(),[](auto x,auto y){return *x<*y;});
+                for(size_t i=0;i<draws_.size();++i)
+                    if(!same(draws_[i],*sorted[i]))return Result::Record;
+            }
             std::vector<std::array<float,6>> boxes;boxes.reserve(exclusions_.size());
             for(const auto& b:candidate.excludedWorldBounds()){
-                if(!b.valid())return false;
+                if(!b.valid())return Result::Exclusion;
                 boxes.push_back(boxKey(b));
             }
-            std::sort(boxes.begin(),boxes.end());return boxes==exclusions_;
-        }catch(...){return false;}
+            std::sort(boxes.begin(),boxes.end());return boxes==exclusions_?Result::Match:Result::Exclusion;
+        }catch(...){return Result::Allocation;}
+    }
+    bool matches(const SunVsmCasterRoster& candidate,uint64_t fence)const{
+        return compare(candidate,fence)==SunVsmCohortComparison::Match;
     }
 };
 
@@ -553,6 +573,7 @@ public:
     const SunVsmCasterPageStats& stats()const{return stats_;}
     // Only the same-fence primary owner may survive an explicit receiver-only
     // replay. Do not retain history across arbitrary unrequested frames.
+    bool ownsPublication(const SunVsmPagePublication& p)const noexcept{return publication_.get()==&p;}
     bool sameFenceOwner(const gfx::Device& d)const noexcept{
         return atlasDevice_==&d&&lastFence_&&lastFence_==d.gpuSubmissionFence();
     }

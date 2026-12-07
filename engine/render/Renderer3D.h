@@ -903,6 +903,9 @@ public:
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
         bool borrowedPages=false,secondaryFeedbackPreservedPrimary=false;
         bool borrowCohortChecked=false,borrowCohortMatched=false;
+        uint8_t borrowCohortResult=1; // SunVsmCohortComparison::Unavailable
+        size_t borrowCohortRecords=0,borrowCohortExclusions=0,borrowCohortCpuBytes=0;
+        double borrowCohortCompareUs=0;
         size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
         size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
     };
