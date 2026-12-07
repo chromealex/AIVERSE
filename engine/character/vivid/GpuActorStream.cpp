@@ -166,6 +166,10 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     // Allocate instance-owned CPU weights before allocating GPU resources;
     // after this point publication uses only noexcept moves/assignments.
     std::vector<float> actorWeights(targets,0.0f);
+    // Bound the optional cache identity snapshot to 256 KiB per actor.
+    // Larger assets retain conservative per-dispatch invalidation.
+    std::vector<float> shadowWeights;
+    if(targets<=65536)shadowWeights.resize(targets);
     gfx::BufferDesc desc{};
     desc.type=gfx::BufferType::Storage;
     desc.usage=vividWeightUsage(device);
@@ -203,6 +207,8 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     model_=&model;
     shared_=std::move(asset);
     weights_=std::move(actorWeights);
+    shadowPublishedWeights_=std::move(shadowWeights);
+    shadowContentRevision_=0;shadowPublishedNormalize_=false;
     shadowEnvelopeReady_=shadowStreamOffset(model,*shared_,shadowLocalOffset_,shadowHasSkin_);
     shadowGeometryRevision_=model.geometryRevision;
     shadowSourceGeneration_=shadowEnvelopeReady_?nextShadowSourceGeneration():0;
@@ -269,6 +275,18 @@ bool GpuActorStream::dispatch(const FaceFrame& face,
     // consumer relies on ordered queue/barrier semantics.
     lastEncodedFence_=device_->gpuSubmissionFence();
     if(device_->info().backend==gfx::Backend::Vulkan&&!lastEncodedFence_)return false;
+    // Current-frame validity is independent of content identity. The two
+    // immutable compute programs and exact weights (including direction
+    // normalization mode) reproduce the same position stream when unchanged.
+    // Only successful encodes can publish; a failed encode never advances it.
+    if(!shadowContentRevision_||shadowPublishedWeights_.size()!=weights_.size()||
+       shadowPublishedNormalize_!=normalizeDirections||
+       !std::equal(weights_.begin(),weights_.end(),shadowPublishedWeights_.begin())){
+        shadowContentRevision_=frame;
+        if(shadowPublishedWeights_.size()==weights_.size())
+            std::copy(weights_.begin(),weights_.end(),shadowPublishedWeights_.begin());
+        shadowPublishedNormalize_=normalizeDirections;
+    }
     lastCompletedFrame_=frame;
     error_.clear();
     return true;
@@ -290,7 +308,7 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
     // Existing callers need no extra VSM field wiring. Never overwrite an
     // explicit host certificate; only advertise our own proof when the
     // actual successful stream belongs to this exact submission and model.
-    if(shadowEnvelopeReady_&&shadowSourceGeneration_&&lastEncodedFence_&&
+    if(shadowEnvelopeReady_&&shadowSourceGeneration_&&shadowContentRevision_&&lastEncodedFence_&&
        lastEncodedFence_==device_->gpuSubmissionFence()&&device_->gpuHealthy()&&
        model_->geometryRevision==shadowGeometryRevision_&&
        !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&!draw.sunVsmAnimationRevision&&
@@ -301,10 +319,12 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
         if(shadowHasSkin_&&(!draw.nodeWorld||
            !shadowSkinBounds(*model_,*shared_,*draw.nodeWorld,skinBounds)))return true;
         draw.sunVsmSourceGeneration=shadowSourceGeneration_;
-        draw.sunVsmVertexStreamRevision=lastCompletedFrame_;
+        draw.sunVsmVertexStreamRevision=shadowContentRevision_;
         draw.sunVsmVertexStreamLocalOffset=shadowLocalOffset_;
         if(shadowHasSkin_){
-            draw.sunVsmAnimationRevision=lastCompletedFrame_;
+            // Palette values and final bounds participate exactly in the roster key.
+            // No animation texture is used here, so the stream content epoch suffices.
+            draw.sunVsmAnimationRevision=shadowContentRevision_;
             draw.sunVsmAnimationBoundsMin=skinBounds.lo;
             draw.sunVsmAnimationBoundsMax=skinBounds.hi;
         }
@@ -337,7 +357,7 @@ void GpuActorStream::releaseAfterGpuCompletion() noexcept {
     shared_.reset(); // Last shared reference can now safely retire immutable data.
     device_=nullptr;
     model_=nullptr;
-    weights_.clear();
+    weights_.clear();shadowPublishedWeights_.clear();shadowContentRevision_=0;shadowPublishedNormalize_=false;
     shadowEnvelopeReady_=shadowHasSkin_=false;shadowSourceGeneration_=shadowGeometryRevision_=0;shadowLocalOffset_=0;
     lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     error_.clear();

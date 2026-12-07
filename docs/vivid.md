@@ -2204,3 +2204,7 @@ GpuMorphSharedAsset retains a conservative all-weights position interval derived
 ## VSM integration — Stage 44.5e2 (lighting integration branch)
 
 The immutable packed upload records its maximum nonzero-weight joint slot. A skinned actor certifies both the current morph stream and final model-space palette envelope only with the explicit current nodeWorld source. The whole morph interval is enclosed under each actual joint matrix with origin for zero weights and conservative shader rounding slack. No extra GPU buffer or skeletal evaluation. Ordinary attach survives refusal; unsupported slots, stale provenance, invalid pose or out-of-range bounds withhold the certificate. VSM uses the existing palette-only shader once, with exact stream and joint identity; legacy shader morphs are disabled for the override. Mixed rigid primitives retain their node-local bounds. Native tests NOT RUN; see stage handoff.
+
+## VSM integration — Stage 44.5e3 (lighting integration branch)
+
+Actor publication now retains a content revision for identical successful weights and normalization mode, independent from current frame/fence attachment checks. Exact bounded CPU snapshot (up to 256 KiB, larger assets retain per-dispatch invalidation); palette values remain part of the exact VSM roster. Real native renderer fixture consumes VIVID compute output and checks receiver routing and colour parity with ordinary shader deformation. Tests NOT RUN.

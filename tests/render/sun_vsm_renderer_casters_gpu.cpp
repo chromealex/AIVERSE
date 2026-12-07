@@ -14,6 +14,7 @@
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/ModelVertexStreamOverride.h"
+#include "engine/character/vivid/GpuActorStream.h"
 #include "engine/render/Animation.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
@@ -53,6 +54,8 @@ struct Fixture {
     Prisma prisma;
     std::unique_ptr<Model> model,maskModel,predeformedModel,shaderAnimatedModel,windModel;
     std::array<gfx::BufferHandle,2> predeformedBuffers{};
+    std::unique_ptr<Model> combinedVividModel;
+    vivid::GpuActorStream combinedVividActor;
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
     std::unique_ptr<terraweave::TerrainMutationCoordinator> terrain;
@@ -613,6 +616,152 @@ struct Fixture {
             submit(1,true,directional,local);complete();
             submit(1,false,directional,local);complete();
         }
+    }
+
+    // Real sparse CSR gather and 60B packing, not a CPU-created substitute
+    // vertex buffer. The same imported morph texture is an independent
+    // raster reference: the override must suppress it even at a nonzero
+    // legacy weight, while ordinary palette skinning runs exactly once.
+    void certifiedCombinedVividReceiver(){
+        if(!modelVertexOverrideBackendSupported(gpu)||!gpu.supportsCompute()||
+           (gpu.info().backend==gfx::Backend::Vulkan&&
+            (!gpu.supportsBufferPushConstantCompute(6)||!gpu.supportsStorageBufferCopy()))){
+            std::puts("SKIP combined VIVID VSM: native compute geometry unavailable");return;
+        }
+        MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
+        Material mat;mat.doubleSided=true;
+        combinedVividModel=modelFromParts("vsm-vivid-palette",{{"box",&box,mat,mat4{}}});
+        AIVERSE_TEST_CHECK(combinedVividModel!=nullptr);
+        auto& m=*combinedVividModel;m.batching.autoLod=false;
+        size_t node=0;while(node<m.nodes.size()&&m.nodes[node].mesh<0)++node;
+        AIVERSE_TEST_CHECK(node<m.nodes.size());
+        auto& mesh=m.meshes[size_t(m.nodes[node].mesh)];mesh.deformable=true;
+        for(auto& p:mesh.primitives){
+            p.jointPalette={0};p.morphTargets=1;
+            p.morphDeltas.assign(size_t(p.vertexCount)*6,0.f);
+            for(size_t v=0;v<p.vertexCount;++v)p.morphDeltas[v*6]=.5f;
+        }
+        for(auto& v:m.vertices){v.joints[0]=0;v.weights[0]=255;}
+        const int joint=int(m.nodes.size());m.nodes.emplace_back();
+        Skin skin;skin.joints={joint};skin.inverseBind={mat4{}};
+        m.skins.push_back(std::move(skin));m.nodes[node].skin=0;
+        m.finalize();AIVERSE_TEST_CHECK(uploadModel(gpu,m,true)&&m.morphTex.valid());
+        vivid::MorphTargetInput target;target.name="jaw";
+        for(uint32_t i=0;i<m.vertices.size();++i){
+            vivid::MorphDelta d;d.vertex=i;d.position={.5f,0,0};target.deltas.push_back(d);
+        }
+        const auto library=vivid::SparseMorphLibrary::compile(m.vertices.size(),{target});
+        const std::array<vivid::ShapeRoute,1> routes{{{vivid::Channel::JawOpen,"jaw",1.f}}};
+        const auto mapping=vivid::FaceShapeBinding::compile(library,routes);
+        AIVERSE_TEST_CHECK(combinedVividActor.initialize(gpu,m,library,m.vertices));
+        renderer.lights.setQuality(LightQuality::High);
+        const bool local=gpu.maxFragmentTextureSlots()>=32;
+        struct Result {bool ready=false;SunVsmCasterPageStats pages{};uint64_t revision=0;};
+        auto submit=[&](float weight,float bone,float legacyWeight,bool reference,bool request,bool certified,bool read){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            vivid::FaceFrame face{};face.values[static_cast<size_t>(vivid::Channel::JawOpen)]=weight;
+            AIVERSE_TEST_CHECK(combinedVividActor.dispatch(face,mapping));
+            renderer.beginScene(camera,W,H);
+            if(request){
+                AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(209,0,false,32));
+                if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(209,0,1,32));
+            }
+            PointLight spot;spot.key=954;spot.virtualShadowLifetime=1;
+            spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
+            renderer.lights.add(spot);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
+            fixed.flags=kDrawStatic;fixed.persistentId=210;renderer.drawModel(fixed);
+            auto world=m.bindWorld;world[size_t(joint)]=mat4::translate({0,bone,0});
+            std::vector<NodePose> pose(m.nodes.size());pose[node].w[0]=legacyWeight;
+            ModelDraw d;d.model=&m;d.nodeWorld=&world;d.pose=&pose;
+            d.world=mat4::translate({1,0,0});d.persistentId=209;
+            AIVERSE_TEST_CHECK(combinedVividActor.attach(d)&&d.sunVsmSourceGeneration&&
+                               d.sunVsmVertexStreamRevision&&d.sunVsmAnimationRevision);
+            const auto revision=d.sunVsmVertexStreamRevision;
+            if(reference){
+                // Independent ordinary shader morph + skin uses the same
+                // exact translation and a stable conservative envelope.
+                d.vertexOverride={};d.vertexOverrideCount=0;d.sunVsmVertexStreamRevision=0;
+                d.sunVsmVertexStreamLocalOffset=0;d.sunVsmSourceGeneration=209;
+                d.sunVsmAnimationRevision=1;
+            }
+            if(!certified){d.sunVsmSourceGeneration=0;d.sunVsmVertexStreamRevision=0;d.sunVsmAnimationRevision=0;}
+            renderer.drawModel(d);
+            renderer.render(output,&prisma);
+            Result result;result.revision=revision;
+            const auto sun=renderer.sunVsmLightingStats();const auto ls=renderer.localVsmSurfaceStats();
+            if(request){
+                const auto* owner=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(owner!=nullptr);
+                result.pages=owner->stats();
+                if(!certified)AIVERSE_TEST_CHECK(!sun.admitted&&!sun.predeformedModelDraws&&
+                    !ls.predeformedModelDraws&&!ls.animatedModelDraws);
+                if(certified&&result.pages.roster.complete){
+                    bool found=false;
+                    for(const auto& record:owner->roster().draws())if(record.instance==209){
+                        found=true;AIVERSE_TEST_CHECK(record.animation&&record.animation->skin&&
+                            record.animation->morph==reference&&bool(record.vertexStreamRevision)==!reference);
+                    }
+                    AIVERSE_TEST_CHECK(found);
+                }
+                result.ready=certified&&result.pages.roster.complete&&result.pages.sampleBindingReady&&
+                    result.pages.depth.pendingPages==0&&result.pages.depth.requestMisses==0&&
+                    result.pages.depth.residentPages>0&&sun.animatedModelDraws==1&&
+                    sun.predeformedModelDraws==size_t(!reference)&&
+                    (!local||(ls.animatedModelDraws==1&&ls.predeformedModelDraws==size_t(!reference)));
+            }
+            renderer.resolvePrisma();gpu.endPass();
+            if(read){
+                image.clear();imageDone=imageFailed=false;
+                AIVERSE_TEST_CHECK(gpu.readTextureAsync(output.colorTarget,{},[this](gfx::TextureReadbackResult r){
+                    imageFailed=r.width!=W||r.height!=H||r.format!=gfx::PixelFormat::RGBA8||
+                        r.pixels.size()!=size_t(W)*H*4;
+                    if(!imageFailed)image=std::move(r.pixels);imageDone=true;
+                }));
+            }
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());return result;
+        };
+        auto settleCombined=[&](float weight,float bone,bool reference){
+            for(int i=0;i<90;++i){
+                auto s=submit(weight,bone,reference?weight:1.f,reference,true,true,false);complete();
+                if(s.ready&&s.pages.depth.pagesRendered==0)return s;
+            }
+            throw std::runtime_error("combined VIVID VSM did not converge");
+        };
+        auto pixels=[&](float weight,float bone,float legacy,bool reference,bool request,bool certified){
+            const auto s=submit(weight,bone,legacy,reference,request,certified,true);complete();
+            if(request&&certified)AIVERSE_TEST_CHECK(s.ready);
+            for(int i=0;i<16&&!imageDone;++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+            }
+            AIVERSE_TEST_CHECK(imageDone&&!imageFailed);return image;
+        };
+        const auto stable=settleCombined(.5f,.25f,false);
+        const auto combined=pixels(.5f,.25f,1.f,false,true,true);
+        const auto unchanged=submit(.5f,.25f,0.f,false,true,true,false);complete();
+        AIVERSE_TEST_CHECK(unchanged.ready&&unchanged.revision==stable.revision&&
+                           unchanged.pages.roster.dirtyRegions==0);
+        const auto noLegacy=pixels(.5f,.25f,0.f,false,true,true);
+        AIVERSE_TEST_CHECK(combined==noLegacy);
+        // Change only the palette: stream identity stays fixed, exact pose
+        // changes must still dirty only the dynamic caster's old/new bounds.
+        const auto moved=submit(.5f,.5f,1.f,false,true,true,false);complete();
+        AIVERSE_TEST_CHECK(moved.revision==stable.revision&&moved.pages.roster.complete&&
+            moved.pages.roster.dynamicDirtyRegions>0&&moved.pages.roster.staticDirtyRegions==0);
+        const auto movedStable=settleCombined(.5f,.5f,false);
+        const auto morph=submit(.75f,.5f,1.f,false,true,true,false);complete();
+        AIVERSE_TEST_CHECK(morph.revision!=movedStable.revision&&morph.pages.roster.complete&&
+            morph.pages.roster.dynamicDirtyRegions>0&&morph.pages.roster.staticDirtyRegions==0);
+        settleCombined(.5f,.25f,true);
+        const auto ordinaryShader=pixels(.5f,.25f,.5f,true,true,true);
+        AIVERSE_TEST_CHECK(ordinaryShader.size()==combined.size());
+        for(size_t i=0;i<combined.size();++i)
+            AIVERSE_TEST_CHECK(std::abs(int(combined[i])-int(ordinaryShader[i]))<=2);
+        // Refusing either certificate leaves the normal rendering intact.
+        const auto fallback=pixels(.5f,.25f,1.f,false,true,false);
+        const auto baseline=pixels(.5f,.25f,1.f,false,false,false);
+        AIVERSE_TEST_CHECK(fallback==baseline);
     }
 
     void certifiedShaderAnimationReceiver(){
@@ -1416,6 +1565,7 @@ struct Fixture {
         legacyLocalLightMap();
         legacyLocalSurface();
         certifiedPredeformedReceiver();
+        certifiedCombinedVividReceiver();
         certifiedShaderAnimationReceiver();
         certifiedWindReceiver();
         hybridShadowKernelProbe();
@@ -1448,6 +1598,8 @@ struct Fixture {
         if(maskModel)releaseModel(gpu,*maskModel);
         for(auto& b:predeformedBuffers)if(b.valid())gpu.destroyBuffer(b);
         if(predeformedModel)releaseModel(gpu,*predeformedModel);
+        AIVERSE_TEST_CHECK(combinedVividActor.shutdownAfterIdle());
+        if(combinedVividModel)releaseModel(gpu,*combinedVividModel);
         if(shaderAnimatedModel)releaseModel(gpu,*shaderAnimatedModel);
         if(windModel)releaseModel(gpu,*windModel);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);

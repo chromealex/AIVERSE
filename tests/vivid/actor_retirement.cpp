@@ -226,8 +226,18 @@ void shadowStreamCertificate() {
     require(!first->attach(stale),"stale actor stream accepted");
     require(first->dispatch(face,fixture.mapping),"next stream dispatch");
     render::ModelDraw next;next.model=&model;
-    require(first->attach(next)&&next.sunVsmSourceGeneration==generation&&next.sunVsmVertexStreamRevision!=revision,
-        "stream revision did not advance");
+    require(first->attach(next)&&next.sunVsmSourceGeneration==generation&&next.sunVsmVertexStreamRevision==revision,
+        "unchanged stream revision churned");
+    dev.endFrame();dev.beginFrame(16,16);
+    face.values[static_cast<size_t>(Channel::JawOpen)]=.75f;
+    require(first->dispatch(face,fixture.mapping),"changed stream dispatch");
+    render::ModelDraw changed;changed.model=&model;
+    require(first->attach(changed)&&changed.sunVsmVertexStreamRevision!=revision,"changed stream kept stale revision");
+    const auto changedRevision=changed.sunVsmVertexStreamRevision;
+    dev.endFrame();dev.beginFrame(16,16);
+    require(first->dispatch(face,fixture.mapping,1.f,false),"normalization mode dispatch");
+    render::ModelDraw normalized;normalized.model=&model;
+    require(first->attach(normalized)&&normalized.sunVsmVertexStreamRevision!=changedRevision,"normalization mode revision stale");
     ++model.geometryRevision;
     render::ModelDraw edited;edited.model=&model;
     require(first->attach(edited)&&!edited.sunVsmVertexStreamRevision,"stale model certificate reused");

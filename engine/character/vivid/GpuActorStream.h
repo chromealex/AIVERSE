@@ -81,6 +81,10 @@ private:
     std::shared_ptr<GpuMorphSharedAsset> shared_;
     gfx::BufferHandle weightsBuffer_{}, morphOutput_{}, packedOutput_{};
     std::vector<float> weights_;
+    // Optional bounded exact snapshot of successful GPU inputs, not a hash.
+    std::vector<float> shadowPublishedWeights_;
+    std::uint64_t shadowContentRevision_=0;
+    bool shadowPublishedNormalize_=false;
     std::uint64_t lastAttemptedFrame_ = 0;
     std::uint64_t lastCompletedFrame_ = 0; // both compute dispatches encoded
     std::uint64_t lastEncodedFence_ = 0;
