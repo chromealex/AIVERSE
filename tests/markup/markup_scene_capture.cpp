@@ -52,5 +52,21 @@ int main() {
     many.assign(128,"invalid");many.push_back("entity:@not-scanned");
     check(SceneMarkupSelection::collect(many,exists).ids.empty());
     check(SceneMarkupSelection::collect({},exists).omitted==0);
+    SceneMarkupOwnerRoster roster;
+    check(roster.empty()&&!roster.resolve(0));
+    check(roster.token("entity:@a",exists)==1);
+    check(roster.token("entity:@a",exists)==1);
+    check(!roster.token("entity:@missing",exists)&&!roster.token("entity:@bad/path",exists));
+    check(roster.token("entity:@b-2",exists)==2);
+    check(roster.resolve(2)&&*roster.resolve(2)=="entity:@b-2"&&!roster.resolve(3));
+    SceneMarkupReadback withOwners(doc,8,4);
+    check(withOwners.begin(doc,21,8,4,cam,std::move(roster)));
+    withOwners.finish(8,4,rgba);
+    auto owned=withOwners.take(doc);
+    check(owned&&owned->owners.resolve(1)&&*owned->owners.resolve(1)=="entity:@a"&&owned->image.key.serial==21);
+    SceneMarkupOwnerRoster cappedRoster;
+    for(std::size_t i=0;i<SceneMarkupOwnerRoster::MaxIds;++i)
+        if(!cappedRoster.token("entity:@id-"+std::to_string(i),exists))std::abort();
+    check(!cappedRoster.token("entity:@overflow",exists)&&cappedRoster.resolve(SceneMarkupOwnerRoster::MaxIds));
     std::cout<<"Scene MARKUP capture: "<<count<<" checks passed\n";
 }

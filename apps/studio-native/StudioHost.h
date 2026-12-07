@@ -455,6 +455,9 @@ private:
         std::optional<SceneMarkupFrame> frame;
         std::optional<GameMarkupPreview> preview;
         SceneMarkupSelection selection;
+#if !defined(NDEBUG)
+        std::optional<markup::PixelOwnership> ownership{};
+#endif
     };
     std::optional<SceneMarkupSession> sceneMarkup_;
     std::uint64_t sceneMarkupSerial_=0;

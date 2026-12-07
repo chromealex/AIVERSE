@@ -5229,7 +5229,23 @@ void StudioHost::pollSceneMarkup() {
     if(now>=sceneMarkup_->leaseDeadline) {
         sceneMarkupError_="Scene MARKUP lease expired.";closeSceneMarkup();return;
     }
-    if(sceneMarkup_->frame)return;
+    if(sceneMarkup_->frame) {
+#if !defined(NDEBUG)
+        auto& frame=*sceneMarkup_->frame;
+        if(frame.ownership) {
+            if(now>=sceneMarkup_->acquisitionDeadline)frame.ownership.reset();
+            else if(frame.ownership->ready()) {
+                auto pixels=frame.ownership->take(frame.image.key,markup::PixelOwnerDomain::AuthoredScene);
+                frame.ownership.reset();
+                if(pixels&&markup::validPixelOwnership(*pixels,frame.image.key,markup::PixelOwnerDomain::AuthoredScene)&&
+                   std::all_of(pixels->owners.begin(),pixels->owners.end(),[&](const auto& owner){
+                       return owner.world==frame.document.epoch&&frame.owners.resolve(owner.entity)!=nullptr;
+                   }))sceneMarkup_->ownership=std::move(*pixels);
+            }
+        }
+#endif
+        return;
+    }
     const auto& pending=sceneMarkup_->readback;
     if(pending&&pending->ready()) {
         auto frame=pending->take(sceneMarkup_->document);
@@ -5323,7 +5339,38 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                     context<<"\n";
                     if(sceneMarkup_->selection.omitted)
                         context<<"Selection entries omitted: "<<sceneMarkup_->selection.omitted<<"\n";
-                    context<<"Marked-pixel ownership: unavailable. Runtime ECS/LivePatch target: unavailable.\n";
+                    bool ownershipReported=false;
+#if !defined(NDEBUG)
+                    if(sceneMarkup_->ownership) {
+                        const auto& pixels=*sceneMarkup_->ownership;
+                        std::uint64_t budget=64000000;
+                        std::ostringstream regions;regions.imbue(std::locale::classic());
+                        regions<<"Authored model opaque ownership (main depth agreement; not HUD, transparency or equal-depth attribution):\n";
+                        std::size_t emitted=0;
+                        bool valid=true;
+                        for(std::size_t i=0;i<draft->annotation.strokes.size();++i) {
+                            const auto report=markup::inspectPixelRegion(pixels,frame.image.key,
+                                draft->annotation.strokes[i],budget,markup::PixelOwnerDomain::AuthoredScene);
+                            if(!report){valid=false;break;}
+                            regions<<"Region "<<i+1<<": ";
+                            if(report->budgetExceeded||report->invalidToken){regions<<"unavailable\n";continue;}
+                            regions<<"samples="<<report->pixels<<" unresolved="<<report->unresolved
+                                   <<" nonECS="<<report->nonEcs<<"\n";
+                            std::size_t count=0;
+                            for(const auto& hit:report->hits) {
+                                if(count>=32||emitted>=128){regions<<"  owner list truncated\n";break;}
+                                const auto* id=frame.owners.resolve(hit.owner.entity);
+                                if(!id||hit.owner.world!=frame.document.epoch){valid=false;break;}
+                                regions<<"  object="<<*id<<" pixels="<<hit.pixels<<"\n";
+                                ++count;++emitted;
+                            }
+                            if(!valid)break;
+                        }
+                        if(valid){context<<regions.str();ownershipReported=true;}
+                    }
+#endif
+                    if(!ownershipReported)context<<"Marked-pixel ownership: unavailable.\n";
+                    context<<"Runtime ECS/LivePatch target: unavailable.\n";
                     auto scrubbed=markup::scrubText(context.str()+*text,draft->redactions.terms());
                     const auto id=std::to_string(++gameMarkupPreviewSerial_);
                     result.set("previewId",Json::string(id));result.set("text",Json::string(scrubbed));

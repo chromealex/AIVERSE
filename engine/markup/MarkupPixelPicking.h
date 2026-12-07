@@ -9,6 +9,8 @@ namespace aiverse::markup {
 // 0 = proven non-ECS pixel, UINT32_MAX = unresolved coverage. The map is
 // top-down, unfiltered linear RGBA8, one texel per captured output pixel.
 enum class PixelCoverage { Partial, OpaqueOnly, Complete };
+// AuthoredScene uses capture-local document tokens, never packed ECS refs.
+enum class PixelOwnerDomain { RuntimeEcs, AuthoredScene };
 struct PixelOwner {
     std::uint64_t world{}, entity{};
     friend bool operator==(const PixelOwner&,const PixelOwner&)=default;
@@ -25,6 +27,7 @@ struct PixelOwnership {
     // Optional: replayed opaque draw commands per owner token (same frame);
     // empty when the producer did not count them.
     std::vector<std::uint32_t> draws;
+    PixelOwnerDomain domain=PixelOwnerDomain::RuntimeEcs;
     static constexpr std::size_t MaxPixels=8388608,MaxOwners=65535;
 };
 inline std::uint32_t pixelToken(const std::uint8_t* p) noexcept {
@@ -34,9 +37,10 @@ inline std::uint32_t pixelToken(const std::uint8_t* p) noexcept {
 inline std::array<std::uint8_t,4> encodePixelToken(std::uint32_t id) noexcept {
     return {std::uint8_t(id),std::uint8_t(id>>8),std::uint8_t(id>>16),std::uint8_t(id>>24)};
 }
-inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame) noexcept {
+inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame,
+                                PixelOwnerDomain expected=PixelOwnerDomain::RuntimeEcs) noexcept {
     const auto n=std::size_t(frame.width)*frame.height;
-    if(!frame.valid() || m.frame!=frame || n>PixelOwnership::MaxPixels ||
+    if(!frame.valid() || m.frame!=frame || m.domain!=expected || n>PixelOwnership::MaxPixels ||
        m.rgba.size()!=n*4 || (!m.depth.empty() && m.depth.size()!=n) ||
        m.owners.size()>PixelOwnership::MaxOwners) return false;
     switch(m.coverage) {
@@ -44,7 +48,8 @@ inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame) noexcept
     default:return false;
     }
     for(const auto& owner:m.owners)
-        if(!owner.world || std::uint32_t(owner.entity)==UINT32_MAX) return false;
+        if(!owner.world || std::uint32_t(owner.entity)==UINT32_MAX ||
+           (expected==PixelOwnerDomain::AuthoredScene&&(!owner.entity||owner.entity>UINT32_MAX-1))) return false;
     return true;
 }
 struct PixelHit {
@@ -65,8 +70,9 @@ struct RegionPixelReport {
 // The caller shares a work budget across regions. A failed budget never
 // returns partial hits that could be mistaken for a complete selection.
 inline std::optional<RegionPixelReport> inspectPixelRegion(
-        const PixelOwnership& map,FrameKey frame,const Stroke& stroke,std::uint64_t& budget) {
-    if(!validPixelOwnership(map,frame)||stroke.points.size()<2||
+        const PixelOwnership& map,FrameKey frame,const Stroke& stroke,std::uint64_t& budget,
+        PixelOwnerDomain expected=PixelOwnerDomain::RuntimeEcs) {
+    if(!validPixelOwnership(map,frame,expected)||stroke.points.size()<2||
        stroke.points.size()>Session::MaxPoints ||
        (stroke.tool!=Tool::Pen && stroke.points.size()!=2)) return {};
     auto b=bounds(stroke);

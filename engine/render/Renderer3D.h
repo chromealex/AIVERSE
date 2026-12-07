@@ -497,6 +497,7 @@ struct ModelDraw {
 #if !defined(NDEBUG)
     // Explicit ECS identity for debug ownership; never infer from cache/attachment IDs.
     std::optional<std::uint64_t> markupEntity{};
+    std::optional<std::uint32_t> markupAuthoredToken{};
 #endif
 };
 
@@ -2070,7 +2071,10 @@ public:
     // One primary-view request, after beginScene and before render. World
     // identity is supplied by the host; local session epoch qualifies it.
     void requestMarkupOpaqueCapture(std::uint64_t epoch,std::uint64_t world,int w,int h) {
-        markupOpaqueRequest_={epoch,world,w,h};markupOpaqueResult_.reset();
+        markupOpaqueRequest_={epoch,world,w,h,markup::PixelOwnerDomain::RuntimeEcs};markupOpaqueResult_.reset();
+    }
+    void requestMarkupAuthoredCapture(std::uint64_t epoch,int w,int h) {
+        markupOpaqueRequest_={epoch,epoch,w,h,markup::PixelOwnerDomain::AuthoredScene};markupOpaqueResult_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture() {
         return std::exchange(markupOpaqueResult_,{});
@@ -2499,6 +2503,7 @@ private:
         uint64_t drawInvocation=0;
 #if !defined(NDEBUG)
         std::optional<std::uint64_t> markupEntity{};
+    std::optional<std::uint32_t> markupAuthoredToken{};
 #endif
         uint32_t vertexOverrideCount=0;
         bool displacedVertexSource=false;
@@ -3276,6 +3281,7 @@ private:
     struct MarkupOpaqueRequest {
         std::uint64_t epoch=0,world=0;
         int width=0,height=0;
+        markup::PixelOwnerDomain domain=markup::PixelOwnerDomain::RuntimeEcs;
     } markupOpaqueRequest_;
     markup::OpaqueMetadataReadback::Ptr markupOpaqueResult_;
     markup::FrameKey markupReactiveRequest_{};

@@ -1802,6 +1802,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                             ModelItem item = packet.items[itemIndex++];
 #if !defined(NDEBUG)
                             item.markupEntity=d.markupEntity;
+                            item.markupAuthoredToken=d.markupAuthoredToken;
 #endif
                             // Index validation is completed before replay,
                             // so no individual source draw can disappear here.
@@ -2158,6 +2159,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             it.drawInvocation=drawInvocation;
 #if !defined(NDEBUG)
             it.markupEntity=d.markupEntity;
+            it.markupAuthoredToken=d.markupAuthoredToken;
 #endif
             it.primitiveIndex=originalPrimitive;
             it.vertexOverrideCount=customVertexStream?

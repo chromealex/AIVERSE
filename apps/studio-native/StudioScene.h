@@ -803,6 +803,7 @@ private:
         gfx::Device::CaptureFn callback;
         StudioCaptureSlot::Lease ticket;
         std::shared_ptr<SceneMarkupReadback> markup;
+        SceneMarkupOwnerRoster markupRoster{};
     };
     StudioCaptureSlot mapCaptureSlot_;
     std::optional<MapCapture> mapCapture_;
@@ -812,6 +813,10 @@ private:
     void beginMapOutput(int width,int height);
     void setMapOutput(gfx::PassDesc& pass) const;
     void readMapOutput(const render::Camera& submittedCamera);
+#if !defined(NDEBUG)
+    void tagMarkupModel(render::ModelDraw& draw,const std::string& id,const editor::MapDoc& doc);
+    void armMarkupAuthoredCapture();
+#endif
     bool cleanMapOutput() const { return captureOutput_ && captureOutput_->options.clean; }
     bool mapSelectionOutline()const{return !cleanMapOutput()||(strictPreviewAssets_&&!selection_.empty());}
     gfx::TextureHandle thumbColor_, thumbDepth_;

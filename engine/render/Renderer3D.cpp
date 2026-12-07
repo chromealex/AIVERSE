@@ -3368,6 +3368,13 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
     std::vector<markup::PixelOwner> owners;
     std::vector<std::uint32_t> draws;
     std::map<std::uint64_t,std::uint32_t> tokens;
+    const auto identity=[&](const auto& item)->std::optional<std::uint64_t>{
+        if(request.domain==markup::PixelOwnerDomain::AuthoredScene) {
+            if(item.markupAuthoredToken&&*item.markupAuthoredToken)return std::uint64_t(*item.markupAuthoredToken);
+            return {};
+        }
+        return item.markupEntity;
+    };
     bool meshes=false;
     for(const auto& command:commands) {
         if(command.kind==macro::SelectedOpaqueKind::Mesh) {
@@ -3378,12 +3385,13 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
         // publish hidden model owners when a custom/deformed draw is absent.
         if(command.macroMode>=2||command.surfaceRay||!canBindMacroTileModel(command))return;
         const auto& item=modelItems_[command.sourceSlot];
-        if(!item.markupEntity)continue;
-        if(std::uint32_t(*item.markupEntity)==UINT32_MAX)return;
-        if(auto t=tokens.find(*item.markupEntity);t!=tokens.end()){++draws[t->second-1];continue;}
+        const auto id=identity(item);
+        if(!id)continue;
+        if(std::uint32_t(*id)==UINT32_MAX)return;
+        if(auto t=tokens.find(*id);t!=tokens.end()){++draws[t->second-1];continue;}
         if(owners.size()>=markup::PixelOwnership::MaxOwners)return;
-        owners.push_back({request.world,*item.markupEntity});draws.push_back(1);
-        tokens.emplace(*item.markupEntity,std::uint32_t(owners.size()));
+        owners.push_back({request.world,*id});draws.push_back(1);
+        tokens.emplace(*id,std::uint32_t(owners.size()));
     }
     if(owners.empty())return;
     gfx::TextureInfo depth{};
@@ -3439,13 +3447,14 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
                     currentPipe_={};lastItem_=nullptr;return ok&&dev_->gpuHealthy();
                 }
                 const auto& item=modelItems_[command.sourceSlot];
-                const auto token=item.markupEntity?tokens.find(*item.markupEntity):tokens.end();
+                const auto id=identity(item);
+                const auto token=id?tokens.find(*id):tokens.end();
                 return bindMarkupOpaqueModel(command,token==tokens.end()?UINT32_MAX:token->second);
             });
     }
     if(encoded)markupOpaqueResult_=markup::OpaqueMetadataReadback::schedule(*dev_,
         {request.epoch,serial,std::uint32_t(w),std::uint32_t(h)},std::move(owners),meta,mainPass.depthTarget,
-        std::move(draws));
+        std::move(draws),request.domain);
 }
 #endif
 
