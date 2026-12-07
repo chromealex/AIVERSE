@@ -2418,8 +2418,8 @@
           "target": null,
           "title": "SPATIUM — пространственные запросы",
           "titleEn": "SPATIUM — spatial queries",
-          "text": "Общий контракт пространственных запросов, адаптивный CPU/GPU выбор индекса и миграция существующих систем. GPU-вычисления должны оставлять списки результатов в видеопамяти; эквивалентность и производительность проверяются отдельно.",
-          "textEn": "Shared spatial query contract, adaptive CPU/GPU index selection and migration of existing systems. GPU queries retain result lists on the device; parity and performance are verified separately."
+          "text": "Общий контракт пространственных запросов, адаптивный CPU/GPU выбор индекса и миграция существующих систем. GPU-вычисления должны оставлять списки результатов в видеопамяти; эквивалентность и производительность проверяются отдельно. Миграция начинается с общих CPU-примитивов и сохранения семантики существующих запросов.",
+          "textEn": "Shared spatial query contract, adaptive CPU/GPU index selection and migration of existing systems. GPU queries retain result lists on the device; parity and performance are verified separately. Migration starts with shared CPU primitives and preservation of existing query semantics."
         },
         {
           "id": "fixed-spatial-algorithms",
