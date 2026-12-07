@@ -1451,8 +1451,9 @@ void Renderer3D::renderSunVsmCasterPages() {
         if(!sunVsmBatchableAnimation(first))return false;
         for(const auto* member:members)
             if(!member||!sunVsmCompatibleAnimationBatch(first,*member))return false;
-        // Preflight failed before any draw: preserve ordinary singles.
-        // Do not retry after an attempted checked indexed submission.
+        // A missing optional PSO was already routed to singles by the
+        // page batcher. A checked binding/encode failure refuses this tile;
+        // never retry an attempted GPU submission into the same page.
         if(!dev_->setPipelineChecked(first.animationInstancedPipeline))return false;
         FrameUniforms frame{};
         std::memcpy(frame.lightViewProj,pageMatrix.m,sizeof frame.lightViewProj);
