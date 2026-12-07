@@ -2,6 +2,7 @@
 #include "../gfx/GpuTier.h"
 #include "LightShaders.h"
 #include "VirtualShadowLightMapShader.h"
+#include "VirtualShadowSurfaceLights.h"
 #include "VirtualShadowLegacyGroundDemand.h"
 #include "VirtualShadowLocalCasterPages.h"
 #include <algorithm>
@@ -490,6 +491,17 @@ bool LightSystem::localVsmGroundRequests(const LocalShadowProjectionSet& set,
     out.clear();
     return dev_&&quality_==LightQuality::High&&!staticPointLightsActive()&&map_.valid()&&
         legacyLocalShadowGroundRequests(lights_,set,originX_,originZ_,extent_,mapSize_,out);
+}
+bool LightSystem::buildLocalVsmSurfacePacket(const LocalVsmCasterPages& owner,LocalVsmSurfacePacket& out)const{
+    out={};
+    if(!dev_||!dev_->gpuHealthy()||quality_!=LightQuality::High||staticPointLightsActive()||
+       dev_->maxFragmentTextureSlots()<=kLocalVsmSurfaceSpotSlot||
+       dev_->maxUniformBytes()<sizeof(LocalVsmSurfaceUniforms)||!owner.stats().complete||
+       !owner.stats().sampleBindingReady)return false;
+    const auto fence=dev_->gpuSubmissionFence();
+    return packLocalVsmSurfaceLights(lights_,owner.bindingForFrame(fence),owner.projections(),fence,
+        shadowLight_,spotVP_,spotShadowSize_,dev_->info().clipDepthZeroToOne,dev_->info().renderTargetFlipY,
+        spotShadow_,out);
 }
 bool LightSystem::acceptLocalVsmLightMap(const LocalVsmCasterPages& owner){
     clearLocalVsmLightMap();
