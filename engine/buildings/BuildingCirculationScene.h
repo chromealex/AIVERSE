@@ -139,6 +139,11 @@ public:
         const auto& lift=host_.lifts().at(feature);
         return lift.readyAt(floor);
     }
+    bool admitsAuthoredPassenger(uint32_t feature,uint32_t floor,
+                                 const world::Bounds& body,Fixed feetTolerance)const{
+        return authoredPassengerLanding(feature,floor)&&
+            authored_->admitsPassenger(host_.lifts().at(feature),body,feetTolerance);
+    }
     bool requestAuthoredDestination(uint32_t feature,uint32_t floor){
         if(!authoredPassengers_||!authoredFrame()||feature!=authoredFeature_)return false;
         const auto& lift=host_.lifts().at(feature);
