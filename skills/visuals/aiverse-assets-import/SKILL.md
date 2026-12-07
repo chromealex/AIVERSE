@@ -34,3 +34,5 @@ Static box scheduler integration requires explicit single-authority physics admi
 For explicit rectangular stair parts use the optional stairParts evidence in docs/bim-ifc.md; only directly aggregated supported landing and railing solids, never infer missing rail coverage or activate incomplete stair geometry. Prior Linux static-box native CI passed seven tests; SDK adoption remains separate.
 
 For inclined rectangular IFC rails, stairParts may contain orientedBox with explicit rigid axes, centre and half extents; optional flightId/railId reflect aggregate ownership, not a mechanical joint or complete protection system. Do not approximate curved/swept or missing rail geometry.
+
+For explicit rectangular/oriented stair parts, the offline oriented_box_mesh.py kernel emits a closed local mesh and tests projected box separation or terminal landing-rim coincidence. Keep oriented descriptors distinct from the existing axis-aligned physics batch; geometric proximity is not a verified joint. Do not enable native export from incomplete parts.

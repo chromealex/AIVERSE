@@ -74,7 +74,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3c planned: reusable oriented rectangular mesh, collision descriptors and explicit pair geometric contact evidence.",
+      "note": "H15c.3c reusable offline oriented box meshes, descriptors and geometric contact checks; native oriented physics not enabled.",
       "evidence": []
     },
     "architecture": {
@@ -146,7 +146,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native static-box CI 7/7 on 49bf4c5d; oriented part geometry tests pending.",
+      "note": "Actual isolated Python 5/5 PASS; prior native static-box CI 7/7 on 49bf4c5d. IFC/Studio integration not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -166,7 +166,8 @@
         "tests/physics/static_box_registry.cpp",
         "tests/physics/static_box_simulation.cpp",
         "tools/importers/bim/test_ifc_stair_parts.py",
-        "tools/importers/bim/test_ifc_oriented_box.py"
+        "tools/importers/bim/test_ifc_oriented_box.py",
+        "tools/importers/bim/test_oriented_box_mesh.py"
       ]
     },
     "handoff": {
