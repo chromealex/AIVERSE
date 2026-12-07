@@ -3682,8 +3682,8 @@
           "target": null,
           "title": "MARKUP в Studio",
           "titleEn": "MARKUP in Studio",
-          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте.",
-          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client."
+          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте. В работе — безопасный захват кадра Game с подтверждённой паузой и общей очередью захватов.",
+          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client. In progress: Game capture after acknowledged pause with a shared capture slot."
         },
         {
           "id": "markup-history-issues",
