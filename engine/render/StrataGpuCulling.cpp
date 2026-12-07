@@ -636,6 +636,58 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
         return false;
     return dispatchImpl(dev,metadata,instances,config,input.frameSerial,out,false,&input);
 }
+bool GpuClusterCulling::dispatchVerifiedSpatialIndirectProbe(gfx::Device& dev,
+        gfx::BufferHandle metadata,const GpuSceneInstance& instance,
+        const GpuPassConfig& config,const SpatialDiagnosticInput& input,
+        GpuSelectionSubmission& out){
+    out={};
+    if(dev.info().backend!=gfx::Backend::Vulkan||!dev.gpuHealthy()||
+       !dev.supportsBufferPushConstantCompute(8)||!dev.supportsMultiDrawIndirect()||
+       !dev.canUpdateSharedBuffers()||!dev.gpuSubmissionFence()||
+       !input.verifyNegativeMask||!input.certified||input.metadata!=metadata||
+       !input.frameSerial||input.frameSerial!=dev.frameSerial()||
+       instance.enabled!=1||!instance.instanceToken||instance.reserved||
+       !config.frustumCull||config.hysteresisFraction!=0.f||
+       !config.gpuFallbackEnabled||!config.gpuFallbackIndexCount||
+       config.gpuFallbackIndexCount%3u||config.gpuFallbackBaseVertex!=config.baseVertex||
+       uint64_t(config.gpuFallbackFirstIndex)+config.gpuFallbackIndexCount>UINT32_MAX)
+        return false;
+    return dispatchImpl(dev,metadata,{instance},config,input.frameSerial,out,false,&input);
+}
+
+bool GpuClusterCulling::requestVerifiedSpatialIndirectReadback(gfx::Device& dev,
+        const GpuSelectionSubmission& s,std::function<void(std::vector<uint8_t>)> callback){
+    if(!callback)return false;
+    const auto reject=[&](){callback({});return false;};
+    if(dev.info().backend!=gfx::Backend::Vulkan||!dev.gpuHealthy()||
+       !s.valid()||!s.spatialPrefilterApplied||s.indirect.valid()||
+       s.spatialMaintenance==spatial::MortonSnapshotRoute::Refused||
+       s.submittedInstances!=1||s.temporalApplied||s.casterOffsets.valid()||
+       s.capacity>2048||s.frameSerial!=dev.frameSerial()||!dev.gpuSubmissionFence())
+        return reject();
+    const auto index=size_t(s.frameSerial%kFramesInFlight);
+    if(epochs_[index]!=s.frameSerial||s.submission>=cursors_[index]||
+       s.submission>=slots_[index].size())return reject();
+    const auto& slot=slots_[index][s.submission];
+    if(slot.spatialDevice!=&dev||slot.spatialFence!=dev.gpuSubmissionFence()||
+       slot.verifiedIndirectCapacity!=s.capacity||slot.verifiedIndirectRoute!=s.spatialMaintenance||
+       slot.ranges!=s.ranges||slot.counters!=s.counters||!slot.indirect.valid()||
+       slot.indirectBytes<size_t(s.capacity)*sizeof(gfx::DrawIndexedIndirectCommand))return reject();
+    // Device readback may refuse synchronously; preserve exactly-once
+    // notification even if the backend invokes the callback before returning.
+    struct Delivery { bool delivered=false;std::function<void(std::vector<uint8_t>)> fn; };
+    auto delivery=std::make_shared<Delivery>();
+    delivery->fn=std::move(callback);
+    auto complete=[delivery](std::vector<uint8_t> bytes){
+        if(delivery->delivered)return;
+        delivery->delivered=true;delivery->fn(std::move(bytes));
+    };
+    const bool accepted=dev.readBufferAsync(slot.indirect,
+        size_t(s.capacity)*sizeof(gfx::DrawIndexedIndirectCommand),complete);
+    if(!accepted)complete({});
+    return accepted;
+}
+
 bool GpuClusterCulling::dispatchCompleteCasterFrontier(gfx::Device& dev,gfx::BufferHandle metadata,
         const GpuSceneInstance& instance,const GpuPassConfig& view,GpuSelectionSubmission& out) {
     const auto backend=dev.info().backend;
@@ -771,6 +823,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     auto& slot = pool[submission];
     slot.casterDevice=nullptr;slot.casterFence=0;slot.casterCapacity=0;
     slot.spatialDevice=nullptr;slot.spatialFence=0;
+    slot.verifiedIndirectCapacity=0;slot.verifiedIndirectRoute=spatial::MortonSnapshotRoute::Refused;
     slot.rasterBound=0; // publish only after the guarded dispatch is encoded
     const size_t inputBytes = instances.size() * sizeof(GpuSceneInstance);
     const size_t outputBytes =
@@ -998,7 +1051,11 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     }else if(filtered){
         if(!dev.gpuHealthy()||slot.spatialFence!=dev.gpuSubmissionFence())return false;
     }else ++cursors_[index];
-    if(indirectVk&&config.maxRasterIndexCount){
+    if(verifiedMask&&indirectVk&&instances.size()==1){
+        slot.verifiedIndirectCapacity=config.maxOutputClusters;
+        slot.verifiedIndirectRoute=spatialMaintenance;
+    }
+    if(indirectVk&&!filtered&&config.maxRasterIndexCount){
         slot.rasterDevice=&dev;slot.rasterMetadata=gpuMetadataV2;
         slot.rasterBound=config.maxRasterIndexCount;slot.rasterCapacity=config.maxOutputClusters;
         slot.rasterPrimitive=instances[0].primitiveIndex;slot.rasterToken=instances[0].instanceToken;
