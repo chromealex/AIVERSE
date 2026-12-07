@@ -87,7 +87,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4b in progress: explicit synthetic cabin shell with threshold apertures and shaft alignment.",
+      "note": "H15c.4b synthetic cabin shell and exact aperture alignment; separate moving panel descriptors, no native motion.",
       "evidence": []
     },
     "architecture": {
@@ -159,7 +159,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 5/5 lift shaft tests passed with exact orthogonal kernel; prior native orientation CI 9/9 at 49c726a1. Real IFC/native SDK acceptance pending.",
+      "note": "Actual local Python 9/9 shaft/cabin tests passed (5 prior, 4 new) against exact geometry kernels. Native and actual IFC acceptance pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -184,7 +184,8 @@
         "tests/physics/static_box_orientation.cpp",
         "tests/physics/static_box_oriented_scene.cpp",
         "tools/importers/bim/test_stair_assembly.py",
-        "tools/importers/bim/test_lift_shaft.py"
+        "tools/importers/bim/test_lift_shaft.py",
+        "tools/importers/bim/test_lift_cabin.py"
       ]
     },
     "handoff": {

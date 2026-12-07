@@ -42,3 +42,5 @@ StaticBoxInput now has optional rigid local-to-world axes (Y-up metres), with id
 For a synthetic single-flight staircase use stair_assembly.py with the existing orthogonal and oriented kernels. Keep explicit part ownership, separate resources, terminal landing checks and complete synthetic slab declaration. Do not equate this fixture with complete real IFC or runtime readiness.
 
 For a synthetic rectangular lift shaft, use lift_shaft.py and the existing slab kernel with explicit four-wall and aperture inventory. Optional cabin bounds/floor determine a geometric travel envelope only. Do not infer thickness, cabin size, service stops, or safety clearance from an IFC name or partial opening set.
+
+Synthetic cabin shell preview can use lift_cabin.py with the existing lift shaft and orthogonal kernels: explicit inner and outer envelopes, floor datum and through-notch apertures; preserve moving cabin panel IDs separately from shaft walls. Geometric alignment does not create doors or native movement and does not establish safety or real IFC completeness.
