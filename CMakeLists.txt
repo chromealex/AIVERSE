@@ -3830,6 +3830,15 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
             COMMAND aiverse_building_modules_test ${PROJECT_SOURCE_DIR})
         set_tests_properties(building_functional_modules PROPERTIES LABELS "ECS;PERSISTENCE")
     endif()
+    # Authored lift recording: native glTF decoder + animation parity.
+    # Optional CPU thumbnail route reuses the existing headless capture tool.
+    add_executable(aiverse_bim_lift_replay_check tools/buildings/bim_lift_replay_check.cpp)
+    target_link_libraries(aiverse_bim_lift_replay_check PRIVATE
+        aiverse_engine aiverse_models aiverse_zstd_dec)
+    if(TARGET aiverse_headless_model_frame)
+        target_compile_definitions(aiverse_bim_lift_replay_check PRIVATE AIVERSE_BIM_REPLAY_CAPTURE=1)
+        target_link_libraries(aiverse_bim_lift_replay_check PRIVATE aiverse_headless_model_frame)
+    endif()
     # Real captures of the authoritative module states (headless Renderer3D).
     if(TARGET aiverse_headless_model_frame)
         add_executable(aiverse_building_modules_capture tools/buildings/building_modules_capture.cpp)
