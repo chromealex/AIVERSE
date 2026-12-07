@@ -181,9 +181,26 @@ public:
                 return fail("Authored lift owner or occupancy invalid");
             const auto& lift=host_.lifts().at(authoredFeature_);
             if(lift.snapshot().passengerCount)return fail("Authored passenger admission unavailable");
-            if(lift.snapshot().phase==BuildingLiftPhase::Closing&&
-               obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor))
-                host_.interruptLiftDoorClosing(authoredFeature_);
+            // Preview the same deterministic controller tick before mutating
+            // the authoritative host. Never treat ownership failure as a door sensor.
+            using MotionCheck=BuildingLiftAuthoredCollision::MotionCheck;
+            auto preview=lift;
+            const bool closing=lift.snapshot().phase==BuildingLiftPhase::Closing;
+            if(closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor))
+                preview.interruptClosing();
+            preview.advance(elapsedMs);
+            auto checked=authored_->preflight(preview);
+            bool reopen=closing&&preview.snapshot().phase==BuildingLiftPhase::Open;
+            if(checked==MotionCheck::Obstructed&&closing){
+                preview=lift;
+                preview.interruptClosing();
+                checked=authored_->preflight(preview);
+                reopen=true;
+            }
+            if(checked!=MotionCheck::Clear)
+                return fail(checked==MotionCheck::Obstructed?
+                    "Authored lift swept obstruction":"Authored lift ownership preflight failed");
+            if(reopen)host_.interruptLiftDoorClosing(authoredFeature_);
             result.tick=host_.advance(elapsedMs);
             if(!authored_->synchronize(host_.lifts().at(authoredFeature_),
                     [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
