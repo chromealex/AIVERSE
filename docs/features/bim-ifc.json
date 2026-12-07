@@ -91,7 +91,15 @@
     "engine/buildings/BuildingLiftAuthoredCollision.h",
     "tests/building_lift_authored_collision.cpp",
     "docs/agent-handoffs/bim-ifc-stage6e.md",
-    "tools/importers/bim/test_lift_collision_fixture.py"
+    "tools/importers/bim/test_lift_collision_fixture.py",
+    "engine/world/SpatialWorld.h",
+    "engine/world/SpatialWorld.cpp",
+    "engine/buildings/BuildingCirculationHost.h",
+    "engine/buildings/BuildingCirculationScene.h",
+    "engine/buildings/BuildingCirculationEcsScene.h",
+    "tests/building_lift_authored_ecs.cpp",
+    "tests/spatial_box_batch.cpp",
+    "docs/agent-handoffs/bim-ifc-stage6f.md"
   ],
   "traits": {
     "editable": false,
@@ -102,7 +110,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4e authored collision layout and opt-in fixed-coordinate SpatialWorld publication prototype; actual host wiring pending.",
+      "note": "H15c.4f in progress: sparse generation-checked box batch and exclusive vacant authored lift mode in existing ECS circulation owner.",
       "evidence": []
     },
     "architecture": {
@@ -112,7 +120,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Prior native CI 47801715435 at 04dfd2ff verified 11/11. New SpatialWorld authored collision prototype not yet verified.",
+      "note": "Prior 770875f5 native CI 47803676311 passed all 13 CTests (including Python fixture setup) and 19 Python unit tests; new mode pending.",
       "evidence": []
     },
     "skill": {
