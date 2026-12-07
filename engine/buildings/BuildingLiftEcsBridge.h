@@ -160,7 +160,9 @@ public:
             const uint64_t distance=move.toYmm>=move.fromYmm
                 ? uint64_t(move.toYmm)-uint64_t(move.fromYmm)
                 : uint64_t(move.fromYmm)-uint64_t(move.toYmm);
-            if(distance>1200){
+            // Authored and generated controllers share the 1400 mm/s
+            // speed contract and at most 1000 ms per owner tick.
+            if(distance>uint64_t(lib::systems::BuildingLiftController::kSpeedMmPerSecond)){
                 report.complete=false;
                 report.error="Lift motion exceeds max one-tick travel";break;
             }
