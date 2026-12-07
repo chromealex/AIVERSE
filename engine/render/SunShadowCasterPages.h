@@ -40,6 +40,7 @@ enum class SunVsmCasterRefusal : uint8_t {
 inline constexpr size_t kSunVsmMaxAnimationCasters=1024;
 struct SunVsmAnimationPacket {
     bool skin=false,morph=false,baked=false,windRig=false,canopyWind=false;
+    uint8_t canopyVariant=0; // canonical / spatial / exact field
     gfx::TextureHandle morphTexture{},bakedTexture{};
     std::array<gfx::TextureHandle,2> windTextures{};
     std::array<int,2> windHeights{};
@@ -49,10 +50,11 @@ struct SunVsmAnimationPacket {
     std::array<float,kMaxPaletteJoints> bakedPalette{};
     std::array<float,size_t(kMaxPaletteJoints)*12> joints{};
     std::array<float,2*kMaxMorphTargets+8> weights{};
-    auto key()const{return std::tie(skin,morph,baked,windRig,canopyWind,morphTexture.id,bakedTexture.id,
+    auto key()const{return std::tie(skin,morph,baked,windRig,canopyWind,canopyVariant,morphTexture.id,bakedTexture.id,
         windTextures[0].id,windTextures[1].id,windHeights,windParameters,
         bakedJoints,bakedRows,bakedPaletteCount,bakedSample,bakedPalette,joints,weights);}
     bool valid()const{
+        if(canopyVariant>2||(!canopyWind&&canopyVariant))return false;
         if(morph!=morphTexture.valid()||baked!=bakedTexture.valid()||(skin&&baked))return false;
         for(float v:windParameters)if(!std::isfinite(v))return false;
         if(windRig){

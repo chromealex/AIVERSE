@@ -1768,7 +1768,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             if(!mat.castShadow||mat.transparent||alphaBlended(mat.alpha))continue;
             const bool masked=mat.alpha==AlphaMode::Mask;
             const bool packedWind=mat.shaderGraph==wind::windRigGraph();
-            const bool canopyCaster=impostor&&mat.shaderGraph==terraweave::canopyWindGraph();
+            const bool spatialCanopy=impostor&&mat.shaderGraph==terraweave::horizonSpatialWindGraph();
+            const bool exactCanopy=impostor&&mat.shaderGraph==terraweave::horizonExactFieldWindGraph();
+            const bool canopyCaster=impostor&&(mat.shaderGraph==terraweave::canopyWindGraph()||spatialCanopy||exactCanopy);
             const bool windCaster=packedWind||canopyCaster;
             // Horizon is a caster-only unlit canonical canopy. Do not
             // broaden PBR colour receiver admission or arbitrary graphs.
@@ -1829,6 +1831,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 }
                 if(canopyCaster){
                     packet->canopyWind=true;
+                    packet->canopyVariant=exactCanopy?2:(spatialCanopy?1:0);
                     packet->windParameters={d.vertexParameters.x,d.vertexParameters.y,
                         d.vertexParameters.z,d.vertexParameters.w};
                 }else if(packedWind){

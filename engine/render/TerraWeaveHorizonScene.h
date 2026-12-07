@@ -741,10 +741,12 @@ public:
         const bool gpuWind=macroWind.branchFlexPermille>0&&macroWind.maxLeanMilliDegrees>0&&
             (macroWind.xCmPerSec||macroWind.zCmPerSec||
              (exactSpatialWindField_&&windField_&&windFieldHasWind_));
-        if(gpuWind&&(exactSpatialWindField_||spatialWindVariation_))return false;
+        if(gpuWind&&exactSpatialWindField_&&windField_&&
+           (activeWindOverlay_.appliedRevision!=windFieldRevision_||activeWindOverlay_.vertices.empty()))return false;
         const auto& m=*model_;
         const auto& mat=m.materials[1];
-        if((mat.shaderGraph&&mat.shaderGraph!=canopyWindGraph())||mat.shading!=render::ShadingModel::Unlit||
+        if((mat.shaderGraph&&mat.shaderGraph!=canopyWindGraph()&&
+            mat.shaderGraph!=horizonSpatialWindGraph()&&mat.shaderGraph!=horizonExactFieldWindGraph())||mat.shading!=render::ShadingModel::Unlit||
            mat.alpha!=render::AlphaMode::Mask||mat.vertexColors||mat.transparent||
            mat.baseTex!=0||mat.baseColor.w!=1.f||mat.alphaCutoff!=.5f||
            m.batching.autoLod||m.geometryPoolPage||!m.clips.empty())return false;
@@ -927,7 +929,9 @@ public:
                 render::SunVsmEnvelopeBuilder local;
                 render::SunVsmWorldBounds bounds;
                 const render::float3 margin{kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres};
-                bool valid=model->materials[1].shaderGraph==canopyWindGraph()&&
+                const auto& graph=model->materials[1].shaderGraph;
+                bool valid=(graph==canopyWindGraph()||graph==horizonSpatialWindGraph()||
+                    (graph==horizonExactFieldWindGraph()&&exactReady))&&
                     model->nodes.size()==1&&model->meshes.size()==1;
                 if(valid)for(const auto& p:model->meshes[0].primitives)
                     if(p.material==1&&!local.append({p.boundsMin-margin,p.boundsMax+margin}))valid=false;
