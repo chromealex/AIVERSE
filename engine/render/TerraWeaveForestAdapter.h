@@ -309,23 +309,29 @@ public:
     // for every scene frame and releaseModels before destroying the gfx device.
     bool uploadModels(gfx::Device& device) {
         uploadStarted_=true;
+        const bool proveWind=hierarchicalWind_&&retainLumaCasterGeometry_&&treeGeometry()==ArborTreeGeometry::Merged;
+        std::set<const render::Model*> freshlyUploaded;
         const auto upload = [&](auto& registry) {
             for (auto& [id, model] : registry) {
                 (void)id;
                 if (model->vb.valid() && model->ib.valid()) continue;
                 render::prepareModelUpload(*model);
                 if (!render::uploadModel(device, *model,false,true,retainLumaCasterGeometry_)) return false;
+                if(proveWind)freshlyUploaded.insert(model.get());
             }
             return true;
         };
         // A finite VSM route borrows the same retained exact upload used
         // by checked Luma geometry. Ordinary forests allocate no proof.
         if(!upload(models_)||!upload(billboards_)||!upload(rootModels_))return false;
-        if(hierarchicalWind_&&retainLumaCasterGeometry_&&treeGeometry()==ArborTreeGeometry::Merged){
+        if(proveWind){
             for(const auto& [id,model]:models_){
                 const auto old=sunVsmWindSources_.find(id);
                 if(old!=sunVsmWindSources_.end()&&old->second.current(device,*model))continue;
                 sunVsmWindSources_.erase(id);
+                // A revision edit behind an already resident handle is not
+                // evidence that the retained CPU geometry was reuploaded.
+                if(!freshlyUploaded.contains(model.get()))continue;
                 if(auto proof=render::prepareSunVsmPackedWindSource(device,*model))
                     sunVsmWindSources_.emplace(id,std::move(*proof));
             }
@@ -593,19 +599,30 @@ public:
     bool submitSunVsmFinite(render::Renderer3D& renderer,gfx::Device& device,
             const std::vector<FloraBatch>& batches,ForestRenderOriginCm origin,
             bool completeAuthoredPlacements) const {
+        // A foreign device cannot authorize (or safely submit) these handles.
+        if(!renderer.modelPacketDeviceMatches(device)){
+            renderer.rejectSunVsmCasterSource();return false;
+        }
         auto fallback=[&](){submit(renderer,batches,origin);return false;};
         if(!renderer.wantsSunVsmCasterSources()||!completeAuthoredPlacements||
            !hierarchicalWind_||!retainLumaCasterGeometry_||
-           treeGeometry()!=ArborTreeGeometry::Merged||!rootStates_.empty()||
+           treeGeometry()!=ArborTreeGeometry::Merged||!rootStates_.empty()||batches.size()>512||
            renderer.windRigDebugView()!=render::wind::WindDebugView::Off)return fallback();
         // Keep bounded draw snapshots; no per-tree geometry, pose or GPU buffer.
         // Never reinterpret low LODs, camera cards or omitted roots as High.
         size_t count=0;
         std::set<std::pair<uint32_t,uint64_t>> ids;
+        std::map<const render::Model*,const render::SunVsmPackedWindSource*> proofs;
         for(const auto& batch:batches){
             if(batch.lod!=TreeLOD::High||batch.instances.size()>512-count)return fallback();
             if(const auto habit=rootProfiles_.find(batch.speciesId);
                habit!=rootProfiles_.end()&&habit->second.habit==PlantHabit::Grass)return fallback();
+            if(!batch.instances.empty()){
+                const auto proof=sunVsmWindSources_.find(batch.speciesId);
+                const auto* model=prototype(batch.speciesId);
+                if(!model||proof==sunVsmWindSources_.end()||!proof->second.current(device,*model))return fallback();
+                proofs.emplace(model,&proof->second);
+            }
             for(const auto& v:batch.instances)
                 if(!v.key||!ids.emplace(v.speciesId,v.key).second)return fallback();
             count+=batch.instances.size();
@@ -622,10 +639,9 @@ public:
             if(!d.model||!d.persistentId||!persistent.insert(d.persistentId).second||
                d.nodeWorld||d.vertexOverride.valid()||d.lodLevel>0){valid=false;return;}
             // Match the exact owning prototype and current immutable upload.
-            const render::SunVsmPackedWindSource* proof=nullptr;
-            for(const auto& [id,source]:sunVsmWindSources_)
-                if(source.rig.model==d.model){(void)id;proof=&source;break;}
-            if(!proof||!proof->current(device,*d.model)){valid=false;return;}
+            const auto found=proofs.find(d.model);
+            if(found==proofs.end()){valid=false;return;}
+            const auto* proof=found->second;
             const auto& mats=d.materials?*d.materials:d.model->materials;
             if(mats.size()<d.model->materials.size()){valid=false;return;}
             const auto& mesh=d.model->meshes[size_t(d.model->nodes[0].mesh)];

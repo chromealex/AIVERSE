@@ -973,7 +973,7 @@ struct Fixture {
         renderer.lights.setQuality(LightQuality::High);
         const bool local=gpu.maxFragmentTextureSlots()>=32;
         struct Result{SunVsmCasterPageStats pages{};bool ready=false;uint64_t generation=0;};
-        auto submit=[&](uint64_t tick,bool completeAuthored,bool lowTier){
+        auto submit=[&](uint64_t tick,bool completeAuthored,bool lowTier,bool stale=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -987,7 +987,7 @@ struct Fixture {
             fixed.flags=kDrawStatic;fixed.persistentId=214;renderer.drawModel(fixed);
             forest.setPresentationTick(tick);
             const bool admitted=forest.submitSunVsmFinite(renderer,gpu,lowTier?low:high,{},completeAuthored);
-            AIVERSE_TEST_CHECK(admitted==(completeAuthored&&!lowTier));
+            AIVERSE_TEST_CHECK(admitted==(completeAuthored&&!lowTier&&!stale));
             renderer.render(output,&prisma);
             Result result;
             const auto* owner=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(owner);
@@ -1022,6 +1022,11 @@ struct Fixture {
             moved.pages.roster.dynamicDirtyRegions>0&&moved.pages.roster.staticDirtyRegions==0);
         submit(13,false,false);complete();
         submit(13,true,true);complete();
+        // A CPU revision change without a new actual upload cannot refresh
+        // the cached proof, even if uploadModels is called again.
+        forest.prototype(profile.speciesId)->markMaterialChanged();
+        AIVERSE_TEST_CHECK(forest.uploadModels(gpu));
+        submit(13,true,false,true);complete();
     }
 
     void certifiedWindReceiver(){

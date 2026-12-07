@@ -35,12 +35,13 @@ inline uint64_t nextSunVsmWindPublication()noexcept{
 // No second skin/wind evaluation or additional GPU allocations.
 struct SunVsmPackedWindSource {
     CheckedPackedWindRig rig;
+    const gfx::Device* device=nullptr;
     gfx::BufferHandle vb{},ib{};
     uint64_t generation=0;
     float minLength=0;
     SunVsmWorldBounds local{};
     bool current(const gfx::Device& dev,const Model& model)const noexcept{
-        return generation&&rig.model==&model&&vb==model.vb&&ib==model.ib&&
+        return generation&&device==&dev&&dev.gpuHealthy()&&rig.model==&model&&vb==model.vb&&ib==model.ib&&
             !model.geometryPoolPage&&!model.gpuBaseVertex&&!model.gpuFirstIndex&&
             !model.geometry&&!model.bspVisibility&&!model.hasPortableImageAlias()&&rig.current(dev);
     }
@@ -67,7 +68,11 @@ inline std::optional<SunVsmPackedWindSource> prepareSunVsmPackedWindSource(
     const auto& mesh=model.meshes[size_t(model.nodes[0].mesh)];
     if(mesh.deformable||mesh.primitives.empty()||mesh.primitives.size()>16)return {};
     SunVsmPackedWindSource out;
-    out.vb=model.vb;out.ib=model.ib;
+    out.device=&dev;out.vb=model.vb;out.ib=model.ib;
+    gfx::BufferInfo vb{},ib{};
+    if(!dev.bufferInfo(out.vb,vb)||!dev.bufferInfo(out.ib,ib)||
+       uint64_t(model.vertices.size())*sizeof(ModelVertex)>vb.logicalBytes||
+       uint64_t(model.indices.size())*sizeof(uint32_t)>ib.logicalBytes)return {};
     SunVsmWorldBounds local{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
     size_t indexWork=0;
     for(const auto& p:mesh.primitives){
