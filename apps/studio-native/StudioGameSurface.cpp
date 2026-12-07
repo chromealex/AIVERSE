@@ -156,16 +156,14 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
             !markupReadback_&&!captureSlot_.busy()&&markupEpoch_==runtimeEpoch_&&markupSim&&
             markupSim->tick()==markupTick_&&device_->gpuHealthy()&&
             StudioMarkupFrame::validKey({markupEpoch_,device_->frameSerial(),std::uint32_t(w),std::uint32_t(h)})&&
-            host_->requestMarkupOpaque(markupEpoch_);
+            (markupVerifiedRefresh_||host_->requestMarkupOpaque(markupEpoch_));
 #endif
 #if !defined(NDEBUG)
         if(markupVerifiedRefresh_&&markupGate_.phase()==markup::PauseGate::Phase::AwaitFrame) {
             if(!markupReadback_) {
-                if(!requestOwners||!host_->refreshMarkupPresentation(w,h,logical.first,logical.second,
+                if(!requestOwners||!host_->refreshMarkupPresentation(markupEpoch_,w,h,logical.first,logical.second,
                         profile_.profile().touch,profile_.insets())) {
-                    // Drain any one-shot evidence from an unsuccessful attempt;
-                    // a failed redraw must never be published as a new image.
-                    (void)host_->takeMarkupOpaque();(void)host_->takeMarkupUiCoverage();
+                    // A failed redraw must never publish a new image.
                     device_->endFrame();
                     markupCaptureError_="Verified paused redraw refused; MARKUP refresh closed.";
                     (void)endMarkupCapture();return;

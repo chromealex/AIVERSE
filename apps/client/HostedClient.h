@@ -83,8 +83,8 @@ public:
     bool canDebug() const;
 #if !defined(NDEBUG)
     // Debug-only redraw through the existing serialized-state checked presentation path.
-    bool canRefreshMarkupPresentation() const;
-    bool refreshMarkupPresentation(int w,int h,float pointsW,float pointsH,bool touch,const platform::Insets& safe);
+    bool canRefreshMarkupPresentation();
+    bool refreshMarkupPresentation(std::uint64_t epoch,int w,int h,float pointsW,float pointsH,bool touch,const platform::Insets& safe);
     bool requestMarkupOpaque(std::uint64_t epoch);
     std::shared_ptr<markup::OpaqueMetadataReadback> takeMarkupOpaque();
     std::optional<markup::UiCoverage> takeMarkupUiCoverage();

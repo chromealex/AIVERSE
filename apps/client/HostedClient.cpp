@@ -314,20 +314,25 @@ std::string HostedClient::errorText() const { return client_ ? client_->errorTex
 bool HostedClient::canControl() const { return client_ && currentEpochValid() && step_ >= kSteps && client_->hostCanControl(); }
 bool HostedClient::canDebug() const { return canControl() && client_->hostCanDebug(); }
 #if !defined(NDEBUG)
-bool HostedClient::canRefreshMarkupPresentation() const {
-    if(!canDebug()||!canStep()||!inMatch())return false;
-    Scope scope(const_cast<HostedClient&>(*this));
-    return client_->canRenderPausedPresentation();
+bool HostedClient::canRefreshMarkupPresentation() {
+    if(!client_||!currentEpochValid()||step_<kSteps)return false;
+    Scope scope(*this);
+    return canDebug()&&canStep()&&inMatch()&&client_->canRenderPausedPresentation();
 }
-bool HostedClient::refreshMarkupPresentation(int w,int h,float pointsW,float pointsH,bool touch,const platform::Insets& safe) {
+bool HostedClient::refreshMarkupPresentation(std::uint64_t epoch,int w,int h,float pointsW,float pointsH,bool touch,const platform::Insets& safe) {
     // Refuse viewport/device reconfiguration in the verified redraw. The
     // normal frame path owns resize events; no resize is delivered here.
-    if(!canRefreshMarkupPresentation()||w<=0||h<=0||view_.fbWidth!=w||view_.fbHeight!=h||
+    if(!epoch||!canRefreshMarkupPresentation()||w<=0||h<=0||view_.fbWidth!=w||view_.fbHeight!=h||
        view_.width!=pointsW||view_.height!=pointsH||view_.touch!=touch||
        view_.safe.left!=safe.left||view_.safe.top!=safe.top||
        view_.safe.right!=safe.right||view_.safe.bottom!=safe.bottom)return false;
     Scope scope(*this);
-    return client_->renderPausedPresentation(*dev_);
+    // Only arm after validating every precondition; cancel if the
+    // presentation owner refuses before consuming the one-shot request.
+    client_->requestMarkupOpaqueAndUi(epoch);
+    const bool rendered=client_->renderPausedPresentation(*dev_);
+    if(!rendered)client_->cancelMarkupOpaqueAndUi();
+    return rendered;
 }
 bool HostedClient::requestMarkupOpaque(std::uint64_t epoch) {
     if(!epoch||!canDebug()||!paused()||!inMatch())return false;

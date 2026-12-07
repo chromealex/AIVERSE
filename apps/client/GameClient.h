@@ -256,6 +256,9 @@ public:
     void requestMarkupOpaqueAndUi(std::uint64_t epoch) {
         markupOpaqueOnlyEpoch_=epoch;markupOpaqueCapture_.reset();markupUiCoverage_.reset();
     }
+    void cancelMarkupOpaqueAndUi() noexcept {
+        markupOpaqueOnlyEpoch_=0;markupOpaqueCapture_.reset();markupUiCoverage_.reset();
+    }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
     std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCoverage() {
         return std::exchange(markupReactiveCoverage_,{});
