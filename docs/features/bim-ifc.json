@@ -108,7 +108,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Native CI 47791874548 at 49c726a15de49b10c1721773b8c556253992d4f5 passed 9/9; current assembly offline, SDK adoption pending.",
+      "note": "Existing controller explicit initialization and authored pose projection authored; native CI 47801715435 queued, no current native PASS claimed.",
       "evidence": []
     },
     "skill": {
@@ -170,7 +170,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 18/18 lift geometry/motion-layout tests (3 new); native authored controller fixture and regression CI pending.",
+      "note": "Actual local Python 18/18 lift geometry/motion-layout PASS; 11 native CTests queued in run 47801715435 at implementation 04dfd2ff; no native result yet.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -204,7 +204,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6c records exact implementation SHA, actual 15/15 isolated tests and runtime limitations.",
+      "note": "Stage 6d records controller reuse, exact tested offline layout blobs and pending native acceptance.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -226,7 +226,8 @@
         "docs/agent-handoffs/bim-ifc-stage5e.md",
         "docs/agent-handoffs/bim-ifc-stage6a.md",
         "docs/agent-handoffs/bim-ifc-stage6b.md",
-        "docs/agent-handoffs/bim-ifc-stage6c.md"
+        "docs/agent-handoffs/bim-ifc-stage6c.md",
+        "docs/agent-handoffs/bim-ifc-stage6d.md"
       ]
     },
     "documentation": {
