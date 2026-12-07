@@ -29,7 +29,8 @@ struct LocalVsmSurfacePacket {
     uint64_t fence=0;
     bool valid()const{
         return fence&&atlas.valid()&&table.valid()&&spot.valid()&&
-            uniforms.info.x>=1&&uniforms.info.x<=kLocalVsmSurfaceLights&&uniforms.info.y>=1;
+            uniforms.info.x>=1&&uniforms.info.x<=kLocalVsmSurfaceLights&&uniforms.info.y>=1&&
+            uniforms.info.y<=uniforms.info.x;
     }
 };
 inline bool packLocalVsmSurfaceLights(std::span<const PointLight> lights,
@@ -40,6 +41,7 @@ inline bool packLocalVsmSurfaceLights(std::span<const PointLight> lights,
     if(!b.valid()||b.split()||b.frameFence!=fence||b.frame.maps!=set.frame.maps||
        !set.valid()||!spotTexture.valid()||spotSize<1||lights.empty()||
        lights.size()>kLocalVsmSurfaceLights||spotOrdinal < -1||spotOrdinal>=int(lights.size()))return false;
+    if(spotOrdinal>=0)for(float v:spotVP.m)if(!std::isfinite(v))return false;
     LocalVsmSurfacePacket p;
     p.fence=fence;p.atlas=b.atlas;p.table=b.table;p.spot=spotTexture;
     p.uniforms.spotVP=spotVP;
