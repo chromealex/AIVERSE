@@ -15,6 +15,7 @@
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/ModelVertexStreamOverride.h"
 #include "engine/render/TerraWeaveForestAdapter.h"
+#include "engine/world/TerraWeaveForestScene.h"
 #include "engine/character/vivid/GpuActorStream.h"
 #include "engine/render/Animation.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
@@ -57,6 +58,7 @@ struct Fixture {
     std::array<gfx::BufferHandle,2> predeformedBuffers{};
     std::unique_ptr<Model> combinedVividModel;
     std::unique_ptr<terraweave::ArborForestAdapter> finiteWindForest;
+    std::unique_ptr<terraweave::TerraWeaveForestScene> finiteForestScene;
     vivid::GpuActorStream combinedVividActor;
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
@@ -1145,6 +1147,91 @@ struct Fixture {
         submit(13,true,high,true);complete();
     }
 
+    // Real ForestScene owns both complete authored scatter and current
+    // resident patch cache. No hand-authored occupancy or missing bounds.
+    void finiteForestSceneOwner(){
+        terraweave::ForestSceneSettings settings;
+        settings.chunkSizeCm=400;settings.radiusChunks=0;settings.maxResidentChunks=1;
+        settings.terrain.reliefCm=0;settings.biomes.variation=0;
+        settings.scatter.spacingCm=200;settings.scatter.densityPermille=1000;
+        settings.hierarchicalWind=true;settings.retainLumaCasterGeometry=true;
+        settings.explicitRigidLod=true;settings.lumaImpostorCasters=true;
+        finiteForestScene=std::make_unique<terraweave::TerraWeaveForestScene>(settings);
+        auto& forest=*finiteForestScene;
+        terraweave::TreeProfile profile;profile.speciesId=774;profile.primaryBranches=4;
+        profile.minHeightCm=240;profile.maxHeightCm=260;profile.trunkRadiusCm=12;profile.leafRadiusCm=35;
+        terraweave::FoliageSpecies species;species.id=profile.speciesId;
+        species.biomeMask=~uint32_t(0);species.scaleMinPermille=species.scaleMaxPermille=1000;
+        forest.addSpecies(profile,species,772);
+        AIVERSE_TEST_CHECK(!forest.configureSunVsmFiniteDomain({{0,0},{0,0}}));
+        AIVERSE_TEST_CHECK(!forest.configureSunVsmFiniteDomain({{std::numeric_limits<int64_t>::max(),0}}));
+        AIVERSE_TEST_CHECK(forest.configureSunVsmFiniteDomain({{0,0},{1,0}}));
+        AIVERSE_TEST_CHECK(forest.uploadModels(gpu));
+        forest.streamAt({200,200});
+        AIVERSE_TEST_CHECK(forest.stats().chunks==1&&forest.stats().instances==4);
+        renderer.setSceneWind({});
+        auto submit=[&](bool admittedExpected){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            SunVsmEnvelopeBuilder forestEnvelope,envelope;
+            AIVERSE_TEST_CHECK(envelope.append({{-20,-20,-20},{20,20,20}}));
+            const bool bounded=forest.appendSunVsmFiniteBounds(forestEnvelope,gpu,renderer.sceneWind(),{},.05f);
+            AIVERSE_TEST_CHECK(bounded==admittedExpected);
+            SunVsmWorldBounds bounds;
+            if(bounded){
+                AIVERSE_TEST_CHECK(forestEnvelope.finish(bounds)&&envelope.append(bounds));
+                SunVsmWorldBounds full;
+                AIVERSE_TEST_CHECK(envelope.finish(full));
+                AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(full.lo,full.hi));
+            }
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(312,1,false,32));
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({0,0,-2});
+            fixed.flags=kDrawStatic;fixed.persistentId=313;renderer.drawModel(fixed);
+            const bool admitted=forest.submitSunVsmFinite(renderer,gpu,{},.05f);
+            AIVERSE_TEST_CHECK(admitted==admittedExpected);
+            renderer.render(output,&prisma);
+            const auto* pages=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(pages);
+            const auto stats=pages->stats().roster;
+            AIVERSE_TEST_CHECK(stats.complete==admittedExpected);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return std::make_pair(bounds,stats.excludedSources);
+        };
+        const auto first=submit(true);complete();
+        AIVERSE_TEST_CHECK(first.second==1);
+        forest.streamAt({600,200});
+        AIVERSE_TEST_CHECK(forest.stats().chunks==1&&forest.stats().instances==4);
+        const auto moved=submit(true);complete();
+        AIVERSE_TEST_CHECK(moved.second==1&&sunVsmSamePoint(first.first.lo,moved.first.lo)&&
+            sunVsmSamePoint(first.first.hi,moved.first.hi));
+        terraweave::ForestWindState gentle;gentle.xCmPerSec=20;
+        forest.setWind(gentle);forest.setPresentationTick(19);
+        const auto windy=submit(true);complete();
+        AIVERSE_TEST_CHECK(windy.second==1&&sunVsmSamePoint(first.first.lo,windy.first.lo)&&
+            sunVsmSamePoint(first.first.hi,windy.first.hi));
+        forest.streamAt({1000,200}); // outside explicit finite domain
+        AIVERSE_TEST_CHECK(forest.stats().chunks==0);
+        const auto omitted=submit(true);complete();
+        AIVERSE_TEST_CHECK(omitted.second==2);
+        // Even entirely unavailable sources must respect the wind ceiling.
+        terraweave::ForestWindState strong;strong.xCmPerSec=5000;
+        forest.setWind(strong);
+        submit(false);complete();
+        forest.streamAt({200,200});
+        submit(false);complete();
+        forest.setWind({});
+        forest.invalidate();
+        forest.streamAt({200,200});
+        submit(false);complete(); // stale authored catalog
+        forest.invalidate();
+        AIVERSE_TEST_CHECK(forest.refreshSunVsmFiniteDomain());
+        forest.streamAt({200,200});
+        const auto restored=submit(true);complete();
+        AIVERSE_TEST_CHECK(restored.second==1);
+    }
+
     void certifiedWindReceiver(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
         Material mat;mat.doubleSided=true;mat.vertexColors=false;
@@ -1837,6 +1924,7 @@ struct Fixture {
         certifiedShaderAnimationReceiver();
         certifiedWindReceiver();
         finiteForestWindReceiver();
+        finiteForestSceneOwner();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -1872,6 +1960,7 @@ struct Fixture {
         if(shaderAnimatedModel)releaseModel(gpu,*shaderAnimatedModel);
         if(windModel)releaseModel(gpu,*windModel);
         if(finiteWindForest)finiteWindForest->releaseModels(gpu);
+        if(finiteForestScene)finiteForestScene->releaseModels(gpu);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);
