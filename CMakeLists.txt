@@ -7362,6 +7362,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_alpha_stats PROPERTIES LABELS "MARKUP")
 endif()
 
+# MARKUP shared UNORM8 channel decoder and reactive-mask statistics.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_reactive_stats_tests tests/markup/markup_reactive_stats.cpp)
+    target_include_directories(aiverse_markup_reactive_stats_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_reactive_stats_tests PRIVATE cxx_std_20)
+    add_test(NAME markup_reactive_stats COMMAND aiverse_markup_reactive_stats_tests)
+    set_tests_properties(markup_reactive_stats PROPERTIES LABELS "MARKUP")
+endif()
+
 # MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_markup_edits_tests tests/markup/markup_edits.cpp)
