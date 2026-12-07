@@ -53,7 +53,8 @@
     "tests/physics/static_box_registry.cpp",
     "docs/agent-handoffs/bim-ifc-stage4i.md",
     "tests/physics/static_box_simulation.cpp",
-    "docs/agent-handoffs/bim-ifc-stage4j.md"
+    "docs/agent-handoffs/bim-ifc-stage4j.md",
+    ".github/workflows/bim-static-physics.yml"
   ],
   "traits": {
     "editable": false,
@@ -136,7 +137,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native static_box_simulation CTest authored, execution pending.",
+      "note": "Actual local GCC/Clang ASan/UBSan regressions: 18/18 checks passed on reconstructed exact blobs. Native Simulation/Scene/Registry fixture added; focused branch workflow configured, result not yet verified.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -159,7 +160,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 4i records exact implementation SHA, actual isolated test evidence and native blockers.",
+      "note": "Stage 4j records implementation SHA and actual isolated regression evidence; native and catalog checks remain pending.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -172,7 +173,8 @@
         "docs/agent-handoffs/bim-ifc-stage4f.md",
         "docs/agent-handoffs/bim-ifc-stage4g.md",
         "docs/agent-handoffs/bim-ifc-stage4h.md",
-        "docs/agent-handoffs/bim-ifc-stage4i.md"
+        "docs/agent-handoffs/bim-ifc-stage4i.md",
+        "docs/agent-handoffs/bim-ifc-stage4j.md"
       ]
     },
     "documentation": {

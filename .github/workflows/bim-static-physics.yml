@@ -1,0 +1,53 @@
+name: BIM static physics native acceptance
+
+on:
+  push:
+    branches: [feature/bim-ifc-h15]
+    paths:
+      - 'engine/physics/StaticBox*.h'
+      - 'tests/physics/static_box_*.cpp'
+      - 'CMakeLists.txt'
+      - '.github/workflows/bim-static-physics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bim-static-physics-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Native dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
+      - name: Configure focused native build
+        run: >
+          cmake -S . -B build/bim-static-physics -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_BUILD_TESTS=ON
+          -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_PHYSICS_DEMO=OFF
+          -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
+          -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_CLIENT=OFF
+          -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF
+          -DAIVERSE_FETCH_TEMPLATES=OFF
+      - name: Build actual static box tests
+        run: |
+          cmake --build build/bim-static-physics --parallel 4 --target \
+            aiverse_static_box_batch_test aiverse_static_box_bindings_test \
+            aiverse_static_box_persistence_test aiverse_static_box_registry_test \
+            aiverse_static_box_scene_test aiverse_static_box_ecs_test \
+            aiverse_static_box_simulation_test
+      - name: Run every required CTest
+        run: |
+          status=0
+          for name in batch bindings persistence registry scene ecs simulation; do
+            ctest --test-dir build/bim-static-physics --no-tests=error \
+              --output-on-failure -R "^static_box_${name}$" || status=1
+          done
+          exit "$status"
