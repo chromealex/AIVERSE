@@ -1,4 +1,4 @@
-#include "engine/buildings/BuildingWorldRuntime.h"
+#include "engine/buildings/BuildingAgentNavigation.h"
 #include <iostream>
 #include <fstream>
 #include <iterator>
@@ -215,6 +215,62 @@ int main(int argc,char** argv){
         CHECK(rt.reconcile()&&rt.ready());
         CHECK(!sim.world().has<BuildingLiftPassenger>(game->actor)||
               !sim.world().get<BuildingLiftPassenger>(game->actor).attached);
+        // Full NPC trip using the existing motor contract, actual spatial
+        // boxes and bounded horizontal steps. Only initial placement is
+        // fixture setup; the agent adapter never changes Transform itself.
+        sim.world().get<Transform>(game->actor).pos=start;
+        game->rebuildActor(sim,43);
+        const auto& xz=game->doc["motion"]["platformXZMm"];
+        const Vec3 cabin{Fixed::fromRatio(5,4),start.y,
+            Fixed::fromRatio(xz[1].integer()+xz[3].integer(),2000)};
+        BuildingAgentMotor motor;
+        motor.stop=[](Simulation&,Entity){};
+        motor.move=[&](Simulation& current,Entity actor,Vec3 target,BuildingAgentMoveKind){
+            auto& t=current.world().get<Transform>(actor);
+            const auto delta=target-t.pos;
+            const auto stride=Fixed::fromRatio(1,10);
+            const bool reached=delta.length()<=stride;
+            const auto next=reached?target:t.pos+fxNormalize(delta)*stride;
+            // Swept volume, not a waypoint teleport. Ignore only the
+            // actor's current verified lease; touching a support is legal.
+            const auto before=AuthoredModule::bodyBounds(t);
+            Transform proposed=t;proposed.pos=next;
+            const auto after=AuthoredModule::bodyBounds(proposed);
+            const world::Bounds sweep{
+                {fxMin(before.min.x,after.min.x),fxMin(before.min.y,after.min.y),fxMin(before.min.z,after.min.z)},
+                {fxMax(before.max.x,after.max.x),fxMax(before.max.y,after.max.y),fxMax(before.max.z,after.max.z)}};
+            for(auto id:game->spatial.query(sweep)){
+                if(id==game->actorCollider)continue;
+                const auto& b=game->spatial.colliders().at(id).bounds;
+                if(sweep.min.x<b.max.x&&sweep.max.x>b.min.x&&
+                   sweep.min.y<b.max.y&&sweep.max.y>b.min.y&&
+                   sweep.min.z<b.max.z&&sweep.max.z>b.min.z)
+                    return BuildingAgentMoveResult::Blocked;
+            }
+            if(!game->spatial.applyBoxBatch({{game->actorCollider,game->actorGeneration,after}}))
+                return BuildingAgentMoveResult::Blocked;
+            game->actorGeneration=game->spatial.colliderGeneration(game->actorCollider);
+            t.prevPos=t.pos;t.pos=next;
+            return reached?BuildingAgentMoveResult::Reached:BuildingAgentMoveResult::Moving;
+        };
+        BuildingAuthoredExitLease exitLease=[&](Simulation&,Entity actor)
+                ->std::optional<std::pair<uint32_t,uint64_t>>{
+            if(actor!=game->actor)return {};
+            return std::pair{game->actorCollider,game->actorGeneration};
+        };
+        CHECK(assignAuthoredBuildingAgentGoal(sim.world(),rt,game->actor,1,0,1,entry,cabin,exit,goal));
+        bool rode=false,finished=false;
+        for(int i=0;i<500;++i){
+            auto& route=sim.world().get<BuildingAuthoredAgentRoute>(game->actor);
+            advanceAuthoredBuildingAgent(sim,rt,game->actor,route,motor,exitLease);
+            CHECK(route.phase!=BuildingAuthoredAgentPhase::Blocked);
+            rode|=route.phase==BuildingAuthoredAgentPhase::Ride;
+            if(route.phase==BuildingAuthoredAgentPhase::Arrived){finished=true;break;}
+            const auto before=sim.tick();sim.step();
+            CHECK(sim.tick()==before+1&&rt.ready());
+        }
+        CHECK(rode&&finished&&!rt.authoredActorRiding(1,game->actor)&&rt.authoredTripCount(1)==0);
+        CHECK(buildingAgentAt(sim.world(),game->actor,goal));
         sim.world().get<Transform>(game->actor).pos={-50_fx,0_fx,-50_fx};
         game->rebuildActor(sim,44);
         CHECK(rt.unload(1)&&game->namespaces.activeCount()==0&&!game->navigation.built());
