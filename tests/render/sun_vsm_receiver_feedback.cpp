@@ -34,6 +34,18 @@ void multiViewDemand(){
     AIVERSE_TEST_CHECK(stats.acceptedViews==2&&stats.duplicateRequests==3&&stats.omittedRequests==1);
     AIVERSE_TEST_CHECK(out.size()==4&&out[0].page==p0&&out[1].page==p3&&out[2].page==p4&&out[3].page==p1);
     for(size_t i=1;i<out.size();++i)AIVERSE_TEST_CHECK(out[i-1].priority>out[i].priority);
+    // Exercise the real cache's re-sort, residency and single shared job cap.
+    SunVsmPageCache cache;
+    AIVERSE_TEST_CHECK(cache.initialize(4)&&cache.setFrame(f));
+    std::vector<SunVsmJob> jobs;
+    cache.plan(out,2,jobs);
+    AIVERSE_TEST_CHECK(jobs.size()==2&&jobs[0].page==p0&&jobs[1].page==p3);
+    for(const auto& job:jobs)AIVERSE_TEST_CHECK(cache.finish(job,true));
+    cache.plan(out,1,jobs);
+    AIVERSE_TEST_CHECK(jobs.size()==1&&jobs[0].page==p4&&cache.resolve(p0).valid()&&cache.resolve(p3).valid());
+    AIVERSE_TEST_CHECK(cache.finish(jobs[0],true));
+    cache.plan(out,0,jobs);
+    AIVERSE_TEST_CHECK(jobs.empty()&&cache.planStats().deferred==1);
     std::reverse(batch.views.begin(),batch.views.end());
     AIVERSE_TEST_CHECK(sunVsmMergeViewDemand(p,f,primary,batch,11,repeat,stats,4));
     for(size_t i=0;i<out.size();++i)AIVERSE_TEST_CHECK(out[i].page==repeat[i].page&&out[i].priority==repeat[i].priority);
