@@ -9,6 +9,9 @@
 
 namespace aiverse::render {
 inline constexpr size_t kLocalVsmSurfaceLights=8;
+// U6 remains owned by dynamic indirect GI or HDR environment. U7 is
+// free only on the ordinary, non-VT, non-MACRO, non-auxiliary model route.
+inline constexpr int kLocalVsmModelUniformSlot=7;
 inline constexpr int kLocalVsmSurfaceAtlasSlot=25,kLocalVsmSurfaceTableSlot=26,kLocalVsmSurfaceSpotSlot=27;
 // Reserve the same non-overlapping high slots for both directional modes.
 inline constexpr int kCombinedVsmLocalAtlasSlot=29,kCombinedVsmLocalTableSlot=30,kCombinedVsmLocalSpotSlot=31;

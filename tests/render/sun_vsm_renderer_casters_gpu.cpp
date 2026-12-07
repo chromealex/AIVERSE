@@ -12,6 +12,7 @@
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
+#include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
 #include "engine/render/VirtualShadowLightRegistry.h"
@@ -42,6 +43,8 @@ struct Fixture {
     RenderDeviceLifetime lifetime;
     Renderer3D renderer;
     LumaVsmGpuUpload localShadowUpload;
+    GiMainCpuBridge localSurfaceGi;
+    gfx::TextureHandle localSurfaceEnvironment{};
     LocalShadowDepthAtlas hybridProbeAtlas;
     LumaWeaveScreenMetal hybridProbeProducer;
     std::array<gfx::TextureHandle,4> hybridProbeTextures{};
@@ -465,10 +468,12 @@ struct Fixture {
 
     void legacyLocalSurface(){
         renderer.lights.setQuality(LightQuality::High);
-        auto submit=[&](bool vsm,bool refused,int count,bool directional=false,bool split=false){
+        auto submit=[&](bool vsm,bool refused,int count,bool directional=false,bool split=false,int indirect=0){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
+            if(indirect==1)AIVERSE_TEST_CHECK(renderer.setDynamicGiOverlay(localSurfaceGi));
+            AIVERSE_TEST_CHECK(renderer.setModelEnvironment(indirect==2?localSurfaceEnvironment:gfx::TextureHandle{}));
             if(directional)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(202,0,split,32));
             if(vsm)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(202,0,7,32));
             PointLight spot;spot.key=911;spot.virtualShadowLifetime=1;
@@ -515,6 +520,40 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(!refused.combinedMeshDraws&&!refused.combinedModelDraws);
             }
         }else std::puts("SKIP combined sun/local VSM: requires 32 fragment texture slots");
+        // Exercise the real GI owner's independent atlas and U6 bindings,
+        // not a fake direct-light packet or a second light solver.
+        GiMainCpuConfig cfg;cfg.origin={-2,-2,-2};cfg.nx=cfg.ny=cfg.nz=4;
+        if(localSurfaceGi.initialize(gpu,cfg)){
+            GiChunkedGeometryBuilder builder;
+            builder.replace(1,{{{-8,-8,2},{8,-8,2},{8,8,2},0},
+                               {{-8,-8,2},{8,8,2},{-8,8,2},0}},{{1,1,1}});
+            AIVERSE_TEST_CHECK(localSurfaceGi.publishGeometry(
+                std::make_shared<GiChunkedGeometrySnapshot>(builder.publish()),1));
+            bool readyGi=false;
+            const bool combined=gpu.maxFragmentTextureSlots()>=32;
+            for(int i=0;i<90&&!readyGi;++i){
+                const auto st=submit(true,false,2,combined,false,1);complete();
+                readyGi=st.dynamicGiModelDraws==1&&(!combined||st.combinedModelDraws==1);
+            }
+            AIVERSE_TEST_CHECK(readyGi);
+            renderer.clearDynamicGiOverlay();
+        }else std::puts("SKIP local VSM indirect GI fixture: GI atlas unavailable");
+        // A zero-initialized valid HDR IBL atlas is sufficient for ABI
+        // routing; nonzero radiance/pixel equivalence is a separate gate.
+        std::vector<uint16_t> black(size_t(130)*330*4,0);
+        gfx::TextureDesc env;env.width=130;env.height=330;env.format=gfx::PixelFormat::RGBA16F;
+        env.data=black.data();env.filter=gfx::Filter::Linear;
+        localSurfaceEnvironment=gpu.createTexture(env);
+        if(localSurfaceEnvironment.valid()){
+            bool readyEnv=false;
+            const bool combined=gpu.maxFragmentTextureSlots()>=32;
+            for(int i=0;i<90&&!readyEnv;++i){
+                const auto st=submit(true,false,2,combined,false,2);complete();
+                readyEnv=st.environmentModelDraws==1&&(!combined||st.combinedModelDraws==1);
+            }
+            AIVERSE_TEST_CHECK(readyEnv);
+            AIVERSE_TEST_CHECK(renderer.setModelEnvironment({}));
+        }else std::puts("SKIP local VSM HDR IBL fixture: texture unavailable");
     }
 
     void sharedLocalCasterPages(){
@@ -1135,6 +1174,9 @@ struct Fixture {
         AIVERSE_TEST_CHECK(hybridProbeProducer.drainRetiredAfterGpuIdle()&&hybridProbeProducer.shutdown());
         hybridProbeAtlas.releaseAfterIdle();
         for(auto& h:hybridProbeTextures)if(h.valid()){gpu.destroyTexture(h);h={};}
+        if(rendererReady){renderer.clearDynamicGiOverlay();renderer.setModelEnvironment({});}
+        if(localSurfaceGi.ready())AIVERSE_TEST_CHECK(localSurfaceGi.shutdownAfterGpuIdle());
+        if(localSurfaceEnvironment.valid()){gpu.destroyTexture(localSurfaceEnvironment);localSurfaceEnvironment={};}
         if(rendererReady)renderer.shutdown();
         if(residentScene)residentScene->shutdown(gpu);
         if(terrain)terrain->shutdown(gpu,terrainSpatial);

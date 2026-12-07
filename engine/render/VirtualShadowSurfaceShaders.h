@@ -178,20 +178,22 @@ inline bool injectMesh(std::string& fs,std::string& msl){
        !replace(m,native,"float ambientVisibility=interiorSky(l,in.wpos,n);float3 local=localSurfaceDirect(in.wpos,n,V,u.params.y,localU,tex27,tex25,tex26);"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
-// Plain PBR uses U0..U5; the optional local packet occupies U6 (Metal
-// buffer 7). The caller must exclude conflicting GI/environment/VT/MACRO
-// permutations. Directional VSM still uses the same texture slots.
+// Plain PBR and independent indirect GI/HDR environment: reserve U7
+// (Metal buffer8) for local direct lighting, retaining U6 for indirect
+// resources. VT+GI, MACRO, ICB, mesh-stage and auxiliary variants refuse.
 inline bool injectModel(std::string& fs,std::string& msl){
     auto g=fs,m=msl,helpers=glslHelpers();
-    if(!replace(helpers,"uniform U3","uniform U6")||
+    static_assert(kLocalVsmModelUniformSlot==7);
+    if(!replace(helpers,"uniform U3","uniform U7")||
        !replace(g,"void main() {",helpers+"\nvoid main() {")||
        !replace(g,"vec3 dd,ds;float ambientVisibility;dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
           "float ambientVisibility=interiorSky(v_wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(v_wpos,n,V,rough,tex27,tex25,tex26);vec3 dd=localLobes.diffuse,ds=localLobes.specular;")||
        !replace(m,"fragment float4 fs_main(",metalHelpers()+"\nfragment float4 fs_main(")||
        !replace(m,"depth2d<float> tex24 [[texture(24)]]\n#endif",
-          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(7)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]]\n#endif")||
+          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(8)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]]\n#endif")||
        !replace(m,"float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
           "float ambientVisibility=interiorSky(lu,in.wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(in.wpos,n,V,rough,localU,tex27,tex25,tex26);float3 dd=localLobes.diffuse,ds=localLobes.specular;"))return false;
+    m.insert(0,"#if defined(AIVERSE_ICB_PBR) || defined(AIVERSE_MESH_STAGE)\n#error Local VSM direct receiver variant only\n#endif\n");
     fs.swap(g);msl.swap(m);return true;
 }
 // Inject local first, relocate only its newly introduced resource names,

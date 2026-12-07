@@ -221,8 +221,12 @@ void localSurfacePacket(){
 void localSurfaceModelShader(){
     std::string fs=shaders::kModelFS,msl=shaders::kModelMSL;
     AIVERSE_TEST_CHECK(local_vsm_surface_shader::injectModel(fs,msl));
-    AIVERSE_TEST_CHECK(fs.find("uniform U6")!=std::string::npos&&
-        msl.find("constant LocalSurfaceU& localU [[buffer(7)]]")!=std::string::npos&&
+    AIVERSE_TEST_CHECK(fs.find("uniform U7 {")!=std::string::npos&&
+        msl.find("constant LocalSurfaceU& localU [[buffer(8)]]")!=std::string::npos&&
+        fs.find("uniform U6 { vec4 u_environment; }")!=std::string::npos&&
+        fs.find("uniform U6 { vec4 u_dynamicGiOrigin;")!=std::string::npos&&
+        msl.find("constant float4& environment [[buffer(7)]]")!=std::string::npos&&
+        msl.find("constant GiDynamicU& dgi [[buffer(DYNAMIC_GI_BUFFER)]]")!=std::string::npos&&
         fs.find("localSurfacePbr(v_wpos,n,V,rough")!=std::string::npos&&
         msl.find("localSurfacePbr(in.wpos,n,V,rough")!=std::string::npos&&
         fs.find("dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);")==std::string::npos&&
@@ -250,6 +254,8 @@ void combinedSurfaceShaders(){
             msl.find("constexpr sampler localSurfaceSpotCompare")!=std::string::npos&&
             msl.find("[[sampler(31)]]")==std::string::npos&&msl.find("[[sampler(27)]]")==std::string::npos&&
             (fs.find("sampler2DArray tex28;")!=std::string::npos)==split);
+        if(model)AIVERSE_TEST_CHECK(fs.find("uniform U7 {")!=std::string::npos&&
+            msl.find("constant LocalSurfaceU& localU [[buffer(8)]]")!=std::string::npos);
         const auto v=vs,g=fs,m=msl;
         AIVERSE_TEST_CHECK(!local_vsm_surface_shader::injectCombined(vs,fs,msl,model,split)&&vs==v&&fs==g&&msl==m);
     }

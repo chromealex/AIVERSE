@@ -538,7 +538,7 @@ bool Renderer3D::localVsmSurfaceModelCurrent()const{
 bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
     if(!localVsmSurfaceModelCurrent()||!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),combined))return false;
     const auto& p=*localVsmSurfaceModelPacket_;
-    dev_->setUniforms(6,&p.uniforms,sizeof(p.uniforms));
+    dev_->setUniforms(kLocalVsmModelUniformSlot,&p.uniforms,sizeof(p.uniforms));
     dev_->setTexture(localVsmSurfaceAtlasSlot(combined),p.atlas);
     dev_->setTexture(localVsmSurfaceTableSlot(combined),p.table);
     dev_->setTexture(localVsmSurfaceSpotSlot(combined),p.spot);
@@ -725,7 +725,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        tileReplay||checkedMacro||surfaceRay||mask||blend||lodFade||skinned||baked||morph||
        !it.rigid||it.vertexOverride.valid()||it.displacedVertexSource||it.gpuIndexed.valid()||
        it.gpuLodAvailable||it.mat->shaderGraph||materialPalette||materialCapture||gbufferMrt||
-       aoReplayExecuting_||it.gi||dynamicGi||environment||vtSampling||subsurface||macroAppearance||
+       aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
@@ -734,9 +734,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        mask||blend||lodFade||skinned||baked||morph||!it.rigid||it.vertexOverride.valid()||
        it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
        materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
-       dynamicGi||environment||vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
+       vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
        it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||it.mat->sssStrength>0.f||
-       it.mat->shading!=ShadingModel::Pbr||probeSlot>=0||usedTextureSlots>kLocalVsmSurfaceAtlasSlot))
+       it.mat->shading!=ShadingModel::Pbr||probeSlot>=kLocalVsmSurfaceAtlasSlot||usedTextureSlots>kLocalVsmSurfaceAtlasSlot))
         return {};
     const bool opaqueUnlit = phase == 1 && !instanced && !gpuInstances && !materialPalette &&
         !blend && !lodFade && !normalMap && !graph && !vtSampling && !materialCapture &&
@@ -1073,7 +1073,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         if(sunVsmReceiver){sd.textureSlots=(splitSunVsm?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;sd.requireLinkedProgram=true;}
         if(localSurfaceReceiver){
-            sd.uniformSlots=7;sd.textureSlots=localVsmSurfaceSpotSlot(sunVsmReceiver)+1;sd.requireLinkedProgram=true;
+            sd.uniformSlots=kLocalVsmModelUniformSlot+1;sd.textureSlots=localVsmSurfaceSpotSlot(sunVsmReceiver)+1;sd.requireLinkedProgram=true;
         }
         sd.label = localSurfaceReceiver?(sunVsmReceiver?"combined VSM PBR model receiver":"local VSM PBR model receiver"):sunVsmReceiver?"sun VSM model receiver":surfaceRay?"MACRO surface ray model":macroSlab?"MACRO dielectric slab":tileReplay?"MACRO tile model":shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
@@ -4715,6 +4715,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(localSurfaceReceiver){
         ++localVsmSurfaceStats_.modelDraws;
         if(virtualReceiver)++localVsmSurfaceStats_.combinedModelDraws;
+        if(dynamicGi)++localVsmSurfaceStats_.dynamicGiModelDraws;
+        if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
     }
     if(sunVsmColourPass_&&phase==1){
         if(virtualReceiver)++sunVsmLightingStats_.modelDraws;

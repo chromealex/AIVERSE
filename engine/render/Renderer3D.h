@@ -767,6 +767,7 @@ public:
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
         uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
+        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
