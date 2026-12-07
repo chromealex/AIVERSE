@@ -1,5 +1,7 @@
 #include "engine/buildings/BuildingWorldRuntime.h"
 #include <iostream>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 using namespace aiverse;
 using namespace aiverse::building;
@@ -84,7 +86,10 @@ public:
 };
 int main(int argc,char** argv){
     try{
-        CHECK(argc==2);
+        CHECK(argc==3);
+        std::ifstream reference(argv[2],std::ios::binary);
+        CHECK(reference);
+        const std::string glb{std::istreambuf_iterator<char>(reference),std::istreambuf_iterator<char>()};
         auto module=std::make_unique<AuthoredModule>(Json::parseFile(argv[1]));
         auto* game=module.get();
         SimConfig cfg;cfg.tickRate=20;cfg.inputDelayTicks=1;
@@ -99,7 +104,25 @@ int main(int argc,char** argv){
         CHECK(renderState.publishAuthored(initial));
         CHECK(!renderState.initializeAuthored({}));
         BuildingLiftRenderState::AuthoredModels models;
-        for(const auto& n:initial.nodes)models.emplace(n.id,std::make_unique<render::Model>());
+        std::string issue;
+        if(!loadAuthoredLiftModels(glb,game->doc,17,models,&issue))
+            throw std::runtime_error(issue);
+        CHECK(models.size()==initial.nodes.size());
+        for(const auto& [id,model]:models){
+            CHECK(model&&model->nodes.size()==1&&model->nodes[0].name==id);
+            CHECK(model->nodes[0].t.x==0&&model->nodes[0].t.y==0&&model->nodes[0].t.z==0);
+            CHECK(!model->vertices.empty()&&!model->indices.empty());
+        }
+        auto corrupt=glb;corrupt[0]='X';
+        CHECK(!loadAuthoredLiftModels(corrupt,game->doc,17,models,&issue));
+        CHECK(models.size()==initial.nodes.size());
+        auto mismatched=game->doc;
+        auto& motion=mismatched.member("motion");
+        auto& node=motion.member("nodes").itemsMut().front();
+        auto& closed=node.member("closedMm").itemsMut();
+        closed[0]=Json::number(closed[0].integer()+100);
+        CHECK(!loadAuthoredLiftModels(glb,mismatched,17,models,&issue));
+        CHECK(models.size()==initial.nodes.size());
         CHECK(renderState.initializeAuthored(std::move(models)));
         size_t submitted=0;
         CHECK(renderState.submit([&](const render::Model&,const std::string& id,Vec3 p,uint32_t yaw){
