@@ -1,4 +1,5 @@
 #include "engine/markup/MarkupUiCoverage.h"
+#include "engine/markup/MarkupReactiveCoverage.h"
 #include <cstdlib>
 #include <limits>
 #include <iostream>
@@ -57,5 +58,27 @@ int main() {
     check(uiCoverageReport({smallFrame,{quadrant},"test"},withAlpha)->find("zero=2 partial=1 opaque=1")!=std::string::npos);
     withAlpha.uncertain();
     check(withAlpha.possibleOverlap(smallFrame,quadrant)==true); // diagnostic alpha does not relax guard
-    std::cout << "MARKUP UI coverage: bounds and alpha snapshot checks passed\n";
+    // Reactive mask is deliberately a separate diagnostic: arrow-tip and
+    // pen queries share the same bounds policy, not a second selection owner.
+    ReactiveCoverage reactive;reactive.frame=uiFrame;
+    reactive.draws={2,1,3,1,1};
+    const Stroke tip{Tool::Arrow,{{.1f,.1f},{.8f,.8f}}};
+    std::uint64_t maskBudget=10000;
+    check(!reactive.inspect(uiFrame,tip,maskBudget)&&maskBudget==10000);
+    reactive.done=true;
+    check(!reactive.available(uiFrame));
+    reactive.weights.resize(10000);reactive.weights[10*100+10]=255;
+    reactive.weights[80*100+80]=128;
+    auto tipStats=reactive.inspect(uiFrame,tip,maskBudget);
+    check(tipStats&&tipStats->intermediate==1&&tipStats->saturated==0&&tipStats->maxValue==128);
+    check(tipStats->sum==128&&tipStats->pixels<200);
+    check(!reactive.inspect(staleUi,tip,maskBudget));
+    check(!reactive.inspect(epoch,tip,maskBudget));
+    check(!reactive.inspect(resize,tip,maskBudget));
+    const auto maskReport=reactiveCoverageReport({uiFrame,{tip},"test"},reactive);
+    check(maskReport&&maskReport->find("NOT opacity")!=std::string::npos&&
+          maskReport->find("water subset=1")!=std::string::npos&&
+          maskReport->find("maxWeight8=128")!=std::string::npos);
+    check(!reactiveCoverageReport({staleUi,{tip},"test"},reactive));
+    std::cout << "MARKUP UI coverage: bounds, alpha and reactive snapshot checks passed\n";
 }
