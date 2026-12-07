@@ -235,7 +235,7 @@ public:
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
         if(!validatePassengerBoxes(riders))return MotionCheck::OwnershipFault;
-        return checkSweep(desired,changed);
+        return checkSweep(desired,changed,riders);
     }
     bool synchronize(const Controller& controller,const Dirty& dirty,
                      const std::vector<world::BoxUpdate>& riders={}){
@@ -252,7 +252,7 @@ public:
                !same(it->second.bounds,l.bounds)||!desired.contains(id))return fail();
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
-        if(!validatePassengerBoxes(riders)||checkSweep(desired,changed)!=MotionCheck::Clear)return fail();
+        if(!validatePassengerBoxes(riders)||checkSweep(desired,changed,riders)!=MotionCheck::Clear)return fail();
         if(changed.empty()&&riders.empty()){published_=std::move(frame);return true;}
         std::vector<world::BoxUpdate> updates;updates.reserve(changed.size()+riders.size());
         for(auto id:changed)updates.push_back({id,leases_.at(id).generation,desired.at(id)});
@@ -281,24 +281,60 @@ public:
     bool faulted()const{return faulted_;}
     const std::optional<BuildingLiftAuthoredFrame>& published()const{return published_;}
 private:
-    MotionCheck checkSweep(const std::map<uint32_t,world::Bounds>& desired,
-                           const std::vector<uint32_t>& changed)const{
-        // Conservative translational swept AABB against external geometry.
-        // Own shaft/cabin/door boxes are excluded only after all leases
-        // above have been generation-validated. Contact without penetration
-        // is allowed. A foreign triangle is conservatively its indexed AABB.
-        for(auto id:changed){
-            const auto& a=leases_.at(id).bounds;
-            const auto& b=desired.at(id);
-            const world::Bounds sweep{
-                {fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),fxMin(a.min.z,b.min.z)},
+    static world::Bounds swept(const world::Bounds& a,const world::Bounds& b){
+        return {{fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),fxMin(a.min.z,b.min.z)},
                 {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),fxMax(a.max.z,b.max.z)}};
+    }
+    static bool penetrates(const world::Bounds& a,const world::Bounds& b){
+        return a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.y<b.max.y&&
+               a.max.y>b.min.y&&a.min.z<b.max.z&&a.max.z>b.min.z;
+    }
+    // Both boxes translate without rotation during a single phase substep.
+    // Test conservatively in the second box's reference frame. Equal
+    // translations preserve contact with a moving cabin floor.
+    static bool relativeBlocked(const world::Bounds& a,const world::Bounds& endA,
+                                const world::Bounds& b,const world::Bounds& endB){
+        const auto d=endB.min-b.min;
+        const world::Bounds relativeEnd{endA.min-d,endA.max-d};
+        return penetrates(swept(a,relativeEnd),b);
+    }
+    MotionCheck checkSweep(const std::map<uint32_t,world::Bounds>& desired,
+                           const std::vector<uint32_t>& changed,
+                           const std::vector<world::BoxUpdate>& riders)const{
+        std::map<uint32_t,world::Bounds> riderTargets;
+        for(const auto& r:riders){
+            const auto& old=spatial_->colliders().at(r.id).bounds;
+            const auto d=r.bounds.min-old.min;
+            const auto e=r.bounds.max-old.max;
+            if(d.x!=e.x||d.y!=e.y||d.z!=e.z||d.x!=Fixed::fromInt(0)||d.z!=Fixed::fromInt(0))
+                return MotionCheck::OwnershipFault;
+            riderTargets.emplace(r.id,r.bounds);
+        }
+        // External static geometry; moving riders are checked separately in
+        // relative coordinates, never blindly excluded from collision.
+        for(auto id:changed){
+            const auto sweep=swept(leases_.at(id).bounds,desired.at(id));
             for(auto other:spatial_->query(sweep)){
-                if(leases_.contains(other))continue;
-                const auto& c=spatial_->colliders().at(other).bounds;
-                if(sweep.min.x<c.max.x&&sweep.max.x>c.min.x&&
-                   sweep.min.y<c.max.y&&sweep.max.y>c.min.y&&
-                   sweep.min.z<c.max.z&&sweep.max.z>c.min.z)return MotionCheck::Obstructed;
+                if(leases_.contains(other)||riderTargets.contains(other))continue;
+                if(penetrates(sweep,spatial_->colliders().at(other).bounds))
+                    return MotionCheck::Obstructed;
+            }
+        }
+        for(const auto& [id,target]:riderTargets){
+            const auto& old=spatial_->colliders().at(id).bounds;
+            for(const auto& [liftId,lease]:leases_)
+                if(relativeBlocked(old,target,lease.bounds,desired.at(liftId)))
+                    return MotionCheck::Obstructed;
+            for(const auto& [other,end]:riderTargets){
+                if(other<=id)continue;
+                if(relativeBlocked(old,target,spatial_->colliders().at(other).bounds,end))
+                    return MotionCheck::Obstructed;
+            }
+            const auto sweep=swept(old,target);
+            for(auto other:spatial_->query(sweep)){
+                if(leases_.contains(other)||riderTargets.contains(other))continue;
+                if(penetrates(sweep,spatial_->colliders().at(other).bounds))
+                    return MotionCheck::Obstructed;
             }
         }
         return MotionCheck::Clear;
