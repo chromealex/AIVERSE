@@ -1,0 +1,194 @@
+#pragma once
+#include "StrataSpatialBatchMask.h"
+#include "StrataSpatialIndirectProbe.h"
+#include "engine/spatial/MortonMeasuredRoute.h"
+#include <chrono>
+
+namespace aiverse::render::strata {
+
+// Explicit isolated benchmark, never returns a drawable packet. A sample
+// covers the complete group, including mask preparation and EVERY ordinal.
+// Readbacks and CPU oracle comparison are outside the timed interval.
+// No calibration from software GPU, partial/mixed encode, invalid readback
+// or a different source/view/roster. CPU+GPU is a cost proxy, not frame FPS.
+class StrataSpatialBatchCalibration {
+public:
+    using Route=spatial::MortonCostRoute;
+    using Clock=std::chrono::steady_clock;
+    explicit StrataSpatialBatchCalibration(SpatialSnapshotGpuLimits limits):batch_(limits){}
+    StrataSpatialBatchCalibration(const StrataSpatialBatchCalibration&)=delete;
+    StrataSpatialBatchCalibration& operator=(const StrataSpatialBatchCalibration&)=delete;
+
+    // Call once per frame outside render/compute encoders. Alternates the
+    // complete ordinary and guarded spatial group on accepted trials.
+    // The host chooses an isolated calibration frame (not live render).
+    bool step(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
+        const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
+        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch){
+        const auto frame=d.frameSerial(),fence=d.gpuSubmissionFence();
+        if((device_&&device_!=&d)||!frame||frame<=lastFrame_||!fence||
+           d.info().backend!=gfx::Backend::Vulkan||
+           d.info().executionKind!=gfx::GpuExecutionKind::Physical||
+           !d.gpuHealthy()||!d.canUpdateSharedBuffers()||!scene||!sourceEpoch||
+           instances.size()<2||instances.size()>16||pass.maxOutputClusters>2048||
+           !asset.sourceSeamsCertified||asset.primitives.size()!=1||
+           !asset.primitives[0].geometry.seamCertified)return false;
+        PreparedSpatialSnapshot snapshot;
+        if(!prepareSpatialSnapshot(owner,key,model,asset,instances,pass,frame,snapshot))return false;
+        if(!matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)){
+            resetEvidence(d);batch_.invalidate();
+            identity_=std::move(snapshot);pass_=pass;scene_=scene;sourceEpoch_=sourceEpoch;
+            materialRevision_=model.materialRevision;timingKey_={1,1,uint32_t(instances.size())};
+        }
+        device_=&d;
+        if(!policy_.prepare(timingKey_,frame))return false;
+        poll(d,asset);
+        if(pending_)return false;
+        const auto slot=frame%legacyFences_.size();
+        if(!spatial::mortonSnapshotFenceReady(legacyFences_[slot],d.gpuCompletedFence()))return false;
+        auto& router=d.gpuScopeTimingRouter();
+        const auto start=Clock::now();
+        const uint64_t tag=router.begin(d);
+        if(!tag)return false;
+        lastFrame_=frame;
+        const bool spatialTrial=nextSpatial_;
+        // RAII ends and cancels any abandoned scope on exception.
+        struct Scope {
+            gfx::Device& d;uint64_t tag;bool open=true,retain=false;
+            ~Scope(){if(open)d.endGpuScope();if(!retain)d.gpuScopeTimingRouter().cancel(tag);}
+            void end(){if(open){d.endGpuScope();open=false;}}
+        } scope{d,tag};
+        GpuMetadataScene::IndexBinding binding;
+        if(!owner.indexBinding(key,model,binding))return false;
+        const auto metadata=identity_.metadata;
+        if(spatialTrial&&!batch_.prepare(d,owner,key,model,asset,instances,pass,scene,sourceEpoch,true))
+            return false;
+        Route route=Route::Legacy;
+        if(spatialTrial&&!spatial::mortonCostRoute(batch_.maintenanceRoute(),route))return false;
+        if(!spatialTrial)legacyFences_[slot]=fence;
+        std::vector<GpuSelectionSubmission> submissions(instances.size());
+        std::vector<GpuPassConfig> guarded(instances.size());
+        for(uint32_t i=0;i<instances.size();++i){
+            bool ok=false;
+            if(spatialTrial){
+                ok=batch_.dispatchGuardedProbeOrdinal(d,owner,key,model,asset,i,
+                    instances[i],pass,guarded[i],submissions[i]);
+            }else{
+                VulkanIndirectContract contract;
+                ok=prepareVulkanIndirectContract(d,model,asset,binding,pass,false,contract,guarded[i])&&
+                    !guarded[i].maxRasterIndexCount&&
+                    legacy_.dispatch(d,metadata,{instances[i]},guarded[i],frame,submissions[i])&&
+                    validateVulkanIndirectSubmission(d,model,contract,submissions[i]);
+            }
+            if(!ok||!submissions[i].valid()||
+               submissions[i].spatialPrefilterApplied!=spatialTrial||
+               (spatialTrial&&(submissions[i].indirect.valid()||
+                submissions[i].spatialMaintenance!=batch_.maintenanceRoute())))return false;
+        }
+        scope.end();
+        const double cpu=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence||d.frameSerial()!=frame)return false;
+        auto reads=std::make_shared<Reads>();
+        reads->items.resize(instances.size());
+        // Outside the timed interval. Each readback retains only bounded
+        // shared state, not the scene, model, selector or this adapter.
+        for(uint32_t i=0;i<submissions.size();++i){
+            auto selected=[reads,i](GpuSelectionReadback r){
+                reads->items[i].selection=std::move(r);reads->items[i].selected=true;
+            };
+            auto bytes=[reads,i](std::vector<uint8_t> v){
+                reads->items[i].commands=std::move(v);reads->items[i].bytesReady=true;
+            };
+            const bool a=spatialTrial?batch_.requestReadback(d,submissions[i],selected):
+                legacy_.requestReadback(d,submissions[i],selected);
+            const bool b=spatialTrial?batch_.requestGuardedProbeBytes(d,submissions[i],bytes):
+                d.readBufferAsync(submissions[i].indirect,
+                    size_t(submissions[i].capacity)*sizeof(gfx::DrawIndexedIndirectCommand),bytes);
+            if(!a||!b)return false;
+        }
+        pending_=std::move(reads);guarded_=std::move(guarded);
+        pendingTag_=tag;pendingFence_=fence;pendingFrame_=frame;pendingCpu_=cpu;
+        pendingRoute_=route;firstIndex_=binding.firstIndex;
+        scope.retain=true;nextSpatial_=!spatialTrial;return true;
+    }
+
+    // Only the exact calibrated group and actual maintenance route can
+    // admit production. Caller must still provide independent raster gates.
+    bool prefer(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
+        const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
+        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch,
+        spatial::MortonSnapshotRoute predicted){
+        Route route=Route::Legacy;
+        if(device_!=&d||!d.gpuHealthy()||d.info().executionKind!=gfx::GpuExecutionKind::Physical||
+           !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)||
+           !spatial::mortonCostRoute(predicted,route)||
+           !policy_.prepare(timingKey_,d.frameSerial()))return false;
+        return policy_.prefer(route,true,true);
+    }
+    spatial::MortonRouteEstimate estimate(Route route)const{return policy_.estimate(route);}
+    bool pending()const{return bool(pending_);}
+    bool shutdown(gfx::Device& d){
+        if(device_&&device_!=&d)return false;
+        for(auto f:legacyFences_)
+            if(!spatial::mortonSnapshotFenceReady(f,d.gpuCompletedFence()))return false;
+        if(!batch_.shutdown(d))return false;
+        resetEvidence(d);legacy_.shutdown(d);legacyFences_={};
+        identity_={};pass_={};device_=nullptr;lastFrame_=scene_=sourceEpoch_=materialRevision_=0;
+        return true;
+    }
+private:
+    struct Item{GpuSelectionReadback selection;std::vector<uint8_t> commands;bool selected=false,bytesReady=false;};
+    struct Reads{std::vector<Item> items;};
+    bool matches(const GpuMetadataScene& owner,const std::string& key,const Model& model,
+        const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
+        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch)const{
+        return identity_.owner==&owner&&identity_.model==&model&&identity_.asset==&asset&&
+            identity_.sourceKey==key&&identity_.sourceRevision==model.geometryRevision&&
+            materialRevision_==model.materialRevision&&scene_==scene&&sourceEpoch_==sourceEpoch&&
+            identity_.metadata.valid()&&identity_.metadata==owner.findCasterMetadata(key,model,asset)&&
+            sameSpatialParityPass(pass_,pass)&&sameSpatialParityInstances(identity_.instances,instances);
+    }
+    void poll(gfx::Device& d,const ModelAsset& asset){
+        if(!pending_)return;
+        const auto frame=d.frameSerial();
+        if(frame<pendingFrame_||frame-pendingFrame_>128){resetEvidence(d);return;}
+        if(!spatial::mortonSnapshotFenceReady(pendingFence_,d.gpuCompletedFence()))return;
+        for(const auto& item:pending_->items)if(!item.selected||!item.bytesReady)return;
+        auto& router=d.gpuScopeTimingRouter();router.poll(d);
+        const auto sample=router.take(pendingTag_);
+        if(!sample)return;
+        bool valid=sample->valid;
+        for(size_t i=0;valid&&i<pending_->items.size();++i){
+            const auto& item=pending_->items[i];
+            valid=compareGpuSelection(asset,{identity_.instances[i]},pass_,firstIndex_,item.selection)&&
+                validateSpatialIndirectBytes(item.commands,item.selection,guarded_[i]);
+        }
+        if(valid)policy_.record(timingKey_,pendingRoute_,pendingFrame_,pendingCpu_,
+            sample->milliseconds,spatial::SpatialMeasurement::PhysicalGpuCompleted);
+        else {policy_.reset();policy_.prepare(timingKey_,frame);batch_.invalidate();nextSpatial_=false;}
+        pending_.reset();guarded_.clear();pendingTag_=pendingFence_=pendingFrame_=0;
+    }
+    void resetEvidence(gfx::Device& d){
+        if(pendingTag_)d.gpuScopeTimingRouter().cancel(pendingTag_);
+        pending_.reset();guarded_.clear();pendingTag_=pendingFence_=pendingFrame_=0;
+        policy_.reset();nextSpatial_=false;
+    }
+    gfx::Device* device_=nullptr;
+    uint64_t lastFrame_=0,scene_=0,sourceEpoch_=0,materialRevision_=0;
+    PreparedSpatialSnapshot identity_{};
+    GpuPassConfig pass_{};
+    spatial::MortonTimingKey timingKey_{};
+    spatial::MortonMeasuredRoute policy_;
+    std::shared_ptr<Reads> pending_;
+    std::vector<GpuPassConfig> guarded_;
+    uint64_t pendingTag_=0,pendingFence_=0,pendingFrame_=0;
+    double pendingCpu_=0;
+    uint32_t firstIndex_=0;
+    Route pendingRoute_=Route::Legacy;
+    bool nextSpatial_=false;
+    std::array<uint64_t,3> legacyFences_{};
+    StrataSpatialBatchMask batch_;
+    GpuClusterCulling legacy_;
+};
+
+} // namespace aiverse::render::strata
