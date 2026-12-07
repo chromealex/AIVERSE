@@ -157,6 +157,23 @@ public:
         if(error)error->clear();
         return host;
     }
+    // Plan within the existing building owner's first reserved namespace
+    // slot, after its static shapes. The caller must retain the lease until
+    // all authored colliders have been retired.
+    static std::optional<BuildingLiftAuthoredCollision::Ids> planAuthoredLiftIds(
+        const scene::SceneCollisionNamespaces::Lease& lease,const Json& doc,
+        uint32_t feature,uint32_t usedShapes,const world::SpatialWorld& spatial){
+        if(!lease.valid()||usedShapes>=65535)return {};
+        const uint64_t base=0x80000000ull+uint64_t(lease.range().firstSlot)*65536ull;
+        auto ids=BuildingLiftAuthoredCollision::planIds(doc,feature,
+            base+1+usedShapes,base+65535);
+        if(!ids)return {};
+        for(const auto& [node,values]:*ids){
+            (void)node;
+            for(auto id:values)if(spatial.colliders().contains(id))return {};
+        }
+        return ids;
+    }
     static OwnsActor commonOwnerPolicy(){
         return [](const World& ecs,uint8_t slot,Entity actor){
             const auto* owner=ecs.tryGetConst<Owner>(actor);
