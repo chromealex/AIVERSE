@@ -25,6 +25,8 @@ jobs:
         run: |
           c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/settings"
           "$RUNNER_TEMP/settings"
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/exception-fixture-tool"
+          python3 tests/build/web-exceptions/fixture_test.py "$RUNNER_TEMP/exception-fixture-tool"
       - uses: mymindstorm/setup-emsdk@v14
         with: { version: 3.1.74 }
       - name: Validate exception, JSON parser and engine Lua recovery ABI in actual WASM
@@ -50,7 +52,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build
           python3 tools/pkg/fetch_templates.py --out "$RUNNER_TEMP/templates" --only skirmish
-          python3 tests/build/web-exceptions/prepare_fixture.py "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/exception-fixture" > "$RUNNER_TEMP/broken-index"
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/exception-fixture-tool"
+          "$RUNNER_TEMP/exception-fixture-tool" "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/exception-fixture" > "$RUNNER_TEMP/broken-index"
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium
       - name: Full client with exceptions off
