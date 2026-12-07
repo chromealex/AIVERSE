@@ -239,6 +239,9 @@ endif()
 if(MSVC)
     # /bigobj: big translation units (tests.cpp, editor WorldInspect.cpp) exceed the default COFF section limit
     add_compile_options(/W4 /permissive- /fp:precise /utf-8 /bigobj /wd4100 /wd4505)
+    # Shader literals are forwarded through variadic macros. Use the conforming
+    # C++ preprocessor; the legacy MSVC path does not preserve all token boundaries.
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
     add_compile_options(-Wall -Wextra -fno-fast-math)
