@@ -252,6 +252,12 @@ public:
     uint32_t boundedRasterIndices(const gfx::Device& dev,gfx::BufferHandle commands,
         gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
         uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex)const noexcept;
+    // Renderer-side proof of the exact current-fence production batch packet.
+    // Diagnostic receipts cannot satisfy this check.
+    bool ownsSpatialBatchIndirect(const gfx::Device& dev,gfx::BufferHandle commands,
+        gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
+        uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex,
+        const mat4& world,const mat4& projection,int width,int height)const noexcept;
 private:
     friend class StrataSpatialBatchMask;
     // Only the batch owner may submit a read-only ordinal from its current
@@ -264,7 +270,7 @@ private:
     };
     bool dispatchBatchMaskDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
         const GpuSceneInstance& instance,const GpuPassConfig& config,
-        const BatchMaskSlice& slice,GpuSelectionSubmission& out);
+        const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production=false);
     struct TemporalKey {
         uint32_t metadata=0, instanceToken=0, primitive=0, pass=0;
         uint64_t revision=0;
@@ -303,7 +309,7 @@ private:
                   const GpuPassConfig& config,uint64_t frameSerial,
                   GpuSelectionSubmission& out,bool checkedCaster,
                   const SpatialDiagnosticInput* spatialInput=nullptr,
-                  const BatchMaskSlice* batchMask=nullptr);
+                  const BatchMaskSlice* batchMask=nullptr,bool batchProduction=false);
     struct Buffers {
         gfx::BufferHandle instances, ranges, counters, indirect, casterOffsets;
         size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0, casterOffsetBytes=0;
@@ -312,6 +318,10 @@ private:
         uint32_t casterCapacity=0;
         const gfx::Device* spatialDevice=nullptr;
         uint64_t spatialFence=0;
+        bool batchProduction=false;
+        GpuSceneInstance batchInstance{};
+        GpuPassConfig batchView{};
+        gfx::BufferHandle batchMetadata{};
         uint32_t verifiedIndirectCapacity=0;
         spatial::MortonSnapshotRoute verifiedIndirectRoute=spatial::MortonSnapshotRoute::Refused;
         const gfx::Device* rasterDevice=nullptr;
