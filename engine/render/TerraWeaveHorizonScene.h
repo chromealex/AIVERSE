@@ -768,6 +768,62 @@ public:
         return proof.finish(out);
     }
 
+    // Explicit finite-host route. The caller must attest that representedId
+    // denotes precisely the entire active region's caster membership, and
+    // supply an immutable catalog for this source generation. Never infer
+    // group identity from a camera cell or from overlapping bounds.
+    struct SunVsmCoverageReceipt {
+        const TerraWeaveHorizonScene* owner=nullptr;
+        const render::Renderer3D* renderer=nullptr;
+        const gfx::Device* device=nullptr;
+        const render::Model* model=nullptr;
+        uint64_t fence=0,source=0,geometry=0,material=0,presentation=0;
+        ForestRenderOriginCm origin{};
+        render::SunVsmWorldBounds actual{};
+        std::vector<render::SunVsmWorldBounds> omitted;
+    };
+    bool prepareSunVsmCoverage(render::SunVsmEnvelopeBuilder& envelope,
+            const render::Renderer3D& renderer,const gfx::Device& device,
+            const HorizonVsmCoverage& catalog,uint64_t representedId,
+            ForestRenderOriginCm origin,SunVsmCoverageReceipt& receipt)const{
+        receipt={};
+        const std::array<int64_t,3> rebase{origin.x,origin.y,origin.z};
+        render::SunVsmWorldBounds actual;
+        if(!device.gpuSubmissionFence()||!renderer.modelPacketDeviceMatches(device)||
+           !sunVsmResidentCasterBounds(origin,actual)||
+           !catalog.containsResident(representedId,rebase,actual))return envelope.reject();
+        std::vector<render::SunVsmWorldBounds> omitted;
+        const std::array<uint64_t,1> represented{representedId};
+        if(!catalog.plan(sourceRevision_,rebase,represented,envelope,omitted))
+            return false;
+        receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
+            sourceRevision_,model_->geometryRevision,model_->materialRevision,
+            lumaPresentationRevision_,origin,actual,std::move(omitted)};
+        return true;
+    }
+    bool submitSunVsmCovered(render::Renderer3D& renderer,const gfx::Device& device,
+            ForestRenderOriginCm origin,SunVsmCoverageReceipt& receipt)const{
+        auto prepared=std::exchange(receipt,SunVsmCoverageReceipt{});
+        if(!renderer.wantsSunVsmCasterSources()){
+            submit(renderer,origin);return false;
+        }
+        render::SunVsmWorldBounds actual;
+        bool ok=prepared.owner==this&&prepared.renderer==&renderer&&
+            prepared.device==&device&&renderer.modelPacketDeviceMatches(device)&&
+            prepared.fence&&prepared.fence==device.gpuSubmissionFence()&&
+            prepared.origin.x==origin.x&&prepared.origin.y==origin.y&&prepared.origin.z==origin.z&&
+            model_&&prepared.model==model_.get()&&prepared.source==sourceRevision_&&
+            prepared.geometry==model_->geometryRevision&&prepared.material==model_->materialRevision&&
+            prepared.presentation==lumaPresentationRevision_&&sunVsmResidentCasterBounds(origin,actual)&&
+            render::sunVsmSamePoint(actual.lo,prepared.actual.lo)&&
+            render::sunVsmSamePoint(actual.hi,prepared.actual.hi);
+        if(ok)for(const auto& box:prepared.omitted)
+            if(!renderer.excludeSunVsmCasterSource(box.lo,box.hi)){ok=false;break;}
+        if(!ok)renderer.rejectSunVsmCasterSource();
+        submit(renderer,origin);
+        return ok;
+    }
+
     void submit(render::Renderer3D& renderer,ForestRenderOriginCm origin = {}) const {
         if(!model_)return;
         // Prevent a stale proxy drawing after a long camera teleport while

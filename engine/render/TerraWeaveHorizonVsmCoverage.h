@@ -35,6 +35,19 @@ struct HorizonVsmCoverage {
     // The host explicitly attests completeness and disjoint near/far
     // ownership. No inference from loaded chunks or overlapping AABBs.
     bool complete=false,disjointNearForest=false;
+    // First reference route: one resident region represents exactly one
+    // declared group. The host certifies its membership, not just its AABB.
+    bool containsResident(uint64_t id,const std::array<int64_t,3>& origin,
+            const render::SunVsmWorldBounds& actual)const{
+        if(!id||!actual.valid())return false;
+        for(const auto& cell:cells)if(cell.id==id){
+            render::SunVsmWorldBounds box;
+            return horizonVsmRebase(cell,origin,box)&&
+                actual.lo.x>=box.lo.x&&actual.lo.y>=box.lo.y&&actual.lo.z>=box.lo.z&&
+                actual.hi.x<=box.hi.x&&actual.hi.y<=box.hi.y&&actual.hi.z<=box.hi.z;
+        }
+        return false;
+    }
     bool plan(uint64_t revision,const std::array<int64_t,3>& origin,
             std::span<const uint64_t> represented,
             render::SunVsmEnvelopeBuilder& envelope,
