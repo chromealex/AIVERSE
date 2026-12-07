@@ -22,7 +22,7 @@ jobs:
           "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-src"
           clang++ -std=c++20 -I. -D__EMSCRIPTEN__ -DAIVERSE_WEB_KEEP_SHADER_COMMENTS tests/render/model_shader_source_storage.cpp -o "$RUNNER_TEMP/optout"
           "$RUNNER_TEMP/optout" "$RUNNER_TEMP/optout-src"
-          for part in vs fs shadow-vs shadow-fs; do
+          for part in vs fs shadow-vs shadow-fs appearance analytic relief composite crystal; do
             cmp "$RUNNER_TEMP/native-src.$part" "$RUNNER_TEMP/optout-src.$part"
           done
       - name: Compare original and compacted code and line endings
@@ -36,6 +36,11 @@ jobs:
                      b"// Actor aperture: dissolve only fragments strictly closer than the actor."},
               "shadow-vs": {b"// SG_VERTEX"},
               "shadow-fs": {b"// SG_COLOR"},
+              "appearance": set(),
+              "analytic": {b"// Rotate the existing normal-map result from the source normal\x27s frame"},
+              "relief": {b"// The full-resolution linear red channel represents signed metres:"},
+              "composite": set(),
+              "crystal": set(),
           }
           # Match quoted strings as indivisible tokens, and preserve multiline
           # block comments and all original line endings.
@@ -53,6 +58,6 @@ jobs:
               expected = original if b"\\" in original else pattern.sub(replace, original)
               assert expected == actual, part + ": compacted source differs"
               print(part, len(original), "->", len(actual))
-              if part == "fs":
-                  assert len(actual) < len(original), "fragment compaction did not save bytes"
+              if part in {"fs", "appearance", "analytic", "relief", "composite", "crystal"}:
+                  assert len(actual) < len(original), part + ": compaction did not save bytes"
           PY

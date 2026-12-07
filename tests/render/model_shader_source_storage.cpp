@@ -3,6 +3,7 @@
 #include "engine/render/SubsurfaceShaders.h"
 #include "engine/render/SurfaceGBuffer.h"
 #include "engine/render/MacroSlabTransmissionShaders.h"
+#include "engine/render/MacroParticleMixShaders.h"
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -39,6 +40,23 @@ int main(int argc,char** argv) {
     if(!gbuffer::injectModelGlsl(g)||!gbuffer::injectIndirectDiffuseGlsl(g,true)){
         std::cerr<<"FAIL GBuffer GLSL injection\n";return 1;
     }
+    for(unsigned mode=2;mode<=4;++mode){
+        g=fs;
+        const bool ok=mode==2?macro::injectAnalyticGlsl(g):
+                      mode==3?macro::injectHeightReliefGlsl(g):
+                              macro::injectCompositeReliefGlsl(g);
+        if(!ok){std::cerr<<"FAIL MACRO GLSL injection mode "<<mode<<'\n';return 1;}
+    }
+    if(!unique(macro::kAnalyticGlsl,"// Rotate the existing normal-map result")||
+       !unique(macro::kHeightReliefGlsl,"// The full-resolution linear red channel represents signed metres:")){
+        std::cerr<<"FAIL MACRO extraction anchors\n";return 1;
+    }
+    const auto particle=macro::particleOwnerKernel(false,true);
+    if(particle.find("particleOwnerTraceGrains(")==std::string::npos||
+       particle.find("particleOwnerTraceHeight(")==std::string::npos||
+       particle.find("particleOwnerRotateNormal(")!=std::string::npos){
+        std::cerr<<"FAIL MACRO particle owner extraction\n";return 1;
+    }
     constexpr std::string_view ordinary="// A single opaque Unlit draw";
 #if defined(__EMSCRIPTEN__) && !defined(AIVERSE_WEB_KEEP_SHADER_COMMENTS)
     if(fs.find(ordinary)!=std::string::npos){
@@ -47,11 +65,13 @@ int main(int argc,char** argv) {
 #endif
         std::cerr<<"FAIL comment storage mode\n";return 1;
     }
+    const std::string appearance=macro::kAppearanceGlsl,analytic=macro::kAnalyticGlsl,
+        relief=macro::kHeightReliefGlsl,composite=macro::kCompositeGlsl,crystal=macro::kCrystalGlsl;
     if(argc==2){
         const std::string root=argv[1];
-        const std::string* sources[]={&vs,&fs,&sv,&sf};
-        const char* names[]={"vs","fs","shadow-vs","shadow-fs"};
-        for(unsigned i=0;i<4;++i){
+        const std::string* sources[]={&vs,&fs,&sv,&sf,&appearance,&analytic,&relief,&composite,&crystal};
+        const char* names[]={"vs","fs","shadow-vs","shadow-fs","appearance","analytic","relief","composite","crystal"};
+        for(unsigned i=0;i<9;++i){
             std::ofstream out(root+"."+names[i],std::ios::binary);
             out.write(sources[i]->data(),static_cast<std::streamsize>(sources[i]->size()));
             if(!out)return 2;

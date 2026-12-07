@@ -85,8 +85,10 @@ template<std::size_t Size,std::size_t N, class Anchors = std::string_view>
 consteval auto compact(const char (&source)[N],
                        const Anchors& keepLineComments = {}) {
     std::array<char,Size> result{};
-    std::size_t i=0;
-    visit(source,[&](char c){result[i++]=c;},keepLineComments);
+    // Resolve std::array::data() once. Calling operator[] for every byte
+    // consumes Clang's constexpr step budget on expanded ~90 KiB shaders.
+    char* out=result.data();
+    visit(source,[&](char c){*out++=c;},keepLineComments);
     return result;
 }
 } // namespace aiverse::render::web_shader
@@ -105,8 +107,11 @@ consteval auto compact(const char (&source)[N],
     inline constexpr auto name##WebStorage = ::aiverse::render::web_shader::compact< \
         ::aiverse::render::web_shader::compactSize(__VA_ARGS__, marker)>(__VA_ARGS__, marker); \
     inline constexpr const char* name = name##WebStorage.data()
+#define AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(name, marker, ...) \
+    AIVERSE_WEB_ANCHORED_SHADER_SOURCE(name, marker, __VA_ARGS__)
 #else
 #define AIVERSE_WEB_SHADER_SOURCE(name, ...) inline const char* name = __VA_ARGS__
 #define AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) inline constexpr const char* name = __VA_ARGS__
 #define AIVERSE_WEB_ANCHORED_SHADER_SOURCE(name, marker, ...) inline const char* name = __VA_ARGS__
+#define AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(name, marker, ...) inline constexpr const char* name = __VA_ARGS__
 #endif

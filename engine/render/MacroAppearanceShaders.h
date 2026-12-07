@@ -1,4 +1,5 @@
 #pragma once
+#include "WebShaderSource.h"
 // Material detail on already rasterized LOD/STRATA surfaces. No extra mesh
 // or point cloud; this first fused appearance path does not displace depth.
 #include "MacroAppearanceShared.h"
@@ -7,7 +8,8 @@
 #include <string_view>
 
 namespace aiverse::render::macro {
-inline constexpr const char* kAppearanceGlsl=R"GLSL(
+AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kAppearanceGlsl,
+    R"GLSL(
 layout(std140) uniform U6 { vec4 macro_metric; vec4 macro_detail; uvec4 macro_keys; };
 bool macroFinite2(vec2 v){return !any(isnan(v))&&!any(isinf(v));}
 bool macroFinite3(vec3 v){return !any(isnan(v))&&!any(isinf(v));}
@@ -266,7 +268,7 @@ float macroMicrofacetDirect(float legacyD,float legacyVis,float rough,float stre
     float result=D*mix(legacyVis,vis,strength);
     return (!isnan(result)&&!isinf(result))&&result>=0.0?result:legacy;
 }
-)GLSL";
+)GLSL");
 inline constexpr const char* kAppearanceMsl=R"MSL(
 struct MacroAppearanceU { float4 metric,detail; uint4 keys; };
 bool macroFinite2(float2 v){return all(isfinite(v));}

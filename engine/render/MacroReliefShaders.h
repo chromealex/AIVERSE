@@ -1,10 +1,12 @@
 #pragma once
+#include "WebShaderSource.h"
 // Continuous authored/normal-derived height on the existing analytic PBR permutation.
 #include "MacroAnalyticShaders.h"
 #include "MacroReliefGpu.h"
 
 namespace aiverse::render::macro {
-inline constexpr const char* kHeightReliefGlsl=R"GLSL(
+AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kHeightReliefGlsl, "// The full-resolution linear red channel represents signed metres:",
+    R"GLSL(
 uniform highp sampler2D tex13;
 float macroHeightTexel(highp sampler2D heightTex,ivec2 cell,ivec2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
@@ -193,7 +195,7 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     result.visibility=fade;
     return result;
 }
-)GLSL";
+)GLSL");
 inline constexpr const char* kHeightReliefMsl=R"MSL(
 float macroHeightTexel(texture2d<float> heightTex,int2 cell,int2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
