@@ -627,6 +627,7 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
         const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& config,
         const SpatialDiagnosticInput& input,GpuSelectionSubmission& out){
     out={};
+    if(!dev.gpuHealthy()){spatialPrefilter_.invalidate();return false;}
     if(!config.frustumCull||config.hysteresisFraction!=0.f||config.maxRasterIndexCount||
        config.gpuFallbackEnabled||!input.certified||input.frameSerial!=dev.frameSerial()||
        !dev.canUpdateSharedBuffers()||!dev.gpuSubmissionFence()||!dev.gpuHealthy()||
