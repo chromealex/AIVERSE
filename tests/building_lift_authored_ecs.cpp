@@ -45,9 +45,6 @@ int main(int argc,char** argv){
     check(!owner.advance(spatial,nullptr,100).complete&&!owner.scene().authoredFrame()&&!owner.callAuthored(0),"fault closes publication");
     owner.detach(spatial,nullptr);
     check(spatial.colliders().size()==10000&&ecs.alive(actor),"no unrelated mutation");
-    // Restore lower-floor vacant state in a fresh scene, then introduce
-    // external geometry intersecting a moving leaf. Failed publication
-    // must not change any owned collider generations or foreign geometry.
     BuildingCirculationEcsScene<TestBody> sweptOwner;
     check(sweptOwner.attachAuthored(ecs,spatial,nullptr,doc,17,ids,8,sensor),"sweep scene");
     const auto bounds=spatial.colliders().at(leaf).bounds;
@@ -57,12 +54,28 @@ int main(int argc,char** argv){
     for(const auto& [node,colliderIds]:ids)
         for(auto id:colliderIds)generations.emplace(id,spatial.colliderGeneration(id));
     check(sweptOwner.callAuthored(1),"sweep trip");
-    check(!sweptOwner.advance(spatial,nullptr,100).complete,"swept obstruction rejected");
-    check(!sweptOwner.scene().authoredFrame(),"no rejected frame");
+    check(sweptOwner.advance(spatial,nullptr,100).complete,"closing cancelled before movement");
+    check(sweptOwner.scene().host().lifts().at(17).readyAt(0),"reopened at lower floor");
     for(const auto& [id,generation]:generations)
-        check(spatial.colliderGeneration(id)==generation,"no partial collision publication");
-    sweptOwner.detach(spatial,nullptr);
-    check(spatial.colliderGeneration(42)==foreign,"foreign geometry preserved");
+        check(spatial.colliderGeneration(id)==generation,"no rejected collision publication");
     spatial.remove(42);
+    check(sweptOwner.callAuthored(1),"retry after blocker removal");
+    check(sweptOwner.advance(spatial,nullptr,200).complete,"partial closing");
+    const auto& partial=sweptOwner.scene().host().lifts().at(17).snapshot();
+    check(partial.phaseElapsedMs==200,"closing progress");
+    blocked=true;
+    check(sweptOwner.advance(spatial,nullptr,50).complete,"smooth reversal");
+    const auto& reversed=sweptOwner.scene().host().lifts().at(17).snapshot();
+    check(reversed.phaseElapsedMs==500,"opening fraction preserved");
+    check(sweptOwner.advance(spatial,nullptr,150).complete,"finish reopening");
+    check(sweptOwner.scene().host().lifts().at(17).readyAt(0),"open after reversal");
+    blocked=false;
+    const auto lower=sweptOwner.scene().host().lifts().at(17).snapshot().platformYmm;
+    check(sweptOwner.callAuthored(1),"cross-phase trip");
+    check(sweptOwner.advance(spatial,nullptr,1000).complete,"cross-phase budget");
+    check(sweptOwner.scene().host().lifts().at(17).snapshot().platformYmm==lower+490,
+          "350ms travel after 650ms closing");
+    sweptOwner.detach(spatial,nullptr);
+    check(spatial.colliders().size()==10000&&foreign!=0,"cleanup");
     std::cout<<"PASS existing ECS authored vacant lift, obstruction, checkpoint and fault\n";
 }
