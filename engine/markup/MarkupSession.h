@@ -1,5 +1,6 @@
 #pragma once
 // Development-only annotation model. No renderer, ECS mutation, network or filesystem ownership.
+#include "MarkupFrameKey.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,14 +16,6 @@
 
 namespace aiverse::markup {
 
-struct FrameKey {
-    std::uint64_t epoch{}, serial{};
-    std::uint32_t width{}, height{};
-    friend bool operator==(const FrameKey&, const FrameKey&) = default;
-    bool valid() const noexcept {
-        return epoch && serial && width && height && width <= 16384 && height <= 16384;
-    }
-};
 struct Point {
     float x{}, y{}; // normalized, top-left origin, relative to the captured image
     friend bool operator==(const Point&, const Point&) = default;
