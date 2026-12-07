@@ -22,6 +22,8 @@ on:
       - 'engine/buildings/BuildingCirculationEcsScene.h'
       - 'engine/buildings/BuildingLiftEcsBridge.h'
       - 'engine/buildings/BuildingWorldRuntime.h'
+      - 'engine/buildings/BuildingLiftRenderState.h'
+      - 'engine/buildings/BuildingRenderer3DScene.h'
       - 'engine/buildings/BuildingLiftCheckpointPersistence.h'
       - 'tests/building_authored_world_test.cpp'
       - 'tests/building_lift_authored_ecs.cpp'
