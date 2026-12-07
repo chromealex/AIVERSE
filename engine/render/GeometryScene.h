@@ -15,6 +15,7 @@ namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactB
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
     struct GpuSelectionReadback; class GpuClusterCulling;
     class PortableSource;
+    class ResidentViewPacketPool;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
 class Renderer3D;
@@ -219,6 +220,14 @@ public:
     // STRATA alias rebuild, streaming mutation or borrowed compact indices.
     // Reuse only owner-prepared, revision-current rigid CPU transforms.
     bool submitCheckedSunVsmReplay(Renderer3D&,size_t expectedInstances)const;
+    // Explicit native experiment: attempt exact resident packets per
+    // instance, otherwise submit the original once. Never reuse primary
+    // alias storage. Finish after all post/replay consumers are complete.
+    bool submitCheckedSunVsmResidentReplay(Renderer3D&,size_t expectedInstances,uint64_t view);
+    // Broad existing CPU detachment resets scene submission/publication;
+    // call only at a host boundary where no more views need this atlas.
+    bool finishCheckedSunVsmResidentReplay(Renderer3D&);
+    size_t pendingCheckedSunVsmResidentPackets()const noexcept;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
     // Opt-in staging only: prepare auxiliary CPU Strata assets at load time,
     // but keep the existing GeometryScene/Renderer3D draw path authoritative.
@@ -524,6 +533,9 @@ private:
     // Sources live until scene shutdown; aliases live until the following
     // draw epoch, after Renderer3D has consumed all ModelDraw pointers.
     std::map<const Model*, std::shared_ptr<strata::PortableSource>> strataPortableSources_;
+    std::shared_ptr<strata::ResidentViewPacketPool> sunVsmResidentPacketPool_;
+    std::vector<uint64_t> sunVsmResidentTickets_;
+    Renderer3D* sunVsmResidentRenderer_=nullptr; // identity, explicit finish required
     // Reservation tokens are released AFTER GPU sidecars are destroyed.
     std::map<const Model*,uint64_t> strataGlobalIndexLeases_;
     std::map<const Instance*, std::unique_ptr<Model>> strataPortableDrawModels_;

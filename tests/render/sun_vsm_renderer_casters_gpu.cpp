@@ -1815,7 +1815,7 @@ struct Fixture {
     }
     // Real resident owner (ordinary or STRATA original) independently
     // enumerates the same complete cohort, including offscreen instances.
-    void checkedResidentSceneReplay(bool expectCache){
+    void checkedResidentSceneReplay(bool expectCache,bool exactPackets=false){
         AIVERSE_TEST_CHECK(residentScene&&residentScene->instanceCount()==2);
         const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0};
         auto submit=[&](){
@@ -1879,8 +1879,25 @@ struct Fixture {
                 owner->stats().dynamicDepth.pagesRendered==0);
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.gpuHealthy());
+            if(exactPackets){
+                renderer.beginScene(shifted,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
+                submit();
+                AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,secondary.view));
+                AIVERSE_TEST_CHECK(residentScene->pendingCheckedSunVsmResidentPackets()==2);
+                renderer.render(output,&prisma);
+                const auto& exact=renderer.sunVsmLightingStats();
+                AIVERSE_TEST_CHECK(exact.admitted&&exact.borrowCohortMatched&&exact.residentStrataModelDraws>0);
+                AIVERSE_TEST_CHECK(owner->stats().depth.pagesRendered==0);
+                renderer.resolvePrisma();gpu.endPass();
+                AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer));
+            }
         }
         complete();
+        if(exactPackets){
+            AIVERSE_TEST_CHECK(residentScene->collectRetired(gpu));
+            AIVERSE_TEST_CHECK(residentScene->pendingCheckedSunVsmResidentPackets()==0);
+        }
     }
     void residentSources(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
@@ -2114,6 +2131,17 @@ struct Fixture {
         AIVERSE_TEST_CHECK(movedView.roster.complete&&movedView.roster.unchanged==movedView.roster.casters&&
             !movedView.roster.fullInvalidation&&movedView.roster.dirtyRegions==0);
         camera=saved;
+        if(!disk){
+            // Re-establish the resident projection at the original camera
+            // before the independent native packet owner test.
+            bool settled=false;
+            for(int i=0;i<60&&!settled;++i){
+                const auto st=frame(2,false,false,true,false,0,false,false,32,true);complete();
+                settled=st.sampleBindingReady&&st.depth.pendingPages==0&&st.depth.requestMisses==0;
+            }
+            AIVERSE_TEST_CHECK(settled);
+            checkedResidentSceneReplay(false,true);
+        }
         SunVsmEnvelopeBuilder denied;
         residentScene->setStrataGpuCullingEnabled(true);
         AIVERSE_TEST_CHECK(!residentScene->appendSunVsmResidentBounds(denied,2));

@@ -245,6 +245,8 @@ bool GeometryScene::planStrataView(const std::string& sourceKey,
 }
 
 void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool completedSubmission) {
+    if(!sunVsmResidentTickets_.empty())
+        throw std::runtime_error("geometry scene: finish resident VSM packet CPU consumers before reload");
     // Without a covering completed-submission fence, STRATA sidecars
     // require the existing idle barrier before destruction.
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -254,6 +256,12 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
             "geometry scene: STRATA GPU resources require idle before reload");
 #endif
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(sunVsmResidentPacketPool_){
+        sunVsmResidentPacketPool_->collect();
+        if(!sunVsmResidentPacketPool_->empty())
+            throw std::runtime_error("geometry scene: resident VSM packet fence not completed");
+        sunVsmResidentPacketPool_.reset();sunVsmResidentRenderer_=nullptr;
+    }
     // Renderer3D has consumed the previous draw epoch before scene unload.
     // Release alias borrowers BEFORE their index sidecars / source Models.
     strataPortableDrawModels_.clear();
@@ -308,6 +316,10 @@ size_t GeometryScene::pendingGpuRetirements() const noexcept {
 bool GeometryScene::collectRetired(gfx::Device& dev) {
     // Called at the render-owner frame boundary, never inside a draw pass.
     bool ok=retirement_.collect(dev);
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(sunVsmResidentPacketPool_&&strataPortableDevice_==&dev)
+        sunVsmResidentPacketPool_->collect();
+#endif
     for(auto it=failedStages_.begin();it!=failedStages_.end();) {
         auto& stage=**it;
         const bool complete=stage.retirement_.collect(dev);
@@ -339,7 +351,8 @@ bool GeometryScene::deferredShutdownEligible()const noexcept {
            !strataGpuMetadataEnabled_ && !strataGpuCullingEnabled_ &&
            failedStages_.empty() && !strataGpuMetadata_ &&
            !strataGpuCulling_ && strataPortableSources_.empty() &&
-           strataCompactBuffers_.empty() && strataGlobalIndexLeases_.empty();
+           strataCompactBuffers_.empty() && strataGlobalIndexLeases_.empty() &&
+           !pendingCheckedSunVsmResidentPackets();
 }
 bool GeometryScene::beginDeferredShutdown(gfx::Device& dev) {
     if(deferredShutdownStarted_)return true;
@@ -357,7 +370,13 @@ bool GeometryScene::beginDeferredShutdownAfterFence(gfx::Device& dev,uint64_t la
        (strataGpuDevice_&&strataGpuDevice_!=&dev))return false;
     if(deferredShutdownStarted_)return true;
     if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||
-       strataGpuMetadataEnabled_||strataGpuCullingEnabled_)return false;
+       strataGpuMetadataEnabled_||strataGpuCullingEnabled_||!sunVsmResidentTickets_.empty())return false;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(sunVsmResidentPacketPool_){
+        sunVsmResidentPacketPool_->collect();
+        if(!sunVsmResidentPacketPool_->empty())return false;
+    }
+#endif
     // The owner has detached all draws and aliases before the covering
     // fence. Release sidecars, page reservations and borrowed aliases in
     // the existing order; source Models still use the retirement queue.
@@ -1488,6 +1507,107 @@ bool GeometryScene::submitCheckedSunVsmReplay(Renderer3D& r,size_t expected)cons
     }
     return true;
 }
+size_t GeometryScene::pendingCheckedSunVsmResidentPackets()const noexcept{
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    return sunVsmResidentPacketPool_?sunVsmResidentPacketPool_->size():0;
+#else
+    return 0;
+#endif
+}
+
+bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expected,uint64_t view){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!view||!r.sunVsmCheckedBorrowing()||!r.wantsSunVsmCasterSources())return false;
+    SunVsmEnvelopeBuilder proof;
+    if(!appendSunVsmResidentBounds(proof,expected)||
+       (expected&&(!strataPortableDevice_||!r.modelPacketDeviceMatches(*strataPortableDevice_)))){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    const auto policy=r.modelRenderPolicyOverrides();
+    if(policy.lod||policy.multiDraw||policy.gpuAuthored){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    // The host may choose the old original-only route. Never switch
+    // renderer owners while any previous CPU consumer remains attached.
+    if(!expected||!sunVsmStrataLeafSelectionEnabled_||!strataPortableRenderingEnabled_||
+       policy.instancing||(sunVsmResidentRenderer_&&sunVsmResidentRenderer_!=&r))
+        return submitCheckedSunVsmReplay(r,expected);
+    auto& dev=*strataPortableDevice_;
+    try{
+        if(!sunVsmResidentPacketPool_)
+            sunVsmResidentPacketPool_=std::make_shared<strata::ResidentViewPacketPool>(dev);
+        sunVsmResidentTickets_.reserve(strata::ResidentViewPacketPool::kMaxPackets);
+    }catch(...){return submitCheckedSunVsmReplay(r,expected);}
+    auto& pool=*sunVsmResidentPacketPool_;
+    pool.collect();
+    const std::vector<strata::PortablePassView> passes{{r.viewProj(),r.sceneWidth(),
+        r.sceneHeight(),r.clipDepthZeroToOne(),1.f}};
+    for(const auto& instance:instances_){
+        bool submitted=false;
+        if(instance.strataRoute&&pool.size()<strata::ResidentViewPacketPool::kMaxPackets){
+            const auto staged=strataPortableSources_.find(instance.model);
+            if(staged!=strataPortableSources_.end()&&staged->second){
+                auto packet=staged->second->prepareResidentViewPacket(view,instance.world,passes,true);
+                if(packet&&packet->matchesExactReceiver(dev,*instance.model,view,instance.world,
+                    r.viewProj(),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())){
+                    const auto ticket=pool.adopt(packet);
+                    if(ticket){
+                        const auto* current=pool.current(ticket);
+                        // Reserve and register before handing raw pointers to
+                        // the renderer; even an exception keeps ownership.
+                        sunVsmResidentTickets_.push_back(ticket);
+                        sunVsmResidentRenderer_=&r;
+                        if(current)submitted=r.submitCheckedSunVsmResidentPacket(*current,
+                            *instance.model,instance.world,instance.layers);
+                        if(!submitted){
+                            pool.markCpuDetached(ticket);
+                            sunVsmResidentTickets_.pop_back();
+                            if(sunVsmResidentTickets_.empty())sunVsmResidentRenderer_=nullptr;
+                        }
+                    }
+                }
+            }
+        }
+        if(!submitted){
+            ModelDraw source;source.model=instance.model;source.world=instance.world;
+            source.layers=instance.layers;source.sunVsmStaticCaster=true;
+            r.captureSunVsmModel(source);
+            if(cacheEnabled_&&instance.cacheGeometryRevision&&instance.cacheMaterialRevision&&
+               instance.cacheGeometryRevision==instance.model->geometryRevision&&
+               instance.cacheMaterialRevision==instance.model->materialRevision)
+                source.staticCache=&instance.cache;
+            r.drawModelImpl(source,false);
+        }
+    }
+    return true;
+#else
+    (void)view;return submitCheckedSunVsmReplay(r,expected);
+#endif
+}
+
+bool GeometryScene::finishCheckedSunVsmResidentReplay(Renderer3D& r){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(sunVsmResidentTickets_.empty())return true;
+    if(sunVsmResidentRenderer_!=&r||!sunVsmResidentPacketPool_||
+       !r.canDetachCompletedGraphImageReplay())return false;
+    auto& pool=*sunVsmResidentPacketPool_;
+    for(auto ticket:sunVsmResidentTickets_)if(!pool.retainedModel(ticket))return false;
+    // Caller certifies all post passes and external CPU readers finished.
+    // This existing broad detachment also revokes VSM publications, so it
+    // is not a suitable automatic per-frame production LENS hook.
+    if(!r.detachCompletedGraphImageReplay())return false;
+    for(auto ticket:sunVsmResidentTickets_){
+        r.invalidateModelCachesFor(pool.retainedModel(ticket));
+        pool.markCpuDetached(ticket);
+    }
+    sunVsmResidentTickets_.clear();sunVsmResidentRenderer_=nullptr;
+    pool.collect();
+    return true;
+#else
+    (void)r;return true;
+#endif
+}
+
 void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
     if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource(); // placed domain not yet certified
     if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_)

@@ -789,6 +789,11 @@ const ResidentViewPacket* ResidentViewPacketPool::current(uint64_t ticket)const 
         ?it->second.packet.get():nullptr;
 }
 
+const Model* ResidentViewPacketPool::retainedModel(uint64_t ticket)const noexcept{
+    const auto it=entries_.find(ticket);
+    return it!=entries_.end()&&!it->second.cpuDetached?&it->second.packet->model():nullptr;
+}
+
 bool ResidentViewPacketPool::markCpuDetached(uint64_t ticket)noexcept{
     const auto it=entries_.find(ticket);
     if(it==entries_.end()||it->second.cpuDetached)return false;

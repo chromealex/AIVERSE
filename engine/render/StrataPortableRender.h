@@ -87,6 +87,8 @@ public:
     // intact for ordinary original-geometry fallback.
     uint64_t adopt(std::unique_ptr<const ResidentViewPacket>& packet);
     const ResidentViewPacket* current(uint64_t ticket)const noexcept;
+    // Owner-only CPU detachment identity; not usable for rendering.
+    const Model* retainedModel(uint64_t ticket)const noexcept;
     // Caller certifies ALL CPU readers and pointer-keyed caches detached.
     // Once detached, no new consumer may acquire this ticket.
     bool markCpuDetached(uint64_t ticket)noexcept;
