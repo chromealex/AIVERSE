@@ -62,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2i planned: persistent immutable asset reference, restore-serial barrier and explicit ordered host physics system adapter.",
+      "note": "H15c.2i versioned asset reference codec and opt-in ordered scheduler/restore adapter; no actual host wiring.",
       "evidence": []
     },
     "architecture": {
@@ -72,12 +72,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "StaticBoxEcsBindings authored against existing World and Scene; actual native fixture NOT COMPILED or RUN.",
+      "note": "Simulation adapter authored against checked headers, not compiled or linked.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing asset import skill updated; generated skill catalog check NOT RUN.",
+      "note": "Existing asset import skill updated; generated catalog check NOT RUN.",
       "evidence": [
         "skills/visuals/aiverse-assets-import/SKILL.md"
       ]
@@ -99,7 +99,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Planned native PersistentEcsRegistry component codec; no backend handle serialization.",
+      "note": "40-byte reference codec tested against little-endian test double; actual PersistentEcsRegistry fixture authored, NOT RUN.",
       "evidence": []
     },
     "graphs": {
@@ -134,7 +134,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone static_box_bindings C++ fake-backend test, three groups PASS on GCC and Clang ASan/UBSan; actual native static_box_ecs and Box3D tests NOT RUN.",
+      "note": "Actual isolated GCC/Clang sanitizer tests passed three groups each on exact codec/barrier sources; native registry/scheduler and Box3D NOT RUN.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -149,7 +149,9 @@
         "tests/physics/static_box_batch.cpp",
         "tests/physics/static_box_scene.cpp",
         "tests/physics/static_box_bindings.cpp",
-        "tests/physics/static_box_ecs.cpp"
+        "tests/physics/static_box_ecs.cpp",
+        "tests/physics/static_box_persistence.cpp",
+        "tests/physics/static_box_registry.cpp"
       ]
     },
     "handoff": {

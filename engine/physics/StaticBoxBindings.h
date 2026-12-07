@@ -1,18 +1,12 @@
 #pragma once
 #include "engine/physics/StaticBoxBatch.h"
+#include "engine/physics/StaticBoxReference.h"
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 
 namespace aiverse::physics {
-// Copyable data-only component. Asset contents must be immutable for a given
-// nonzero (assetId, revision). Translation is Y-up metres in the Scene frame.
-struct StaticBoxAssetRef {
-    std::uint64_t assetId=0, revision=0;
-    std::array<double,3> translationM{};
-    bool operator==(const StaticBoxAssetRef&) const = default;
-};
 struct StaticBoxDesired {
     std::uint64_t entityKey=0; // full packed generation/index; zero is valid
     StaticBoxAssetRef asset;
@@ -62,7 +56,7 @@ public:
             } else ++it;
         }
         for(const auto& d:desired) {
-            const auto* boxes=(d.asset.assetId&&d.asset.revision&&d.ownerToken)?resolveAsset(d.asset):nullptr;
+            const auto* boxes=(validStaticBoxRef(d.asset)&&d.ownerToken)?resolveAsset(d.asset):nullptr;
             auto it=entries_.find(d.entityKey);
             if(!boxes) {
                 if(it!=entries_.end()) {entries_.erase(it);++result.removed;}

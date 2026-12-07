@@ -4124,6 +4124,14 @@ if(AIVERSE_ENABLE_PHYSICS)
         target_link_libraries(aiverse_static_box_ecs_test PRIVATE AIVERSE::physics)
         add_test(NAME static_box_ecs COMMAND aiverse_static_box_ecs_test)
         set_tests_properties(static_box_bindings static_box_ecs PROPERTIES LABELS "PHYSICS;BIM;ECS")
+        add_executable(aiverse_static_box_persistence_test tests/physics/static_box_persistence.cpp)
+        target_include_directories(aiverse_static_box_persistence_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_persistence COMMAND aiverse_static_box_persistence_test)
+        add_executable(aiverse_static_box_registry_test tests/physics/static_box_registry.cpp)
+        target_include_directories(aiverse_static_box_registry_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_registry COMMAND aiverse_static_box_registry_test)
+        set_tests_properties(static_box_persistence static_box_registry PROPERTIES LABELS "PHYSICS;BIM;ECS")
+
 
 
         add_executable(aiverse_world_processes_planet_host_test tests/world_processes_planet_host_test.cpp)
