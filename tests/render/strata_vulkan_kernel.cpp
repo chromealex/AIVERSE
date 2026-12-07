@@ -394,6 +394,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     }
     AIVERSE_TEST_CHECK(parity.status==SpatialParityStatus::Matched&&
         parity.legacyRanges==8&&parity.spatialRanges==8&&
+        parity.spatialExamined<parity.legacyExamined&&
         parity.instanceCount==16&&parity.sourceKey=="vk-spatial"&&
         !adaptive.parityProbePending());
     AIVERSE_TEST_CHECK(adaptive.pollParityProbe(dev,owner,"vk-spatial",model,asset,1,3)
