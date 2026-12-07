@@ -214,6 +214,10 @@ public:
     // Caller supplies complete other domains
     // and source lifetime/revision proof. No draws or allocations here.
     bool appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,size_t expectedInstances)const;
+    // Checked secondary benchmark lane: re-enumerate original resident
+    // sources and submit original colour geometry once. No per-camera
+    // STRATA alias rebuild, streaming mutation or borrowed compact indices.
+    bool submitCheckedSunVsmReplay(Renderer3D&,size_t expectedInstances)const;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }
     // Opt-in staging only: prepare auxiliary CPU Strata assets at load time,
     // but keep the existing GeometryScene/Renderer3D draw path authoritative.

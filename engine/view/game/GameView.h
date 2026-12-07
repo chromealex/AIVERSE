@@ -703,9 +703,11 @@ public:
     // published only on a successful GameView init, not inferred from GPU
     // residency or a rejected transactional replacement.
     bool appendSunVsmGeometryBounds(render::SunVsmEnvelopeBuilder&)const;
-    // Restricted fixed-terrain/actor benchmark; no streamed or static scene
-    // geometry, custom surface owners, filtered audience or stale epoch.
+    // Restricted fixed-terrain/actor/resident geometry benchmark; no
+    // unproven custom surface owners, filtered audience or stale epoch.
     bool sunVsmCheckedReplayEligible(const GameScene&,const MapGrid&,double,uint64_t,uint64_t)const;
+    bool submitSunVsmCheckedGeometryReplay(render::Renderer3D&,const GameScene&,
+        const MapGrid&,double,uint64_t,uint64_t)const;
     uint64_t sunVsmGeometryRevision()const noexcept{return sunVsmGeometryRevision_;}
     bool sunVsmGeometryPublished()const noexcept{return sunVsmExpectedGeometry_.has_value();}
     // Narrow complete GameView owner: the existing geometry-only mode

@@ -1384,10 +1384,19 @@ bool GameView::sunVsmCheckedReplayEligible(const GameScene& scene,const MapGrid&
     if(!epoch||!geometryRevision||geometryRevision!=sunVsmGeometryRevision_||
        !framePublication_.readyFor(grid.w,grid.h,seconds)||framePublication_.published().id!=epoch||
        !geometryOnly_||!geometryTerrainBenchmark_||geometrySurfaceBenchmark_||geometryGroundBenchmark()||
-       !hasTerrain_||!sunVsmExpectedGeometry_||*sunVsmExpectedGeometry_!=0||
-       geometryScene_->instanceCount()!=0||!terrain_->built()||terrain_->detailActive())return false;
+       !hasTerrain_||!sunVsmExpectedGeometry_||
+       geometryScene_->instanceCount()!=*sunVsmExpectedGeometry_||
+       !terrain_->built()||terrain_->detailActive())return false;
     render::SunVsmEnvelopeBuilder proof;
     return sunVsmStaticViewEligible(scene,nullptr,true,false)&&appendSunVsmGeometryBounds(proof);
+}
+
+bool GameView::submitSunVsmCheckedGeometryReplay(Renderer3D& r,const GameScene& scene,
+        const MapGrid& grid,double seconds,uint64_t epoch,uint64_t geometryRevision)const{
+    if(!sunVsmCheckedReplayEligible(scene,grid,seconds,epoch,geometryRevision)){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    return geometryScene_->submitCheckedSunVsmReplay(r,*sunVsmExpectedGeometry_);
 }
 
 bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envelope,

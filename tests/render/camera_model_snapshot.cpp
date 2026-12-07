@@ -92,6 +92,17 @@ int main(){
     mixed.record(selected);
     AIVERSE_TEST_CHECK(!mixed.canSubmitFinalizedModels(policy));
     mixed.clear();
+    ModelDraw ownedScene;ownedScene.model=&model;ownedScene.cameraSceneGeometryPacket=true;
+    ownedScene.gpuIndexedPrimitives.emplace_back();
+    mixed.record(ownedScene);mixed.record(attachment);
+    AIVERSE_TEST_CHECK(!mixed.canSubmitFinalizedModels(policy)&&mixed.canSubmitFinalizedModels(policy,true));
+    size_t allModels=0,replacedModels=0;
+    mixed.forEachFinalizedModel(false,[&](const ModelDraw&){++allModels;});
+    mixed.forEachFinalizedModel(true,[&](const ModelDraw& d){
+        AIVERSE_TEST_CHECK(!d.cameraSceneGeometryPacket);++replacedModels;
+    });
+    AIVERSE_TEST_CHECK(allModels==2&&replacedModels==1);
+    mixed.clear();
     AIVERSE_TEST_CHECK(mixed.size()==0 && mixed.preparedCount()==0);
     roots.clear();AIVERSE_TEST_CHECK(mixed.appendGraphImageRoots(model,roots)&&roots.empty());
     // Prepared attachments own material/pose/mask snapshots and preserve

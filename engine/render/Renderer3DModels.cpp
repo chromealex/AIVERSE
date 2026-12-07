@@ -2007,7 +2007,11 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     if (!m || !m->vb.valid() || m->nodes.empty()) return;
     if(d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||d.staticCache||(d.flags&kDrawStatic)))return;
     if ((d.layers & visibilityMask_) == 0) return;
-    if(modelPacketTap_)modelPacketTap_(d);
+    if(modelPacketTap_){
+        if(!captureVsm&&sunVsmCasterCollecting_){
+            auto packet=d;packet.cameraSceneGeometryPacket=true;modelPacketTap_(packet);
+        }else modelPacketTap_(d);
+    }
     const auto overrideStatus = modelVertexOverrideStatus(
         *m, d.vertexOverride, d.vertexOverrideCount);
     if (overrideStatus != ModelVertexOverrideStatus::Ready &&

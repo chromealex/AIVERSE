@@ -1458,6 +1458,27 @@ bool GeometryScene::appendSunVsmResidentBounds(SunVsmEnvelopeBuilder& envelope,s
     }
     return true;
 }
+bool GeometryScene::submitCheckedSunVsmReplay(Renderer3D& r,size_t expected)const{
+    if(!r.sunVsmCheckedBorrowing()||!r.wantsSunVsmCasterSources())return false;
+    SunVsmEnvelopeBuilder proof;
+    if(!appendSunVsmResidentBounds(proof,expected)||
+       (expected&&(!strataPortableDevice_||!r.modelPacketDeviceMatches(*strataPortableDevice_)))){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    const auto policy=r.modelRenderPolicyOverrides();
+    if(policy.lod||policy.multiDraw||policy.gpuAuthored){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    // Same exact original source as drawInstance(), not its selected alias.
+    // The full resident Model is already owned by this GeometryScene.
+    for(const auto& instance:instances_){
+        ModelDraw source;source.model=instance.model;source.world=instance.world;
+        source.layers=instance.layers;source.sunVsmStaticCaster=true;
+        r.captureSunVsmModel(source);
+        r.drawModelImpl(source,false);
+    }
+    return true;
+}
 void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
     if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource(); // placed domain not yet certified
     if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_)

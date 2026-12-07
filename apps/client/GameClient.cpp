@@ -1788,7 +1788,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 const auto epoch=view_->publishedVisualFrame().id;
                 if(checked&&std::strcmp(checked,"1")==0&&
                    view_->sunVsmCheckedReplayEligible(*scene_,gs.grid,time_,epoch,sunVsmViewRevision_)&&
-                   lensModelSnapshot_->canSubmitFinalizedModels(r3d_->modelRenderPolicyOverrides())){
+                   lensModelSnapshot_->canSubmitFinalizedModels(r3d_->modelRenderPolicyOverrides(),true)){
                     lensSunVsmPublication=r3d_->publishSunVsmForViews(epoch);
                     lensSunVsmVisualEpoch=epoch;
                 }
@@ -1868,7 +1868,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                        visualId.presentationFrame,sunVsmViewRevision_)){
                     auto policy=renderer.modelRenderPolicyOverrides();
                     policy.lod=policy.multiDraw=policy.gpuAuthored=false;
-                    if(snapshot.canSubmitFinalizedModels(policy)){
+                    if(snapshot.canSubmitFinalizedModels(policy,true)){
                         checkedLensPolicy.emplace(renderer,policy);
                         auto audience=lensSunVsmPrimary;audience.view=camera.entity.packed();
                         audience.layers=camera.visibilityMask;
@@ -1894,16 +1894,17 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // Re-submit final pose/material/attachment packets directly.
                 // GameView::draw and MotionWeave::update are NOT repeated.
                 if(renderer.sunVsmCheckedBorrowing()){
-                    // Fixed terrain independently enumerated by GameView.
-                    // All remaining model/mesh packets replay once, exactly.
-                    snapshot.submitGeometry(renderer);
-                    if(!snapshot.submitFinalizedModels(renderer)){
+                    // Fixed terrain and static scene originals are independently
+                    // enumerated; selected primary STRATA aliases never replay
+                    // in the checked lane. Remaining model packets replay once.
+                    if(view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
+                           mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_)){
+                        snapshot.submitGeometry(renderer);
+                        if(!snapshot.submitFinalizedModels(renderer,true))
+                            renderer.rejectSunVsmCasterSource();
+                    }else{
                         renderer.rejectSunVsmCasterSource();
-                        // Geometry was already submitted; replay only models.
-                        snapshot.forEachFallback([&](const render::ModelDraw& d){renderer.drawModel(d);});
-                        snapshot.forEachPrepared([&](const view::View& source,const view::Object& packet){
-                            source.submitOne(renderer,packet,camera.entity.packed());
-                        });
+                        snapshot.submit(renderer,camera.entity.packed());
                     }
                 }else snapshot.submit(renderer,camera.entity.packed());
             };
