@@ -631,6 +631,7 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
     if(!config.frustumCull||config.hysteresisFraction!=0.f||config.maxRasterIndexCount||
        config.gpuFallbackEnabled||!input.certified||input.frameSerial!=dev.frameSerial()||
        !dev.canUpdateSharedBuffers()||!dev.gpuSubmissionFence()||!dev.gpuHealthy()||
+       (input.verifyNegativeMask&&dev.info().backend!=gfx::Backend::Vulkan)||
        (dev.info().backend==gfx::Backend::Vulkan&&!dev.supportsBufferPushConstantCompute(8)))
         return false;
     return dispatchImpl(dev,metadata,instances,config,input.frameSerial,out,false,&input);
@@ -711,10 +712,12 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     // epoch: otherwise a stale frame-slot could be overwritten in-flight.
     if (dev.frameSerial() != 0 && dev.frameSerial() != frameSerial)
         return false;
-    auto& selectionPipeline=filtered?spatialPipeline_:(casterVk?casterVulkanPipeline_:pipeline_);
+    const bool verifiedMask=filtered&&spatialInput->verifyNegativeMask;
+    auto& selectionPipeline=filtered?(verifiedMask?spatialVerifiedPipeline_:spatialPipeline_):
+        (casterVk?casterVulkanPipeline_:pipeline_);
     if (!selectionPipeline.valid()) {
         selectionPipeline = dev.createCompute({vulkan ? nullptr : (filtered?metalSpatialCullingShader():metalCullingShader()),
-                                       casterVk?vulkanCompleteCasterCullingShader():vulkan?(filtered?vulkanSpatialCullingShader():kVulkanGpuCulling):nullptr,
+                                       casterVk?vulkanCompleteCasterCullingShader():vulkan?(filtered?(verifiedMask?vulkanSpatialVerifiedCullingShader():vulkanSpatialCullingShader()):kVulkanGpuCulling):nullptr,
                                        "Strata diagnostic GPU cluster culling",gfx::VulkanComputeLayout::BufferPushConstants});
         if (!selectionPipeline.valid()) return false;
     }
@@ -1044,12 +1047,13 @@ void GpuClusterCulling::shutdown(gfx::Device& dev) {
     if (pipeline_.valid()) dev.destroyCompute(pipeline_);
     if(casterVulkanPipeline_.valid())dev.destroyCompute(casterVulkanPipeline_);
     if(spatialPipeline_.valid())dev.destroyCompute(spatialPipeline_);
+    if(spatialVerifiedPipeline_.valid())dev.destroyCompute(spatialVerifiedPipeline_);
     spatialPrefilter_.shutdown(dev);
     if (indirectClearPipeline_.valid())
         dev.destroyCompute(indirectClearPipeline_);
     if (indirectSafetyPipeline_.valid())
         dev.destroyCompute(indirectSafetyPipeline_);
-    pipeline_ = {};casterVulkanPipeline_={};spatialPipeline_={};
+    pipeline_ = {};casterVulkanPipeline_={};spatialPipeline_={};spatialVerifiedPipeline_={};
     indirectClearPipeline_ = {};
     indirectSafetyPipeline_ = {};
 }
