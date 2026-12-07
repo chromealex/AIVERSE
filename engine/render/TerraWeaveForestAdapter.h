@@ -11,6 +11,7 @@
 #include "engine/render/TerraWeaveImpostorAtlas.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 #include "engine/render/TerraWeaveArborWind.h"
+#include "engine/render/SunShadowWindPose.h"
 #include "engine/world/TerraWeaveWindField.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/world/TerraWeaveFlora.h"
@@ -23,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -316,10 +318,23 @@ public:
             }
             return true;
         };
-        return upload(models_) && upload(billboards_) && upload(rootModels_);
+        // A finite VSM route borrows the same retained exact upload used
+        // by checked Luma geometry. Ordinary forests allocate no proof.
+        if(!upload(models_)||!upload(billboards_)||!upload(rootModels_))return false;
+        if(hierarchicalWind_&&retainLumaCasterGeometry_&&treeGeometry()==ArborTreeGeometry::Merged){
+            for(const auto& [id,model]:models_){
+                const auto old=sunVsmWindSources_.find(id);
+                if(old!=sunVsmWindSources_.end()&&old->second.current(device,*model))continue;
+                sunVsmWindSources_.erase(id);
+                if(auto proof=render::prepareSunVsmPackedWindSource(device,*model))
+                    sunVsmWindSources_.emplace(id,std::move(*proof));
+            }
+        }
+        return true;
     }
 
     void releaseModels(gfx::Device& device) {
+        sunVsmWindSources_.clear();
         for (auto& [id, model] : models_) {
             (void)id;
             render::releaseModel(device, *model);
@@ -569,21 +584,101 @@ public:
         }
     }
 
+    // Explicit finite authored placement owner. The caller guarantees that
+    // these High batches contain EVERY forest caster in the certified world
+    // domain (not buildFloraBatches' camera-thinned streaming snapshot).
+    // Only the retained, merged, canonical WindRig route is admitted here.
+    // Request VSM and a stable full-scene envelope/alpha epoch first.
+    // Returns source submission eligibility, not GPU raster/receiver success.
+    bool submitSunVsmFinite(render::Renderer3D& renderer,gfx::Device& device,
+            const std::vector<FloraBatch>& batches,ForestRenderOriginCm origin,
+            bool completeAuthoredPlacements) const {
+        auto fallback=[&](){submit(renderer,batches,origin);return false;};
+        if(!renderer.wantsSunVsmCasterSources()||!completeAuthoredPlacements||
+           !hierarchicalWind_||!retainLumaCasterGeometry_||
+           treeGeometry()!=ArborTreeGeometry::Merged||!rootStates_.empty()||
+           renderer.windRigDebugView()!=render::wind::WindDebugView::Off)return fallback();
+        // Keep bounded draw snapshots; no per-tree geometry, pose or GPU buffer.
+        // Never reinterpret low LODs, camera cards or omitted roots as High.
+        size_t count=0;
+        std::set<std::pair<uint32_t,uint64_t>> ids;
+        for(const auto& batch:batches){
+            if(batch.lod!=TreeLOD::High||batch.instances.size()>512-count)return fallback();
+            if(const auto habit=rootProfiles_.find(batch.speciesId);
+               habit!=rootProfiles_.end()&&habit->second.habit==PlantHabit::Grass)return fallback();
+            for(const auto& v:batch.instances)
+                if(!v.key||!ids.emplace(v.speciesId,v.key).second)return fallback();
+            count+=batch.instances.size();
+        }
+        const auto cameraCm=drawCameraCm(renderer,origin);
+        std::vector<render::ModelDraw> original,certified;
+        original.reserve(count);certified.reserve(count);
+        bool valid=true;
+        std::set<uint64_t> persistent;
+        size_t animationCasters=0;
+        forEachDraw(batches,origin,[&](const render::ModelDraw& d){
+            original.push_back(d);
+            if(!valid)return;
+            if(!d.model||!d.persistentId||!persistent.insert(d.persistentId).second||
+               d.nodeWorld||d.vertexOverride.valid()||d.lodLevel>0){valid=false;return;}
+            // Match the exact owning prototype and current immutable upload.
+            const render::SunVsmPackedWindSource* proof=nullptr;
+            for(const auto& [id,source]:sunVsmWindSources_)
+                if(source.rig.model==d.model){(void)id;proof=&source;break;}
+            if(!proof||!proof->current(device,*d.model)){valid=false;return;}
+            const auto& mats=d.materials?*d.materials:d.model->materials;
+            if(mats.size()<d.model->materials.size()){valid=false;return;}
+            const auto& mesh=d.model->meshes[size_t(d.model->nodes[0].mesh)];
+            for(const auto& p:mesh.primitives){
+                if(!p.indexCount)continue;
+                if(++animationCasters>1024||p.material<0||size_t(p.material)>=mats.size()){
+                    valid=false;return;
+                }
+                const auto& mat=mats[size_t(p.material)];
+                const auto current=render::checkedPackedWindRig(device,*d.model,mat);
+                if(!current||!proof->rig.same(*current)||mat.vertexColors||mat.transparent||
+                   mat.shading!=render::ShadingModel::Pbr||
+                   (mat.alpha!=render::AlphaMode::Opaque&&mat.alpha!=render::AlphaMode::Mask)){
+                    valid=false;return;
+                }
+            }
+            render::ModelDraw out=d;
+            // Precisely mirror Renderer3D::applyWindRig on a calm Flora draw.
+            // When no wind owner supplies parameters, zero is the ordinary
+            // graph's input. Explicit parameters prevent a second injection.
+            if(!out.useVertexParameters){
+                out.vertexParameters=render::wind::windRigVertexParameters(
+                    render::wind::windRigParamsForDraw(renderer.sceneWind(),out.world));
+                out.useVertexParameters=true;
+            }
+            render::SunVsmWorldBounds bounds;
+            if(!proof->bounds(out.vertexParameters,bounds)||
+               !render::modelCpuFiniteAffine(out.world)){valid=false;return;}
+            out.flags&=~uint32_t(render::kDrawStatic);
+            out.sunVsmStaticCaster=false;
+            out.hostSelectedRigidLod=false;out.lodLevel=0;
+            out.sunVsmSourceGeneration=proof->generation;
+            // Rig pixels are immutable within this publication; exact wind
+            // parameters and world matrices already enter the roster key.
+            out.sunVsmAnimationRevision=proof->generation;
+            out.sunVsmAnimationBoundsMin=bounds.lo;out.sunVsmAnimationBoundsMax=bounds.hi;
+            certified.push_back(std::move(out));
+        },cameraCm);
+        if(!valid||original.size()!=count||certified.size()!=count){
+            renderer.rejectSunVsmCasterSource();
+            for(const auto& d:original)renderer.drawModel(d);
+            return false;
+        }
+        for(const auto& d:certified)renderer.drawModel(d);
+        return true;
+    }
+
+    // Ordinary camera-streamed Flora is not a full-domain certificate.
     // Call after Renderer3D::beginScene and before Renderer3D::render.
-    // drawModel uses the engine's normal RHI, instancing, shadow and LOD paths.
     void submit(render::Renderer3D& renderer, const std::vector<FloraBatch>& batches,
                 ForestRenderOriginCm origin = {}) const {
-        const auto camera = renderer.cameraPos();
-        const double relativeXcm = double(camera.x) * 100.0;
-        const double relativeZcm = double(camera.z) * 100.0;
-        if (!std::isfinite(relativeXcm) || !std::isfinite(relativeZcm) ||
-            std::fabs(relativeXcm) > double(kWorldLimitCm) * 2.0 ||
-            std::fabs(relativeZcm) > double(kWorldLimitCm) * 2.0)
-            throw std::out_of_range("TerraWeave forest camera extent");
-        const ForestCameraCm cameraCm{
-            origin.x + static_cast<int64_t>(std::llround(relativeXcm)),
-            origin.z + static_cast<int64_t>(std::llround(relativeZcm))
-        };
+        if(renderer.wantsSunVsmCasterSources())renderer.rejectSunVsmCasterSource();
+        const auto cameraCm=drawCameraCm(renderer,origin);
         if (renderer.windRigDebugView() != render::wind::WindDebugView::Skeleton) {
             forEachDraw(batches, origin, [&](const render::ModelDraw& draw) {
                 renderer.drawModel(draw);
@@ -592,7 +687,6 @@ public:
         }
         std::map<const render::Model*, std::optional<render::wind::ModelWindRigView>> rigs;
         std::vector<render::wind::WindDebugLine> lines;
-        // Isolate branch lines from opaque foliage and bound dense-map debug geometry.
         constexpr size_t maxLines = 16384;
         forEachDraw(batches, origin, [&](const render::ModelDraw& draw) {
             if (!draw.model || lines.size() + 4 > maxLines) return;
@@ -608,6 +702,21 @@ public:
     }
 
 private:
+    static ForestCameraCm drawCameraCm(const render::Renderer3D& renderer,ForestRenderOriginCm origin){
+        const auto camera = renderer.cameraPos();
+        const double relativeXcm = double(camera.x) * 100.0;
+        const double relativeZcm = double(camera.z) * 100.0;
+        if (!std::isfinite(relativeXcm) || !std::isfinite(relativeZcm) ||
+            std::fabs(relativeXcm) > double(kWorldLimitCm) * 2.0 ||
+            std::fabs(relativeZcm) > double(kWorldLimitCm) * 2.0)
+            throw std::out_of_range("TerraWeave forest camera extent");
+        if(origin.x < -kWorldLimitCm||origin.x>kWorldLimitCm||
+           origin.z < -kWorldLimitCm||origin.z>kWorldLimitCm)
+            throw std::out_of_range("TerraWeave forest origin");
+        return {origin.x + static_cast<int64_t>(std::llround(relativeXcm)),
+                origin.z + static_cast<int64_t>(std::llround(relativeZcm))};
+    }
+
     RootProfile rootProfile(uint32_t speciesId)const {
         if(const auto it=rootProfiles_.find(speciesId);
            it!=rootProfiles_.end())return it->second;
@@ -744,6 +853,7 @@ private:
              std::unique_ptr<render::Model>> rootModels_;
     std::map<uint32_t,std::vector<render::Material>> seasonalNearMaterials_;
     std::map<uint32_t,std::vector<std::vector<render::Material>>> seasonalBillboardMaterials_;
+    std::map<uint32_t,render::SunVsmPackedWindSource> sunVsmWindSources_;
     std::map<uint32_t, std::unique_ptr<render::Model>> models_;
     std::map<uint32_t, std::unique_ptr<render::Model>> billboards_;
     // Lifetime of these vectors covers all queued ModelDraws until render().

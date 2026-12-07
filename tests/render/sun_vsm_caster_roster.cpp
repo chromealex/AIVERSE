@@ -1,6 +1,7 @@
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/SunShadowRigidPose.h"
+#include "engine/render/SunShadowWindPose.h"
 #include "engine/render/SunShadowStrataLeaves.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
@@ -14,6 +15,19 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
     AIVERSE_TEST_CHECK(sunVsmSetCasterTransform(d,mat4::translate({x,0,0}),
                                              {0,0,0},{.4f,1,.4f}));
     return d;
+}
+void packedWindBounds(){
+    float calm=0,strong=0,shortBranch=0;
+    AIVERSE_TEST_CHECK(sunVsmPackedWindLocalOffset({0,0,0,0},1.f,calm)&&calm>0);
+    AIVERSE_TEST_CHECK(sunVsmPackedWindLocalOffset({.5f,.5f,1.f,1.f},1.f,strong)&&strong>calm);
+    AIVERSE_TEST_CHECK(sunVsmPackedWindLocalOffset({.5f,.5f,1.f,1.f},.01f,shortBranch)&&shortBranch>strong);
+    const double s=std::sqrt(.5),d=3.*s;
+    AIVERSE_TEST_CHECK(shortBranch>=4.*(d+.5*d*d/.01)+.08*s);
+    AIVERSE_TEST_CHECK(!sunVsmPackedWindLocalOffset({2,0,0,0},1.f,strong)&&
+        !sunVsmPackedWindLocalOffset({0,0,0,2},1.f,strong)&&
+        !sunVsmPackedWindLocalOffset({0,0,0,0},0.f,strong));
+    const auto first=nextSunVsmWindPublication(),second=nextSunVsmWindPublication();
+    AIVERSE_TEST_CHECK(first&&second>first);
 }
 void rigidPoseBounds(){
     Model m;
@@ -445,6 +459,7 @@ void run(){
     strataPageTree();
     strataPageLeaves();
     rigidPoseBounds();
+    packedWindBounds();
     streamedCoverage();
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,false,0,9,false,true)==16);
     AIVERSE_TEST_CHECK(sunVsmSplitStaticBudget(32,true,0,9,false,true)==8);

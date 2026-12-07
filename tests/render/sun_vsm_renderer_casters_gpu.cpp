@@ -14,6 +14,7 @@
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/ModelVertexStreamOverride.h"
+#include "engine/render/TerraWeaveForestAdapter.h"
 #include "engine/character/vivid/GpuActorStream.h"
 #include "engine/render/Animation.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
@@ -55,6 +56,7 @@ struct Fixture {
     std::unique_ptr<Model> model,maskModel,predeformedModel,shaderAnimatedModel,windModel;
     std::array<gfx::BufferHandle,2> predeformedBuffers{};
     std::unique_ptr<Model> combinedVividModel;
+    std::unique_ptr<terraweave::ArborForestAdapter> finiteWindForest;
     vivid::GpuActorStream combinedVividActor;
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
@@ -946,6 +948,82 @@ struct Fixture {
         renderer.setModelInstancingEnabled(false);
     }
 
+    // Real Arbor/Flora prototype publication; no hand-authored ModelDraw
+    // certificate and no second forest or wind solver.
+    void finiteForestWindReceiver(){
+        finiteWindForest=std::make_unique<terraweave::ArborForestAdapter>();
+        auto& forest=*finiteWindForest;
+        forest.enableHierarchicalWind();
+        forest.configureHostRigidLod(true,true);
+        forest.setImpostorFromNearModel(false);
+        terraweave::TreeProfile profile;
+        profile.speciesId=773;profile.primaryBranches=4;
+        profile.minHeightCm=240;profile.maxHeightCm=260;
+        profile.trunkRadiusCm=12;profile.leafRadiusCm=35;
+        forest.addPrototype(profile,771);
+        AIVERSE_TEST_CHECK(forest.uploadModels(gpu));
+        terraweave::FoliageInstance first;first.key=1;first.speciesId=profile.speciesId;
+        first.xCm=-100;first.scalePermille=1000;first.foliagePermille=1000;
+        auto second=first;second.key=2;second.xCm=100;
+        std::vector<terraweave::FloraBatch> high{{profile.speciesId,terraweave::TreeLOD::High,{first,second}}};
+        auto low=high;low[0].lod=terraweave::TreeLOD::Medium;
+        terraweave::ForestWindState wind;wind.xCmPerSec=100;wind.gustPermille=200;
+        forest.setWind(wind);
+        renderer.setSceneWind({});
+        renderer.lights.setQuality(LightQuality::High);
+        const bool local=gpu.maxFragmentTextureSlots()>=32;
+        struct Result{SunVsmCasterPageStats pages{};bool ready=false;uint64_t generation=0;};
+        auto submit=[&](uint64_t tick,bool completeAuthored,bool lowTier){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(213,1,false,32));
+            if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(213,1,1,32));
+            PointLight spot;spot.key=956;spot.virtualShadowLifetime=1;
+            spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
+            renderer.lights.add(spot);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({0,0,-2});
+            fixed.flags=kDrawStatic;fixed.persistentId=214;renderer.drawModel(fixed);
+            forest.setPresentationTick(tick);
+            const bool admitted=forest.submitSunVsmFinite(renderer,gpu,lowTier?low:high,{},completeAuthored);
+            AIVERSE_TEST_CHECK(admitted==(completeAuthored&&!lowTier));
+            renderer.render(output,&prisma);
+            Result result;
+            const auto* owner=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(owner);
+            result.pages=owner->stats();
+            const auto sun=renderer.sunVsmLightingStats();const auto ls=renderer.localVsmSurfaceStats();
+            if(admitted&&result.pages.roster.complete){
+                size_t windy=0;
+                for(const auto& r:owner->roster().draws())if(r.animation&&r.animation->windRig){
+                    ++windy;AIVERSE_TEST_CHECK(!r.staticCaster&&r.sourceGeneration);
+                    if(result.generation)AIVERSE_TEST_CHECK(result.generation==r.sourceGeneration);
+                    result.generation=r.sourceGeneration;
+                }
+                AIVERSE_TEST_CHECK(windy>=2&&result.pages.roster.staticCasters==1);
+            }
+            result.ready=admitted&&result.pages.roster.complete&&result.pages.sampleBindingReady&&
+                result.pages.depth.pendingPages==0&&result.pages.depth.requestMisses==0&&
+                sun.windModelDraws>0&&(!local||ls.windModelDraws>0);
+            if(!admitted)AIVERSE_TEST_CHECK(!sun.admitted&&!sun.windModelDraws&&!ls.windModelDraws);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());return result;
+        };
+        Result stable;
+        for(int i=0;i<90;++i){
+            stable=submit(1,true,false);complete();
+            if(stable.ready&&stable.pages.depth.pagesRendered==0)break;
+        }
+        AIVERSE_TEST_CHECK(stable.ready&&stable.generation);
+        const auto same=submit(1,true,false);complete();
+        AIVERSE_TEST_CHECK(same.ready&&same.generation==stable.generation&&same.pages.roster.dirtyRegions==0);
+        const auto moved=submit(13,true,false);complete();
+        AIVERSE_TEST_CHECK(moved.pages.roster.complete&&moved.generation==stable.generation&&
+            moved.pages.roster.dynamicDirtyRegions>0&&moved.pages.roster.staticDirtyRegions==0);
+        submit(13,false,false);complete();
+        submit(13,true,true);complete();
+    }
+
     void certifiedWindReceiver(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
         Material mat;mat.doubleSided=true;mat.vertexColors=false;
@@ -1637,6 +1715,7 @@ struct Fixture {
         certifiedCombinedVividReceiver();
         certifiedShaderAnimationReceiver();
         certifiedWindReceiver();
+        finiteForestWindReceiver();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -1671,6 +1750,7 @@ struct Fixture {
         if(combinedVividModel)releaseModel(gpu,*combinedVividModel);
         if(shaderAnimatedModel)releaseModel(gpu,*shaderAnimatedModel);
         if(windModel)releaseModel(gpu,*windModel);
+        if(finiteWindForest)finiteWindForest->releaseModels(gpu);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);
