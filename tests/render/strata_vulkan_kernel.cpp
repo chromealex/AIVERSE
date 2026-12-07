@@ -496,7 +496,47 @@ static void testSharedSpatialBatch(gfx::Device& dev,const GpuMetadataScene& owne
         auto otherView=view;otherView.errorThresholdPixels*=2;
         AIVERSE_TEST_CHECK(!batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,0,
             instances[0],otherView,refused)&&!refused.valid());
+        GpuClusterCulling* commandOwner=nullptr;
+        AIVERSE_TEST_CHECK(!batch.dispatchProductionOrdinal(dev,owner,"vk-spatial",model,asset,0,
+            instances[0],view,true,true,false,refused,commandOwner)&&!refused.valid()&&!commandOwner);
         uint32_t ready=0;
+        bool productionReady=false,productionCommandsReady=false;
+        GpuSelectionReadback productionRead;
+        std::vector<uint8_t> productionCommands;
+        GpuSelectionSubmission production;
+        const bool physical=dev.info().executionKind==gfx::GpuExecutionKind::Physical;
+        // Test-only gates exercise publication/receipt, NOT actual raster
+        // acceptance or measured benefit. Software must decline publication.
+        const bool published=batch.dispatchProductionOrdinal(dev,owner,"vk-spatial",model,asset,0,
+            instances[0],view,true,true,true,production,commandOwner);
+        AIVERSE_TEST_CHECK(published==physical);
+        GpuPassConfig guarded{};
+        if(published){
+            GpuMetadataScene::IndexBinding binding;
+            VulkanIndirectContract contract;
+            AIVERSE_TEST_CHECK(owner.indexBinding("vk-spatial",model,binding));
+            AIVERSE_TEST_CHECK(prepareVulkanIndirectContract(dev,model,asset,binding,view,false,contract,guarded));
+            AIVERSE_TEST_CHECK(commandOwner&&production.gpuIndirectPrepared()&&production.spatialPrefilterApplied);
+            mat4 world{};std::memcpy(world.m,instances[0].objectToWorld,sizeof(world.m));
+            auto owns=[&](uint32_t token,const mat4& projection){
+                return commandOwner->ownsSpatialBatchIndirect(dev,production.indirect,production.valid()
+                    ?owner.findCasterMetadata("vk-spatial",model,asset):gfx::BufferHandle{},
+                    production.capacity,0,token,contract.originalFirstIndex,contract.originalIndexCount,
+                    contract.pooledBaseVertex,world,projection,view.width,view.height);
+            };
+            AIVERSE_TEST_CHECK(owns(instances[0].instanceToken,view.viewProjection));
+            AIVERSE_TEST_CHECK(!owns(instances[0].instanceToken+1,view.viewProjection));
+            AIVERSE_TEST_CHECK(!owns(instances[0].instanceToken,mat4::translate({.25f,0,0})*view.viewProjection));
+            AIVERSE_TEST_CHECK(!validateVulkanIndirectSubmission(dev,model,contract,production));
+            AIVERSE_TEST_CHECK(batch.requestReadback(dev,production,[&](GpuSelectionReadback r){
+                AIVERSE_TEST_CHECK(compareGpuSelection(asset,{instances[0]},view,firstIndex,r));
+                productionRead=std::move(r);productionReady=true;
+            }));
+            AIVERSE_TEST_CHECK(dev.readBufferAsync(production.indirect,
+                size_t(production.capacity)*sizeof(gfx::DrawIndexedIndirectCommand),[&](auto bytes){
+                    productionCommands=std::move(bytes);productionCommandsReady=true;
+                }));
+        }else AIVERSE_TEST_CHECK(!production.valid()&&!commandOwner);
         for(uint32_t ordinal:{15u,0u,8u,7u}){
             GpuSelectionSubmission s;
             AIVERSE_TEST_CHECK(batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,
@@ -510,8 +550,19 @@ static void testSharedSpatialBatch(gfx::Device& dev,const GpuMetadataScene& owne
             }));
         }
         dev.endFrame();
-        for(int i=0;i<16&&ready<4;++i){dev.beginFrame(64,64);dev.endFrame();}
+        for(int i=0;i<16&&(ready<4||(published&&(!productionReady||!productionCommandsReady)));++i){
+            dev.beginFrame(64,64);dev.endFrame();
+        }
         AIVERSE_TEST_CHECK(ready==4&&dev.waitForSubmittedGpuWork());
+        if(published){
+            AIVERSE_TEST_CHECK(productionReady&&productionCommandsReady&&
+                validateSpatialIndirectBytes(productionCommands,productionRead,guarded));
+            mat4 world{};std::memcpy(world.m,instances[0].objectToWorld,sizeof(world.m));
+            AIVERSE_TEST_CHECK(!commandOwner->ownsSpatialBatchIndirect(dev,production.indirect,
+                owner.findCasterMetadata("vk-spatial",model,asset),production.capacity,0,
+                instances[0].instanceToken,guarded.gpuFallbackFirstIndex,guarded.gpuFallbackIndexCount,
+                guarded.baseVertex,world,view.viewProjection,view.width,view.height));
+        }
         AIVERSE_TEST_CHECK(!batch.dispatchOrdinal(dev,owner,"vk-spatial",model,asset,0,
             instances[0],view,refused));
     }
@@ -537,6 +588,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     model.meshes[0].primitives.push_back(p);
     auto asset=sample();asset.primitives[0].material=0;
     asset.primitives[0].geometry.nodes[0].materialGroup=0;
+    asset.sourceSeamsCertified=true;asset.primitives[0].geometry.seamCertified=true;
     GpuMetadataScene owner;
     SpatialSnapshotGpu spatialOwner{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX}};
     SpatialSnapshotGpu noBudget{SpatialSnapshotGpuLimits{16,1,UINT64_MAX}};
