@@ -7,28 +7,6 @@
 
 namespace aiverse::markup {
 
-// Bounding rectangle for both conservative geometry and alpha diagnostics.
-// Ellipses and closed pen paths use their bounds, not a shape rasterization.
-inline std::optional<Bounds> uiQueryBounds(FrameKey frame,const Stroke& stroke) {
-    if(!frame.valid()||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
-       (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
-    switch(stroke.tool) {
-    case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
-    default:return {};
-    }
-    auto b=bounds(stroke);
-    if(!b)return {};
-    if(stroke.tool==Tool::Arrow) {
-        const auto tip=stroke.points.back();
-        b=Bounds{float(tip.x-5./frame.width),float(tip.y-5./frame.height),
-                 float(tip.x+5./frame.width),float(tip.y+5./frame.height)};
-    } else if(stroke.tool==Tool::Pen) {
-        b->left-=2.f/frame.width;b->right+=2.f/frame.width;
-        b->top-=2.f/frame.height;b->bottom+=2.f/frame.height;
-    }
-    return b;
-}
-
 // The RHI completion callback runs on the graphics owner thread. No GPU
 // handle or borrowed scene/UI pointer is retained by this shared snapshot.
 struct UiAlphaEvidence {
@@ -41,7 +19,7 @@ struct UiAlphaEvidence {
     }
     std::optional<UiAlphaStats> inspect(FrameKey current,const Stroke& stroke,std::uint64_t& budget)const {
         if(!available(current))return {};
-        const auto b=uiQueryBounds(frame,stroke);
+        const auto b=diagnosticMarkBounds(frame,stroke);
         if(!b)return {};
         const auto floorPixel=[](float v,std::uint32_t extent) {
             return std::uint32_t(std::floor(double(std::clamp(v,0.f,1.f))*extent));
@@ -90,7 +68,7 @@ struct UiCoverage {
     // nullopt means no certified same-frame bounds or invalid mark.
     std::optional<bool> possibleOverlap(FrameKey current,const Stroke& stroke)const {
         if(!matches(current))return {};
-        const auto b=uiQueryBounds(frame,stroke);
+        const auto b=diagnosticMarkBounds(frame,stroke);
         if(!b)return {};
         if(fullFrame)return true;
         for(const auto& region:regions)
