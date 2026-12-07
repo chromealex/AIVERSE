@@ -730,7 +730,7 @@ bool StudioGameSurface::markupObjectRollback(const std::string& patchId) {
         }
         return true;
     });
-    if(!restored&&!markupObjectRun_->refreshFailed)markupCaptureError_="Object rollback refused; simulation remains paused.";
+    if(!restored&&markupObjectRun_&&!markupObjectRun_->refreshFailed)markupCaptureError_="Object rollback refused; simulation remains paused.";
     return restored;
 }
 Json StudioGameSurface::markupObjectStatus() const {

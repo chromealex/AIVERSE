@@ -249,7 +249,8 @@ void studioObjectOwnerTests() {
     for(int i=0;i<5;++i)sim->step();
     const auto tick=sim->tick();
     const auto before=StudioMarkupStateStamp{sim->checksum(),sim->executedCommands().size()};
-    const auto beforeBytes=sim->serialize();
+    const auto beforeCommands=sim->executedCommands();
+    const auto beforeScore=sim->world().get<Score>(Entity{1,0}).value;
     StudioObjectAuthority authority;
     check(authority.acquire(sim.get(),tick,true),"Studio local owner acquired");
     ObjectPatchAdapter adapter({sim.get(),[&]{return authority.permits(sim.get(),sim->tick(),!sim->hasCommandSink());},{}});
@@ -274,13 +275,36 @@ void studioObjectOwnerTests() {
     StudioMarkupObjectTransaction::PresentationReceipt previewReceipt;
     check(tx.presentationVerified(barrier,edited,read,previewReceipt)==Result::Ok,"test presentation receipt");
     check(tx.rollback(barrier,patchId,read)==Result::Ok,"real owner rolls back");
-    check(read()==before&&sim->serialize()==beforeBytes,"real snapshot and command log restored");
+    check(read()==before&&sim->executedCommands()==beforeCommands&&
+          sim->world().get<Score>(target).value==beforeScore,"real snapshot and command log restored");
     check(!tx.resumeAllowed(),"await restored frame");
     check(tx.verifiedReadback(barrier,previewReceipt,edited,read)==Result::StaleRevision,"late preview rejected");
     StudioMarkupObjectTransaction::PresentationReceipt rollbackReceipt;
     check(tx.presentationVerified(barrier,restored,read,rollbackReceipt)==Result::Ok&&
           tx.verifiedReadback(barrier,rollbackReceipt,restored,read)==Result::Ok,"restored receipt");
     check(tx.close(barrier)==Result::Ok&&authority.release(sim.get(),tick,tx.resumeAllowed()),"release after resolution");
+
+    // A second transaction retains the real command only after a newer
+    // presentation receipt. The peer replay must reproduce the accepted edit.
+    check(authority.acquire(sim.get(),tick,true),"reacquire local owner");
+    StudioMarkupInspectorGate afterRollback(restored);
+    check(afterRollback.offer(target.packed(),1,false,true),"restored marked entity");
+    const markup::FrameKey acceptedFrame{7,4,16,16};
+    check(tx.open(barrier,restored)==Result::Ok,"accepted transaction opens");
+    check(tx.stage(barrier,restored,afterRollback,ref,payload,adapter,read)==Result::Ok,"accepted transaction stages");
+    const std::string acceptedId(tx.patchId());
+    check(tx.preview(barrier,acceptedId,restored,read)==Result::Ok,"accepted transaction previews");
+    StudioMarkupObjectTransaction::PresentationReceipt acceptedReceipt;
+    check(tx.presentationVerified(barrier,acceptedFrame,read,acceptedReceipt)==Result::Ok&&
+          tx.verifiedReadback(barrier,acceptedReceipt,acceptedFrame,read)==Result::Ok,"accepted presentation receipt");
+    check(tx.accept(barrier,acceptedId,acceptedFrame,read)==Result::Ok,"real owner accepted");
+    check(tx.close(barrier)==Result::Ok&&authority.release(sim.get(),tick,tx.resumeAllowed()),"accepted owner released");
+    check(sim->executedCommands().size()==before.executedCommands+1,"accepted log retained");
+    auto peer=toy();
+    for(const auto& cmd:sim->executedCommands())if(cmd.type==kLiveEditCommand)peer->inject(cmd);
+    for(int i=0;i<6;++i)sim->step();
+    for(int i=0;i<11;++i)peer->step();
+    check(peer->checksum()==sim->checksum(),"accepted Studio edit replay parity");
 }
 
 void gameCoreTests() {
