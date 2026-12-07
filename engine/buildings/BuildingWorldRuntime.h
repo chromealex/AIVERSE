@@ -138,7 +138,7 @@ public:
         registerBuildingLiftCheckpointPersistence(sim);
         if(host->lockstep())registerBuildingLockstepPersistence(sim);
         sim.addStepGate([weak](Simulation&){auto h=weak.lock();if(!h)return false;
-            const bool ready=h->settleGraphs();h->publishGraphMonitor();return ready;});
+            const bool ready=h->settleGraphs();h->publishGraphMonitor();h->publishModuleMonitor();return ready;});
         sim.addStateRestoredHook([weak](Simulation&){
             if(auto h=weak.lock()){
                 if(h->lockstep()){
@@ -146,7 +146,8 @@ public:
                     if(!h->restoreLockstep(&h->lastError_))h->recovering_=true;
                 }else h->beginRecovery();
                 if(h->graphMonitor_)h->graphMonitor_->clear();
-                h->publishGraphMonitor();
+                if(h->moduleMonitor_)h->moduleMonitor_->clear();
+                h->publishGraphMonitor();h->publishModuleMonitor();
             }
         });
         sim.addSetupCompletedHook([weak](Simulation& s){
@@ -154,7 +155,7 @@ public:
                 s.addSystem("building.world",[weak](Simulation& owner){
                     if(auto active=weak.lock()){active->advance(owner);active->publishGraphMonitor();}
                 });
-                h->activateInitial();h->publishGraphMonitor();
+                h->activateInitial();h->publishGraphMonitor();h->publishModuleMonitor();
             }
         });
         if(error)error->clear();
@@ -944,6 +945,47 @@ public:
         if(const auto* log=sim_->world().resourceConst<BuildingModuleEventLog>())
             for(const auto& e:log->events)if(e.sceneId==id)events.push(buildingModuleEventJson(e));
         out.set("modules",std::move(rows));out.set("events",std::move(events));
+        if(s->authoredResource){
+            Json lift=Json::object();
+            lift.set("feature",Json::number(int64_t(s->authoredFeature)));
+            // No old physical frame may appear as committed while an ACK,
+            // restore, fault or teardown is pending.
+            const auto frame=authoredLiftFrame(id);
+            lift.set("available",Json::fromBool(bool(frame)));
+            if(frame){
+                const auto& controller=s->circulation.scene().host().lifts().at(s->authoredFeature);
+                const auto& state=controller.snapshot();
+                const char* phase="offline";
+                switch(state.phase){
+                    case BuildingLiftPhase::Open:phase="open";break;
+                    case BuildingLiftPhase::Closing:phase="closing";break;
+                    case BuildingLiftPhase::Traveling:phase="traveling";break;
+                    case BuildingLiftPhase::Opening:phase="opening";break;
+                    case BuildingLiftPhase::Offline:break;
+                }
+                lift.set("revision",Json::string(std::to_string(frame->revision)));
+                lift.set("phase",Json::string(phase));
+                lift.set("currentFloor",Json::number(int64_t(state.currentFloor)));
+                lift.set("targetFloor",Json::number(int64_t(state.targetFloor)));
+                lift.set("floorCount",Json::number(int64_t(controller.floorCount())));
+                lift.set("platformYmm",Json::number(state.platformYmm));
+                lift.set("passengerCount",Json::number(int64_t(state.passengerCount)));
+                lift.set("queuedTrips",Json::number(int64_t(s->authoredTrips.size())));
+                Json poses=Json::array();
+                for(const auto& node:frame->nodes){
+                    Json row=Json::object(),p=Json::array();
+                    row.set("id",Json::string(node.id));
+                    p.push(Json::number(node.translationFixed.x));
+                    p.push(Json::number(node.translationFixed.y));
+                    p.push(Json::number(node.translationFixed.z));
+                    row.set("translationM",std::move(p));
+                    row.set("openFraction",Json::number(double(node.openFraction),6));
+                    poses.push(std::move(row));
+                }
+                lift.set("nodes",std::move(poses));
+            }
+            out.set("authoredLift",std::move(lift));
+        }
         return out;
     }
     // Same existing Command envelope, distinguished by bounded operation.
@@ -1329,6 +1371,7 @@ public:
     bool shutdown(std::string* error=nullptr){
         shuttingDown_=true;
         if(graphMonitor_)graphMonitor_->clear();
+        if(moduleMonitor_)moduleMonitor_->clear();
         for(const auto& [id,s]:scenes_){
             (void)id;
             if(!graphicsDetached(*s)||!ownsPhysical(*s)||
