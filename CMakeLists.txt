@@ -4524,7 +4524,14 @@ if(AIVERSE_BUILD_STRATA)
             $<TARGET_OBJECTS:aiverse_runtime>)
         target_link_libraries(aiverse_strata_metal_raster_parity PRIVATE
             aiverse_runtime aiverse_strata_render_routing
-            aiverse_strata_gpu_scene)
+            aiverse_strata_gpu_scene aiverse_strata_gpu_culling)
+        option(AIVERSE_SPATIUM_METAL_PBR_PROBE_TESTS "Require native Renderer3D Metal SPATIUM PBR ICB parity" OFF)
+        if(AIVERSE_SPATIUM_METAL_PBR_PROBE_TESTS)
+            add_test(NAME strata_metal_spatium_pbr_probe COMMAND aiverse_strata_metal_raster_parity)
+            set_tests_properties(strata_metal_spatium_pbr_probe PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+        endif()
         # Stage 12: actual Renderer3D 2-view pixel and shadow Depth32Float
         # parity, using the SAME GlobalGeometryPool and no extra draw owner.
         add_executable(aiverse_strata_metal_depth_multiview_parity
