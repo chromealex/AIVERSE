@@ -136,3 +136,7 @@ Explicit scene-owned Metal groups reserve logical work on the existing Device be
 ## Stage 32E — measured scene admission (explicit)
 
 Metal frame-cost keys now include process-local device, scene/fixture scope, source and renderer identity, exact projection and ordered probe transforms/tokens, selection capacity, threshold, clip convention, dimensions and revisions. The host epoch must additionally change for non-probed draws, lighting, policy, build or reused lifetimes. GeometryScene can describe its current key and explicitly queue using fresh profitable paired evidence plus independent selection/raster acceptance. Fixture evidence cannot cross into a scene. This is not a trusted attestation or automatic runtime sampling; native acceptance remains pending.
+
+## Stage 33A — LumaWeave DDGI cell addressing migration
+
+`DdgiSpatialIndex::build` now uses `engine/spatial/FloatCellRange.h` for bounded closed support AABB cell addressing. Keep the existing DDGI hash, linear probing, z/y/x traversal, source order, per-cell candidate cap, packed 32-byte cell ABI and GPU lookup shader unchanged. Failed conversion/build never publishes a partial index. CPU comparison against the frozen former builder requires identical packed bytes and success/refusal decisions across generated and boundary workloads. Other GI acceleration structures, GPU lookup/lighting and native acceptance remain with LumaWeave.

@@ -125,3 +125,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 28B — shared RHI admission
 Automatic SPATIUM calibration uses the generic device-owned `engine/gfx/GpuBackgroundWorkBudget.h` in addition to local limits. No scene reset can release its in-flight fence; count failed attempts. It is an owner-thread logical reservation for optional background compute, not a time or memory guarantee. CPU regression passed GCC/Clang/ASan+UBSan.
+
+## SPATIUM Stage 33A — floating-point cell addressing
+`engine/spatial/FloatCellRange.h` provides `boundedFloatCellRange` for closed floating AABBs with double floor, signed cell bounds, per-axis size and total reference budget; refusal leaves outputs unchanged. LumaWeave DDGI uses it in its existing surfel hash builder. Do not replace the DDGI hash/packed GPU cell ABI, query scoring or lighting owner. Exact CPU packed-index parity against the previous builder passed 2000 generated and 12 additional cases on GCC, Clang and ASan/UBSan; native GI/GPU and catalog checks remain pending.

@@ -149,3 +149,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 27 — dynamic batch cost classes
 `MortonBatchWorkload.h` classifies validated bounds/frustum work using candidate count and projected footprint histogram; a fixed eight-entry bank keeps independent physical cost profiles per class. This is a cost-only presentation heuristic, not authoritative spatial state or parity evidence. Owner must maintain exact source/policy/roster identity and rebuild/query the current mask; no extrapolation to unmeasured classes. Isolated CPU fixture passed GCC/Clang and ASan/UBSan; native dynamic GPU fixture authored but not executed.
+
+## SPATIUM Stage 33A — floating-point cell addressing
+`engine/spatial/FloatCellRange.h` provides `boundedFloatCellRange` for closed floating AABBs with double floor, signed cell bounds, per-axis size and total reference budget; refusal leaves outputs unchanged. LumaWeave DDGI uses it in its existing surfel hash builder. Do not replace the DDGI hash/packed GPU cell ABI, query scoring or lighting owner. Exact CPU packed-index parity against the previous builder passed 2000 generated and 12 additional cases on GCC, Clang and ASan/UBSan; native GI/GPU and catalog checks remain pending.
