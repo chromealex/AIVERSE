@@ -248,7 +248,7 @@ void sharedCasterCohort(){
     primary.begin();
     AIVERSE_TEST_CHECK(primary.add(a)&&primary.add(b)&&primary.exclude(x)&&primary.exclude(y)&&primary.seal(p,envelope,true));
     SunVsmCasterCohort cohort;
-    AIVERSE_TEST_CHECK(cohort.capture(primary,10)&&cohort.valid());
+    AIVERSE_TEST_CHECK(cohort.capture(primary,10)&&cohort.valid()&&!cohort.hasFixedTerrain());
     secondary.begin();
     AIVERSE_TEST_CHECK(secondary.add(b)&&secondary.add(a)&&secondary.exclude(y)&&secondary.exclude(x));
     AIVERSE_TEST_CHECK(cohort.matches(secondary,10)&&!cohort.matches(secondary,11));
@@ -266,7 +266,7 @@ void sharedCasterCohort(){
     AIVERSE_TEST_CHECK(!cohort.capture(primary,10)&&!cohort.valid());
     terrain.terrainFixedBase=true;terrain.staticCaster=true;terrain.terrainMorph={0,0,0,1e9f,2e9f};
     primary.begin();AIVERSE_TEST_CHECK(primary.add(terrain)&&primary.seal(p,envelope,true));
-    AIVERSE_TEST_CHECK(cohort.capture(primary,10));
+    AIVERSE_TEST_CHECK(cohort.capture(primary,10)&&cohort.hasFixedTerrain());
     secondary.begin();AIVERSE_TEST_CHECK(secondary.add(terrain)&&cohort.matches(secondary,10));
     ++terrain.terrainFence;secondary.begin();AIVERSE_TEST_CHECK(secondary.add(terrain)&&!cohort.matches(secondary,10));
 }

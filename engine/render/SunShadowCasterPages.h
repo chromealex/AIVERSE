@@ -447,6 +447,9 @@ public:
         fence_=fence;valid_=true;return true;
     }
     bool valid()const noexcept{return valid_;}
+    bool hasFixedTerrain()const noexcept{
+        return valid_&&std::any_of(draws_.begin(),draws_.end(),[](const auto& d){return d.terrainFixedBase;});
+    }
     bool matches(const SunVsmCasterRoster& candidate,uint64_t fence)const{
         if(!valid_||fence!=fence_||candidate.stats().refusal!=SunVsmCasterRefusal::None||
            candidate.draws().size()!=draws_.size()||

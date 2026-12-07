@@ -864,12 +864,19 @@ void GameView::drawPreparedSprites(Renderer3D& renderer,uint64_t expectedEpoch) 
 void GameView::drawPreparedTerrainFog(Renderer3D& r,const MapGrid& grid,
                                      const std::vector<uint8_t>* vision,
                                      double seconds,uint64_t expectedEpoch) {
-    if(!dev_ || !framePublication_.readyFor(grid.w,grid.h,seconds))return;
-    if(expectedEpoch && framePublication_.published().id!=expectedEpoch)return;
-    // Secondary camera chooses its own colour LOD; it must not reuse the
-    // primary camera CDLOD depth or inherit its source certificate.
-    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
+    if(!dev_ || !framePublication_.readyFor(grid.w,grid.h,seconds)||
+       (expectedEpoch&&framePublication_.published().id!=expectedEpoch)){
+        if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
+        return;
+    }
+    // Ordinary secondary camera chooses its own colour LOD. Only a
+    // checked, explicit fixed-base replay may independently enumerate
+    // terrain, and only with the exact published visual epoch.
     const bool tiles=twoD_ && twoD_->hasTiles();
+    if(r.wantsSunVsmCasterSources()&&
+       (!r.sunVsmCheckedBorrowing()||!r.sunVsmFixedTerrainBase()||
+        !expectedEpoch||tiles||!hasTerrain_||!terrain_->built()||
+        (vision&&!vision->empty())))r.rejectSunVsmCasterSource();
     if(hasTerrain_ && !tiles && terrain_->built())
         terrain_->drawPrepared(r,grid,vision);
     // Terrain water is in the shared simple mesh packet snapshot. In 2D

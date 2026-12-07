@@ -286,7 +286,7 @@ private:
     mutable std::shared_ptr<const SunVsmTerrainReceipt> sunVsmTerrainReceipt_;
     std::shared_ptr<const SunVsmTerrainReceipt> captureSunVsmPreparedTerrain(
         const render::Renderer3D&,const MapGrid&,bool beforeFrame=false,
-        const PreparedFrame* candidate=nullptr)const;
+        const PreparedFrame* candidate=nullptr,bool checkedReplay=false)const;
     bool appendSunVsmCandidateBoundsImpl(render::SunVsmEnvelopeBuilder&,
         const render::Renderer3D&,const MapGrid&,const TerrainRenderer&,
         const PreparedFrame&,uint64_t commitCount)const;

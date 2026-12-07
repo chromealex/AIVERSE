@@ -1109,8 +1109,11 @@ bool Renderer3D::requestCheckedBorrowedSunVsmLighting(std::weak_ptr<const SunVsm
         const SunVsmAudience& audience,uint64_t ownerPublication,uint64_t worldEpoch,uint64_t alphaEpoch){
     auto publication=source.lock();
     if(!dev_||!publication||!publication->cohort.valid()||!sunVsmCasterPages_||
-       !sunVsmCasterPages_->sameFenceOwner(*dev_)||modelLodEnabled_||
-       !requestBorrowedSunVsmLighting(source,audience,ownerPublication,worldEpoch))return false;
+       !sunVsmCasterPages_->sameFenceOwner(*dev_)||modelLodEnabled_)return false;
+    const bool fixedTerrain=publication->cohort.hasFixedTerrain();
+    if(fixedTerrain&&!sunVsmFixedTerrainEye(cam_.eye()))return false;
+    if(!requestBorrowedSunVsmLighting(source,audience,ownerPublication,worldEpoch))return false;
+    sunVsmFixedTerrainBase_=fixedTerrain;
     sunVsmBorrowChecked_=true;sunVsmBorrowMatched_=false;
     sunVsmCasterEpoch_=worldEpoch;sunVsmAlphaEpoch_=alphaEpoch;
     // Reuse the reset write-side CPU roster, but never update/allocate atlas.

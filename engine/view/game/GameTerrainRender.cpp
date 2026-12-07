@@ -2040,8 +2040,10 @@ struct TerrainRenderer::SunVsmTerrainReceipt {
 
 std::shared_ptr<const TerrainRenderer::SunVsmTerrainReceipt>
 TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid& g,
-        bool beforeFrame,const PreparedFrame* candidate)const{
-    if((!frameFieldsPrepared_&&!beforeFrame)||(beforeFrame&&!sunVsmResidentTerrainWithLegacyWater())||
+        bool beforeFrame,const PreparedFrame* candidate,bool checkedReplay)const{
+    if(checkedReplay&&(beforeFrame||candidate||!r.sunVsmCheckedBorrowing()||
+       !r.sunVsmFixedTerrainBase()||!publishedSurfaceGrid_))return {};
+    if((!frameFieldsPrepared_&&!beforeFrame&&!checkedReplay)||(beforeFrame&&!sunVsmResidentTerrainWithLegacyWater())||
        (beforeFrame&&!candidate&&detailOn_)||!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
        (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
        !r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
@@ -2303,9 +2305,18 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     // receipt. Candidate and secondary draws retain the ordinary lane.
     bool terrainVsm=false;
     if(r.wantsSunVsmCasterSources()){
-        if((!fixedRequested||fixed)&&!preparedOnly&&stagedFields&&(!vision||vision->empty())&&
-           !r.bakedActive()&&!r.traceActive()&&!r.dynamicGiOverlayEnabled()&&
-           !r.rayTracingSceneEnabled())
+        const bool compatible=(!vision||vision->empty())&&!r.bakedActive()&&
+            !r.traceActive()&&!r.dynamicGiOverlayEnabled()&&!r.rayTracingSceneEnabled();
+        if(compatible&&preparedOnly&&fixed&&r.sunVsmCheckedBorrowing()){
+            // Re-enumerate the actual committed owner; never reuse the
+            // primary receipt or its draw list as the candidate proof.
+            try{
+                const auto replay=captureSunVsmPreparedTerrain(r,g,false,nullptr,true);
+                terrainVsm=replay&&replay->fixedBase;
+                if(terrainVsm)for(const auto& record:replay->draws)
+                    if(!r.addSunVsmTerrainCasterSource(record)){terrainVsm=false;break;}
+            }catch(...){terrainVsm=false;}
+        }else if(compatible&&(!fixedRequested||fixed)&&!preparedOnly&&stagedFields)
             terrainVsm=submitSunVsmPreparedTerrainSources(r,g);
         if(!terrainVsm)r.rejectSunVsmCasterSource();
     }

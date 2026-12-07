@@ -878,6 +878,7 @@ public:
     // Requires a full resident unmorphed base cohort, otherwise no VSM proof.
     bool setSunVsmFixedTerrainBase(bool enabled);
     bool sunVsmFixedTerrainBase()const noexcept{return sunVsmFixedTerrainBase_;}
+    bool sunVsmCheckedBorrowing()const noexcept{return sunVsmBorrowRequested_&&sunVsmBorrowChecked_;}
     // Explicit unavailable-source coverage, NOT a residency inference.
     // Call after requesting VSM, for every omitted source in the complete
     // authored domain. Bounds must cover its possible shadow geometry;
