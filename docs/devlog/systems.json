@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-standalone-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: самостоятельная история и экспорт",
+          "titleEn": "MARKUP: standalone history and export",
+          "text": "Отдельная панель без запуска игры, поиск, фильтры, просмотр сравнений и явный локальный экспорт JSON. Нативная проверка и связь с задачами агентов остаются в работе.",
+          "textEn": "Independent panel without running a game, search, filters, comparisons and explicit local JSON export. Native acceptance and agent task linking remain pending."
+        },
+        {
           "id": "markup-studio-comparison-history",
           "status": "in-progress",
           "target": null,

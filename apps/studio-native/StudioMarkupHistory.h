@@ -18,7 +18,7 @@ public:
         MaxRecords=32,MaxBytes=64u*1024u*1024u,HeaderBytes=17,PairHeaderBytes=21;
     static constexpr std::size_t MaxRecordBytes=PairHeaderBytes+MaxText+2*MaxPng;
     struct Record {std::string surface,text,png;std::string finalPng{};};
-    struct Entry {std::string id,surface,summary;};
+    struct Entry {std::string id,surface,summary;bool comparison=false;};
     explicit StudioMarkupHistory(std::filesystem::path dir):dir_(std::move(dir)){}
     static std::string digest(std::string_view data) {
         const auto d=pack::sha256(data.data(),data.size());
@@ -100,7 +100,7 @@ public:
             // Corrupt records are visible, but never opened as trusted content.
             try {
                 auto record=load(file.id);
-                result.push_back({file.id,record.surface,summary(record.text)});
+                result.push_back({file.id,record.surface,summary(record.text),!record.finalPng.empty()});
             }catch(...){result.push_back({file.id,"invalid","Record unavailable or damaged"});}
         }
         return result;

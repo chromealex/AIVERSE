@@ -94,6 +94,7 @@ Json markupHistoryRead(const std::string& project,const Json& params) {
         for(const auto& entry:history.list()){
             Json row=Json::object();row.set("id",Json::string(entry.id));
             row.set("surface",Json::string(entry.surface));row.set("summary",Json::string(entry.summary));
+            row.set("comparison",Json::fromBool(entry.comparison));
             rows.push(std::move(row));
         }
         result.set("history",std::move(rows));
@@ -6204,6 +6205,76 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
     });
     if (method == "studio.gameScriptLog") return answer([&] { return game_ ? game_->scriptLog(false) : Json::array(); });
     if (method == "studio.gameDevices") return answer([&] { return studioGameDevices(); });
+    // Independent local archive: no viewport, game, pause or MARKUP lease required.
+    if(method=="studio.markupHistory"){
+        if(!hasId)return true;
+        const auto project=params.getStr("expectedProject");
+        const auto action=params.getStr("action");
+        const auto id=params.getStr("historyId");
+        const auto current=[&]{
+            return session_&&!projectLoading_&&!project.empty()&&params["expectedProject"].isString()&&
+                project==session_->workspace().project.dir;
+        };
+        if(!current())return answer([&]()->Json{throw std::runtime_error("MARKUP history project changed");});
+        if(action=="historyList"||action=="historyOpen")
+            return answer([&]{return markupHistoryRead(project,params);});
+        if(!sender||!senderFocused||!params["historyId"].isString()||!StudioMarkupHistory::validId(id))
+            return answer([&]()->Json{throw std::runtime_error("Select a local MARKUP record in the focused Studio panel");});
+        if(action=="historyDelete")return answer([&]{
+            Json result=Json::object();
+            if(!platform_.confirmDiscardChanges("Delete local MARKUP record?",
+                "This removes the archived feedback only. Game and project state are unchanged.","Delete")){
+                result.set("cancelled",Json::fromBool(true));return result;
+            }
+            if(!current())throw std::runtime_error("MARKUP history project changed during confirmation");
+            return markupHistoryRead(project,params);
+        });
+        if(action=="historyCopyText")return answer([&]{
+            const auto record=localMarkupHistory(project).load(id);
+            platform::setClipboardText(record.text);
+            Json result=Json::object();
+            result.set("message",Json::string("Archived text clipboard write requested."));
+            return result;
+        });
+        if(action=="historyExport"){
+            // Validate the immutable archive before opening a native destination dialog.
+            try{(void)localMarkupHistory(project).load(id);}
+            catch(const std::exception& e){return answer([&]()->Json{throw std::runtime_error(e.what());});}
+            const auto requestId=req["id"].integer();
+            auto alive=alive_;
+            platform_.chooseSaveFile(project,"markup-"+id.substr(0,12)+".json",
+                [this,alive,requestId,project,id](std::string file){
+                    if(!*alive)return;
+                    Json reply=Json::object();reply.set("id",Json::number(requestId));
+                    try{
+                        Json result=Json::object();
+                        if(file.empty())result.set("cancelled",Json::fromBool(true));
+                        else{
+                            if(projectLoading_||!session_||session_->workspace().project.dir!=project)
+                                throw std::runtime_error("MARKUP history project changed during export");
+                            // Reopen by content ID after the dialog. Never trust a browser-supplied payload/path.
+                            const auto record=localMarkupHistory(project).load(id);
+                            Json bundle=Json::object();
+                            bundle.set("schema",Json::number(int64_t(1)));
+                            bundle.set("kind",Json::string("aiverse-markup-feedback"));
+                            bundle.set("recordId",Json::string(id));
+                            bundle.set("surface",Json::string(record.surface));
+                            bundle.set("text",Json::string(record.text));
+                            bundle.set("imagePngBase64",Json::string(editor::base64Encode(record.png)));
+                            if(!record.finalPng.empty())
+                                bundle.set("finalImagePngBase64",Json::string(editor::base64Encode(record.finalPng)));
+                            // User-selected destination only; never overwrite existing files.
+                            platform::writeNewFileDurably(fs::path(file),bundle.dump(-1),"MARKUP export");
+                            result.set("message",Json::string("Local MARKUP feedback bundle exported."));
+                        }
+                        reply.set("result",std::move(result));
+                    }catch(const std::exception& e){reply.set("error",Json::string(e.what()));}
+                    sendReply(reply);
+                });
+            return true;
+        }
+        return answer([&]()->Json{throw std::runtime_error("Unknown MARKUP history operation");});
+    }
     if (method=="studio.sceneMarkup") return answer([&] { return sceneMarkupCommand(params); });
     if (method=="studio.gameMarkup") return answer([&] {
         if(!game_||params.getStr("expectedProject")!=session_->workspace().project.dir||

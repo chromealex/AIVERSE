@@ -57,6 +57,7 @@ import AttachmentsPanel from './AttachmentsPanel';
 import { FrameCapturePanel, SnapshotDiffPanel, StatsPanel, TextureResourcesPanel } from './InsightPanels';
 import { AuditPanel, FogPanel, InputPanel, ScriptsPanel } from './ProjectToolPanels';
 import HistoryPanel from './HistoryPanel';
+import MarkupHistoryPanel from './MarkupHistoryPanel';
 import { LiveHierarchy, LiveInspector, PreviewInspector, LiveSwitch } from './LivePanels';
 import { useLivePlay } from './livePlay';
 
@@ -255,6 +256,8 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'asset_audit': return <AuditPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'history':
         return <HistoryPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
+      case 'markup_history':
+        return <MarkupHistoryPanel key={snapshot?.project.path??''} project={snapshot?.project.path??''} connected={connected}/>;
       case 'build':
         return <BuildPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'rules':

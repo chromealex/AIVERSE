@@ -50,6 +50,9 @@ int main(){
     check(pairId!=id&&reopened.load(pairId).finalPng==finalPng);
     check(reopened.save(pair)==pairId);
     check(reopened.list().size()==2);
+    const auto comparisonRows=reopened.list();
+    check(std::any_of(comparisonRows.begin(),comparisonRows.end(),[&](const auto& row){return row.id==pairId&&row.comparison;}));
+    check(std::any_of(comparisonRows.begin(),comparisonRows.end(),[&](const auto& row){return row.id==id&&!row.comparison;}));
     reopened.erase(pairId);check(reopened.list().size()==1);
     rejects([&]{(void)reopened.load("../outside");});
     rejects([&]{reopened.erase("../outside");});
