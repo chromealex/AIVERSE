@@ -1030,6 +1030,11 @@ public:
     // With KHR_parallel_shader_compile a bind does not wait: draws are skipped while the program builds, except
     // for requireLinkedProgram shaders and inside requireLinkedPrograms passes (PendingProgramBind.h).
     virtual void setDeferredShaderBuild(bool on) { (void)on; }
+    // Interactive loading only: a synchronous WebGL link cannot be preempted.
+    // Backends with parallel builds and native backends ignore this scope.
+    virtual bool needsSlicedLoadingShaderWarmup() const { return false; }
+    virtual void beginLoadingShaderWarmup(unsigned maxBlockingLinks) { (void)maxBlockingLinks; }
+    virtual void endLoadingShaderWarmup() {}
     virtual ShaderHandle createShader(const ShaderDesc& d) = 0;   // returns invalid handle on failure (see lastError())
     // Start on the device thread, then poll on that same thread. Jobs must not outlive
     // the device. Dropping a job cancels publication; backend callbacks own their data.

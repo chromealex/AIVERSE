@@ -1317,6 +1317,18 @@ public:
     bool deferredBuild_ = false;
     bool parallelCompile_ = false;
     bool blockingBinds_ = false; // AIVERSE_BLOCKING_SHADERS: a bind waits for its program as before
+    LoadingShaderLinkBudget loadingLinkBudget_;
+    bool needsSlicedLoadingShaderWarmup() const override {
+#if defined(__EMSCRIPTEN__)
+        return ::aiverse::gfx::needsSlicedLoadingShaderWarmup(true,deferredBuild_,parallelCompile_,blockingBinds_);
+#else
+        return false;
+#endif
+    }
+    void beginLoadingShaderWarmup(unsigned maxBlockingLinks) override {
+        if(needsSlicedLoadingShaderWarmup())loadingLinkBudget_.begin(maxBlockingLinks);
+    }
+    void endLoadingShaderWarmup() override { loadingLinkBudget_.end(); }
     bool passRequiresLinked_ = false; // open pass has requireLinkedPrograms: its binds wait for their programs
     static bool shaderContextAvailable() {
 #if defined(__EMSCRIPTEN__)
@@ -1580,6 +1592,9 @@ public:
         auto* s = p ? shaders_.get(p->desc.shader.id) : nullptr;
         if (!s) { error_ = "warmup: missing shader"; return PipelineColorWarmStatus::Failed; }
         if (buildPending(*s)) return PipelineColorWarmStatus::Pending;
+        const bool unresolved=s->state==GLShaderState::Source||s->state==GLShaderState::Linking;
+        if(!loadingLinkBudget_.admit(unresolved,s->requireLinked||passRequiresLinked_))
+            return PipelineColorWarmStatus::Pending;
         return finishBuild(*s) ? PipelineColorWarmStatus::Ready : PipelineColorWarmStatus::Failed;
     }
     bool warmPipelineColor(PipelineHandle h, PixelFormat format) override {

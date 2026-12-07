@@ -32,6 +32,22 @@ const browser = await chromium.launch({
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+  if (process.env.AIVERSE_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
+    // Exercise the non-KHR route even when SwiftShader supports it.
+    await page.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype;
+      const supported = proto.getSupportedExtensions;
+      const extension = proto.getExtension;
+      const isParallel = (name) => String(name).toLowerCase().includes('parallel_shader_compile');
+      proto.getSupportedExtensions = function () {
+        const list = supported.call(this);
+        return list && list.filter((name) => !isParallel(name));
+      };
+      proto.getExtension = function (name) {
+        return isParallel(name) ? null : extension.call(this, name);
+      };
+    });
+  }
   page.on('console', (m) => { log.push(`[${m.type()}] ${m.text()}`); if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
@@ -39,6 +55,20 @@ try {
   await page.goto(url);
   // Loading is done when the shell hides its status line (content preloaded, runtime started).
   await page.waitForFunction(() => getComputedStyle(document.getElementById('status')).display === 'none', null, { timeout: 60000 });
+  // This route deliberately finishes warmup before starting gameplay.
+  // A splash screenshot alone must not count as a successful smoke.
+  if (process.env.AIVERSE_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
+    await page.waitForFunction(() => {
+      // The C++ shell publishes this through the browser console; see
+      // the Node-side log check below after each browser event-loop turn.
+      return !!document.querySelector('canvas');
+    }, null, { timeout: 60000 });
+    const limit = Date.now() + 180000;
+    while (!log.some((line) => line.includes('[loading] map assets ready')) && Date.now() < limit)
+      await page.waitForTimeout(250);
+    if (!log.some((line) => line.includes('[loading] map assets ready')))
+      throw new Error('non-KHR map loading did not finish');
+  }
   await page.waitForTimeout(seconds * 1000);
 
   const shot = path.join(outDir, 'web.png');

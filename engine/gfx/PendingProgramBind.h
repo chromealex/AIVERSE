@@ -38,4 +38,21 @@ constexpr bool programDeleteMustWait(const PendingProgramDeleteState& s) {
     return s.deferredBuild && s.parallelCompile && !s.contextLost && s.linkingShaders > 0;
 }
 
+// Count only new blocking links in a loading scope. Already ready/failed
+// programs and strict one-shot passes retain their original semantics.
+struct LoadingShaderLinkBudget {
+    bool active=false;
+    unsigned remaining=0;
+    constexpr void begin(unsigned links){active=true;remaining=links;}
+    constexpr void end(){active=false;remaining=0;}
+    constexpr bool admit(bool unresolved,bool strict){
+        if(!active||!unresolved||strict)return true;
+        if(!remaining)return false;
+        --remaining;return true;
+    }
+};
+constexpr bool needsSlicedLoadingShaderWarmup(bool web,bool deferred,bool parallel,bool blocking){
+    return web&&deferred&&!parallel&&!blocking;
+}
+
 } // namespace aiverse::gfx
