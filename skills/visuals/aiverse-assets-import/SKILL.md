@@ -18,3 +18,7 @@ References: `docs/models.md`, `docs/spine.md`, `docs/unity-animation.md`, `docs/
 Runtime library: none. Workflow over the engine MCP asset tools.
 
 For Quake III IBSP v46, keep the BSP under maps/ and its named diffuse images under the sibling textures/ directory. Import scripts/shaderlist.txt and its static .shader definitions when materials use image aliases. model_info resolves the same assets as the renderer. Face lightmaps are embedded in the BSP. See docs/models.md for the OpenArena example and the limits of static material translation.
+
+## IFC semantic preview
+
+For synthetic IFC2X3/IFC4 building semantics (not mesh import), use the optional offline `tools/importers/bim/ifc_extract.py` documented in `docs/bim-ifc.md`. Extract explicit rectangular spaces and filled openings in metres; review diagnostics. Never infer unsupported geometry, room usage or runtime entities. External dependency approval and actual parser/platform acceptance remain pending.

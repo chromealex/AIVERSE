@@ -10,7 +10,9 @@
     "tools/importers/bim/ifc_extract.py",
     "tools/importers/bim/test_ifc_extract.py",
     "docs/bim-ifc.md",
-    "docs/agent-handoffs/bim-ifc-stage1.md"
+    "docs/agent-handoffs/bim-ifc-stage1.md",
+    "skills/visuals/aiverse-assets-import/SKILL.md",
+    "tools/importers/bim/test_ifc_integration.py"
   ],
   "traits": {
     "editable": false,
@@ -36,8 +38,10 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
-      "evidence": []
+      "note": "Existing asset import skill extended for neutral IFC semantic CLI; catalog generator/check pending.",
+      "evidence": [
+        "skills/visuals/aiverse-assets-import/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
@@ -76,7 +80,7 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "External optional IfcOpenShell 0.8.5 and NumPy, not bundled; dependency approval, provenance and actual parser tests pending.",
       "evidence": []
     },
     "headless": {
@@ -91,14 +95,15 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "2 focused rectangle validation tests PASS on exact source blobs reconstructed in Linux. Real IFC roundtrip fixture added but NOT RUN; missing optional dependency.",
       "evidence": [
-        "tools/importers/bim/test_ifc_extract.py"
+        "tools/importers/bim/test_ifc_extract.py",
+        "tools/importers/bim/test_ifc_integration.py"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "Stage 1 handoff records focused tests and blockers; no main readiness.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md"
       ]
@@ -117,7 +122,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-assets-import"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
