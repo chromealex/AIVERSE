@@ -42,6 +42,62 @@ inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
            json["textures"].size()||json["animations"].size()||json["skins"].size()||
            json["extensionsUsed"].size()||json["extensionsRequired"].size())
             return fail("Unsupported synthetic reference model structure");
+        // Bound allocations BEFORE invoking the general-purpose GLB loader.
+        // This reference format deliberately has only packed float vertex
+        // accessors, one unindexed triangle primitive per node, no textures.
+        const auto& accessors=json["accessors"];
+        const auto& views=json["bufferViews"];
+        if(!accessors.isArray()||!views.isArray()||accessors.size()>246||
+           views.size()!=accessors.size()||json["materials"].size()>82||
+           json["buffers"][size_t(0)]["byteLength"].integer(-1)!=int64_t(glb.size()-28-jsonSize))
+            return fail("Reference GLB table or binary budget invalid");
+        std::set<int64_t> usedViews;
+        size_t vertexComponents=0;
+        for(const auto& acc:accessors.items()){
+            const auto view=acc["bufferView"].integer(-1),count=acc["count"].integer(-1);
+            const auto type=acc["type"].str();
+            const uint64_t width=type=="VEC3"?3:type=="VEC2"?2:0;
+            if(view<0||size_t(view)>=views.size()||!usedViews.insert(view).second||
+               count<=0||count>500000||!width||acc["componentType"].integer()!=5126||
+               acc.has("sparse")||acc.has("normalized")||acc["byteOffset"].integer()!=0)
+                return fail("Unsupported packed reference accessor");
+            const auto& v=views[size_t(view)];
+            const auto offset=v["byteOffset"].integer(-1),len=v["byteLength"].integer(-1);
+            if(v["buffer"].integer(-1)!=0||offset<0||offset%4||
+               len!=count*int64_t(width)*4||v.has("byteStride")||
+               uint64_t(offset)+uint64_t(len)>glb.size()-28-jsonSize)
+                return fail("Reference accessor exceeds binary chunk");
+            vertexComponents+=size_t(count)*size_t(width);
+            if(vertexComponents>4000000)return fail("Reference vertex budget exceeded");
+        }
+        size_t vertices=0;
+        std::set<int64_t> usedAccessors;
+        for(const auto& mesh:json["meshes"].items()){
+            const auto& primitives=mesh["primitives"];
+            if(!primitives.isArray()||primitives.size()!=1||mesh.has("weights")||mesh.has("extensions"))
+                return fail("Expected one rigid primitive per authored node");
+            const auto& p=primitives[size_t(0)];
+            const auto& attrs=p["attributes"];
+            if(!attrs.isObject()||attrs.size()!=3||p.has("indices")||p.has("targets")||
+               p.has("extensions")||p["mode"].integer(-1)!=4)
+                return fail("Unsupported reference primitive layout");
+            int64_t count=0;
+            for(const auto* semantic:{"POSITION","NORMAL","TEXCOORD_0"}){
+                const auto idx=attrs[semantic].integer(-1);
+                if(idx<0||size_t(idx)>=accessors.size()||!usedAccessors.insert(idx).second)
+                    return fail("Missing or repeated reference vertex accessor");
+                const auto& acc=accessors[size_t(idx)];
+                const bool tex=std::string(semantic)=="TEXCOORD_0";
+                if(acc["type"].str()!=(tex?"VEC2":"VEC3"))return fail("Wrong vertex accessor shape");
+                const auto n=acc["count"].integer();
+                if(count&&n!=count)return fail("Reference attribute counts differ");
+                count=n;
+            }
+            if(count%3)return fail("Incomplete reference triangle");
+            vertices+=size_t(count);
+            if(vertices>500000)return fail("Reference triangle budget exceeded");
+        }
+        if(usedAccessors.size()!=accessors.size())return fail("Unexpected reference accessors");
         const auto& anchor=json["extras"]["sourceAnchorM"];
         if(anchor.size()!=3)return fail("Missing reference anchor");
         for(size_t i=0;i<3;++i)
