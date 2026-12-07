@@ -979,7 +979,7 @@ struct Fixture {
         coverage.publication=1;
         coverage.occupied={
             {11,{{-8,-2,-8},{0,10,8}},{{profile.speciesId,first.key}}},
-            {12,{{0,-2,-8},{8,10,8}},{{profile.speciesId,second.key}}}};
+            {12,{{-8,-2,-8},{8,10,8}},{{profile.speciesId,second.key}}}};
         coverage.residentChunks={11,12};
         auto oneCard=impostor;oneCard[0].instances.resize(1);
         auto allBounds=forestSunVsmOmittedBounds(coverage,1,{},impostor);
@@ -989,7 +989,7 @@ struct Fixture {
         AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,1,{1,0,0},impostor));
         coverage.residentChunks={11};coverage.publication=2;
         auto omitted=forestSunVsmOmittedBounds(coverage,2,{},oneCard);
-        AIVERSE_TEST_CHECK(omitted&&omitted->size()==1&&(*omitted)[0].lo.x==0);
+        AIVERSE_TEST_CHECK(omitted&&omitted->size()==1&&(*omitted)[0].lo.x==-8);
         AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(coverage,2,{},impostor));
         auto duplicate=coverage;duplicate.occupied[1].placements[0]=duplicate.occupied[0].placements[0];
         AIVERSE_TEST_CHECK(!forestSunVsmOmittedBounds(duplicate,2,{},oneCard));
