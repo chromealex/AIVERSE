@@ -43,7 +43,8 @@ public:
         device_=&d;
         if(!policy_.prepare(timingKey_,frame))return false;
         poll(d,asset);
-        if(pending_)return false;
+        if(pending_||!d.gpuHealthy())return false;
+        if(!policy_.prepare(timingKey_,frame))return false;
         const auto slot=frame%legacyFences_.size();
         if(!spatial::mortonSnapshotFenceReady(legacyFences_[slot],d.gpuCompletedFence()))return false;
         auto& router=d.gpuScopeTimingRouter();
@@ -54,10 +55,17 @@ public:
         const bool spatialTrial=nextSpatial_;
         // RAII ends and cancels any abandoned scope on exception.
         struct Scope {
-            gfx::Device& d;uint64_t tag;bool open=true,retain=false;
-            ~Scope(){if(open)d.endGpuScope();if(!retain)d.gpuScopeTimingRouter().cancel(tag);}
+            StrataSpatialBatchCalibration& self;gfx::Device& d;
+            uint64_t tag;bool open=true,retain=false;
+            ~Scope(){
+                if(open)d.endGpuScope();
+                if(!retain){
+                    d.gpuScopeTimingRouter().cancel(tag);
+                    self.resetEvidence(d);self.batch_.invalidate();
+                }
+            }
             void end(){if(open){d.endGpuScope();open=false;}}
-        } scope{d,tag};
+        } scope{*this,d,tag};
         GpuMetadataScene::IndexBinding binding;
         if(!owner.indexBinding(key,model,binding))return false;
         const auto metadata=identity_.metadata;
@@ -125,6 +133,16 @@ public:
            !policy_.prepare(timingKey_,d.frameSerial()))return false;
         return policy_.prefer(route,true,true);
     }
+    // Poll-only completion lets a host stop scheduling trials while still
+    // consuming the last accepted sample. Identity must remain live.
+    bool pollCompleted(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
+        const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
+        const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch){
+        if(device_!=&d||!d.gpuHealthy()||
+           !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)||
+           !policy_.prepare(timingKey_,d.frameSerial()))return false;
+        poll(d,asset);return !pending_;
+    }
     spatial::MortonRouteEstimate estimate(Route route)const{return policy_.estimate(route);}
     bool pending()const{return bool(pending_);}
     bool shutdown(gfx::Device& d){
@@ -163,9 +181,9 @@ private:
             valid=compareGpuSelection(asset,{identity_.instances[i]},pass_,firstIndex_,item.selection)&&
                 validateSpatialIndirectBytes(item.commands,item.selection,guarded_[i]);
         }
-        if(valid)policy_.record(timingKey_,pendingRoute_,pendingFrame_,pendingCpu_,
+        if(valid)valid=policy_.record(timingKey_,pendingRoute_,pendingFrame_,pendingCpu_,
             sample->milliseconds,spatial::SpatialMeasurement::PhysicalGpuCompleted);
-        else {policy_.reset();policy_.prepare(timingKey_,frame);batch_.invalidate();nextSpatial_=false;}
+        if(!valid){policy_.reset();policy_.prepare(timingKey_,frame);batch_.invalidate();nextSpatial_=false;}
         pending_.reset();guarded_.clear();pendingTag_=pendingFence_=pendingFrame_=0;
     }
     void resetEvidence(gfx::Device& d){
