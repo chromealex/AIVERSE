@@ -275,6 +275,10 @@ public:
         auto it=lifts_.find(feature);
         return it!=lifts_.end()&&it->second.interruptClosing();
     }
+    bool reverseLiftDoorClosing(uint32_t feature){
+        auto it=lifts_.find(feature);
+        return it!=lifts_.end()&&it->second.reverseClosing();
+    }
     bool takeLiftOffline(uint32_t feature,bool offline){
         auto it=lifts_.find(feature);
         if(it==lifts_.end())return false;
