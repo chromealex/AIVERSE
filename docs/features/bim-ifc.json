@@ -150,7 +150,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native orientation and oriented Scene tests added alongside seven prior CTests; current execution pending.",
+      "note": "Actual isolated GCC/Clang ASan/UBSan 8/8 executable runs (20 PASS groups); exact tested blobs verified. Nine native CTests scheduled at implementation 49c726a1, run 47791874548, result pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -178,7 +178,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 5c records implementation SHA and real isolated oriented mesh/contact tests; native orientation and integration pending.",
+      "note": "Stage 5d records exact implementation SHA, actual local tests and native workflow.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -195,7 +195,8 @@
         "docs/agent-handoffs/bim-ifc-stage4j.md",
         "docs/agent-handoffs/bim-ifc-stage5a.md",
         "docs/agent-handoffs/bim-ifc-stage5b.md",
-        "docs/agent-handoffs/bim-ifc-stage5c.md"
+        "docs/agent-handoffs/bim-ifc-stage5c.md",
+        "docs/agent-handoffs/bim-ifc-stage5d.md"
       ]
     },
     "documentation": {
