@@ -1334,7 +1334,8 @@ bool GameView::sunVsmActorIds(const GameScene& scene,std::vector<uint64_t>& ids)
     ids.reserve(scene.objects.size());
     for(const auto& o:scene.objects){
         if(!o.entity.valid()||(o.persistentKey&&o.persistentKey!=o.entity.packed())||
-           !o.visible||o.blip||o.isProjectile||o.body!=-1||o.parented||o.selected||o.hovered||
+           !o.visible||o.blip||o.isProjectile||o.body!=-1||o.parented||
+           (outline_&&(o.selected||o.hovered))||
            o.fade!=1.f||!sunVsmFinitePoint(o.pos)||!sunVsmFinitePoint(o.facing)||
            o.modelType()>=looks_.size()||o.modelType()>=rules_->types.size()||
            !typeLoaded(o.modelType())||(twoD_&&twoD_->hasSprite(o.modelType())))return false;
@@ -1360,7 +1361,7 @@ bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector
     std::vector<uint64_t> ids;
     bool actorsEmpty=scene.objects.empty()&&anims_.empty();
     if(geometryActorBenchmark()||production)try{actorsEmpty=sunVsmActorIds(scene,ids);}catch(...){return false;}
-    if(production&&(geometryOnly_||allowDeferredLens||scene.viewer!=0||scene.paintLayers||scene.gameplayOverlays))return false;
+    if(production&&(geometryOnly_||allowDeferredLens||scene.viewer!=0||scene.paintLayers))return false;
     return (geometryOnly_||production)&&!planets_->active()&&(!cameraPreparedCapture_||allowDeferredLens)&&
         !nativeGraphCallbackActive_&&!strictAppearanceReload_&&
         actorsEmpty&&scene.events.empty()&&scene.fields.empty()&&

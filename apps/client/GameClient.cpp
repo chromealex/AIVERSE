@@ -1415,6 +1415,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // Apply view.set_camera before streaming, culling and drawing so the
         // world and view.to_screen use the same camera in this frame.
         if(!presentationOnly)runViewScripts(screen_ == Screen::Playing ? float(dt) : 0.0f);
+        // Publish PHYSIS wind before the world update uploads its current
+        // overlays, and before any shadow source receipt is prepared.
+        const bool earlyNature=!presentationOnly&&sunVsmSettings_.enabled()&&nature_->configured();
+        if(earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         if (!presentationOnly && worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
             horizonFrameTiming_->begin(dev,worldScene_.get());
             const Vec3 focus{Fixed::fromInt(int64_t(cam_.target.x)), Fixed{}, Fixed::fromInt(int64_t(cam_.target.z))};
@@ -1598,7 +1602,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             const bool benchmark=false;
 #endif
             if((production||benchmark)&&spectator_&&!presentationOnly&&
-               !nature_->configured()&&
+               (!nature_->configured()||earlyNature)&&
                !planet()&&!cavernsVisual_&&(!lensCamerasActive_||geometryTerrain)&&mode_==Mode::Normal&&
                groundCanvas_.empty()&&pendingPings_.empty()&&pendingOrders_.empty()&&
                (!encounters||!encounters->active())&&
@@ -1703,7 +1707,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         g_stages.lap(3);   // view
         if(!presentationOnly) {
         for (auto& fe : view_->fieldView().takeEffects()) fx_->playEffect(fe.name, fe.pos.x, fe.pos.y + 0.2f, fe.pos.z);   // grid field particles
-        natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
+        if(!earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         fx_->update(*sim_, *scene_, shakenCam, r3d_->viewProj(),renderW,renderH,
                    screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         }
