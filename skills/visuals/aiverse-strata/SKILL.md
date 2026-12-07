@@ -118,3 +118,6 @@ Opt in with `GeometryScene::setStrataSpatialBatchAutoCalibration(true)` alongsid
 
 ## SPATIUM Stage 28B — device-wide automatic budget
 Automatic calibration must pass both its local trial budget and `gfx::Device::gpuBackgroundWorkBudget()`. Shared fixed cadence/work/readback caps apply across participating scenes; previous GPU fence must complete, even after failed encode or scene replacement. Separate DeviceBudgetDenied counter. Manual calibration is outside automatic admission; no device-wide memory/time guarantee or fairness scheduler. Isolated CPU fixture 3/3 PASS; native competing-scene test not executed.
+
+## SPATIUM Stage 29A — Metal ICB argument conversion
+`StrataMetalIcbArguments.h` is a diagnostic-only Metal compute bridge to the existing 20-byte command ABI; `prepareMetalIcbProbeContract` shares strict pooled rigid source preflight. Validate the entire selected frontier, including tokens, materials, spans, duplicates and overlap, before writing any commands; invalid/overflow writes original primitive fallback and zero tail. 2–256 command slots, borrowed buffers retained through fence. No ICB execution/production permission. Future Renderer3D consumer must use exact per-command instance data (36 floats per slot) with existing Metal ICB owner. Native byte fixture authored, not run; see Stage29A handoff.
