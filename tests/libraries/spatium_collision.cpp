@@ -53,15 +53,20 @@ int main(){
     uint32_t seed=1234567;
     auto random=[&](){seed^=seed<<13u;seed^=seed>>17u;seed^=seed<<5u;return seed;};
     auto coord=[&](){return int(random()%161u)-80;};
-    size_t queries=0,casts=0;
+    auto randomBox=[&](int extent){
+        const int x=coord(),y=coord(),z=coord();
+        return box(x,y,z,extent);
+    };
+    auto randomPoint=[&](){const int x=coord(),y=coord(),z=coord();return point(x,y,z);};
+    size_t queries=0,casts=0,hits=0,misses=0,blockedCount=0;
     for(int cellSize:{1,7,32}){
         SpatialWorld world(cellSize);
         for(uint32_t i=1;i<=320;++i){
-            const auto b=box(coord(),coord(),coord(),int(random()%12u)+1);
+            const auto b=randomBox(int(random()%12u)+1);
             check(world.add({i,b}));
         }
         // Large colliders and large queries cross the 4096-cell cap.
-        check(world.add({700,box(-1000,-1000,-1000,2000)}));
+        check(world.add({700,{point(-2000,-10,-2000),point(2000,-9,2000)}}));
         check(world.addTriangle(701,{point(-20,0,-20),point(20,0,-20),point(0,0,20)}));
         const auto generation=world.colliderGeneration(100);
         check(generation!=0&&world.add({100,box(-1,-1,-1,2)}));
@@ -71,23 +76,25 @@ int main(){
         for(int i=0;i<600;++i){
             if(i%11==0){
                 const uint32_t id=1+random()%320u;
-                check(world.add({id,box(coord(),coord(),coord(),3)}));
+                check(world.add({id,randomBox(3)}));
             }
             if(i%13==0)world.remove(1+random()%320u);
-            Bounds b=box(coord(),coord(),coord(),i%17==0?1000:int(random()%32u));
+            Bounds b=randomBox(i%17==0?1000:int(random()%32u));
             if(i%29==0)std::swap(b.min.x,b.max.x);
             check(world.query(b)==scan(world,b));++queries;
-            const Vec3 p=point(coord(),coord(),coord());
-            const Vec3 d=point(coord(),coord(),coord());
+            const Vec3 p=randomPoint();
+            const Vec3 d=randomPoint();
             const Vec3 half=i%2?Vec3{}:point(1,1,1);
-            sameHit(world.cast(p,d,half),scanCast(world,p,d,half));++casts;
+            const auto actual=world.cast(p,d,half);
+            sameHit(actual,scanCast(world,p,d,half));++casts;
+            if(actual.hit)++hits;else ++misses;
             bool blocked=false;
             const auto center=(b.min+b.max)*Fixed::fromRatio(1,2);
             const auto extent=(b.max-b.min)*Fixed::fromRatio(1,2);
             for(auto id:scan(world,b)){
                 if(id!=701||world.castCollider(id,center,{},extent).hit){blocked=true;break;}
             }
-            check(world.blocked(b)==blocked);
+            check(world.blocked(b)==blocked);blockedCount+=blocked;
         }
         const Fixed low=Fixed::fromRaw(std::numeric_limits<int64_t>::min());
         const Fixed high=Fixed::fromRaw(std::numeric_limits<int64_t>::max());
@@ -106,12 +113,15 @@ int main(){
         world.clear();check(world.query(box(-10,-10,-10,20)).empty());
         check(world.colliders().empty());
     }
+    check(hits>0&&misses>0&&blockedCount>0&&blockedCount<queries);
     // Equal fractions are resolved by ascending collider ID, independent of
     // insertion order. Box and triangle narrow phase are unchanged.
     SpatialWorld tie(4);
     check(tie.add({9,box(0,0,0,2)}));check(tie.add({2,box(0,0,0,2)}));
     auto hit=tie.cast(point(-2,1,1),point(4,0,0));
     check(hit.hit&&hit.id==2&&hit.fraction==Fixed::fromRatio(1,2)&&hit.normal==point(-1,0,0));
+    const auto swept=tie.cast(point(-2,1,1),point(4,0,0),point(1,1,1));
+    check(swept.hit&&swept.id==2&&swept.fraction==Fixed::fromRatio(1,4));
     check(tie.removeIfGeneration(2,tie.colliderGeneration(2)));
     check(tie.cast(point(-2,1,1),point(4,0,0)).id==9);
     tie.clear();
@@ -122,5 +132,16 @@ int main(){
     check(tie.add({4,box(20,20,20,2)}));
     check(!tie.cast(point(0,3,0),point(0,-6,0)).hit);
     check(tie.cell({Fixed::fromRaw(-1),-4_fx,-5_fx})==Cell({-1,-1,-2}));
-    std::cout<<"SPATIUM collision parity PASS queries="<<queries<<" casts="<<casts<<"\n";
+    tie.clear();
+    const auto eps=Fixed::fromRaw(1);
+    check(tie.add({1,{point(-4,-1,-1),point(0,1,1)}}));
+    check(tie.add({2,{point(0,-1,-1),point(4,1,1)}}));
+    check(tie.query({{}, {}})==std::vector<uint32_t>({1,2}));
+    check(tie.query({{-eps,0_fx,0_fx},{-eps,0_fx,0_fx}})==std::vector<uint32_t>{1});
+    check(tie.query({{eps,0_fx,0_fx},{eps,0_fx,0_fx}})==std::vector<uint32_t>{2});
+    const Fixed far=Fixed::fromInt(int64_t(1)<<35);
+    const Bounds huge{{-far,0_fx,0_fx},{far,0_fx,0_fx}};
+    check(tie.query(huge)==std::vector<uint32_t>({1,2}));
+    std::cout<<"SPATIUM collision parity PASS queries="<<queries<<" casts="<<casts
+             <<" hits="<<hits<<" misses="<<misses<<" blocked="<<blockedCount<<"\n";
 }
