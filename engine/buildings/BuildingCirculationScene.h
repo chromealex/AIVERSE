@@ -155,6 +155,11 @@ public:
     // transient collider IDs and generations, which are rebuilt on load.
     const std::string& authoredResourceIdentity()const noexcept{return authoredResourceIdentity_;}
     bool authoredMode()const noexcept{return bool(authored_);}
+    std::optional<std::map<uint32_t,world::Bounds>> verifiedAuthoredBounds()const{
+        if(!authored_||faulted_)return {};
+        return authored_->verifiedBounds();
+    }
+
     bool usesSpatialWorld(const world::SpatialWorld& spatial)const noexcept{
         return !authored_||authoredWorld_==&spatial;
     }
