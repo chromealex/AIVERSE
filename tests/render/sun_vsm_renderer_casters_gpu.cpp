@@ -657,7 +657,7 @@ struct Fixture {
         renderer.lights.setQuality(LightQuality::High);
         const bool local=gpu.maxFragmentTextureSlots()>=32;
         struct Result {bool ready=false;SunVsmCasterPageStats pages{};uint64_t revision=0;};
-        auto submit=[&](float weight,float bone,float legacyWeight,bool reference,bool request,bool certified,bool read){
+        auto submit=[&](float weight,float bone,float legacyWeight,bool reference,bool request,bool certified,bool read,bool readDepth=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             vivid::FaceFrame face{};face.values[static_cast<size_t>(vivid::Channel::JawOpen)]=weight;
@@ -720,6 +720,28 @@ struct Fixture {
                     if(!imageFailed)image=std::move(r.pixels);imageDone=true;
                 }));
             }
+            if(readDepth){
+                AIVERSE_TEST_CHECK(result.ready);
+                const auto binding=renderer.sunVsmCasterPages()->bindingForFrame(gpu.gpuSubmissionFence());
+                AIVERSE_TEST_CHECK(binding.valid());
+                capturedLayout=binding.layout;atlasDepth.clear();atlasReads=0;atlasFailed=false;
+                for(auto& layer:atlasTable)layer.clear();
+                AIVERSE_TEST_CHECK(gpu.readDepthTextureAsync(binding.atlas,[this](int w,int h,std::vector<uint8_t> bytes){
+                    if(w!=capturedLayout.width()||h!=capturedLayout.height()||
+                       bytes.size()!=size_t(w)*h*sizeof(float))atlasFailed=true;
+                    else atlasDepth=std::move(bytes);
+                    ++atlasReads;
+                }));
+                for(int l=0;l<kSunVsmLevels;++l){
+                    gfx::TextureReadbackDesc req;req.arrayLayer=l;
+                    AIVERSE_TEST_CHECK(gpu.readTextureAsync(binding.table,req,[this,l](gfx::TextureReadbackResult r){
+                        if(r.width!=128||r.height!=128||r.format!=gfx::PixelFormat::RGBA8||
+                           r.pixels.size()!=128u*128u*4u)atlasFailed=true;
+                        else atlasTable[size_t(l)]=std::move(r.pixels);
+                        ++atlasReads;
+                    }));
+                }
+            }
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());return result;
         };
         auto settleCombined=[&](float weight,float bone,bool reference){
@@ -737,7 +759,37 @@ struct Fixture {
             }
             AIVERSE_TEST_CHECK(imageDone&&!imageFailed);return image;
         };
+        // Compare by virtual page rather than physical allocation index.
+        // Store only nonempty pages (at most the existing physical pool).
+        using DepthPages=std::map<int,std::vector<float>>;
+        auto depthPages=[&](bool reference){
+            auto s=submit(.5f,.25f,reference?.5f:1.f,reference,true,true,false,true);complete();
+            AIVERSE_TEST_CHECK(s.ready);
+            for(int i=0;i<16&&atlasReads<kSunVsmLevels+1;++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+            }
+            AIVERSE_TEST_CHECK(!atlasFailed&&atlasReads==kSunVsmLevels+1);
+            DepthPages result;
+            for(int l=0;l<kSunVsmLevels;++l)for(int p=0;p<128*128;++p){
+                const auto* entry=atlasTable[size_t(l)].data()+size_t(p)*4;
+                if(entry[3]<128||entry[2]!=0)continue;
+                const auto rect=capturedLayout.pageRect(int(entry[0])+256*int(entry[1]));
+                AIVERSE_TEST_CHECK(rect.w==128&&rect.h==128&&rect.x>=0&&rect.y>=0&&
+                    rect.x+rect.w<=capturedLayout.width()&&rect.y+rect.h<=capturedLayout.height());
+                std::vector<float> depth(size_t(rect.w)*rect.h);
+                bool nonempty=false;
+                for(int y=0;y<rect.h;++y){
+                    std::memcpy(depth.data()+size_t(y)*rect.w,
+                        atlasDepth.data()+(size_t(rect.y+y)*capturedLayout.width()+rect.x)*sizeof(float),
+                        size_t(rect.w)*sizeof(float));
+                }
+                for(float d:depth){AIVERSE_TEST_CHECK(std::isfinite(d)&&d>=0&&d<=1);nonempty|=d<.999999f;}
+                if(nonempty)result.emplace(l*128*128+p,std::move(depth));
+            }
+            atlasDepth.clear();AIVERSE_TEST_CHECK(!result.empty());return result;
+        };
         const auto stable=settleCombined(.5f,.25f,false);
+        const auto combinedDepth=depthPages(false);
         const auto combined=pixels(.5f,.25f,1.f,false,true,true);
         const auto unchanged=submit(.5f,.25f,0.f,false,true,true,false);complete();
         AIVERSE_TEST_CHECK(unchanged.ready&&unchanged.revision==stable.revision&&
@@ -755,6 +807,23 @@ struct Fixture {
             morph.pages.roster.dynamicDirtyRegions>0&&morph.pages.roster.staticDirtyRegions==0);
         settleCombined(.5f,.25f,true);
         const auto ordinaryShader=pixels(.5f,.25f,.5f,true,true,true);
+        const auto referenceDepth=depthPages(true);
+        // Same stabilized receiver demand and world-space pose. Require
+        // actual occupied depth samples from both GPU routes, not just
+        // matching draw counts. Small raster edge differences are tolerated.
+        size_t compared=0,covered=0,errors=0;
+        for(const auto& [key,depth]:combinedDepth){
+            const auto it=referenceDepth.find(key);
+            AIVERSE_TEST_CHECK(it!=referenceDepth.end()&&it->second.size()==depth.size());
+            for(size_t i=0;i<depth.size();++i){
+                if(depth[i]>=.999999f&&it->second[i]>=.999999f)continue;
+                ++covered;
+                if(std::abs(depth[i]-it->second[i])>2e-5f)++errors;
+            }
+            ++compared;
+        }
+        AIVERSE_TEST_CHECK(compared>0&&covered>0&&combinedDepth.size()==referenceDepth.size()&&
+            errors<=std::max(size_t(4),covered/1000));
         AIVERSE_TEST_CHECK(ordinaryShader.size()==combined.size());
         for(size_t i=0;i<combined.size();++i)
             AIVERSE_TEST_CHECK(std::abs(int(combined[i])-int(ordinaryShader[i]))<=2);
