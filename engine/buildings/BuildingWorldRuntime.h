@@ -492,6 +492,34 @@ public:
            !mesh.findPath(toLanding,goal,query,staged.walkFromLanding))return false;
         out=std::move(staged);return true;
     }
+    // Read-only motor helpers. No transform write or collider ownership
+    // transfer. The motor must still perform its authoritative sweep.
+    bool authoredLandingReady(uint64_t id,uint32_t floor)const{
+        const auto* s=find(id);
+        return authoredPassengerReady(s)&&
+            s->circulation.scene().authoredPassengerLanding(s->authoredFeature,floor);
+    }
+    bool authoredActorRiding(uint64_t id,Entity actor)const{
+        const auto* s=find(id);
+        return s&&s->authoredResource&&s->status==Status::Active&&
+            s->circulation.scene().host().isRider(actor.packed(),s->authoredFeature);
+    }
+    std::optional<world::Bounds> authoredActorBounds(uint64_t id,Entity actor)const{
+        const auto* s=find(id);
+        if(!authoredPassengerReady(s)||!sim_->world().alive(actor))return {};
+        const auto* t=sim_->world().tryGetConst<Transform>(actor);
+        return t?s->authoredBodyBounds(actor,*t):std::nullopt;
+    }
+    bool validateAuthoredMotorPassage(uint64_t id,uint32_t floor,
+                                    const world::Bounds& from,const world::Bounds& to,
+                                    bool boarding)const{
+        const auto* s=find(id);
+        if(!authoredPassengerReady(s)||
+           !s->circulation.scene().fitsAuthoredLandingPassage(s->authoredFeature,floor,from,to))
+            return false;
+        return s->circulation.scene().admitsAuthoredPassenger(s->authoredFeature,floor,
+            boarding?to:from,Fixed::fromRatio(20,1000));
+    }
     bool enqueueAuthoredTrip(uint64_t id,Entity actor,uint32_t fromFloor,uint32_t toFloor){
         auto* s=find(id);
         if(!authoredPassengerReady(s)||!sim_->world().alive(actor)||
