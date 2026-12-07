@@ -279,7 +279,11 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         quality_.setResolutionSteps(resolutionRung && platform::setRenderScaleFactor(1.0f) ?
                                     render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
-        error_ = e.what(); return false;
+        error_ = e.what();
+        // Nonfatal load failure: keep the existing UI error and expose the
+        // caught failure in logs (including the browser's developer console).
+        std::printf("[match] map rejected: %s: %s\n", maps_[idx].file.c_str(), error_.c_str());
+        return false;
     }
     mapIndex_ = idx;
     if (!file) for (auto& p : sim_->players()) {
