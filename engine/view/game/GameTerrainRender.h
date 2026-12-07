@@ -145,6 +145,12 @@ public:
     // Missing optional detail LODs are not certified by this query.
     bool appendSunVsmResidentTerrainBounds(render::SunVsmEnvelopeBuilder&,
         const render::Renderer3D&)const;
+    // One-shot proof for the already committed prepared terrain, including
+    // all off-camera chunks. Only this source is certified, not other GameView
+    // producers. A staged map/frame is not eligible until it is committed.
+    bool appendSunVsmPreparedTerrainBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&)const;
+    bool submitSunVsmPreparedTerrainSources(render::Renderer3D&,const MapGrid&)const;
     bool canPrepareMap() const noexcept {
         return dev_ && built_ && texturesLoaded_;
     }
@@ -253,6 +259,7 @@ private:
         uint32_t indexCount = 0, vertexCount = 0;
         // Moves with the exact uploaded handles through staged publication.
         std::optional<render::SunVsmWorldBounds> sunVsmMorphBounds;
+        uint64_t sunVsmUploadGeneration=0;
     };
     struct Chunk {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;          // cell range [x0, x1)
@@ -262,6 +269,10 @@ private:
         bool valid = false;
         std::vector<uint32_t> lastUse;               // detail mode: frame each LOD was last drawn (LRU)
     };
+    struct SunVsmTerrainReceipt;
+    mutable std::shared_ptr<const SunVsmTerrainReceipt> sunVsmTerrainReceipt_;
+    std::shared_ptr<const SunVsmTerrainReceipt> captureSunVsmPreparedTerrain(
+        const render::Renderer3D&,const MapGrid&)const;
     void commitMapVisible(PreparedMap& candidate) noexcept;
     bool buildInternal(gfx::Device& dev,const MapGrid& g,bool flatDig);
     void loadTextures(gfx::Device& dev);

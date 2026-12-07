@@ -3,6 +3,7 @@
 #pragma once
 #include "SunShadowProjection.h"
 #include <cstddef>
+#include <atomic>
 #include <limits>
 #include <optional>
 
@@ -44,4 +45,40 @@ struct SunVsmTerrainMorphState {
         return p;
     }
 };
+// Never recycle the identity of an uploaded LOD, even when GPU handles
+// are recycled or an unpublished candidate is discarded.
+inline uint64_t nextSunVsmTerrainUpload()noexcept {
+    static std::atomic<uint64_t> next{1};
+    auto n=next.load(std::memory_order_relaxed);
+    while(n!=std::numeric_limits<uint64_t>::max()){
+        if(next.compare_exchange_weak(n,n+1,std::memory_order_relaxed))return n;
+    }
+    return 0;
+}
+struct SunVsmTerrainLodChoice {
+    int level=0;
+    SunVsmTerrainMorphState morph{};
+};
+// Shared colour/caster selection, based on the distance to the chunk AABB.
+// Preserve the original thresholds even if a prepared frame selects a
+// different resident LOD. Changing thresholds would change the surface.
+inline SunVsmTerrainLodChoice sunVsmTerrainLodChoice(
+        float3 eye,float3 lo,float3 hi,int levels,float range){
+    SunVsmTerrainLodChoice choice{0,{eye,1e9f,2e9f}};
+    if(levels>1){
+        const float3 q=max3(lo,min3(eye,hi));
+        const float d=length(q-eye);
+        while(choice.level+1<levels&&d>=range){++choice.level;range*=2;}
+        if(choice.level+1<levels){choice.morph.start=range*.75f;choice.morph.end=range;}
+    }
+    return choice;
+}
+template<class Resident>
+int sunVsmTerrainResidentLevel(int desired,int levels,const Resident& resident){
+    if(desired<0||desired>=levels)return -1;
+    int k=desired;
+    while(k+1<levels&&!resident(k))++k;
+    if(!resident(k))while(k>0&&!resident(k))--k;
+    return resident(k)?k:-1;
+}
 } // namespace aiverse::render

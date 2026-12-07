@@ -17,6 +17,23 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
                                              {0,0,0},{.4f,1,.4f}));
     return d;
 }
+void nativeTerrainLodSelection(){
+    const auto a=nextSunVsmTerrainUpload(),b=nextSunVsmTerrainUpload();
+    AIVERSE_TEST_CHECK(a&&b>a);
+    const float3 lo{0,0,0},hi{32,5,32};
+    const auto near=sunVsmTerrainLodChoice({16,0,16},lo,hi,4,20);
+    const auto far=sunVsmTerrainLodChoice({72,0,16},lo,hi,4,20);
+    AIVERSE_TEST_CHECK(near.level==0&&near.morph.start==15&&near.morph.end==20);
+    AIVERSE_TEST_CHECK(far.level==2&&far.morph.start==60&&far.morph.end==80);
+    const auto last=sunVsmTerrainLodChoice({200,0,16},lo,hi,4,20);
+    AIVERSE_TEST_CHECK(last.level==3&&last.morph.start==1e9f);
+    const auto coarse=[](int k){return k==3;};
+    const auto fine=[](int k){return k==0;};
+    AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(near.level,4,coarse)==3);
+    AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(far.level,4,fine)==0);
+    AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(0,4,[](int){return false;})==-1);
+    AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(4,4,coarse)==-1);
+}
 void nativeTerrainIdentity(){
     auto a=record(1,0,false);
     a.layout=SunVsmCasterLayout::Terrain;a.sourceGeneration=1;
@@ -656,7 +673,7 @@ void run(){
 }
 }
 int main(){
-    try{nativeTerrainIdentity();run();}
+    try{nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }

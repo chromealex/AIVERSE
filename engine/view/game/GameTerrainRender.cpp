@@ -19,6 +19,7 @@
 #include "GameTerrainShaders.h"
 #include "GameTerrainSurface.h"
 #include "engine/render/RtScene.h"
+#include "engine/render/SunShadowCasterPages.h"
 
 namespace aiverse::game {
 
@@ -282,6 +283,7 @@ void TerrainRenderer::upload(gfx::Device& dev, const std::vector<TV>& v,
                 throw std::runtime_error("TerrainRenderer: index upload failed");
             next.indexCount=uint32_t(idx.size());
             next.vertexCount=uint32_t(v.size());
+            if(next.sunVsmMorphBounds)next.sunVsmUploadGeneration=nextSunVsmTerrainUpload();
         }catch(...) {
             // Unpublished handles have not been submitted to any frame.
             if(next.ib.valid())dev.destroyBuffer(next.ib);
@@ -1696,13 +1698,8 @@ TerrainRenderer::prepareFrameVisible(
         if(!published.valid || published.lods.empty() ||
            !frustum.visibleAABB(published.bmin,published.bmax))
             continue;
-        float3 closest=max3(published.bmin,min3(eye,published.bmax));
-        const float distance=length(closest-eye);
-        float range=look_.detailRange*4.0f/float(std::max(detailK_,1));
-        int lod=0;
-        while(lod+1<lodLevels_ && distance>=range) {
-            ++lod;range*=2.0f;
-        }
+        const float range=look_.detailRange*4.0f/float(std::max(detailK_,1));
+        const int lod=sunVsmTerrainLodChoice(eye,published.bmin,published.bmax,lodLevels_,range).level;
         if(size_t(lod)>=published.lods.size() ||
            published.lods[size_t(lod)].indexCount)
             continue;
@@ -1978,7 +1975,7 @@ bool TerrainRenderer::appendSunVsmResidentTerrainBounds(
        !r.modelPacketDeviceMatches(*dev_)||chunks_.empty())return envelope.reject();
     const auto append=[&](const Lod& l){
         if(!l.vb.valid()||!l.ib.valid()||!l.vertexCount||!l.indexCount||
-           l.indexCount%3||!l.sunVsmMorphBounds)return envelope.reject();
+           l.indexCount%3||!l.sunVsmMorphBounds||!l.sunVsmUploadGeneration)return envelope.reject();
         return envelope.append(*l.sunVsmMorphBounds);
     };
     if(!append(apron_))return false;
@@ -1987,7 +1984,7 @@ bool TerrainRenderer::appendSunVsmResidentTerrainBounds(
         bool resident=false;
         for(const auto& lod:chunk.lods){
             if(!lod.indexCount&&!lod.vertexCount&&!lod.vb.valid()&&!lod.ib.valid()){
-                if(lod.sunVsmMorphBounds)return envelope.reject();
+                if(lod.sunVsmMorphBounds||lod.sunVsmUploadGeneration)return envelope.reject();
                 continue;
             }
             if(!append(lod))return false;
@@ -1996,6 +1993,98 @@ bool TerrainRenderer::appendSunVsmResidentTerrainBounds(
         if(!resident)return envelope.reject();
     }
     return true;
+}
+
+struct TerrainRenderer::SunVsmTerrainReceipt {
+    const Renderer3D* renderer=nullptr;
+    const gfx::Device* device=nullptr;
+    uint64_t revision=0,fence=0;
+    std::vector<SunVsmCasterDraw> draws;
+};
+
+std::shared_ptr<const TerrainRenderer::SunVsmTerrainReceipt>
+TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid& g)const{
+    if(!frameFieldsPrepared_||!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
+       (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
+       !r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
+       !mapMatches(g.w,g.h)||mapW_<=0||mapH_<=0||lodLevels_<=0||
+       cw_!=(int64_t(mapW_)+kChunk-1)/kChunk||
+       ch_!=(int64_t(mapH_)+kChunk-1)/kChunk||
+       uint64_t(cw_)*uint64_t(ch_)!=chunks_.size()||
+       chunks_.size()>=kSunVsmMaxCasters)return {};
+    const auto eye=r.camera().eye();
+    const float range=detailOn_?look_.detailRange*4.f/float(std::max(detailK_,1)):look_.lodRange;
+    if(!sunVsmFinitePoint(eye)||(lodLevels_>1&&(!std::isfinite(range)||range<=0)))return {};
+    const auto fence=dev_->gpuSubmissionFence();
+    if(!fence)return {};
+    auto receipt=std::make_shared<SunVsmTerrainReceipt>();
+    receipt->renderer=&r;receipt->device=dev_;receipt->revision=publicationRevision_;receipt->fence=fence;
+    receipt->draws.reserve(chunks_.size()+1);
+    const auto add=[&](const Lod& lod,const SunVsmTerrainMorphState& morph,uint64_t instance){
+        if(!lod.sunVsmMorphBounds||!lod.sunVsmUploadGeneration||!lod.vertexCount||!lod.indexCount||
+           !lod.vb.valid()||!lod.ib.valid()||!morph.valid())return false;
+        SunVsmCasterDraw d;
+        d.layout=SunVsmCasterLayout::Terrain;
+        d.vertex=lod.vb;d.index=lod.ib;d.indexCount=lod.indexCount;d.terrainVertexCount=lod.vertexCount;
+        d.sourceGeneration=d.geometryRevision=lod.sunVsmUploadGeneration;d.materialRevision=1;
+        d.instance=instance;d.terrainFence=fence;
+        d.terrainMorph={morph.eye.x,morph.eye.y,morph.eye.z,morph.start,morph.end};
+        if(!sunVsmSetCasterTransform(d,mat4{},lod.sunVsmMorphBounds->lo,lod.sunVsmMorphBounds->hi))return false;
+        receipt->draws.push_back(std::move(d));return true;
+    };
+    if(!add(apron_,{eye,1e9f,2e9f},0))return {};
+    // The full published rectangular domain, not the camera frustum.
+    // Missing fine detail levels use exactly the same read-only fallback
+    // as colour; no upload or eviction is performed on this path.
+    for(size_t i=0;i<chunks_.size();++i){
+        const auto& chunk=chunks_[i];
+        const int x=int(i%size_t(cw_))*kChunk,y=int(i/size_t(cw_))*kChunk;
+        if(!chunk.valid||chunk.x0!=x||chunk.y0!=y||
+           chunk.x1!=std::min<int64_t>(mapW_,int64_t(x)+kChunk)||
+           chunk.y1!=std::min<int64_t>(mapH_,int64_t(y)+kChunk)||
+           chunk.lods.size()!=size_t(lodLevels_)||
+           !sunVsmFinitePoint(chunk.bmin)||!sunVsmFinitePoint(chunk.bmax)||
+           chunk.bmin.x>chunk.bmax.x||chunk.bmin.y>chunk.bmax.y||chunk.bmin.z>chunk.bmax.z)return {};
+        const auto choice=sunVsmTerrainLodChoice(eye,chunk.bmin,chunk.bmax,lodLevels_,range);
+        const int k=sunVsmTerrainResidentLevel(choice.level,lodLevels_,[&](int level){
+            return chunk.lods[size_t(level)].indexCount!=0;
+        });
+        if(k<0||(!detailOn_&&k!=choice.level)||
+           !add(chunk.lods[size_t(k)],choice.morph,uint64_t(i)+1))return {};
+    }
+    return receipt;
+}
+
+bool TerrainRenderer::appendSunVsmPreparedTerrainBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g)const{
+    sunVsmTerrainReceipt_.reset();
+    try {
+        auto receipt=captureSunVsmPreparedTerrain(r,g);
+        if(!receipt||!appendSunVsmResidentTerrainBounds(envelope,r))return envelope.reject();
+        sunVsmTerrainReceipt_=std::move(receipt);
+        return true;
+    }catch(...){return envelope.reject();}
+}
+
+bool TerrainRenderer::submitSunVsmPreparedTerrainSources(Renderer3D& r,const MapGrid& g)const{
+    const auto receipt=std::exchange(sunVsmTerrainReceipt_,{});
+    if(!r.wantsSunVsmCasterSources())return false;
+    const auto reject=[&](){r.rejectSunVsmCasterSource();return false;};
+    if(!receipt||receipt->renderer!=&r||receipt->device!=dev_||!dev_||
+       receipt->revision!=publicationRevision_||receipt->fence!=dev_->gpuSubmissionFence())return reject();
+    try {
+        const auto current=captureSunVsmPreparedTerrain(r,g);
+        if(!current||current->draws.size()!=receipt->draws.size())return reject();
+        // Compare exact record identity, including LOD upload, camera and
+        // thresholds. A late change or failed publication poisons the roster.
+        for(size_t i=0;i<current->draws.size();++i){
+            const auto& a=receipt->draws[i];const auto& b=current->draws[i];
+            if(a<b||b<a||a.terrainFence!=b.terrainFence)return reject();
+        }
+        for(const auto& record:current->draws)
+            if(!r.addSunVsmTerrainCasterSource(record))return reject();
+        return true;
+    }catch(...){return reject();}
 }
 
 void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
@@ -2027,16 +2116,9 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     }
     for (auto& c : chunks_) {
         if (!c.valid || c.lods.empty() || !frustum.visibleAABB(c.bmin,c.bmax)) continue;
-        int k = 0;
-        float start = 1e9f, end = 2e9f;
-        if (lodLevels_ > 1) {
-            float3 q = max3(c.bmin, min3(eye, c.bmax));
-            float d = length(q - eye);
-            // detail mode: level 0 = one quad per detail sample up to detailRange (scaled with the sample size)
-            float range = detailOn_ ? look_.detailRange * 4.0f / float(std::max(detailK_, 1)) : look_.lodRange;
-            while (k + 1 < lodLevels_ && d >= range) { ++k; range *= 2; }
-            if (k + 1 < lodLevels_) { start = range * 0.75f; end = range; }
-        }
+        const float range=detailOn_ ? look_.detailRange * 4.0f / float(std::max(detailK_, 1)) : look_.lodRange;
+        const auto choice=sunVsmTerrainLodChoice(eye,c.bmin,c.bmax,lodLevels_,range);
+        int k=choice.level;
         // A secondary camera may use a coarser prebuilt level, but it may
         // not allocate/upload a new mesh while source GPU work is in flight.
         if(detailOn_ && !c.lods[size_t(k)].indexCount &&
@@ -2044,14 +2126,15 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             buildDetailLod(dev,g,c,k); // standalone legacy path only
         // Published primary and secondary camera frames are read-only.
         if(preparedOnly || stagedFields) {
-            while(k+1<lodLevels_ && !c.lods[size_t(k)].indexCount)++k;
-            if(!c.lods[size_t(k)].indexCount)
-                while(k>0 && !c.lods[size_t(k)].indexCount)--k;
+            k=sunVsmTerrainResidentLevel(k,lodLevels_,[&](int level){
+                return c.lods[size_t(level)].indexCount!=0;
+            });
+            if(k<0)continue;
         }
         if(detailOn_ && !preparedOnly)c.lastUse[size_t(k)]=frame_;
         const Lod& l = c.lods[size_t(k)];
         if (!l.indexCount) continue;
-        items->push_back({l, {eye, start, end}});
+        items->push_back({l, choice.morph});
         if(!preparedOnly) {
             ++stats_.drawn;
             stats_.triangles += l.indexCount / 3;
