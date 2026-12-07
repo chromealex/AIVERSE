@@ -3646,8 +3646,8 @@
           "target": null,
           "title": "MARKUP: история запусков агента",
           "titleEn": "MARKUP: agent run history",
-          "text": "Локальный журнал попыток и кодов завершения существующего исполнителя, привязка к ID замечания. Явные ссылки GitHub и вердикты по архивным кадрам; в работе — нативная привязка нового захвата после выхода агента.",
-          "textEn": "Local attempt and process-exit journal linked to feedback ID. Explicit persistent GitHub references and archived-frame verdicts; native post-exit capture correlation is in progress."
+          "text": "Локальный журнал попыток и кодов завершения существующего исполнителя, привязка к ID замечания. Явные ссылки GitHub, вердикты и квитанции нового захвата; в работе — управление хранением с контролем зависимостей.",
+          "textEn": "Local attempt and process-exit journal linked to feedback ID. Explicit GitHub references, archived verdicts and native post-exit capture receipts; dependency-aware retention controls in progress."
         },
         {
           "id": "markup-studio-agent-review",
