@@ -2996,7 +2996,8 @@ target_sources(aiverse_game PRIVATE engine/game/MapRules.cpp)
 # map environment (weather, wind, zones, trample fields, auto skills on splines, fog options)
 target_sources(aiverse_game PRIVATE engine/game/Environment.cpp engine/game/EnvironmentData.cpp)
 # driving (agent-gta2): the top-down hero drives vehicles of the vehicle-controllers library (docs/driving.md)
-target_sources(aiverse_game PRIVATE engine/game/Driving.cpp)
+aiverse_game_module(AIVERSE_GAME_WITH_DRIVING "Include grid-map vehicle host (rules \"driving\")"
+    engine/game/disabled/Driving.cpp engine/game/Driving.cpp)
 # Bunker Wars routes, groups, multiscreen (docs/game-format.md § Routes)
 target_sources(aiverse_game PRIVATE engine/game/Routes.cpp engine/game/RoutesData.cpp engine/game/ScriptRoutes.cpp)
 aiverse_game_module(AIVERSE_GAME_WITH_ARSENAL "Include hero weapons (rules \"arsenal\")"

@@ -54,5 +54,13 @@ int main(){
         if(!raidModuleUsed(Json::parse(json))||!raidMapModuleUsed(Json::parse(json)))return 15;
     for(const char* json:{R"({"generate":{}})",R"({"world":{"bodies":[{"generate":{}}]}})"})
         if(!raidMapModuleUsed(Json::parse(json)))return 16;
-    std::cout<<"PASS progression, built-in computer player, actor, voxel, direct-control, user-script and raid module evidence\n";
+    using aiverse::build::drivingModuleUsed;
+    using aiverse::build::drivingMapModuleUsed;
+    for(const char* json:{"{}",R"({"driving":null})",R"({"roadNetwork":{},"decks":[],"surfaces":[]})",R"({"vehicles":{},"vehicleTypes":{}})"})
+        if(drivingModuleUsed(Json::parse(json))||drivingMapModuleUsed(Json::parse(json)))return 17;
+    for(const char* json:{"null",R"({"driving":{}})",R"({"driving":false})",R"({"traffic":{}})",R"({"race":{}})"})
+        if(!drivingModuleUsed(Json::parse(json))||!drivingMapModuleUsed(Json::parse(json)))return 18;
+    for(const char* json:{R"({"race":null})",R"({"generate":{}})",R"({"world":{"bodies":[{"generate":{}}]}})"})
+        if(!drivingMapModuleUsed(Json::parse(json)))return 19;
+    std::cout<<"PASS progression, built-in computer player, actor, voxel, direct-control, user-script, raid and driving module evidence\n";
 }

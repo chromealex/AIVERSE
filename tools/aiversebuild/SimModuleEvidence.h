@@ -16,6 +16,18 @@ inline bool raidMapModuleUsed(const Json& map) {
         if(!body["generate"].isNull())return true;
     return false;
 }
+// Traffic fleets require the grid vehicle host. Keep it conservatively
+// for any authored traffic or race rules, including malformed blocks.
+inline bool drivingModuleUsed(const Json& rules) {
+    return !rules.isObject()||!rules["driving"].isNull()||
+           !rules["traffic"].isNull()||!rules["race"].isNull();
+}
+inline bool drivingMapModuleUsed(const Json& map) {
+    if(drivingModuleUsed(map)||map.has("race")||!map["generate"].isNull())return true;
+    for(const auto& body:map["world"]["bodies"].items())
+        if(!body["generate"].isNull())return true;
+    return false;
+}
 inline bool directControlModuleUsed(const Json& rules) {
     return !rules.isObject()||!rules["topDown"].isNull();
 }
