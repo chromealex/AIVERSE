@@ -64,7 +64,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2j planned: actual Simulation/World/Scene host fixture, single-authority admission and duplicate installation guard.",
+      "note": "H15c.2j native Simulation/World/Scene acceptance fixture authored; scheduler admission guards added.",
       "evidence": []
     },
     "architecture": {
@@ -74,12 +74,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Simulation adapter authored against checked headers, not compiled or linked.",
+      "note": "Native fixture authored against checked headers; full build and runtime pending.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing asset import skill updated; generated catalog check NOT RUN.",
+      "note": "Skill updated; generated skill catalog check pending.",
       "evidence": [
         "skills/visuals/aiverse-assets-import/SKILL.md"
       ]
@@ -136,7 +136,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native fixture pending; prior standalone evidence remains limited.",
+      "note": "Native static_box_simulation CTest authored, execution pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -153,7 +153,8 @@
         "tests/physics/static_box_bindings.cpp",
         "tests/physics/static_box_ecs.cpp",
         "tests/physics/static_box_persistence.cpp",
-        "tests/physics/static_box_registry.cpp"
+        "tests/physics/static_box_registry.cpp",
+        "tests/physics/static_box_simulation.cpp"
       ]
     },
     "handoff": {

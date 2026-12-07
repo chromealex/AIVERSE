@@ -24,6 +24,10 @@ public:
     template<class Token,class Asset>
     bool syncBeforePhysics(aiverse::Simulation& sim,Token&& token,Asset&& asset) {
         if(&sim!=&sim_)return false;
+        // Never feed this float backend into a Fixed lockstep/network peer.
+        if(!sim.config().singleAuthorityPhysics||sim.hasCommandSink()){
+            invalidate();return false;
+        }
         return barrier_.sync(sim.stateRestoreSerial(),bindings_,std::forward<Token>(token),std::forward<Asset>(asset));
     }
     void invalidate(){barrier_.invalidate(bindings_);}
@@ -44,8 +48,12 @@ template<class Backend,class Token,class Asset,class Step,class Failure>
 void insertStaticBoxPhysicsSystem(aiverse::Simulation& sim,std::size_t at,
         const std::shared_ptr<StaticBoxSimulationBindings<Backend>>& binding,
         Token token,Asset asset,Step step,Failure onFailure) {
-    if(sim.setupComplete()||!binding||!binding->belongsTo(sim)||at>sim.systemCount())
-        throw std::invalid_argument("static box system must install during setup on its own simulation");
+    if(sim.setupComplete()||!binding||!binding->belongsTo(sim)||at>sim.systemCount()||
+       !sim.config().singleAuthorityPhysics||sim.hasCommandSink())
+        throw std::invalid_argument("static box system requires setup of its single-authority physics host");
+    for(std::size_t i=0;i<sim.systemCount();++i)
+        if(sim.systemName(i)=="physics.static-box-host")
+            throw std::invalid_argument("static box physics system already installed");
     std::weak_ptr<StaticBoxSimulationBindings<Backend>> weak=binding;
     sim.addStateRestoredHook([weak](aiverse::Simulation&){
         if(auto b=weak.lock())b->invalidate();
