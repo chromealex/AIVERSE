@@ -805,6 +805,8 @@ public:
         render::SunVsmWorldBounds actual{};
         std::vector<render::SunVsmWorldBounds> omitted;
         bool crossfade=false;
+        bool automatic=false;
+        std::vector<uint64_t> represented;
     };
     bool prepareSunVsmCoverage(render::SunVsmEnvelopeBuilder& envelope,
             const render::Renderer3D& renderer,const gfx::Device& device,
@@ -837,6 +839,35 @@ public:
             lumaPresentationRevision_,origin,actual,std::move(omitted)};
         return true;
     }
+    // The WorldScene supplies potential bounds from its coherent immutable
+    // landscape. Capture the ordinary whole model once, including partial
+    // groups; exclusions conservatively mask pages intersecting any omitted
+    // group. No per-group GPU mesh split or inference from a model AABB.
+    bool prepareSunVsmOwnershipCoverage(render::SunVsmEnvelopeBuilder& envelope,
+            const render::Renderer3D& renderer,const gfx::Device& device,
+            HorizonVsmCoverage catalog,ForestRenderOriginCm origin,
+            SunVsmCoverageReceipt& receipt)const{
+        receipt={};
+        if(!vegetationOwnership_||!catalog.matchesOwnership(*vegetationOwnership_)||
+           catalog.sourceRevision!=sourceRevision_||!device.gpuSubmissionFence()||
+           !renderer.modelPacketDeviceMatches(device)||!model_||
+           activeRevision_!=sourceRevision_||origin.y!=0)return envelope.reject();
+        const bool fading=sunVsmCrossfadeActive();
+        auto represented=fading?std::optional<std::vector<uint64_t>>(std::vector<uint64_t>{}):
+            sunVsmEvaluatedOwnershipGroups();
+        if(!represented)return envelope.reject();
+        render::SunVsmWorldBounds actual;
+        if(!fading&&(!sunVsmResidentCasterBounds(origin,actual)||!envelope.append(actual)))
+            return envelope.reject();
+        catalog.complete=catalog.disjointNearForest=true;
+        const std::array<int64_t,3> rebase{origin.x,origin.y,origin.z};
+        std::vector<render::SunVsmWorldBounds> omitted;
+        if(!catalog.plan(sourceRevision_,rebase,*represented,envelope,omitted))return false;
+        receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
+            sourceRevision_,model_->geometryRevision,model_->materialRevision,
+            lumaPresentationRevision_,origin,actual,std::move(omitted),fading,true,std::move(*represented)};
+        return true;
+    }
     bool submitSunVsmCovered(render::Renderer3D& renderer,const gfx::Device& device,
             ForestRenderOriginCm origin,SunVsmCoverageReceipt& receipt)const{
         auto prepared=std::exchange(receipt,SunVsmCoverageReceipt{});
@@ -855,6 +886,10 @@ public:
                 (sunVsmResidentCasterBounds(origin,actual)&&
                  render::sunVsmSamePoint(actual.lo,prepared.actual.lo)&&
                  render::sunVsmSamePoint(actual.hi,prepared.actual.hi)));
+        if(ok&&prepared.automatic&&!prepared.crossfade){
+            const auto current=sunVsmEvaluatedOwnershipGroups();
+            ok=current&&*current==prepared.represented;
+        }
         if(ok)for(const auto& box:prepared.omitted)
             if(!renderer.excludeSunVsmCasterSource(box.lo,box.hi)){ok=false;break;}
         if(!ok)renderer.rejectSunVsmCasterSource();

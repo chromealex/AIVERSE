@@ -87,6 +87,9 @@ public:
     bool appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder&,Cell,int,
         const render::Renderer3D&,gfx::Device&,const terraweave::HorizonVsmCoverage&,
         uint64_t representedId,uint64_t forestGeneration)const;
+    // Automatic bounded ownership-aware route; no caller group IDs.
+    bool appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder&,Cell,int,
+        const render::Renderer3D&,gfx::Device&)const;
     // Captures authored chunk ModelDraws and optionally actual embedded
     // building shell/aperture/lift ModelDraws. Other providers still need
     // separate host certification. Do not collect an opted-in owner twice.

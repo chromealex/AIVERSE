@@ -463,6 +463,11 @@ int main() {
         AIVERSE_TEST_CHECK(ownership);
         auto coverage=HorizonVsmCoverage::fromOwnership(*ownership,7,-100,300,1000,1800,65);
         AIVERSE_TEST_CHECK(coverage&&coverage->cells.size()==1&&!coverage->complete);
+        AIVERSE_TEST_CHECK(coverage->matchesOwnership(*ownership));
+        auto invalid=*coverage;invalid.cells[0].id=1;
+        AIVERSE_TEST_CHECK(!invalid.matchesOwnership(*ownership));
+        invalid=*coverage;invalid.ownershipRevision=6;
+        AIVERSE_TEST_CHECK(!invalid.matchesOwnership(*ownership));
         const auto& cell=coverage->cells.front();
         AIVERSE_TEST_CHECK(cell.id==2&&cell.loCm[0]<=-1065&&cell.hiCm[0]>=1265);
         AIVERSE_TEST_CHECK(cell.loCm[1]<=-415&&cell.hiCm[1]>=2665);

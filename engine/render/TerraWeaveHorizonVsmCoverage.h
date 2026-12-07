@@ -75,6 +75,7 @@ struct HorizonVsmCoverage {
     // The host explicitly attests completeness and disjoint near/far
     // ownership. No inference from loaded chunks or overlapping AABBs.
     bool complete=false,disjointNearForest=false;
+    uint64_t ownershipRevision=0; // zero for the legacy explicit host route
     // First reference route: one resident region represents exactly one
     // declared group. The host certifies its membership, not just its AABB.
     // Conservative potential caster bounds, not a proof of which groups
@@ -88,7 +89,7 @@ struct HorizonVsmCoverage {
            minHeightCm < -1000000000LL||maxHeightCm>1000000000LL||
            maxTileCm<1||maxTileCm>400000||canopyHeightCm<100||canopyHeightCm>10000||
            windPaddingCm<65||windPaddingCm>10000)return {};
-        HorizonVsmCoverage out;out.sourceRevision=source;
+        HorizonVsmCoverage out;out.sourceRevision=source;out.ownershipRevision=ownership.revision();
         // A sample can occur anywhere along a card, so expand its owner
         // rectangle by a FULL tile, plus wind and float/rounding slack.
         const int64_t pad=maxTileCm+windPaddingCm+16;
@@ -103,6 +104,18 @@ struct HorizonVsmCoverage {
         // Only the owner who certifies immutable source provenance may
         // promote this candidate into a complete coverage receipt.
         return out;
+    }
+    bool matchesOwnership(const VegetationOwnershipCatalog& ownership)const{
+        if(!ownership.current(ownershipRevision))return false;
+        size_t index=0;
+        for(const auto& group:ownership.groups()){
+            if(group.owner!=VegetationOwner::Horizon)continue;
+            if(index>=cells.size()||cells[index].id!=group.id)return false;
+            const auto& c=cells[index++];const auto& a=group.area;
+            if(c.loCm[0]>a.minX||c.loCm[2]>a.minZ||
+               c.hiCm[0]<a.maxX||c.hiCm[2]<a.maxZ)return false;
+        }
+        return index==cells.size()&&index!=0;
     }
     bool containsResident(uint64_t id,const std::array<int64_t,3>& origin,
             const render::SunVsmWorldBounds& actual)const{

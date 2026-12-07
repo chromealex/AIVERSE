@@ -1115,6 +1115,25 @@ bool WorldScene::appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder& 
     return true;
 }
 
+bool WorldScene::appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder& envelope,
+        Cell origin,int size,const render::Renderer3D& renderer,gfx::Device& device)const{
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
+    if(size<=0||size>4096||origin.y!=0||sunVsmPartialWorld_)return envelope.reject();
+    auto catalog=buildSunVsmHorizonCoverage();
+    if(!catalog||!appendSunVsmRigidBounds(envelope,origin,size,true,nullptr,true))
+        return envelope.reject();
+    const int64_t factor=int64_t(size)*100;
+    const terraweave::ForestRenderOriginCm local{int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
+    if(!terraForest_->appendSunVsmFiniteBounds(envelope,device,renderer.sceneWind(),local,
+            *terraForest_->settings().sunVsmMaxLocalWind)||
+       !terraHorizon_->prepareSunVsmOwnershipCoverage(envelope,renderer,device,std::move(*catalog),
+            local,sunVsmHorizonPreparation_))return envelope.reject();
+    sunVsmForestPreparation_=SunVsmForestPreparation{&device,origin,size,
+        lumaAuthoredGeometryRevision_,terraForest_->lumaPresentationRevision()};
+    sunVsmHorizonWorldRevision_=lumaAuthoredGeometryRevision_;
+    return true;
+}
+
 bool WorldScene::appendSunVsmRigidBounds(render::SunVsmEnvelopeBuilder& envelope,Cell origin,int size,
         bool allowFiniteForest,render::Renderer3D* exclusions,bool allowHorizon)const{
     // Reuse all-resident proof or the explicitly verified finite catalog.
@@ -1260,7 +1279,7 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
             if(terraHorizon_){
                 horizonVsm=forestVsm&&!sunVsmPartialWorld_&&horizonPreparation.owner==terraHorizon_.get()&&
                     horizonPreparation.device==forestPreparation->device&&horizonRevision==lumaAuthoredGeometryRevision_&&
-                    terraHorizon_->ready();
+                    terraHorizon_->ready()&&(!horizonPreparation.automatic||vegetationOwnershipPublished());
                 forestVsm=forestVsm&&horizonVsm;
             }
             forestVsm=forestVsm&&appendSunVsmRigidBounds(proof,origin,size,true,&renderer,horizonVsm);
