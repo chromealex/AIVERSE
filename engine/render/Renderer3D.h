@@ -869,6 +869,10 @@ public:
     // Explicit current-frame native terrain record; does not certify all chunks
     // or admit custom colour callbacks. Missing coverage must still refuse.
     bool addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record);
+    // Explicit per-view experiment; set before terrain preflight/draw.
+    // Requires a full resident unmorphed base cohort, otherwise no VSM proof.
+    bool setSunVsmFixedTerrainBase(bool enabled);
+    bool sunVsmFixedTerrainBase()const noexcept{return sunVsmFixedTerrainBase_;}
     // Explicit unavailable-source coverage, NOT a residency inference.
     // Call after requesting VSM, for every omitted source in the complete
     // authored domain. Bounds must cover its possible shadow geometry;
@@ -3020,7 +3024,7 @@ private:
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
     gfx::ShaderHandle sunVsmTerrainShader_{};
     gfx::PipelineHandle sunVsmTerrainPipe_{};
-    bool sunVsmTerrainAttempted_=false;
+    bool sunVsmTerrainAttempted_=false,sunVsmFixedTerrainBase_=false;
     bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
     uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
     int sunVsmPageJobs_=kSunVsmMaxPageJobs;

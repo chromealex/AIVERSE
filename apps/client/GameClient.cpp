@@ -23,6 +23,7 @@
 #include <fstream>
 #include "engine/core/Hash.h"
 #include <cstdlib>
+#include <cstring>
 #if defined(__ANDROID__)
 #include <android/log.h>
 #endif
@@ -1410,6 +1411,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     render::LightSystem::PreparedFrame lensLightingSnapshot;
     std::optional<render::SunVsmWorldBounds> lensSunVsmBounds;
     uint64_t lensSunVsmEpoch=0;
+    bool lensSunVsmFixedTerrain=false;
     const render::SunVsmAudience lensSunVsmPrimary{1,3,1,UINT32_MAX,0};
     if (sim_) {
         if (planet()) { // orbit camera -> view-world Camera; space is black
@@ -1574,6 +1576,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_->beginScene(renderCam,renderW,renderH);
         auto& gs = mod().state(*sim_);
         bool sunVsmSubmitted=false;
+        bool fixedTerrainRequested=false;
         std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
         const auto reportSunVsm=[&](const char* status){
             if(sunVsmSettings_.enabled()&&sunVsmLastStatus_!=status){
@@ -1619,6 +1622,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                &&!markupContextRequested
 #endif
                ){
+                // Explicit native deferred-terrain benchmark only.
+                // Keep default production LOD and caster admission unchanged.
+                const char* fixedTerrain=std::getenv("AIVERSE_VSM_FIXED_TERRAIN");
+                fixedTerrainRequested=benchmark&&geometryTerrain&&lensCamerasActive_&&
+                    fixedTerrain&&std::strcmp(fixedTerrain,"1")==0&&r3d_->setSunVsmFixedTerrainBase(true);
                 render::SunVsmEnvelopeBuilder proof;
                 render::SunVsmWorldBounds envelope;
                 const bool finiteForest=worldScene_&&worldScene_->sunVsmForestLandscapeReady();
@@ -1656,13 +1664,17 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         if(tracker.update(r3d_->lighting.sunDir,envelope,sunVsmWorldEpoch_,lensSunVsmPrimary))
                             r3d_->setSunVsmSecondaryDemand(lensCameras_->collectSunVsmSecondaryDemand(tracker.projection()));
                         lensSunVsmBounds=envelope;lensSunVsmEpoch=sunVsmWorldEpoch_;
+                        lensSunVsmFixedTerrain=fixedTerrainRequested;
                     }
                 }else status=production?"ordinary primary source incomplete; conventional":jointVegetation?"joint Forest/Horizon benchmark source incomplete; conventional":
                     (geometryTerrain?"terrain benchmark source incomplete; conventional":
                     "static benchmark source incomplete; conventional");
             }
 #endif
-            if(!sunVsmSubmitted)reportSunVsm(status);
+            if(!sunVsmSubmitted){
+                if(fixedTerrainRequested)r3d_->setSunVsmFixedTerrainBase(false);
+                reportSunVsm(status);
+            }
         }
         // WorldScene proves either all authored cells or a bounded receiver
         // column and its ray-support halo. Caverns proves a current 3D box.
@@ -1832,6 +1844,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         fx_->retainVolumeViews(lensCameras_->host().entities());
         auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
+                if(lensSunVsmBounds&&lensSunVsmFixedTerrain&&camera.visibilityMask==UINT32_MAX)
+                    renderer.setSunVsmFixedTerrainBase(true);
                 if(worldScene_ && !planet())
                     worldScene_->draw(renderer,world::Cell{0,0,0},1);
                 if(cavernsVisual_ && !planet())cavernsVisual_->draw(renderer);

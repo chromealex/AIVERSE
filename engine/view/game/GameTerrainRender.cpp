@@ -2031,7 +2031,7 @@ struct TerrainRenderer::SunVsmTerrainReceipt {
     const gfx::Device* device=nullptr;
     uint64_t revision=0,fence=0;
     uint64_t expectedRevision=0;
-    bool stagedCandidate=false;
+    bool stagedCandidate=false,fixedBase=false;
     std::array<uint32_t,3> waterHandles{};
     std::array<float,10> waterState{};
     std::shared_ptr<const Json> nereidManifest;
@@ -2051,6 +2051,9 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
        uint64_t(cw_)*uint64_t(ch_)!=chunks_.size()||
        chunks_.size()>=kSunVsmMaxCasters)return {};
     const auto eye=r.camera().eye();
+    const bool fixed=r.sunVsmFixedTerrainBase();
+    // Initial bounded lane uses fully resident ordinary terrain only.
+    if(fixed&&(detailOn_||!sunVsmFixedTerrainEye(eye)))return {};
     const float range=detailOn_?look_.detailRange*4.f/float(std::max(detailK_,1)):look_.lodRange;
     if(!sunVsmFinitePoint(eye)||(lodLevels_>1&&(!std::isfinite(range)||range<=0)))return {};
     const auto fence=dev_->gpuSubmissionFence();
@@ -2059,7 +2062,7 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
     receipt->renderer=&r;receipt->device=dev_;receipt->revision=publicationRevision_;receipt->fence=fence;
     if(beforeFrame&&publicationRevision_==std::numeric_limits<uint64_t>::max())return {};
     receipt->expectedRevision=publicationRevision_+uint64_t(beforeFrame);
-    receipt->stagedCandidate=candidate!=nullptr;
+    receipt->stagedCandidate=candidate!=nullptr;receipt->fixedBase=fixed;
     if(!sunVsmResidentTerrainWithLegacyWater())return {};
     receipt->nereidManifest=nereidWater_;
     if(hasWater_){
@@ -2094,11 +2097,12 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
         d.vertex=lod.vb;d.index=lod.ib;d.indexCount=lod.indexCount;d.terrainVertexCount=lod.vertexCount;
         d.sourceGeneration=d.geometryRevision=lod.sunVsmUploadGeneration;d.materialRevision=1;
         d.instance=instance;d.terrainFence=fence;
+        d.terrainFixedBase=fixed;d.staticCaster=fixed;
         d.terrainMorph={morph.eye.x,morph.eye.y,morph.eye.z,morph.start,morph.end};
         if(!sunVsmSetCasterTransform(d,mat4{},lod.sunVsmMorphBounds->lo,lod.sunVsmMorphBounds->hi))return false;
         receipt->draws.push_back(std::move(d));return true;
     };
-    if(!add(apron_,{eye,1e9f,2e9f},0))return {};
+    if(!add(apron_,fixed?sunVsmFixedTerrainMorph():SunVsmTerrainMorphState{eye,1e9f,2e9f},0))return {};
     // The full published rectangular domain, not the camera frustum.
     // Missing fine detail levels use exactly the same read-only fallback
     // as colour; no upload or eviction is performed on this path.
@@ -2117,11 +2121,11 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
                 if(item.chunk==i&&item.level==size_t(level))return item.mesh;
             return chunk.lods[size_t(level)];
         };
-        const int k=sunVsmTerrainResidentLevel(choice.level,lodLevels_,[&](int level){
+        const int k=fixed?0:sunVsmTerrainResidentLevel(choice.level,lodLevels_,[&](int level){
             return meshAt(level).indexCount!=0;
         });
-        if(k<0||(!detailOn_&&k!=choice.level)||
-           !add(meshAt(k),choice.morph,uint64_t(i)+1))return {};
+        if(k<0||(!fixed&&!detailOn_&&k!=choice.level)||
+           !add(meshAt(k),fixed?sunVsmFixedTerrainMorph():choice.morph,uint64_t(i)+1))return {};
     }
     return receipt;
 }
@@ -2215,7 +2219,7 @@ bool TerrainRenderer::submitSunVsmPreparedTerrainSources(Renderer3D& r,const Map
         !sunVsmResidentTerrainWithLegacyWater()))return reject();
     try {
         const auto current=captureSunVsmPreparedTerrain(r,g);
-        if(!current||current->draws.size()!=receipt->draws.size()||
+        if(!current||current->fixedBase!=receipt->fixedBase||current->draws.size()!=receipt->draws.size()||
            current->waterHandles!=receipt->waterHandles||current->waterState!=receipt->waterState||
            current->nereidManifest!=receipt->nereidManifest)return reject();
         // Compare exact record identity, including LOD upload, camera and
@@ -2251,6 +2255,18 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     // Shared, unnormalized four side-plane AABB test (clip-depth independent).
     const auto frustum=::aiverse::view::SideFrustum::fromViewProjection(r.viewProj());
     const float3 eye = r.camera().eye();
+    // Do not partially switch colour LOD: certify every resident base
+    // chunk first. Missing base or detail mode retains ordinary colour.
+    const bool fixedRequested=r.sunVsmFixedTerrainBase();
+    const auto validBase=[](const Lod& l){
+        return l.vb.valid()&&l.ib.valid()&&l.vertexCount&&l.indexCount&&
+            l.indexCount%3==0&&l.sunVsmMorphBounds&&l.sunVsmUploadGeneration;
+    };
+    const bool fixed=fixedRequested&&!detailOn_&&sunVsmFixedTerrainEye(eye)&&validBase(apron_)&&
+        !chunks_.empty()&&std::all_of(chunks_.begin(),chunks_.end(),[&](const Chunk& chunk){
+            return chunk.valid&&!chunk.lods.empty()&&validBase(chunk.lods.front());
+        });
+    if(fixedRequested&&!fixed&&r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
     struct Item { Lod lod; SunVsmTerrainMorphState morph; };
     auto items = std::make_shared<std::vector<Item>>();
     if(!preparedOnly) {
@@ -2261,7 +2277,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         if (!c.valid || c.lods.empty() || !frustum.visibleAABB(c.bmin,c.bmax)) continue;
         const float range=detailOn_ ? look_.detailRange * 4.0f / float(std::max(detailK_, 1)) : look_.lodRange;
         const auto choice=sunVsmTerrainLodChoice(eye,c.bmin,c.bmax,lodLevels_,range);
-        int k=choice.level;
+        int k=fixed?0:choice.level;
         // A secondary camera may use a coarser prebuilt level, but it may
         // not allocate/upload a new mesh while source GPU work is in flight.
         if(detailOn_ && !c.lods[size_t(k)].indexCount &&
@@ -2277,7 +2293,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         if(detailOn_ && !preparedOnly)c.lastUse[size_t(k)]=frame_;
         const Lod& l = c.lods[size_t(k)];
         if (!l.indexCount) continue;
-        items->push_back({l, choice.morph});
+        items->push_back({l, fixed?sunVsmFixedTerrainMorph():choice.morph});
         if(!preparedOnly) {
             ++stats_.drawn;
             stats_.triangles += l.indexCount / 3;
@@ -2287,7 +2303,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     // receipt. Candidate and secondary draws retain the ordinary lane.
     bool terrainVsm=false;
     if(r.wantsSunVsmCasterSources()){
-        if(!preparedOnly&&stagedFields&&(!vision||vision->empty())&&
+        if((!fixedRequested||fixed)&&!preparedOnly&&stagedFields&&(!vision||vision->empty())&&
            !r.bakedActive()&&!r.traceActive()&&!r.dynamicGiOverlayEnabled()&&
            !r.rayTracingSceneEnabled())
             terrainVsm=submitSunVsmPreparedTerrainSources(r,g);

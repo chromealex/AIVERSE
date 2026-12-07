@@ -124,6 +124,7 @@ struct SunVsmCasterDraw {
     uint32_t terrainVertexCount=0;
     uint64_t terrainFence=0;
     std::array<float,5> terrainMorph{}; // eye.xyz, start, end
+    bool terrainFixedBase=false; // canonical unmorphed resident base geometry
     // Explicit host-certified coverage generation; zero means ordinary opaque.
     // Handles are borrowed only during this submission; previous records
     // retain identity for invalidation, never for GPU access.
@@ -148,7 +149,7 @@ struct SunVsmCasterDraw {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
             geometryRevision,materialRevision,sourceGeneration,vertexStreamRevision,vertexStreamCount,animationRevision,instance,node,primitive,layout,
             doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
-            world,worldBox,terrainVertexCount,terrainMorph);
+            world,worldBox,terrainVertexCount,terrainMorph,terrainFixedBase);
     }
     bool operator<(const SunVsmCasterDraw& b)const{
         const auto order=key()<=>b.key();
@@ -167,12 +168,13 @@ struct SunVsmCasterDraw {
             const SunVsmTerrainMorphState morph{{terrainMorph[0],terrainMorph[1],terrainMorph[2]},
                                                terrainMorph[3],terrainMorph[4]};
             const mat4 identity{};
-            if(!sourceGeneration||!terrainFence||!terrainVertexCount||staticCaster||
+            if(!sourceGeneration||!terrainFence||!terrainVertexCount||staticCaster!=terrainFixedBase||
+               (terrainFixedBase&&!sunVsmIsFixedTerrainMorph(terrainMorph))||
                firstIndex||baseVertex||vertexStreamRevision||vertexStreamCount||
                animation||animationRevision||animationPipeline.valid()||
                animationInstancedPipeline.valid()||alphaEpoch||strataLeaves.valid()||
                !morph.valid()||!std::equal(world.begin(),world.end(),identity.m))return false;
-        }else if(terrainVertexCount||terrainFence||terrainMorph!=std::array<float,5>{})return false;
+        }else if(terrainVertexCount||terrainFence||terrainFixedBase||terrainMorph!=std::array<float,5>{})return false;
         if(bool(vertexStreamRevision)!=bool(vertexStreamCount))return false;
         if(vertexStreamRevision&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
            baseVertex||strataLeaves.valid()))return false;

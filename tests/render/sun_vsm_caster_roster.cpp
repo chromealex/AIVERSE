@@ -226,6 +226,10 @@ void nativeTerrainLodSelection(){
     AIVERSE_TEST_CHECK(far.level==2&&far.morph.start==60&&far.morph.end==80);
     const auto last=sunVsmTerrainLodChoice({200,0,16},lo,hi,4,20);
     AIVERSE_TEST_CHECK(last.level==3&&last.morph.start==1e9f);
+    const auto fixed=sunVsmFixedTerrainMorph();
+    const float3 point{10,2,30};
+    AIVERSE_TEST_CHECK(sunVsmSamePoint(fixed.position(point,50),point));
+    AIVERSE_TEST_CHECK(sunVsmFixedTerrainEye({8192,0,0})&&!sunVsmFixedTerrainEye({8193,0,0}));
     const auto coarse=[](int k){return k==3;};
     const auto fine=[](int k){return k==0;};
     AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(near.level,4,coarse)==3);
@@ -267,6 +271,20 @@ void nativeTerrainIdentity(){
     roster.begin();AIVERSE_TEST_CHECK(roster.add(b)&&roster.seal(p,envelope,true));
     AIVERSE_TEST_CHECK(roster.stats().removed==1&&roster.stats().added==1&&
                        roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    auto fixed=a;fixed.terrainFixedBase=true;fixed.staticCaster=true;
+    fixed.terrainMorph={0,0,0,1e9f,2e9f};
+    AIVERSE_TEST_CHECK(fixed.valid());
+    auto invalid=fixed;invalid.terrainMorph[0]=1;AIVERSE_TEST_CHECK(!invalid.valid());
+    invalid=fixed;invalid.staticCaster=false;AIVERSE_TEST_CHECK(!invalid.valid());
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    auto next=fixed;++next.terrainFence;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(next)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.changes().empty());
+    roster.accept(p.spaceRevision);
+    ++next.terrainFence;++next.geometryRevision;++next.sourceGeneration;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(next)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.staticChanges().size()==2&&roster.dynamicChanges().empty());
 }
 void packedWindBounds(){
     float calm=0,strong=0,shortBranch=0;

@@ -398,6 +398,7 @@ void Renderer3D::shutdown() {
     for(auto shader:sunVsmLitShader_)if(shader.valid())dev_->destroyShader(shader);
     sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_={};
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
+    sunVsmFixedTerrainBase_=false;
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     macroReplayViewScheduler_.clear();
@@ -648,6 +649,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
+    sunVsmFixedTerrainBase_=false;
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
@@ -903,6 +905,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 
 void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
+    sunVsmFixedTerrainBase_=false;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
@@ -1250,13 +1253,22 @@ void Renderer3D::rejectSunVsmCasterSource() noexcept {
         sunVsmCasterPages_->roster().refuse(SunVsmCasterRefusal::Incomplete);
 }
 
+bool Renderer3D::setSunVsmFixedTerrainBase(bool enabled){
+    if(sunVsmCasterRequested_||sunVsmCasterCollecting_||sunVsmBorrowRequested_||
+       !items_.empty()||!modelItems_.empty()||!customOpaque_.empty()||!customShadow_.empty()||
+       modelDrawInvocation_||modelSubmissionMainEncoded_)return false;
+    if(enabled&&(!dev_||!geometryMainView_||auxiliaryModelPass_||!sunVsmFixedTerrainEye(cam_.eye())))return false;
+    sunVsmFixedTerrainBase_=enabled;return true;
+}
 bool Renderer3D::addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record){
     if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return false;
     const auto eye=cam_.eye();
     if(!dev_||!geometryMainView_||auxiliaryModelPass_||
        record.layout!=SunVsmCasterLayout::Terrain||!record.valid()||
        record.terrainFence!=dev_->gpuSubmissionFence()||
-       !sunVsmSamePoint(eye,{record.terrainMorph[0],record.terrainMorph[1],record.terrainMorph[2]})){
+       record.terrainFixedBase!=sunVsmFixedTerrainBase_||
+       (record.terrainFixedBase?!sunVsmFixedTerrainEye(eye):
+        !sunVsmSamePoint(eye,{record.terrainMorph[0],record.terrainMorph[1],record.terrainMorph[2]}))){
         rejectSunVsmCasterSource();return false;
     }
     return sunVsmCasterPages_->roster().add(record);
@@ -1499,7 +1511,9 @@ void Renderer3D::renderSunVsmCasterPages() {
         if(record.layout==SunVsmCasterLayout::Terrain){
             gfx::BufferInfo vb{},ib{};
             if(record.terrainFence!=dev_->gpuSubmissionFence()||
-               !sunVsmSamePoint(cam_.eye(),{record.terrainMorph[0],record.terrainMorph[1],record.terrainMorph[2]})||
+               record.terrainFixedBase!=sunVsmFixedTerrainBase_||
+               (record.terrainFixedBase?!sunVsmFixedTerrainEye(cam_.eye()):
+                !sunVsmSamePoint(cam_.eye(),{record.terrainMorph[0],record.terrainMorph[1],record.terrainMorph[2]}))||
                !dev_->bufferInfo(record.vertex,vb)||!dev_->bufferInfo(record.index,ib)||
                uint64_t(record.terrainVertexCount)*kSunVsmTerrainVertexStride>vb.logicalBytes||
                uint64_t(record.indexCount)*sizeof(uint32_t)>ib.logicalBytes){

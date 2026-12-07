@@ -4,6 +4,7 @@
 #include "SunShadowProjection.h"
 #include <cstddef>
 #include <atomic>
+#include <array>
 #include <limits>
 #include <optional>
 
@@ -45,6 +46,15 @@ struct SunVsmTerrainMorphState {
         return p;
     }
 };
+// The fixed-base lane uses existing unmorphed vertices and a sentinel
+// range far beyond the bounded finite world. No new GPU vertex format.
+inline SunVsmTerrainMorphState sunVsmFixedTerrainMorph(){return {{},1e9f,2e9f};}
+inline bool sunVsmFixedTerrainEye(float3 eye){
+    return sunVsmFinitePoint(eye)&&std::max({std::abs(eye.x),std::abs(eye.y),std::abs(eye.z)})<=kSunVsmFiniteWorldLimit;
+}
+inline bool sunVsmIsFixedTerrainMorph(const std::array<float,5>& m){
+    return m==std::array<float,5>{0,0,0,1e9f,2e9f};
+}
 // Never recycle the identity of an uploaded LOD, even when GPU handles
 // are recycled or an unpublished candidate is discarded.
 inline uint64_t nextSunVsmTerrainUpload()noexcept {
