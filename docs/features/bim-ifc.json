@@ -194,7 +194,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6b records exact implementation SHA and actual isolated shaft/cabin tests.",
+      "note": "Stage 6c records exact implementation SHA, actual 15/15 isolated tests and runtime limitations.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -215,7 +215,8 @@
         "docs/agent-handoffs/bim-ifc-stage5d.md",
         "docs/agent-handoffs/bim-ifc-stage5e.md",
         "docs/agent-handoffs/bim-ifc-stage6a.md",
-        "docs/agent-handoffs/bim-ifc-stage6b.md"
+        "docs/agent-handoffs/bim-ifc-stage6b.md",
+        "docs/agent-handoffs/bim-ifc-stage6c.md"
       ]
     },
     "documentation": {
