@@ -14,6 +14,7 @@
 #include "ComputerPlayer.h"
 #include "ComputerPlayerTerrain.h"
 #include <algorithm>
+#include <limits>
 
 namespace aiverse::game {
 
@@ -52,8 +53,10 @@ void ComputerPlayer::applyRulesConfig(GameCore& m) {
         for (auto& t : m.rules().types)
             if (t.worker) for (auto& g : t.gathers) if (g.time.raw > 0) rate = fxMax(rate, g.carry / g.time);
         if (rate.raw > 0 && rate < Fixed::fromRatio(7, 10)) {
-            const int want = (Fixed::fromInt(10) / rate).toInt();
-            cfg_.workersPerBase = std::clamp(want, cfg_.workersPerBase, std::max(cfg_.workersPerBase, int(m.rules().supplyCap.toInt()) / 4));
+            const int64_t want = (Fixed::fromInt(10) / rate).toInt();
+            const int64_t cap = std::min<int64_t>(m.rules().supplyCap.toInt() / 4, std::numeric_limits<int>::max());
+            const int64_t upper = std::max<int64_t>(cfg_.workersPerBase, cap);
+            cfg_.workersPerBase = static_cast<int>(std::clamp<int64_t>(want, cfg_.workersPerBase, upper));
         }
     }
     if (a.firstAttackArmy >= 0) cfg_.firstAttackArmy = a.firstAttackArmy;
