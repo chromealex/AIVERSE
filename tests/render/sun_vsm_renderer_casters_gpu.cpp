@@ -16,6 +16,8 @@
 #include "engine/render/ModelVertexStreamOverride.h"
 #include "engine/render/TerraWeaveForestAdapter.h"
 #include "engine/world/TerraWeaveForestScene.h"
+#include "engine/world/WorldScene.h"
+#include "engine/pack/Sha256.h"
 #include "engine/character/vivid/GpuActorStream.h"
 #include "engine/render/Animation.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
@@ -60,6 +62,7 @@ struct Fixture {
     std::unique_ptr<Model> combinedVividModel;
     std::unique_ptr<terraweave::ArborForestAdapter> finiteWindForest;
     std::unique_ptr<terraweave::TerraWeaveForestScene> finiteForestScene,finiteAsyncForestScene;
+    std::unique_ptr<world::WorldScene> finiteForestWorld;
     vivid::GpuActorStream combinedVividActor;
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
@@ -1257,6 +1260,103 @@ struct Fixture {
         AIVERSE_TEST_CHECK(restored.second==1);
     }
 
+    // Real hashed WorldScene asset stream. All authored terrain and
+    // obstacles must be published before the independent forest residency
+    // is eligible for partial-page exclusion.
+    void finiteWorldForestOwner(){
+        const std::string first=R"({"terrain":{"resolution":2,"heights":[0,0,0,0]}})";
+        const std::string second=R"({"terrain":{"resolution":2,"heights":[1,1,1,1]}})";
+        const auto digest=[](const std::string& bytes){
+            const auto h=pack::sha256(bytes.data(),bytes.size());
+            return pack::toHex(h.data(),h.size());
+        };
+        auto manifest=Json::parse(R"({"async":true,"cellSize":16,"maxResidentChunks":2,
+            "maxResidentBytes":2097152,"maxStagingBytes":2097152,
+            "chunks":[{"cell":[0,0,0],"file":"a.json","reservedBytes":524288},
+                      {"cell":[1,0,0],"file":"b.json","reservedBytes":524288}],
+            "terraweaveForest":{"hierarchicalWind":true,"retainLumaCasterGeometry":true,
+                "explicitRigidLod":true,"lumaImpostorCasters":true,"asynchronous":false,
+                "chunkSizeCm":400,"radiusChunks":0,"maxResidentChunks":1,
+                "spacingCm":200,"densityPermille":1000,"reliefCm":0,
+                "sunVsmFinite":{"cells":[[0,0],[4,0]],"maxLocalWindPermille":50},
+                "species":[{"id":775,"branches":4,"minHeightCm":240,"maxHeightCm":260,
+                            "trunkRadiusCm":12,"leafRadiusCm":35,"biomeMask":127}]
+            }})");
+        manifest.set("assets",Json::parse(std::string("{\"a.json\":\"")+digest(first)+
+            "\",\"b.json\":\""+digest(second)+"\"}"));
+        finiteForestWorld=std::make_unique<world::WorldScene>(manifest,
+            [first,second](const std::string& path,std::string& bytes){
+                if(path=="a.json"){bytes=first;return true;}
+                if(path=="b.json"){bytes=second;return true;}
+                return false;
+            });
+        auto& world=*finiteForestWorld;
+        auto& forest=*world.forestScene();
+        const Vec3 left{2_fx,{},2_fx},right{18_fx,{},2_fx};
+        auto load=[&](Vec3 observer,int radius,size_t count){
+            for(int i=0;i<500;++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+                try{world.update(gpu,std::span<const Vec3>(&observer,1),radius);}
+                catch(...){gpu.endFrame();throw;}
+                gpu.endFrame();complete();
+                if(world.status().ready==count)return;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            AIVERSE_TEST_CHECK(false);
+        };
+        renderer.setSceneWind({});
+        auto submit=[&](bool expected,bool stale=false){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            SunVsmEnvelopeBuilder proof;
+            const bool bounded=world.appendSunVsmResidentBounds(proof,{},16,gpu,renderer.sceneWind());
+            AIVERSE_TEST_CHECK(bounded==(expected||stale));
+            SunVsmWorldBounds bounds;
+            if(bounded){
+                AIVERSE_TEST_CHECK(proof.finish(bounds));
+                AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(bounds.lo,bounds.hi));
+            }
+            if(stale)world.setVegetationPresentationTick(forest.presentationTick()+1);
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(400+world.lumaAuthoredGeometryRevision(),1,false,32));
+            world.draw(renderer,{},16);
+            renderer.render(output,&prisma);
+            const auto* pages=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(pages);
+            const auto stats=pages->stats().roster;
+            AIVERSE_TEST_CHECK(stats.complete==expected);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return std::make_pair(bounds,stats.excludedSources);
+        };
+        load(left,0,1);
+        AIVERSE_TEST_CHECK(!world.sunVsmForestLandscapeReady());
+        submit(false);complete();
+        load(left,1,2);
+        AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady());
+        AIVERSE_TEST_CHECK(!world.completeHybridAoCoverage(1024));
+        SunVsmEnvelopeBuilder vertical;
+        AIVERSE_TEST_CHECK(!world.appendSunVsmResidentBounds(vertical,{0,1,0},16,gpu,renderer.sceneWind()));
+        const auto initial=submit(true);complete();
+        AIVERSE_TEST_CHECK(initial.second==1);
+        submit(false,true);complete(); // stale owner frame
+        load(right,1,2); // authored terrain unchanged, forest residency changes
+        AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady());
+        AIVERSE_TEST_CHECK(forest.stats().instances==4);
+        for(const auto& batch:forest.visibleBatches())
+            for(const auto& v:batch.instances)AIVERSE_TEST_CHECK(v.heightCm==100);
+        const auto moved=submit(true);complete();
+        AIVERSE_TEST_CHECK(moved.second==1&&sunVsmSamePoint(initial.first.lo,moved.first.lo)&&
+            sunVsmSamePoint(initial.first.hi,moved.first.hi));
+        load(right,0,1); // loss of an authored landscape source
+        AIVERSE_TEST_CHECK(!world.sunVsmForestLandscapeReady());
+        submit(false);complete();
+        load(right,1,2);
+        AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady());
+        const auto restored=submit(true);complete();
+        AIVERSE_TEST_CHECK(restored.second==1&&sunVsmSamePoint(initial.first.lo,restored.first.lo)&&
+            sunVsmSamePoint(initial.first.hi,restored.first.hi));
+    }
+
     void certifiedWindReceiver(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
         Material mat;mat.doubleSided=true;mat.vertexColors=false;
@@ -1951,6 +2051,7 @@ struct Fixture {
         finiteForestWindReceiver();
         finiteForestSceneOwner();
         finiteForestSceneOwner(true);
+        finiteWorldForestOwner();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -1988,6 +2089,7 @@ struct Fixture {
         if(finiteWindForest)finiteWindForest->releaseModels(gpu);
         if(finiteForestScene)finiteForestScene->releaseModels(gpu);
         if(finiteAsyncForestScene){finiteAsyncForestScene->shutdownAsync();finiteAsyncForestScene->releaseModels(gpu);}
+        if(finiteForestWorld)finiteForestWorld->shutdown(gpu);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);
