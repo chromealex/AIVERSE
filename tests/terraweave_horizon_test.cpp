@@ -382,9 +382,12 @@ int main() {
     TerraWeaveHorizonScene scene(terrain,climate,settings);
     AIVERSE_TEST_CHECK(!scene.ready());
     AIVERSE_TEST_CHECK(!scene.lumaForestCastersEnabled()&&!scene.lumaForestCasterReady());
+    aiverse::render::SunVsmWorldBounds vsmBounds;
+    AIVERSE_TEST_CHECK(!scene.sunVsmResidentCasterBounds({},vsmBounds));
     const auto lumaRevision=scene.lumaPresentationRevision();
     scene.configureLumaForestCasters(true);
     AIVERSE_TEST_CHECK(scene.lumaForestCastersEnabled()&&!scene.lumaForestCasterReady()&&scene.lumaPresentationRevision()!=lumaRevision);
+    AIVERSE_TEST_CHECK(!scene.sunVsmResidentCasterBounds({},vsmBounds));
     const auto windRevision=scene.lumaPresentationRevision();
     scene.setPresentationTick(42);
     AIVERSE_TEST_CHECK(scene.lumaPresentationRevision()!=windRevision);

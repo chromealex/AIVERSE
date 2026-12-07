@@ -13,6 +13,7 @@
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 #include "engine/world/TerraWeaveHorizonArchive.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/SunShadowRigidPose.h"
 #include "engine/world/AsyncChunkStream.h"
 #include "engine/render/TerraWeaveForestAdapter.h"
 #include <atomic>
@@ -720,6 +721,49 @@ public:
                 ++runtime_.fullUploadCount;
                 return true;
             },[](world::Cell){});
+    }
+
+    // Resident-only proof: never interpret a camera-selected region as
+    // the complete authored world. A host must separately certify coverage
+    // and absence of duplicate near-forest casters.
+    bool sunVsmResidentCasterBounds(ForestRenderOriginCm origin,
+            render::SunVsmWorldBounds& out) const {
+        if(!lumaForestCasterReady()||!activeBake_||!activeCell_||!requestedCell_||
+           *activeCell_!=*requestedCell_||origin.y!=0||
+           origin.x < -kWorldLimitCm||origin.x > kWorldLimitCm||
+           origin.z < -kWorldLimitCm||origin.z > kWorldLimitCm||
+           (transition_.model&&transitionRevision_==sourceRevision_&&
+            settings_.regionTransitionMs&&transitionFraction()<1.f))return false;
+        const auto macroWind=sampleForestWindField(
+            windField_.get(),lastObserver_.x,lastObserver_.z,wind_);
+        if(macroWind.branchFlexPermille>0&&macroWind.maxLeanMilliDegrees>0&&
+           (macroWind.xCmPerSec||macroWind.zCmPerSec||
+            (exactSpatialWindField_&&windField_&&windFieldHasWind_)))return false;
+        const auto& m=*model_;
+        const auto& mat=m.materials[1];
+        if(mat.shaderGraph||mat.shading!=render::ShadingModel::Unlit||
+           mat.alpha!=render::AlphaMode::Mask||mat.vertexColors||mat.transparent||
+           mat.baseTex!=0||mat.baseColor.w!=1.f||mat.alphaCutoff!=.5f||
+           m.batching.autoLod||m.geometryPoolPage||!m.clips.empty())return false;
+        const auto world=render::mat4::translate({
+            float(originXcm_-origin.x)*.01f,0.f,float(originZcm_-origin.z)*.01f});
+        render::SunVsmWorldBounds rigid;
+        if(!render::sunVsmRigidPoseBounds(m,world,m.bindWorld,rigid))return false;
+        render::SunVsmEnvelopeBuilder proof;
+        for(size_t n=0;n<m.nodes.size();++n){
+            const auto& node=m.nodes[n];
+            if(node.runtimeMutable)return false;
+            if(node.mesh<0)continue;
+            const auto& mesh=m.meshes[size_t(node.mesh)];
+            if(!mesh.lods.empty())return false;
+            for(const auto& p:mesh.primitives){
+                if(p.material==0)continue;
+                if(p.material!=1||!p.indexCount||p.indexCount%3||!p.vertexCount||
+                   !p.variantMaterial.empty()||
+                   !proof.append({p.boundsMin,p.boundsMax},world*m.bindWorld[n]))return false;
+            }
+        }
+        return proof.finish(out);
     }
 
     void submit(render::Renderer3D& renderer,ForestRenderOriginCm origin = {}) const {
