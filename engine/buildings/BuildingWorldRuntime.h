@@ -14,6 +14,7 @@
 #include "engine/buildings/BuildingGraphDiagnosticsJson.h"
 #include "engine/buildings/BuildingGraphMonitor.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
+#include "engine/buildings/BuildingLiftAuthoredModels.h"
 #include "engine/buildings/BuildingModuleTypes.h"
 #include "engine/scene/SceneCollisionNamespaces.h"
 #include <algorithm>
@@ -1118,6 +1119,20 @@ public:
                                     error,s->shell.get(),{},&s->liftRender))return false;
         view.setBuildingRenderOwner(id,s->renderer);
         if(error)error->clear();return true;
+    }
+    template<class SceneView>
+    bool prepareAuthoredGraphicsFromGlb(uint64_t id,gfx::Device& device,render::Renderer3D& renderer,
+        render::RenderDeviceLifetime::Lease lease,SceneView& view,const std::string& glb,
+        std::unique_ptr<render::Model> shell={},std::string* error=nullptr){
+        const auto* s=find(id);
+        if(!s||!s->authoredResource||!s->importedStatics||!ready()||
+           s->status!=Status::Active||s->physics.pendingGraphs()||!graphicsDetached(*s))
+            return fail(error,"Imported graphics activation unavailable");
+        BuildingLiftRenderState::AuthoredModels models;
+        if(!loadAuthoredLiftModels(glb,*s->authoredResource,s->authoredFeature,models,error))
+            return false;
+        return prepareAuthoredGraphics(id,device,renderer,std::move(lease),view,
+                                       std::move(models),std::move(shell),error);
     }
     template<class SceneView>
     bool retireGraphics(uint64_t id,SceneView& view,std::string* error=nullptr){
