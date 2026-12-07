@@ -4,6 +4,8 @@
 #pragma once
 #include "engine/world/TerraWeave.h"
 #include "engine/world/TerraWeavePhenology.h"
+#include "engine/world/VegetationOwnershipCatalog.h"
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -101,6 +103,8 @@ struct HorizonSurfaceSources {
     // Optional immutable seasonal appearance. CPU canopy sampling only;
     // ground height, authored biomes, near ownership and physics unchanged.
     CanopyPhenology phenology{};
+    // Optional fixed world ownership, captured by the same immutable worker snapshot.
+    std::shared_ptr<const VegetationOwnershipCatalog> vegetationOwnership;
 };
 
 struct HorizonBake {
@@ -391,6 +395,8 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
             source->biomeAt(x, z) : climateAt(terrain, biomes, x, z).biome;
     };
     const auto canopyAllowed = [&](int64_t x, int64_t z) {
+        if(source&&source->vegetationOwnership&&
+           !source->vegetationOwnership->owns(VegetationOwner::Horizon,x,z))return false;
         return !source || !source->allowsCanopyAt ||
                source->allowsCanopyAt(x, z);
     };
@@ -454,7 +460,10 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
     const uint32_t atlasSide=horizon_detail::checkedSquareRootCeil(
                                  possible*s.orientationViews)*s.atlasTilePixels;
     out.atlasWidth=atlasSide;out.atlasHeight=atlasSide;
+    // Old bakes have no ownership provenance; conservatively rebuild all
+    // canopy samples whenever an explicit partition is supplied.
     const bool compatible = previous && !edited.empty() &&
+        (!source||!source->vegetationOwnership) &&
         previous->cameraXcm==cameraXcm && previous->cameraZcm==cameraZcm &&
         previous->originXcm==out.originXcm &&
         previous->originZcm==out.originZcm &&

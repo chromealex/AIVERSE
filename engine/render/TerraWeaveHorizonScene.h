@@ -155,7 +155,7 @@ public:
                     const bool seasonalSource=surface &&
                         surface->phenology!=CanopyPhenology{};
                     const bool diskAllowed=archive && !dirtySource &&
-                        !seasonalSource &&
+                        !seasonalSource && (!surface||!surface->vegetationOwnership) &&
                         (!surface || archive->authoredContentHash!=0);
                     const uint64_t fingerprint=diskAllowed ?
                         horizonArchiveFingerprint(terrain_,biomes_,settings_,
@@ -244,6 +244,11 @@ public:
     // remains in place until a replacement is uploaded.
     void setSurfaceSources(std::shared_ptr<const HorizonSurfaceSources> source,
                            std::span<const RectCm> edited = {}) {
+        const auto nextOwnership=source?source->vegetationOwnership:nullptr;
+        const bool changedOwnership=nextOwnership!=vegetationOwnership_;
+        if(changedOwnership){vegetationOwnership_=nextOwnership;ownershipPublicationPending_=true;}
+        // Never patch an atlas baked under a different ownership partition.
+        if(ownershipPublicationPending_)edited={};
         auto generation=std::make_shared<SourceGeneration>();
         generation->revision=++sourceRevision_; // owner-thread only
         ++lumaPresentationRevision_;
@@ -302,6 +307,7 @@ public:
             "TerraWeave Horizon archive store must be set before update");
         archiveStore_=std::move(store);
     }
+    const std::shared_ptr<const VegetationOwnershipCatalog>& vegetationOwnership()const noexcept{return vegetationOwnership_;}
     const TerrainSettings& terrainSettings() const {return terrain_;}
     const BiomeSettings& biomeSettings() const {return biomes_;}
     const HorizonSettings& settings() const {return settings_;}
@@ -481,6 +487,7 @@ public:
         const world::Cell desired{
             static_cast<int32_t>(wantedX),0,static_cast<int32_t>(wantedZ)
         };
+        if(activeRevision_==sourceRevision_)ownershipPublicationPending_=false;
         requestedCell_=desired; // updated before cache, fast-return or worker paths
         // Source revisions invalidate cached geometry. Cached entries
         // can only be retired on the owning gfx::Device thread.
@@ -849,6 +856,10 @@ public:
 
     void submit(render::Renderer3D& renderer,ForestRenderOriginCm origin = {},bool certifiedCanopy=false) const {
         if(!model_)return;
+        // Do not display old forest cards after ownership moves to Forest.
+        // A pending partition replacement also suppresses the old terrain
+        // proxy until the coherent model is published.
+        if(ownershipPublicationPending_&&activeRevision_!=sourceRevision_)return;
         // Prevent a stale proxy drawing after a long camera teleport while
         // the worker prepares the next region. Keep small relocations visible
         // because the same 12km proxy still safely covers that observer.
@@ -1327,6 +1338,8 @@ private:
     // Worker snapshots still use acquire/release atomic shared_ptr free functions.
     std::shared_ptr<const SourceGeneration> sources_{};
     uint64_t sourceRevision_=0; // update thread only
+    std::shared_ptr<const VegetationOwnershipCatalog> vegetationOwnership_;
+    bool ownershipPublicationPending_=false;
     mutable std::mutex cacheMutex_;
     std::map<world::Cell,CacheEntry> cache_;
     uint64_t cacheTick_=0; // protected by cacheMutex_

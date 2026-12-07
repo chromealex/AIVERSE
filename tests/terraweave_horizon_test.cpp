@@ -89,6 +89,23 @@ int main() {
     AIVERSE_TEST_CHECK(bake.atlasWidth==bake.atlasHeight);
     AIVERSE_TEST_CHECK(bake.atlasRgba.size()==size_t(bake.atlasWidth)*bake.atlasHeight*4);
     AIVERSE_TEST_CHECK(!bake.clusters.empty());
+    {
+        HorizonSurfaceSources owned;
+        const VegetationOwnershipRect domain{-1000000,-1000000,1000000,1000000};
+        const std::vector<VegetationOwnershipGroup> groups{{1,domain,VegetationOwner::Forest}};
+        auto catalog=VegetationOwnershipCatalog::build(1,domain,groups);
+        AIVERSE_TEST_CHECK(catalog);
+        owned.vegetationOwnership=std::make_shared<const VegetationOwnershipCatalog>(*catalog);
+        const auto filtered=bakeHorizon(terrain,climate,settings,0,0,&owned);
+        AIVERSE_TEST_CHECK(filtered.clusters.empty());
+        AIVERSE_TEST_CHECK(filtered.terrainVertices.size()==bake.terrainVertices.size());
+        const std::vector<VegetationOwnershipGroup> far{{1,domain,VegetationOwner::Horizon}};
+        auto farCatalog=VegetationOwnershipCatalog::build(2,domain,far);
+        AIVERSE_TEST_CHECK(farCatalog);
+        owned.vegetationOwnership=std::make_shared<const VegetationOwnershipCatalog>(*farCatalog);
+        const auto restored=bakeHorizon(terrain,climate,settings,0,0,&owned);
+        AIVERSE_TEST_CHECK(restored.atlasRgba==bake.atlasRgba);
+    }
     AIVERSE_TEST_CHECK(bake.terrainVertices.size()==13*13);
     for(const auto& cluster:bake.clusters) {
         AIVERSE_TEST_CHECK(cluster.atlasX+cluster.atlasSize<=bake.atlasWidth);
