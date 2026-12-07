@@ -89,6 +89,24 @@ public:
                !same(it->second.bounds,l.bounds)||!desired.contains(id))return fail();
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
+        // Conservative translational swept AABB against external geometry.
+        // Own shaft/cabin/door boxes are excluded only after all leases
+        // above have been generation-validated. Contact without penetration
+        // is allowed. A foreign triangle is conservatively its indexed AABB.
+        for(auto id:changed){
+            const auto& a=leases_.at(id).bounds;
+            const auto& b=desired.at(id);
+            const world::Bounds sweep{
+                {fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),fxMin(a.min.z,b.min.z)},
+                {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),fxMax(a.max.z,b.max.z)}};
+            for(auto other:spatial_->query(sweep)){
+                if(leases_.contains(other))continue;
+                const auto& c=spatial_->colliders().at(other).bounds;
+                if(sweep.min.x<c.max.x&&sweep.max.x>c.min.x&&
+                   sweep.min.y<c.max.y&&sweep.max.y>c.min.y&&
+                   sweep.min.z<c.max.z&&sweep.max.z>c.min.z)return fail();
+            }
+        }
         if(changed.empty()){published_=std::move(frame);return true;}
         std::vector<world::BoxUpdate> updates;updates.reserve(changed.size());
         for(auto id:changed)updates.push_back({id,leases_.at(id).generation,desired.at(id)});
