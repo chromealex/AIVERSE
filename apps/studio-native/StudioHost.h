@@ -10,6 +10,7 @@
 #include "apps/studio-native/StudioMarkupReviewedDraft.h"
 #include "apps/studio-native/StudioMarkupFrameDelivery.h"
 #include "apps/studio-native/StudioMarkupAgentRequest.h"
+#include "apps/studio-native/StudioMarkupFreshRecheck.h"
 #if !defined(NDEBUG)
 #include "apps/studio-native/StudioMarkupNativeIdentity.h"
 #endif
@@ -458,7 +459,10 @@ private:
     };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
-    StudioMarkupAgentReview markupAgentReview_,markupRecheckReview_;
+    StudioMarkupAgentReview markupAgentReview_,markupRecheckReview_,markupFreshArmReview_;
+    StudioMarkupFreshRecheck markupFreshRecheck_;
+    std::string saveFreshMarkupReceipt(StudioPreviewWebOwners::View sender,bool focused,const std::string& surface,
+        const GameMarkupPreview& preview,markup::FrameKey key,const std::string& captureId);
     bool markupAgentConfirming_=false;
 #if !defined(NDEBUG)
     std::optional<std::string> gameMarkupLaunchHash_;
@@ -494,7 +498,7 @@ private:
     std::string sceneMarkupError_;
     void closeSceneMarkup();
     void pollSceneMarkup();
-    Json sceneMarkupCommand(const Json& params);
+    Json sceneMarkupCommand(const Json& params,StudioPreviewWebOwners::View sender,bool senderFocused);
     Json playReview_;
     Json agentPlayReview_;
     NativeViewportPlacement placement_{}, gamePlacement_{}, fxPlacement_{};

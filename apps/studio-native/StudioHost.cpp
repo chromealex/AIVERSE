@@ -118,10 +118,18 @@ Json markupAgentRuns(const std::string& project,const std::string& feedback,cons
             Json entry=Json::object();
             entry.set("captureId",Json::string(check.captureId));
             entry.set("verdict",Json::string(std::string(StudioMarkupAgentJournal::verdictName(check.verdict))));
-            entry.set("provenance",Json::string("user-confirmed-archive"));
+            entry.set("provenance",Json::string(check.nativeFresh?"user-confirmed-native-fresh":"user-confirmed-archive"));
             rechecks.push(std::move(entry));
         }
         row.set("rechecks",std::move(rechecks));
+        Json fresh=Json::array();
+        for(const auto& capture:run.freshCaptures){
+            Json entry=Json::object();
+            entry.set("captureId",Json::string(capture.captureId));
+            entry.set("frame",Json::string(StudioMarkupAgentJournal::frameStamp(capture.frame)));
+            fresh.push(std::move(entry));
+        }
+        row.set("freshCaptures",std::move(fresh));
         rows.push(std::move(row));
     }
     return rows;
@@ -1058,6 +1066,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         return;
     }
     sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;
+    markupFreshRecheck_.clear();markupFreshArmReview_.clear();markupRecheckReview_.clear();
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -1132,6 +1141,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     buildingGraphOverlayScene_=0;rebuildOverlay();
     session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
     clearPlayReviews();
+    markupFreshRecheck_.cancelCapture("game");
     gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
     gameMarkupScope_.reset();
@@ -1151,6 +1161,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     gameFrameTime_ = 0;
 }
 void StudioHost::stopGame() {
+    markupFreshRecheck_.cancelCapture("game");
     gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
     gameMarkupScope_.reset();
@@ -1209,6 +1220,7 @@ void StudioHost::restartGame() {
         throw std::runtime_error("Select a player on the current map before restarting");
     auto plan=studioGameLaunch(session_->workspace(),old.map.has_value(),old.localSeat);
     plan.camera=old.camera;
+    markupFreshRecheck_.cancelCapture("game");
     gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
     gameMarkupScope_.reset();
@@ -1271,6 +1283,7 @@ void StudioHost::tickGame() {
     gameFrameTime_ = now;
     if (!game_) {gameMarkupPreview_.reset();session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});return;}
     game_->pollMarkupCapture();
+    if(!game_->markupActive())markupFreshRecheck_.cancelCapture("game");
 #if !defined(NDEBUG)
     if(!game_->markupActive()||(gameMarkupScope_&&gameMarkupScope_->runtimeEpoch!=game_->runtimeEpoch()))
         gameMarkupScope_.reset();
@@ -5338,6 +5351,7 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
 
 // Methods the host answers itself (windows, native views, game, dialogs). False: StudioSession's.
 void StudioHost::closeSceneMarkup() {
+    markupFreshRecheck_.cancelCapture("scene");
     if(!sceneMarkup_)return;
     const auto pending=sceneMarkup_->readback;
     sceneMarkup_.reset();
@@ -5380,7 +5394,24 @@ void StudioHost::pollSceneMarkup() {
         sceneMarkupError_="Scene MARKUP capture timed out.";closeSceneMarkup();
     }
 }
-Json StudioHost::sceneMarkupCommand(const Json& params) {
+std::string StudioHost::saveFreshMarkupReceipt(StudioPreviewWebOwners::View sender,bool focused,
+    const std::string& surface,const GameMarkupPreview& preview,markup::FrameKey key,const std::string& captureId) {
+    const auto project=session_->workspace().project.dir;
+    auto intent=markupFreshRecheck_.take(sender,focused,project,surface,preview.lease,preview.id,key,platform_.now());
+    if(!intent)return "Reviewed feedback saved locally.";
+    try{
+        auto history=localMarkupHistory(project);
+        const auto original=history.load(intent->feedback);
+        const auto candidate=history.load(captureId);
+        if(original.surface!=surface||candidate.surface!=surface||!candidate.finalPng.empty()||
+           captureId==intent->feedback)throw std::runtime_error("MARKUP fresh capture scope changed");
+        StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).recordFreshCapture(intent->run,intent->feedback,{captureId,key});
+        return "Reviewed feedback saved with native post-exit capture receipt. Open MARKUP History and refresh; verdict is still pending.";
+    }catch(...){
+        return "Reviewed feedback saved, but native capture receipt could not be recorded. Re-arm and capture again, or use manual archive review.";
+    }
+}
+Json StudioHost::sceneMarkupCommand(const Json& params,StudioPreviewWebOwners::View sender,bool senderFocused) {
     if(projectLoading_||!session_)throw std::runtime_error("Scene is loading");
     pollSceneMarkup();
     const auto action=params.getStr("action");
@@ -5417,6 +5448,7 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
         const double now=platform_.now();
         sceneMarkup_=SceneMarkupSession{document,std::to_string(++sceneMarkupSerial_),now+5,now+15,pending,{},{},std::move(selection)};
         sceneMarkupError_.clear();
+        (void)markupFreshRecheck_.begin(sender,senderFocused,session_->workspace().project.dir,"scene",sceneMarkup_->lease,now);
     } else {
         const auto lease=params.getStr("lease");
         if(!sceneMarkup_||lease.empty()||lease!=sceneMarkup_->lease) {
@@ -5504,6 +5536,7 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                     const auto id=std::to_string(++gameMarkupPreviewSerial_);
                     result.set("previewId",Json::string(id));result.set("text",Json::string(scrubbed));
                     cache=GameMarkupPreview{lease,id,std::move(scrubbed),std::move(png)};
+                    (void)markupFreshRecheck_.preview(sender,senderFocused,session_->workspace().project.dir,"scene",lease,id,frame.image.key,platform_.now());
                 }
             } else if(action=="historyList"||action=="historyOpen"||action=="historyDelete") {
                 result=markupHistoryRead(session_->workspace().project.dir,params);
@@ -5512,8 +5545,9 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                     throw std::runtime_error("Prepare and review a new Scene MARKUP preview first");
                 if(action=="historySave"){
                     auto history=localMarkupHistory(session_->workspace().project.dir);
-                    result.set("historyId",Json::string(history.save({"scene",cache->text,cache->png})));
-                    result.set("message",Json::string("Reviewed feedback saved locally."));
+                    const auto captureId=history.save({"scene",cache->text,cache->png});
+                    result.set("historyId",Json::string(captureId));
+                    result.set("message",Json::string(saveFreshMarkupReceipt(sender,senderFocused,"scene",*cache,frame.image.key,captureId)));
                 } else if(action=="copyText") {
                     platform::setClipboardText(cache->text);
                     result.set("message",Json::string("Text clipboard write requested. Select the preview text if unavailable."));
@@ -6270,6 +6304,48 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         });
         if(!sender||!senderFocused||!params["historyId"].isString()||!StudioMarkupHistory::validId(id))
             return answer([&]()->Json{throw std::runtime_error("Select a local MARKUP record in the focused Studio panel");});
+        if(action=="historyRecheckArm"||action=="historyRecheckCancel")return answer([&]{
+            if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP confirmation");
+            Json result=Json::object();
+            if(action=="historyRecheckCancel"){
+                markupFreshRecheck_.retire(sender);
+                result.set("message",Json::string("Pending native recheck intent cancelled for this view."));return result;
+            }
+            const auto runId=params.getStr("agentRunId");
+            if(!params["agentRunId"].isString()||!StudioMarkupAgentJournal::validRunId(runId))
+                throw std::runtime_error("Choose a completed MARKUP agent run");
+            const auto validate=[&]{
+                session_->pollMarkupAgentOutcome();
+                const auto original=localMarkupHistory(project).load(id);
+                const auto run=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).load(runId);
+                if(run.feedback!=id||run.state!=StudioMarkupAgentJournal::State::Exited||
+                   run.freshCaptures.size()>=StudioMarkupAgentJournal::MaxFreshCaptures||
+                   run.rechecks.size()>=StudioMarkupAgentJournal::MaxRechecks)
+                    throw std::runtime_error("MARKUP recheck run scope, state or quota changed");
+                if((original.surface=="game"&&game_&&game_->markupActive())||
+                   (original.surface=="scene"&&sceneMarkup_))
+                    throw std::runtime_error("Close the existing MARKUP capture before arming a fresh one");
+                return original.surface;
+            };
+            const auto surface=validate();
+            const auto binding="fresh-recheck:"+runId+":"+surface;
+            const auto token=markupFreshArmReview_.issue(sender,project,id,binding);
+            if(!token)throw std::runtime_error("Cannot prepare native recheck intent");
+            struct ConfirmationGuard {
+                bool& busy;explicit ConfirmationGuard(bool& b):busy(b){busy=true;}
+                ~ConfirmationGuard(){busy=false;}
+            } guard(markupAgentConfirming_);
+            if(!platform_.confirmDiscardChanges("Arm fresh MARKUP recheck?",
+                "Reproduce the original defect and start a new "+surface+" MARKUP capture within two minutes. Review and save the redacted feedback. This replaces any pending recheck intent; it does not save a verdict.","Arm capture")){
+                markupFreshArmReview_.clear();result.set("cancelled",Json::fromBool(true));return result;
+            }
+            if(!current()||!markupFreshArmReview_.consume(sender,project,id,*token,binding)||validate()!=surface||
+               !markupFreshRecheck_.arm(sender,project,id,runId,surface,platform_.now()))
+                throw std::runtime_error("MARKUP fresh recheck scope changed");
+            result.set("historyId",Json::string(id));
+            result.set("message",Json::string("Native recheck armed for "+surface+". Start a new MARKUP capture, review and save within two minutes, then refresh History."));
+            return result;
+        });
         if(action=="historyRecheckPreview"||action=="historyRecheckSave")return answer([&]{
             if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP confirmation");
             const auto runId=params.getStr("agentRunId"),captureId=params.getStr("captureId");
@@ -6285,13 +6361,16 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 const auto run=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).load(runId);
                 if(run.feedback!=id||run.state!=StudioMarkupAgentJournal::State::Exited)
                     throw std::runtime_error("MARKUP recheck run scope or state changed");
-                return candidate;
+                return std::make_pair(std::move(candidate),StudioMarkupAgentJournal::hasFreshCapture(run,captureId));
             };
-            const std::string binding="visual-recheck:"+runId+":"+captureId;
+            const auto reviewed=validate();
+            const bool fresh=reviewed.second;
+            const std::string binding="visual-recheck:"+runId+":"+captureId+(fresh?":native-fresh":":archive");
             Json result=Json::object();
             if(action=="historyRecheckPreview"){
                 markupRecheckReview_.clear();
-                const auto candidate=validate();
+                const auto& candidate=reviewed.first;
+                result.set("recheckProvenance",Json::string(fresh?"user-confirmed-native-fresh":"user-confirmed-archive"));
                 result.set("historyId",Json::string(id));
                 result.set("captureId",Json::string(captureId));
                 result.set("recheckImage",Json::string("data:image/png;base64,"+editor::base64Encode(candidate.png)));
@@ -6307,7 +6386,6 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             const auto token=params.getStr("recheckReviewId");
             if(!markupRecheckReview_.matches(sender,project,id,token,binding))
                 throw std::runtime_error("Review the exact archived capture before saving a verdict");
-            (void)validate();
             struct ConfirmationGuard {
                 bool& busy;explicit ConfirmationGuard(bool& b):busy(b){busy=true;}
                 ~ConfirmationGuard(){busy=false;}
@@ -6315,13 +6393,14 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             if(!platform_.confirmDiscardChanges("Save visual recheck verdict?",
                 "Original "+id.substr(0,12)+", capture "+captureId.substr(0,12)+", run "+runId.substr(0,12)+
                 ": "+std::string(StudioMarkupAgentJournal::verdictName(verdict))+
-                ". You confirm that you reviewed these exact archived images. Capture chronology and scenario equivalence are not verified.","Save verdict")){
+                (fresh?". Native post-exit capture receipt is present. Scenario equivalence is not verified.":
+                    ". You confirm review of these archived images. Capture chronology and scenario equivalence are not verified."),"Save verdict")){
                 markupRecheckReview_.clear();result.set("cancelled",Json::fromBool(true));return result;
             }
             if(!current()||!markupRecheckReview_.consume(sender,project,id,token,binding))
                 throw std::runtime_error("MARKUP recheck scope changed during confirmation");
-            (void)validate();
-            const bool added=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).addRecheck(runId,id,{captureId,verdict});
+            if(validate().second!=fresh)throw std::runtime_error("MARKUP capture provenance changed; review again");
+            const bool added=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).addRecheck(runId,id,{captureId,verdict,fresh});
             result.set("historyId",Json::string(id));
             result.set("agentRuns",markupAgentRuns(project,id,session_->markupAgentRunningId()));
             result.set("message",Json::string(added?"User visual verdict saved. No automatic defect closure.":"Identical visual verdict already saved."));
@@ -6458,7 +6537,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         }
         return answer([&]()->Json{throw std::runtime_error("Unknown MARKUP history operation");});
     }
-    if (method=="studio.sceneMarkup") return answer([&] { return sceneMarkupCommand(params); });
+    if (method=="studio.sceneMarkup") return answer([&] { return sceneMarkupCommand(params,sender,senderFocused); });
     if (method=="studio.gameMarkup") return answer([&] {
         if(!game_||params.getStr("expectedProject")!=session_->workspace().project.dir||
            params.getStr("expectedEpoch")!=std::to_string(game_->runtimeEpoch()))
@@ -6513,6 +6592,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             if(!game_->beginMarkupCapture())
                 throw std::runtime_error(game_->markupCaptureError().empty()?"MARKUP is already active. Close it or wait for its lease to expire.":game_->markupCaptureError());
             gameMarkupPreview_.reset();
+            (void)markupFreshRecheck_.begin(sender,senderFocused,session_->workspace().project.dir,"game",game_->markupLease(),platform_.now());
 #if !defined(NDEBUG)
             gameMarkupScope_.reset();
             gameMarkupOwner_=sender;
@@ -6539,6 +6619,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 throw std::runtime_error("MARKUP lease expired or changed");
             }
             if(action=="close") {
+                markupFreshRecheck_.cancelCapture("game");
                 gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
                 gameMarkupScope_.reset();
@@ -6740,6 +6821,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                         result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
                         gameMarkupPreview_=GameMarkupPreview{lease,std::move(id),std::move(scrubbed),std::move(png),std::move(inspectGate)};
                         gameMarkupPreview_->scrubTerms=draft.redactions.terms();
+                        (void)markupFreshRecheck_.preview(sender,senderFocused,session_->workspace().project.dir,"game",lease,gameMarkupPreview_->id,frame->key,platform_.now());
                     } else if(action=="inspect") {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId")||!params["ref"].isString())
@@ -6785,8 +6867,9 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                             throw std::runtime_error("Prepare and review a new MARKUP preview first");
                         if(action=="historySave"){
                             auto history=localMarkupHistory(session_->workspace().project.dir);
-                            result.set("historyId",Json::string(history.save({"game",gameMarkupPreview_->text,gameMarkupPreview_->png})));
-                            result.set("message",Json::string("Reviewed feedback saved locally."));
+                            const auto captureId=history.save({"game",gameMarkupPreview_->text,gameMarkupPreview_->png});
+                            result.set("historyId",Json::string(captureId));
+                            result.set("message",Json::string(saveFreshMarkupReceipt(sender,senderFocused,"game",*gameMarkupPreview_,frame->key,captureId)));
                         } else if(action=="copyText") {
                             platform::setClipboardText(gameMarkupPreview_->text);
                             result.set("message",Json::string("Text clipboard write requested. Select the preview text if clipboard is unavailable."));
@@ -7315,6 +7398,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
     markupAgentReview_.retire(sender);
     markupRecheckReview_.retire(sender);
+    markupFreshArmReview_.retire(sender);markupFreshRecheck_.retire(sender);
 #if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
     if(sender&&gameMarkupOwner_==sender){
         gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();gameMarkupOutcomeArchive_.reset();

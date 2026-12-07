@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun, StudioMarkupVisualVerdict } from '../types';
+import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun, StudioMarkupVisualVerdict, StudioMarkupRecheckProvenance } from '../types';
 import { StudioAlert, StudioButton, StudioEmptyState, StudioField, StudioInput, StudioSelect, StudioTextarea } from '../ui';
 import { filterMarkupHistory, type MarkupArchiveFilter } from './markupHistoryFilter';
 import './MarkupHistoryPanel.css';
@@ -9,7 +9,7 @@ type OpenRecord={id:string;surface:'game'|'scene';text:string;image:string;final
 type Action='historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview'|'historyAgentRuns';
 type AgentReview={recordId:string;id:string;prompt:string};
 type VisualDraft={runId:string;captureId:string;verdict:StudioMarkupVisualVerdict;
-  review?:{id:string;image:string;text:string}};
+  review?:{id:string;image:string;text:string;provenance:StudioMarkupRecheckProvenance}};
 const isId=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const isImage=(value:unknown):value is string=>typeof value==='string'&&value.startsWith('data:image/png;base64,');
 function runLabel(run:StudioMarkupAgentRun):string {
@@ -144,6 +144,20 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     }catch(e){if(token===generation.current)setError(String(e));}
     finally{if(token===generation.current){pending.current=false;setBusy(false);}}
   };
+  const freshIntent=async(runId:string,cancel=false)=>{
+    if(!project||!connected||pending.current||!record)return;
+    const token=generation.current,id=record.id;
+    pending.current=true;setBusy(true);setError('');setMessage('');
+    try{
+      const result=cancel
+        ?await invoke('studio.markupHistory',{expectedProject:project,historyId:id,action:'historyRecheckCancel'})
+        :await invoke('studio.markupHistory',{expectedProject:project,historyId:id,agentRunId:runId,action:'historyRecheckArm'});
+      if(token!==generation.current||result.cancelled)return;
+      if(!cancel&&result.historyId!==id)throw Error('Fresh capture intent scope changed');
+      setMessage(result.message??'');setVisualDraft(null);
+    }catch(e){if(token===generation.current)setError(String(e));}
+    finally{if(token===generation.current){pending.current=false;setBusy(false);}}
+  };
   const reviewVisual=async(save:boolean)=>{
     if(!project||!connected||pending.current||!record||!visualDraft||!isId(visualDraft.captureId)||
        visualDraft.captureId===record.id||!agentRuns.some(r=>r.id===visualDraft.runId&&r.state==='exited')||
@@ -163,9 +177,10 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
         setAgentRuns(result.agentRuns.slice(0,128));setVisualDraft(null);setMessage(result.message??'');
       }else{
         if(result.captureId!==draft.captureId||typeof result.recheckReviewId!=='string'||
-           !result.recheckReviewId||!isImage(result.recheckImage)||typeof result.recheckText!=='string')
+           !result.recheckReviewId||!isImage(result.recheckImage)||typeof result.recheckText!=='string'||
+           (result.recheckProvenance!=='user-confirmed-archive'&&result.recheckProvenance!=='user-confirmed-native-fresh'))
           throw Error('Invalid visual recheck preview');
-        setVisualDraft({...draft,review:{id:result.recheckReviewId,image:result.recheckImage,text:result.recheckText}});
+        setVisualDraft({...draft,review:{id:result.recheckReviewId,image:result.recheckImage,text:result.recheckText,provenance:result.recheckProvenance}});
       }
     }catch(e){if(token===generation.current){setError(String(e));setVisualDraft(null);}}
     finally{if(token===generation.current){pending.current=false;setBusy(false);}}
@@ -228,14 +243,25 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
               <span>{runLabel(run)}</span>
               {(run.rechecks??[]).map(check=><div key={check.captureId} className="au-stack">
                 <strong>Visual verdict: {check.verdict}</strong>
-                <span>Reviewed archive · {check.captureId.slice(0,12)} · user-confirmed</span>
+                <span>{check.provenance==='user-confirmed-native-fresh'?'Native post-exit capture':'Manual archive'} · {check.captureId.slice(0,12)} · user-confirmed</span>
                 {!captures.some(row=>row.id===check.captureId)&&<span>Capture not in current archive list; refresh to check availability.</span>}
                 <StudioInput aria-label="Visual recheck capture ID" value={check.captureId} readOnly/>
               </div>)}
-              {run.state==='exited'&&(run.rechecks?.length??0)<8&&
-                <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:'',verdict:'unresolved'})}>Review another capture</StudioButton>}
+              {(run.freshCaptures??[]).filter(c=>!(run.rechecks??[]).some(v=>v.captureId===c.captureId)).map(c=>
+                <div key={c.captureId} className="au-stack">
+                  <span>Native post-exit capture · verdict pending · {c.captureId.slice(0,12)}</span>
+                  <span>Frame {c.frame}</span>
+                  {captures.some(row=>row.id===c.captureId)?
+                    <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:c.captureId,verdict:'unresolved'})}>Review this capture</StudioButton>:
+                    <span>Refresh archive to check capture availability.</span>}
+                </div>)}
+              {run.state==='exited'&&(run.rechecks?.length??0)<8&&<div className="au-stack">
+                {(run.freshCaptures?.length??0)<8&&<StudioButton size="sm" disabled={busy} onClick={()=>void freshIntent(run.id)}>Arm fresh native capture</StudioButton>}
+                <StudioButton size="sm" disabled={busy} onClick={()=>void freshIntent(run.id,true)}>Cancel pending capture intent</StudioButton>
+                <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:'',verdict:'unresolved'})}>Review another capture</StudioButton>
+              </div>}
               {visualDraft?.runId===run.id&&<div className="au-stack">
-                <StudioAlert>Capture the same defect again in Game or Scene, save a reviewed MARKUP record and refresh this archive. Review the two exact archived images. Studio does not prove capture chronology or scenario equivalence.</StudioAlert>
+                <StudioAlert>Reproduce the same defect and save a reviewed Game or Scene capture. A native post-exit receipt is available only through the armed capture workflow. Scenario equivalence remains your judgment.</StudioAlert>
                 <StudioField label="Separate reviewed capture">
                   <StudioSelect aria-label="Visual recheck capture" value={visualDraft.captureId} disabled={busy}
                     onChange={e=>setVisualDraft({...visualDraft,captureId:e.target.value,review:undefined,verdict:'unresolved'})}>
@@ -250,6 +276,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
                     <figure><figcaption>Original · {record.id.slice(0,12)}</figcaption><img src={record.image} alt="Original reviewed defect"/></figure>
                     <figure><figcaption>Recheck · {visualDraft.captureId.slice(0,12)}</figcaption><img src={visualDraft.review.image} alt="Separate reviewed capture"/></figure>
                   </div>
+                  <StudioAlert>{visualDraft.review.provenance==='user-confirmed-native-fresh'?'Native post-exit capture receipt present.':'Manual archive comparison; chronology is not verified.'} This does not prove the same scenario or a fix.</StudioAlert>
                   <StudioTextarea aria-label="Recheck capture text" readOnly rows={5} value={visualDraft.review.text}/>
                   <StudioField label="Your visual verdict">
                     <StudioSelect aria-label="Visual verdict" value={visualDraft.verdict} disabled={busy}
