@@ -85,6 +85,7 @@ namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
     class GpuClusterCulling;
+    struct GpuPassConfig;
 }
 
 class GiMainGpuBridge;
@@ -997,6 +998,12 @@ public:
                            const strata::GpuMetadataScene& pooled,
                            const std::string& sourceKey);
     StrataPreviewStats strataPreviewStats() const { return strataPreviewStats_; }
+    // Explicit diagnostic view capture after beginScene, outside encoders.
+    // Main and current near sun view only; auxiliary callers must supply
+    // their own exact camera/dimensions rather than reuse the main view.
+    bool strataSpatialDiagnosticPass(const gfx::Device& device,
+        GpuIndexedPass pass,float errorPixels,uint32_t capacity,
+        strata::GpuPassConfig& out) const;
     // Optional VT sampling for built-in model material shaders. Resolver
     // returns the physical atlas/page-table domain for a given model and
     // material; it must only query existing GPU allocations (render thread).
