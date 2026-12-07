@@ -738,12 +738,13 @@ public:
             settings_.regionTransitionMs&&transitionFraction()<1.f))return false;
         const auto macroWind=sampleForestWindField(
             windField_.get(),lastObserver_.x,lastObserver_.z,wind_);
-        if(macroWind.branchFlexPermille>0&&macroWind.maxLeanMilliDegrees>0&&
-           (macroWind.xCmPerSec||macroWind.zCmPerSec||
-            (exactSpatialWindField_&&windField_&&windFieldHasWind_)))return false;
+        const bool gpuWind=macroWind.branchFlexPermille>0&&macroWind.maxLeanMilliDegrees>0&&
+            (macroWind.xCmPerSec||macroWind.zCmPerSec||
+             (exactSpatialWindField_&&windField_&&windFieldHasWind_));
+        if(gpuWind&&(exactSpatialWindField_||spatialWindVariation_))return false;
         const auto& m=*model_;
         const auto& mat=m.materials[1];
-        if(mat.shaderGraph||mat.shading!=render::ShadingModel::Unlit||
+        if((mat.shaderGraph&&mat.shaderGraph!=canopyWindGraph())||mat.shading!=render::ShadingModel::Unlit||
            mat.alpha!=render::AlphaMode::Mask||mat.vertexColors||mat.transparent||
            mat.baseTex!=0||mat.baseColor.w!=1.f||mat.alphaCutoff!=.5f||
            m.batching.autoLod||m.geometryPoolPage||!m.clips.empty())return false;
@@ -762,7 +763,8 @@ public:
                 if(p.material==0)continue;
                 if(p.material!=1||!p.indexCount||p.indexCount%3||!p.vertexCount||
                    !p.variantMaterial.empty()||
-                   !proof.append({p.boundsMin,p.boundsMax},world*m.bindWorld[n]))return false;
+                   !proof.append({p.boundsMin-render::float3{kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres},
+                       p.boundsMax+render::float3{kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres}},world*m.bindWorld[n]))return false;
             }
         }
         return proof.finish(out);
@@ -820,11 +822,11 @@ public:
         if(ok)for(const auto& box:prepared.omitted)
             if(!renderer.excludeSunVsmCasterSource(box.lo,box.hi)){ok=false;break;}
         if(!ok)renderer.rejectSunVsmCasterSource();
-        submit(renderer,origin);
+        submit(renderer,origin,ok);
         return ok;
     }
 
-    void submit(render::Renderer3D& renderer,ForestRenderOriginCm origin = {}) const {
+    void submit(render::Renderer3D& renderer,ForestRenderOriginCm origin = {},bool certifiedCanopy=false) const {
         if(!model_)return;
         // Prevent a stale proxy drawing after a long camera teleport while
         // the worker prepares the next region. Keep small relocations visible
@@ -919,6 +921,25 @@ public:
             if(materialFilter<0)
                 draw.persistentId=detail::hash2(xCm,zCm,
                     0x5445525241484c4fULL)|1u;
+            if(certifiedCanopy&&gpuWind&&materialFilter<0&&!blending){
+                // Only the canonical canopy graph is admitted. Ground
+                // remains noncasting and the ordinary draw is unchanged.
+                render::SunVsmEnvelopeBuilder local;
+                render::SunVsmWorldBounds bounds;
+                const render::float3 margin{kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres,kCanopyGpuWindMaxOffsetMetres};
+                bool valid=model->materials[1].shaderGraph==canopyWindGraph()&&
+                    model->nodes.size()==1&&model->meshes.size()==1;
+                if(valid)for(const auto& p:model->meshes[0].primitives)
+                    if(p.material==1&&!local.append({p.boundsMin-margin,p.boundsMax+margin}))valid=false;
+                if(valid&&local.finish(bounds)){
+                    draw.flags&=~uint32_t(render::kDrawStatic);
+                    draw.sunVsmImpostorCaster=true;
+                    draw.sunVsmSourceGeneration=sourceRevision_;
+                    draw.sunVsmAnimationRevision=lumaPresentationRevision_;
+                    draw.sunVsmAnimationBoundsMin=bounds.lo;
+                    draw.sunVsmAnimationBoundsMax=bounds.hi;
+                }else renderer.rejectSunVsmCasterSource();
+            }
             renderer.drawModel(draw);
         };
         if(transition_.model && transitionRevision_==sourceRevision_ &&

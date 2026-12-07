@@ -1770,8 +1770,18 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             const bool packedWind=mat.shaderGraph==wind::windRigGraph();
             const bool canopyCaster=impostor&&mat.shaderGraph==terraweave::canopyWindGraph();
             const bool windCaster=packedWind||canopyCaster;
+            // Horizon is a caster-only unlit canonical canopy. Do not
+            // broaden PBR colour receiver admission or arbitrary graphs.
+            const bool unlitCanopy=canopyCaster&&mat.shading==ShadingModel::Unlit&&
+                !mat.receiveShadow&&mat.alpha==AlphaMode::Mask&&!mat.transparent&&
+                !mat.vertexColors&&!mat.coverageFringe&&mat.team!=TeamMode::BaseAlpha&&
+                mat.team!=TeamMode::VertexAlpha&&mat.baseTex>=0&&
+                mat.baseColor.w==1.f&&mat.alphaCutoff==.5f&&
+                size_t(mat.baseTex)<m->images.size()&&
+                m->images[size_t(mat.baseTex)].uploadedAlphaVisibility&&
+                m->images[size_t(mat.baseTex)].uploadedAlphaVisibility->texture==m->images[size_t(mat.baseTex)].tex;
             if((mat.alpha!=AlphaMode::Opaque&&(!masked||!sunVsmAlphaEpoch_))||
-               (impostor&&(!masked||!sunVsmEquivalentCutout(mat)||packedWind))||
+               (impostor&&(!masked||(!sunVsmEquivalentCutout(mat)&&!unlitCanopy)||packedWind))||
                (mat.shaderGraph&&!windCaster)||(windHostLod&&!packedWind)||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
@@ -1783,9 +1793,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                (predeformed&&(windCaster||(skin&&!certifiedAnimation)))||
                (!predeformed&&mesh.deformable&&!shaderAnimation)||
                (windCaster&&(!certifiedWind||skin||prim.morphTargets||mat.vertexColors||
-                    mat.shading!=ShadingModel::Pbr||(packedWind&&dev_->maxFragmentTextureSlots()<15)))||
+                    (mat.shading!=ShadingModel::Pbr&&!unlitCanopy)||(packedWind&&dev_->maxFragmentTextureSlots()<15)))||
                (shaderAnimation&&((windCaster?!certifiedWind:!certifiedAnimation)||portable))||
-               ((predeformed||shaderAnimation)&&masked&&!sunVsmEquivalentCutout(mat))){
+               ((predeformed||shaderAnimation)&&masked&&!sunVsmEquivalentCutout(mat)&&!unlitCanopy)){
 
                 roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
             }
