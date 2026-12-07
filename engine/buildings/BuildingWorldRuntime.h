@@ -455,6 +455,43 @@ public:
     // AI must replan, while already-boarded riders remain in the checkpoint.
     struct AuthoredTripRequest {Entity actor{};uint32_t fromFloor=0,toFloor=0;};
     enum class AuthoredTripPhase:uint8_t {Unavailable,Queued,WaitingForCabin,EnterCabin,Ride,ExitCabin};
+    // A cross-floor route contains two real native walking paths plus an
+    // explicit lift trip. The motor must still traverse the door opening
+    // and pass admission/exit checks. Never splice in a vertical waypoint.
+    struct AuthoredTripPlan {
+        uint32_t fromFloor=0,toFloor=0;
+        uint64_t navRevision=0;
+        Vec3 fromLanding{},toLanding{};
+        std::vector<Vec3> walkToLanding,walkFromLanding;
+    };
+    bool planAuthoredTrip(uint64_t id,uint32_t fromFloor,uint32_t toFloor,
+                         Vec3 start,Vec3 fromLanding,Vec3 toLanding,Vec3 goal,
+                         AuthoredTripPlan& out)const{
+        const auto* s=find(id);
+        if(!authoredPassengerReady(s)||!s->authoredNavConfig||!s->def.regionalNavigation||
+           fromFloor==toFloor)return false;
+        const auto& lift=s->circulation.scene().host().lifts().at(s->authoredFeature);
+        if(lift.snapshot().phase==BuildingLiftPhase::Offline||
+           fromFloor>=lift.floorCount()||toFloor>=lift.floorCount()||
+           !validAuthoredLandingAnchor(*s,fromFloor,fromLanding)||
+           !validAuthoredLandingAnchor(*s,toFloor,toLanding))return false;
+        const auto& mesh=*s->def.regionalNavigation;
+        if(!mesh.built()||mesh.dirty())return false;
+        nav::Query query;query.yTolerance=Fixed::fromRatio(20,1000);
+        const auto fromPoly=mesh.locate(fromLanding,query.yTolerance);
+        const auto toPoly=mesh.locate(toLanding,query.yTolerance);
+        const auto startPoly=mesh.locate(start,query.yTolerance);
+        const auto goalPoly=mesh.locate(goal,query.yTolerance);
+        if(!fromPoly||!toPoly||!startPoly||!goalPoly||
+           mesh.rect(*fromPoly).y!=mesh.rect(*startPoly).y||
+           mesh.rect(*toPoly).y!=mesh.rect(*goalPoly).y)return false;
+        AuthoredTripPlan staged;
+        staged.fromFloor=fromFloor;staged.toFloor=toFloor;staged.navRevision=mesh.revision();
+        staged.fromLanding=fromLanding;staged.toLanding=toLanding;
+        if(!mesh.findPath(start,fromLanding,query,staged.walkToLanding)||
+           !mesh.findPath(toLanding,goal,query,staged.walkFromLanding))return false;
+        out=std::move(staged);return true;
+    }
     bool enqueueAuthoredTrip(uint64_t id,Entity actor,uint32_t fromFloor,uint32_t toFloor){
         auto* s=find(id);
         if(!authoredPassengerReady(s)||!sim_->world().alive(actor)||
@@ -1705,6 +1742,55 @@ private:
             state->graphAcknowledged=true;
         }
         return true;
+    }
+    // Landing anchors are explicitly supplied by the existing navigation
+    // owner, but must be on the exterior side of the actual authored door
+    // pair and match the cabin's clean floor height. This is a planning
+    // constraint only, not a certificate of body-volume passage.
+    static bool validAuthoredLandingAnchor(const Scene& s,uint32_t floor,Vec3 p){
+        if(!s.authoredResource)return false;
+        const auto& doc=*s.authoredResource;
+        const auto& motion=doc["motion"];
+        auto layout=BuildingLiftAuthoredLayout::read(motion,s.authoredFeature);
+        const auto pair=layout?layout->landingDoorPair(floor):std::nullopt;
+        if(!pair)return false;
+        const auto mm=[](int64_t n){return Fixed::fromRatio(n,1000);};
+        const auto& lift=s.circulation.scene().host().lifts().at(s.authoredFeature);
+        const auto y=lift.floorHeightMm(floor);
+        const auto tolerance=mm(20);
+        if(!y||fxAbs(p.y-mm(*y+motion["floorThicknessMm"].integer()))>tolerance)return false;
+        std::optional<world::Bounds> door;
+        for(const auto& row:doc["boxes"].items()){
+            const auto key=row["id"].str();
+            if(key!=pair->negative&&key!=pair->positive)continue;
+            const auto& nodes=motion["nodes"].items();
+            const auto n=std::find_if(nodes.begin(),nodes.end(),[&](const auto& node){
+                return node["id"].str()==key;
+            });
+            if(n==nodes.end())return false;
+            const auto& t=(*n)["closedMm"];
+            const Vec3 origin{mm(t[0].integer()),mm(t[1].integer()),mm(t[2].integer())};
+            for(const auto& box:row["boundsMm"].items()){
+                world::Bounds b{origin+Vec3{mm(box[0].integer()),mm(box[1].integer()),mm(box[2].integer())},
+                    origin+Vec3{mm(box[3].integer()),mm(box[4].integer()),mm(box[5].integer())}};
+                if(!door)door=b;else expand(*door,b);
+            }
+        }
+        if(!door)return false;
+        const auto& xz=motion["platformXZMm"];
+        const auto cx=(mm(xz[0].integer())+mm(xz[2].integer()))/2;
+        const auto cz=(mm(xz[1].integer())+mm(xz[3].integer()))/2;
+        const auto reach=Fixed::fromInt(2);
+        if(pair->alongX){
+            if(p.x<door->min.x||p.x>door->max.x)return false;
+            if(cz>door->max.z)return p.z<=door->min.z&&door->min.z-p.z<=reach&&p.z<mm(xz[1].integer());
+            if(cz<door->min.z)return p.z>=door->max.z&&p.z-door->max.z<=reach&&p.z>mm(xz[3].integer());
+        }else{
+            if(p.z<door->min.z||p.z>door->max.z)return false;
+            if(cx>door->max.x)return p.x<=door->min.x&&door->min.x-p.x<=reach&&p.x<mm(xz[0].integer());
+            if(cx<door->min.x)return p.x>=door->max.x&&p.x-door->max.x<=reach&&p.x>mm(xz[2].integer());
+        }
+        return false;
     }
     bool authoredPassengerReady(const Scene* s)const{
         return s&&s->authoredBoard&&ready()&&s->status==Status::Active&&
