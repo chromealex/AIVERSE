@@ -19,6 +19,7 @@
 #include "apps/studio-native/StudioForestCameraFocus.h"
 
 namespace aiverse::world { struct NaturePresentationFrame; }
+namespace aiverse::livepatch { struct Scope; struct Barrier; }
 namespace aiverse::studio {
 // Independent native surface; the authoring Scene keeps its own device/epoch.
 class StudioGameSurface final {
@@ -77,6 +78,14 @@ public:
     StudioMarkupInspectorGate markupInspectorCandidates(const markup::Annotation& annotation) const;
     Json markupInspect(const StudioMarkupInspectorGate& gate,const std::string& ref);
     Json markupObjectDraft(const StudioMarkupInspectorGate& gate,const Json& params);
+#if !defined(NDEBUG)
+    // Native trusted caller only. No WebView route or default build identity.
+    bool markupObjectPreview(const livepatch::Scope& scope,const StudioMarkupInspectorGate& gate,
+                             const Json& params,const Json& reviewedDraft);
+    bool markupObjectAccept(const std::string& patchId,const std::string& serial);
+    bool markupObjectRollback(const std::string& patchId);
+    Json markupObjectStatus() const;
+#endif
     const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
     std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
     bool renewMarkupLease(const std::string& lease);
@@ -134,6 +143,12 @@ private:
     markup::OpaqueMetadataReadback::Ptr markupOwnersPending_;
     std::optional<markup::PixelOwnership> markupOwners_;
     std::optional<markup::UiCoverage> markupUi_;
+    struct MarkupObjectRun;
+    std::unique_ptr<MarkupObjectRun> markupObjectRun_;
+    livepatch::Barrier markupObjectBarrier() const;
+    bool finishMarkupObject();
+    bool queueMarkupObjectRefresh();
+    void failMarkupObjectRefresh(const char* reason);
 #endif
     std::string markupCaptureError_;
     void discardMarkupCapture() noexcept;

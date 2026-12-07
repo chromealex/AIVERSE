@@ -968,7 +968,7 @@ bool GameClient::hostPaused() const {
 }
 bool GameClient::hostCanStep() const {
 #if !defined(NDEBUG)
-    if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_)return false;
+    if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked())return false;
 #endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !topDownPaused();
 }
@@ -990,12 +990,15 @@ double GameClient::simulationSpeed() const {
     return hostCanControl()&&hostSpeed_>0?hostSpeed_:defaultSimSpeed;
 }
 bool GameClient::setHostSpeed(double speed) {
+#if !defined(NDEBUG)
+    if(studioObjectAuthority_.locked())return false;
+#endif
     if(!hostCanControl()||!(speed>=0.25&&speed<=100))return false;
     hostSpeed_=speed;return true;
 }
 bool GameClient::setHostPaused(bool paused) {
 #if !defined(NDEBUG)
-    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_))return false;
+    if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked()))return false;
 #endif
     if (!hostCanControl()) return false;
     if (!paused) pendingHostSteps_ = 0;
@@ -1136,6 +1139,7 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
 void GameClient::frame(gfx::Device& dev, double dt) {
 #if !defined(NDEBUG)
     const bool presentationOnly=pausedPresentation_;
+    if(studioObjectAuthority_.locked()&&!presentationOnly)return;
 #else
     constexpr bool presentationOnly=false;
 #endif

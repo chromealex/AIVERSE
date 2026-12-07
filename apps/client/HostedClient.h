@@ -23,6 +23,8 @@ namespace aiverse::client { class GameClient; }
 namespace aiverse::render { enum class PrismaQuality; }
 namespace aiverse::game { class ViewScripts; }
 namespace aiverse::markup { class OpaqueMetadataReadback; }
+namespace aiverse::livepatch { class Adapter; }
+namespace aiverse::studio { class StudioGameSurface; }
 
 namespace aiverse::client {
 
@@ -98,6 +100,13 @@ public:
     bool stepOnce();
 
 private:
+    friend class aiverse::studio::StudioGameSurface;
+#if !defined(NDEBUG)
+    bool studioObjectPatchLocked() const noexcept;
+    bool studioObjectPatchBarrier();
+    std::unique_ptr<livepatch::Adapter> acquireStudioObjectPatch();
+    bool releaseStudioObjectPatch();
+#endif
     struct Scope;
     static constexpr int kSteps = 6;   // GameClient::kInitSteps
     std::unique_ptr<client::GameClient> client_;

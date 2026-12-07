@@ -54,6 +54,7 @@
 #include "engine/livepatch/EffectPatch.h"
 #include "engine/livepatch/PrismaPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/StudioObjectAuthority.h"
 #include "engine/livepatch/LogicPatch.h"
 #include "engine/livepatch/Relaunch.h"
 #include "engine/game/LiveRules.h"
@@ -108,6 +109,7 @@ struct Notice { std::string text, style; double until; };
 
 
 class GameClient {
+    friend class HostedClient;
     friend struct LuaApi;   // ClientScript.cpp: the `game` table for UI scripts
     struct ScriptUiApi;     // ClientScriptUi.cpp: scripthost.event / send for engine/ui/lib/scriptui.lua
     friend struct ScriptUiApi;
@@ -296,6 +298,12 @@ private:
 #if !defined(NDEBUG)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchAppearanceActive_=false;
+    livepatch::StudioObjectAuthority studioObjectAuthority_;
+    bool canAcquireStudioObjectPatch() const;
+    bool studioObjectPatchBarrier() const;
+    std::unique_ptr<livepatch::Adapter> acquireStudioObjectPatch();
+    bool releaseStudioObjectPatch();
+    std::unique_ptr<livepatch::Adapter> makeObjectPatchAdapter(bool studioLocal);
     // Stage 31 object edits: expected authoritative checksum at that tick, and a one-shot scene re-extraction
     // for the next paused presentation frame (the edit changed the World the prepared scene was built from).
     std::optional<std::pair<std::uint64_t,std::uint64_t>> livePatchObjectExpected_;
