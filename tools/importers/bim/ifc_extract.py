@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import re
+from ifc_stair_dimensions import stair_dimensions
 
 VERSION = "0.8.5"
 MAX_BYTES = 64 * 1024 * 1024
@@ -276,8 +277,17 @@ def extract(model, placement, unit_scale, np):
         if any(claimed[ident]!=1 for ident in pair):
             reject(element,ValueError("ambiguous shared vertical landing"))
             continue
-        out["verticalConnectors"].append({"id":guid(element),"name":name(element),
-                                          "kind":vertical_kind(element),"spaceIds":pair})
+        row = {"id":guid(element),"name":name(element),
+               "kind":vertical_kind(element),"spaceIds":pair}
+        if row["kind"] == "stairs" and len(pair) == 2:
+            rise = storey_rows[supported_spaces[pair[1]]]["elevation"] - storey_rows[supported_spaces[pair[0]]]["elevation"]
+            try:
+                row["stairDimensions"] = stair_dimensions(element, rise, unit_scale)
+            except ValueError:
+                # Missing or inconsistent attributes are not evidence. Preserve
+                # semantic topology and never substitute nominal dimensions.
+                pass
+        out["verticalConnectors"].append(row)
     return out
 
 
