@@ -88,7 +88,11 @@ public:
         GpuMetadataScene::IndexBinding binding;
         if(!owner.indexBinding(key,model,binding))return false;
         device_=&d;lastFrame_=frame;
-        parityReport_={SpatialParityStatus::Refused,frame,fence,scene,sourceEpoch,model.geometryRevision};
+        parityReport_={};parityReport_.status=SpatialParityStatus::Refused;
+        parityReport_.frame=frame;parityReport_.fence=fence;parityReport_.scene=scene;
+        parityReport_.sourceEpoch=sourceEpoch;parityReport_.sourceRevision=model.geometryRevision;
+        parityReport_.sourceKey=key;parityReport_.pass=pass;
+        parityReport_.instanceCount=uint32_t(instances.size());
         GpuSelectionSubmission baseline,filtered;
         if(!legacy(d,packet.metadata,instances,pass,baseline)||
            !spatial_.dispatch(d,owner,key,model,asset,instances,pass,scene,sourceEpoch,true,filtered)||
@@ -116,7 +120,12 @@ public:
         const std::string& key,const Model& model,const ModelAsset& asset,
         uint64_t scene,uint64_t sourceEpoch) {
         if(device_!=&d)return {};
-        if(!pendingParity_)return parityReport_;
+        if(!pendingParity_){
+            if(parityReport_.sourceKey!=key||parityReport_.scene!=scene||
+               parityReport_.sourceEpoch!=sourceEpoch||
+               parityReport_.sourceRevision!=model.geometryRevision)return {};
+            return parityReport_; // historical observation, never admission
+        }
         const auto frame=d.frameSerial();
         GpuMetadataScene::IndexBinding binding;
         if(!d.gpuHealthy()||frame<parityReport_.frame||frame-parityReport_.frame>128||
