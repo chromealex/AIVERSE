@@ -1757,7 +1757,7 @@ struct Bench {
             !gfx::isMobileGpu(d.info().name)&&d.supportsPersistentDepthAtlas()&&
             d.maxFragmentTextureSlots()>(sunVsm.split()?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot);
     }
-    void requestBenchSunVsm(gfx::Device& d,bool sourceReady){
+    void requestBenchSunVsm(gfx::Device& d,bool sourceReady,bool shareLuma=false){
         sunVsmSubmitted=false;sunVsmReason="off";
         if(!sunVsm.enabled())return;
         if(!sourceReady){sunVsmReason="uncertified_source_or_profile";return;}
@@ -1770,7 +1770,10 @@ struct Bench {
         if(!renderer.setSunVsmSourceBounds(sunVsmEnvelope.lo,sunVsmEnvelope.hi)){
             sunVsmReason="source_bounds_refused";return;
         }
-        sunVsmSubmitted=renderer.requestSunVsmLighting(1,1,sunVsm.split(),sunVsm.pageJobs);
+        // A matched opaque Luma BVH has no alpha-caster certificate.
+        // Both owners share the stricter authored cap and epoch.
+        const int jobs=shareLuma?std::min(sunVsm.pageJobs,luma.localShadows.pageJobs):sunVsm.pageJobs;
+        sunVsmSubmitted=renderer.requestSunVsmLighting(1,shareLuma?0:1,sunVsm.split(),jobs);
         sunVsmReason=sunVsmSubmitted?"requested":"renderer_refused";
     }
     Json sunVsmReport()const{
@@ -2060,13 +2063,14 @@ struct Bench {
 #ifdef AIVERSE_BENCH_TERRA
         terrainVisible=terra.visibleFrom(camera.eye());
 #endif
-        const bool sunVsmSourceReady=sunVsm.enabled()&&sunVsmSourceEligible(terrainVisible);
-        // Initial matching-domain route: only the immutable primary model,
-        // whose exact CPU caster triangles seeded the Luma BVH at init.
+        // Only the immutable primary model has an exact raster/BVH
+        // matching-domain certificate for the shared Luma route.
         const bool lumaVsmReady=luma.enabled&&luma.localShadows.certified&&luma.localShadowRequested()&&
-            !sunVsm.enabled()&&!movingLightTotal()&&!hasGeometryScene&&
+            !movingLightTotal()&&!hasGeometryScene&&
             !config.has("models")&&!config.has("terra")&&
             sunVsmSourceEligible(terrainVisible,true);
+        const bool sunVsmSourceReady=sunVsm.enabled()&&
+            (luma.enabled?lumaVsmReady:sunVsmSourceEligible(terrainVisible));
         std::optional<Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
         if(sunVsmSourceReady&&sunVsmDeviceEligible(d)){
             auto policy=renderer.modelRenderPolicyOverrides();
@@ -2083,9 +2087,10 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
-        requestBenchSunVsm(d,sunVsmSourceReady);
+        requestBenchSunVsm(d,sunVsmSourceReady,lumaVsmReady);
         if(luma.enabled&&luma.localShadowRequested())
-            luma.requestLocalShadows(renderer,sunVsmEnvelope,1,lumaVsmReady);
+            luma.requestLocalShadows(renderer,sunVsmEnvelope,1,lumaVsmReady,
+                sunVsmSubmitted?std::min(sunVsm.pageJobs,luma.localShadows.pageJobs):-1);
         if(!sunVsmSubmitted)sunVsmPolicy.reset();
         renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))

@@ -266,6 +266,13 @@ public:
     virtual void receiverBounds(std::vector<std::pair<float3, float3>>& boxes) const { boxes.clear(); }
     // Independent lighting owners must not silently add the same local light twice.
     virtual bool supportsLegacyLocalSurfaceLighting()const{return false;}
+    // Legacy direct ownership is independent of sun visibility. A wrapper
+    // owning local direct light can refuse the legacy virtual receiver even
+    // before negotiating this frame's auxiliary targets.
+    virtual bool allowsLegacyLocalVsmDirect()const{return true;}
+    // Only a certified material-only auxiliary producer can coexist with
+    // the primary directional virtual colour pass.
+    virtual bool allowsSunVsmMaterialReceivers()const{return false;}
     // Independent of last frame's negotiated receiver targets. A strict
     // provider certifies the current explicit scene and occluder revision.
     virtual CheckedSurfaceReceiverPlan planCheckedSurfaceReceivers(uint64_t)const{return {};}
@@ -797,6 +804,8 @@ public:
     // processes invalidation and pending completion but schedules no jobs.
     // Optional view-local complete envelope, independent of conventional
     // shadow fitting. Set after beginScene and before requesting VSM.
+    // While collecting, an exact repeat is accepted without changing the
+    // existing certificate, allowing a second shadow owner to join.
     bool setSunVsmSourceBounds(float3 lo,float3 hi);
     bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
                                   bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);

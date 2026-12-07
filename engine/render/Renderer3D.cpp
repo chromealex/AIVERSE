@@ -1051,7 +1051,12 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
 }
 
 bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
-    if(sunVsmCasterRequested_||sunVsmFeedbackEpoch_||!SunVsmWorldBounds{lo,hi}.valid())return false;
+    if(!SunVsmWorldBounds{lo,hi}.valid())return false;
+    if(sunVsmCasterRequested_||sunVsmFeedbackEpoch_)
+        return sunVsmCasterRequested_&&sunVsmCasterCollecting_&&sunVsmSourceBounds_.set&&
+            !modelDrawInvocation_&&modelItems_.empty()&&items_.empty()&&
+            customShadow_.empty()&&customOpaque_.empty()&&!modelSubmissionMainEncoded_&&
+            sunVsmSamePoint(lo,sunVsmSourceBounds_.lo)&&sunVsmSamePoint(hi,sunVsmSourceBounds_.hi);
     sunVsmSourceBounds_={true,lo,hi};return true;
 }
 
@@ -1117,7 +1122,7 @@ bool Renderer3D::buildLumaVsmGpuPacket(const LumaGpuInputPacket& sources,uint64_
         LumaVsmGpuPacket& out)const{
     out={};
     if(!dev_||!dev_->gpuHealthy()||!geometryMainView_||auxiliaryModelPass_||
-       !localVsmLumaSources_||!localVsmCasterPages_||!geometryRevision||
+       lights.count()!=0||!localVsmLumaSources_||!localVsmCasterPages_||!geometryRevision||
        geometryRevision!=localVsmLumaGeometryRevision_||!sunVsmCasterEpoch_||
        !localVsmCasterPages_->stats().complete)return false;
     const auto fence=dev_->gpuSubmissionFence();
@@ -1187,8 +1192,9 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
        gpuAuthoredDrawEnabled_||modelMultiDrawEnabled_||drawCallDebug_||studioDebugMode_||
        sceneSelectionOutline_||!custom_.empty()||!customOpaque_.empty()||!customShadow_.empty()||
        surfaceGBufferRequested_||post_->wantsSurfaceGBuffer()||post_->wantsSpecularGBuffer()||
-       post_->opaqueIndirectDiffuseTargetBudget()||post_->wantsMaterialReceiverPass()||
-       post_->wantsSurfaceReceiverPass()||post_->temporalShadowResolve()||post_->temporalColorResolve()||
+       post_->opaqueIndirectDiffuseTargetBudget()||
+       ((post_->wantsMaterialReceiverPass()||post_->wantsSurfaceReceiverPass())&&!post_->allowsSunVsmMaterialReceivers())||
+       post_->temporalShadowResolve()||post_->temporalColorResolve()||
        macroSurfaceRayEnabled_||macroSelectedCommands_.active()||macroOpaqueTilePass_||rtReflectionsFrame_||
        rippleAtlasBinding_||!pass.clearColorEnabled||!pass.clearDepthEnabled||pass.clearDepth!=1.f||
        !pass.colorTarget.valid()||!pass.depthTarget.valid()||w<1||h<1)return false;
@@ -3905,7 +3911,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
     }
     const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_;
-    if(localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
+    const bool legacyVirtualDirectAllowed=!post||!post->active()||post->allowsLegacyLocalVsmDirect();
+    const bool localOwnerAllowed=localVsmLumaSources_?lights.count()==0:legacyVirtualDirectAllowed;
+    if(localOwnerAllowed&&localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
        (localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
        (!localVsmSurfaceRequested_||(lights.count()<=kLocalVsmSurfaceLights&&!lights.staticPointLightsActive()))&&
        dev_->supportsPersistentDepthAtlas()){
@@ -3985,7 +3993,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Legacy direct light owner only. Luma's maps belong to its own
     // sidecar and must not also attenuate or duplicate legacy sources.
     lights.clearLocalVsmLightMap();
-    if(localVsmCasterPages_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_&&geometryMainView_&&!auxiliaryModelPass_)
+    if(legacyVirtualDirectAllowed&&localVsmCasterPages_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_&&geometryMainView_&&!auxiliaryModelPass_)
         lights.acceptLocalVsmLightMap(*localVsmCasterPages_);
     lights.renderMap();
     section("vt.feedback");
@@ -4263,7 +4271,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // contribution added to the already accumulated map.
     LocalVsmSurfacePacket surfaceLights;
     gfx::PipelineHandle surfaceLit{};
-    if(!capture&&localVsmSurfaceRequested_&&localVsmCasterPages_&&post_&&post_->active()&&
+    if(!capture&&legacyVirtualDirectAllowed&&localVsmSurfaceRequested_&&!localVsmLumaSources_&&localVsmCasterPages_&&post_&&post_->active()&&
        geometryMainView_&&!auxiliaryModelPass_&&!probeBakePass_&&!hwShadowCompare_&&
        !drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&!rippleAtlasBinding_&&
        !surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&

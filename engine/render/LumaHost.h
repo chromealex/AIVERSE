@@ -235,7 +235,7 @@ struct LumaHost {
         });
     }
     bool requestLocalShadows(Renderer3D& renderer,const SunVsmWorldBounds& envelope,
-            uint64_t worldEpoch,bool matchingCasterDomain){
+            uint64_t worldEpoch,bool matchingCasterDomain,int sharedPageJobs=-1){
         localShadowReason="rayTraced";
         if(!localShadowRequested())return false;
         localShadowReason="uncertified";
@@ -244,10 +244,17 @@ struct LumaHost {
         if(!enabled||!published||dynamicDirty||!pipeline||!worldEpoch||
            pipeline->screen().sourceRevision()!=sources.revision()||
            pipeline->screen().geometryRevision()!=geometryRevision)return false;
+        localShadowReason="direct_owner_conflict";
+        if(renderer.lights.count()!=0||
+           (renderer.lights.staticPointLightsActive()&&!composeWithStaticGrid))return false;
+        // A shared cap is explicitly supplied by a host which requested
+        // the sun first. Never exceed the authored local budget.
+        const int jobs=sharedPageJobs<0?localShadows.pageJobs:
+            std::min(sharedPageJobs,localShadows.pageJobs);
         localShadowReason="renderer_refused";
         if(!renderer.setSunVsmSourceBounds(envelope.lo,envelope.hi)||
            !renderer.requestLocalVsmLumaCasterPages(sources,worldEpoch,0,
-               size_t(localShadows.faceBudget),localShadows.pageJobs,geometryRevision))return false;
+               size_t(localShadows.faceBudget),jobs,geometryRevision))return false;
         localShadowReason="requested";return true;
     }
     std::string localShadowStatus()const{

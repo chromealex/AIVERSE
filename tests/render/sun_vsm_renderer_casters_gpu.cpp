@@ -572,8 +572,16 @@ struct Fixture {
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
-            if(directional)AIVERSE_TEST_CHECK(renderer.requestSunVsmCasterPages(17,0,false,jobs));
+            const float3 lo{-12,-4,-12},hi{12,8,12};
+            AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(lo,hi));
+            if(directional){
+                AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(17,0,false,jobs));
+                AIVERSE_TEST_CHECK(!renderer.setSunVsmSourceBounds(lo,{13,8,12}));
+                AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(lo,hi));
+                AIVERSE_TEST_CHECK(!renderer.requestLocalVsmLumaCasterPages(sources,18,0,16,jobs,81));
+            }
             AIVERSE_TEST_CHECK(renderer.requestLocalVsmLumaCasterPages(sources,17,0,16,jobs,81));
+            AIVERSE_TEST_CHECK(!renderer.requestLocalVsmSurfaceLighting(17,0,16,jobs));
             AIVERSE_TEST_CHECK(renderer.lights.count()==0);
             renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
             ModelDraw moving;moving.model=model.get();moving.persistentId=2;
@@ -583,6 +591,7 @@ struct Fixture {
             const auto* local=renderer.localVsmCasterPages();
             AIVERSE_TEST_CHECK(local!=nullptr);
             const auto st=local->stats();
+            AIVERSE_TEST_CHECK(!renderer.localVsmSurfaceStats().admitted&&renderer.lights.stats().localVsmMapDraws==0);
             const auto fence=gpu.gpuSubmissionFence();
             AIVERSE_TEST_CHECK(!local->bindingForFrame(fence+1).valid());
             AIVERSE_TEST_CHECK(st.sampleBindingReady==local->bindingForFrame(fence).valid());
