@@ -24,6 +24,7 @@ on:
       - 'engine/buildings/BuildingWorldRuntime.h'
       - 'engine/buildings/BuildingAgentNavigation.h'
       - 'tools/bim-h15-native.sh'
+      - 'tools/buildings/bim_lift_replay_check.cpp'
       - 'engine/buildings/BuildingLiftRenderState.h'
       - 'engine/buildings/BuildingLiftAuthoredModels.h'
       - 'engine/buildings/BuildingAuthoredNavSource.h'
@@ -75,7 +76,7 @@ jobs:
             aiverse_static_box_orientation_test aiverse_static_box_oriented_scene_test \
             aiverse_building_lift_authored_test aiverse_building_structure_graph_tests \
             aiverse_building_lift_authored_collision_test \
-            aiverse_building_lift_authored_ecs_test aiverse_spatial_box_batch_test aiverse_building_authored_world_test
+            aiverse_building_lift_authored_ecs_test aiverse_spatial_box_batch_test aiverse_building_authored_world_test aiverse_bim_lift_replay_check
       - name: Run every required CTest
         run: |
           status=0
