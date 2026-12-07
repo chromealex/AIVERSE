@@ -456,13 +456,18 @@ class SunVsmPagePublication {
     friend class SunVsmCasterPages;
     bool live_=false;
 public:
+    SunVsmPagePublication()=default;
+    SunVsmPagePublication(const SunVsmPagePublication&)=delete;
+    SunVsmPagePublication& operator=(const SunVsmPagePublication&)=delete;
+    SunVsmPagePublication(SunVsmPagePublication&&)=delete;
+    SunVsmPagePublication& operator=(SunVsmPagePublication&&)=delete;
     const gfx::Device* device=nullptr;
     uint64_t ownerPublication=0;
     SunVsmProjection projection{};
     SunVsmDepthBinding binding{};
     bool readable(const gfx::Device& d,const SunVsmAudience& consumer,
             uint64_t owner,uint64_t epoch)const noexcept{
-        return live_&&device==&d&&binding.valid()&&projection.valid()&&
+        return live_&&device==&d&&d.gpuHealthy()&&binding.valid()&&projection.valid()&&
             binding.frameFence==d.gpuSubmissionFence()&&
             binding.frame.spaceRevision==projection.spaceRevision&&
             sunVsmMayShareCasterPublication(projection.audience,consumer,
@@ -492,11 +497,11 @@ public:
         const size_t totalBudget=size_t(clampSunVsmPageJobs(pageJobs));
         stats_.totalPageBudget=totalBudget;
         const auto fence=d.gpuSubmissionFence();
-        if(!fence||fence<=lastFence_||!f.valid()||f.spaceRevision!=p.spaceRevision||!draw){
+        if((atlasDevice_&&atlasDevice_!=&d)||!fence||fence<=lastFence_||!f.valid()||f.spaceRevision!=p.spaceRevision||!draw){
             roster_.forgetHistory();splitBudgetHistory_=false;
             stats_.refusal=SunVsmCasterRefusal::WrongFrame;return false;
         }
-        lastFence_=fence;
+        atlasDevice_=&d;lastFence_=fence;
         // The primary atlas changes meaning on a mode switch. Its old
         // combined/static contents must never be treated as the new domain.
         if(!modeKnown_||previousSplit_!=split){roster_.forgetHistory();splitBudgetHistory_=false;}
@@ -637,6 +642,7 @@ public:
             previousDynamicMisses_=stats_.dynamicDepth.requestMisses;
         }else{roster_.forgetHistory();splitBudgetHistory_=false;}
         stats_.sampleBindingReady=binding_.valid();
+        if(binding_.valid())bindingProjection_=p;
         return binding_.valid();
     }
     // Borrowed current-frame resources only. A consumer must also pack
@@ -648,12 +654,22 @@ public:
     std::weak_ptr<const SunVsmPagePublication> publishForViews(const gfx::Device& device,
             const SunVsmProjection& projection,uint64_t ownerPublication){
         const auto binding=bindingForFrame(device.gpuSubmissionFence());
-        if(!ownerPublication||!projection.valid()||!projection.audience.unrestricted()||
+        // Revision numbers are tracker-local: verify the complete light-space
+        // basis, depth interval and audience against the actual encoded packet.
+        const auto& encoded=bindingProjection_;
+        if(atlasDevice_!=&device||!device.gpuHealthy()||
+           !ownerPublication||!projection.valid()||!projection.audience.unrestricted()||
            !projection.audience.audience||!binding.valid()||!stats_.roster.complete||
-           binding.frame.spaceRevision!=projection.spaceRevision)return {};
+           binding.frame.spaceRevision!=projection.spaceRevision||
+           encoded.spaceRevision!=projection.spaceRevision||
+           encoded.worldEpoch!=projection.worldEpoch||encoded.audience!=projection.audience||
+           !sunVsmSamePoint(encoded.right,projection.right)||
+           !sunVsmSamePoint(encoded.up,projection.up)||
+           !sunVsmSamePoint(encoded.towardsSun,projection.towardsSun)||
+           encoded.minLightZ!=projection.minLightZ||encoded.maxLightZ!=projection.maxLightZ)return {};
         auto next=std::make_shared<SunVsmPagePublication>();
         next->device=&device;next->ownerPublication=ownerPublication;
-        next->projection=projection;next->binding=binding;next->live_=true;
+        next->projection=encoded;next->binding=binding;next->live_=true;
         revokePublication();publication_=std::move(next);return publication_;
     }
     // Diagnostic readback only, not a shader binding.
@@ -663,6 +679,7 @@ public:
     void releaseAfterIdle(){
         revokePublication();atlas_.releaseAfterIdle();dynamicAtlas_.releaseAfterIdle();suspend();
         attempted_=dynamicAttempted_=modeKnown_=false;lastFence_=0;
+        atlasDevice_=nullptr;bindingProjection_={};
     }
 private:
     void revokePublication()noexcept{if(publication_)publication_->live_=false;publication_.reset();}
@@ -671,6 +688,8 @@ private:
     SunVsmCasterRoster roster_;
     SunShadowDepthAtlas atlas_,dynamicAtlas_;
     SunVsmDepthBinding binding_;
+    const gfx::Device* atlasDevice_=nullptr;
+    SunVsmProjection bindingProjection_{};
     SunVsmCasterPageStats stats_;
     uint64_t lastFence_=0;
     bool attempted_=false,dynamicAttempted_=false,modeKnown_=false,previousSplit_=false;

@@ -41,12 +41,17 @@
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 using namespace aiverse;
 using namespace aiverse::render;
 namespace {
 constexpr int W=128,H=128;
+static_assert(!std::is_copy_constructible_v<SunVsmPagePublication>);
+static_assert(!std::is_copy_assignable_v<SunVsmPagePublication>);
+static_assert(!std::is_move_constructible_v<SunVsmPagePublication>);
+static_assert(!std::is_move_assignable_v<SunVsmPagePublication>);
 struct Fixture {
     explicit Fixture(gfx::Device& d):gpu(d),lifetime(d){}
     gfx::Device& gpu;
@@ -222,6 +227,64 @@ struct Fixture {
         }
         AIVERSE_TEST_CHECK(renderer.modelError().empty()&&gpu.gpuHealthy());
         return stats;
+    }
+    // Real same-device, same-fence primary/secondary renderer replay.
+    // The test submits an identical caster cohort for both view identities.
+    void borrowedReceiver(){
+        const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0};
+        auto submit=[&](){
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
+            fixed.persistentId=1;fixed.flags=kDrawStatic;renderer.drawModel(fixed);
+            ModelDraw moving;moving.model=model.get();moving.persistentId=2;
+            moving.world=mat4::translate({2,0,0});renderer.drawModel(moving);
+        };
+        for(bool split:{false,true}){
+            settle(2,false,false,0,split);
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            {
+                struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+                renderer.beginScene(camera,W,H);
+                AIVERSE_TEST_CHECK(renderer.setSunVsmAudience(primary));
+                AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(1,0,split));
+                submit();renderer.render(output,&prisma);
+                AIVERSE_TEST_CHECK(renderer.sunVsmLightingStats().admitted);
+                const auto weak=renderer.publishSunVsmForViews(71);
+                const auto lease=weak.lock();
+                AIVERSE_TEST_CHECK(lease&&lease->binding.split()==split&&lease->readable(gpu,secondary,71,1));
+                AIVERSE_TEST_CHECK(!lease->readable(gpu,primary,71,1));
+                renderer.resolvePrisma();gpu.endPass();
+
+                Camera shifted=camera;shifted.target.x+=.25f;
+                renderer.beginScene(shifted,W,H);
+                AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
+                AIVERSE_TEST_CHECK(!renderer.requestBorrowedSunVsmLighting(weak,secondary,72,1));
+                AIVERSE_TEST_CHECK(!renderer.requestBorrowedSunVsmLighting(weak,secondary,71,2));
+                AIVERSE_TEST_CHECK(renderer.requestBorrowedSunVsmLighting(weak,secondary,71,1));
+                AIVERSE_TEST_CHECK(!renderer.requestSunVsmCasterPages(1,0,split));
+                submit();renderer.render(output,&prisma);
+                const auto stats=renderer.sunVsmLightingStats();
+                AIVERSE_TEST_CHECK(stats.admitted&&stats.borrowedPages&&stats.meshDraws>0&&stats.modelDraws>0);
+                const auto* owner=renderer.sunVsmCasterPages();
+                AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0&&
+                    owner->stats().dynamicDepth.pagesRendered==0);
+                AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
+                AIVERSE_TEST_CHECK(renderer.publishSunVsmForViews(71).expired());
+                renderer.resolvePrisma();gpu.endPass();
+
+                // Revocation must reach even a retained strong reference.
+                renderer.beginScene(camera,W,H);renderer.discardSceneSubmission();
+                AIVERSE_TEST_CHECK(!lease->readable(gpu,secondary,71,1));
+                renderer.beginScene(shifted,W,H);
+                AIVERSE_TEST_CHECK(!renderer.requestBorrowedSunVsmLighting(weak,secondary,71,1));
+                submit();renderer.render(output,&prisma);
+                AIVERSE_TEST_CHECK(!renderer.sunVsmLightingStats().admitted&&
+                    !renderer.sunVsmLightingStats().borrowedPages);
+                renderer.resolvePrisma();gpu.endPass();
+                AIVERSE_TEST_CHECK(gpu.gpuHealthy());
+            }
+            complete();
+        }
     }
     void waterReceiver(){
         for(bool split:{false,true}){
@@ -2140,6 +2203,7 @@ struct Fixture {
         requireRemovedCoverage(cut,empty);
         const auto recovered=settle(2);
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
+        borrowedReceiver();
         waterReceiver();
         splitCache();
         budgetPolicy(false);budgetPolicy(true);
