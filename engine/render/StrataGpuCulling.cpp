@@ -673,9 +673,11 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
 }
 bool GpuClusterCulling::dispatchBatchMaskDiagnostic(gfx::Device& dev,
         gfx::BufferHandle metadata,const GpuSceneInstance& instance,
-        const GpuPassConfig& config,const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production){
+        const GpuPassConfig& config,const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production,bool guardedProbe){
     out={};
     const auto backend=dev.info().backend;
+    const bool guarded=production||guardedProbe;
+    if(production&&guardedProbe)return false;
     if((backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
        (backend==gfx::Backend::Vulkan&&!dev.supportsBufferPushConstantCompute(8))||
        !dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
@@ -687,9 +689,9 @@ bool GpuClusterCulling::dispatchBatchMaskDiagnostic(gfx::Device& dev,
        !instance.instanceToken||instance.enabled!=1||instance.reserved||
        !config.frustumCull||config.hysteresisFraction!=0.f||
        config.maxRasterIndexCount||
-       (!production&&config.gpuFallbackEnabled)||
-       (production&&(backend!=gfx::Backend::Vulkan||
-          dev.info().executionKind!=gfx::GpuExecutionKind::Physical||
+       (!guarded&&config.gpuFallbackEnabled)||
+       (guarded&&(backend!=gfx::Backend::Vulkan||
+          (production&&dev.info().executionKind!=gfx::GpuExecutionKind::Physical)||
           !dev.supportsMultiDrawIndirect()||!config.gpuFallbackEnabled||
           !config.gpuFallbackIndexCount||config.gpuFallbackIndexCount%3u||
           config.gpuFallbackBaseVertex!=config.baseVertex||
