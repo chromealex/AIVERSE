@@ -166,7 +166,7 @@ public:
                         auto box=spatial.colliders().at(lease.id).bounds;
                         const auto dy=buildingFixedMm(delta);
                         box.min.y+=dy;box.max.y+=dy;
-                        updates.push_back({lease.id,lease.generation,box,key});
+                        updates.push_back({lease.id,lease.generation,box,authoredPassengerRigidGroup(Entity::fromPacked(key))});
                     }
                 }
                 return true;
