@@ -2740,6 +2740,20 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
 bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
         const GpuIndexedSelectionPacket& packet,int phase) const {
     if(!dev_||!packet.valid())return false;
+    if(packet.spatialBatch){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+        if(phase!=1||packet.pass!=GpuIndexedPass::MainOpaque||auxiliaryModelPass_||
+           quality_!=ShadowQuality::Off||!packet.selector||!strataItem.model||
+           packet.allowSpotShadow||packet.allowReflection)return false;
+        const uint64_t first=uint64_t(strataItem.model->gpuFirstIndex)+packet.sourceFirstIndex;
+        if(first>UINT32_MAX||!packet.selector->ownsSpatialBatchIndirect(*dev_,
+            packet.commands,packet.metadata,packet.commandCapacity,packet.sourcePrimitive,
+            packet.instanceToken,uint32_t(first),packet.sourceIndexCount,packet.sourceBaseVertex,
+            packet.selectedWorld,packet.viewProjection,packet.viewWidth,packet.viewHeight))return false;
+#else
+        return false;
+#endif
+    }
     const bool correctMain=phase==1 && geometryMainView_ &&
         !auxiliaryModelPass_ &&
         packet.matchesView(GpuIndexedPass::MainOpaque,
@@ -5601,7 +5615,7 @@ void Renderer3D::prepareStrataAuxiliaryGpuPackets(
             ? item.gpuSpotShadowIndexed:item.gpuReflectionIndexed;
         destination={};
         const auto& source=item.gpuIndexed;
-        if(!source.valid() || !source.metadata.valid() ||
+        if(!source.valid() || source.spatialBatch || !source.metadata.valid() ||
            !source.selector ||
            (pass==GpuIndexedPass::SpotShadow &&
             (!source.allowSpotShadow || !item.castShadow)) ||
