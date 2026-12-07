@@ -450,13 +450,37 @@ struct SunVsmCasterPageStats {
 // Per-renderer diagnostic owner. The host supplies the ordinary rigid sun
 // shadow pipeline bindings, preserving shader/depth bias semantics. Only
 // checked draws may publish. Uncertified sources never expose a binding.
+// Read-only same-frame lease. A publication owns no GPU resources; the
+// atlas owner explicitly revokes it before any update or retirement.
+class SunVsmPagePublication {
+    friend class SunVsmCasterPages;
+    bool live_=false;
+public:
+    const gfx::Device* device=nullptr;
+    uint64_t ownerPublication=0;
+    SunVsmProjection projection{};
+    SunVsmDepthBinding binding{};
+    bool readable(const gfx::Device& d,const SunVsmAudience& consumer,
+            uint64_t owner,uint64_t epoch)const noexcept{
+        return live_&&device==&d&&binding.valid()&&projection.valid()&&
+            binding.frameFence==d.gpuSubmissionFence()&&
+            binding.frame.spaceRevision==projection.spaceRevision&&
+            sunVsmMayShareCasterPublication(projection.audience,consumer,
+                ownerPublication,owner,projection.worldEpoch,epoch)&&
+            projection.audience.view!=consumer.view;
+    }
+};
+
 class SunVsmCasterPages {
 public:
     using Draw=SunVsmSingleDraw;
     using InstanceDraw=SunVsmInstanceDraw;
     explicit SunVsmCasterPages(int physicalPages=kSunVsmReferencePhysicalPages):physicalPages_(physicalPages){}
+    ~SunVsmCasterPages(){revokePublication();}
+    // beginScene resets the write-side roster, not the already published
+    // same-fence read-only view. Any next write revokes the publication.
     void begin(){roster_.begin();stats_={};binding_={};}
-    void suspend(){roster_.suspend();stats_={};binding_={};splitBudgetHistory_=false;}
+    void suspend(){revokePublication();roster_.suspend();stats_={};binding_={};splitBudgetHistory_=false;}
     SunVsmCasterRoster& roster(){return roster_;}
     const SunVsmCasterRoster& roster()const{return roster_;}
     const SunVsmCasterPageStats& stats()const{return stats_;}
@@ -464,7 +488,7 @@ public:
                 const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
                 bool complete,const Draw& draw,bool split=false,int pageJobs=kSunVsmMaxPageJobs,
                 const InstanceDraw& instanceDraw={},size_t instanceLimit=0) {
-        binding_={};stats_={};stats_.splitRequested=split;
+        revokePublication();binding_={};stats_={};stats_.splitRequested=split;
         const size_t totalBudget=size_t(clampSunVsmPageJobs(pageJobs));
         stats_.totalPageBudget=totalBudget;
         const auto fence=d.gpuSubmissionFence();
@@ -621,15 +645,28 @@ public:
     SunVsmDepthBinding bindingForFrame(uint64_t fence)const{
         return binding_.valid()&&binding_.frameFence==fence?binding_:SunVsmDepthBinding{};
     }
+    std::weak_ptr<const SunVsmPagePublication> publishForViews(const gfx::Device& device,
+            const SunVsmProjection& projection,uint64_t ownerPublication){
+        const auto binding=bindingForFrame(device.gpuSubmissionFence());
+        if(!ownerPublication||!projection.valid()||!projection.audience.unrestricted()||
+           !projection.audience.audience||!binding.valid()||!stats_.roster.complete||
+           binding.frame.spaceRevision!=projection.spaceRevision)return {};
+        auto next=std::make_shared<SunVsmPagePublication>();
+        next->device=&device;next->ownerPublication=ownerPublication;
+        next->projection=projection;next->binding=binding;next->live_=true;
+        revokePublication();publication_=std::move(next);return publication_;
+    }
     // Diagnostic readback only, not a shader binding.
     gfx::TextureHandle depthForReadback()const{
         return binding_.valid()?atlas_.depthForReadback():gfx::TextureHandle{};
     }
     void releaseAfterIdle(){
-        atlas_.releaseAfterIdle();dynamicAtlas_.releaseAfterIdle();suspend();
+        revokePublication();atlas_.releaseAfterIdle();dynamicAtlas_.releaseAfterIdle();suspend();
         attempted_=dynamicAttempted_=modeKnown_=false;lastFence_=0;
     }
 private:
+    void revokePublication()noexcept{if(publication_)publication_->live_=false;publication_.reset();}
+    std::shared_ptr<SunVsmPagePublication> publication_;
     const int physicalPages_;
     SunVsmCasterRoster roster_;
     SunShadowDepthAtlas atlas_,dynamicAtlas_;

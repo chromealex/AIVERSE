@@ -93,6 +93,28 @@ public:
                 (void)visual.submit(camera,renderer);
             },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
+    // Optional read-only VSM replay for a host that can certify the exact
+    // same immutable caster cohort for a secondary camera. The default
+    // renderPrepared path does not infer that proof from a snapshot/LOD.
+    template<class PreparedFrame,class SubmitFn,class Certify,
+             class AfterScene=std::nullptr_t>
+    CameraExecutionResult renderPreparedWithSunVsm(const PreparedFrame& frame,
+            CameraVisualFrameId id,float dt,
+            std::weak_ptr<const SunVsmPagePublication> publication,
+            SunVsmAudience primaryAudience,uint64_t worldEpoch,
+            SubmitFn&& submit,Certify&& certify,Vec3 renderOrigin={},
+            AfterScene&& afterScene=nullptr,bool aoCoverageReady=false){
+        return renderPrepared(frame,id,dt,
+            [&](const PreparedFrame& prepared,const EcsCameraView& camera,Renderer3D& renderer){
+                // A failed certificate/lease never suppresses normal draws.
+                SunVsmAudience audience=primaryAudience;
+                audience.view=camera.entity.packed();audience.layers=camera.visibilityMask;
+                if(id.valid()&&!aoCoverageReady&&audience.unrestricted()&&
+                   certify(prepared,camera,id))
+                    renderer.requestBorrowedSunVsmLighting(publication,audience,id.presentationFrame,worldEpoch);
+                submit(prepared,camera,renderer);
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
+    }
     // Owner-frame hook before any new scene/camera submissions.
     void collectRetiredTargets() {host_.collectRetiredTargets();}
     bool loaded()const{return loaded_;}

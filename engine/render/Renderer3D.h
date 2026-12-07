@@ -90,6 +90,7 @@ class LumaWeaveRegistry;
 struct LumaGpuInputPacket;
 struct LumaVsmGpuPacket;
 class SunVsmCasterPages;
+class SunVsmPagePublication;
 struct SunVsmCasterDraw;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
@@ -779,6 +780,13 @@ public:
     // admits unrestricted audiences. Feedback and pages remain per view.
     bool setSunVsmAudience(const SunVsmAudience&);
     const SunVsmAudience& sunVsmAudience()const noexcept{return sunVsmAudience_;}
+    // Publish only an admitted primary binding. The host token identifies
+    // its exact immutable presentation/source cohort, not a camera counter.
+    std::weak_ptr<const SunVsmPagePublication> publishSunVsmForViews(uint64_t ownerPublication);
+    // Caller certifies that the consumer submits the very same complete
+    // caster cohort (including omitted regions). Receiver-only, no writes.
+    bool requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication>,
+        const SunVsmAudience&,uint64_t ownerPublication,uint64_t worldEpoch);
     const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
     // Explicit primary-view local VSM discovery. Actual submitted opt-in
     // lights are registered automatically at render; conventional lighting
@@ -874,6 +882,7 @@ public:
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
         uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
+        bool borrowedPages=false;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
@@ -989,7 +998,7 @@ public:
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
     void setVisibilityMask(uint32_t mask) {
-        if(mask!=visibilityMask_&&(sunVsmCasterRequested_||sunVsmFeedbackEpoch_)){
+        if(mask!=visibilityMask_&&(sunVsmCasterRequested_||sunVsmFeedbackEpoch_||sunVsmBorrowRequested_)){
             rejectSunVsmCasterSource();sunVsmAudienceChanged_=true;
         }
         visibilityMask_=mask;
@@ -2879,6 +2888,7 @@ private:
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
     bool bindSunVsmReceiverTextures();
     bool sunVsmColourResourcesCurrent()const;
+    std::shared_ptr<const SunVsmPagePublication> currentBorrowedSunVsm()const;
     gfx::PipelineHandle sunVsmLitPipeline(bool combined=false,bool waterBlend=false);
     gfx::PipelineHandle localVsmSurfaceLitPipeline();
     bool localVsmSurfaceModelCurrent()const;
@@ -2984,6 +2994,9 @@ private:
     ShadowBoundsState sunVsmSourceBounds_{};
     SunVsmAudience sunVsmAudience_{};
     bool sunVsmAudienceChanged_=false;
+    bool sunVsmBorrowRequested_=false;
+    std::weak_ptr<const SunVsmPagePublication> sunVsmBorrowed_;
+    uint64_t sunVsmBorrowOwner_=0,sunVsmBorrowEpoch_=0;
     uint64_t sunVsmFeedbackEpoch_=0;
     bool sunVsmFeedbackPrepared_=false;
     std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;

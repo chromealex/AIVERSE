@@ -148,6 +148,7 @@ struct Fixture {
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         struct End {gfx::Device& d;~End(){d.endFrame();}} end{gpu};
         renderer.beginScene(camera,W,H);
+        AIVERSE_TEST_CHECK(renderer.setSunVsmAudience({1,3,1,UINT32_MAX,0}));
         if(resident){
             SunVsmEnvelopeBuilder proof;SunVsmWorldBounds envelope;
             AIVERSE_TEST_CHECK(residentScene&&proof.append({{-12,-4,-12},{12,8,12}})&&
@@ -192,6 +193,13 @@ struct Fixture {
                 }));
         }
         if(readAtlas){
+            if(lighting&&renderer.sunVsmLightingStats().admitted){
+                const auto lease=renderer.publishSunVsmForViews(71).lock();
+                AIVERSE_TEST_CHECK(lease&&lease->readable(gpu,{1,4,1,UINT32_MAX,0},71,1));
+                AIVERSE_TEST_CHECK(!lease->readable(gpu,{1,4,1,UINT32_MAX,0},72,1));
+                AIVERSE_TEST_CHECK(!lease->readable(gpu,{1,4,1,UINT32_MAX,0},71,2));
+                AIVERSE_TEST_CHECK(!lease->readable(gpu,{2,4,1,UINT32_MAX,0},71,1));
+            }
             const auto binding=owner->bindingForFrame(gpu.gpuSubmissionFence());
             AIVERSE_TEST_CHECK(binding.valid()&&stats.depth.pendingPages==0&&stats.depth.requestMisses==0);
             capturedLayout=binding.layout;atlasDepth.clear();atlasReads=0;atlasFailed=false;

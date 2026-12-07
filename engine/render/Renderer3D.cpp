@@ -381,6 +381,7 @@ void Renderer3D::shutdown() {
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
     if(sunVsmTerrainPipe_.valid())dev_->destroyPipeline(sunVsmTerrainPipe_);
@@ -649,6 +650,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
@@ -901,6 +903,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
@@ -1055,10 +1058,47 @@ void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
 }
 
 bool Renderer3D::setSunVsmAudience(const SunVsmAudience& scope){
-    if(!scope.unrestricted()||scope.layers!=visibilityMask_||sunVsmCasterRequested_||
+    if(!scope.unrestricted()||scope.layers!=visibilityMask_||sunVsmBorrowRequested_||sunVsmCasterRequested_||
        sunVsmFeedbackEpoch_||localVsmFeedbackEpoch_||modelDrawInvocation_||
        !modelItems_.empty()||!items_.empty()||modelSubmissionMainEncoded_)return false;
     sunVsmAudience_=scope;return true;
+}
+
+std::weak_ptr<const SunVsmPagePublication> Renderer3D::publishSunVsmForViews(uint64_t ownerPublication){
+    if(!dev_||!sunVsmLightingStats_.admitted||sunVsmBorrowRequested_||sunVsmAudienceChanged_||
+       !sunVsmCasterPages_||!sunVsmReceiverFeedback_||!dev_->gpuHealthy())return {};
+    const auto& projection=sunVsmReceiverFeedback_->projection();
+    if(projection.audience!=sunVsmAudience_||projection.worldEpoch!=sunVsmCasterEpoch_)return {};
+    return sunVsmCasterPages_->publishForViews(*dev_,projection,ownerPublication);
+}
+
+bool Renderer3D::requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication> source,
+        const SunVsmAudience& audience,uint64_t ownerPublication,uint64_t worldEpoch){
+    auto publication=source.lock();
+    if(!dev_||!publication||!publication->readable(*dev_,audience,ownerPublication,worldEpoch)||
+       !dev_->gpuHealthy()||!geometryMainView_||auxiliaryModelPass_||quality_!=ShadowQuality::High||
+       sunVsmColourRequested_||sunVsmCasterRequested_||localVsmCasterRequested_||
+       hwShadowCompare_||mobileGlslBackend(*dev_)||modelMultiDrawEnabled_||gpuAuthoredDrawEnabled_||
+       dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
+       dev_->maxFragmentTextureSlots()<=(publication->binding.split()?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
+       (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)||
+       !setSunVsmAudience(audience))return false;
+    sunVsmBorrowed_=std::move(source);sunVsmBorrowRequested_=true;
+    sunVsmBorrowOwner_=ownerPublication;sunVsmBorrowEpoch_=worldEpoch;
+    sunVsmSplitRequested_=publication->binding.split();
+    sunVsmColourRequested_=true;sunVsmLightingStats_.requested=true;
+    return true;
+}
+
+std::shared_ptr<const SunVsmPagePublication> Renderer3D::currentBorrowedSunVsm()const{
+    if(!sunVsmBorrowRequested_||!dev_||sunVsmAudienceChanged_||
+       sunVsmAudience_.layers!=visibilityMask_||!dev_->gpuHealthy())return {};
+    auto source=sunVsmBorrowed_.lock();
+    if(!source||!source->readable(*dev_,sunVsmAudience_,sunVsmBorrowOwner_,sunVsmBorrowEpoch_)||
+       !sunVsmFinitePoint(lighting.sunDir)||length(lighting.sunDir)<1e-6f||
+       !std::isfinite(length(lighting.sunDir))||
+       !sunVsmSamePoint(normalize(lighting.sunDir),source->projection.towardsSun))return {};
+    return source;
 }
 
 bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
@@ -1073,7 +1113,7 @@ bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
 
 bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
     if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
-       !sunVsmAudience_.unrestricted()||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
+       sunVsmBorrowRequested_||!sunVsmAudience_.unrestricted()||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !geometryMainView_||auxiliaryModelPass_||(!hasShadowBounds_&&!sunVsmSourceBounds_.set)||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
        !items_.empty()||!customShadow_.empty()||!customOpaque_.empty()||modelSubmissionMainEncoded_||
@@ -1240,17 +1280,20 @@ bool Renderer3D::queueSunVsmTerrainOpaque(CustomDraw fn){
 
 bool Renderer3D::sunVsmColourResourcesCurrent()const {
     if(!sunVsmColourPass_||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
-       !dev_||!dev_->gpuHealthy()||!sunVsmCasterPages_||
-       !sunVsmReceiverFeedback_||!geometryMainView_||auxiliaryModelPass_||probeBakePass_||
+       !dev_||!dev_->gpuHealthy()||!geometryMainView_||auxiliaryModelPass_||probeBakePass_||
        quality_!=ShadowQuality::High||!shadowMap_.valid())return false;
-    const auto b=sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
-    return b.valid()&&b.split()==sunVsmSplitRequested_&&b.frame.spaceRevision==sunVsmReceiverFeedback_->projection().spaceRevision&&
+    const auto borrowed=currentBorrowedSunVsm();
+    if(sunVsmBorrowRequested_?!borrowed:(!sunVsmCasterPages_||!sunVsmReceiverFeedback_))return false;
+    const auto b=borrowed?borrowed->binding:sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
+    const auto& projection=borrowed?borrowed->projection:sunVsmReceiverFeedback_->projection();
+    return b.valid()&&b.split()==sunVsmSplitRequested_&&b.frame.spaceRevision==projection.spaceRevision&&
            b.frameFence==sunVsmLightingStats_.bindingFence;
 }
 
 bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
     sunVsmColourPass_=false;
-    if(!sunVsmColourRequested_||!sunVsmCasterPages_||!sunVsmReceiverFeedback_||
+    const auto borrowed=currentBorrowedSunVsm();
+    if(!sunVsmColourRequested_||(sunVsmBorrowRequested_?!borrowed:(!sunVsmCasterPages_||!sunVsmReceiverFeedback_))||
        !dev_||!post_||quality_!=ShadowQuality::High||!geometryMainView_||auxiliaryModelPass_||
        probeBakePass_||hwShadowCompare_||gpuModelCommandsReady_||!gpuEncodedBatches_.empty()||
        gpuAuthoredDrawEnabled_||modelMultiDrawEnabled_||drawCallDebug_||studioDebugMode_||
@@ -1267,7 +1310,7 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
     if(const char* waterDebug=std::getenv("AIVERSE_NEREID_DIAGNOSTIC");waterDebug&&*waterDebug)return false;
     gfx::TextureInfo colour{},depth{},atlas{},table{};
     const auto fence=dev_->gpuSubmissionFence();
-    const auto b=sunVsmCasterPages_->bindingForFrame(fence);
+    const auto b=borrowed?borrowed->binding:sunVsmCasterPages_->bindingForFrame(fence);
     if(!b.valid()||!dev_->textureInfo(pass.colorTarget,colour)||!dev_->textureInfo(pass.depthTarget,depth)||
        colour.width!=w||colour.height!=h||depth.width!=w||depth.height!=h||
        colour.sampleCount!=1||depth.sampleCount!=1||depth.format!=gfx::PixelFormat::Depth||
@@ -1285,15 +1328,19 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
             return false;
     }
     SunVsmSamplingUniforms check;
-    if(!sunVsmPackSampling(b,sunVsmReceiverFeedback_->projection(),fence,w,h,
+    const auto& projection=borrowed?borrowed->projection:sunVsmReceiverFeedback_->projection();
+    if(!sunVsmPackSampling(b,projection,fence,w,h,
                            clipDepthZeroToOne(),shadowNormalBiasTexels_,check))return false;
     sunVsmLightingStats_.bindingFence=fence;sunVsmLightingStats_.admitted=true;
+    sunVsmLightingStats_.borrowedPages=bool(borrowed);
     sunVsmColourPass_=true;return true;
 }
 
 bool Renderer3D::bindSunVsmReceiverTextures() {
     if(!sunVsmColourResourcesCurrent())return false;
-    const auto b=sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
+    const auto borrowed=currentBorrowedSunVsm();
+    if(sunVsmBorrowRequested_&&!borrowed)return false;
+    const auto b=borrowed?borrowed->binding:sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
     dev_->setTexture(kSunVsmAtlasSlot,b.atlas);
     dev_->setTexture(kSunVsmPageTableSlot,b.table);
     if(b.split()){
@@ -1346,6 +1393,9 @@ gfx::PipelineHandle Renderer3D::localVsmSurfaceLitPipeline(){
     localVsmSurfacePipe_=dev_->createPipeline(p);return localVsmSurfacePipe_;
 }
 void Renderer3D::renderSunVsmCasterPages() {
+    // No writes/suspension of the primary owner during read-only camera
+    // replay. A rejected lease simply leaves conventional receivers active.
+    if(sunVsmBorrowRequested_){if(localVsmCasterPages_)localVsmCasterPages_->suspend();return;}
     if(!sunVsmCasterPages_)return;
     const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
         !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&sunVsmAudience_.layers==visibilityMask_&&
@@ -1892,8 +1942,10 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     if(!forShadow&&!snapshot&&sunVsmColourResourcesCurrent()){
         SunVsmExtendedFrameUniforms packet{};
         packet.base=f;
-        const auto binding=sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
-        if(sunVsmPackSampling(binding,sunVsmReceiverFeedback_->projection(),binding.frameFence,
+        const auto borrowed=currentBorrowedSunVsm();
+        const auto binding=borrowed?borrowed->binding:sunVsmCasterPages_->bindingForFrame(dev_->gpuSubmissionFence());
+        const auto& projection=borrowed?borrowed->projection:sunVsmReceiverFeedback_->projection();
+        if(sunVsmPackSampling(binding,projection,binding.frameFence,
                               sceneW_,sceneH_,zeroToOne,shadowNormalBiasTexels_,packet.vsm)){
             if(noSample)packet.vsm.depthRange.w=0;
             dev_->setUniforms(1,&packet,sizeof packet);extended=true;
@@ -4123,7 +4175,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
-    if(sunVsmFeedbackEpoch_ && !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&
+    if(sunVsmFeedbackEpoch_ && !sunVsmBorrowRequested_&&!sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&
        sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (hasShadowBounds_||sunVsmSourceBounds_.set) &&
        quality_==ShadowQuality::High && post && post->active() &&
        dev_->supportsPersistentDepthAtlas()) {
