@@ -1,5 +1,6 @@
 #include "StrataGpuCulling.h"
 #include "StrataVulkanCullingShaders.h"
+#include "engine/spatial/HomogeneousClipShader.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +15,8 @@ namespace aiverse::render::strata {
 namespace {
 // GPU selection is diagnostic until it is proven equivalent to CPU planView.
 // Metal-only first path: other RHI implementations must return false safely.
-constexpr const char* kMetalCulling = R"MSL(
+const char* metalCullingShader(){
+    static const std::string source=std::string(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -77,24 +79,9 @@ inline float projectError(float4x4 clip, Node node, Params params) {
         (nearW * (nearW - delta));
     return isfinite(pixels) ? pixels : 1.0e30f;
 }
+)MSL")+spatial::homogeneousClipShader(true)+R"MSL(
 inline bool outsideFrustum(float4x4 clip, Node n) {
-    uint allOutside = 63u;
-    for (uint c = 0; c < 8; ++c) {
-        float3 p = float3((c & 1) ? n.hi.x : n.lo.x,
-                          (c & 2) ? n.hi.y : n.lo.y,
-                          (c & 4) ? n.hi.z : n.lo.z);
-        float4 q = clip * float4(p, 1.0f);
-        if (!all(isfinite(q))) return false;
-        uint outside = 0;
-        if (q.x < -q.w) outside |= 1u;
-        if (q.x >  q.w) outside |= 2u;
-        if (q.y < -q.w) outside |= 4u;
-        if (q.y >  q.w) outside |= 8u;
-        if (q.z < -q.w) outside |= 16u; // match current geometryBoxVisible oracle
-        if (q.z >  q.w) outside |= 32u;
-        allOutside &= outside;
-    }
-    return allOutside != 0;
+    return spatiumClipOutside(clip,n.lo.xyz,n.hi.xyz,false);
 }
 inline void markInvalid(device atomic_uint* counters) {
     atomic_fetch_or_explicit(counters + 3, 1u, memory_order_relaxed);
@@ -235,6 +222,8 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
     }
 }
 )MSL";
+    return source.c_str();
+}
 // The GPU resets ALL refined bits for the current frame; only traversed
 // parent nodes are set. This is exactly CPU SelectionOutput::refinedNodes.
 constexpr const char* kMetalTemporalReset=R"MSL(
@@ -700,7 +689,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         return false;
     auto& selectionPipeline=casterVk?casterVulkanPipeline_:pipeline_;
     if (!selectionPipeline.valid()) {
-        selectionPipeline = dev.createCompute({vulkan ? nullptr : kMetalCulling,
+        selectionPipeline = dev.createCompute({vulkan ? nullptr : metalCullingShader(),
                                        casterVk?vulkanCompleteCasterCullingShader():vulkan?kVulkanGpuCulling:nullptr,
                                        "Strata diagnostic GPU cluster culling",gfx::VulkanComputeLayout::BufferPushConstants});
         if (!selectionPipeline.valid()) return false;

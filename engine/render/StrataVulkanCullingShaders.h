@@ -1,11 +1,13 @@
 #pragma once
 #include <string>
+#include "engine/spatial/HomogeneousClipShader.h"
 // STRATA Stage 16.1 Vulkan diagnostic cluster selection. Complete GLSL450,
 // matched to GpuMetadataHeader/GpuPrimitive/GpuNode and GpuSelectedCluster.
 // This kernel only produces candidate ranges/counters; NO draw submission.
 // No CPU readback is used during rendering. Async readback is diagnostics only.
 namespace aiverse::render::strata {
-inline constexpr const char* kVulkanGpuCulling=R"GLSL(#version 450
+inline const char* vulkanGpuCullingShader(){
+    static const std::string source=std::string(R"GLSL(#version 450
 layout(local_size_x=64, local_size_y=1, local_size_z=1) in;
 
 layout(std430,set=0,binding=0) readonly buffer Metadata {uint words[];} metadata;
@@ -103,24 +105,9 @@ float projectedError(mat4 clip,Node node) {
     if(isnan(px)||isinf(px))return 1.0e30;
     return px;
 }
+)GLSL")+spatial::homogeneousClipShader(false)+R"GLSL(
 bool outside(mat4 clip,Node node) {
-    uint allOutside=63u;
-    for(uint c=0u;c<8u;++c){
-        vec3 p=vec3((c&1u)!=0u?node.high.x:node.low.x,
-                    (c&2u)!=0u?node.high.y:node.low.y,
-                    (c&4u)!=0u?node.high.z:node.low.z);
-        vec4 q=clip*vec4(p,1.0);
-        if(bad(q))return false;
-        uint flags=0u;
-        if(q.x<-q.w)flags|=1u;
-        if(q.x>q.w)flags|=2u;
-        if(q.y<-q.w)flags|=4u;
-        if(q.y>q.w)flags|=8u;
-        if(q.z<-q.w)flags|=16u; // exact geometryBoxVisible oracle
-        if(q.z>q.w)flags|=32u;
-        allOutside&=flags;
-    }
-    return allOutside!=0u;
+    return spatiumClipOutside(clip,node.low,node.high,false);
 }
 void main(){
     uint tid=gl_GlobalInvocationID.x;
@@ -236,11 +223,15 @@ void main(){
     }
 }
 )GLSL";
+    return source.c_str();
+}
+// Preserve the existing source pointer for native compile fixtures.
+inline const char* const kVulkanGpuCulling=vulkanGpuCullingShader();
 
 inline const char* vulkanCompleteCasterCullingShader(){
     // Keep #version first for the buffer-push compiler.
     static const std::string source=[](){
-        std::string s=kVulkanGpuCulling;
+        std::string s=vulkanGpuCullingShader();
         s.insert(s.find('\n')+1,"#define STRATA_COMPLETE_CASTER 1\n");
         return s;
     }();
