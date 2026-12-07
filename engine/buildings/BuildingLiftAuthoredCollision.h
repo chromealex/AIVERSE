@@ -221,7 +221,7 @@ public:
         }
         return true;
     }
-    MotionCheck preflight(const Controller& controller)const{
+    MotionCheck preflight(const Controller& controller,const std::vector<world::BoxUpdate>& riders={})const{
         if(!spatial_||faulted_)return MotionCheck::OwnershipFault;
         auto frame=layout_->project(controller);
         std::map<uint32_t,world::Bounds> desired;
@@ -234,6 +234,7 @@ public:
                !same(it->second.bounds,l.bounds)||!desired.contains(id))return MotionCheck::OwnershipFault;
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
+        if(!validatePassengerBoxes(riders))return MotionCheck::OwnershipFault;
         return checkSweep(desired,changed);
     }
     bool synchronize(const Controller& controller,const Dirty& dirty,
