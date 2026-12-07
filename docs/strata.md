@@ -2679,3 +2679,9 @@ Verification: `strata_debug_view` CTest (recording RHI + recording sink:
 transactional capture, OFF by default, bounds/wireframe/fill counts, caps,
 archived-index and missing-position cases, colour/route determinism).
 On-screen pixels have not been checked on any backend.
+
+## SPATIUM Stage 24A — scene-owned diagnostic dispatch
+
+After `Renderer3D::beginScene`, outside active encoders, native hosts may capture the current main or near-sun view via `strataSpatialDiagnosticPass(device, GpuIndexedPass::MainOpaque, errorPixels, capacity, pass)`. The capture rejects stale frame stamps, invalid extents, unsupported passes and invalid thresholds/capacity. Spot/reflection callers must provide their own exact camera config; they are not silently substituted with the main view. The capture does not represent per-pass material or caster eligibility.
+
+With STRATA staging, GPU metadata and diagnostic culling enabled, use `GeometryScene::dispatchStrataSpatialDiagnostic(device, sourceKey, pass, sceneEpoch, sourceEpoch, workloadClass, workloadEpoch, parityCertified, allowTrials, submission)`. This reuses the scene's original instance roster and staged metadata. Supply stable nonzero epochs with exact workload identity and independent backend parity certification; do not infer parity from successful encoding or an ordinary STRATA gate. Uncertified routes use diagnostic legacy selection. Call `requestStrataSpatialReadback` (not the ordinary selector's readback) in the same frame. The adapter is scene-owned and must settle its fences before scene reload/unload. No implicit waits in dispatch, no indirect draw command ownership, no automatic invocation in the renderer's production draw loop. At most one diagnostic request per scene per GPU frame; the caller must keep readback observers alive. See `docs/agent-handoffs/spatium-stage24a-renderer-diagnostic.md`. Native compilation and execution remain pending.
