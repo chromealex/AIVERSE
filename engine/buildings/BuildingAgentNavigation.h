@@ -47,9 +47,34 @@ struct BuildingAgentMotor {
     std::function<void(Simulation&,Entity)> stop;
 };
 
+enum class BuildingAuthoredAgentPhase:uint8_t {
+    Approach,Wait,Enter,Ride,Exit,FinishExit,WalkGoal,Arrived,Blocked
+};
+struct BuildingAuthoredAgentRoute {
+    uint64_t sceneId=0;
+    uint32_t fromFloor=0,toFloor=0;
+    Vec3 fromLanding{},cabinEntry{},toLanding{},goal{};
+    BuildingAuthoredAgentPhase phase=BuildingAuthoredAgentPhase::Approach;
+    std::vector<Vec3> path;
+    uint32_t waypoint=0;
+    uint64_t navRevision=0,epoch=0;
+    world::Bounds crossingFrom{};
+    Vec3 crossingTarget{};
+    bool crossing=false;
+    std::string error;
+};
+inline void io(Archive& ar,BuildingAuthoredAgentRoute& r){
+    ar(r.sceneId,r.fromFloor,r.toFloor,r.fromLanding,r.cabinEntry,r.toLanding,r.goal,
+       r.phase,r.path,r.waypoint,r.navRevision,r.epoch,r.crossingFrom.min,r.crossingFrom.max,
+       r.crossingTarget,r.crossing,r.error);
+    if(!r.sceneId||r.fromFloor>=8||r.toFloor>=8||r.fromFloor==r.toFloor||
+       r.phase>BuildingAuthoredAgentPhase::Blocked||r.path.size()>4096||
+       r.waypoint>r.path.size()||r.error.size()>256)ar.fail();
+}
+
 inline bool assignBuildingAgentGoal(World& ecs,Entity actor,uint64_t sceneId,
         std::string room,std::string goal,std::string entrance={}){
-    if(!ecs.alive(actor)||!sceneId||goal.empty()||goal.size()>128||room.size()>128||
+    if(!ecs.alive(actor)||ecs.has<BuildingAuthoredAgentRoute>(actor)||!sceneId||goal.empty()||goal.size()>128||room.size()>128||
        entrance.size()>128||(room.empty()&&entrance.empty()))return false;
     const auto* rider=ecs.tryGetConst<BuildingLiftPassenger>(actor);
     if(rider&&rider->attached)return false; // never cancel/replace in transit
@@ -235,30 +260,6 @@ inline void advanceBuildingAgent(Simulation& sim,BuildingWorldRuntime& runtime,
 // Imported lift action adapter for the SAME BuildingAgentMotor. Explicit
 // landing and cabin targets are authored by the existing navigation owner.
 // No synthetic room graph, new motor, or direct Transform writes.
-enum class BuildingAuthoredAgentPhase:uint8_t {
-    Approach,Wait,Enter,Ride,Exit,FinishExit,WalkGoal,Arrived,Blocked
-};
-struct BuildingAuthoredAgentRoute {
-    uint64_t sceneId=0;
-    uint32_t fromFloor=0,toFloor=0;
-    Vec3 fromLanding{},cabinEntry{},toLanding{},goal{};
-    BuildingAuthoredAgentPhase phase=BuildingAuthoredAgentPhase::Approach;
-    std::vector<Vec3> path;
-    uint32_t waypoint=0;
-    uint64_t navRevision=0,epoch=0;
-    world::Bounds crossingFrom{};
-    Vec3 crossingTarget{};
-    bool crossing=false;
-    std::string error;
-};
-inline void io(Archive& ar,BuildingAuthoredAgentRoute& r){
-    ar(r.sceneId,r.fromFloor,r.toFloor,r.fromLanding,r.cabinEntry,r.toLanding,r.goal,
-       r.phase,r.path,r.waypoint,r.navRevision,r.epoch,r.crossingFrom.min,r.crossingFrom.max,
-       r.crossingTarget,r.crossing,r.error);
-    if(!r.sceneId||r.fromFloor>=8||r.toFloor>=8||r.fromFloor==r.toFloor||
-       r.phase>BuildingAuthoredAgentPhase::Blocked||r.path.size()>4096||
-       r.waypoint>r.path.size()||r.error.size()>256)ar.fail();
-}
 // Single live collider lease for the current supported-landing exit API.
 using BuildingAuthoredExitLease=std::function<std::optional<std::pair<uint32_t,uint64_t>>(Simulation&,Entity)>;
 
@@ -268,8 +269,7 @@ inline bool clearAuthoredBuildingAgentGoal(World& ecs,BuildingWorldRuntime& rt,E
     if(!ecs.alive(actor)||!rt.ready())return false;
     const auto* route=ecs.tryGetConst<BuildingAuthoredAgentRoute>(actor);
     if(!route||route->crossing||rt.authoredActorRiding(route->sceneId,actor))return false;
-    const auto phase=rt.authoredTripPhase(route->sceneId,actor);
-    if(phase!=BuildingWorldRuntime::AuthoredTripPhase::Unavailable&&
+    if(rt.hasAuthoredTrip(route->sceneId,actor)&&
        !rt.cancelAuthoredTrip(route->sceneId,actor))return false;
     ecs.remove<BuildingAuthoredAgentRoute>(actor);return true;
 }
