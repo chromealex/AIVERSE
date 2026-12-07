@@ -1718,7 +1718,7 @@ struct Bench {
             consumeWaterGovernorSample(camera,sample);
         });
     }
-    bool sunVsmSourceEligible(bool terrainVisible,bool forLuma=false){
+    bool sunVsmSourceEligible(const gfx::Device& device,bool terrainVisible,bool forLuma=false){
         sunVsmSourceInstances=0;sunVsmEnvelope={};
         if(!model||streaming.enabled||
            !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
@@ -1733,7 +1733,7 @@ struct Bench {
            config.has("geometryScene")!=hasGeometryScene)return false;
 #ifndef AIVERSE_BENCH_TERRA
         if(config.has("terra"))return false;
-        (void)terrainVisible;
+        (void)terrainVisible;(void)device;
 #endif
 #ifdef AIVERSE_BENCH_RANGE
         if(range.enabled)return false;
@@ -1745,7 +1745,7 @@ struct Bench {
            !additions.appendSunVsmResidentBounds(proof,config["models"].size())||
            (hasGeometryScene&&!geometryScene.appendSunVsmResidentBounds(proof,sunVsmExpectedGeometryInstances)))return false;
 #ifdef AIVERSE_BENCH_TERRA
-        if((config.has("terra")||terra.enabled)&&!terra.appendSunVsmResidentBounds(proof,terrainVisible))return false;
+        if((config.has("terra")||terra.enabled)&&!terra.appendSunVsmResidentBounds(proof,terrainVisible,&device,renderer.sceneWind()))return false;
 #endif
         if(!proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
         sunVsmSourceInstances=proof.count();return true;
@@ -2068,9 +2068,9 @@ struct Bench {
         const bool lumaVsmReady=luma.enabled&&luma.localShadows.certified&&luma.localShadowRequested()&&
             !movingLightTotal()&&!hasGeometryScene&&
             !config.has("models")&&!config.has("terra")&&
-            sunVsmSourceEligible(terrainVisible,true);
+            sunVsmSourceEligible(d,terrainVisible,true);
         const bool sunVsmSourceReady=sunVsm.enabled()&&
-            (luma.enabled?lumaVsmReady:sunVsmSourceEligible(terrainVisible));
+            (luma.enabled?lumaVsmReady:sunVsmSourceEligible(d,terrainVisible));
         std::optional<Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
         if(sunVsmSourceReady&&sunVsmDeviceEligible(d)){
             auto policy=renderer.modelRenderPolicyOverrides();
@@ -2109,7 +2109,7 @@ struct Bench {
         {auto s=stalls.scope("scene.submit/streaming");
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);}
 #ifdef AIVERSE_BENCH_TERRA
-        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer,terra.visibleFrom(camera.eye()));}
+        {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer,terra.visibleFrom(camera.eye()),&d);}
 #endif
         water.draw(renderer);
 #ifdef AIVERSE_BENCH_RANGE

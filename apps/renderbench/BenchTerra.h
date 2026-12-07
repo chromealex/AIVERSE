@@ -52,6 +52,7 @@ struct BenchTerra {
     std::unique_ptr<terraweave::TerraWeaveForestScene> forest;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> horizon;
     bool forestUploaded = false;
+    mutable bool forestSunVsmPrepared=false;
     std::shared_ptr<const terraweave::HorizonSurfaceSources> surface;   // what Horizon bakes from (diagnostics)
     // Detailed ground: engine Earthworks patches (bakeEarthworksTerrainPatch -> makeEarthworksTerrainModel ->
     // appendTerrainPatchLods, the aiverse_terraweave_landscape recipe) baked on a worker, uploaded a few per frame.
@@ -130,6 +131,10 @@ struct BenchTerra {
                 const auto minimum = t.getInt("treeLineMinCm");
                 forest->setPlacementFilter([minimum](const auto& tree) { return tree.heightCm >= minimum; });
             }
+            // Manifest parsed before the final immutable height/filter
+            // providers; refresh once before any residency request.
+            if(forest->hasSunVsmFiniteDomain()&&!forest->refreshSunVsmFiniteDomain())
+                throw JsonError("terra.terraweaveForest.sunVsmFinite: final landscape catalog refused");
         }
         if(horizon) {
             auto s = std::make_shared<terraweave::HorizonSurfaceSources>();
@@ -224,12 +229,11 @@ struct BenchTerra {
     }
 
     // landscape = false (eye inside an interior): only the traced-shadow height field is bound.
-    // Only the complete finite ordinary Earthworks tile square is admitted.
-    // Camera-dependent hidden terrain, forests, Horizon proxies and graph
-    // materials are separate source domains and cannot certify this route.
-    bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,bool landscape)const{
-        if(!enabled||!landscape||forest||horizon||groundSource||tilesJob.valid()||
-           !expectedTerrainTiles||tiles.size()!=expectedTerrainTiles||
+    // Ordinary complete Earthworks tiles and explicit finite forest only.
+    // Hidden terrain, Horizon proxies and graph materials still refuse.
+    bool appendSunVsmTerrainBounds(render::SunVsmEnvelopeBuilder& envelope,bool landscape)const{
+        if(!enabled||!landscape||horizon||groundSource||tilesJob.valid()||
+           (!expectedTerrainTiles&&!forest)||tiles.size()!=expectedTerrainTiles||
            tilesUploaded!=expectedTerrainTiles)return envelope.reject();
         for(const auto& t:tiles){
             const auto* m=t.model.get();
@@ -240,11 +244,25 @@ struct BenchTerra {
         }
         return true;
     }
-    void draw(render::Renderer3D& r, bool landscape = true) const {
+    bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder& envelope,bool landscape,
+            const gfx::Device* device=nullptr,const render::wind::SceneWind& wind={})const{
+        forestSunVsmPrepared=false;
+        if(!appendSunVsmTerrainBounds(envelope,landscape))return false;
+        if(!forest)return true;
+        const auto ceiling=forest->settings().sunVsmMaxLocalWind;
+        if(!device||!forestUploaded||!forest->hasSunVsmFiniteDomain()||!ceiling||
+           !forest->appendSunVsmFiniteBounds(envelope,*device,wind,{},*ceiling))
+            return envelope.reject();
+        forestSunVsmPrepared=true;
+        return true;
+    }
+    void draw(render::Renderer3D& r, bool landscape = true,gfx::Device* device=nullptr) const {
         const bool vsm=r.wantsSunVsmCasterSources();
+        const bool prepared=std::exchange(forestSunVsmPrepared,false);
         if(vsm&&enabled){
             render::SunVsmEnvelopeBuilder proof;
-            if(!appendSunVsmResidentBounds(proof,landscape))r.rejectSunVsmCasterSource();
+            if(!appendSunVsmTerrainBounds(proof,landscape)||
+               (forest&&(!prepared||!device||!forestUploaded)))r.rejectSunVsmCasterSource();
         }
         if(!enabled) return;
         if(field.tex.valid()) {   // also from inside (oculus, terrace): the ranges shade the landscape everywhere
@@ -253,7 +271,12 @@ struct BenchTerra {
         }
         if(!landscape) return;
         for(const auto& t : tiles) if(t.uploaded) { render::ModelDraw md; md.model = t.model.get(); md.world = t.world; md.sunVsmStaticCaster=vsm; r.drawModel(md); }
-        if(forest && forestUploaded) forest->submit(r, {});
+        if(forest && forestUploaded){
+            const auto ceiling=forest->settings().sunVsmMaxLocalWind;
+            if(vsm&&prepared&&device&&ceiling)
+                forest->submitSunVsmFinite(r,*device,{},*ceiling);
+            else forest->submit(r,{});
+        }
         if(horizon && horizon->ready()) horizon->submit(r, {});
     }
 
@@ -268,7 +291,7 @@ struct BenchTerra {
         tiles.clear(); tilesUploaded = expectedTerrainTiles = 0;
         if(groundSource && groundUploaded) render::releaseModel(d, *groundSource);
         groundSource.reset(); groundUploaded = false;
-        forest.reset(); horizon.reset(); forestUploaded = false; enabled = false;
+        forest.reset(); horizon.reset(); forestUploaded = false; forestSunVsmPrepared=false; enabled = false;
     }
 
 private:

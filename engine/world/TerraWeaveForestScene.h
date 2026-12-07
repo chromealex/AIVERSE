@@ -46,6 +46,8 @@ struct ForestSceneSettings {
     bool retainLumaCasterGeometry=false;
     bool explicitRigidLod=false; // Flora tiers select authored rigid detail in all passes
     bool lumaImpostorCasters=false; // actual alpha-masked azimuth cards cast shadows
+    // Explicit authored native host ceiling (local WindRig components).
+    std::optional<float> sunVsmMaxLocalWind;
 };
 
 struct ForestSceneStats {
@@ -110,6 +112,8 @@ public:
             settings_.scatter.densityPermille > 1000 ||
             settings_.maxPendingJobs == 0 || settings_.maxPendingJobs > 8 ||
             settings_.requestsPerUpdate == 0 || settings_.requestsPerUpdate > 8 ||
+            (settings_.sunVsmMaxLocalWind&&(!std::isfinite(*settings_.sunVsmMaxLocalWind)||
+                *settings_.sunVsmMaxLocalWind<0||*settings_.sunVsmMaxLocalWind>1)) ||
             settings_.publicationsPerUpdate == 0 ||
             settings_.publicationsPerUpdate > 8)
             throw std::invalid_argument("TerraWeave forest scene settings");
@@ -250,6 +254,7 @@ public:
     }
 
     // Refresh after invalidate(), before streaming the new generation.
+    bool hasSunVsmFiniteDomain()const noexcept{return !finiteDomainCells_.empty();}
     bool refreshSunVsmFiniteDomain() {
         if(finiteDomainCells_.empty()||!patches_.empty()||!asyncCatalog_.empty())return false;
         auto catalog=buildSunVsmFiniteCatalog(finiteDomainCells_);
