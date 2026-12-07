@@ -186,21 +186,27 @@ public:
             using MotionCheck=BuildingLiftAuthoredCollision::MotionCheck;
             auto preview=lift;
             const bool closing=lift.snapshot().phase==BuildingLiftPhase::Closing;
-            if(closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor))
-                preview.interruptClosing();
+            // Do not combine a door sweep and cabin travel in one prediction.
+            // Limit this authored tick to the phase boundary; excess time
+            // is intentionally discarded until substep publication is supported.
+            const auto phase=lift.snapshot().phase;
+            if(phase==BuildingLiftPhase::Closing||phase==BuildingLiftPhase::Opening)
+                elapsedMs=std::min(elapsedMs,lib::systems::BuildingLiftController::kDoorTimeMs-lift.snapshot().phaseElapsedMs);
+            bool reopen=closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor);
+            if(reopen)preview.reverseClosing();
             preview.advance(elapsedMs);
             auto checked=authored_->preflight(preview);
-            bool reopen=closing&&preview.snapshot().phase==BuildingLiftPhase::Open;
-            if(checked==MotionCheck::Obstructed&&closing){
+            if(checked==MotionCheck::Obstructed&&closing&&!reopen){
                 preview=lift;
-                preview.interruptClosing();
+                preview.reverseClosing();
+                preview.advance(elapsedMs);
                 checked=authored_->preflight(preview);
                 reopen=true;
             }
             if(checked!=MotionCheck::Clear)
                 return fail(checked==MotionCheck::Obstructed?
                     "Authored lift swept obstruction":"Authored lift ownership preflight failed");
-            if(reopen)host_.interruptLiftDoorClosing(authoredFeature_);
+            if(reopen)host_.reverseLiftDoorClosing(authoredFeature_);
             result.tick=host_.advance(elapsedMs);
             if(!authored_->synchronize(host_.lifts().at(authoredFeature_),
                     [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
