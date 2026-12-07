@@ -128,7 +128,14 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
     const float4x4 objectToClip = params.viewProjection *
         float4x4(inst.c0, inst.c1, inst.c2, inst.c3);
 #if defined(STRATA_SPATIAL_MASK)
-    if(spatialMask[0]==0u&&spatialMask[tid+1u]==0u){
+#if defined(STRATA_SPATIAL_VERIFY_NEGATIVE)
+    // Stateless verified variants reuse the otherwise unused previous
+    // history field as the base ordinal of a shared batch mask.
+    const uint maskOrdinal=params.temporalHasPrevious+tid+1u;
+#else
+    const uint maskOrdinal=tid+1u;
+#endif
+    if(spatialMask[0]==0u&&spatialMask[maskOrdinal]==0u){
 #if defined(STRATA_SPATIAL_VERIFY_NEGATIVE)
         // Match the native legacy refinement-before-frustum contract.
         // Never skip a root that might refine or cannot be proven outside.
@@ -664,6 +671,25 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
         return false;
     return dispatchImpl(dev,metadata,instances,config,input.frameSerial,out,false,&input);
 }
+bool GpuClusterCulling::dispatchBatchMaskDiagnostic(gfx::Device& dev,
+        gfx::BufferHandle metadata,const GpuSceneInstance& instance,
+        const GpuPassConfig& config,const BatchMaskSlice& slice,GpuSelectionSubmission& out){
+    out={};
+    const auto backend=dev.info().backend;
+    if((backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
+       (backend==gfx::Backend::Vulkan&&!dev.supportsBufferPushConstantCompute(8))||
+       !dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
+       !slice.frame||slice.frame!=dev.frameSerial()||!slice.fence||
+       slice.fence!=dev.gpuSubmissionFence()||slice.metadata!=metadata||
+       !slice.count||slice.count>4096||slice.ordinal>=slice.count||
+       slice.route==spatial::MortonSnapshotRoute::Refused||
+       slice.mask==metadata||!spatial::gpu_query_detail::bufferFits(dev,slice.mask,(size_t(slice.count)+1)*4)||
+       !instance.instanceToken||instance.enabled!=1||instance.reserved||
+       !config.frustumCull||config.hysteresisFraction!=0.f||
+       config.maxRasterIndexCount||config.gpuFallbackEnabled)return false;
+    return dispatchImpl(dev,metadata,{instance},config,slice.frame,out,false,nullptr,&slice);
+}
+
 bool GpuClusterCulling::dispatchVerifiedSpatialIndirectProbe(gfx::Device& dev,
         gfx::BufferHandle metadata,const GpuSceneInstance& instance,
         const GpuPassConfig& config,const SpatialDiagnosticInput& input,
@@ -747,9 +773,10 @@ bool GpuClusterCulling::ownsCompleteCasterFrontier(const gfx::Device& dev,
 bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         gfx::BufferHandle gpuMetadataV2,const std::vector<GpuSceneInstance>& instances,
         const GpuPassConfig& config,uint64_t frameSerial,GpuSelectionSubmission& out,
-        bool checkedCaster,const SpatialDiagnosticInput* spatialInput) {
-    const bool filtered=spatialInput!=nullptr;
-    auto spatialMaintenance=spatial::MortonSnapshotRoute::Refused;
+        bool checkedCaster,const SpatialDiagnosticInput* spatialInput,const BatchMaskSlice* batchMask) {
+    const bool filtered=spatialInput!=nullptr||batchMask!=nullptr;
+    if(spatialInput&&batchMask)return false;
+    auto spatialMaintenance=batchMask?batchMask->route:spatial::MortonSnapshotRoute::Refused;
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
     const bool casterVk=vulkan&&checkedCaster;
     const bool indirectVk=vulkan&&!checkedCaster;
@@ -792,7 +819,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     // epoch: otherwise a stale frame-slot could be overwritten in-flight.
     if (dev.frameSerial() != 0 && dev.frameSerial() != frameSerial)
         return false;
-    const bool verifiedMask=filtered&&spatialInput->verifyNegativeMask;
+    const bool verifiedMask=batchMask||(spatialInput&&spatialInput->verifyNegativeMask);
     auto& selectionPipeline=filtered?(verifiedMask?spatialVerifiedPipeline_:spatialPipeline_):
         (casterVk?casterVulkanPipeline_:pipeline_);
     if (!selectionPipeline.valid()) {
@@ -926,12 +953,16 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     }else if(filtered){
         // Consume slot before any partial filtered encode. External buffers
         // remain leased by the caller, including on failure.
-        for(auto h:spatialInput->handles())
-            if(h.valid()&&(h==slot.instances||h==slot.ranges||h==slot.counters||
-               h==slot.indirect||h==slot.casterOffsets))return false;
+        const auto aliasesOutput=[&](gfx::BufferHandle h){
+            return h.valid()&&(h==slot.instances||h==slot.ranges||h==slot.counters||
+               h==slot.indirect||h==slot.casterOffsets);
+        };
+        if(batchMask){
+            if(aliasesOutput(batchMask->mask))return false;
+        }else for(auto h:spatialInput->handles())if(aliasesOutput(h))return false;
         ++cursors_[index];
         slot.spatialDevice=&dev;slot.spatialFence=dev.gpuSubmissionFence();
-        if(!spatialPrefilter_.prepare(dev,*spatialInput,uint32_t(instances.size()),gpuMetadataV2,spatialMaintenance)||
+        if((spatialInput&&!spatialPrefilter_.prepare(dev,*spatialInput,uint32_t(instances.size()),gpuMetadataV2,spatialMaintenance))||
            !dev.updateStorageBufferChecked(slot.instances,instances.data(),inputBytes))return false;
     }else dev.updateBuffer(slot.instances, instances.data(), inputBytes);
     // GPU-only temporal mask reset; the previous frame's buffer is
@@ -975,7 +1006,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         dev.setComputeBuffer(5,slot.counters);
         dev.setComputeBuffer(6,slot.counters);
     }
-    if(filtered)dev.setComputeBuffer(7,spatialInput->mask);
+    if(filtered)dev.setComputeBuffer(7,batchMask?batchMask->mask:spatialInput->mask);
     GpuSelectionUniforms uniforms{};
     std::memcpy(uniforms.viewProjection, config.viewProjection.m,
                 sizeof(uniforms.viewProjection));
@@ -988,7 +1019,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     uniforms.frustumCull = config.frustumCull ? 1u : 0u;
     uniforms.reserved=uint32_t(config.baseVertex);
     uniforms.temporalNodeCount=temporal?config.temporalNodeCount:0;
-    uniforms.temporalHasPrevious=warmTemporal?1u:0u;
+    uniforms.temporalHasPrevious=batchMask?batchMask->ordinal:(warmTemporal?1u:0u);
     uniforms.hysteresisFraction=temporal?config.hysteresisFraction:0.f;
     uniforms.temporalReserved=config.maxRasterIndexCount;
     dev.setComputeUniforms(&uniforms, sizeof(uniforms));
