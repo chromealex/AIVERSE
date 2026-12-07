@@ -14,6 +14,7 @@
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/ModelVertexStreamOverride.h"
+#include "engine/render/Animation.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
 #include "engine/render/VirtualShadowLightRegistry.h"

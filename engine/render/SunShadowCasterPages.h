@@ -14,6 +14,7 @@
 #include <limits>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <functional>
 #include <span>
 #include <tuple>
@@ -46,8 +47,21 @@ struct SunVsmAnimationPacket {
         if(morph!=morphTexture.valid())return false;
         for(float v:joints)if(!std::isfinite(v))return false;
         for(float v:weights)if(!std::isfinite(v))return false;
-        if(morph&&(weights[132]<1||weights[133]<1||weights[133]>kMaxMorphTargets||
-                   weights[130]<1||weights[131]<1||weights[131]>kMaxMorphTargets))return false;
+        if(morph){
+            auto integer=[](float v,float lo,float hi){return v>=lo&&v<=hi&&std::floor(v)==v;};
+            constexpr float exact=16777216.f;
+            if(!integer(weights[128],0,exact)||!integer(weights[129],0,exact)||
+               !integer(weights[130],1,exact)||!integer(weights[131],1,kMaxMorphTargets)||
+               !integer(weights[132],1,exact)||!integer(weights[133],1,weights[131])||
+               uint64_t(weights[129])+uint64_t(weights[130])>uint64_t(exact)||
+               uint64_t(weights[128])+uint64_t(weights[130])*uint64_t(weights[131])*2>uint64_t(exact))return false;
+            int previous=-1;
+            for(size_t i=0;i<size_t(weights[133]);++i){
+                const float channel=weights[kMaxMorphTargets+i];
+                if(weights[i]==0.f||!integer(channel,0,weights[131]-1)||channel<=previous)return false;
+                previous=int(channel);
+            }
+        }
         return true;
     }
 };

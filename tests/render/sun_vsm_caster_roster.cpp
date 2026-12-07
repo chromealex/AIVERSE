@@ -282,6 +282,16 @@ void shaderAnimationIdentity(){
     b.animationRevision=0;AIVERSE_TEST_CHECK(!b.valid());b.animationRevision=1;
     auto bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->joints[0]=std::numeric_limits<float>::quiet_NaN();
     b.animation=bad;AIVERSE_TEST_CHECK(!b.valid());
+    auto morph=std::make_shared<SunVsmAnimationPacket>(*next);morph->morph=true;morph->morphTexture={4};
+    morph->weights[0]=.5f;morph->weights[130]=8;morph->weights[131]=1;
+    morph->weights[132]=16;morph->weights[133]=1;
+    b.animation=morph;AIVERSE_TEST_CHECK(b.valid());
+    auto malformed=std::make_shared<SunVsmAnimationPacket>(*morph);
+    malformed->weights[128]=-1;b.animation=malformed;AIVERSE_TEST_CHECK(!b.valid());
+    malformed=std::make_shared<SunVsmAnimationPacket>(*morph);
+    malformed->weights[64]=1;b.animation=malformed;AIVERSE_TEST_CHECK(!b.valid());
+    malformed=std::make_shared<SunVsmAnimationPacket>(*morph);
+    malformed->weights[133]=1.5f;b.animation=malformed;AIVERSE_TEST_CHECK(!b.valid());
 }
 void sharedShadowBudget(){
     AIVERSE_TEST_CHECK(VirtualShadowPoolBudget{}.valid());
