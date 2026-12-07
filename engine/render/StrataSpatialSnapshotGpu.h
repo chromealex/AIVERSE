@@ -22,6 +22,7 @@ public:
     SpatialSnapshotGpu& operator=(const SpatialSnapshotGpu&)=delete;
 
     uint64_t accelerationLogicalBytes() const { return bytes_; }
+    using RouteGate=std::function<bool(spatial::MortonSnapshotRoute)>;
 
     // On refusal use the ordinary STRATA route. The source must survive
     // through the last consumer fence even after a partially failed call.
@@ -29,7 +30,7 @@ public:
         const std::string& key,const Model& model,const ModelAsset& asset,
         const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& pass,
         uint64_t scene,uint64_t sourceEpoch,bool independentlyCertified,
-        GpuSelectionSubmission& out) {
+        GpuSelectionSubmission& out,const RouteGate& gate={}) {
         out={};
         if (owner_&&owner_!=&d) return false;
         if (!d.gpuHealthy()) { invalidate(); return false; }
@@ -45,15 +46,6 @@ public:
             auto& slot=slots_[i];
             if (!spatial::mortonSnapshotFenceReady(slot.fence,d.gpuCompletedFence()))
                 continue;
-            if (!slot.handles[0].valid()&&!allocate(d,slot)) continue;
-            SpatialDiagnosticInput input{};
-            const auto& h=slot.handles;
-            input.build={h[0],h[1],h[2],h[3],h[4],h[5]};
-            input.indices=h[6];input.counters=h[7];input.mask=h[8];
-            input.inverse=h[9];input.dirtyOrdinals=h[10];input.dirtyFlags=h[11];
-            input.metadata=packet.metadata;input.frameSerial=packet.frameSerial;
-            input.storageSlot=i;
-            if (!selector_.canPrepareSpatialDiagnostic(d,input)) continue;
             // Do not carry accepted deltas between distinct metadata owners,
             // source handles, models or asset lifetimes. Epochs remain the
             // caller's responsibility for recycled identities.
@@ -65,15 +57,26 @@ public:
             spatial::MortonDeltaProposal proposal;
             if (!proposeSpatialSnapshotDelta(packet,sameSource?slot.accepted:empty,
                     scene,uint64_t(i)+1,sourceEpoch,proposal)) continue;
+            const auto route=spatial::chooseMortonSnapshotRoute(sameSource&&slot.accepted.stamp.valid(),
+                slot.accepted.stamp,input.persistent);
+            if (route==spatial::MortonSnapshotRoute::Refused||(gate&&!gate(route))) continue;
+            if (!slot.handles[0].valid()&&!allocate(d,slot)) continue;
+            SpatialDiagnosticInput input{};
+            const auto& h=slot.handles;
+            input.build={h[0],h[1],h[2],h[3],h[4],h[5]};
+            input.indices=h[6];input.counters=h[7];input.mask=h[8];
+            input.inverse=h[9];input.dirtyOrdinals=h[10];input.dirtyFlags=h[11];
+            input.metadata=packet.metadata;input.frameSerial=packet.frameSerial;
+            input.storageSlot=i;
+            if (!selector_.canPrepareSpatialDiagnostic(d,input)) continue;
             input.persistent=proposal.update;
             input.domain=proposal.next.domain;input.query=packet.query;
             input.topologyRevision=proposal.update.stamp.topology;
             input.maxLogicalBytes=slot.bytes;
             input.maxBuildWork=limits_.maxMaintenanceWork;
             input.certified=true; // explicit caller opt-in checked above
-            const auto route=spatial::chooseMortonSnapshotRoute(sameSource&&slot.accepted.stamp.valid(),
-                slot.accepted.stamp,input.persistent);
-            if (route==spatial::MortonSnapshotRoute::Refused) continue;
+            // Only the predicted route was admitted. Any mismatch is
+            // rejected below; the caller must use an independent fallback.
             // A cold prefilter may rebuild even when the CPU proposal
             // predicts reuse. Always upload the complete source bounds.
             slot.fence=d.gpuSubmissionFence();
@@ -86,6 +89,12 @@ public:
                     proposal.dirtyOrdinals.size()*sizeof(uint32_t))) return false;
             if (!selector_.dispatchSpatialDiagnostic(d,packet.metadata,packet.instances,
                                                      pass,input,out)) return false;
+            if (out.spatialMaintenance!=route) {
+                selector_.invalidateSpatialDiagnostic();
+                for (auto& s:slots_) s.accepted={};
+                out={};
+                return false;
+            }
             slot.accepted=std::move(proposal.next);
             slot.metadata=packet.metadata;slot.metadataOwner=packet.owner;
             slot.model=packet.model;slot.asset=packet.asset;
