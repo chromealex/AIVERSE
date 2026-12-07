@@ -595,17 +595,17 @@ public:
         const int64_t cz=detail::floorDiv(
             observer_.z,settings_.chunkSizeCm);
         const int64_t radius=settings_.radiusChunks;
-        for(int64_t dz=-radius;dz<=radius;++dz)
-            for(int64_t dx=-radius;dx<=radius;++dx){
-                const auto found=recruitedByChunk_.find({
-                    cx+dx,cz+dz});
-                if(found==recruitedByChunk_.end())continue;
+        spatial::visitCellRange(
+            std::array<int64_t,2>{cx-radius,cz-radius},
+            std::array<int64_t,2>{cx+radius,cz+radius},[&](const auto& key){
+                const auto found=recruitedByChunk_.find({key[0],key[1]});
+                if(found==recruitedByChunk_.end())return;
                 for(const auto& id:found->second){
                     const auto& plant=recruited_.at(id);
                     if(auto shown=presentationInstance(plant))
                         placements.push_back(*shown);
                 }
-            }
+        });
         FloraView view = settings_.view;
         view.cameraXcm = observer_.x;
         view.cameraZcm = observer_.z;
@@ -932,18 +932,17 @@ private:
         const int64_t cz = detail::floorDiv(camera.z, side);
         using Key = std::pair<int64_t, int64_t>;
         std::vector<Key> candidates;
-        for (int64_t dz = -int64_t(settings_.radiusChunks);
-                dz <= int64_t(settings_.radiusChunks); ++dz)
-            for (int64_t dx = -int64_t(settings_.radiusChunks);
-                    dx <= int64_t(settings_.radiusChunks); ++dx) {
-                const int64_t minX = (cx + dx) * side;
-                const int64_t minZ = (cz + dz) * side;
+        const int64_t radius=settings_.radiusChunks;
+        spatial::visitCellRange(
+            std::array<int64_t,2>{cx-radius,cz-radius},
+            std::array<int64_t,2>{cx+radius,cz+radius},[&](const auto& key){
+                const int64_t minX=key[0]*side,minZ=key[1]*side;
                 if (minX < -kWorldLimitCm + 100 ||
                     minZ < -kWorldLimitCm + 100 ||
                     minX + side > kWorldLimitCm - 100 ||
-                    minZ + side > kWorldLimitCm - 100) continue;
-                candidates.push_back({cx + dx, cz + dz});
-            }
+                    minZ + side > kWorldLimitCm - 100)return;
+                candidates.push_back({key[0],key[1]});
+        });
         std::sort(candidates.begin(), candidates.end(), [cx,cz](Key a,Key b) {
             const int64_t ax=a.first-cx, az=a.second-cz;
             const int64_t bx=b.first-cx, bz=b.second-cz;
