@@ -692,6 +692,16 @@ struct Fixture {
                                d.sunVsmVertexStreamRevision&&d.sunVsmAnimationRevision);
             AIVERSE_TEST_CHECK(actorBounds.valid()&&d.sunVsmVertexStreamFrame==gpu.frameSerial()&&
                                d.sunVsmVertexStreamFence==gpu.gpuSubmissionFence());
+            auto changedPose=world;
+            AIVERSE_TEST_CHECK(!changedPose.empty());
+            changedPose[0].m[12]+=100.f;
+            ModelDraw changed=d;changed.nodeWorld=&changedPose;
+            SunVsmWorldBounds rejectedBounds=actorBounds;
+            AIVERSE_TEST_CHECK(!sunVsmVertexStreamFrameCurrent(gpu,changed,true));
+            AIVERSE_TEST_CHECK(!sunVsmPredeformedActorDrawBounds(changed,gpu,rejectedBounds));
+            ModelDraw stale=d;stale.vertexOverride={};stale.vertexOverrideCount=0;
+            AIVERSE_TEST_CHECK(!combinedVividActor.attachSunVsm(stale,rejectedBounds));
+            AIVERSE_TEST_CHECK(!stale.vertexOverride.valid()&&stale.vertexOverrideCount==0);
             SunVsmActorRoster actorRoster;
             AIVERSE_TEST_CHECK(actorRoster.begin({209},actorBounds)&&
                                actorRoster.consume(209,actorBounds)&&actorRoster.complete());
@@ -702,6 +712,7 @@ struct Fixture {
                 d.vertexOverride={};d.vertexOverrideCount=0;d.sunVsmVertexStreamRevision=0;
                 d.sunVsmVertexStreamLocalOffset=0;d.sunVsmSourceGeneration=209;
                 d.sunVsmVertexStreamFrame=d.sunVsmVertexStreamFence=0;
+                d.sunVsmVertexStreamGeometryRevision=0;d.sunVsmVertexStreamSkinPose.reset();
                 d.sunVsmAnimationRevision=1;
             }
             if(!certified){d.sunVsmSourceGeneration=0;d.sunVsmVertexStreamRevision=0;d.sunVsmAnimationRevision=0;}

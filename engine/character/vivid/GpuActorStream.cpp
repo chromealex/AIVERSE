@@ -314,12 +314,19 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
        model_->geometryRevision==shadowGeometryRevision_&&
        !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&!draw.sunVsmAnimationRevision&&
        !draw.sunVsmVertexStreamFrame&&!draw.sunVsmVertexStreamFence&&
+       !draw.sunVsmVertexStreamGeometryRevision&&!draw.sunVsmVertexStreamSkinPose&&
        !draw.sunVsmStaticCaster&&!draw.staticCache&&!draw.useVertexParameters&&
        draw.maxVertexOffsetMetres==0){
         render::SunVsmWorldBounds skinBounds{};
         // Use the explicit current MotionWeave pose; no resampling or bind fallback.
         if(shadowHasSkin_&&(!draw.nodeWorld||
            !shadowSkinBounds(*model_,*shared_,*draw.nodeWorld,skinBounds)))return true;
+        // Allocation failure leaves ordinary attachment usable, but uncertified.
+        if(shadowHasSkin_){
+            try{draw.sunVsmVertexStreamSkinPose=std::make_shared<const std::vector<render::mat4>>(*draw.nodeWorld);}
+            catch(...){return true;}
+        }
+        draw.sunVsmVertexStreamGeometryRevision=model_->geometryRevision;
         draw.sunVsmSourceGeneration=shadowSourceGeneration_;
         draw.sunVsmVertexStreamRevision=shadowContentRevision_;
         draw.sunVsmVertexStreamLocalOffset=shadowLocalOffset_;
@@ -338,6 +345,9 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
 
 bool GpuActorStream::attachSunVsm(render::ModelDraw& draw,render::SunVsmWorldBounds& bounds)const noexcept{
     try{
+        if(draw.sunVsmSourceGeneration||draw.sunVsmVertexStreamRevision||draw.sunVsmAnimationRevision||
+           draw.sunVsmVertexStreamFrame||draw.sunVsmVertexStreamFence||
+           draw.sunVsmVertexStreamGeometryRevision||draw.sunVsmVertexStreamSkinPose)return false;
         render::ModelDraw candidate=draw;
         render::SunVsmWorldBounds actual;
         if(!attach(candidate)||!device_||

@@ -554,6 +554,9 @@ struct ModelDraw {
     // Optional strict same-submission owner provenance. Neither field is a
     // content revision or part of the persistent VSM page cache key.
     uint64_t sunVsmVertexStreamFrame=0,sunVsmVertexStreamFence=0;
+    uint64_t sunVsmVertexStreamGeometryRevision=0;
+    // Immutable exact pose used to certify owner-issued skin bounds.
+    std::shared_ptr<const std::vector<mat4>> sunVsmVertexStreamSkinPose;
 };
 
 enum DrawFlags : uint32_t {
