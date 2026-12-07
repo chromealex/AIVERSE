@@ -43,9 +43,17 @@ public:
             ++publications;return shapes.empty()||shapes.size()>1;
         };
         const world::Bounds envelope{{-10_fx,-10_fx,-10_fx},{10_fx,20_fx,10_fx}};
-        std::vector<world::Bounds> statics{{{30_fx,0_fx,30_fx},{31_fx,1_fx,31_fx}}};
+        const world::Bounds lower{{30_fx,0_fx,30_fx},{34_fx,1_fx,34_fx}};
+        const world::Bounds upper{{30_fx,3_fx,30_fx},{34_fx,4_fx,34_fx}};
+        const world::Bounds wall{{32_fx,1_fx,30_fx},{Fixed::fromRatio(65,2),3_fx,32_fx}};
+        std::vector<world::Bounds> statics{upper,wall,lower};
         CHECK(runtime->defineAuthored(std::move(d),std::move(statics),doc,17,envelope,
                                     [](uint32_t,uint32_t){return false;}));
+        nav::Config navConfig;
+        navConfig.width=8;navConfig.depth=8;navConfig.originX=30_fx;navConfig.originZ=30_fx;
+        navConfig.cell=Fixed::fromRatio(1,2);navConfig.tile=4;navConfig.maxSpans=128;
+        CHECK(!runtime->configureAuthoredNavigation(1,navigation,navConfig,{wall,wall}));
+        CHECK(runtime->configureAuthoredNavigation(1,navigation,navConfig,{lower,upper}));
         auto admit=[this](Entity e,const Transform&,uint32_t feature,uint32_t){
             return e==actor&&feature==17;
         };
@@ -81,6 +89,7 @@ public:
         return sim.world().resourceConst<BuildingAuthoredLiftWorldCheckpoints>()->scenes.at(1);
     }
     Json doc;world::SpatialWorld spatial;scene::SceneCollisionNamespaces namespaces;
+    nav::Mesh navigation;
     std::shared_ptr<BuildingWorldRuntime> runtime;Entity actor{};
     uint32_t actorCollider=0;uint64_t actorGeneration=0;unsigned publications=0;
 };
@@ -97,6 +106,18 @@ int main(int argc,char** argv){
         sim.setup(Json::object(),Json::parse(R"({"players":[{"name":"Operator"}]})"));
         auto& rt=*game->runtime;
         CHECK(rt.ready()&&rt.authoredLiftFrame(1)&&game->publications);
+        CHECK(game->navigation.built()&&!game->navigation.dirty());
+        std::vector<Vec3> path;
+        uint64_t navRevision=0;
+        const Vec3 lowerStart{31_fx,1_fx,31_fx},lowerGoal{33_fx,1_fx,31_fx};
+        const Vec3 upperGoal{33_fx,4_fx,31_fx};
+        CHECK(rt.agentPath(1,lowerStart,lowerGoal,path,navRevision));
+        CHECK(path.size()>=2&&navRevision==game->navigation.revision());
+        CHECK(!rt.agentPath(1,lowerStart,upperGoal,path,navRevision)); // no fictitious vertical portal
+        const Vec3 wallPoint{Fixed::fromRatio(129,4),1_fx,31_fx};
+        CHECK(!game->navigation.locate(wallPoint,Fixed::fromRatio(1,20)));
+        CHECK(!rt.route(1,"lower","upper").reachable);
+
         const auto shapes=rt.authoredGraphCollision(1);
         CHECK(shapes&&shapes->size()>1);
         BuildingLiftRenderState renderState;
@@ -152,6 +173,7 @@ int main(int argc,char** argv){
         CHECK(sim.deserialize(moving));CHECK(!rt.ready());
         game->rebuildActor(sim,42);
         CHECK(rt.reconcile()&&rt.ready());
+        CHECK(game->navigation.built()&&!game->navigation.dirty());
         for(int i=0;i<7;++i)sim.step();
         CHECK(rt.ready()&&game->checkpoint(sim)==expected);
         CHECK(sim.deserialize(vacant));game->rebuildActor(sim,43);
@@ -160,7 +182,7 @@ int main(int argc,char** argv){
               !sim.world().get<BuildingLiftPassenger>(game->actor).attached);
         sim.world().get<Transform>(game->actor).pos={-50_fx,0_fx,-50_fx};
         game->rebuildActor(sim,44);
-        CHECK(rt.unload(1)&&game->namespaces.activeCount()==0);
+        CHECK(rt.unload(1)&&game->namespaces.activeCount()==0&&!game->navigation.built());
         CHECK(rt.shutdown());game->spatial.remove(44);
         CHECK(game->spatial.colliders().empty());
         std::cout<<"PASS authored world occupied save, restore, deterministic resume, unload\n";return 0;
