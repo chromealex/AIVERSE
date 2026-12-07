@@ -18,8 +18,8 @@ jobs:
         include:
           - variant: original-O3
             flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
-          - variant: diagnostic-O3
-            flags: '-O3 -DNDEBUG'
+          - variant: trace-O3
+            flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT'
           - variant: no-contract-O3
             flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -ffp-contract=off'
           - variant: original-O2
@@ -73,8 +73,8 @@ jobs:
               "gdb", "--batch", "-ex", "set pagination off",
               "-ex", "set disable-randomization off",
               "-ex", "run", "-ex", "bt 30",
-              "-ex", "frame 5", "-ex", "info locals",
-              "-ex", "info line *$pc", "-ex", "x/24i $pc-64",
+              "-ex", "frame 5",
+              "-ex", "info line *($pc-4)", "-ex", "x/24i $pc-64",
               "-ex", "disassemble /r $pc-96,$pc+96",
               "--args", *test["command"]
           ], cwd=cwd, check=True)

@@ -18,7 +18,27 @@
 #include <cstdlib>
 #include <regex>
 using namespace aiverse::spectra::functional;
+#if defined(AIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT)
+static const char* activeContract="main";
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#endif
+[[noreturn]] static void failAt(int line,const char* expression){
+    std::fprintf(stderr,"functional volume assertion: group=%s line=%d expression=%s\n",
+                 activeContract,line,expression);
+    std::fflush(stderr);
+    std::abort();
+}
+// Header contract suites use the existing function-pointer callback.
+static void check(bool b){if(!b)failAt(0,"suite callback");}
+#define AIVERSE_FUNCTIONAL_CONTRACT(name) do { activeContract=#name; \
+    aiverse::spectra::functional::tests::name(check); } while(false)
+// In the main body every assertion retains its expression and unique failure
+// argument, including checks on the same line. Do not rely on a shared abort PC.
+#define check(...) do { if(!(__VA_ARGS__))failAt(__LINE__,#__VA_ARGS__); } while(false)
+#else
 static void check(bool b){if(!b)std::abort();}
+#endif
 // Metal rejects a kernel local that redeclares a kernel parameter (GLSL
 // silently shadows the global buffer instead). Regression for the Mac capture
 // where the functional + gas hybrid pipeline never compiled on Metal because
@@ -39,6 +59,21 @@ static bool kernelLocalsAvoidParameters(const std::string& source,const char* la
     return ok;
 }
 int main(){
+#if defined(AIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT)
+    AIVERSE_FUNCTIONAL_CONTRACT(rayPlanContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(rayBinContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(screenQualityContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(continuousQualityContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(timingQualityContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(filteredLodContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(spatialIndexContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(batchContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(batchTileContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(sceneSchedulerContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(functionalAssetContracts);
+    AIVERSE_FUNCTIONAL_CONTRACT(mixedPresentationContracts);
+    activeContract="main";
+#else
     aiverse::spectra::functional::tests::rayPlanContracts(check);
     aiverse::spectra::functional::tests::rayBinContracts(check);
     aiverse::spectra::functional::tests::screenQualityContracts(check);
@@ -51,6 +86,7 @@ int main(){
     aiverse::spectra::functional::tests::sceneSchedulerContracts(check);
     aiverse::spectra::functional::tests::functionalAssetContracts(check);
     aiverse::spectra::functional::tests::mixedPresentationContracts(check);
+#endif
     Definition d; Part p; p.center={0,0,0};p.radius={1,1,1};
     p.start=1;p.duration=2;p.period=3;p.density=2;p.temperature=3;p.emission={4,2,1};
     p.strength={0,1,0,.5f};d.parts[d.count++]=p;
