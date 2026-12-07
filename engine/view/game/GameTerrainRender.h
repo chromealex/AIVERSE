@@ -332,6 +332,11 @@ private:
     gfx::ShaderHandle shaders_[pipelineCount];
     gfx::PipelineHandle pipes_[pipelineCount];
     bool shaderFailed_[pipelineCount] = {};
+    // Separate native receiver variants, indexed by exact ordinary tier/detail and split.
+    std::array<gfx::ShaderHandle,12> sunVsmTerrainShaders_{};
+    std::array<gfx::PipelineHandle,12> sunVsmTerrainPipes_{};
+    std::array<bool,12> sunVsmTerrainAttempted_{};
+    gfx::PipelineHandle sunVsmTerrainReceiverPipeline(gfx::Device&,int ordinarySlot,bool split);
     // per-cell textures
     gfx::TextureHandle cellTex_, dynTex_, splatTex_, visionTex_, white_, flatN_, gray_;
     std::vector<uint8_t> cellPx_, dynPx_, splatPx_, visionPx_;

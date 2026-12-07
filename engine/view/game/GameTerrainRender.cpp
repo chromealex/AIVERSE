@@ -20,6 +20,7 @@
 #include "GameTerrainSurface.h"
 #include "engine/render/RtScene.h"
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowSamplingShaders.h"
 
 namespace aiverse::game {
 
@@ -236,6 +237,9 @@ void TerrainRenderer::shutdown(gfx::Device& dev) {
         if (shaders_[i].valid()) dev.destroyShader(shaders_[i]);
         pipes_[i] = {}; shaders_[i] = {}; shaderFailed_[i] = false;
     }
+    for(auto& p:sunVsmTerrainPipes_){if(p.valid())dev.destroyPipeline(p);p={};}
+    for(auto& s:sunVsmTerrainShaders_){if(s.valid())dev.destroyShader(s);s={};}
+    sunVsmTerrainAttempted_.fill(false);sunVsmTerrainReceipt_.reset();
     textures_.shutdown();
     publishedSurfaceGrid_.reset();
     texW_ = texH_ = 0;
@@ -1549,6 +1553,31 @@ gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, boo
     return dynamicGi ? pipeline(dev, variant, false, false) : gfx::PipelineHandle{};
 }
 
+gfx::PipelineHandle TerrainRenderer::sunVsmTerrainReceiverPipeline(gfx::Device& dev,int ordinarySlot,bool split){
+    if(ordinarySlot<0||ordinarySlot>=6||
+       (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)||
+       dev.maxFragmentTextureSlots()<=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot))return {};
+    const size_t slot=size_t(ordinarySlot)+(split?6:0);
+    if(sunVsmTerrainAttempted_[slot])return sunVsmTerrainPipes_[slot];
+    sunVsmTerrainAttempted_[slot]=true;
+    const std::string def="#define TERRAIN_TIER "+std::to_string(ordinarySlot%3)+
+        "\n#define TERRAIN_DETAIL "+std::to_string(ordinarySlot>=3?1:0)+"\n#define TERRAIN_GL_NORMAL_ATLAS 0\n";
+    std::string vs=def+shaders::kTerrainVS,fs=def+shaders::kTerrainFS,msl=def+shaders::kTerrainMSL;
+    if(!sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split))return {};
+    gfx::ShaderDesc sd;
+    sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+    sd.uniformSlots=4;sd.textureSlots=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;
+    sd.requireLinkedProgram=true;sd.label="native terrain sun VSM receiver";
+    auto& shader=sunVsmTerrainShaders_[slot];shader=dev.createShader(sd);
+    if(!shader.valid())return {};
+    gfx::PipelineDesc p;
+    p.shader=shader;p.attrs[0]={0,gfx::VertexFormat::Float3,0};
+    p.attrs[1]={1,gfx::VertexFormat::Float3,12};p.attrs[2]={2,gfx::VertexFormat::UByte4N,24};
+    p.attrs[3]={3,gfx::VertexFormat::Float2,28};p.attrCount=4;p.stride=sizeof(TV);
+    p.indexType=gfx::IndexType::UInt32;p.label="native terrain sun VSM receiver";
+    return sunVsmTerrainPipes_[slot]=dev.createPipeline(p);
+}
+
 // Dynamic fields and visibility are published with all other LENS owners.
 // A staged frame owns at most two private textures and the matching CPU image
 // generations. It never references the live handle for GPU writes.
@@ -2140,6 +2169,16 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             stats_.triangles += l.indexCount / 3;
         }
     }
+    // Only the already committed primary prepared draw can consume this
+    // receipt. Candidate and secondary draws retain the ordinary lane.
+    bool terrainVsm=false;
+    if(r.wantsSunVsmCasterSources()){
+        if(!preparedOnly&&stagedFields&&(!vision||vision->empty())&&
+           !r.bakedActive()&&!r.traceActive()&&!r.dynamicGiOverlayEnabled()&&
+           !r.rayTracingSceneEnabled())
+            terrainVsm=submitSunVsmPreparedTerrainSources(r,g);
+        if(!terrainVsm)r.rejectSunVsmCasterSource();
+    }
     // Generic software AO source uses the complete resident base geometry,
     // never the visible/camera-selected cut or the native reflection proxy.
     // The host still certifies the chosen base-surface AO representation,
@@ -2253,7 +2292,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
                 break;
             }
     }else pipe=pipeline(dev,desiredVariant,giRequest,mobileGi);
-    if (!pipe.valid()) return;
+    if (!pipe.valid()){if(terrainVsm)r.rejectSunVsmCasterSource();return;}
     bool giPipeline=false;
     for (int i=6;i<13;++i) if (pipes_[i].valid() && pipes_[i]==pipe)
         giPipeline=true;
@@ -2335,9 +2374,22 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         r.setHeightField(heightField_);
     } else r.setHeightField({});
     const auto singlePipe=pipe==pipes_[0]?pipes_[singleCompareSlot]:gfx::PipelineHandle{};
-    r.drawCustomOpaque([&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi](gfx::Device& d) {
-        d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
-        r.bindLitFrame();
+    gfx::PipelineHandle vsmPipe{};
+    if(terrainVsm&&r.sunVsmColourRequested_){
+        for(int i=0;i<6;++i)if(pipes_[i].valid()&&pipes_[i]==pipe){
+            vsmPipe=sunVsmTerrainReceiverPipeline(dev,i,r.sunVsmSplitRequested_);break;
+        }
+    }
+    auto colour=[&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi, vsmPipe, terrainVsm](gfx::Device& d) {
+        bool virtualReceiver=false;
+        if(vsmPipe.valid()&&r.sunVsmColourResourcesCurrent()&&d.setPipelineChecked(vsmPipe)){
+            r.bindLitFrame();
+            virtualReceiver=r.bindSunVsmReceiverTextures();
+        }
+        if(!virtualReceiver){
+            d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
+            r.bindLitFrame();
+        }
         if(!compactGi) {
             r.bindTrace(18);
             r.bindBakedTerrain(3, 19, 20);
@@ -2365,11 +2417,26 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             d.setUniforms(0, &uu, sizeof uu);
             d.setVertexBuffer(l.vb);
             d.setIndexBuffer(l.ib);
+            if(virtualReceiver){
+                if(d.drawIndexedChecked(l.indexCount,0,0,1,true)&&d.gpuHealthy()){
+                    ++r.sunVsmLightingStats_.terrainDraws;return;
+                }
+                // Failed checked encoding is not counted as a VSM draw.
+                ++r.sunVsmLightingStats_.pipelineFallbacks;
+                virtualReceiver=false;d.setPipeline(pipe);r.bindLitFrame();
+                d.setUniforms(0,&uu,sizeof uu);
+                d.setVertexBuffer(l.vb);d.setIndexBuffer(l.ib);
+            }
             d.drawIndexed(l.indexCount);
+            if(terrainVsm)++r.sunVsmLightingStats_.conventionalTerrainDraws;
         };
         if (apron.indexCount) drawLod(apron, 1e9f, 2e9f);
         for (const auto& it : *items) drawLod(it.lod, it.morph.start, it.morph.end);
-    });
+    };
+    if(!terrainVsm||!r.queueSunVsmTerrainOpaque(colour)){
+        if(terrainVsm)r.rejectSunVsmCasterSource();
+        r.drawCustomOpaque(std::move(colour));
+    }
     // Water was already captured as a model/mesh packet in the primary
     // view; avoid duplicating it when the secondary terrain path runs.
     if (look_.render && mapSurfaceEnabled_ && !preparedOnly && hasWater_ && water_.indexCount)

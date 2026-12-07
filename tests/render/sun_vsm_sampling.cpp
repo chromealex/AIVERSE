@@ -1,6 +1,7 @@
 #include "engine/render/SunShadowSamplingShaders.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/Shaders.h"
+#include "engine/view/game/GameTerrainShaders.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -109,6 +110,19 @@ void run(){
     AIVERSE_TEST_CHECK(!sunVsmPairDepthBindings(b,b).valid());
     auto partial=b;partial.dynamicAtlas={3};
     AIVERSE_TEST_CHECK(!partial.valid());
+    for(bool split:{false,true}){
+        using namespace aiverse::game::shaders;
+        std::string vs=kTerrainVS,fs=kTerrainFS,msl=kTerrainMSL;
+        AIVERSE_TEST_CHECK(sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split));
+        AIVERSE_TEST_CHECK(fs.find("min(sunVsmTerrainAt(v_wpos, n), terrainShadow")!=std::string::npos&&
+                           fs.find("float fallback=shadowAt(wpos,n)")!=std::string::npos&&
+                           msl.find("float fallback=shadowAt(f,wpos,n,fragCoord,sm,ss)")!=std::string::npos);
+        AIVERSE_TEST_CHECK((fs.find("sampler2DArray tex28")!=std::string::npos)==split&&
+                           (msl.find("texture(28)")!=std::string::npos)==split);
+        const auto oldVs=vs,oldFs=fs,oldMsl=msl;
+        AIVERSE_TEST_CHECK(!sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split)&&
+                           vs==oldVs&&fs==oldFs&&msl==oldMsl);
+    }
     using namespace aiverse::render::shaders;
     for(bool model:{false,true})for(bool split:{false,true}){
         std::string vs=model?kModelVS:kLitVS,fs=model?kModelFS:kLitFS,msl=model?kModelMSL:kLitMSL;

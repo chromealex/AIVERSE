@@ -1191,6 +1191,22 @@ bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch,bool s
     return true;
 }
 
+bool Renderer3D::hasUnqualifiedSunVsmOpaque()const{
+    return !customOpaque_.empty()&&(customOpaque_.size()!=1||
+        !customOpaque_.front().sunVsmTerrain||!customOpaque_.front().ordinary||
+        customOpaque_.front().selected||customOpaque_.front().bind);
+}
+bool Renderer3D::queueSunVsmTerrainOpaque(CustomDraw fn){
+    if(!fn||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
+       !customOpaque_.empty()||modelSubmissionMainEncoded_)return false;
+    const auto& roster=sunVsmCasterPages_->roster();
+    if(roster.stats().refusal!=SunVsmCasterRefusal::None||
+       std::none_of(roster.draws().begin(),roster.draws().end(),[](const auto& d){
+           return d.layout==SunVsmCasterLayout::Terrain;
+       }))return false;
+    customOpaque_.push_back({std::move(fn),{},{},true});return true;
+}
+
 bool Renderer3D::sunVsmColourResourcesCurrent()const {
     if(!sunVsmColourPass_||!dev_||!dev_->gpuHealthy()||!sunVsmCasterPages_||
        !sunVsmReceiverFeedback_||!geometryMainView_||auxiliaryModelPass_||probeBakePass_||
@@ -1206,7 +1222,7 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
        !dev_||!post_||quality_!=ShadowQuality::High||!geometryMainView_||auxiliaryModelPass_||
        probeBakePass_||hwShadowCompare_||gpuModelCommandsReady_||!gpuEncodedBatches_.empty()||
        gpuAuthoredDrawEnabled_||modelMultiDrawEnabled_||drawCallDebug_||studioDebugMode_||
-       sceneSelectionOutline_||!custom_.empty()||!customOpaque_.empty()||!customShadow_.empty()||
+       sceneSelectionOutline_||!custom_.empty()||hasUnqualifiedSunVsmOpaque()||!customShadow_.empty()||
        surfaceGBufferRequested_||post_->wantsSurfaceGBuffer()||post_->wantsSpecularGBuffer()||
        post_->opaqueIndirectDiffuseTargetBudget()||
        ((post_->wantsMaterialReceiverPass()||post_->wantsSurfaceReceiverPass())&&!post_->allowsSunVsmMaterialReceivers())||
@@ -1311,7 +1327,7 @@ void Renderer3D::renderSunVsmCasterPages() {
     auto& roster=sunVsmCasterPages_->roster();
     // The unversioned custom shadow callbacks can submit arbitrary depth;
     // never publish a partial shadow map if they are present.
-    if(!customShadow_.empty()||!customOpaque_.empty())
+    if(!customShadow_.empty()||hasUnqualifiedSunVsmOpaque())
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);
     for(const auto& it:items_){
         if(roster.stats().refusal!=SunVsmCasterRefusal::None)break;

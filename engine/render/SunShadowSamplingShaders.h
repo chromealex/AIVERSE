@@ -364,4 +364,50 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
     }
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
+// Native terrain keeps its ordinary near-map fallback (not the model
+// cascade) and existing terrainShadow/cloud/material composition.
+inline bool injectTerrainReceiverVariant(std::string& vs,std::string& fs,std::string& msl,bool split){
+    std::string v=vs,g=fs,m=msl;
+    if(!extendFrame(v,false,false)||!extendFrame(g,false,false)||!extendFrame(m,false,true))return false;
+    const std::string ga="float shadowAt(vec3 wpos, vec3 n) { return shadowAtSurface(wpos, n, 0.0); }\n";
+    const std::string ma="float shadowAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss) { return shadowAtSurface(f, wpos, n, fragCoord, sm, ss, 0.0); }\n";
+    std::string gw=ga+glslHelpers(split)+R"(
+uniform highp sampler2D tex25;
+uniform highp sampler2DArray tex26;
+float sunVsmTerrainAt(vec3 wpos,vec3 n){
+    float fallback=shadowAt(wpos,n);
+    if(u_quality.y<.5||u_vsm.depthRange.w<.5)return fallback;
+    float footprint=sunVsmFootprint(u_vsm,wpos,u_viewProj,u_invViewProj);
+    float v=sunVsmVisibility(u_vsm,wpos,n,length(wpos-u_camPos.xyz),footprint,tex25,tex26);
+    return v>=0.0?v:fallback;
+}
+)";
+    std::string mw=ma+metalHelpers(split)+R"(
+static float sunVsmTerrainAt(constant U1& f,float3 wpos,float3 n,float2 fragCoord,
+    depth2d<float> sm,sampler ss,depth2d<float> atlas,texture2d_array<float,access::read> table){
+    float fallback=shadowAt(f,wpos,n,fragCoord,sm,ss);
+    if(f.quality.y<.5||f.vsm.depthRange.w<.5)return fallback;
+    float footprint=sunVsmFootprint(f.vsm,wpos,f.viewProj,f.invViewProj);
+    float v=sunVsmVisibility(f.vsm,wpos,n,length(wpos-f.camPos.xyz),footprint,atlas,table);
+    return v>=0.0?v:fallback;
+}
+)";
+    std::string args="depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]]";
+    std::string call="sunVsmTerrainAt(f, in.wpos, n, in.pos.xy, tex0, s0, tex25, tex26)";
+    if(split){
+        if(!once(gw,"uniform highp sampler2DArray tex26;","uniform highp sampler2DArray tex26;\nuniform highp sampler2D tex27;\nuniform highp sampler2DArray tex28;")||
+           !once(gw,"footprint,tex25,tex26);","footprint,tex25,tex26,tex27,tex28);")||
+           !once(mw,"texture2d_array<float,access::read> table){","texture2d_array<float,access::read> table,depth2d<float> dynamicAtlas,texture2d_array<float,access::read> dynamicTable){")||
+           !once(mw,"footprint,atlas,table);","footprint,atlas,table,dynamicAtlas,dynamicTable);"))return false;
+        args+=", depth2d<float> tex27 [[texture(27)]], texture2d_array<float,access::read> tex28 [[texture(28)]]";
+        call="sunVsmTerrainAt(f, in.wpos, n, in.pos.xy, tex0, s0, tex25, tex26, tex27, tex28)";
+    }
+    if(!once(g,ga,gw)||!once(m,ma,mw)||
+       !once(g,"? shadowAt(v_wpos, n) :","? sunVsmTerrainAt(v_wpos, n) :")||
+       !once(g,"min(shadowAt(v_wpos, n), terrainShadow","min(sunVsmTerrainAt(v_wpos, n), terrainShadow")||
+       !once(m,"depth2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]],",
+                "depth2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]], "+args+",")||
+       !once(m,"shadowAt(f, in.wpos, n, in.pos.xy, tex0, s0)",call))return false;
+    vs.swap(v);fs.swap(g);msl.swap(m);return true;
+}
 } // namespace aiverse::render::sun_vsm_sampling_shader

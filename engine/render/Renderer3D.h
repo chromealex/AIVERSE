@@ -75,6 +75,7 @@
 #include <array>
 #include <unordered_map>
 
+namespace aiverse::game { class TerrainRenderer; }
 namespace aiverse::render {
 namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
@@ -853,6 +854,7 @@ public:
         bool requested=false,admitted=false;
         uint64_t bindingFence=0;
         uint64_t meshDraws=0,modelDraws=0;
+        uint64_t terrainDraws=0,conventionalTerrainDraws=0;
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
         uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
@@ -2832,6 +2834,11 @@ private:
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
+    friend class ::aiverse::game::TerrainRenderer;
+    // Restricted lane: only the native terrain owner can mark its exact
+    // prepared draw after successful all-chunk submission.
+    bool queueSunVsmTerrainOpaque(CustomDraw fn);
+    bool hasUnqualifiedSunVsmOpaque()const;
     void drawModelImpl(const ModelDraw& d,bool captureVsm);
     void captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable=nullptr);
     const SunShadowReceiverFeedback* sunVsmStreamingFeedback()const;
@@ -3044,6 +3051,7 @@ private:
         CustomDraw ordinary;
         ReplayableCustomOpaqueDraw selected;
         ReplayableCustomOpaqueBind bind;
+        bool sunVsmTerrain=false;
     };
     std::vector<CustomDraw> custom_, customShadow_;
     std::vector<CheckedCustomDepthDraw> customSpotShadow_;
