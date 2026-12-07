@@ -384,6 +384,7 @@ struct GpuIndexedSelectionPacket {
     uint32_t temporalNodeCount=0;
     uint64_t temporalRevision=0;
     bool allowSpotShadow=false, allowReflection=false;
+    bool spatialBatch=false; // requires exact selector-owned current-fence receipt
     bool exclusive=false;
     bool valid() const {
         return exclusive && commands.valid() && vertex.valid() &&
