@@ -155,7 +155,20 @@ def main():
             result["merge_base"] = git("merge-base", head, main_sha)
             result["main_branch_counts"] = git("rev-list", "--left-right", "--count", f"{main_sha}...{head}")
             save()
-            run("merge-probe", ["git", "merge-tree", "--write-tree", head, main_sha])
+            # An ancestor needs no synthetic merge. This also supports Git
+            # versions predating merge-tree --write-tree (Git 2.38).
+            if result["merge_base"] == main_sha:
+                run("merge-probe", ["git", "merge-base", "--is-ancestor", main_sha, head])
+                result["stages"]["merge-probe"]["method"] = "main_is_ancestor"
+                save()
+            elif result["merge_base"] == head:
+                run("merge-probe", ["git", "merge-base", "--is-ancestor", head, main_sha])
+                result["stages"]["merge-probe"]["method"] = "head_is_ancestor"
+                save()
+            else:
+                # Divergent histories require the real merge machinery.
+                # Never substitute the legacy informational merge-tree output.
+                run("merge-probe", ["git", "merge-tree", "--write-tree", head, main_sha])
         config = ["cmake", "-S", ROOT, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
                   "-DAIVERSE_BUILD_TESTS=ON", "-DAIVERSE_BUILD_TOOLS=ON",
                   "-DAIVERSE_BUILD_STUDIO_HTML5="+("OFF" if args.without_studio else "ON")]
