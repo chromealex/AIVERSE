@@ -278,6 +278,19 @@ public:
         spatial_=nullptr;layout_.reset();boxes_.clear();ids_.clear();leases_.clear();published_.reset();faulted_=false;
         return ok;
     }
+    // Detached readback for the existing building world/nav/physics owners.
+    // Reject reused IDs and never expose an uncommitted geometry frame.
+    std::optional<std::map<uint32_t,world::Bounds>> verifiedBounds()const{
+        if(!spatial_||faulted_||!published_)return {};
+        std::map<uint32_t,world::Bounds> result;
+        for(const auto& [id,lease]:leases_){
+            const auto it=spatial_->colliders().find(id);
+            if(it==spatial_->colliders().end()||it->second.generation!=lease.generation||
+               !same(it->second.bounds,lease.bounds))return {};
+            result.emplace(id,lease.bounds);
+        }
+        return result;
+    }
     bool faulted()const{return faulted_;}
     const std::optional<BuildingLiftAuthoredFrame>& published()const{return published_;}
 private:
