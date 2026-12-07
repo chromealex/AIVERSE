@@ -70,13 +70,14 @@ public:
            f.rgba.size()!=std::size_t(f.width)*f.height*4||!f.serial||
            !std::isfinite(f.seconds)||f.seconds<0||!limits_.maxFrames||f.rgba.size()>limits_.maxBytes)return false;
         if(!frames_.empty()&&(f.serial<=frames_.back().serial||f.seconds<frames_.back().seconds))return false;
-        bytes_+=f.rgba.size();
-        frames_.push_back(std::move(f));
-        const double newest=frames_.back().seconds;
-        while(!frames_.empty()&&(frames_.size()>limits_.maxFrames||bytes_>limits_.maxBytes||
-              newest-frames_.front().seconds>limits_.seconds)) {
+        const auto incoming=f.rgba.size();
+        // Evict before storing; subtraction avoids overflow in the byte budget.
+        while(!frames_.empty()&&(frames_.size()>=limits_.maxFrames||bytes_>limits_.maxBytes-incoming||
+              f.seconds-frames_.front().seconds>limits_.seconds)) {
             bytes_-=frames_.front().rgba.size();frames_.pop_front();
         }
+        frames_.push_back(std::move(f));
+        bytes_+=incoming;
         return true;
     }
     void clear(){frames_.clear();bytes_=0;}

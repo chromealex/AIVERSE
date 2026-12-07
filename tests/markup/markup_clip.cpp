@@ -55,6 +55,10 @@ int main() {
     check(!ring.key(0,0)&&!ring.key(99,9),"invalid key");
     ClipFrame bad=frame(30,5);bad.rgba.pop_back();
     check(!ring.push(bad),"malformed frame refused");
+    ClipRing::Limits tight=limits;tight.maxBytes=2*d->rgba.size();
+    ClipRing budget(tight);
+    check(budget.push(frame(1,0))&&budget.push(frame(2,.1))&&budget.push(frame(3,.2)),"tight budget push");
+    check(budget.size()==2&&budget.bytes()==tight.maxBytes&&budget.at(0)->serial==2,"evict oldest within byte budget");
     ring.clear();
     check(ring.size()==0&&ring.bytes()==0,"clear");
     std::puts("markup_clip: all checks passed");

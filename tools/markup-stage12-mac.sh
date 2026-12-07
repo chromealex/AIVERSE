@@ -2,12 +2,14 @@
 # Focused MARKUP acceptance. Does not replace interactive Studio or merged-tree QA.
 set -euo pipefail
 automated_only=0
-if [[ "${1:-}" == --automated-only && "$#" == 1 ]]; then
-    automated_only=1
-elif [[ "$#" != 0 ]]; then
-    echo 'Usage: markup-stage12-mac.sh [--automated-only]' >&2
-    exit 2
-fi
+with_release=0
+for arg in "$@"; do
+    case "$arg" in
+        --automated-only) automated_only=1 ;;
+        --with-release) with_release=1 ;;
+        *) echo 'Usage: markup-stage12-mac.sh [--automated-only] [--with-release]' >&2; exit 2 ;;
+    esac
+done
 [[ "$(uname -s)" == Darwin ]] || { echo 'MARKUP native acceptance requires macOS and Metal.' >&2; exit 2; }
 : "${BUILD_ROOT:?Set BUILD_ROOT to the designated external build directory.}"
 [[ -d "$BUILD_ROOT" ]] || { echo 'External build directory unavailable.' >&2; exit 2; }
@@ -41,8 +43,8 @@ cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_OSX_ARCHITECTURES="$(una
 tests=(session ui_coverage alpha_stats reactive_stats post_execution studio_capture
        agent_journal fresh_recheck shortcut_input drawing_input agent_review history frame_delivery native_identity
        reviewed_draft object_authority object_outcome object_transaction refresh scene_capture
-       edits redact clip repro)
-targets=(aiverse_studio aiversemcp aiverse_markup_opaque_metal aiverse_studio_scene_capture_generation_tests aiverse_studio_panel_input_tests)
+       edits redact clip perf repro)
+targets=(aiverse_client aiverse_studio aiversemcp aiverse_markup_opaque_metal aiverse_studio_scene_capture_generation_tests aiverse_studio_panel_input_tests)
 for test in "${tests[@]}"; do targets+=("aiverse_markup_${test}_tests"); done
 cmake --build "$build" --config Debug --parallel "$jobs" --target "${targets[@]}"
 # Use a unique report so stale successful JUnit output cannot mask a failed run.
@@ -64,6 +66,37 @@ if failed:
     raise SystemExit('Required MARKUP tests missing, skipped or failed: ' + ', '.join(failed))
 print('Required focused CTest cases passed:', len(required))
 PY
+if [[ "$with_release" == 1 ]]; then
+    # Separate cache; compile the regular standalone release client and the
+    # portable clip/perf/fresh fixtures. This is not a packaged runtime audit.
+    release="$root/native-release"
+    cmake -S . -B "$release" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+        -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=ON \
+        -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF -DAIVERSE_BUILD_TOOLS=OFF \
+        -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_STUDIO_MARKUP_LOCAL_OBJECT=OFF
+    cmake --build "$release" --config Release --parallel "$jobs" --target aiverse_client \
+        aiverse_markup_clip_tests aiverse_markup_perf_tests aiverse_markup_fresh_recheck_tests
+    ctest --test-dir "$release" -C Release --output-on-failure --no-tests=error \
+        --output-junit "$report_dir/markup-release.xml" -R '^markup_(clip|perf|fresh_recheck)
+[[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
+echo 'Focused automated MARKUP checks passed; live native capture, agent and retention workflow still require interactive acceptance.'
+if [[ "$automated_only" == 1 ]]; then
+    echo 'AUTOMATED-ONLY: no strict readiness or interactive acceptance claimed.'
+else
+    python3 tools/agents/check_feature.py docs/features/aiverse-markup.json --ready
+fi
+
+    python3 - "$report_dir/markup-release.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+cases = {c.attrib['name']: c for c in ET.parse(sys.argv[1]).getroot().iter('testcase')}
+required = {'markup_clip', 'markup_perf', 'markup_fresh_recheck'}
+if any(n not in cases or cases[n].get('status') in ('notrun','disabled','skipped') or
+       any(cases[n].find(tag) is not None for tag in ('failure','error','skipped')) for n in required):
+    raise SystemExit('Required Release fixtures missing, skipped or failed')
+print('Release client compiled; three portable Release fixtures passed (not runtime acceptance).')
+PY
+fi
 python3 tools/skills/catalog.py check
 [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
 echo 'Focused automated MARKUP checks passed; live native capture, agent and retention workflow still require interactive acceptance.'

@@ -790,6 +790,7 @@ private:
     void requestClipFrame(gfx::Device& dev) {
         if(!clipOn_||clipShot_||!clipAllowed()||!clip_.wants(clipNow()))return;
         auto shot=std::make_shared<Shot>();clipShot_=shot;
+        clipPerf_.request();
         clipTick_=authority_.tick?authority_.tick():std::nullopt;clipRequested_=clipNow();
         dev.captureNextFrameTagged([shot](std::uint64_t serial,int w,int h,std::vector<std::uint8_t> rgba){
             std::lock_guard lock(shot->mutex);
@@ -809,15 +810,20 @@ private:
         }
         if(!done) {
             // The callback owns its shared result; dropping the UI reference is safe.
-            if(clipNow()-clipRequested_>5.0)clipShot_.reset();
+            if(clipNow()-clipRequested_>5.0){clipShot_.reset();clipPerf_.timeout();}
             return;
         }
         clipShot_.reset();
-        if(!clipOn_||!ready.valid())return;
+        if(!clipOn_||!ready.valid()){clipPerf_.reject();return;}
+        const auto started=clipNow();
         auto f=markup::clipDownscale(pixels,int(ready.width),int(ready.height),480);
-        if(!f)return;
-        f->serial=ready.serial;f->tick=clipTick_;f->seconds=clipRequested_;
-        (void)clip_.push(std::move(*f));
+        const auto downscaleMs=(clipNow()-started)*1000.0;
+        bool stored=false;
+        if(f){
+            f->serial=ready.serial;f->tick=clipTick_;f->seconds=clipRequested_;
+            stored=clip_.push(std::move(*f));
+        }
+        clipPerf_.complete(pixels.size(),(started-clipRequested_)*1000.0,downscaleMs,clip_.bytes(),stored);
     }
     // Show clip frame i (or the live paused frame when i<0). Rebinds the
     // annotation to that frame; marks on the previous frame are dropped.
@@ -1333,6 +1339,17 @@ private:
                     f->tick?std::to_string(*f->tick).c_str():"unknown",clip_.at(clip_.size()-1)->seconds-f->seconds);
         }
         if(ImGui::Checkbox("Record clip##markup-clip",&clipOn_)&&!clipOn_)clipClearPending_=true;
+        if(clip_.size()||clipPerf_.requested){
+            constexpr double MiB=1024.0*1024.0;
+            ImGui::Text("Clip RGBA payload: %.2f / %.2f MiB (peak %.2f), %zu frames",
+                clip_.bytes()/MiB,clip_.limits().maxBytes/MiB,clipPerf_.peakRingBytes/MiB,clip_.size());
+            ImGui::Text("Clip requests %llu, stored %llu, discarded %llu, timeout %llu",
+                static_cast<unsigned long long>(clipPerf_.requested),static_cast<unsigned long long>(clipPerf_.accepted),
+                static_cast<unsigned long long>(clipPerf_.rejected),static_cast<unsigned long long>(clipPerf_.timedOut));
+            ImGui::Text("Readback observed %.2f ms (peak input %.2f MiB); CPU downscale %.2f ms (peak %.2f)",
+                clipPerf_.lastReadbackMs,clipPerf_.peakReadbackBytes/MiB,clipPerf_.lastDownscaleMs,clipPerf_.peakDownscaleMs);
+            ImGui::TextUnformatted("Host wall time and RGBA payload only; not GPU time or process memory.");
+        }
         if(clipIndex_<0&&ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
            &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
@@ -1443,6 +1460,7 @@ private:
     std::optional<markup::ReproPoint> reproPoint_;
     std::optional<markup::PerfFrame> perf_;
     markup::ClipRing clip_;
+    markup::ClipPerfCounters clipPerf_;
     std::shared_ptr<Shot> clipShot_;
     std::optional<std::uint64_t> clipTick_,liveTick_;
     double clipRequested_=0;
