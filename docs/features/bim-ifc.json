@@ -6,7 +6,11 @@
     "docs/devlog/systems.json",
     "docs/agents/feature-policy.json",
     "docs/features/bim-ifc.json",
-    "docs/agent-handoffs/bim-ifc-initial.md"
+    "docs/agent-handoffs/bim-ifc-initial.md",
+    "tools/importers/bim/ifc_extract.py",
+    "tools/importers/bim/test_ifc_extract.py",
+    "docs/bim-ifc.md",
+    "docs/agent-handoffs/bim-ifc-stage1.md"
   ],
   "traits": {
     "editable": false,
@@ -17,7 +21,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15 offline import foundation planned; verification pending.",
+      "note": "Offline extractor source implemented; actual IFC parser dependency unavailable and unapproved.",
       "evidence": []
     },
     "architecture": {
@@ -88,17 +92,23 @@
     "tests": {
       "status": "not_run",
       "note": "H15 offline import foundation planned; verification pending.",
-      "evidence": []
+      "evidence": [
+        "tools/importers/bim/test_ifc_extract.py"
+      ]
     },
     "handoff": {
       "status": "not_run",
       "note": "H15 offline import foundation planned; verification pending.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/bim-ifc-stage1.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
       "note": "H15 offline import foundation planned; verification pending.",
-      "evidence": []
+      "evidence": [
+        "docs/bim-ifc.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
