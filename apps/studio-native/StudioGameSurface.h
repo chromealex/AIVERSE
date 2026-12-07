@@ -6,6 +6,7 @@
 #include "engine/markup/MarkupSession.h"
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupOpaqueCapture.h"
+#include "apps/studio-native/StudioMarkupObjectOutcome.h"
 #endif
 #include "StudioPhysisFieldEdit.h"
 #include "apps/fps/HostedActorClient.h"
@@ -85,6 +86,7 @@ public:
     bool markupObjectAccept(const std::string& patchId,const std::string& serial);
     bool markupObjectRollback(const std::string& patchId);
     Json markupObjectStatus() const;
+    const std::optional<StudioMarkupObjectOutcome>& markupObjectOutcome() const noexcept {return markupObjectOutcome_;}
 #endif
     const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
     std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
@@ -145,6 +147,7 @@ private:
     std::optional<markup::UiCoverage> markupUi_;
     struct MarkupObjectRun;
     std::unique_ptr<MarkupObjectRun> markupObjectRun_;
+    std::optional<StudioMarkupObjectOutcome> markupObjectOutcome_;
     livepatch::Barrier markupObjectBarrier() const;
     bool finishMarkupObject();
     bool queueMarkupObjectRefresh();

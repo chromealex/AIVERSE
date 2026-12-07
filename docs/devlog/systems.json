@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-object-outcome-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: подтверждённая история изменений объектов",
+          "titleEn": "MARKUP: verified object outcome history",
+          "text": "Нативная квитанция результата и локальное сохранение с привязкой к замечанию; сравнительные кадры и интеграционная проверка остаются в работе.",
+          "textEn": "Native outcome receipt and local feedback-linked archive; comparison frames and integration validation remain pending."
+        },
+        {
           "id": "markup-studio-feedback-history",
           "status": "in-progress",
           "target": null,

@@ -274,6 +274,7 @@ void StudioGameSurface::discardMarkupCapture() noexcept {
     markupReadback_.reset();markupFrame_.reset();markupDeadline_={};markupLeaseDeadline_={};
 #if !defined(NDEBUG)
     markupOwnersPending_.reset();markupOwners_.reset();markupUi_.reset();
+    markupObjectOutcome_.reset();
 #endif
 }
 bool StudioGameSurface::beginMarkupCapture() {
@@ -627,6 +628,7 @@ bool StudioGameSurface::finishMarkupObject() {
         run.opened=false;
     }
     if(!host_->releaseStudioObjectPatch())return false;
+    if(run.transaction.outcome())markupObjectOutcome_=run.transaction.outcome();
     markupObjectRun_.reset();return true;
 }
 bool StudioGameSurface::queueMarkupObjectRefresh() {
@@ -655,6 +657,7 @@ bool StudioGameSurface::markupObjectPreview(const livepatch::Scope& scope,const 
     if(markupObjectRun_||!scope.valid()||scope.runtimeEpoch!=markupEpoch_||!markupRefreshAvailable())return false;
     // The native caller owns real immutable build/project/session provenance
     // and the reviewed draft. This method has no raw payload or scope RPC.
+    markupObjectOutcome_.reset();
     const auto current=markupObjectDraft(gate,params);
     if(!(current==reviewedDraft))return false;
     auto run=std::make_unique<MarkupObjectRun>();run->scope=scope;

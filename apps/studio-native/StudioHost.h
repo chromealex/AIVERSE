@@ -453,6 +453,7 @@ private:
         std::string lease,id,text,png;
         StudioMarkupInspectorGate inspectGate{};
         StudioMarkupReviewedDraft<Json> objectReview{};
+        std::vector<std::string> scrubTerms{};
     };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
@@ -463,6 +464,13 @@ private:
     StudioPreviewWebOwners::View gameMarkupOwner_=0;
     bool gameMarkupConfirming_=false;
     StudioMarkupFrameDelivery gameMarkupDelivery_;
+    struct MarkupOutcomeArchive {
+        std::string project,lease,buildSha,projectHash,feedbackId,text,png;
+        markup::FrameKey before{};
+        std::uint64_t tick=0;
+        std::vector<std::string> scrubTerms;
+    };
+    std::optional<MarkupOutcomeArchive> gameMarkupOutcomeArchive_;
 #endif
     struct SceneMarkupSession {
         StudioSceneDocument document;

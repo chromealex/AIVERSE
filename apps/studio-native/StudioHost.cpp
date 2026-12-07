@@ -1111,6 +1111,7 @@ void StudioHost::stopGame() {
 #if !defined(NDEBUG)
     gameMarkupScope_.reset();
     gameMarkupLaunchHash_.reset();
+    gameMarkupOutcomeArchive_.reset();
     gameMarkupLaunchProject_.clear();
 #endif
     if (!game_) return;
@@ -1229,6 +1230,10 @@ void StudioHost::tickGame() {
 #if !defined(NDEBUG)
     if(!game_->markupActive()||(gameMarkupScope_&&gameMarkupScope_->runtimeEpoch!=game_->runtimeEpoch()))
         gameMarkupScope_.reset();
+    if(gameMarkupOutcomeArchive_&&(!game_->markupActive()||
+       gameMarkupOutcomeArchive_->lease!=game_->markupLease()||
+       gameMarkupOutcomeArchive_->project!=session_->workspace().project.dir))
+        gameMarkupOutcomeArchive_.reset();
 #endif
     if(gameMarkupPreview_&&gameMarkupPreview_->lease!=game_->markupLease())gameMarkupPreview_.reset();
     const auto invalidate=[&]{
@@ -6217,6 +6222,14 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             throw std::runtime_error("MARKUP belongs to another native view");
         if(gameMarkupConfirming_&&action!="status")
             throw std::runtime_error("Wait for the native MARKUP confirmation");
+        const auto outcomeAvailable=[&] {
+            const auto& outcome=game_->markupObjectOutcome();
+            return sameView&&game_->markupActive()&&gameMarkupOutcomeArchive_&&outcome&&outcome->valid()&&
+                gameMarkupOutcomeArchive_->project==session_->workspace().project.dir&&
+                gameMarkupOutcomeArchive_->lease==game_->markupLease()&&
+                gameMarkupOutcomeArchive_->before==outcome->beforeFrame&&gameMarkupOutcomeArchive_->tick==outcome->tick&&
+                outcome->beforeFrame.epoch==game_->runtimeEpoch();
+        };
         const auto requireLocal=[&] {
             if(!sameView||!senderFocused||!game_||projectLoading_||
                params.getStr("lease")!=game_->markupLease()||
@@ -6242,6 +6255,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             gameMarkupScope_.reset();
             gameMarkupOwner_=sender;
             gameMarkupDelivery_.clear();
+            gameMarkupOutcomeArchive_.reset();
 #if defined(AIVERSE_STUDIO_MARKUP_BUILD_SHA)
             if(gameMarkupLaunchHash_&&gameMarkupLaunchProject_==session_->workspace().project.dir) {
                 const auto current=markupProjectHash(gameMarkupLaunchProject_);
@@ -6300,6 +6314,20 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                            !game_->renewMarkupLease(lease)||!game_->markupFrame()||
                            game_->markupFrame()->key!=binding.frame||game_->markupFrame()->tick!=binding.tick)
                             throw std::runtime_error("Object review changed during confirmation");
+                        // Cache only the native reviewed, already redacted export.
+                        // No raw frame is retained by the archive. Save requires a
+                        // separate user action after the owner has resolved.
+                        if(!gameMarkupPreview_||gameMarkupPreview_->id!=binding.previewId||
+                           gameMarkupPreview_->lease!=lease)
+                            throw std::runtime_error("Reviewed feedback changed during confirmation");
+                        auto& source=*gameMarkupPreview_;
+                        const auto feedbackId=StudioMarkupHistory::digest(
+                            StudioMarkupHistory::encode({"game",source.text,source.png}));
+                        const auto edit=markup::scrubText(review->draft.getStr("target")+" · "+
+                            review->request.getStr("component")+"."+review->request.getStr("field")+"\n"+
+                            review->draft.getStr("before")+" -> "+review->draft.getStr("proposed"),source.scrubTerms);
+                        gameMarkupOutcomeArchive_=MarkupOutcomeArchive{binding.project,lease,nativeScope.buildSha,
+                            nativeScope.projectHash,feedbackId,edit,source.png,binding.frame,binding.tick,source.scrubTerms};
                         gameMarkupPreview_.reset();gameMarkupDelivery_.clear();
                         if(!game_->markupObjectPreview(nativeScope,gate,review->request,review->draft))
                             throw std::runtime_error("Object Preview refused; check transaction status for recovery");
@@ -6332,6 +6360,29 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                                 throw std::runtime_error("Object acceptance refused; inspect recovery status");
                         } else result.set("message",Json::string("Accept cancelled."));
                     }
+                } else if(action=="historySaveOutcome") {
+                    requireLocal();
+                    if(transactionActive||!outcomeAvailable())
+                        throw std::runtime_error("Verified terminal Object outcome unavailable");
+                    const auto& archive=*gameMarkupOutcomeArchive_;
+                    const auto& outcome=*game_->markupObjectOutcome();
+                    const auto state=outcome.kind==StudioMarkupObjectOutcome::Kind::Accepted?"Accepted":"Rolled back (restored frame verified)";
+                    std::ostringstream report;report.imbue(std::locale::classic());
+                    report<<"MARKUP Object outcome: "<<state<<"\n"<<archive.text
+                          <<"\nSource feedback content ID: "<<archive.feedbackId
+                          <<"\nPatch: "<<outcome.id()<<"\nBuild: "<<archive.buildSha
+                          <<"\nProject manifest SHA-256: "<<archive.projectHash
+                          <<"\nRuntime epoch: "<<outcome.beforeFrame.epoch<<"\nTick: "<<outcome.tick
+                          <<"\nBefore frame serial: "<<outcome.beforeFrame.serial
+                          <<"\nFinal verified frame serial: "<<outcome.finalFrame.serial
+                          <<"\nBefore checksum: "<<outcome.before.checksum<<" / commands: "<<outcome.before.executedCommands
+                          <<"\nFinal checksum: "<<outcome.final.checksum<<" / commands: "<<outcome.final.executedCommands
+                          <<"\nImage: reviewed redacted annotation before the edit; no final image saved.\n"
+                          <<"Local runtime outcome only; not a project save or replay.";
+                    auto history=localMarkupHistory(archive.project);
+                    result.set("historyId",Json::string(history.save({"game",
+                        markup::scrubText(report.str(),archive.scrubTerms),archive.png})));
+                    result.set("message",Json::string("Verified Object outcome saved locally."));
                 } else if(transactionActive&&action!="status"&&action!="frame") {
                     throw std::runtime_error("Resolve the Object transaction before further MARKUP operations");
                 } else
@@ -6380,6 +6431,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                         result.set("text",Json::string(scrubbed));
                         result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
                         gameMarkupPreview_=GameMarkupPreview{lease,std::move(id),std::move(scrubbed),std::move(png),std::move(inspectGate)};
+                        gameMarkupPreview_->scrubTerms=draft.redactions.terms();
                     } else if(action=="inspect") {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId")||!params["ref"].isString())
@@ -6452,6 +6504,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         // No publication route is enabled by this read-only response.
         result.set("objectTransaction",game_->markupObjectStatus());
 #if defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
+        result.set("objectOutcomeAvailable",Json::fromBool(outcomeAvailable()));
         result.set("objectScopeAvailable",Json::fromBool(gameMarkupOwner_==sender&&sender&&gameMarkupScope_&&
             game_->markupActive()&&gameMarkupScope_->runtimeEpoch==game_->runtimeEpoch()));
 #else
@@ -6953,7 +7006,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
 #if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
     if(sender&&gameMarkupOwner_==sender){
-        gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();
+        gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();gameMarkupOutcomeArchive_.reset();
         if(game_&&game_->markupActive())(void)game_->endMarkupCapture();
     }
 #endif

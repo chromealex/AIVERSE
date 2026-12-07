@@ -5,14 +5,11 @@
 // No WebView-provided approval, checksum or scope is trusted here.
 #include "engine/livepatch/LocalProposal.h"
 #include "apps/studio-native/StudioMarkupInspectorGate.h"
+#include "apps/studio-native/StudioMarkupObjectOutcome.h"
 #include <charconv>
 #include <functional>
 
 namespace aiverse::studio {
-struct StudioMarkupStateStamp {
-    std::uint64_t checksum{},executedCommands{};
-    friend bool operator==(const StudioMarkupStateStamp&,const StudioMarkupStateStamp&)=default;
-};
 class StudioMarkupObjectTransaction {
 public:
     using ReadState=std::function<std::optional<StudioMarkupStateStamp>()>;
@@ -28,7 +25,7 @@ public:
         if(!frame.valid()||frame.epoch!=b.scope.runtimeEpoch)return Result::WrongScope;
         if(opened_)return Result::WrongPhase;
         const auto result=session_.open(b);
-        if(result==Result::Ok){scope_=b.scope;tick_=b.tick;base_=frame;floor_=frame.serial;opened_=true;}
+        if(result==Result::Ok){outcome_.reset();scope_=b.scope;tick_=b.tick;base_=frame;floor_=frame.serial;opened_=true;}
         return result;
     }
     // Payload is the native, reviewed single-set draft produced by
@@ -53,7 +50,7 @@ public:
         livepatch::LocalVerifier verifier(*proposal);
         const auto result=session_.stage(b,proposal->envelope,proposal->payload,verifier,owner);
         if(result==Result::Ok){
-            before_=before;published_.reset();reviewed_.reset();
+            outcome_.reset();before_=before;published_.reset();reviewed_.reset();
             reviewId_=std::move(proposal->envelope.patchId);
         }
         return result;
@@ -100,7 +97,11 @@ public:
         const auto expected=rollbackPending_?before_:published_;
         if(!expected||receipt.state!=*expected||state(read)!=expected)return Result::StaleRevision;
         floor_=actual.serial;
-        if(rollbackPending_){base_=actual;clearReceipts();}
+        if(rollbackPending_){
+            const auto outcome=terminal(StudioMarkupObjectOutcome::Kind::RolledBack,actual,*expected);
+            if(!outcome.valid())return Result::RecoveryRequired;
+            outcome_=outcome;base_=actual;clearReceipts();
+        }
         else reviewed_=actual;
         return Result::Ok;
     }
@@ -108,8 +109,10 @@ public:
         if(auto r=barrier(b);r!=Result::Ok)return r;
         if(session_.phase()!=Phase::Preview||!reviewed_||frame!=*reviewed_)return Result::WrongPhase;
         if(!published_||state(read)!=published_)return Result::StaleRevision;
+        const auto outcome=terminal(StudioMarkupObjectOutcome::Kind::Accepted,frame,*published_);
+        if(!outcome.valid())return Result::RecoveryRequired;
         const auto result=session_.accept(b,id);
-        if(result==Result::Ok){base_=frame;clearReceipts();}
+        if(result==Result::Ok){outcome_=outcome;base_=frame;clearReceipts();}
         return result;
     }
     Result rollback(const livepatch::Barrier& b,std::string_view id,const ReadState& read) {
@@ -137,7 +140,8 @@ public:
         return result;
     }
     // Only after verified destruction/reset of the old Simulation owner.
-    void ownerResetConfirmed() noexcept {session_.ownerResetConfirmed();resetIdentity();}
+    void ownerResetConfirmed() noexcept {session_.ownerResetConfirmed();resetIdentity();outcome_.reset();}
+    const std::optional<StudioMarkupObjectOutcome>& outcome()const noexcept{return outcome_;}
     bool resumeAllowed()const noexcept{return session_.resumeAllowed()&&!rollbackPending_&&!recovery_;}
     bool rollbackRefreshPending()const noexcept{return rollbackPending_;}
     Phase phase()const noexcept{return recovery_?Phase::RecoveryRequired:session_.phase();}
@@ -146,6 +150,14 @@ public:
         return envelope?std::string_view(envelope->patchId):std::string_view{};
     }
 private:
+    StudioMarkupObjectOutcome terminal(StudioMarkupObjectOutcome::Kind kind,markup::FrameKey frame,
+                                       StudioMarkupStateStamp final)const noexcept {
+        StudioMarkupObjectOutcome out;
+        if(!before_||reviewId_.size()!=out.patchId.size())return out;
+        out.kind=kind;std::copy_n(reviewId_.data(),out.patchId.size(),out.patchId.data());
+        out.beforeFrame=base_;out.finalFrame=frame;out.before=*before_;out.final=final;out.tick=tick_;
+        return out;
+    }
     static std::optional<StudioMarkupStateStamp> state(const ReadState& read) noexcept {
         try{return read?read():std::nullopt;}catch(...){return {};}
     }
@@ -174,6 +186,7 @@ private:
     std::uint64_t tick_=0,floor_=0;
     bool opened_=false,rollbackPending_=false,recovery_=false;
     std::optional<StudioMarkupStateStamp> before_,published_;
+    std::optional<StudioMarkupObjectOutcome> outcome_;
     std::optional<markup::FrameKey> reviewed_;
 };
 } // namespace aiverse::studio

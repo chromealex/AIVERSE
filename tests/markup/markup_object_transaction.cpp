@@ -104,8 +104,13 @@ int main(){
     check(tx.accept(b,id,next,read)==Result::StaleRevision);
     --owner.stamp.executedCommands;
     check(tx.accept(b,id,first,read)==Result::WrongPhase);
+    check(!tx.outcome());
     check(tx.accept(b,id,next,read)==Result::Ok&&tx.resumeAllowed());
+    check(tx.outcome()&&tx.outcome()->valid()&&tx.outcome()->kind==StudioMarkupObjectOutcome::Kind::Accepted);
+    check(tx.outcome()->id()==id&&tx.outcome()->beforeFrame==first&&tx.outcome()->finalFrame==next);
+    check(tx.outcome()->before==StudioMarkupStateStamp{10,3}&&tx.outcome()->final==StudioMarkupStateStamp{11,4}&&tx.outcome()->tick==120);
     check(tx.close(b)==Result::Ok);
+    check(tx.outcome()&&tx.outcome()->valid());
     check(owner.stamp==StudioMarkupStateStamp{11,4});
     check(tx.open(b,first)==Result::Ok);
     check(tx.stage(b,first,gate,ref,payload,owner,read)==Result::Ok);
@@ -114,8 +119,11 @@ int main(){
     Receipt latePreview;
     check(tx.presentationVerified(b,next,read,latePreview)==Result::Ok);
     check(tx.verifiedReadback(b,latePreview,restored,read)==Result::InvalidPatch);
+    check(!tx.outcome());
     check(tx.rollback(b,id,read)==Result::Ok);
+    check(!tx.outcome());
     check(tx.verifiedReadback(b,latePreview,next,read)==Result::StaleRevision);
+    check(!tx.outcome());
     check(!tx.resumeAllowed());
     check(owner.stamp==StudioMarkupStateStamp{11,4});
     check(tx.rollbackRefreshPending()&&!tx.resumeAllowed());
@@ -128,8 +136,13 @@ int main(){
     ++owner.stamp.checksum;
     check(tx.verifiedReadback(b,rollbackReceipt,restored,read)==Result::StaleRevision);
     --owner.stamp.checksum;
+    check(!tx.outcome());
     check(tx.verifiedReadback(b,rollbackReceipt,restored,read)==Result::Ok&&tx.resumeAllowed());
+    check(tx.outcome()&&tx.outcome()->valid()&&tx.outcome()->kind==StudioMarkupObjectOutcome::Kind::RolledBack);
+    check(tx.outcome()->id()==id&&tx.outcome()->beforeFrame==first&&tx.outcome()->finalFrame==restored);
+    check(tx.outcome()->before==StudioMarkupStateStamp{11,4}&&tx.outcome()->final==tx.outcome()->before);
     check(tx.close(b)==Result::Ok);
+    check(tx.outcome()&&tx.outcome()->valid());
     check(tx.open(b,first)==Result::Ok);
     check(tx.stage(b,first,gate,ref,payload,owner,read)==Result::Ok);
     id=std::string(tx.patchId());
@@ -147,8 +160,10 @@ int main(){
     owner.corruptRestore=true;
     check(tx.rollback(b,id,read)==Result::RecoveryRequired&&!tx.resumeAllowed());
     check(tx.phase()==Phase::RecoveryRequired);
+    check(!tx.outcome());
     check(tx.close(b)==Result::RecoveryRequired);
     tx.ownerResetConfirmed();
     check(tx.resumeAllowed()&&tx.phase()==Phase::Idle);
+    check(!tx.outcome());
     std::cout<<"MARKUP Object transaction: "<<count<<" checks passed\n";
 }

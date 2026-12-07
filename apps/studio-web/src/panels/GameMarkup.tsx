@@ -46,6 +46,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [objectDraft,setObjectDraft]=useState<StudioMarkupObjectDraft|null>(null);
   const [reviewId,setReviewId]=useState('');
   const [scopeAvailable,setScopeAvailable]=useState(false);
+  const [outcomeAvailable,setOutcomeAvailable]=useState(false);
   const [transaction,setTransaction]=useState<StudioMarkupObjectTransaction|null>(null);
   const [beforeFrame,setBeforeFrame]=useState<Frame|null>(null);
   const [comparedDraft,setComparedDraft]=useState<StudioMarkupObjectDraft|null>(null);
@@ -54,6 +55,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const clearDraft=()=>{setFieldIndex('');setProposed('');clearObjectReview();};
   const nativeStatus=(result:StudioMarkupResult)=>{
     setScopeAvailable(result.objectScopeAvailable===true);
+    setOutcomeAvailable(result.objectOutcomeAvailable===true);
     const tx=result.objectTransaction?.active===true?result.objectTransaction:null;
     setTransaction(tx);
     setVerifiedSerial(tx?.acceptAvailable&&result.ready?result.serial??'':'');
@@ -148,6 +150,16 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     if(!preview||work.current)return;work.current=true;setWorking(true);setError('');setMessage('');
     try{const r=await invoke(method,{...scope,action,previewId:preview.previewId});
       if(live.current){setMessage(r.message||'Native result unavailable');if(action==='historySave')setHistory(null);}
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  const saveOutcome=async()=>{
+    if(surface!=='game'||work.current||transaction||!outcomeAvailable)return;
+    work.current=true;setWorking(true);setError('');setMessage('');
+    try{
+      const result=await invoke('studio.gameMarkup',{...scope,action:'historySaveOutcome'});
+      if(!result.historyId)throw Error('Verified Object archive unavailable');
+      if(live.current){setMessage(result.message??'Verified outcome saved');setHistory(null);}
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
@@ -281,6 +293,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
       <StudioButton size="sm" disabled={working||!!active||!strokes.length} onClick={()=>{invalidate();setStrokes(v=>v.slice(0,-1));}}>Undo mark</StudioButton>
       <StudioButton size="sm" disabled={working||!!active||!redactions.length} onClick={()=>{invalidate();setRedactions(v=>v.slice(0,-1));}}>Undo redaction</StudioButton>
       {surface==='game'&&<StudioButton size="sm" disabled={working||!!active||!refreshAvailable} onClick={()=>void refresh()}>Refresh frame (clears marks)</StudioButton>}
+      {surface==='game'&&outcomeAvailable&&<StudioButton size="sm" disabled={working||!!active} onClick={()=>void saveOutcome()}>Save verified Object outcome</StudioButton>}
       <StudioButton size="sm" disabled={working||!!active} onClick={()=>void historyAction('historyList')}>Local history</StudioButton>
       <StudioButton size="sm" disabled={working} onClick={onClose}>Close</StudioButton>
     </div>
