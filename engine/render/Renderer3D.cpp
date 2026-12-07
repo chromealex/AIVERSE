@@ -6,6 +6,7 @@
 #include "VirtualShadowLightRegistry.h"
 #include "VirtualShadowLocalFeedback.h"
 #include "VirtualShadowLocalCasterPages.h"
+#include "VirtualShadowSurfaceShaders.h"
 #include "LumaWeaveShadowGpuPacket.h"
 #include "SunShadowCasterPages.h"
 #include "SunShadowSamplingShaders.h"
@@ -376,12 +377,16 @@ void Renderer3D::shutdown() {
     }
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
+    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
     sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     for(auto pipe:sunVsmLitPipe_)if(pipe.valid())dev_->destroyPipeline(pipe);
+    if(localVsmSurfacePipe_.valid())dev_->destroyPipeline(localVsmSurfacePipe_);
+    if(localVsmSurfaceShader_.valid())dev_->destroyShader(localVsmSurfaceShader_);
+    localVsmSurfacePipe_={};localVsmSurfaceShader_={};localVsmSurfaceAttempted_=false;
     for(auto shader:sunVsmLitShader_)if(shader.valid())dev_->destroyShader(shader);
     sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_={};
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
@@ -637,6 +642,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
+    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->begin();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
@@ -888,6 +894,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
     localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
+    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
     if(localVsmCasterPages_)localVsmCasterPages_->suspend();
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
@@ -1089,6 +1096,14 @@ bool Renderer3D::requestLocalVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,
     requestLocalVsmReceiverFeedback(epoch,faceBudget);
     return true;
 }
+bool Renderer3D::requestLocalVsmSurfaceLighting(uint64_t epoch,uint64_t alphaEpoch,
+        size_t faceBudget,int totalPageJobs){
+    if(!dev_||sunVsmColourRequested_||dev_->maxFragmentTextureSlots()<=kLocalVsmSurfaceSpotSlot||
+       dev_->maxUniformBytes()<sizeof(LocalVsmSurfaceUniforms)||
+       (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan))return false;
+    if(!requestLocalVsmCasterPages(epoch,alphaEpoch,faceBudget,totalPageJobs))return false;
+    localVsmSurfaceRequested_=true;localVsmSurfaceStats_.requested=true;return true;
+}
 bool Renderer3D::requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
         uint64_t epoch,uint64_t alphaEpoch,size_t faceBudget,int totalPageJobs,uint64_t geometryRevision){
     // Snapshot the authoritative Luma registry, never enqueue into legacy.
@@ -1240,6 +1255,23 @@ gfx::PipelineHandle Renderer3D::sunVsmLitPipeline() {
     return sunVsmLitPipe_[mode];
 }
 
+gfx::PipelineHandle Renderer3D::localVsmSurfaceLitPipeline(){
+    if(localVsmSurfaceAttempted_)return localVsmSurfacePipe_;
+    localVsmSurfaceAttempted_=true;
+    std::string fs=shaders::kLitFS,msl=shaders::kLitMSL;
+    if(!local_vsm_surface_shader::injectMesh(fs,msl))return {};
+    gfx::ShaderDesc s;s.glslVertex=shaders::kLitVS;s.glslFragment=fs.c_str();s.msl=msl.c_str();
+    s.uniformSlots=4;s.textureSlots=kLocalVsmSurfaceSpotSlot+1;
+    s.requireLinkedProgram=true;s.label="local VSM 3D mesh receiver";
+    localVsmSurfaceShader_=dev_->createShader(s);
+    if(!localVsmSurfaceShader_.valid())return {};
+    gfx::PipelineDesc p;p.shader=localVsmSurfaceShader_;
+    p.attrs[0]={0,gfx::VertexFormat::Float3,0};p.attrs[1]={1,gfx::VertexFormat::Float3,12};
+    p.attrs[2]={2,gfx::VertexFormat::UByte4N,24};p.attrCount=3;
+    p.stride=sizeof(MeshVertex);p.indexType=gfx::IndexType::UInt32;
+    p.label="local VSM 3D mesh receiver";
+    localVsmSurfacePipe_=dev_->createPipeline(p);return localVsmSurfacePipe_;
+}
 void Renderer3D::renderSunVsmCasterPages() {
     if(!sunVsmCasterPages_)return;
     const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
@@ -1249,7 +1281,7 @@ void Renderer3D::renderSunVsmCasterPages() {
         sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_;
     const bool local=common&&localVsmCasterRequested_&&localVsmRegistry_&&
         localVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
-        (localVsmLumaSources_?(localVsmFeedbackPrepared_&&localVsmFeedback_):localVsmGroundPrepared_);
+        ((localVsmLumaSources_||localVsmSurfaceRequested_)?(localVsmFeedbackPrepared_&&localVsmFeedback_):localVsmGroundPrepared_);
     if(!local&&localVsmCasterPages_)localVsmCasterPages_->suspend();
     if(!directional&&!local){sunVsmCasterPages_->suspend();return;}
     sunVsmCasterRequested_=false;localVsmCasterRequested_=false;
@@ -1354,7 +1386,7 @@ void Renderer3D::renderSunVsmCasterPages() {
     std::vector<LocalShadowRequest> groundRequests;
     std::span<const LocalShadowRequest> localRequests;
     if(local){
-        if(localVsmLumaSources_)localRequests=localVsmFeedback_->requests();
+        if(localVsmLumaSources_||localVsmSurfaceRequested_)localRequests=localVsmFeedback_->requests();
         else if(lights.localVsmGroundRequests(localVsmRegistry_->projections(),groundRequests))
             localRequests=groundRequests;
     }
@@ -3871,7 +3903,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
             {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_);
     }
-    const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_;
+    const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_;
     if(localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
        (localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
        dev_->supportsPersistentDepthAtlas()){
@@ -3951,7 +3983,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Legacy direct light owner only. Luma's maps belong to its own
     // sidecar and must not also attenuate or duplicate legacy sources.
     lights.clearLocalVsmLightMap();
-    if(localVsmCasterPages_&&!localVsmLumaSources_&&geometryMainView_&&!auxiliaryModelPass_)
+    if(localVsmCasterPages_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_&&geometryMainView_&&!auxiliaryModelPass_)
         lights.acceptLocalVsmLightMap(*localVsmCasterPages_);
     lights.renderMap();
     section("vt.feedback");
@@ -4224,6 +4256,34 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     gfx::PipelineHandle virtualLit{};
     if(!capture&&sunVsmColourRequested_&&prepareSunVsmColour(mainPass,sw,sh))
         virtualLit=sunVsmLitPipeline();
+    // The original light map remains bound for every unsupported receiver.
+    // The alternate shader evaluates ALL submitted lights, not a second
+    // contribution added to the already accumulated map.
+    LocalVsmSurfacePacket surfaceLights;
+    gfx::PipelineHandle surfaceLit{};
+    if(!capture&&localVsmSurfaceRequested_&&!sunVsmColourRequested_&&localVsmCasterPages_&&post_&&post_->active()&&
+       geometryMainView_&&!auxiliaryModelPass_&&!probeBakePass_&&!hwShadowCompare_&&
+       !drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&!rippleAtlasBinding_&&
+       !surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
+       !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
+       !post_->temporalShadowResolve()&&!post_->temporalColorResolve()&&
+       !macroSurfaceRayEnabled_&&!macroSelectedCommands_.active()&&!macroOpaqueTilePass_&&
+       !rtReflectionsFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()){
+        gfx::TextureInfo colour{},depth{};
+        if(dev_->textureInfo(mainPass.colorTarget,colour)&&dev_->textureInfo(mainPass.depthTarget,depth)&&
+           colour.sampleCount==1&&depth.sampleCount==1&&depth.format==gfx::PixelFormat::Depth&&
+           colour.width==sw&&colour.height==sh&&depth.width==sw&&depth.height==sh&&
+           (colour.format==gfx::PixelFormat::RGBA8||colour.format==gfx::PixelFormat::RGBA16F)&&
+           lights.buildLocalVsmSurfacePacket(*localVsmCasterPages_,surfaceLights)){
+            surfaceLit=localVsmSurfaceLitPipeline();
+            if(surfaceLit.valid()){
+                localVsmSurfaceStats_.admitted=true;
+                localVsmSurfaceStats_.bindingFence=surfaceLights.fence;
+                localVsmSurfaceStats_.lights=size_t(surfaceLights.uniforms.info.x);
+                localVsmSurfaceStats_.mapLights=size_t(surfaceLights.uniforms.info.y);
+            }
+        }
+    }
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
     for(uint32_t source=0;source<customOpaque_.size();++source) {
@@ -4249,7 +4309,21 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     bindTraceTextures();
     gfx::PipelineHandle opaqueMeshPipe=litPipe_;
     auto drawItem = [&](const DrawItem& it,uint32_t mergedIndexCount=0) {
-        bool virtualReceiver=false;
+        bool virtualReceiver=false,surfaceReceiver=false;
+        if(surfaceLit.valid()&&it.color.w>=.99f&&
+           !(it.flags&(kDrawWaterSurface|kDrawNereidCascade|kDrawUnlit|kDrawNoReceiveShadow))&&
+           surfaceLights.fence==dev_->gpuSubmissionFence()){
+            if(dev_->setPipelineChecked(surfaceLit)){
+                dev_->setUniforms(3,&surfaceLights.uniforms,sizeof(surfaceLights.uniforms));
+                dev_->setTexture(kLocalVsmSurfaceAtlasSlot,surfaceLights.atlas);
+                dev_->setTexture(kLocalVsmSurfaceTableSlot,surfaceLights.table);
+                dev_->setTexture(kLocalVsmSurfaceSpotSlot,surfaceLights.spot);
+                opaqueMeshPipe=surfaceLit;surfaceReceiver=true;
+            }else ++localVsmSurfaceStats_.pipelineFallbacks;
+        }
+        if(surfaceLit.valid()&&!surfaceReceiver){
+            dev_->setPipeline(litPipe_);opaqueMeshPipe=litPipe_;
+        }
         // The transparent path later owns its own blend pipeline. Never
         // change it here, and keep water/no-receive/unlit on the legacy PSO.
         if(sunVsmColourPass_&&it.color.w>=.99f){
@@ -4272,7 +4346,17 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         dev_->setIndexBuffer(it.mesh->ib);
         const uint32_t drawCount=mergedIndexCount?mergedIndexCount:
             (it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
-        if(virtualReceiver){
+        if(surfaceReceiver){
+            if(dev_->drawIndexedChecked(drawCount,it.waterFirstIndex,0,1,true))
+                ++localVsmSurfaceStats_.meshDraws;
+            else{
+                if(!dev_->gpuHealthy())return;
+                ++localVsmSurfaceStats_.pipelineFallbacks;
+                surfaceReceiver=false;opaqueMeshPipe=litPipe_;
+                if(!dev_->setPipelineChecked(litPipe_))return;
+                dev_->drawIndexed(drawCount,it.waterFirstIndex);
+            }
+        }else if(virtualReceiver){
             if(!dev_->drawIndexedChecked(drawCount,it.waterFirstIndex,0,1,true)){
                 // Native checked draw refuses before encoding on a healthy
                 // device. Do not retry after device loss.
