@@ -297,6 +297,60 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
 
 // Owner-backed diagnostic parity: unlike the synthetic metadata fixture,
 // these bounds and metadata are derived from the same staged pooled asset.
+// Deliberately wrong world-space bounds give the prefilter a false-negative
+// candidate mask for visible legacy geometry. This is diagnostic fault
+// injection only; ordinary source producers must never certify such bounds.
+static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metadata,
+        const ModelAsset& asset,uint32_t firstIndex){
+    const auto plan=spatial::planMortonBvh(1);
+    const spatial::GpuBounds wrong{{11.f,-.2f,.2f,0},{12.f,.2f,.8f,0}};
+    std::vector<gfx::BufferHandle> owned;
+    auto allocate=[&](size_t bytes,const void* initial=nullptr){
+        BufferDesc desc{};desc.type=BufferType::Storage;
+        desc.size=bytes;desc.data=initial;
+        auto h=dev.createBuffer(desc);AIVERSE_TEST_CHECK(h.valid());owned.push_back(h);return h;
+    };
+    GpuClusterCulling culling;
+    SpatialDiagnosticInput input{};
+    GpuPassConfig view{};view.viewProjection=mat4::identity();
+    view.width=640;view.height=480;view.maxOutputClusters=8;
+    view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+    const std::vector<GpuSceneInstance> instances{makeGpuSceneInstance(mat4::identity(),0,7001)};
+    dev.beginFrame(64,64);
+    input.metadata=metadata;input.certified=true;input.verifyNegativeMask=true;
+    input.frameSerial=dev.frameSerial();input.topologyRevision=1;
+    input.domain=wrong;input.maxLogicalBytes=spatialDiagnosticLogicalBytes(plan);
+    input.maxBuildWork=plan.buildWork;
+    input.build={allocate(sizeof(wrong),&wrong),allocate(sizeof(spatial::MortonKey)),
+        allocate(sizeof(spatial::MortonKey)),allocate(plan.leaves*sizeof(spatial::GpuWideNode)),
+        allocate(sizeof(spatial::GpuGridEntry)),allocate(plan.nodes*sizeof(spatial::GpuWideNode))};
+    input.indices=allocate(4);input.counters=allocate(sizeof(spatial::GpuQueryCounters));input.mask=allocate(8);
+    spatial::LegacyClipInstance clip{};clip.local=wrong;
+    const auto identity=mat4::identity();
+    std::memcpy(clip.objectToWorld,identity.m,sizeof(clip.objectToWorld));
+    AIVERSE_TEST_CHECK(spatial::legacyClipEnvelope(view.viewProjection.m,std::span(&clip,1),input.query));
+    GpuSelectionSubmission result;
+    AIVERSE_TEST_CHECK(culling.dispatchSpatialDiagnostic(dev,metadata,instances,view,input,result));
+    AIVERSE_TEST_CHECK(result.valid()&&result.spatialPrefilterApplied&&!result.indirect.valid());
+    bool selected=false,maskReady=false;
+    AIVERSE_TEST_CHECK(culling.requestReadback(dev,result,[&](GpuSelectionReadback read){
+        AIVERSE_TEST_CHECK(compareGpuSelection(asset,instances,view,firstIndex,read));
+        AIVERSE_TEST_CHECK(read.counters.produced==1&&read.counters.examined==1);
+        selected=true;
+    }));
+    AIVERSE_TEST_CHECK(dev.readBufferAsync(input.mask,8,[&](auto bytes){
+        std::array<uint32_t,2> mask{};
+        AIVERSE_TEST_CHECK(bytes.size()==sizeof(mask));std::memcpy(mask.data(),bytes.data(),sizeof(mask));
+        AIVERSE_TEST_CHECK(mask[0]==0&&mask[1]==0);
+        maskReady=true;
+    }));
+    dev.endFrame();
+    for(int i=0;i<16&&(!selected||!maskReady);++i){dev.beginFrame(64,64);dev.endFrame();}
+    AIVERSE_TEST_CHECK(selected&&maskReady&&dev.waitForSubmittedGpuWork());
+    culling.shutdown(dev);for(auto h:owned)dev.destroyBuffer(h);
+    std::cout<<"[strata-vulkan] verified false-negative mask recovery PASS\\n";
+}
+
 static bool testOwnedSpatialVulkan(gfx::Device& dev){
     using Route=spatial::MortonSnapshotRoute;
     if(!dev.supportsBufferPushConstantCompute(8)||!dev.supportsStorageUniformCompute(9)||
@@ -417,6 +471,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
     std::cout<<"[strata-vulkan] owned SPATIUM independent A/B probe PASS\n";
     AIVERSE_TEST_CHECK(adaptive.shutdown(dev)&&spatialOwner.shutdown(dev)&&noBudget.shutdown(dev));
+    testVerifiedSpatialNegative(dev,owner.findCasterMetadata("vk-spatial",model,asset),asset,binding.firstIndex);
     owner.shutdown(dev);releaseModelGeometryPool(dev,model);
     std::cout<<"[strata-vulkan] owned SPATIUM parity PASS cases=8\n";
     return true;
@@ -463,7 +518,7 @@ int main(int argc,char** argv) {
         "#version 450\nvoid main(){missing_function();}",spirv,&error));
     AIVERSE_TEST_CHECK(!error.empty() && spirv==saved);
     std::cout<<"[strata-vulkan] GLSL/SPIR-V compiler contract PASS\n";
-    for(const auto* source:{vulkanCompleteCasterCullingShader(),vulkanSpatialCullingShader(),kGiGpuClusterCasterScanGlsl,
+    for(const auto* source:{vulkanCompleteCasterCullingShader(),vulkanSpatialCullingShader(),vulkanSpatialVerifiedCullingShader(),kGiGpuClusterCasterScanGlsl,
                              kGiGpuClusterCasterExpandGlsl,kGiGpuCasterRefitGlsl}){
         AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(source,spirv,&error));
         AIVERSE_TEST_CHECK(!spirv.empty()&&spirv.front()==0x07230203u);
