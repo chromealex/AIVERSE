@@ -38,7 +38,9 @@ struct PortablePassView {
 // transform and submission, never another camera or a VSM caster cohort.
 class ResidentViewPacket final {
     friend class PortableSource;
+    friend class ResidentViewPacketPool;
     Model alias_;
+    const Model* sourceIdentity_=nullptr; // identity only; never dereferenced by pool
     mat4 world_{};
     std::vector<PortablePassView> passes_;
     gfx::BufferHandle sourceVertex_{},sourceIndex_{};
@@ -55,6 +57,39 @@ public:
     bool current(const gfx::Device& device)const noexcept;
     bool matches(const gfx::Device& device,uint64_t view,const mat4& world,
                  std::span<const PortablePassView> passes,bool forceFinest)const noexcept;
+};
+// Bounded owner-thread CPU alias retention. Renderer/cache consumers must
+// detach before marking a ticket retired. A real completed GPU fence is
+// also required before destruction. Source/sidecar remain externally owned;
+// drain this pool before their shutdown/reload. Never reuse ticket IDs.
+class ResidentViewPacketPool final {
+    struct Entry {
+        std::unique_ptr<const ResidentViewPacket> packet;
+        size_t records=0;
+        bool cpuDetached=false;
+    };
+    gfx::Device& device_;
+    size_t maxPackets_,maxRecords_,records_=0;
+    uint64_t next_=1;
+    std::map<uint64_t,Entry> entries_;
+public:
+    static constexpr size_t kMaxPackets=128,kMaxRecords=65536;
+    explicit ResidentViewPacketPool(gfx::Device& device,size_t maxPackets=kMaxPackets,
+                                    size_t maxRecords=kMaxRecords);
+    ResidentViewPacketPool(const ResidentViewPacketPool&)=delete;
+    ResidentViewPacketPool& operator=(const ResidentViewPacketPool&)=delete;
+    // Transfer only on success. A zero ticket leaves the caller's packet
+    // intact for ordinary original-geometry fallback.
+    uint64_t adopt(std::unique_ptr<const ResidentViewPacket>& packet);
+    const ResidentViewPacket* current(uint64_t ticket)const noexcept;
+    // Caller certifies ALL CPU readers and pointer-keyed caches detached.
+    // Once detached, no new consumer may acquire this ticket.
+    bool markCpuDetached(uint64_t ticket)noexcept;
+    size_t collect()noexcept;
+    bool retainsSource(const Model& source)const noexcept;
+    size_t size()const noexcept{return entries_.size();}
+    size_t records()const noexcept{return records_;}
+    bool empty()const noexcept{return entries_.empty();}
 };
 // Opt-in temporal history of the SELECTED LOD frontier. Its owner is ONE
 // GeometryScene instance, not the shared source ModelAsset: two instances

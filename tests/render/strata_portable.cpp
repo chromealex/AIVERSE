@@ -262,7 +262,35 @@ static void testBackend(gfx::Backend backend,bool mdi){
         AIVERSE_TEST_CHECK(!packet->current(dev));original.vb=originalVB;
         dev.testCompletedFence_=12;AIVERSE_TEST_CHECK(!packet->current(dev));
         dev.testSubmissionFence_=13;AIVERSE_TEST_CHECK(!packet->current(dev));
-        packet.reset();dev.testSubmissionFence_=dev.testCompletedFence_=0;
+        packet.reset();
+        // Fence completion and CPU detachment are independent conditions.
+        // Ticket identity must not alias a later packet at a recycled address.
+        ResidentViewPacketPool pool(dev,2),tiny(dev,2,1),foreignPool(foreign,2);
+        auto a=staged.prepareResidentViewPacket(9,world,views,false,&error);
+        auto b=staged.prepareResidentViewPacket(10,world,views,false,&error);
+        auto spare=staged.prepareResidentViewPacket(11,world,views,false,&error);
+        AIVERSE_TEST_CHECK(a&&b&&spare&&tiny.adopt(spare)==0&&spare&&
+            foreignPool.adopt(spare)==0&&spare);
+        const auto first=pool.adopt(a),second=pool.adopt(b);
+        AIVERSE_TEST_CHECK(first&&second&&first!=second&&!a&&!b&&pool.size()==2&&
+            pool.records()>0&&pool.retainsSource(original));
+        AIVERSE_TEST_CHECK(pool.current(first)&&pool.current(second)&&pool.adopt(spare)==0&&spare);
+        AIVERSE_TEST_CHECK(pool.markCpuDetached(first)&&!pool.markCpuDetached(first)&&
+            !pool.current(first)&&pool.collect()==0);
+        dev.testCompletedFence_=13;
+        dev.healthy_=false;AIVERSE_TEST_CHECK(pool.collect()==0);dev.healthy_=true;
+        AIVERSE_TEST_CHECK(pool.collect()==1&&pool.size()==1&&pool.retainsSource(original)&&
+            !pool.current(second)&&pool.collect()==0);
+        AIVERSE_TEST_CHECK(pool.markCpuDetached(second)&&pool.collect()==1&&
+            pool.empty()&&pool.records()==0&&!pool.retainsSource(original));
+        AIVERSE_TEST_CHECK(pool.adopt(spare)==0&&spare);
+        spare.reset();dev.testSubmissionFence_=14;
+        auto next=staged.prepareResidentViewPacket(9,world,views,false,&error);
+        const auto third=pool.adopt(next);
+        AIVERSE_TEST_CHECK(third>second&&!pool.current(first)&&pool.current(third));
+        AIVERSE_TEST_CHECK(pool.markCpuDetached(third)&&pool.collect()==0);
+        dev.testCompletedFence_=14;AIVERSE_TEST_CHECK(pool.collect()==1&&pool.empty());
+        dev.testSubmissionFence_=dev.testCompletedFence_=0;
         AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{},false,auxiliary,&error));
         AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,original,&error));
         AIVERSE_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1);

@@ -712,6 +712,7 @@ std::unique_ptr<const ResidentViewPacket> PortableSource::prepareResidentViewPac
     try{
         std::unique_ptr<ResidentViewPacket> packet(new ResidentViewPacket);
         if(!prepareResidentViewAlias(world,passes,forceFinest,packet->alias_,error))return {};
+        packet->sourceIdentity_=source_;
         packet->world_=world;packet->passes_=passes;packet->view_=view;
         packet->fence_=device_->gpuSubmissionFence();packet->forceFinest_=forceFinest;
         packet->sourceVertex_=sourceVertexBuffer_;packet->sourceIndex_=sourceIndexBuffer_;
@@ -721,6 +722,66 @@ std::unique_ptr<const ResidentViewPacket> PortableSource::prepareResidentViewPac
         }
         return packet;
     }catch(...){fail(error,"auxiliary Strata packet allocation failed");return {};}
+}
+
+ResidentViewPacketPool::ResidentViewPacketPool(gfx::Device& device,size_t maxPackets,size_t maxRecords)
+    :device_(device),maxPackets_(std::min(maxPackets,kMaxPackets)),
+      maxRecords_(std::min(maxRecords,kMaxRecords)){}
+
+uint64_t ResidentViewPacketPool::adopt(std::unique_ptr<const ResidentViewPacket>& packet){
+    if(!packet||!packet->current(device_)||!next_||entries_.size()>=maxPackets_)return 0;
+    // Logical CPU metadata records, not an estimate of GPU bytes or exact
+    // heap usage. Alias storage is bounded across all views and fences.
+    const auto& m=packet->model();
+    size_t count=1;
+    const auto add=[&](size_t n){
+        if(count>maxRecords_-records_||n>maxRecords_-records_-count)return false;
+        count+=n;return true;
+    };
+    if(!add(m.nodes.size())||!add(m.bindWorld.size())||!add(m.order.size())||
+       !add(m.meshes.size())||!add(m.materials.size())||!add(m.images.size()))return 0;
+    for(const auto& mesh:m.meshes)if(!add(mesh.primitives.size()))return 0;
+    try{
+        const auto id=next_;
+        auto [it,inserted]=entries_.try_emplace(id);
+        if(!inserted)return 0;
+        it->second.packet=std::move(packet);it->second.records=count;
+        records_+=count;++next_;
+        return id;
+    }catch(...){return 0;}
+}
+
+const ResidentViewPacket* ResidentViewPacketPool::current(uint64_t ticket)const noexcept{
+    const auto it=entries_.find(ticket);
+    return it!=entries_.end()&&!it->second.cpuDetached&&it->second.packet->current(device_)
+        ?it->second.packet.get():nullptr;
+}
+
+bool ResidentViewPacketPool::markCpuDetached(uint64_t ticket)noexcept{
+    const auto it=entries_.find(ticket);
+    if(it==entries_.end()||it->second.cpuDetached)return false;
+    it->second.cpuDetached=true;return true;
+}
+
+size_t ResidentViewPacketPool::collect()noexcept{
+    if(!device_.gpuHealthy())return 0;
+    const auto completed=device_.gpuCompletedFence();
+    if(!completed)return 0;
+    size_t released=0;
+    for(auto it=entries_.begin();it!=entries_.end();){
+        if(it->second.cpuDetached&&it->second.packet->fence()<=completed){
+            records_-=it->second.records;it=entries_.erase(it);++released;
+        }else ++it;
+    }
+    return released;
+}
+
+bool ResidentViewPacketPool::retainsSource(const Model& source)const noexcept{
+    for(const auto& [id,entry]:entries_){
+        (void)id;
+        if(entry.packet->sourceIdentity_==&source)return true;
+    }
+    return false;
 }
 
 bool PortableSource::prepareModelImpl(
