@@ -28,6 +28,8 @@
 #include "../../render/TextureCache.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/RenderDeviceLifetime.h"
+#include "../../render/SunShadowTerrainSource.h"
+#include <cstddef>
 #include "../../game/GameData.h"
 #include "../../game/MapGrid.h"
 #include "GameTerrainDetail.h"
@@ -139,6 +141,10 @@ public:
         return built_ && mapW_==w && mapH_==h;
     }
     uint64_t stateRevision() const noexcept {return publicationRevision_;}
+    // Resident upload bounds only: NOT a complete caster or receiver proof.
+    // Missing optional detail LODs are not certified by this query.
+    bool appendSunVsmResidentTerrainBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&)const;
     bool canPrepareMap() const noexcept {
         return dev_ && built_ && texturesLoaded_;
     }
@@ -240,7 +246,14 @@ public:
 
 private:
     struct TV { render::float3 pos, nrm; uint32_t rgba; float morph[2]; };
-    struct Lod { gfx::BufferHandle vb, ib; uint32_t indexCount = 0, vertexCount = 0; };
+    static_assert(sizeof(TV)==render::kSunVsmTerrainVertexStride &&
+                  offsetof(TV,morph)==render::kSunVsmTerrainMorphOffset);
+    struct Lod {
+        gfx::BufferHandle vb, ib;
+        uint32_t indexCount = 0, vertexCount = 0;
+        // Moves with the exact uploaded handles through staged publication.
+        std::optional<render::SunVsmWorldBounds> sunVsmMorphBounds;
+    };
     struct Chunk {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;          // cell range [x0, x1)
         std::vector<Lod> lods;                       // levels mode: one

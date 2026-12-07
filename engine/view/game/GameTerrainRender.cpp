@@ -261,6 +261,8 @@ void TerrainRenderer::upload(gfx::Device& dev, const std::vector<TV>& v,
         throw std::logic_error("TerrainRenderer upload: GPU device owner mismatch");
     Lod next{};
     if(!idx.empty()) {
+        // Invalid finite-world proof does not alter ordinary terrain rendering.
+        next.sunVsmMorphBounds=sunVsmTerrainMorphBounds(v,idx);
         try {
             gfx::BufferDesc vb;
             vb.type=gfx::BufferType::Vertex;
@@ -1969,6 +1971,33 @@ void TerrainRenderer::drawPrepared(Renderer3D& r,const MapGrid& g,
                                    const std::vector<uint8_t>* vision) {
     drawInternal(r,g,vision,true);
 }
+bool TerrainRenderer::appendSunVsmResidentTerrainBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r)const {
+    if(!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
+       (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
+       !r.modelPacketDeviceMatches(*dev_)||chunks_.empty())return envelope.reject();
+    const auto append=[&](const Lod& l){
+        if(!l.vb.valid()||!l.ib.valid()||!l.vertexCount||!l.indexCount||
+           l.indexCount%3||!l.sunVsmMorphBounds)return envelope.reject();
+        return envelope.append(*l.sunVsmMorphBounds);
+    };
+    if(!append(apron_))return false;
+    for(const auto& chunk:chunks_){
+        if(!chunk.valid||chunk.lods.empty())return envelope.reject();
+        bool resident=false;
+        for(const auto& lod:chunk.lods){
+            if(!lod.indexCount&&!lod.vertexCount&&!lod.vb.valid()&&!lod.ib.valid()){
+                if(lod.sunVsmMorphBounds)return envelope.reject();
+                continue;
+            }
+            if(!append(lod))return false;
+            resident=true;
+        }
+        if(!resident)return envelope.reject();
+    }
+    return true;
+}
+
 void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
                                    const std::vector<uint8_t>* vision,
                                    bool preparedOnly) {
@@ -1990,7 +2019,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     // Shared, unnormalized four side-plane AABB test (clip-depth independent).
     const auto frustum=::aiverse::view::SideFrustum::fromViewProjection(r.viewProj());
     const float3 eye = r.camera().eye();
-    struct Item { Lod lod; float morphStart, morphEnd; };
+    struct Item { Lod lod; SunVsmTerrainMorphState morph; };
     auto items = std::make_shared<std::vector<Item>>();
     if(!preparedOnly) {
         stats_.drawn = 0;
@@ -2022,7 +2051,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         if(detailOn_ && !preparedOnly)c.lastUse[size_t(k)]=frame_;
         const Lod& l = c.lods[size_t(k)];
         if (!l.indexCount) continue;
-        items->push_back({l, start, end});
+        items->push_back({l, {eye, start, end}});
         if(!preparedOnly) {
             ++stats_.drawn;
             stats_.triangles += l.indexCount / 3;
@@ -2256,7 +2285,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             d.drawIndexed(l.indexCount);
         };
         if (apron.indexCount) drawLod(apron, 1e9f, 2e9f);
-        for (const auto& it : *items) drawLod(it.lod, it.morphStart, it.morphEnd);
+        for (const auto& it : *items) drawLod(it.lod, it.morph.start, it.morph.end);
     });
     // Water was already captured as a model/mesh packet in the primary
     // view; avoid duplicating it when the secondary terrain path runs.
