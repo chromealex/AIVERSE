@@ -26,6 +26,10 @@ struct Fixture {
     GpuMetadataScene gpu;
     GpuClusterCulling culling;
     std::vector<gfx::BufferHandle> spatialScratch;
+    SpatialDiagnosticInput persistentInput{};
+    std::array<spatial::GpuBounds,16> persistentBounds{};
+    uint32_t persistentStep=0;
+    uint64_t spatialFence=0;
     uint32_t frameCount = 0;
     int requested = 0, received = 0;
     uint32_t pooledIndexBase = 0;
@@ -187,6 +191,7 @@ struct Fixture {
            !selection.spatialPrefilterApplied||selection.indirect.valid()){
             fail("spatial diagnostic dispatch failed: "+dev.lastError());return;
         }
+        spatialFence=dev.gpuSubmissionFence();
         ++requested;
         if(!culling.requestReadback(dev,selection,[this,instances,pass](GpuSelectionReadback readback){
             ++received;
@@ -206,9 +211,101 @@ struct Fixture {
         }))fail("spatial mask readback scheduling failed");
     }
 
+    void submitPersistentCase(gfx::Device& dev) {
+        using Route=spatial::MortonSnapshotRoute;
+        const auto plan=spatial::planMortonBvh(16);
+        auto allocate=[&](size_t size,const void* initial=nullptr){
+            gfx::BufferDesc desc{};
+            desc.type=gfx::BufferType::Storage;desc.size=size;desc.data=initial;
+            auto h=dev.createBuffer(desc);if(h.valid())spatialScratch.push_back(h);
+            return h;
+        };
+        auto& input=persistentInput;
+        auto& update=input.persistent;
+        auto bound=[&](uint32_t i,float x){
+            persistentBounds[i]={{x-.5f,-.5f,.2f,0},{x+.5f,.5f,.8f,0}};
+        };
+        Route expected=Route::Reuse;
+        update.dirtyCount=0;update.completeDirty=false;
+        if(persistentStep==0){
+            for(uint32_t i=0;i<16;++i)bound(i,i?12.f+2.f*i:0.f);
+            input.metadata=gpu.find("fixture",model);
+            input.build={allocate(sizeof(persistentBounds),persistentBounds.data()),
+                allocate(16*sizeof(spatial::MortonKey)),allocate(16*sizeof(spatial::MortonKey)),
+                allocate(plan.leaves*sizeof(spatial::GpuWideNode)),
+                allocate(16*sizeof(spatial::GpuGridEntry)),allocate(plan.nodes*sizeof(spatial::GpuWideNode))};
+            input.indices=allocate(16*4);input.counters=allocate(sizeof(spatial::GpuQueryCounters));
+            input.mask=allocate(17*4);input.inverse=allocate(16*4);input.dirtyOrdinals=allocate(16*4);
+            input.dirtyFlags=allocate((plan.leaves+1)*4);
+            input.domain={{-1,-1,-1,0},{50,1,1,0}};
+            input.query.info={16,uint32_t(spatial::QueryMode::Frustum),6,0};
+            input.topologyRevision=1;input.certified=true;
+            input.maxLogicalBytes=spatialPersistentLogicalBytes(plan);
+            input.maxBuildWork=plan.buildWork+16;
+            update.stamp={17,1,1,1,0,16};expected=Route::Rebuild;
+        }else if(persistentStep==2){
+            bound(1,.25f);
+            const uint32_t dirty=1;
+            if(!dev.updateStorageBufferChecked(input.build.source,persistentBounds.data(),sizeof(persistentBounds))||
+               !dev.updateStorageBufferChecked(input.dirtyOrdinals,&dirty,sizeof(dirty))){
+                fail("persistent dirty upload");return;
+            }
+            update.stamp.previousGeometry=1;update.stamp.geometry=2;
+            update.completeDirty=true;update.dirtyCount=1;expected=Route::DirtyRefit;
+        }else if(persistentStep==3){
+            bound(0,12.f);
+            if(!dev.updateStorageBufferChecked(input.build.source,persistentBounds.data(),sizeof(persistentBounds))){
+                fail("persistent full refit upload");return;
+            }
+            update.stamp.previousGeometry=3;update.stamp.geometry=4;expected=Route::FullRefit;
+        }else if(persistentStep==4){
+            ++update.stamp.storage;expected=Route::Rebuild;
+        }
+        GpuPassConfig pass{};
+        const float cameraX=persistentStep==5?12.f:0.f;
+        pass.viewProjection=mat4::translate({-cameraX,0,0});
+        pass.width=800;pass.height=600;pass.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+        pass.errorThresholdPixels=1.f;pass.maxOutputClusters=16;
+        input.query.planes={{{1,0,0,1-cameraX},{-1,0,0,1+cameraX},{0,1,0,1},
+                            {0,-1,0,1},{0,0,1,1},{0,0,-1,1}}};
+        input.frameSerial=dev.frameSerial();
+        std::vector<GpuSceneInstance> instances;
+        std::array<uint32_t,17> expectedMask{};
+        uint32_t visible=0;
+        for(uint32_t i=0;i<16;++i){
+            const auto& b=persistentBounds[i];
+            const float x=(b.lo[0]+b.hi[0])*.5f;
+            instances.push_back(makeGpuSceneInstance(mat4::translate({x,0,0}),0,3000+i));
+            if(spatial::gpuQueryVisible(b,input.query)){expectedMask[i+1]=1;++visible;}
+        }
+        GpuSelectionSubmission selection;
+        if(!culling.dispatchSpatialDiagnostic(dev,input.metadata,instances,pass,input,selection)||
+           !selection.spatialPrefilterApplied||selection.spatialMaintenance!=expected||selection.indirect.valid()){
+            fail("persistent spatial route/dispatch failed: "+dev.lastError());return;
+        }
+        spatialFence=dev.gpuSubmissionFence();
+        ++requested;
+        if(!culling.requestReadback(dev,selection,[this,instances,pass,visible](GpuSelectionReadback readback){
+            ++received;
+            std::string reason;
+            if(!compareGpuSelection(source,instances,pass,pooledIndexBase,readback,&reason)||
+               readback.counters.produced!=2*visible||readback.counters.examined!=3*visible)
+                fail("persistent cluster parity: "+reason);
+        }))fail("persistent cluster readback");
+        ++requested;
+        if(!dev.readBufferAsync(input.mask,sizeof(expectedMask),[this,expectedMask](std::vector<uint8_t> bytes){
+            ++received;
+            std::array<uint32_t,17> mask{};
+            if(bytes.size()!=sizeof(mask)){fail("persistent mask readback size");return;}
+            std::memcpy(mask.data(),bytes.data(),sizeof(mask));
+            if(mask!=expectedMask)fail("persistent mask parity");
+        }))fail("persistent mask readback");
+        ++persistentStep;
+    }
+
     void frame(gfx::Device& dev) {
         ++frameCount;
-        if (failed || (submitted && received == requested)) {
+        if (failed || (submitted && persistentStep==6 && received == requested)) {
             platform::requestQuit();
             return;
         }
@@ -217,7 +314,11 @@ struct Fixture {
             platform::requestQuit();
             return;
         }
-        if (submitted) return;
+        if (submitted){
+            if(persistentStep<6&&received==requested&&dev.gpuCompletedFence()>=spatialFence)
+                submitPersistentCase(dev);
+            return;
+        }
         submitted = true;
 
         const auto a = makeGpuSceneInstance(mat4::identity(), 0, 1001);
@@ -277,7 +378,7 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 7 || fixture.received != 7)
+    if (fixture.failed || fixture.requested != 19 || fixture.received != 19)
         return 1;
     return 0;
 }
