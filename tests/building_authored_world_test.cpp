@@ -92,6 +92,23 @@ int main(int argc,char** argv){
         sim.setup(Json::object(),Json::parse(R"({"players":[{"name":"Operator"}]})"));
         auto& rt=*game->runtime;
         CHECK(rt.ready()&&rt.authoredLiftFrame(1)&&game->publications);
+        const auto shapes=rt.authoredGraphCollision(1);
+        CHECK(shapes&&shapes->size()>1);
+        BuildingLiftRenderState renderState;
+        const auto initial=*rt.authoredLiftFrame(1);
+        CHECK(renderState.publishAuthored(initial));
+        CHECK(!renderState.initializeAuthored({}));
+        BuildingLiftRenderState::AuthoredModels models;
+        for(const auto& n:initial.nodes)models.emplace(n.id,std::make_unique<render::Model>());
+        CHECK(renderState.initializeAuthored(std::move(models)));
+        size_t submitted=0;
+        CHECK(renderState.submit([&](const render::Model&,const std::string& id,Vec3 p,uint32_t yaw){
+            const auto node=std::find_if(initial.nodes.begin(),initial.nodes.end(),
+                [&](const auto& n){return id=="authored-lift/"+n.id;});
+            ++submitted;return node!=initial.nodes.end()&&!yaw&&
+                p.x==node->translationFixed.x&&p.y==node->translationFixed.y&&p.z==node->translationFixed.z;
+        }));
+        CHECK(submitted==initial.nodes.size());
         const auto vacant=sim.serialize();CHECK(!vacant.empty());
         CHECK(rt.boardAuthoredLift(1,game->actor));
         CHECK(!rt.unload(1)&&!rt.retireActor(game->actor));
@@ -101,6 +118,11 @@ int main(int argc,char** argv){
         AuthoredWorldLiftOwner::BuildingAuthoredLiftCheckpoint cp;
         CHECK(AuthoredWorldLiftOwner::decodeAuthoredCheckpoint(game->checkpoint(sim),cp));
         CHECK(cp.circulation.lifts.at(17).state.phase==lib::systems::BuildingLiftPhase::Traveling);
+        const auto moved=*rt.authoredLiftFrame(1);
+        CHECK(renderState.publishAuthored(moved));
+        CHECK(!renderState.publishAuthored(initial));
+        renderState.clear();
+        CHECK(renderState.publishAuthored(initial));
         const auto moving=sim.serialize();CHECK(!moving.empty());
         for(int i=0;i<7;++i)sim.step();
         CHECK(rt.ready());const auto expected=game->checkpoint(sim);
