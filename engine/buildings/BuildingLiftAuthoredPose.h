@@ -140,6 +140,25 @@ public:
                minimum.z>=mm(platformBoundsMm_[1])&&maximum.z<=mm(platformBoundsMm_[3])&&
                fxAbs(minimum.y-top)<=feetTolerance;
     }
+    // Active landing leaves are resolved by stop mask, not naming conventions.
+    // Order is negative slide then positive slide along the opening axis.
+    struct DoorPair { std::string negative,positive; bool alongX=false; };
+    std::optional<DoorPair> landingDoorPair(uint32_t floor)const{
+        if(floor>=floors_.size())return {};
+        DoorPair result;
+        for(const auto& n:nodes_){
+            if(n.group!=Group::LandingDoor||!(n.mask&(1u<<floor)))continue;
+            const bool x=n.slide[0]!=0;
+            const auto slide=x?n.slide[0]:n.slide[2];
+            if((!result.negative.empty()||!result.positive.empty())&&result.alongX!=x)return {};
+            result.alongX=x;
+            auto& id=slide<0?result.negative:result.positive;
+            if(!slide||!id.empty())return {};
+            id=n.id;
+        }
+        if(result.negative.empty()||result.positive.empty())return {};
+        return result;
+    }
     bool initialize(Controller& controller,std::string* error=nullptr)const{
         return controller.initializeAuthored(floors_,platform_,error);
     }
