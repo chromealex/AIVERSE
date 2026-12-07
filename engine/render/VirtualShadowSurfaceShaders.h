@@ -119,7 +119,6 @@ inline bool injectMesh(std::string& fs,std::string& msl){
     auto g=fs,m=msl;
     const std::string anchor="float ambientVisibility;vec3 local=dynamicLightAmbient(v_wpos,n,V,u_params.y,ambientVisibility);";
     const std::string native="float ambientVisibility;float3 local=dynamicLightAmbient(l,tex1,s1,in.wpos,n,V,u.params.y,ambientVisibility);";
-    if(!replace(g,"float shadowFactor(vec3 n)", "float shadowFactor(vec3 n)")){} // two preprocessor branches; insert before main instead
     if(!replace(g,"void main() {",glslHelpers()+"\nvoid main() {")||
        !replace(g,anchor,"float ambientVisibility=interiorSky(v_wpos,n);vec3 local=localSurfaceDirect(v_wpos,n,V,u_params.y,tex27,tex25,tex26);")||
        !replace(m,"fragment float4 fs_main(VOut in [[stage_in]],",metalHelpers()+"\nfragment float4 fs_main(VOut in [[stage_in]],")||
