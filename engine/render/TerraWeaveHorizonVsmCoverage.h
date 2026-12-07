@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render/SunShadowProjection.h"
+#include "engine/world/VegetationOwnershipCatalog.h"
 #include <array>
 #include <span>
 #include <vector>
@@ -37,6 +38,33 @@ struct HorizonVsmCoverage {
     bool complete=false,disjointNearForest=false;
     // First reference route: one resident region represents exactly one
     // declared group. The host certifies its membership, not just its AABB.
+    // Conservative potential caster bounds, not a proof of which groups
+    // are fully represented by a particular camera-dependent bake.
+    // height interval includes ALL authored and procedural height samples.
+    static std::optional<HorizonVsmCoverage> fromOwnership(
+            const VegetationOwnershipCatalog& ownership,uint64_t source,
+            int64_t minHeightCm,int64_t maxHeightCm,int64_t maxTileCm,
+            int64_t canopyHeightCm,int64_t windPaddingCm){
+        if(!ownership.revision()||!source||minHeightCm>maxHeightCm||
+           minHeightCm < -1000000000LL||maxHeightCm>1000000000LL||
+           maxTileCm<1||maxTileCm>400000||canopyHeightCm<100||canopyHeightCm>10000||
+           windPaddingCm<65||windPaddingCm>10000)return {};
+        HorizonVsmCoverage out;out.sourceRevision=source;
+        // A sample can occur anywhere along a card, so expand its owner
+        // rectangle by a FULL tile, plus wind and float/rounding slack.
+        const int64_t pad=maxTileCm+windPaddingCm+16;
+        for(const auto& g:ownership.groups()){
+            if(g.owner!=VegetationOwner::Horizon)continue;
+            const auto& a=g.area;
+            out.cells.push_back({g.id,
+                {a.minX-pad,minHeightCm-250-windPaddingCm-16,a.minZ-pad},
+                {a.maxX+pad,maxHeightCm+canopyHeightCm+500+windPaddingCm+16,a.maxZ+pad}});
+        }
+        if(out.cells.empty())return {};
+        // Only the owner who certifies immutable source provenance may
+        // promote this candidate into a complete coverage receipt.
+        return out;
+    }
     bool containsResident(uint64_t id,const std::array<int64_t,3>& origin,
             const render::SunVsmWorldBounds& actual)const{
         if(!id||!actual.valid())return false;

@@ -267,6 +267,26 @@ bool WorldScene::vegetationOwnershipPublished()const noexcept{
         terraHorizon_->vegetationOwnership()==vegetationOwnership_;
 }
 
+std::optional<terraweave::HorizonVsmCoverage> WorldScene::buildSunVsmHorizonCoverage()const{
+    if(!vegetationOwnershipPublished()||!sunVsmForestLandscapeReady()||
+       !lastVegetationHeights_||vegetationTerrain_||vegetationPhenologyDirty_||
+       !allSunVsmAuthoredCellsResident())return {};
+    const auto& terrain=terraHorizon_->terrainSettings();
+    const auto& settings=terraHorizon_->settings();
+    // Weighted Q16 value noise is bounded by [-1,1]. Include the
+    // procedural fallback even when all authored tiles are resident.
+    int64_t lo=int64_t(terrain.baseHeightCm)-terrain.reliefCm;
+    int64_t hi=int64_t(terrain.baseHeightCm)+terrain.reliefCm;
+    if(const auto extrema=lastVegetationHeights_->heightExtremaCm()){
+        lo=std::min(lo,int64_t(extrema->first));
+        hi=std::max(hi,int64_t(extrema->second));
+    }
+    return terraweave::HorizonVsmCoverage::fromOwnership(*vegetationOwnership_,
+        terraHorizon_->sunVsmCoverageSourceRevision(),lo-2,hi+2,
+        std::max(settings.middleTileCm,settings.distantTileCm),
+        settings.canopyHeightCm,int64_t(std::ceil(terraweave::kCanopyGpuWindMaxOffsetMetres*100.f)));
+}
+
 void WorldScene::setVegetationPhenology(terraweave::CanopyPhenology state) {
     terraweave::validateCanopyPhenology(state);
     if(state==vegetationPhenology_)return;

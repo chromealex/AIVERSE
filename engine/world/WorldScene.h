@@ -245,6 +245,9 @@ public:
     // owner thread; the next update installs the matching Horizon source.
     bool setVegetationOwnership(std::shared_ptr<const terraweave::VegetationOwnershipCatalog>);
     bool vegetationOwnershipPublished()const noexcept;
+    // Potential Horizon caster bounds from the current immutable world
+    // sources. Returned catalog does not certify resident membership.
+    std::optional<terraweave::HorizonVsmCoverage> buildSunVsmHorizonCoverage()const;
     // Native-authority terrain handoff. The host publishes an immutable
     // EarthworksLayer snapshot whose base callback also captures immutable data.
     // Only forest/Horizon read this; native game owns collision/RHI changes.

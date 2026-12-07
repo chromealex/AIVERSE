@@ -430,6 +430,21 @@ int main() {
     AIVERSE_TEST_CHECK(guardedRestored.nearWeldSlopeFallback);
     AIVERSE_TEST_CHECK(guardedRestored.nearSeamSamples.empty());
 
+    // Potential far bounds include complete card width and wind margin.
+    {
+        const VegetationOwnershipRect domain{-200,-200,200,200};
+        const std::vector<VegetationOwnershipGroup> groups{
+            {1,{-200,-200,0,200},VegetationOwner::Forest},
+            {2,{0,-200,200,200},VegetationOwner::Horizon}};
+        auto ownership=VegetationOwnershipCatalog::build(5,domain,groups);
+        AIVERSE_TEST_CHECK(ownership);
+        auto coverage=HorizonVsmCoverage::fromOwnership(*ownership,7,-100,300,1000,1800,65);
+        AIVERSE_TEST_CHECK(coverage&&coverage->cells.size()==1&&!coverage->complete);
+        const auto& cell=coverage->cells.front();
+        AIVERSE_TEST_CHECK(cell.id==2&&cell.loCm[0]<=-1065&&cell.hiCm[0]>=1265);
+        AIVERSE_TEST_CHECK(cell.loCm[1]<=-415&&cell.hiCm[1]>=2665);
+        AIVERSE_TEST_CHECK(!HorizonVsmCoverage::fromOwnership(*ownership,7,300,-100,1000,1800,65));
+    }
     // Absolute centimetre coordinates stay exact across large origin shifts.
     {
         HorizonVsmCoverage coverage;coverage.sourceRevision=7;
