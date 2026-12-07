@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-local-object-review",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: локальный предпросмотр и откат объекта",
+          "titleEn": "MARKUP: local object preview and rollback",
+          "text": "Локальное подтверждение изменений и сравнение кадров. Проверка нативного владельца и GPU ещё впереди.",
+          "textEn": "Native local confirmation and frame comparison. Native owner and GPU acceptance remain pending."
+        },
+        {
           "id": "markup-studio-native-provenance",
           "status": "in-progress",
           "target": null,

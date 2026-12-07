@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool, StudioMarkupObjectField, StudioMarkupObjectDraft } from '../types';
+import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool, StudioMarkupObjectField, StudioMarkupObjectDraft, StudioMarkupObjectTransaction } from '../types';
 import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea, StudioSelect } from '../ui';
 import { gameMarkupPoint } from './gameMarkupGeometry';
 import './GameMarkup.css';
@@ -42,7 +42,23 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [inspection,setInspection]=useState<{ref:string;text:string;fields:StudioMarkupObjectField[]}|null>(null);
   const [fieldIndex,setFieldIndex]=useState(''),[proposed,setProposed]=useState('');
   const [objectDraft,setObjectDraft]=useState<StudioMarkupObjectDraft|null>(null);
-  const clearDraft=()=>{setFieldIndex('');setProposed('');setObjectDraft(null);};
+  const [reviewId,setReviewId]=useState('');
+  const [scopeAvailable,setScopeAvailable]=useState(false);
+  const [transaction,setTransaction]=useState<StudioMarkupObjectTransaction|null>(null);
+  const [beforeFrame,setBeforeFrame]=useState<Frame|null>(null);
+  const [comparedDraft,setComparedDraft]=useState<StudioMarkupObjectDraft|null>(null);
+  const [verifiedSerial,setVerifiedSerial]=useState('');
+  const clearObjectReview=()=>{setObjectDraft(null);setReviewId('');};
+  const clearDraft=()=>{setFieldIndex('');setProposed('');clearObjectReview();};
+  const nativeStatus=(result:StudioMarkupResult)=>{
+    setScopeAvailable(result.objectScopeAvailable===true);
+    const tx=result.objectTransaction?.active===true?result.objectTransaction:null;
+    setTransaction(tx);
+    setVerifiedSerial(tx?.acceptAvailable&&result.ready?result.serial??'':'');
+    if(!tx){setBeforeFrame(null);setComparedDraft(null);}
+    // Keep recovery controls visible even when the native readback failed.
+    if(tx?.refreshFailed||tx?.state==='recovery')callbacks.current.onReady(true);
+  };
   const [error,setError]=useState(''),[message,setMessage]=useState(''),[working,setWorking]=useState(false);
   const drag=useRef<{pointer:number;stroke:DraftStroke}|null>(null);
   const live=useRef(false),work=useRef(false),refreshing=useRef(false),captureGeneration=useRef(0);
@@ -60,11 +76,13 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         const result=await invoke(method,{...scope,action:'status'});
         if(stopped||generation!==captureGeneration.current)return;
         setRefreshAvailable(surface==='game'&&result.refreshAvailable===true);
+        if(surface==='game')nativeStatus(result);
         if(!result.active){if(result.error)callbacks.current.onError(result.error);callbacks.current.onClosed();return;}
         if(result.error)callbacks.current.onError(result.error);
         if(!result.ready&&loadedSerial!==null){
           loadedSerial=null;drag.current=null;setActive(null);setStrokes([]);setRedactions([]);setComment('');
-          setFrame(null);setPreview(null);setInspection(null);clearDraft();callbacks.current.onReady(false);
+          setFrame(null);setPreview(null);setInspection(null);clearDraft();
+          callbacks.current.onReady(result.objectTransaction?.refreshFailed===true||result.objectTransaction?.state==='recovery');
         }
         if(result.ready&&result.serial!==loadedSerial){
           const value=frameFrom(await invoke(method,{...scope,action:'frame'}),surface);
@@ -145,14 +163,14 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const chosen=fieldIndex!==''?inspection?.fields[Number(fieldIndex)]:undefined;
   const reviewObjectDraft=async()=>{
     if(surface!=='game'||!preview||!inspection||!frame||!chosen||!proposed.trim()||work.current)return;
-    work.current=true;setWorking(true);setError('');setObjectDraft(null);
+    work.current=true;setWorking(true);setError('');clearObjectReview();
     try{
       const r=await invoke('studio.gameMarkup',{...scope,action:'objectDraft',previewId:preview.previewId,
         ref:inspection.ref,component:chosen.component,field:chosen.field,expectedCurrent:chosen.current,proposed});
       const draft=r.objectDraft;
       if(!draft||draft.state!=='draft_only'||draft.epoch!==frame.epoch||draft.serial!==frame.serial||draft.tick!==frame.tick)
         throw Error('Native Object draft unavailable or stale');
-      if(live.current)setObjectDraft(draft);
+      if(live.current){setObjectDraft(draft);setReviewId(typeof r.objectReviewId==='string'?r.objectReviewId:'');setScopeAvailable(r.objectScopeAvailable===true);}
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
@@ -171,6 +189,65 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     }catch(e){if(live.current)setError(String(e));}
     finally{refreshing.current=false;work.current=false;if(live.current)setWorking(false);}
   };
+  const objectAction=async(action:'objectPreview'|'objectAccept'|'objectRollback')=>{
+    if(surface!=='game'||work.current||drag.current)return;
+    const patch=transaction?.patchId;
+    if(action==='objectPreview'){
+      if(!scopeAvailable||!preview||!reviewId||!objectDraft||!frame||transaction)return;
+      setBeforeFrame(frame);setComparedDraft(objectDraft);
+    }else if(!patch||!transaction||
+       (action==='objectAccept'&&(!transaction.acceptAvailable||!scopeAvailable||!frame||verifiedSerial!==frame.serial))||
+       (action==='objectRollback'&&!transaction.rollbackAvailable))return;
+    ++captureGeneration.current;refreshing.current=true;work.current=true;setWorking(true);setError('');setMessage('');
+    try{
+      const result=action==='objectPreview'
+        ?await invoke('studio.gameMarkup',{...scope,action,previewId:preview!.previewId,objectReviewId:reviewId})
+        :action==='objectAccept'
+          ?await invoke('studio.gameMarkup',{...scope,action,patchId:patch!,serial:frame!.serial})
+          :await invoke('studio.gameMarkup',{...scope,action,patchId:patch!});
+      if(!live.current)return;
+      nativeStatus(result);setMessage(result.message??'');
+      if(action==='objectPreview')clearObjectReview();
+      if(!result.ready){
+        invalidate();setFrame(null);setStrokes([]);setRedactions([]);setActive(null);setComment('');
+        callbacks.current.onReady(result.objectTransaction?.refreshFailed===true||result.objectTransaction?.state==='recovery');
+      }
+    }catch(e){
+      if(live.current){
+        setError(String(e));clearObjectReview();
+        // Native publication may have happened even if the request failed.
+        // Query status before offering any further mutation.
+        try{
+          const status=await invoke('studio.gameMarkup',{...scope,action:'status'});
+          if(live.current){nativeStatus(status);if(!status.ready){setFrame(null);callbacks.current.onReady(status.objectTransaction?.refreshFailed===true||status.objectTransaction?.state==='recovery');}}
+        }catch{/* polling will retry; never infer that a failed call restored the world */}
+      }
+    }finally{refreshing.current=false;work.current=false;if(live.current)setWorking(false);}
+  };
+  if(transaction||beforeFrame){
+    const recovery=transaction?.refreshFailed||transaction?.state==='recovery';
+    return <section className="game-markup" data-native-overlay role="region" aria-label="Local Object transaction">
+      <div className="game-markup__toolbar au-row">
+        <strong>MARKUP · Local Object transaction</strong>
+        <StudioButton disabled={working} onClick={onClose}>Close / restore</StudioButton>
+      </div>
+      <StudioAlert tone={recovery?'danger':undefined}>{recovery
+        ?'Verified presentation failed. Roll back if available, or Stop the game to retire the old simulation.'
+        :transaction?.state==='restoring'?'Restoring and verifying the original simulation.':transaction?.acceptAvailable?'Review the verified new frame before accepting.':'Waiting for native confirmation or verified readback.'}</StudioAlert>
+      {comparedDraft&&<span>{comparedDraft.target} · {comparedDraft.before} → {comparedDraft.proposed}</span>}
+      <div className="game-markup__comparison">
+        {beforeFrame&&<figure><figcaption>Before · tick {beforeFrame.tick}</figcaption><img src={beforeFrame.image} alt="Local frame before change"/></figure>}
+        {transaction?.acceptAvailable&&frame&&frame.serial===verifiedSerial&&<figure><figcaption>After · tick {frame.tick}</figcaption><img src={frame.image} alt="Verified local frame after change"/></figure>}
+      </div>
+      <div className="au-row">
+        <StudioButton variant="primary" disabled={working||!scopeAvailable||!transaction?.acceptAvailable||!frame||frame.serial!==verifiedSerial} onClick={()=>void objectAction('objectAccept')}>Accept</StudioButton>
+        <StudioButton disabled={working||!transaction?.rollbackAvailable} onClick={()=>void objectAction('objectRollback')}>Rollback</StudioButton>
+      </div>
+      <span>Comparison images stay in this local panel and are not exported or sent to an agent.</span>
+      {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+      {message&&<StudioAlert>{message}</StudioAlert>}
+    </section>;
+  }
   if(!frame)return null;
   return <section className="game-markup" data-native-overlay role="region" aria-label={surface==='scene'?'Scene frame markup':'Game frame markup'}>
     <div className="game-markup__toolbar au-row">
@@ -223,11 +300,11 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
             <StudioField label={'Entity '+inspection.ref} htmlFor={id+'-inspection'}>
               <StudioTextarea id={id+'-inspection'} readOnly value={inspection.text} rows={10}/>
             </StudioField>
-            <strong>LivePatch Object · draft only</strong>
-            <StudioAlert>Hosted Game publication is not allowed by the current LivePatch owner contract. Review a proposed value locally; nothing is applied, signed or sent.</StudioAlert>
+            <strong>LivePatch Object · {scopeAvailable?'local Debug preview':'draft only'}</strong>
+            <StudioAlert>{scopeAvailable?'Review a proposed value, then explicitly confirm in the native Studio dialog. This changes only the paused local simulation.':'Local publication is unavailable in this build or session. Review a proposed value locally; nothing is applied or sent.'}</StudioAlert>
             {inspection.fields.length?<StudioField label="Registered field" htmlFor={id+'-live-field'}>
               <StudioSelect id={id+'-live-field'} value={fieldIndex} disabled={working} onChange={e=>{
-                const next=e.target.value;setFieldIndex(next);setObjectDraft(null);setError('');
+                const next=e.target.value;setFieldIndex(next);clearObjectReview();setError('');
                 setProposed(next===''?'':inspection.fields[Number(next)]?.current??'');
               }}>
                 <option value="">Choose field</option>
@@ -238,12 +315,13 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
               <span>Current: {chosen.current}</span>
               <StudioField label={chosen.kind==='vec3'?'Proposed [x,y,z]':'Proposed value'} htmlFor={id+'-live-value'}>
                 <StudioInput id={id+'-live-value'} value={proposed} maxLength={128} disabled={working}
-                  onChange={e=>{setProposed(e.target.value);setObjectDraft(null);setError('');}}/>
+                  onChange={e=>{setProposed(e.target.value);clearObjectReview();setError('');}}/>
               </StudioField>
               <StudioButton disabled={working||!proposed.trim()} onClick={()=>void reviewObjectDraft()}>Review Object draft</StudioButton>
             </>}
             {objectDraft&&<>
-              <StudioAlert>Parsed by the Object patch reader. Owner value acceptance and publication have not been tested or performed.</StudioAlert>
+              <StudioAlert>Parsed by the Object patch reader. No change has been applied yet.</StudioAlert>
+              {scopeAvailable&&<StudioButton variant="primary" disabled={working||!reviewId||!refreshAvailable} onClick={()=>void objectAction('objectPreview')}>Preview local change</StudioButton>}
               <span>{objectDraft.target} · {objectDraft.before} → {objectDraft.proposed}</span>
               <StudioField label="Unsigned Object payload (local)" htmlFor={id+'-live-payload'}>
                 <StudioTextarea id={id+'-live-payload'} readOnly value={objectDraft.payload} rows={4}/>

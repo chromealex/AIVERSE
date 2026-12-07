@@ -8,6 +8,7 @@
 #include "apps/studio-native/StudioLightBakeJob.h"
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioMarkupReviewedDraft.h"
+#include "apps/studio-native/StudioMarkupFrameDelivery.h"
 #if !defined(NDEBUG)
 #include "apps/studio-native/StudioMarkupNativeIdentity.h"
 #endif
@@ -362,7 +363,7 @@ private:
     void cancelSpectraCapture(); // invalidate callback state before dropping ownership
     Json captureSpectraFrame(const Json& params); // bounded asynchronous native GPU readback
     void applyViewport(const Json& params);
-    bool handleHostMethod(const Json& req); // methods the host answers itself; false: StudioSession's
+    bool handleHostMethod(const Json& req,StudioPreviewWebOwners::View sender=0,bool senderFocused=false); // methods the host answers itself; false: StudioSession's
     void afterSessionReply(const Json& req, const Json& reply);
     // Image helpers (stb): read any image the platform or stb can decode, scale to fit, encode as a data URL.
     bool readImage(const std::filesystem::path& file, int& w, int& h, std::vector<uint8_t>& rgba);
@@ -459,6 +460,9 @@ private:
     std::optional<std::string> gameMarkupLaunchHash_;
     std::string gameMarkupLaunchProject_;
     std::optional<livepatch::Scope> gameMarkupScope_;
+    StudioPreviewWebOwners::View gameMarkupOwner_=0;
+    bool gameMarkupConfirming_=false;
+    StudioMarkupFrameDelivery gameMarkupDelivery_;
 #endif
     struct SceneMarkupSession {
         StudioSceneDocument document;

@@ -242,3 +242,9 @@ The portable fixture is registered in CMake/CTest as markup_session. No compilat
 ### Studio native transaction provenance (Debug)
 
 Stage 12H-B2-C1: native one-shot reviewed draft storage and read-only transaction status. Stage 12H-B2-C2: exact manifest-byte SHA-256, native entropy nonce and clean Git build identity are wired into the local Studio capture; no mutation RPC, scope disclosure or runtime publication. Portable and integrated verification pending. A missing or dirty Git source tree produces an empty build identity rather than a guessed SHA. A local manifest exceeding 16 MiB or missing entropy leaves draft-only operation. No session nonce is returned to the WebView.
+
+### Studio local Object review (experimental, Debug)
+
+Stage 12H-B2-C3 source: experimental Debug-only native-confirmed Object Preview/Accept/Rollback, one-shot reviewed draft and trusted view/lease/frame-delivery binding, native scope revalidation after confirmation, local before/after comparison and frame-null recovery controls. Default OFF via AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT. No remote or Release mutation; real owner, native/HTML build and GPU acceptance remain unverified.
+
+The native host consumes the reviewed canonical request, verifies the exact frame delivered to the same trusted WebView, rechecks project hash and scope after a native confirmation, and calls the existing StudioGameSurface owner. Accept requires a fresh verified delivered frame and a second native confirmation. Rollback remains possible without a frame. The raw before/after images are held only in the local panel, not the clipboard/export. The delivery receipt is not evidence that a human actually looked at the image. Keep the opt-in disabled until native and GPU acceptance is complete.

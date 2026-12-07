@@ -9,3 +9,8 @@
 .game-markup__details { flex:none; min-width:0; }
 .game-markup__details .au-row { flex-wrap:wrap; }
 .game-markup__preview { display:block; max-width:100%; max-height:320px; object-fit:contain; align-self:center; }
+
+.game-markup__comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:var(--au-space-2); }
+.game-markup__comparison figure { margin:0; min-width:0; display:flex; flex-direction:column; gap:var(--au-space-1); }
+.game-markup__comparison img { width:100%; max-height:420px; object-fit:contain; background:var(--au-canvas); }
+.game-markup__comparison figcaption { color:var(--au-text-muted); }
