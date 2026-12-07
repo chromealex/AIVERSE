@@ -966,14 +966,18 @@ struct Fixture {
         first.xCm=-100;first.scalePermille=1000;first.foliagePermille=1000;
         auto second=first;second.key=2;second.xCm=100;
         std::vector<terraweave::FloraBatch> high{{profile.speciesId,terraweave::TreeLOD::High,{first,second}}};
-        auto low=high;low[0].lod=terraweave::TreeLOD::Medium;
+        auto medium=high;medium[0].lod=terraweave::TreeLOD::Medium;
+        auto low=high;low[0].lod=terraweave::TreeLOD::Low;
+        auto mixed=high;mixed[0].instances.resize(1);
+        mixed.push_back({profile.speciesId,terraweave::TreeLOD::Low,{second}});
+        auto impostor=high;impostor[0].lod=terraweave::TreeLOD::Impostor;
         terraweave::ForestWindState wind;wind.xCmPerSec=100;wind.gustPermille=200;
         forest.setWind(wind);
         renderer.setSceneWind({});
         renderer.lights.setQuality(LightQuality::High);
         const bool local=gpu.maxFragmentTextureSlots()>=32;
         struct Result{SunVsmCasterPageStats pages{};bool ready=false;uint64_t generation=0;};
-        auto submit=[&](uint64_t tick,bool completeAuthored,bool lowTier,bool stale=false){
+        auto submit=[&](uint64_t tick,bool completeAuthored,const std::vector<terraweave::FloraBatch>& batches,bool stale=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -986,8 +990,8 @@ struct Fixture {
             ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({0,0,-2});
             fixed.flags=kDrawStatic;fixed.persistentId=214;renderer.drawModel(fixed);
             forest.setPresentationTick(tick);
-            const bool admitted=forest.submitSunVsmFinite(renderer,gpu,lowTier?low:high,{},completeAuthored);
-            AIVERSE_TEST_CHECK(admitted==(completeAuthored&&!lowTier&&!stale));
+            const bool admitted=forest.submitSunVsmFinite(renderer,gpu,batches,{},completeAuthored);
+            AIVERSE_TEST_CHECK(admitted==(completeAuthored&&(&batches!=&impostor)&&!stale));
             renderer.render(output,&prisma);
             Result result;
             const auto* owner=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(owner);
@@ -995,11 +999,24 @@ struct Fixture {
             const auto sun=renderer.sunVsmLightingStats();const auto ls=renderer.localVsmSurfaceStats();
             if(admitted&&result.pages.roster.complete){
                 size_t windy=0;
+                std::map<uint64_t,std::vector<std::pair<uint32_t,uint32_t>>> expected;
+                forest.forEachDraw(batches,{},[&](const ModelDraw& d){
+                    const auto& node=d.model->nodes[0];
+                    const int selected=hostRigidLodMesh(*d.model,node,d.lodLevel);
+                    AIVERSE_TEST_CHECK(selected>=0);
+                    for(const auto& p:d.model->meshes[size_t(selected)].primitives)
+                        if(p.indexCount&&d.model->materials[size_t(p.material)].castShadow)
+                            expected[d.persistentId].emplace_back(p.firstIndex,p.indexCount);
+                });
                 for(const auto& r:owner->roster().draws())if(r.animation&&r.animation->windRig){
+                    auto i=expected.find(r.instance);AIVERSE_TEST_CHECK(i!=expected.end());
+                    auto range=std::find(i->second.begin(),i->second.end(),std::make_pair(r.firstIndex,r.indexCount));
+                    AIVERSE_TEST_CHECK(range!=i->second.end());i->second.erase(range);
                     ++windy;AIVERSE_TEST_CHECK(!r.staticCaster&&r.sourceGeneration);
                     if(result.generation)AIVERSE_TEST_CHECK(result.generation==r.sourceGeneration);
                     result.generation=r.sourceGeneration;
                 }
+                for(const auto& [id,ranges]:expected){(void)id;AIVERSE_TEST_CHECK(ranges.empty());}
                 AIVERSE_TEST_CHECK(windy>=2&&result.pages.roster.staticCasters==1);
             }
             result.ready=admitted&&result.pages.roster.complete&&result.pages.sampleBindingReady&&
@@ -1011,22 +1028,35 @@ struct Fixture {
         };
         Result stable;
         for(int i=0;i<90;++i){
-            stable=submit(1,true,false);complete();
+            stable=submit(1,true,high);complete();
             if(stable.ready&&stable.pages.depth.pagesRendered==0)break;
         }
         AIVERSE_TEST_CHECK(stable.ready&&stable.generation);
-        const auto same=submit(1,true,false);complete();
+        const auto same=submit(1,true,high);complete();
         AIVERSE_TEST_CHECK(same.ready&&same.generation==stable.generation&&same.pages.roster.dirtyRegions==0);
-        const auto moved=submit(13,true,false);complete();
+        const auto moved=submit(13,true,high);complete();
         AIVERSE_TEST_CHECK(moved.pages.roster.complete&&moved.generation==stable.generation&&
             moved.pages.roster.dynamicDirtyRegions>0&&moved.pages.roster.staticDirtyRegions==0);
-        submit(13,false,false);complete();
-        submit(13,true,true);complete();
+        const auto switched=submit(13,true,medium);complete();
+        AIVERSE_TEST_CHECK(switched.pages.roster.complete&&switched.generation==stable.generation&&
+            switched.pages.roster.dynamicDirtyRegions>0&&switched.pages.roster.staticDirtyRegions==0);
+        const auto reduced=submit(13,true,low);complete();
+        AIVERSE_TEST_CHECK(reduced.pages.roster.complete&&reduced.pages.roster.dynamicDirtyRegions>0);
+        Result mixedStable;
+        for(int i=0;i<90;++i){
+            mixedStable=submit(13,true,mixed);complete();
+            if(mixedStable.ready&&mixedStable.pages.depth.pagesRendered==0)break;
+        }
+        AIVERSE_TEST_CHECK(mixedStable.ready&&mixedStable.generation==stable.generation);
+        const auto mixedAgain=submit(13,true,mixed);complete();
+        AIVERSE_TEST_CHECK(mixedAgain.ready&&mixedAgain.pages.roster.dirtyRegions==0);
+        submit(13,false,high);complete();
+        submit(13,true,impostor);complete();
         // A CPU revision change without a new actual upload cannot refresh
         // the cached proof, even if uploadModels is called again.
         forest.prototype(profile.speciesId)->markMaterialChanged();
         AIVERSE_TEST_CHECK(forest.uploadModels(gpu));
-        submit(13,true,false,true);complete();
+        submit(13,true,high,true);complete();
     }
 
     void certifiedWindReceiver(){

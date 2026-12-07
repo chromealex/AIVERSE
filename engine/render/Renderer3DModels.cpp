@@ -1669,7 +1669,8 @@ static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d,bool windRig=false
             d.vertexParameters.w>=0&&d.vertexParameters.w<=1&&
             std::isfinite(d.maxVertexOffsetMetres)&&d.maxVertexOffsetMetres>=0):
             (!d.useVertexParameters&&d.maxVertexOffsetMetres==0))&&
-        !d.hostSelectedRigidLod&&d.lodLevel<=0&&
+        ((!d.hostSelectedRigidLod&&d.lodLevel<=0)||
+         (windRig&&hostRigidLodDrawAdmitted(d)))&&
         !model->geometryPoolPage&&!model->gpuBaseVertex&&!model->gpuFirstIndex&&
         !model->geometry&&!model->bspVisibility&&!model->hasPortableImageAlias()&&
         !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&d.gpuShadowPrimitives.empty()&&
@@ -1695,6 +1696,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     const bool certifiedAnimation=sunVsmCertifiedShaderAnimation(d,false,certifiedStream);
     const bool certifiedWind=sunVsmCertifiedShaderAnimation(d,true)&&
         windDebugView_==wind::WindDebugView::Off;
+    const bool windHostLod=certifiedWind&&d.hostSelectedRigidLod&&!portable;
     float4 bakedRows{};
     if(d.baked&&(!certifiedAnimation||!m||!sunVsmBakedRows(*m,*d.baked,bakedRows))){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
@@ -1706,14 +1708,16 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
        m->geometry||m->bspVisibility||m->hasPortableImageAlias()||
        ((d.useVertexParameters||d.maxVertexOffsetMetres!=0)&&!certifiedWind)||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
-       d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
+       d.geometry.clusters||d.geometry.shadowClusters||
+       ((d.hostSelectedRigidLod||d.lodLevel>0)&&!windHostLod)||
        (d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||
                      d.staticCache||(d.flags&kDrawStatic)))||
        (d.variant<0&&!m->materialTechniques.bySource.empty())){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
     }
-    // Original uploaded LOD0 nodes and primitives, not the camera-selected
-    // ModelItems, shadow proxy batches, or a separately registered RT model.
+    // Original uploaded nodes and primitives, or the exact certified
+    // host-selected WindRig mesh. Never camera-selected ModelItems,
+    // shadow proxy batches, or a separately registered RT model.
     const auto& pose=d.nodeWorld?*d.nodeWorld:m->bindWorld;
     if(pose.size()!=m->nodes.size()||m->nodes.empty()||m->materials.empty()||
        m->order.size()!=m->nodes.size()||
@@ -1740,7 +1744,11 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
         if(size_t(node.mesh)>=m->meshes.size()){
             roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
         }
-        const auto& mesh=m->meshes[size_t(node.mesh)];
+        const int meshIndex=windHostLod?hostRigidLodMesh(*m,node,d.lodLevel):node.mesh;
+        if(meshIndex<0||size_t(meshIndex)>=m->meshes.size()){
+            roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+        }
+        const auto& mesh=m->meshes[size_t(meshIndex)];
         const mat4 world=d.world*pose[n];
         for(size_t i=0;i<mesh.primitives.size();++i){
             const auto& prim=mesh.primitives[i];
@@ -1761,7 +1769,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             const bool masked=mat.alpha==AlphaMode::Mask;
             const bool windCaster=mat.shaderGraph==wind::windRigGraph();
             if((mat.alpha!=AlphaMode::Opaque&&(!masked||!sunVsmAlphaEpoch_))||
-               (mat.shaderGraph&&!windCaster)||
+               (mat.shaderGraph&&!windCaster)||(windHostLod&&!windCaster)||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
             }
@@ -1887,6 +1895,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 if(!packet->valid()){roster.refuse(SunVsmCasterRefusal::InvalidRange);return;}
                 ModelItem item{};
                 item.model=m;item.prim=&prim;item.mat=&mat;
+                item.nodeIndex=uint32_t(n);item.meshIndex=uint32_t(meshIndex);
                 if(predeformed){item.vertexOverride=d.vertexOverride;item.vertexOverrideCount=d.vertexOverrideCount;}
                 item.joints=packet->skin?0:-1;item.morph=packet->morph?0:-1;item.baked=packet->baked;
                 item.world=skin?d.world:world;item.tint=d.tint;
@@ -1929,7 +1938,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 }
                 ModelItem item{};
                 item.model=m;item.prim=&prim;item.mat=&mat;item.rigid=true;
-                item.nodeIndex=uint32_t(n);item.meshIndex=uint32_t(node.mesh);
+                item.nodeIndex=uint32_t(n);item.meshIndex=uint32_t(meshIndex);
                 item.joints=item.morph=-1;item.world=world;item.tint=d.tint;
                 const auto savedError=modelError_;
                 // The animation permutation already contains ALPHAMASK
@@ -2803,9 +2812,10 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             if(d.useVertexParameters && it.joints<0 && !it.baked &&
                it.morph<0 && it.gi!=1 && it.mat->shaderGraph)
                 it.anim=d.vertexParameters;
+            const int certifiedWindMesh=hostRigidLod?hostRigidLodMesh(*m,node,d.lodLevel):node.mesh;
             it.sunVsmCertifiedWind=certifiedVsmWind&&it.mat->shaderGraph==wind::windRigGraph()&&
                 it.joints<0&&!it.baked&&it.morph<0&&!it.gi&&!customVertexStream&&
-                meshIndex==node.mesh&&materialRole==0&&shadowRole==0;
+                meshIndex==certifiedWindMesh&&materialRole==0&&shadowRole==0;
             it.shadowRole = shadowRole;
             it.materialRole = materialRole;
             if (materialRole == 2) it.paletteMaterials = &mats;

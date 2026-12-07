@@ -2,6 +2,8 @@
 // Existing WindRig graph and Model upload remain authoritative.
 #pragma once
 #include "ModelCheckedPackedWindRig.h"
+#include "ModelHostRigidLod.h"
+#include <array>
 #include "SunShadowProjection.h"
 #include <atomic>
 #include <limits>
@@ -39,17 +41,23 @@ struct SunVsmPackedWindSource {
     gfx::BufferHandle vb{},ib{};
     uint64_t generation=0;
     float minLength=0;
-    SunVsmWorldBounds local{};
+    // Exact original mesh and indexed bounds for each authored tier.
+    std::array<int,3> meshes{{-1,-1,-1}};
+    std::array<SunVsmWorldBounds,3> local{};
+    size_t levels=0;
     bool current(const gfx::Device& dev,const Model& model)const noexcept{
         return generation&&device==&dev&&dev.gpuHealthy()&&rig.model==&model&&vb==model.vb&&ib==model.ib&&
             !model.geometryPoolPage&&!model.gpuBaseVertex&&!model.gpuFirstIndex&&
             !model.geometry&&!model.bspVisibility&&!model.hasPortableImageAlias()&&rig.current(dev);
     }
-    bool bounds(float4 anim,SunVsmWorldBounds& out)const noexcept{
+    bool bounds(int level,int mesh,float4 anim,SunVsmWorldBounds& out)const noexcept{
         float d=0;
-        if(!generation||!local.valid()||!sunVsmPackedWindLocalOffset(anim,minLength,d))return false;
+        if(!generation||level<0||size_t(level)>=levels||size_t(level)>=local.size()||
+           mesh<0||meshes[size_t(level)]!=mesh||!local[size_t(level)].valid()||
+           !sunVsmPackedWindLocalOffset(anim,minLength,d))return false;
+        const auto& box=local[size_t(level)];
         const float3 margin{d,d,d};
-        const SunVsmWorldBounds b{local.lo-margin,local.hi+margin};
+        const SunVsmWorldBounds b{box.lo-margin,box.hi+margin};
         if(!b.valid())return false;
         out=b;return true;
     }
@@ -65,17 +73,27 @@ inline std::optional<SunVsmPackedWindSource> prepareSunVsmPackedWindSource(
        model.indices.size()>2000000||model.vertices.size()>2000000)return {};
     const mat4 identity{};
     for(int i=0;i<16;++i)if(model.bindWorld[0].m[i]!=identity.m[i])return {};
-    const auto& mesh=model.meshes[size_t(model.nodes[0].mesh)];
-    if(mesh.deformable||mesh.primitives.empty()||mesh.primitives.size()>16)return {};
+    const auto& node=model.nodes[0];
+    const auto& base=model.meshes[size_t(node.mesh)];
+    if(base.lods.size()>2)return {};
     SunVsmPackedWindSource out;
+    out.levels=base.lods.size()+1;
     out.device=&dev;out.vb=model.vb;out.ib=model.ib;
     gfx::BufferInfo vb{},ib{};
     if(!dev.bufferInfo(out.vb,vb)||!dev.bufferInfo(out.ib,ib)||
        uint64_t(model.vertices.size())*sizeof(ModelVertex)>vb.logicalBytes||
        uint64_t(model.indices.size())*sizeof(uint32_t)>ib.logicalBytes)return {};
-    SunVsmWorldBounds local{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
     size_t indexWork=0;
-    for(const auto& p:mesh.primitives){
+    for(size_t level=0;level<out.levels;++level){
+      const int selected=hostRigidLodMesh(model,node,int(level));
+      if(selected<0)return {};
+      for(size_t old=0;old<level;++old)if(out.meshes[old]==selected)return {};
+      out.meshes[level]=selected;
+      const auto& mesh=model.meshes[size_t(selected)];
+      if(mesh.deformable||mesh.primitives.empty()||mesh.primitives.size()>16)return {};
+      SunVsmWorldBounds local{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
+      const auto workBefore=indexWork;
+      for(const auto& p:mesh.primitives){
         if(!p.indexCount)continue;
         if(p.indexCount%3||p.material<0||size_t(p.material)>=model.materials.size()||
            p.morphTargets||!p.jointPalette.empty()||!p.vertexCount||
@@ -99,8 +117,11 @@ inline std::optional<SunVsmPackedWindSource> prepareSunVsmPackedWindSource(
             local.lo=min3(local.lo,v.pos);local.hi=max3(local.hi,v.pos);
         }
         indexWork+=p.indexCount;
+      }
+      if(indexWork==workBefore||!local.valid())return {};
+      out.local[level]=local;
     }
-    if(!indexWork||!out.rig.model||!local.valid())return {};
+    if(!indexWork||!out.rig.model)return {};
     const auto& bytes=*out.rig.rig.pixels;
     const double unit=std::ldexp(1.,int(bytes[2])-20);
     double minLength=std::numeric_limits<double>::infinity();
@@ -113,7 +134,6 @@ inline std::optional<SunVsmPackedWindSource> prepareSunVsmPackedWindSource(
     if(!std::isfinite(minLength))return {};
     // Round down except the shader's own .01f clamp.
     out.minLength=std::max(.01f,std::nextafter(float(minLength),0.f));
-    out.local=local;
     out.generation=nextSunVsmWindPublication();
     if(!out.current(dev,model))return {};
     return out;

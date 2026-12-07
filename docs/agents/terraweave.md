@@ -462,3 +462,7 @@ The existing TerrainPatchResident publication owns a VSM-only monotonic nonreuse
 ### VSM integration — Stage 44.5f1 (lighting integration branch)
 
 ArborForestAdapter::submitSunVsmFinite explicitly accepts a complete finite authored High-tier merged WindRig placement list, with retained checked upload (configureHostRigidLod(true, ...)), stable world/alpha envelope request and existing draw wind parameters. It uses no second forest renderer, simulation or GPU buffer. Ordinary camera-streamed Flora submit refuses active VSM; low tiers, impostors, roots, grass, invalid/stale proof and debug modes keep ordinary draws. Native/CPU tests NOT RUN; general forest streaming and MotionWeave pose publication pending.
+
+### VSM integration — Stage 44.5f2 (lighting integration branch)
+
+Finite merged WindRig Flora now admits High/Medium/Low in the same complete authored list. Each selected original indexed mesh has its own upload-qualified bounds; exact hostSelectedRigidLod is shared by ordinary raster and VSM. No independent shadow LOD or camera-driven replacement in the certified route. Impostors and streamed/thinned lists remain conventional; CPU/native tests NOT RUN.

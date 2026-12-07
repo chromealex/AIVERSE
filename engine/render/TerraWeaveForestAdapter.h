@@ -591,7 +591,7 @@ public:
     }
 
     // Explicit finite authored placement owner. The caller guarantees that
-    // these High batches contain EVERY forest caster in the certified world
+    // these authored High/Medium/Low batches contain EVERY forest caster in the certified world
     // domain (not buildFloraBatches' camera-thinned streaming snapshot).
     // Only the retained, merged, canonical WindRig route is admitted here.
     // Request VSM and a stable full-scene envelope/alpha epoch first.
@@ -609,12 +609,13 @@ public:
            treeGeometry()!=ArborTreeGeometry::Merged||!rootStates_.empty()||batches.size()>512||
            renderer.windRigDebugView()!=render::wind::WindDebugView::Off)return fallback();
         // Keep bounded draw snapshots; no per-tree geometry, pose or GPU buffer.
-        // Never reinterpret low LODs, camera cards or omitted roots as High.
+        // Never reinterpret camera cards or omitted roots as mesh casters.
         size_t count=0;
         std::set<std::pair<uint32_t,uint64_t>> ids;
         std::map<const render::Model*,const render::SunVsmPackedWindSource*> proofs;
         for(const auto& batch:batches){
-            if(batch.lod!=TreeLOD::High||batch.instances.size()>512-count)return fallback();
+            if((batch.lod!=TreeLOD::High&&batch.lod!=TreeLOD::Medium&&batch.lod!=TreeLOD::Low)||
+               batch.instances.size()>512-count)return fallback();
             if(const auto habit=rootProfiles_.find(batch.speciesId);
                habit!=rootProfiles_.end()&&habit->second.habit==PlantHabit::Grass)return fallback();
             if(!batch.instances.empty()){
@@ -637,14 +638,17 @@ public:
             original.push_back(d);
             if(!valid)return;
             if(!d.model||!d.persistentId||!persistent.insert(d.persistentId).second||
-               d.nodeWorld||d.vertexOverride.valid()||d.lodLevel>0){valid=false;return;}
+               d.nodeWorld||d.vertexOverride.valid()||d.lodLevel<0||d.lodLevel>2){valid=false;return;}
             // Match the exact owning prototype and current immutable upload.
             const auto found=proofs.find(d.model);
             if(found==proofs.end()){valid=false;return;}
             const auto* proof=found->second;
             const auto& mats=d.materials?*d.materials:d.model->materials;
             if(mats.size()<d.model->materials.size()){valid=false;return;}
-            const auto& mesh=d.model->meshes[size_t(d.model->nodes[0].mesh)];
+            const auto& node=d.model->nodes[0];
+            const int selected=render::hostRigidLodMesh(*d.model,node,d.lodLevel);
+            if(selected<0){valid=false;return;}
+            const auto& mesh=d.model->meshes[size_t(selected)];
             for(const auto& p:mesh.primitives){
                 if(!p.indexCount)continue;
                 if(++animationCasters>1024||p.material<0||size_t(p.material)>=mats.size()){
@@ -668,11 +672,15 @@ public:
                 out.useVertexParameters=true;
             }
             render::SunVsmWorldBounds bounds;
-            if(!proof->bounds(out.vertexParameters,bounds)||
+            if(!proof->bounds(out.lodLevel,selected,out.vertexParameters,bounds)||
                !render::modelCpuFiniteAffine(out.world)){valid=false;return;}
             out.flags&=~uint32_t(render::kDrawStatic);
             out.sunVsmStaticCaster=false;
-            out.hostSelectedRigidLod=false;out.lodLevel=0;
+            // The very same explicit authored tier drives both ordinary
+            // raster and VSM. Never let automatic LOD or shadow proxies
+            // silently substitute a different mesh while the proof is live.
+            out.hostSelectedRigidLod=true;
+            if(!render::hostRigidLodDrawAdmitted(out)){valid=false;return;}
             out.sunVsmSourceGeneration=proof->generation;
             // Rig pixels are immutable within this publication; exact wind
             // parameters and world matrices already enter the roster key.

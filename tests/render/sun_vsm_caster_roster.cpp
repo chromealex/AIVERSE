@@ -28,6 +28,13 @@ void packedWindBounds(){
         !sunVsmPackedWindLocalOffset({0,0,0,0},0.f,strong));
     const auto first=nextSunVsmWindPublication(),second=nextSunVsmWindPublication();
     AIVERSE_TEST_CHECK(first&&second>first);
+    SunVsmPackedWindSource proof;proof.generation=first;proof.minLength=1.f;proof.levels=3;
+    proof.meshes={2,4,7};proof.local[0]={{-2,0,-2},{2,5,2}};
+    proof.local[1]={{-1,0,-1},{1,4,1}};proof.local[2]={{-.5f,0,-.5f},{.5f,3,.5f}};
+    SunVsmWorldBounds high,low;
+    AIVERSE_TEST_CHECK(proof.bounds(0,2,{0,0,0,0},high)&&proof.bounds(2,7,{0,0,0,0},low)&&high.hi.y>low.hi.y);
+    AIVERSE_TEST_CHECK(!proof.bounds(2,4,{0,0,0,0},low)&&!proof.bounds(3,7,{0,0,0,0},low)&&
+        !proof.bounds(-1,2,{0,0,0,0},low));
 }
 void rigidPoseBounds(){
     Model m;

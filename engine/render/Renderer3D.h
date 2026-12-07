@@ -536,6 +536,8 @@ struct ModelDraw {
     // transform (model space for skinning, node-local for morph-only and wind).
     // Host owns conservative bounds and advances revision on animation
     // texture content changes/republication; exact pose values are compared.
+    // WindRig may also certify hostSelectedRigidLod with the same exact
+    // authored mesh selected in all passes, and bounds for THAT tier.
     // Zero disables the certificate. No static or pooled source admission.
     // With vertexOverride, both revisions certify morph-then-palette skinning.
     // Animation bounds cover final model-space skin positions; nodeWorld must
