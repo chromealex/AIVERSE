@@ -301,8 +301,9 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
 // Deliberately wrong world-space bounds give the prefilter a false-negative
 // candidate mask for visible legacy geometry. This is diagnostic fault
 // injection only; ordinary source producers must never certify such bounds.
-static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metadata,
-        const ModelAsset& asset,uint32_t firstIndex){
+static void testVerifiedSpatialNegative(gfx::Device& dev,const GpuMetadataScene& owner,
+        const Model& model,const ModelAsset& asset,uint32_t firstIndex){
+    const auto metadata=owner.findCasterMetadata("vk-spatial",model,asset);
     const auto plan=spatial::planMortonBvh(1);
     const spatial::GpuBounds wrong{{11.f,-.2f,.2f,0},{12.f,.2f,.8f,0}};
     std::vector<gfx::BufferHandle> owned;
@@ -331,7 +332,9 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
     std::memcpy(clip.objectToWorld,identity.m,sizeof(clip.objectToWorld));
     AIVERSE_TEST_CHECK(spatial::legacyClipEnvelope(view.viewProjection.m,std::span(&clip,1),input.query));
     GpuSelectionSubmission result;
-    AIVERSE_TEST_CHECK(culling.dispatchSpatialDiagnostic(dev,metadata,instances,view,input,result));
+    GpuPassConfig guarded{};
+    AIVERSE_TEST_CHECK(dispatchSpatialIndirectProbe(dev,culling,owner,"vk-spatial",model,asset,
+        instances[0],view,false,input,guarded,result));
     AIVERSE_TEST_CHECK(result.valid()&&result.spatialPrefilterApplied&&!result.indirect.valid());
     bool selected=false,maskReady=false,commandsReady=false;
     GpuSelectionReadback selectedResult;
@@ -359,13 +362,14 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
     dev.endFrame();
     for(int i=0;i<16&&(!selected||!maskReady||!commandsReady);++i){dev.beginFrame(64,64);dev.endFrame();}
     AIVERSE_TEST_CHECK(selected&&maskReady&&commandsReady&&dev.waitForSubmittedGpuWork());
-    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(commands,selectedResult,view));
+    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(commands,selectedResult,guarded));
     // Same negative candidate, but now the actual instance is outside.
     // The verified branch may skip the terminal root with no legacy visits.
     instances[0]=makeGpuSceneInstance(mat4::translate({11.5f,0,0}),0,7001);
     selected=false;commandsReady=false;commands.clear();
     dev.beginFrame(64,64);input.frameSerial=dev.frameSerial();
-    AIVERSE_TEST_CHECK(culling.dispatchSpatialDiagnostic(dev,metadata,instances,view,input,result));
+    AIVERSE_TEST_CHECK(dispatchSpatialIndirectProbe(dev,culling,owner,"vk-spatial",model,asset,
+        instances[0],view,false,input,guarded,result));
     AIVERSE_TEST_CHECK(culling.requestVerifiedSpatialIndirectReadback(dev,result,[&](auto bytes){
         commands=std::move(bytes);commandsReady=true;
     }));
@@ -377,7 +381,7 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
     dev.endFrame();
     for(int i=0;i<16&&(!selected||!commandsReady);++i){dev.beginFrame(64,64);dev.endFrame();}
     AIVERSE_TEST_CHECK(selected&&commandsReady&&dev.waitForSubmittedGpuWork());
-    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(commands,selectedResult,view));
+    AIVERSE_TEST_CHECK(validateSpatialIndirectBytes(commands,selectedResult,guarded));
     culling.shutdown(dev);for(auto h:owned)dev.destroyBuffer(h);
     std::cout<<"[strata-vulkan] verified negative mask recovery and rejection PASS\n";
 }
@@ -497,7 +501,7 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     changedInstances=instances;
     changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
-    testVerifiedSpatialNegative(dev,owner.findCasterMetadata("vk-spatial",model,asset),asset,binding.firstIndex);
+    testVerifiedSpatialNegative(dev,owner,model,asset,binding.firstIndex);
     model.markMaterialChanged();
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,view,1,2));
     AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
