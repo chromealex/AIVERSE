@@ -179,39 +179,52 @@ public:
             if(!usesSpatialWorld(spatial)||!obstructionProbe_||!host_.riderBindings().empty()||
                host_.lifts().size()!=1||!host_.lifts().contains(authoredFeature_))
                 return fail("Authored lift owner or occupancy invalid");
-            const auto& lift=host_.lifts().at(authoredFeature_);
-            if(lift.snapshot().passengerCount)return fail("Authored passenger admission unavailable");
-            // Preview the same deterministic controller tick before mutating
-            // the authoritative host. Never treat ownership failure as a door sensor.
             using MotionCheck=BuildingLiftAuthoredCollision::MotionCheck;
-            auto preview=lift;
-            const bool closing=lift.snapshot().phase==BuildingLiftPhase::Closing;
-            // Do not combine a door sweep and cabin travel in one prediction.
-            // Limit this authored tick to the phase boundary; excess time
-            // is intentionally discarded until substep publication is supported.
-            const auto phase=lift.snapshot().phase;
-            if(phase==BuildingLiftPhase::Closing||phase==BuildingLiftPhase::Opening)
-                elapsedMs=std::min(elapsedMs,lib::systems::BuildingLiftController::kDoorTimeMs-lift.snapshot().phaseElapsedMs);
-            bool reopen=closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor);
-            if(reopen)preview.reverseClosing();
-            preview.advance(elapsedMs);
-            auto checked=authored_->preflight(preview);
-            if(checked==MotionCheck::Obstructed&&closing&&!reopen){
-                preview=lift;
-                preview.reverseClosing();
-                preview.advance(elapsedMs);
-                checked=authored_->preflight(preview);
-                reopen=true;
+            uint32_t remaining=elapsedMs;
+            while(remaining){
+                const auto& lift=host_.lifts().at(authoredFeature_);
+                if(lift.snapshot().passengerCount)return fail("Authored passenger admission unavailable");
+                const bool closing=lift.snapshot().phase==BuildingLiftPhase::Closing;
+                auto preview=lift;
+                bool reopen=closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor);
+                if(reopen)preview.reverseClosing();
+                auto budget=[&](const auto& controller){
+                    const auto& state=controller.snapshot();
+                    if(state.phase==BuildingLiftPhase::Closing||state.phase==BuildingLiftPhase::Opening)
+                        return std::min(remaining,lib::systems::BuildingLiftController::kDoorTimeMs-state.phaseElapsedMs);
+                    return remaining;
+                };
+                auto step=budget(preview);
+                if(!step)return fail("Invalid authored phase budget");
+                preview.advance(step);
+                auto checked=authored_->preflight(preview);
+                if(checked==MotionCheck::Obstructed&&closing&&!reopen){
+                    preview=lift;
+                    preview.reverseClosing();
+                    step=budget(preview);
+                    if(!step)return fail("Invalid authored reversal budget");
+                    preview.advance(step);
+                    checked=authored_->preflight(preview);
+                    reopen=true;
+                }
+                if(checked!=MotionCheck::Clear)
+                    return fail(checked==MotionCheck::Obstructed?
+                        "Authored lift swept obstruction":"Authored lift ownership preflight failed");
+                if(reopen)host_.reverseLiftDoorClosing(authoredFeature_);
+                auto tick=host_.advance(step);
+                if(!authored_->synchronize(host_.lifts().at(authoredFeature_),
+                        [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
+                    return fail("Authored lift collision publication failed");
+                // Earlier committed substeps remain authoritative if a later
+                // substep fails. Never expose the rejected substep's events.
+                result.tick.graphRevision=tick.graphRevision;
+                result.tick.events.insert(result.tick.events.end(),tick.events.begin(),tick.events.end());
+                result.tick.platformMovements.insert(result.tick.platformMovements.end(),
+                    tick.platformMovements.begin(),tick.platformMovements.end());
+                result.publishedPlatforms.insert(result.publishedPlatforms.end(),
+                    tick.platformMovements.begin(),tick.platformMovements.end());
+                remaining-=step;
             }
-            if(checked!=MotionCheck::Clear)
-                return fail(checked==MotionCheck::Obstructed?
-                    "Authored lift swept obstruction":"Authored lift ownership preflight failed");
-            if(reopen)host_.reverseLiftDoorClosing(authoredFeature_);
-            result.tick=host_.advance(elapsedMs);
-            if(!authored_->synchronize(host_.lifts().at(authoredFeature_),
-                    [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
-                return fail("Authored lift collision publication failed");
-            result.publishedPlatforms=result.tick.platformMovements;
             result.navDirty=navmesh&&navmesh->dirty();
             return result;
         }
