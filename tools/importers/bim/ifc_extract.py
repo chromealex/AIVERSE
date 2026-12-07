@@ -82,7 +82,7 @@ def index_space_boundaries(relations):
         raise ValueError("IFC space boundary budget")
     for rel in relations:
         element = getattr(rel, "RelatedBuildingElement", None)
-        if element is not None and (element.is_a("IfcDoor") or element.is_a("IfcOpeningElement")):
+        if element is not None and (element.is_a("IfcDoor") or element.is_a("IfcOpeningElement") or vertical_kind(element) is not None):
             result.setdefault(element.id(), []).append(rel)
     return result
 
@@ -104,6 +104,50 @@ def door_space_ids(index, door, opening):
     return sorted(ids)
 
 
+def vertical_kind(element):
+    if element.is_a("IfcStair"):
+        return "stairs"
+    if element.is_a("IfcTransportElement"):
+        kind = getattr(element, "PredefinedType", None) or getattr(element, "OperationType", None)
+        if kind == "ELEVATOR":
+            return "lift"
+    return None
+
+
+def vertical_space_ids(index, element, spaces, storeys):
+    """Direct explicit boundaries only; no spatial proximity or name heuristic.
+
+    Boundary association is a topology candidate, not proof of traversability
+    or lift capacity. All referenced spaces must be supported landing proxies.
+    """
+    kind = vertical_kind(element)
+    if kind is None:
+        raise ValueError("unsupported vertical transport type")
+    ids = set()
+    for rel in index.get(element.id(), []):
+        space = getattr(rel, "RelatingSpace", None)
+        if (space is None or not space.is_a("IfcSpace")
+                or getattr(rel, "PhysicalOrVirtualBoundary", None) != "PHYSICAL"
+                or getattr(rel, "InternalOrExternalBoundary", None) != "INTERNAL"):
+            raise ValueError("unsupported vertical space boundary")
+        ids.add(guid(space))
+    if not 2 <= len(ids) <= 31:
+        raise ValueError("vertical connector requires 2..31 explicit spaces")
+    if any(ident not in spaces or spaces[ident] not in storeys for ident in ids):
+        raise ValueError("unsupported vertical landing space or storey")
+    levels = [storeys[spaces[ident]] for ident in ids]
+    if len({s["building"] for s in levels}) != 1 or len({spaces[ident] for ident in ids}) != len(ids):
+        raise ValueError("vertical connector requires one landing per level in one building")
+    building = levels[0]["building"]
+    ordered = sorted((s for s in storeys.values() if s["building"] == building),
+                     key=lambda s: (s["elevation"],s["id"]))
+    rank = {s["id"]:i for i,s in enumerate(ordered)}
+    pair = sorted(ids,key=lambda ident:rank[spaces[ident]])
+    if kind == "stairs" and any(rank[spaces[b]] != rank[spaces[a]]+1 for a,b in zip(pair,pair[1:])):
+        raise ValueError("stair landings must serve consecutive storeys")
+    return pair
+
+
 def extract(model, placement, unit_scale, np):
     if not math.isfinite(unit_scale) or unit_scale <= 0:
         raise ValueError("invalid IFC length unit")
@@ -114,11 +158,12 @@ def extract(model, placement, unit_scale, np):
     storeys = model.by_type("IfcBuildingStorey")
     spaces = model.by_type("IfcSpace")
     doors = model.by_type("IfcDoor")
+    connectors = model.by_type("IfcStair") + [e for e in model.by_type("IfcTransportElement") if vertical_kind(e)=="lift"]
     boundary_index = index_space_boundaries(model.by_type("IfcRelSpaceBoundary"))
-    if len(buildings)+len(storeys)+len(spaces)+len(doors) > MAX_OBJECTS:
+    if len(buildings)+len(storeys)+len(spaces)+len(doors)+len(connectors) > MAX_OBJECTS:
         raise ValueError("IFC semantic object budget")
     ids = set()
-    for e in buildings+storeys+spaces+doors:
+    for e in buildings+storeys+spaces+doors+connectors:
         ident = guid(e)
         if ident in ids:
             raise ValueError("duplicate IFC GlobalID")
@@ -173,7 +218,7 @@ def extract(model, placement, unit_scale, np):
     def ordered(seq):
         return sorted(seq,key=guid)
     out = {"schema":1,"format":"aiverse-bim","synthetic":True,"units":"m","ifcSchema":schema,
-           "buildings":[],"storeys":[],"spaces":[],"doors":[],"diagnostics":diagnostics}
+           "buildings":[],"storeys":[],"spaces":[],"doors":[],"verticalConnectors":[],"diagnostics":diagnostics}
     for b in ordered(buildings):
         out["buildings"].append({"id":guid(b),"name":name(b)})
     accepted = set()
@@ -214,6 +259,25 @@ def extract(model, placement, unit_scale, np):
             out["doors"].append(row)
         except Exception as exc:
             reject(d,exc)
+    storey_rows = {row["id"]:row for row in out["storeys"]}
+    # An IFC landing is never inferred from proximity. These are explicit
+    # semantic associations; a host must still validate its own plan.
+    claimed = {}
+    candidates = []
+    for element in ordered(connectors):
+        try:
+            pair = vertical_space_ids(boundary_index,element,supported_spaces,storey_rows)
+            candidates.append((element,pair))
+            for ident in pair:
+                claimed[ident] = claimed.get(ident,0)+1
+        except Exception as exc:
+            reject(element,exc)
+    for element,pair in candidates:
+        if any(claimed[ident]!=1 for ident in pair):
+            reject(element,ValueError("ambiguous shared vertical landing"))
+            continue
+        out["verticalConnectors"].append({"id":guid(element),"name":name(element),
+                                          "kind":vertical_kind(element),"spaceIds":pair})
     return out
 
 
