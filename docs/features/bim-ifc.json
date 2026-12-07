@@ -55,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2h planned: ECS asset reference and transient host-owned static-body reconciliation at structural barriers.",
+      "note": "H15c.2h data-only asset reference and opt-in ECS barrier reconciliation; actual host scheduling and persistence remain pending.",
       "evidence": []
     },
     "architecture": {
@@ -65,7 +65,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "StaticBoxSceneBatch header authored; actual Scene compilation/contact tests NOT RUN.",
+      "note": "StaticBoxEcsBindings authored against existing World and Scene; actual native fixture NOT COMPILED or RUN.",
       "evidence": []
     },
     "skill": {
@@ -92,7 +92,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Planned immutable asset/revision reference; native save/restore registration pending.",
+      "note": "Immutable asset reference data only; explicit reset/rebuild boundary, no native serialization or rollback registration.",
       "evidence": []
     },
     "graphs": {
@@ -127,7 +127,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Standalone C++ fake-backend test executed successfully on GCC and Clang ASan/UBSan; actual Box3D CTest NOT RUN.",
+      "note": "Standalone static_box_bindings C++ fake-backend test, three groups PASS on GCC and Clang ASan/UBSan; actual native static_box_ecs and Box3D tests NOT RUN.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -140,7 +140,9 @@
         "tools/importers/bim/test_orthogonal_mesh.py",
         "tools/importers/bim/test_orthogonal_collision.py",
         "tests/physics/static_box_batch.cpp",
-        "tests/physics/static_box_scene.cpp"
+        "tests/physics/static_box_scene.cpp",
+        "tests/physics/static_box_bindings.cpp",
+        "tests/physics/static_box_ecs.cpp"
       ]
     },
     "handoff": {
