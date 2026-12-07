@@ -861,6 +861,10 @@ struct RayTracingStats {
     size_t accelBytes = 0, scratchBytes = 0, instanceBytes = 0;
 };
 
+// Compute timing provenance, independent of ray-tracing acceleration.
+// Unknown/virtual adapters must not be used for physical GPU calibration.
+enum class GpuExecutionKind : uint8_t { Unknown, Physical, Software, Virtual };
+
 struct DeviceInfo {
     Backend backend = Backend::GLES3;
     bool clipDepthZeroToOne = false;
@@ -873,6 +877,7 @@ struct DeviceInfo {
     bool rayTracing = false;
     bool rayTracingHardware = false;
     RayTracingLimits rayTracingLimits{};
+    GpuExecutionKind executionKind = GpuExecutionKind::Unknown;
 };
 
 struct Rect { int x = 0, y = 0, w = 0, h = 0; };
