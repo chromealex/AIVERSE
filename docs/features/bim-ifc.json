@@ -27,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.1 planned: explicit stair and elevator association from direct internal physical space boundaries, no inferred topology or geometry.",
+      "note": "H15c.1 explicit direct vertical space-boundary association implemented; no geometry or passability inferred.",
       "evidence": []
     },
     "architecture": {
@@ -99,11 +99,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "5 focused Python tests passed: rectangle geometry and direct space-boundary association. Actual IfcOpenShell integration not run.",
+      "note": "9/9 focused Python tests passed on exact blobs. Actual IfcOpenShell roundtrip expanded, not run; dependency absent.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
-        "tools/importers/bim/test_ifc_boundaries.py"
+        "tools/importers/bim/test_ifc_boundaries.py",
+        "tools/importers/bim/test_ifc_vertical.py"
       ]
     },
     "handoff": {
@@ -111,7 +112,8 @@
       "note": "Stage 1 handoff records focused tests and blockers; no main readiness.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
-        "docs/agent-handoffs/bim-ifc-stage2.md"
+        "docs/agent-handoffs/bim-ifc-stage2.md",
+        "docs/agent-handoffs/bim-ifc-stage3.md"
       ]
     },
     "documentation": {
