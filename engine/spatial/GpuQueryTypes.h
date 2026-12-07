@@ -1,4 +1,5 @@
 #pragma once
+#include "SpatialPredicates.h"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -59,12 +60,8 @@ inline bool gpuQueryVisible(const GpuBounds& b,const GpuQueryParams& p) {
         return true;
     }
     for (uint32_t i=0;i<p.info[2];++i) {
-        const auto& n=p.planes[i];
-        const float x=n[0]*(n[0]>=0?b.hi[0]:b.lo[0]);
-        const float y=n[1]*(n[1]>=0?b.hi[1]:b.lo[1]);
-        const float z=n[2]*(n[2]>=0?b.hi[2]:b.lo[2]);
-        const float margin=(std::abs(x)+std::abs(y)+std::abs(z)+std::abs(n[3]))*2e-6f+1e-6f;
-        if (((x+y)+z)+n[3]<-margin) return false;
+        if(planeRejectsAabb<PlaneBoundary::Conservative>(p.planes[i],b.lo,b.hi))
+            return false;
     }
     return true;
 }
