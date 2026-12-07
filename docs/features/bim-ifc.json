@@ -63,7 +63,11 @@
     "docs/agent-handoffs/bim-ifc-stage5b.md",
     "tools/importers/bim/oriented_box_mesh.py",
     "tools/importers/bim/test_oriented_box_mesh.py",
-    "docs/agent-handoffs/bim-ifc-stage5c.md"
+    "docs/agent-handoffs/bim-ifc-stage5c.md",
+    "engine/physics/StaticBoxOrientation.h",
+    "tests/physics/static_box_orientation.cpp",
+    "tests/physics/static_box_oriented_scene.cpp",
+    "docs/agent-handoffs/bim-ifc-stage5d.md"
   ],
   "traits": {
     "editable": false,
@@ -74,7 +78,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3c reusable offline oriented box meshes, descriptors and geometric contact checks; native oriented physics not enabled.",
+      "note": "H15c.3d in progress: rigid oriented box preflight and reuse of existing Scene/ECS batch.",
       "evidence": []
     },
     "architecture": {
