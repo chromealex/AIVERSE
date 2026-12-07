@@ -109,6 +109,10 @@ bool GpuMorphSharedAsset::initialize(gfx::Device& device,
     }
 
     positionEnvelopeValid_=::aiverse::vivid::positionEnvelope(library,vertices,positionLo_,positionHi_);
+    // Packing preserves joint/weight bytes; both shaders skip zero weights.
+    requiredPaletteSlots_=0;
+    for(const auto& v:vertices)for(size_t k=0;k<4;++k)
+        if(v.weights[k])requiredPaletteSlots_=std::max(requiredPaletteSlots_,std::uint32_t(v.joints[k])+1u);
     device_=&device;
     morphKernel_=createVividCompute(device,kVividMorphMSL,kVividMorphGLSL,
                                         "VIVID shared morph CSR gather",6);
@@ -199,6 +203,6 @@ void GpuMorphSharedAsset::release() noexcept {
     morphKernel_={};
     packKernel_={};
     vertexCount_=targetCount_=gpuBytes_=0;
-    params_={};positionEnvelopeValid_=false;positionLo_=positionHi_={};
+    params_={};positionEnvelopeValid_=false;positionLo_=positionHi_={};requiredPaletteSlots_=0;
 }
 } // namespace aiverse::vivid

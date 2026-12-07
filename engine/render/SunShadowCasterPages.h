@@ -155,7 +155,10 @@ struct SunVsmCasterDraw {
            baseVertex||strataLeaves.valid()))return false;
         if(bool(animationRevision)!=bool(animation)||bool(animation)!=animationPipeline.valid())return false;
         if(animation&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
-           baseVertex||vertexStreamRevision||strataLeaves.valid()||!animation->valid()))return false;
+           baseVertex||strataLeaves.valid()||!animation->valid()))return false;
+        // Dedicated pre-skin streams permit only palette animation, no second morph.
+        if(vertexStreamRevision&&animation&&(!animation->skin||animation->morph||
+           animation->baked||animation->windRig||animationInstancedPipeline.valid()))return false;
         if(alphaEpoch){
             if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid()||
                (animation&&alphaPipeline!=animationPipeline))return false;

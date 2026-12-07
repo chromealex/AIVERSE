@@ -1,3 +1,4 @@
+#include <limits>
 // VIVID actor GPU retirement contract. Fake RHI verifies token ordering,
 // batch completion, failure retention and fallback WITHOUT actual GPU stalls.
 // Real Metal device parity is covered by the vivid_metal_rhi fixture.
@@ -240,6 +241,37 @@ void shadowStreamCertificate() {
     dev.endFrame();require(skinned->shutdownAfterIdle(),"skinned stream cleanup");
 }
 
+void shadowCombinedStreamCertificate(){
+    FakeMetal dev;Fixture fixture;auto& m=fixture.model;
+    m.geometryRevision=1;m.nodes.resize(2);m.nodes[0].mesh=0;m.nodes[0].skin=0;
+    auto& p=m.meshes[0].primitives[0];p.boundsMin={0,0,0};p.boundsMax={1,0,0};
+    p.jointPalette={0,1};m.skins.resize(1);m.skins[0].joints={0,1};m.skins[0].inverseBind.resize(2);
+    fixture.original[0].weights[0]=128;fixture.original[0].weights[1]=127;
+    fixture.original[0].joints[1]=1; // second vertex has zero total weight
+    m.vertices=fixture.original;
+    auto actor=createActor(dev,fixture);FaceFrame face{};
+    std::vector<render::mat4> pose(2);pose[0].m[12]=2;pose[1].m[12]=-3;
+    dev.beginFrame(16,16);require(actor->dispatch(face,fixture.mapping),"combined dispatch");
+    render::ModelDraw missing;missing.model=&m;
+    require(actor->attach(missing)&&!missing.sunVsmVertexStreamRevision,"missing pose certified");
+    render::ModelDraw draw;draw.model=&m;draw.nodeWorld=&pose;
+    require(actor->attach(draw)&&draw.sunVsmSourceGeneration&&draw.sunVsmVertexStreamRevision==dev.currentFrame&&
+        draw.sunVsmAnimationRevision==dev.currentFrame,"combined certificate missing");
+    require(draw.sunVsmAnimationBoundsMin.x<=-3.f&&draw.sunVsmAnimationBoundsMax.x>=3.f&&
+        draw.sunVsmAnimationBoundsMin.y<=0.f&&draw.sunVsmAnimationBoundsMax.y>=0.f,"combined envelope not conservative");
+    pose[1].m[12]=100000.f;render::ModelDraw far;far.model=&m;far.nodeWorld=&pose;
+    require(actor->attach(far)&&!far.sunVsmVertexStreamRevision&&!far.sunVsmAnimationRevision,"unbounded palette certified");
+    pose[1].m[12]=std::numeric_limits<float>::quiet_NaN();render::ModelDraw bad;bad.model=&m;bad.nodeWorld=&pose;
+    require(actor->attach(bad)&&!bad.sunVsmVertexStreamRevision,"nonfinite palette certified");
+    dev.endFrame();require(actor->shutdownAfterIdle(),"combined cleanup");
+    fixture.original[0].joints[1]=2;m.vertices=fixture.original;pose[1].m[12]=0;
+    actor=createActor(dev,fixture);dev.beginFrame(16,16);
+    require(actor->dispatch(face,fixture.mapping),"invalid-slot dispatch");
+    render::ModelDraw invalid;invalid.model=&m;invalid.nodeWorld=&pose;
+    require(actor->attach(invalid)&&!invalid.sunVsmVertexStreamRevision,"out-of-palette slot certified");
+    dev.endFrame();require(actor->shutdownAfterIdle(),"invalid-slot cleanup");
+}
+
 void sharedImmutableGpuAsset() {
     FakeMetal device;
     Fixture fixture;
@@ -400,6 +432,7 @@ int main() {
         completePendingBatch();
         sharedImmutableGpuAsset();
         shadowStreamCertificate();
+        shadowCombinedStreamCertificate();
         manyActorStress();
         failedTokenAndRecovery();
         unsupportedMarkersAndWrongDevice();

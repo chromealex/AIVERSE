@@ -741,7 +741,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // this permutation. Shared U3 skin matrices and U4 morph remain single.
     const bool vsmShaderPose=(sunVsmReceiver||localSurfaceReceiver)&&
         (!instanced||(baked&&!skinned&&!morph))&&
-        it.sunVsmCertifiedShaderPose&&!it.vertexOverride.valid();
+        it.sunVsmCertifiedShaderPose&&(!it.vertexOverride.valid()||
+            (vsmStream&&skinned&&!baked&&!morph));
     const bool vsmWind=(sunVsmReceiver||localSurfaceReceiver)&&
         it.sunVsmCertifiedWind&&selectedGraph==wind::windRigGraph()&&
         !dynamicGi&&!availableVirtual&&!environment&&!skinned&&!baked&&!morph&&
@@ -1655,11 +1656,12 @@ static bool sunVsmBakedRows(const Model& model,const BakedSample& b,float4& out)
          std::clamp(b.mix,0.f,1.f),0};
     return true;
 }
-static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d,bool windRig=false){
+static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d,bool windRig=false,bool combinedStream=false){
     const auto* model=d.model;
     return model&&d.sunVsmSourceGeneration&&d.sunVsmAnimationRevision&&
         SunVsmWorldBounds{d.sunVsmAnimationBoundsMin,d.sunVsmAnimationBoundsMax}.valid()&&
-        !d.vertexOverride.valid()&&!d.vertexOverrideCount&&
+        ((!d.vertexOverride.valid()&&!d.vertexOverrideCount)||
+         (combinedStream&&!windRig&&!d.baked&&d.nodeWorld))&&
         !(d.flags&kDrawStatic)&&!d.sunVsmStaticCaster&&!d.staticCache&&
         (windRig?(d.useVertexParameters&&!d.baked&&
             std::isfinite(d.vertexParameters.x)&&std::isfinite(d.vertexParameters.y)&&
@@ -1689,14 +1691,15 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     if((d.tint.w<.99f&&!(d.flags&kDrawKeepShadow))||d.dissolve>0)return;
     const auto* m=d.model;
     const bool predeformed=d.vertexOverride.valid()||d.vertexOverrideCount;
-    const bool certifiedAnimation=sunVsmCertifiedShaderAnimation(d);
+    const bool certifiedStream=predeformed&&sunVsmCertifiedPredeformed(*dev_,d);
+    const bool certifiedAnimation=sunVsmCertifiedShaderAnimation(d,false,certifiedStream);
     const bool certifiedWind=sunVsmCertifiedShaderAnimation(d,true)&&
         windDebugView_==wind::WindDebugView::Off;
     float4 bakedRows{};
     if(d.baked&&(!certifiedAnimation||!m||!sunVsmBakedRows(*m,*d.baked,bakedRows))){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
     }
-    if(predeformed&&!sunVsmCertifiedPredeformed(*dev_,d)){
+    if(predeformed&&(!certifiedStream||(d.sunVsmAnimationRevision&&!certifiedAnimation))){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
     }
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
@@ -1764,9 +1767,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             }
             const bool skin=node.skin>=0&&!prim.jointPalette.empty();
             const bool bakedSkin=skin&&d.baked&&node.skin==m->baked.skin;
-            const bool shaderAnimation=!predeformed&&(skin||prim.morphTargets>0||windCaster);
+            const bool shaderAnimation=skin||(!predeformed&&(prim.morphTargets>0||windCaster));
             if((node.skin>=0&&!skin)||(!prim.jointPalette.empty()&&!skin)||
-               (predeformed&&(skin||windCaster))||
+               (predeformed&&(windCaster||(skin&&!certifiedAnimation)))||
                (!predeformed&&mesh.deformable&&!shaderAnimation)||
                (windCaster&&(!certifiedWind||skin||prim.morphTargets||mat.vertexColors||
                     mat.shading!=ShadingModel::Pbr||dev_->maxFragmentTextureSlots()<15))||
@@ -1853,7 +1856,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                         for(int r=0;r<3;++r)for(int col=0;col<4;++col)
                             packet->joints[j*12+size_t(r)*4+size_t(col)]=palette[j].at(r,col);
                 }
-                if(prim.morphTargets>0){
+                if(!predeformed&&prim.morphTargets>0){
                     gfx::TextureInfo info{};
                     const uint64_t last=uint64_t(prim.morphTexel)+uint64_t(prim.vertexCount)*uint64_t(prim.morphTargets)*2;
                     if(prim.morphTargets>kMaxMorphTargets||!m->morphTex.valid()||
@@ -1884,6 +1887,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 if(!packet->valid()){roster.refuse(SunVsmCasterRefusal::InvalidRange);return;}
                 ModelItem item{};
                 item.model=m;item.prim=&prim;item.mat=&mat;
+                if(predeformed){item.vertexOverride=d.vertexOverride;item.vertexOverrideCount=d.vertexOverrideCount;}
                 item.joints=packet->skin?0:-1;item.morph=packet->morph?0:-1;item.baked=packet->baked;
                 item.world=skin?d.world:world;item.tint=d.tint;
                 const auto savedError=modelError_;
@@ -2000,7 +2004,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     const bool certifiedVsmWind=sunVsmCasterCollecting_&&
         windDebugView_==wind::WindDebugView::Off&&sunVsmCertifiedShaderAnimation(d,true);
     const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&
-        (sunVsmCertifiedShaderAnimation(d)||certifiedVsmWind);
+        (sunVsmCertifiedShaderAnimation(d,false,certifiedVsmStream)||certifiedVsmWind);
     // Same admitted source for ray tracing, before camera/shadow culling.
     if(rtScene_)collectRayTracingModel(d,customVertexStream);
     if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
@@ -2712,7 +2716,9 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             it.tint = d.tint; it.team = d.team; it.flash = d.flash; it.flashColor = d.flashColor; it.flags = d.flags | (mats[size_t(std::clamp(mi, 0, int(mats.size()) - 1))].transparent ? uint32_t(kDrawTransparent) : 0u);
             it.dissolve = d.dissolve; it.teamGlow = d.teamGlow; it.outline = d.outline;
             it.rigid = rigid;
-            it.sunVsmCertifiedVertexStream=certifiedVsmStream&&node.skin<0&&p.jointPalette.empty()&&
+            it.sunVsmCertifiedVertexStream=certifiedVsmStream&&
+                ((node.skin<0&&p.jointPalette.empty())||
+                 (certifiedVsmAnimation&&node.skin>=0&&!p.jointPalette.empty()))&&
                 meshIndex==node.mesh&&!displaced&&materialRole==0&&shadowRole==0;
             it.motionPersistentId = d.persistentId;
             // Deliberately disjoint from ordinary/static/RT identities. The
@@ -2784,7 +2790,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                     morphData_[off+2u*size_t(kMaxMorphTargets)]=float(slot);
                 }
             }
-            it.sunVsmCertifiedShaderPose=certifiedVsmAnimation&&!certifiedVsmWind&&!customVertexStream&&
+            it.sunVsmCertifiedShaderPose=certifiedVsmAnimation&&!certifiedVsmWind&&
+                (!customVertexStream||(it.sunVsmCertifiedVertexStream&&it.joints>=0&&!it.baked&&it.morph<0))&&
                 (it.joints>=0||it.baked||p.morphTargets>0)&&meshIndex==node.mesh&&
                 !displaced&&materialRole==0&&shadowRole==0;
             float3 wc = it.world.transformPoint((p.boundsMin + p.boundsMax) * 0.5f);

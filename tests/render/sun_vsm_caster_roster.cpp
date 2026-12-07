@@ -292,6 +292,19 @@ void shaderAnimationIdentity(){
     malformed->weights[64]=1;b.animation=malformed;AIVERSE_TEST_CHECK(!b.valid());
     malformed=std::make_shared<SunVsmAnimationPacket>(*morph);
     malformed->weights[133]=1.5f;b.animation=malformed;AIVERSE_TEST_CHECK(!b.valid());
+    a.vertexStreamRevision=3;a.vertexStreamCount=8;
+    AIVERSE_TEST_CHECK(a.valid()&&!sunVsmBatchableAnimation(a));
+    auto combined=a;combined.animation=next;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(a)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(combined)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    roster.accept(p.spaceRevision);
+    ++combined.vertexStreamRevision;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(combined)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    combined.animation=morph;AIVERSE_TEST_CHECK(!combined.valid());
+    combined.animation=next;combined.animationInstancedPipeline={4};AIVERSE_TEST_CHECK(!combined.valid());
 }
 void bakedAnimationIdentity(){
     SunVsmProjectionTracker tracker;

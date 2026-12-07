@@ -537,6 +537,10 @@ struct ModelDraw {
     // Host owns conservative bounds and advances revision on animation
     // texture content changes/republication; exact pose values are compared.
     // Zero disables the certificate. No static or pooled source admission.
+    // With vertexOverride, both revisions certify morph-then-palette skinning.
+    // Animation bounds cover final model-space skin positions; nodeWorld must
+    // remain the same immutable current pose until synchronous capture.
+    // Unskinned primitives in a mixed model retain the stream local offset.
     uint64_t sunVsmAnimationRevision=0;
     float3 sunVsmAnimationBoundsMin{},sunVsmAnimationBoundsMax{};
 };

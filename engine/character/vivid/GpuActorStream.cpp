@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include "engine/render/SunShadowProjection.h"
+#include "engine/render/ModelCpuPosePrimitive.h"
 #include <limits>
 #include <utility>
 
@@ -19,34 +20,95 @@ uint64_t nextShadowSourceGeneration() noexcept {
     }
     return 0;
 }
-// The current VSM predeformed path accepts final node-local streams, not
-// VIVID output followed by shader skinning. Cover every original primitive
-// with the entire immutable output envelope; intentionally conservative for
-// multi-primitive assets. No dependency on retained CPU Model vertices.
-bool shadowStreamOffset(const render::Model& model,const GpuMorphSharedAsset& asset,float& out) noexcept {
-    out=0;
-    if(!model.geometryRevision||model.nodes.empty()||model.geometry||model.bspVisibility||
+// Bound every original primitive with the immutable pre-skin interval.
+// Skinning additionally requires the fresh palette proof below.
+bool shadowStreamOffset(const render::Model& model,const GpuMorphSharedAsset& asset,float& out,bool& hasSkin) noexcept {
+    out=0;hasSkin=false;
+    if(!model.geometryRevision||model.nodes.empty()||model.nodes.size()>65536||model.geometry||model.bspVisibility||
        model.hasPortableImageAlias()||model.geometryPoolPage||model.gpuBaseVertex||model.gpuFirstIndex)return false;
     render::float3 lo{},hi{};
     if(!asset.positionEnvelope(lo,hi)||!render::SunVsmWorldBounds{lo,hi}.valid())return false;
     double margin=0.;size_t primitives=0;
     for(const auto& node:model.nodes){
         if(node.mesh<0)continue;
-        if(node.skin>=0||size_t(node.mesh)>=model.meshes.size())return false;
+        if(size_t(node.mesh)>=model.meshes.size()||
+           (node.skin>=0&&size_t(node.skin)>=model.skins.size()))return false;
         for(const auto& p:model.meshes[size_t(node.mesh)].primitives){
             if(!p.indexCount)continue;
-            if(!p.jointPalette.empty()||!p.vertexCount||
+            const bool skin=node.skin>=0;
+            if(skin!=!p.jointPalette.empty()||
+               (skin&&(p.jointPalette.size()>size_t(render::kMaxPaletteJoints)||
+                       p.jointPalette.size()<asset.requiredPaletteSlots()))||
+               primitives>=65536||!p.vertexCount||
                uint64_t(p.firstVertex)+p.vertexCount>asset.vertexCount()||
                !render::SunVsmWorldBounds{p.boundsMin,p.boundsMax}.valid())return false;
             margin=std::max({margin,double(p.boundsMin.x)-lo.x,double(p.boundsMin.y)-lo.y,
                 double(p.boundsMin.z)-lo.z,double(hi.x)-p.boundsMax.x,double(hi.y)-p.boundsMax.y,
                 double(hi.z)-p.boundsMax.z});
-            ++primitives;
+            hasSkin|=skin;++primitives;
         }
     }
     if(!primitives||margin>=render::kSunVsmFiniteWorldLimit)return false;
     out=std::nextafter(float(margin+.001),std::numeric_limits<float>::infinity());
     return std::isfinite(out)&&out<=render::kSunVsmFiniteWorldLimit;
+}
+// Linear blend skinning is a convex combination of palette transforms.
+// Zero total UNORM8 weight maps to origin. Bound the exact uploaded morph
+// interval under all actual joint matrices, with slack for shader rounding.
+bool shadowSkinBounds(const render::Model& model,const GpuMorphSharedAsset& asset,
+        std::span<const render::mat4> pose,render::SunVsmWorldBounds& out) noexcept {
+    render::float3 lo{},hi{};
+    if(pose.size()!=model.nodes.size()||!asset.positionEnvelope(lo,hi)||
+       !render::SunVsmWorldBounds{lo,hi}.valid())return false;
+    const std::array<double,3> low{lo.x,lo.y,lo.z},high{hi.x,hi.y,hi.z};
+    std::array<double,3> lower{},upper{},magnitude{}; // include origin
+    size_t matrices=0;
+    for(const auto& node:model.nodes){
+        if(node.mesh<0||node.skin<0)continue;
+        if(size_t(node.mesh)>=model.meshes.size()||size_t(node.skin)>=model.skins.size())return false;
+        const auto& skin=model.skins[size_t(node.skin)];
+        if(skin.joints.size()!=skin.inverseBind.size())return false;
+        for(const auto& p:model.meshes[size_t(node.mesh)].primitives){
+            if(!p.indexCount)continue;
+            if(p.jointPalette.empty()||p.jointPalette.size()>size_t(render::kMaxPaletteJoints)||
+               p.jointPalette.size()<asset.requiredPaletteSlots())return false;
+            for(const auto joint:p.jointPalette){
+                if(matrices>=65536||joint>=skin.joints.size()||skin.joints[joint]<0||
+                   size_t(skin.joints[joint])>=pose.size()||
+                   !render::modelCpuFiniteAffine(pose[size_t(skin.joints[joint])])||
+                   !render::modelCpuFiniteAffine(skin.inverseBind[joint]))return false;
+                const auto matrix=render::modelSkinJointMatrix(skin,joint,pose);
+                if(!render::modelCpuFiniteAffine(matrix))return false;
+                ++matrices;
+                for(int r=0;r<3;++r){
+                    double mn=matrix.at(r,3),mx=mn,absolute=std::abs(mn);
+                    for(int c=0;c<3;++c){
+                        const double x=double(matrix.at(r,c))*low[size_t(c)];
+                        const double y=double(matrix.at(r,c))*high[size_t(c)];
+                        mn+=std::min(x,y);mx+=std::max(x,y);
+                        absolute+=std::max(std::abs(x),std::abs(y));
+                    }
+                    lower[size_t(r)]=std::min(lower[size_t(r)],mn);
+                    upper[size_t(r)]=std::max(upper[size_t(r)],mx);
+                    magnitude[size_t(r)]=std::max(magnitude[size_t(r)],absolute);
+                }
+            }
+        }
+    }
+    if(!matrices)return false;
+    const float inf=std::numeric_limits<float>::infinity();
+    std::array<float,3> finalLo{},finalHi{};
+    for(size_t axis=0;axis<3;++axis){
+        const double slack=1e-4*(magnitude[axis]+1.0);
+        if(!std::isfinite(slack)||lower[axis]-slack < -render::kSunVsmFiniteWorldLimit||
+           upper[axis]+slack > render::kSunVsmFiniteWorldLimit)return false;
+        finalLo[axis]=std::nextafter(float(lower[axis]-slack),-inf);
+        finalHi[axis]=std::nextafter(float(upper[axis]+slack),inf);
+    }
+    const render::SunVsmWorldBounds bound{{finalLo[0],finalLo[1],finalLo[2]},
+        {finalHi[0],finalHi[1],finalHi[2]}};
+    if(!bound.valid())return false;
+    out=bound;return true;
 }
 }
 
@@ -141,7 +203,7 @@ bool GpuActorStream::initializeShared(gfx::Device& device,
     model_=&model;
     shared_=std::move(asset);
     weights_=std::move(actorWeights);
-    shadowEnvelopeReady_=shadowStreamOffset(model,*shared_,shadowLocalOffset_);
+    shadowEnvelopeReady_=shadowStreamOffset(model,*shared_,shadowLocalOffset_,shadowHasSkin_);
     shadowGeometryRevision_=model.geometryRevision;
     shadowSourceGeneration_=shadowEnvelopeReady_?nextShadowSourceGeneration():0;
     lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
@@ -231,12 +293,21 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
     if(shadowEnvelopeReady_&&shadowSourceGeneration_&&lastEncodedFence_&&
        lastEncodedFence_==device_->gpuSubmissionFence()&&device_->gpuHealthy()&&
        model_->geometryRevision==shadowGeometryRevision_&&
-       !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&
+       !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&!draw.sunVsmAnimationRevision&&
        !draw.sunVsmStaticCaster&&!draw.staticCache&&!draw.useVertexParameters&&
        draw.maxVertexOffsetMetres==0){
+        render::SunVsmWorldBounds skinBounds{};
+        // Use the explicit current MotionWeave pose; no resampling or bind fallback.
+        if(shadowHasSkin_&&(!draw.nodeWorld||
+           !shadowSkinBounds(*model_,*shared_,*draw.nodeWorld,skinBounds)))return true;
         draw.sunVsmSourceGeneration=shadowSourceGeneration_;
         draw.sunVsmVertexStreamRevision=lastCompletedFrame_;
         draw.sunVsmVertexStreamLocalOffset=shadowLocalOffset_;
+        if(shadowHasSkin_){
+            draw.sunVsmAnimationRevision=lastCompletedFrame_;
+            draw.sunVsmAnimationBoundsMin=skinBounds.lo;
+            draw.sunVsmAnimationBoundsMax=skinBounds.hi;
+        }
     }
     return true;
 }
@@ -267,7 +338,7 @@ void GpuActorStream::releaseAfterGpuCompletion() noexcept {
     device_=nullptr;
     model_=nullptr;
     weights_.clear();
-    shadowEnvelopeReady_=false;shadowSourceGeneration_=shadowGeometryRevision_=0;shadowLocalOffset_=0;
+    shadowEnvelopeReady_=shadowHasSkin_=false;shadowSourceGeneration_=shadowGeometryRevision_=0;shadowLocalOffset_=0;
     lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     error_.clear();
 }
