@@ -22,6 +22,8 @@ on:
       - 'engine/buildings/BuildingCirculationEcsScene.h'
       - 'engine/buildings/BuildingLiftEcsBridge.h'
       - 'engine/buildings/BuildingWorldRuntime.h'
+      - 'engine/buildings/BuildingLiftCheckpointPersistence.h'
+      - 'tests/building_authored_world_test.cpp'
       - 'tests/building_lift_authored_ecs.cpp'
       - 'tests/spatial_box_batch.cpp'
       - 'CMakeLists.txt'
@@ -64,7 +66,7 @@ jobs:
             aiverse_static_box_orientation_test aiverse_static_box_oriented_scene_test \
             aiverse_building_lift_authored_test aiverse_building_structure_graph_tests \
             aiverse_building_lift_authored_collision_test \
-            aiverse_building_lift_authored_ecs_test aiverse_spatial_box_batch_test
+            aiverse_building_lift_authored_ecs_test aiverse_spatial_box_batch_test aiverse_building_authored_world_test
       - name: Run every required CTest
         run: |
           status=0
@@ -77,5 +79,6 @@ jobs:
           ctest --test-dir build/bim-static-physics --no-tests=error --output-on-failure -R "^building_lift_authored_collision$" || status=1
           ctest --test-dir build/bim-static-physics --no-tests=error --output-on-failure -R "^building_lift_authored_ecs$" || status=1
           ctest --test-dir build/bim-static-physics --no-tests=error --output-on-failure -R "^spatial_box_batch$" || status=1
+          ctest --test-dir build/bim-static-physics --no-tests=error --output-on-failure -R "^building_authored_world$" || status=1
           (cd tools/importers/bim && python3 -m unittest -v test_lift_shaft test_lift_cabin test_lift_doors test_lift_motion_layout) || status=1
           exit "$status"
