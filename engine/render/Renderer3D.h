@@ -782,7 +782,7 @@ public:
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
         uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
-        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0;
+        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
@@ -840,7 +840,7 @@ public:
         uint64_t bindingFence=0;
         uint64_t meshDraws=0,modelDraws=0;
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
-        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0;
+        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);

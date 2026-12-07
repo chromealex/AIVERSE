@@ -545,6 +545,16 @@ bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
     return dev_->gpuHealthy();
 }
 
+// Shadow ALPHAMASK uses base factor * texture coverage. The ordinary
+// colour shader can additionally rewrite alpha via vertex colours, team
+// remapping, procedural hair and fringe. Admit only the equivalent contract.
+static bool sunVsmEquivalentCutout(const Material& mat){
+    return mat.alpha==AlphaMode::Mask&&mat.shading==ShadingModel::Pbr&&
+        !mat.transparent&&!mat.vertexColors&&!mat.coverageFringe&&!mat.shaderGraph&&
+        mat.team!=TeamMode::BaseAlpha&&mat.team!=TeamMode::VertexAlpha&&
+        std::isfinite(mat.alphaCutoff)&&mat.alphaCutoff>=0&&mat.alphaCutoff<=1&&
+        std::isfinite(mat.baseColor.w)&&mat.baseColor.w>=0&&mat.baseColor.w<=1;
+}
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
                                               bool gpuInstances, bool instancePalette,
                                               bool allowMacroAppearance, uint8_t* macroApplied, bool allowMacroAnalytic,
@@ -728,9 +738,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool vsmShaderPose=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
         it.sunVsmCertifiedShaderPose&&!it.vertexOverride.valid();
     const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose;
+    const bool vsmMask=mask&&sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose)&&
+        sunVsmEquivalentCutout(*it.mat)&&!instanced;
     // Reject unqualified source variants.
     if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
-       tileReplay||checkedMacro||surfaceRay||mask||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
+       tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
        !vsmGeometry||it.displacedVertexSource||it.gpuIndexed.valid()||
        it.gpuLodAvailable||it.mat->shaderGraph||materialPalette||materialCapture||gbufferMrt||
        aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
@@ -739,7 +751,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
     if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
        instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
-       mask||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
+       (mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
        it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
        materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
        vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
@@ -1734,9 +1746,10 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             const bool bakedSkin=skin&&d.baked&&node.skin==m->baked.skin;
             const bool shaderAnimation=!predeformed&&(skin||prim.morphTargets>0);
             if((node.skin>=0&&!skin)||(!prim.jointPalette.empty()&&!skin)||
-               (predeformed&&(skin||masked))||
+               (predeformed&&skin)||
                (!predeformed&&mesh.deformable&&!shaderAnimation)||
-               (shaderAnimation&&(!certifiedAnimation||masked||portable))){
+               (shaderAnimation&&(!certifiedAnimation||portable))||
+               ((predeformed||shaderAnimation)&&masked&&!sunVsmEquivalentCutout(mat))){
 
                 roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
             }
@@ -1872,7 +1885,9 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 item.nodeIndex=uint32_t(n);item.meshIndex=uint32_t(node.mesh);
                 item.joints=item.morph=-1;item.world=world;item.tint=d.tint;
                 const auto savedError=modelError_;
-                record.alphaPipeline=modelPipeline(item,0,false);
+                // The animation permutation already contains ALPHAMASK
+                // and optional R8 coverage; never substitute a rigid PSO.
+                record.alphaPipeline=record.animation?record.animationPipeline:modelPipeline(item,0,false);
                 modelError_=savedError;
                 if(!record.alphaPipeline.valid()){
                     roster.refuse(SunVsmCasterRefusal::Pipeline);return;
@@ -4465,7 +4480,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
-       (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose)&&it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
+       (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose)&&
+       (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
        !it.mat->shaderGraph&&!it.paletteMaterials){
         // No VSM-specific state leaked into an unrelated ordinary compile
         // error. The existing cache owns/polls/retire-fences optional PSOs.
@@ -4499,7 +4515,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
        (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose)&&
-       it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
+       (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
        !it.mat->shaderGraph&&!it.paletteMaterials){
         const auto savedError=modelError_;
         const auto candidate=modelPipeline(it,phase,false,false,false,false,nullptr,false,
@@ -4873,6 +4889,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(dynamicGi)++localVsmSurfaceStats_.dynamicGiModelDraws;
         if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
         if(it.sunVsmCertifiedVertexStream)++localVsmSurfaceStats_.predeformedModelDraws;
+        if(it.mat->alpha==AlphaMode::Mask)++localVsmSurfaceStats_.animatedMaskModelDraws;
         if(it.sunVsmCertifiedShaderPose){++localVsmSurfaceStats_.animatedModelDraws;
             if(it.baked)++localVsmSurfaceStats_.bakedModelDraws;}
     }
@@ -4880,6 +4897,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(virtualReceiver){
             ++sunVsmLightingStats_.modelDraws;
             if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;
+            if(it.mat->alpha==AlphaMode::Mask)++sunVsmLightingStats_.animatedMaskModelDraws;
             if(it.sunVsmCertifiedShaderPose){++sunVsmLightingStats_.animatedModelDraws;
                 if(it.baked)++sunVsmLightingStats_.bakedModelDraws;}
         }

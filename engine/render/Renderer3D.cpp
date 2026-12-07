@@ -1366,8 +1366,8 @@ void Renderer3D::renderSunVsmCasterPages() {
         if(!record.alphaEpoch)continue;
         gfx::TextureInfo info{};
         if(record.alphaEpoch!=sunVsmAlphaEpoch_||!dev_->textureInfo(record.alphaBase,info)||
-           info.sampleCount!=1||(record.alphaCoverage.valid()&&
-           (!dev_->textureInfo(record.alphaCoverage,info)||info.sampleCount!=1))){
+           info.sampleCount!=1||info.format==gfx::PixelFormat::Depth||(record.alphaCoverage.valid()&&
+           (!dev_->textureInfo(record.alphaCoverage,info)||info.sampleCount!=1||info.format!=gfx::PixelFormat::R8))){
             roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);break;
         }
     }
@@ -1383,9 +1383,9 @@ void Renderer3D::renderSunVsmCasterPages() {
             std::memcpy(frame.lightViewProj,pageMatrix.m,sizeof frame.lightViewProj);
             dev_->setUniforms(1,&frame,sizeof frame);
             if(record.animation){
-                // Exactly the ordinary model shadow vertex shader and
-                // current immutable U3/U4 snapshot. Opaque fragment does
-                // not read material; zero U2 is safe for unused UV output.
+                // Existing animated model shadow vertex shader, plus the
+                // same certified material coverage used by rigid masks.
+                // Opaque draws retain a zero U2 for unused UV output.
                 std::array<float,36> instance{};
                 std::copy(record.world.begin(),record.world.end(),instance.begin());
                 instance[16]=instance[17]=instance[18]=instance[19]=instance[32]=1.f;
@@ -1393,7 +1393,11 @@ void Renderer3D::renderSunVsmCasterPages() {
                 const auto& a=*record.animation;
                 if(a.baked)std::copy(a.bakedSample.begin(),a.bakedSample.end(),instance.begin()+28);
                 dev_->setUniforms(0,instance.data(),sizeof instance);
-                dev_->setUniforms(2,material.data(),sizeof material);
+                dev_->setUniforms(2,record.alphaEpoch?record.alphaU2.data():material.data(),sizeof material);
+                if(record.alphaEpoch){
+                    dev_->setTexture(1,record.alphaBase);
+                    if(record.alphaCoverage.valid())dev_->setTexture(15,record.alphaCoverage);
+                }
                 if(a.skin)dev_->setUniforms(3,a.joints.data(),sizeof a.joints);
                 if(a.baked){
                     dev_->setUniforms(3,a.bakedPalette.data(),sizeof a.bakedPalette);

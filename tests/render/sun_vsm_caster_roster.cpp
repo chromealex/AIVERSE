@@ -322,6 +322,30 @@ void bakedAnimationIdentity(){
     bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->bakedTexture={};b.animation=bad;
     AIVERSE_TEST_CHECK(!b.valid());
 }
+void animatedMaskIdentity(){
+    SunVsmProjectionTracker tracker;
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto p=tracker.projection();
+    auto a=record(2,10,false);a.layout=SunVsmCasterLayout::Model;
+    a.sourceGeneration=12;a.animationRevision=1;a.animationPipeline={3};
+    auto pose=std::make_shared<SunVsmAnimationPacket>();pose->skin=true;
+    pose->joints[0]=pose->joints[5]=pose->joints[10]=1;
+    a.animation=pose;a.alphaEpoch=1;a.alphaBase={4};a.alphaCoverage={5};a.alphaPipeline={3};
+    a.alphaU2[3]=1;a.alphaU2[12]=.5f;
+    SunVsmCasterRoster roster;const auto fixed=record(1,0,true);
+    roster.begin();AIVERSE_TEST_CHECK(a.valid()&&roster.add(fixed)&&roster.add(a)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    auto b=a;b.alphaU2[12]=.75f;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    roster.accept(p.spaceRevision);
+    ++b.alphaEpoch;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(fixed)&&roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+    b.alphaPipeline={6};AIVERSE_TEST_CHECK(!b.valid());
+    b.alphaPipeline=b.animationPipeline;b.alphaEpoch=0;AIVERSE_TEST_CHECK(!b.valid());
+}
 void sharedShadowBudget(){
     AIVERSE_TEST_CHECK(VirtualShadowPoolBudget{}.valid());
     const VirtualShadowPoolBudget compact{1024,384,256};
@@ -343,6 +367,7 @@ void run(){
     predeformedStreamIdentity();
     shaderAnimationIdentity();
     bakedAnimationIdentity();
+    animatedMaskIdentity();
     strataReceiverDemands();
     strataStreamRanges();
     strataPageTree();

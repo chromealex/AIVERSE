@@ -139,12 +139,13 @@ struct SunVsmCasterDraw {
            !geometryRevision||!materialRevision||!bounds().valid())return false;
         if(bool(vertexStreamRevision)!=bool(vertexStreamCount))return false;
         if(vertexStreamRevision&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
-           baseVertex||alphaEpoch||strataLeaves.valid()))return false;
+           baseVertex||strataLeaves.valid()))return false;
         if(bool(animationRevision)!=bool(animation)||bool(animation)!=animationPipeline.valid())return false;
         if(animation&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
-           baseVertex||vertexStreamRevision||alphaEpoch||strataLeaves.valid()||!animation->valid()))return false;
+           baseVertex||vertexStreamRevision||strataLeaves.valid()||!animation->valid()))return false;
         if(alphaEpoch){
-            if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid())return false;
+            if(layout!=SunVsmCasterLayout::Model||!alphaBase.valid()||!alphaPipeline.valid()||
+               (animation&&alphaPipeline!=animationPipeline))return false;
             for(float x:alphaU2)if(!std::isfinite(x))return false;
         }else if(alphaBase.valid()||alphaCoverage.valid()||alphaPipeline.valid())return false;
         for(float x:world)if(!std::isfinite(x))return false;

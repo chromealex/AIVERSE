@@ -646,13 +646,23 @@ struct Fixture {
         clip.channels.push_back(std::move(channel));model.clips.push_back(std::move(clip));
         AIVERSE_TEST_CHECK(bakeAnimations(gpu,model,4.f,32));
         renderer.lights.setQuality(LightQuality::High);
-        auto submit=[&](float weight,bool certified,bool baked=false){
+        // Borrow the fixture's existing authored mask texture. Its owner
+        // outlives these draws. Use the same PBR material for both passes.
+        const int maskImage=int(model.images.size());
+        auto& image=model.images.emplace_back();
+        image.width=image.height=4;image.tex=maskTexture;image.borrowedTexture=true;
+        auto cutout=model.materials;
+        for(auto& material:cutout){
+            material.alpha=AlphaMode::Mask;material.baseTex=maskImage;
+            material.vertexColors=false;material.alphaCutoff=.5f;
+        }
+        auto submit=[&](float weight,bool certified,bool baked=false,bool masked=false,uint64_t alphaEpoch=1){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
             const bool local=gpu.maxFragmentTextureSlots()>=32;
-            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(206,0,false,32));
-            if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(206,0,1,32));
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(206,masked?alphaEpoch:0,false,32));
+            if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(206,masked?alphaEpoch:0,1,32));
             PointLight spot;spot.key=952;spot.virtualShadowLifetime=1;
             spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
             renderer.lights.add(spot);
@@ -663,24 +673,31 @@ struct Fixture {
             sample.timeB=weight;sample.loopB=false;sample.mix=weight;
             ModelDraw draw;draw.model=&model;draw.nodeWorld=&world;draw.pose=&pose;
             if(baked)draw.baked=&sample;
+            if(masked)draw.materials=&cutout;
             draw.world=mat4::translate({1,0,0});draw.persistentId=206;
             draw.sunVsmSourceGeneration=1;draw.sunVsmAnimationRevision=certified?1:0;
             draw.sunVsmAnimationBoundsMin={-2,-2,-2};draw.sunVsmAnimationBoundsMax={2,3,2};
             renderer.drawModel(draw);renderer.render(output,&prisma);
             const auto stats=renderer.sunVsmLightingStats();
             const auto ls=renderer.localVsmSurfaceStats();
-            if(!certified)AIVERSE_TEST_CHECK(!stats.animatedModelDraws&&!ls.animatedModelDraws);
+            if(!certified||(masked&&!alphaEpoch))AIVERSE_TEST_CHECK(!stats.animatedModelDraws&&!ls.animatedModelDraws);
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
             return stats.animatedModelDraws==1&&(!local||ls.animatedModelDraws==1)&&
-                (!baked||(stats.bakedModelDraws==1&&(!local||ls.bakedModelDraws==1)));
+                (!baked||(stats.bakedModelDraws==1&&(!local||ls.bakedModelDraws==1)))&&
+                (!masked||(stats.animatedMaskModelDraws==1&&(!local||ls.animatedMaskModelDraws==1)));
         };
-        for(bool baked:{false,true}){
+        for(bool baked:{false,true})for(bool masked:{false,true}){
             bool ready=false;
-            for(int i=0;i<90&&!ready;++i){ready=submit(.25f,true,baked);complete();}
+            for(int i=0;i<90&&!ready;++i){ready=submit(.25f,true,baked,masked);complete();}
             AIVERSE_TEST_CHECK(ready);
-            submit(.75f,true,baked);complete();
-            submit(.75f,false,baked);complete();
+            submit(.75f,true,baked,masked);complete();
+            if(masked){
+                for(auto& material:cutout)material.alphaCutoff=.75f;
+                submit(.75f,true,baked,true,2);complete();
+                submit(.75f,true,baked,true,0);complete();
+            }
+            submit(.75f,false,baked,masked);complete();
         }
     }
 
