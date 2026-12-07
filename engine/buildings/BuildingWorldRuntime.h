@@ -15,6 +15,7 @@
 #include "engine/buildings/BuildingGraphMonitor.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
 #include "engine/buildings/BuildingLiftAuthoredModels.h"
+#include "engine/buildings/BuildingAuthoredNavSource.h"
 #include "engine/buildings/BuildingModuleTypes.h"
 #include "engine/scene/SceneCollisionNamespaces.h"
 #include <algorithm>
@@ -384,6 +385,49 @@ public:
         scenes_.emplace(id,std::move(scene));
         if(error)error->clear();return true;
     }
+    // Explicit floor supports must refer to existing imported static boxes.
+    // The regional Mesh remains the only path solver; lift travel is not a
+    // horizontal nav connection. Call before Simulation setup completes.
+    bool configureAuthoredNavigation(uint64_t id,nav::Mesh& mesh,nav::Config cfg,
+                                     const std::vector<world::Bounds>& floorSupports,
+                                     Fixed actorHeight=Fixed::fromRatio(9,5),
+                                     std::string* error=nullptr){
+        auto* s=find(id);
+        if(sim_->setupComplete()||!s||!s->authoredResource||!s->importedStatics||
+           s->def.regionalNavigation||mesh.built()||floorSupports.empty()||
+           s->def.graphOwners.contains(BuildingGraphDomain::Navigation)||
+           !BuildingAuthoredNavSource::validConfig(cfg,actorHeight))
+            return fail(error,"Invalid imported regional navigation definition");
+        for(const auto& [otherId,other]:scenes_)
+            if(otherId!=id&&other->def.regionalNavigation==&mesh)
+                return fail(error,"Shared regional navigation mesh");
+        std::set<size_t> supports;
+        const auto key=[](const world::Bounds& b){
+            return std::array<int64_t,6>{b.min.x.raw,b.min.y.raw,b.min.z.raw,
+                                         b.max.x.raw,b.max.y.raw,b.max.z.raw};
+        };
+        for(const auto& floor:floorSupports){
+            const auto& statics=*s->importedStatics;
+            const auto it=std::lower_bound(statics.begin(),statics.end(),floor,
+                [&](const auto& a,const auto& b){return key(a)<key(b);});
+            if(it==statics.end()||!same(*it,floor)||
+               !supports.insert(size_t(it-statics.begin())).second)
+                return fail(error,"Imported floor support missing or duplicated");
+        }
+        s->def.regionalNavigation=&mesh;
+        s->authoredNavConfig=cfg;s->authoredNavHeight=actorHeight;
+        s->authoredNavSupports=std::move(supports);
+        s->domains|=buildingGraphBit(BuildingGraphDomain::Navigation);
+        mesh.setRefreshTelemetryEnabled(bool(graphMonitor_));
+        Hasher hash;hash.str("aiverse.building.authored-nav.v1");
+        hash.u64(s->contentHash);hash.i32(cfg.width);hash.i32(cfg.depth);
+        hash.fx(cfg.originX);hash.fx(cfg.originZ);hash.fx(cfg.cell);
+        hash.i32(cfg.tile);hash.u32(cfg.maxSpans);hash.fx(actorHeight);
+        for(auto index:s->authoredNavSupports)hash.u64(uint64_t(index));
+        s->contentHash=hash.value();
+        if(error)error->clear();return true;
+    }
+
     // Opt-in native passenger policy before Simulation setup. The owner
     // provides complete world-space body bounds and trusted motor/physics
     // callbacks; no generated boarding geometry or client command path.
@@ -809,9 +853,9 @@ public:
     BuildingNavRoute route(uint64_t id,const std::string& from,
                 const std::string& to,BuildingRoutePolicy policy={})const{
         const auto* s=find(id);
-        if(!s||!ready()||s->status!=Status::Active||s->physics.pendingGraphs()||
+        if(!s||s->authoredResource||!ready()||s->status!=Status::Active||s->physics.pendingGraphs()||
            !s->def.regionalNavigation){
-            BuildingNavRoute out;out.error="Building route unavailable";return out;
+            BuildingNavRoute out;out.error="Building room route unavailable; authored lift trips require explicit landing actions";return out;
         }
         return s->circulation.scene().host().route(*s->def.regionalNavigation,from,to,policy);
     }
@@ -1177,6 +1221,9 @@ private:
         std::map<uint32_t,uint32_t> liftLayout;
         std::optional<Json> authoredResource;
         std::optional<std::vector<world::Bounds>> importedStatics;
+        std::optional<nav::Config> authoredNavConfig;
+        Fixed authoredNavHeight{};
+        std::set<size_t> authoredNavSupports;
         uint32_t authoredFeature=0;
         BuildingCirculationScene::ObstructionProbe authoredObstruction;
         AuthoredBodyBounds authoredBodyBounds;
@@ -1291,7 +1338,34 @@ private:
             }
             inserted.push_back(id);
         }
-        if(s.def.regionalNavigation){
+        if(s.authoredNavConfig){
+            if(!s.def.regionalNavigation){(void)dropPhysical(s,nullptr);return false;}
+            s.router.registerConsumer(BuildingGraphDomain::Navigation,[this,&s](const BuildingGraphChange& change){
+                auto& mesh=*s.def.regionalNavigation;
+                if(change.kind==BuildingGraphChangeKind::Removed){mesh=nav::Mesh{};return true;}
+                const auto shapes=authoredGraphCollision(s.def.sceneId);
+                if(!shapes){mesh.markAllDirty();return false;}
+                std::set<uint32_t> supports;
+                size_t index=0;
+                for(const auto& [key,box]:s.statics){
+                    (void)box;
+                    if(s.authoredNavSupports.contains(index++))supports.insert(key);
+                }
+                BuildingAuthoredNavSource source;
+                if(supports.size()!=s.authoredNavSupports.size()||
+                   !source.initialize(*spatial_,*s.authoredNavConfig,s.authoredNavHeight,*shapes,std::move(supports))){
+                    mesh.markAllDirty();return false;
+                }
+                if(!mesh.built()){
+                    if(!mesh.build(source,*s.authoredNavConfig,&lastError_))return false;
+                }else{
+                    markBuildingNavCollisionChanged(mesh,change.bounds);
+                    if(!mesh.refresh(source,&lastError_))return false;
+                }
+                if(!source.current()||mesh.dirty()){mesh.markAllDirty();return false;}
+                return true;
+            });
+        }else if(s.def.regionalNavigation){
             const auto size=s.generated.building.constructionSize;
             if(!s.baseNav.initialize(s.generated.structureGraph,size.width,size.depth,
                  s.def.origin,s.def.yaw,s.def.navOptions,error)){
