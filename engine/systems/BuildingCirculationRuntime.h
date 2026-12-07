@@ -268,6 +268,17 @@ public:
         travelRemainder_=0;
         touch();return true;
     }
+    // Authored physical doors reverse from their current opening fraction.
+    // Keep legacy interruptClosing() semantics for existing generated callers.
+    bool reverseClosing(){
+        if(!online()||state_.phase!=BuildingLiftPhase::Closing)return false;
+        const auto opened=kDoorTimeMs-state_.phaseElapsedMs;
+        state_.phase=opened==kDoorTimeMs?BuildingLiftPhase::Open:BuildingLiftPhase::Opening;
+        state_.phaseElapsedMs=state_.phase==BuildingLiftPhase::Open?0:opened;
+        state_.targetFloor=state_.currentFloor;
+        travelRemainder_=0;
+        touch();return true;
+    }
     bool call(uint32_t floor){
         // A building actor may summon the empty lift to a pickup floor,
         // but cannot redirect a cabin currently occupied by other actors.
