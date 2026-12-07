@@ -656,6 +656,7 @@ struct Fixture {
             material.alpha=AlphaMode::Mask;material.baseTex=maskImage;
             material.vertexColors=false;material.alphaCutoff=.5f;
         }
+        size_t bakedPageBatches=0,localBakedPageBatches=0;
         auto submit=[&](float weight,bool certified,bool baked=false,bool masked=false,uint64_t alphaEpoch=1,bool crowd=false,bool mixed=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
@@ -687,6 +688,11 @@ struct Fixture {
             renderer.render(output,&prisma);
             const auto stats=renderer.sunVsmLightingStats();
             const auto ls=renderer.localVsmSurfaceStats();
+            if(crowd&&!mixed){
+                bakedPageBatches+=renderer.sunVsmCasterPages()->stats().animationBatches.draws;
+                if(local&&renderer.localVsmCasterPages())
+                    localBakedPageBatches+=renderer.localVsmCasterPages()->stats().animationBatches.draws;
+            }
             if(mixed)AIVERSE_TEST_CHECK(!stats.animatedInstancedDraws&&!ls.animatedInstancedDraws);
             if(!certified||(masked&&!alphaEpoch))AIVERSE_TEST_CHECK(!stats.animatedModelDraws&&!ls.animatedModelDraws);
             renderer.resolvePrisma();gpu.endPass();
@@ -717,6 +723,8 @@ struct Fixture {
             submit(.75f,true,true,masked,1,true);complete();
             submit(.75f,true,true,masked,1,true,true);complete();
         }
+        AIVERSE_TEST_CHECK(bakedPageBatches>0);
+        if(gpu.maxFragmentTextureSlots()>=32)AIVERSE_TEST_CHECK(localBakedPageBatches>0);
         renderer.setModelInstancingEnabled(false);
     }
 

@@ -45,6 +45,7 @@ public:
     // Optional page-aware consumer of the same certified caster token.
     // It may select exact subranges, never omit an uncertified caster.
     using PageDraw=std::function<bool(gfx::Device&,uint64_t,const mat4&,LocalShadowPage)>;
+    using PageBoundary=std::function<bool(const mat4&)>;
     bool initialize(gfx::Device& d,int physicalPages){
         if(device_)return false;
         // Keep ownership even when initialization is partial; explicit
@@ -60,7 +61,8 @@ public:
             std::span<const LocalShadowRequest> requests,size_t budget,
             std::span<const LocalShadowRasterCaster> casters,
             std::span<const Change> changes,std::span<const LocalShadowBounds> excluded,
-            bool complete,bool invalidateAll,const Draw& draw,const PageDraw& pageDraw={}){
+            bool complete,bool invalidateAll,const Draw& draw,const PageDraw& pageDraw={},
+            const PageBoundary& beginPage={},const PageBoundary& finishPage={}){
         stats_={};
         const bool reset=!historyValid_||invalidateAll;
         historyValid_=false;
@@ -100,6 +102,7 @@ public:
                 mat4 matrix;
                 if(!projection||!projection->pageMatrix(page.page,gpu.info().clipDepthZeroToOne,matrix))
                     return false;
+                if(beginPage&&!beginPage(matrix))return false;
                 for(const auto& caster:projected[size_t(page.page.layer)]){
                     ++stats_.testedCasters;
                     if(!caster.bounds.touches(page.page))continue;
@@ -107,7 +110,7 @@ public:
                                     draw(gpu,caster.token,matrix)))return false;
                     ++stats_.encodedCasters;
                 }
-                return true;
+                return !finishPage||finishPage(matrix);
             },excluded);
         // Only a sampleable frame certifies this history. During warm-up
         // pending pages must survive: an accepted update without a ready

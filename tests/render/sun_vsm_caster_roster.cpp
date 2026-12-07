@@ -375,6 +375,34 @@ void windAnimationIdentity(){
     bad=std::make_shared<SunVsmAnimationPacket>(*next);bad->skin=true;b.animation=bad;
     AIVERSE_TEST_CHECK(!b.valid());
 }
+void pageAnimationBatch(){
+    auto a=record(1,0,false);a.layout=SunVsmCasterLayout::Model;
+    a.sourceGeneration=1;a.animationRevision=1;a.animationPipeline={3};a.animationInstancedPipeline={4};
+    auto p=std::make_shared<SunVsmAnimationPacket>();p->baked=true;p->bakedTexture={5};
+    p->bakedJoints=1;p->bakedRows=8;p->bakedPaletteCount=1;p->bakedSample={1,2,.25f,0};a.animation=p;
+    auto b=a;b.instance=2;auto q=std::make_shared<SunVsmAnimationPacket>(*p);q->bakedSample={3,4,.75f,0};b.animation=q;
+    auto c=b;c.instance=3;c.animationRevision=2;
+    AIVERSE_TEST_CHECK(a.valid()&&b.valid()&&sunVsmCompatibleAnimationBatch(a,b)&&!sunVsmCompatibleAnimationBatch(a,c));
+    auto masked=b;masked.alphaEpoch=1;masked.alphaBase={6};masked.alphaPipeline={3};
+    AIVERSE_TEST_CHECK(masked.valid()&&!sunVsmCompatibleAnimationBatch(a,masked));
+    auto missing=b;missing.animationInstancedPipeline={};
+    AIVERSE_TEST_CHECK(!sunVsmBatchableAnimation(missing));
+    size_t singles=0,batches=0;
+    SunVsmSingleDraw single=[&](const SunVsmCasterDraw&,const mat4&){++singles;return true;};
+    SunVsmInstanceDraw instanced=[&](std::span<const SunVsmCasterDraw* const> members,const mat4&){
+        AIVERSE_TEST_CHECK(members.size()==2&&members[0]==&a&&members[1]==&b);
+        ++batches;return true;
+    };
+    SunVsmInstanceBatchStats stats;
+    SunVsmPageAnimationBatch batch(single,instanced,2,stats);
+    AIVERSE_TEST_CHECK(batch.append(a,mat4{})&&batch.append(b,mat4{})&&batch.append(c,mat4{})&&batch.flush(mat4{}));
+    AIVERSE_TEST_CHECK(singles==1&&batches==1&&stats.draws==1&&stats.members==2&&stats.savedDraws==1);
+    SunVsmInstanceDraw fail=[](std::span<const SunVsmCasterDraw* const>,const mat4&){return false;};
+    SunVsmPageAnimationBatch failing(single,fail,2,stats);
+    AIVERSE_TEST_CHECK(failing.append(a,mat4{})&&failing.append(b,mat4{})&&!failing.flush(mat4{}));
+    AIVERSE_TEST_CHECK(stats.draws==1&&singles==1);
+    AIVERSE_TEST_CHECK(failing.flush(mat4{})); // failed batch never carried to another page
+}
 void sharedShadowBudget(){
     AIVERSE_TEST_CHECK(VirtualShadowPoolBudget{}.valid());
     const VirtualShadowPoolBudget compact{1024,384,256};
@@ -398,6 +426,7 @@ void run(){
     bakedAnimationIdentity();
     animatedMaskIdentity();
     windAnimationIdentity();
+    pageAnimationBatch();
     strataReceiverDemands();
     strataStreamRanges();
     strataPageTree();

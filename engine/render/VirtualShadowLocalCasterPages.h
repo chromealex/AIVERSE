@@ -73,6 +73,7 @@ struct LocalVsmCasterPageStats{
     bool complete=false,fullInvalidation=false,sampleBindingReady=false;
     VirtualShadowDepthStats depth{};
     LocalShadowRasterStats raster{};
+    SunVsmInstanceBatchStats animationBatches{};
     uint64_t encodedTriangles=0,strataTrianglesAvoided=0;
     size_t strataProjectedLeaves=0,strataLeafTests=0,strataPageSelections=0,strataRangeDraws=0;
     size_t strataBudgetFallbacks=0,strataStreamedFallbacks=0;
@@ -81,6 +82,7 @@ class LocalVsmCasterPages {
 public:
     using Binding=LocalShadowRasterBank::Binding;
     using Draw=SunVsmCasterPages::Draw;
+    using InstanceDraw=SunVsmCasterPages::InstanceDraw;
     explicit LocalVsmCasterPages(int physicalPages=kLocalVsmReferencePhysicalPages):physicalPages_(physicalPages){}
     void begin(){binding_={};stats_={};}
     void suspend(){begin();previous_.clear();epoch_=0;}
@@ -92,7 +94,8 @@ public:
     bool update(gfx::Device& d,const LocalShadowProjectionSet& set,
         std::span<const SunVsmCasterDraw> draws,std::span<const SunVsmWorldBounds> excludedWorld,
         const SunVsmWorldBounds& envelope,uint64_t epoch,
-        std::span<const LocalShadowRequest> requests,size_t jobs,bool complete,const Draw& draw){
+        std::span<const LocalShadowRequest> requests,size_t jobs,bool complete,const Draw& draw,
+        const InstanceDraw& instanceDraw={},size_t instanceLimit=0){
         begin();stats_.pageBudget=jobs;
         const auto fence=d.gpuSubmissionFence();
         if(!fence||fence<=lastFence_){suspend();return false;}
@@ -162,10 +165,11 @@ public:
             size_t remainingProjection=kLocalVsmMaxProjectedStrataLeaves;
             size_t remainingTests=kLocalVsmMaxStrataLeafTests;
             std::vector<SunVsmStrataPageRange> selected,resolved;
+            SunVsmPageAnimationBatch batch(draw,instanceDraw,instanceLimit,stats_.animationBatches);
             auto fullDraw=[&](gfx::Device&,uint64_t token,const mat4& matrix){
                 if(!token||token>draws.size())return false;
                 const auto& original=draws[size_t(token-1)];
-                if(!draw(original,matrix))return false;
+                if(!batch.append(original,matrix))return false;
                 stats_.encodedTriangles+=original.indexCount/3;return true;
             };
             binding_=bank_.update(d,set,requests,jobs,casters,changes,excluded,true,full,fullDraw,
@@ -207,6 +211,7 @@ public:
                         indices+=range.indexCount;
                     }
                     if(!valid||indices>=original.indexCount)return fullDraw(gpu,token,matrix);
+                    if(!batch.flush(matrix))return false;
                     // Validate every range before issuing the first draw.
                     // Failed partial encoding invalidates the entire page.
                     for(const auto& range:resolved){
@@ -217,7 +222,8 @@ public:
                     ++stats_.strataPageSelections;stats_.strataRangeDraws+=resolved.size();
                     stats_.strataTrianglesAvoided+=(original.indexCount-indices)/3;
                     stats_.encodedTriangles+=indices/3;return true;
-                });
+                },[&](const mat4&){batch.reset();return true;},
+                  [&](const mat4& matrix){return batch.flush(matrix);});
             stats_.depth=bank_.depthStats();stats_.raster=bank_.rasterStats();
             if(stats_.depth.frameFence==fence&&stats_.depth.tableReady){
                 previous_.swap(current);epoch_=epoch;projections_=set;

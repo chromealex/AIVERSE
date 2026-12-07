@@ -1888,6 +1888,12 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 item.world=skin?d.world:world;item.tint=d.tint;
                 const auto savedError=modelError_;
                 record.animationPipeline=modelPipeline(item,0,false);
+                // Optional direct instanced phase-0 permutation. The
+                // single PSO remains the mandatory correctness route.
+                if(record.animationPipeline.valid()&&modelInstancingEnabled_&&instanceLimit_>1&&
+                   instanceLimit_<=SunVsmPageAnimationBatch::capacity&&!packet->skin&&!packet->morph&&
+                   (packet->baked||packet->windRig))
+                    record.animationInstancedPipeline=modelPipeline(item,0,true);
                 modelError_=savedError;
                 if(!record.animationPipeline.valid()){roster.refuse(SunVsmCasterRefusal::Pipeline);return;}
                 record.animationRevision=d.sunVsmAnimationRevision;record.animation=std::move(packet);

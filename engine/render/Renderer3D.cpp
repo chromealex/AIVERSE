@@ -1443,6 +1443,47 @@ void Renderer3D::renderSunVsmCasterPages() {
             return dev_->drawIndexedChecked(record.indexCount,record.firstIndex,
                        int32_t(record.baseVertex),1,true)&&dev_->gpuHealthy();
         };
+    const SunVsmInstanceDraw encodeInstances=[&](std::span<const SunVsmCasterDraw* const> members,
+            const mat4& pageMatrix){
+        if(members.size()<2||members.size()>instanceLimit_||
+           instanceLimit_>SunVsmPageAnimationBatch::capacity||!members.front())return false;
+        const auto& first=*members.front();
+        if(!sunVsmBatchableAnimation(first))return false;
+        for(const auto* member:members)
+            if(!member||!sunVsmCompatibleAnimationBatch(first,*member))return false;
+        // Preflight failed before any draw: preserve ordinary singles.
+        // Do not retry after an attempted checked indexed submission.
+        if(!dev_->setPipelineChecked(first.animationInstancedPipeline))return false;
+        FrameUniforms frame{};
+        std::memcpy(frame.lightViewProj,pageMatrix.m,sizeof frame.lightViewProj);
+        dev_->setUniforms(1,&frame,sizeof frame);
+        std::array<float,SunVsmPageAnimationBatch::capacity*36> rows{};
+        for(size_t i=0;i<members.size();++i){
+            const auto& record=*members[i];const auto& a=*record.animation;
+            auto* row=rows.data()+i*36;
+            std::copy(record.world.begin(),record.world.end(),row);
+            row[16]=row[17]=row[18]=row[19]=row[32]=1.f;
+            const auto& anim=a.baked?a.bakedSample:a.windParameters;
+            std::copy(anim.begin(),anim.end(),row+28);
+        }
+        dev_->setUniforms(0,rows.data(),size_t(instanceLimit_)*36*sizeof(float));
+        const std::array<float,40> material{};
+        dev_->setUniforms(2,first.alphaEpoch?first.alphaU2.data():material.data(),sizeof material);
+        if(first.alphaEpoch){
+            dev_->setTexture(1,first.alphaBase);
+            if(first.alphaCoverage.valid())dev_->setTexture(15,first.alphaCoverage);
+        }
+        const auto& a=*first.animation;
+        if(a.baked){
+            dev_->setUniforms(3,a.bakedPalette.data(),sizeof a.bakedPalette);
+            dev_->setTexture(7,a.bakedTexture);
+        }else{
+            dev_->setTexture(13,a.windTextures[0]);dev_->setTexture(14,a.windTextures[1]);
+        }
+        dev_->setVertexBuffer(first.vertex);dev_->setIndexBuffer(first.index);
+        return dev_->drawIndexedChecked(first.indexCount,first.firstIndex,int32_t(first.baseVertex),
+            uint32_t(members.size()),true)&&dev_->gpuHealthy();
+    };
     const auto fence=dev_->gpuSubmissionFence();
     const auto total=size_t(sunVsmPageJobs_);
     std::vector<LocalShadowRequest> groundRequests;
@@ -1459,7 +1500,7 @@ void Renderer3D::renderSunVsmCasterPages() {
         const auto& feedback=*sunVsmReceiverFeedback_;
         sunVsmCasterPages_->update(*dev_,feedback.projection(),feedback.frame(),
             {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},feedback.requests(),true,
-            encode,sunVsmSplitRequested_,int(directionalBudget));
+            encode,sunVsmSplitRequested_,int(directionalBudget),encodeInstances,instanceLimit_);
         const auto& st=sunVsmCasterPages_->stats();
         if(st.depth.frameFence==fence)spent+=st.depth.jobsScheduled;
         if(sunVsmSplitRequested_&&st.dynamicDepth.frameFence==fence)spent+=st.dynamicDepth.jobsScheduled;
@@ -1470,7 +1511,7 @@ void Renderer3D::renderSunVsmCasterPages() {
             roster.draws(),roster.excludedWorldBounds(),
             {sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},sunVsmCasterEpoch_,
             localRequests,sunVsmRemainingPageBudget(total,spent),
-            roster.stats().refusal==SunVsmCasterRefusal::None&&(!directional||roster.stats().complete),encode);
+            roster.stats().refusal==SunVsmCasterRefusal::None&&(!directional||roster.stats().complete),encode,encodeInstances,instanceLimit_);
     }
     if(!directional)sunVsmCasterPages_->suspend();
 }

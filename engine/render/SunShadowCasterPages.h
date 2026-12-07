@@ -107,7 +107,7 @@ struct SunVsmCasterDraw {
     uint32_t vertexStreamCount=0;
     uint64_t animationRevision=0;
     std::shared_ptr<const SunVsmAnimationPacket> animation;
-    gfx::PipelineHandle animationPipeline{};
+    gfx::PipelineHandle animationPipeline{},animationInstancedPipeline{}; // current-frame optimization only
     uint32_t node=0,primitive=0;
     SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
     bool doubleSided=false,staticCaster=false;
@@ -164,6 +164,67 @@ struct SunVsmCasterDraw {
         for(float x:world)if(!std::isfinite(x))return false;
         return world[3]==0&&world[7]==0&&world[11]==0&&world[15]==1;
     }
+};
+
+// Optional page-local batching. Only U0 varies; all other bound state
+// must match exactly. Pipeline availability is not part of depth identity.
+inline bool sunVsmBatchableAnimation(const SunVsmCasterDraw& a){
+    return a.animation&&a.animationInstancedPipeline.valid()&&
+        !a.animation->skin&&!a.animation->morph&&
+        (a.animation->baked||a.animation->windRig)&&!a.staticCaster&&
+        !a.baseVertex&&!a.vertexStreamRevision&&!a.strataLeaves.valid();
+}
+inline bool sunVsmCompatibleAnimationBatch(const SunVsmCasterDraw& a,const SunVsmCasterDraw& b){
+    if(!sunVsmBatchableAnimation(a)||!sunVsmBatchableAnimation(b))return false;
+    const auto& x=*a.animation;const auto& y=*b.animation;
+    return a.animationInstancedPipeline==b.animationInstancedPipeline&&
+        a.animationPipeline==b.animationPipeline&&a.vertex==b.vertex&&a.index==b.index&&
+        a.firstIndex==b.firstIndex&&a.indexCount==b.indexCount&&a.layout==b.layout&&
+        a.geometryRevision==b.geometryRevision&&a.materialRevision==b.materialRevision&&
+        a.sourceGeneration==b.sourceGeneration&&a.animationRevision==b.animationRevision&&
+        a.doubleSided==b.doubleSided&&a.alphaEpoch==b.alphaEpoch&&
+        a.alphaBase==b.alphaBase&&a.alphaCoverage==b.alphaCoverage&&
+        (!a.alphaEpoch||a.alphaU2==b.alphaU2)&&
+        x.baked==y.baked&&x.windRig==y.windRig&&
+        x.bakedTexture==y.bakedTexture&&x.bakedJoints==y.bakedJoints&&x.bakedRows==y.bakedRows&&
+        x.bakedPaletteCount==y.bakedPaletteCount&&x.bakedPalette==y.bakedPalette&&
+        x.windTextures==y.windTextures&&x.windHeights==y.windHeights;
+}
+using SunVsmSingleDraw=std::function<bool(const SunVsmCasterDraw&,const mat4&)>;
+using SunVsmInstanceDraw=std::function<bool(std::span<const SunVsmCasterDraw* const>,const mat4&)>;
+struct SunVsmInstanceBatchStats{
+    size_t draws=0,members=0,savedDraws=0;
+};
+// Bounded contiguous runs of already page-culled original records.
+// No allocations, no cross-page ownership and no changes to roster identity.
+// A failed checked encode refuses the page, never publishes partial depth.
+class SunVsmPageAnimationBatch {
+public:
+    static constexpr size_t capacity=256;
+    SunVsmPageAnimationBatch(const SunVsmSingleDraw& single,const SunVsmInstanceDraw& batch,
+            size_t limit,SunVsmInstanceBatchStats& stats):
+        single_(single),batch_(batch),limit_(std::min(limit,capacity)),stats_(stats){}
+    void reset(){count_=0;}
+    bool flush(const mat4& matrix){
+        const auto count=count_;count_=0;
+        if(!count)return true;
+        if(count==1)return single_(*members_[0],matrix);
+        if(!batch_(std::span<const SunVsmCasterDraw* const>(members_.data(),count),matrix))return false;
+        ++stats_.draws;stats_.members+=count;stats_.savedDraws+=count-1;return true;
+    }
+    bool append(const SunVsmCasterDraw& record,const mat4& matrix){
+        if(!batch_||limit_<2||!sunVsmBatchableAnimation(record)){
+            return flush(matrix)&&single_(record,matrix);
+        }
+        if(count_&&(count_==limit_||!sunVsmCompatibleAnimationBatch(*members_[0],record)))
+            if(!flush(matrix))return false;
+        members_[count_++]=&record;return true;
+    }
+private:
+    const SunVsmSingleDraw& single_;const SunVsmInstanceDraw& batch_;
+    const size_t limit_;SunVsmInstanceBatchStats& stats_;
+    std::array<const SunVsmCasterDraw*,capacity> members_{};
+    size_t count_=0;
 };
 
 inline bool sunVsmSetCasterTransform(SunVsmCasterDraw& d,const mat4& world,
@@ -349,6 +410,7 @@ struct SunVsmCasterPageStats {
     size_t totalPageBudget=0,staticPageBudget=0,dynamicPageBudget=0;
     size_t testedCasters=0,encodedCasters=0;
     size_t encodedStaticCasters=0,encodedDynamicCasters=0;
+    SunVsmInstanceBatchStats animationBatches{};
     uint64_t encodedTriangles=0;
     size_t strataPageSelections=0,strataRangeDraws=0;
     uint64_t strataTrianglesAvoided=0;
@@ -363,7 +425,8 @@ struct SunVsmCasterPageStats {
 // checked draws may publish. Uncertified sources never expose a binding.
 class SunVsmCasterPages {
 public:
-    using Draw=std::function<bool(const SunVsmCasterDraw&,const mat4&)>;
+    using Draw=SunVsmSingleDraw;
+    using InstanceDraw=SunVsmInstanceDraw;
     explicit SunVsmCasterPages(int physicalPages=kSunVsmReferencePhysicalPages):physicalPages_(physicalPages){}
     void begin(){roster_.begin();stats_={};binding_={};}
     void suspend(){roster_.suspend();stats_={};binding_={};splitBudgetHistory_=false;}
@@ -372,7 +435,8 @@ public:
     const SunVsmCasterPageStats& stats()const{return stats_;}
     bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
                 const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
-                bool complete,const Draw& draw,bool split=false,int pageJobs=kSunVsmMaxPageJobs) {
+                bool complete,const Draw& draw,bool split=false,int pageJobs=kSunVsmMaxPageJobs,
+                const InstanceDraw& instanceDraw={},size_t instanceLimit=0) {
         binding_={};stats_={};stats_.splitRequested=split;
         const size_t totalBudget=size_t(clampSunVsmPageJobs(pageJobs));
         stats_.totalPageBudget=totalBudget;
@@ -427,6 +491,7 @@ public:
         auto encode=[&](const SunVsmRasterPage& page,int domain){
             mat4 matrix;
             if(!p.pageMatrix(page.page,d.info().clipDepthZeroToOne,matrix))return false;
+            SunVsmPageAnimationBatch batch(draw,instanceDraw,instanceLimit,stats_.animationBatches);
             for(size_t i=0;i<draws.size();++i){
                 if(domain>=0&&draws[i].staticCaster!=(domain==0))continue;
                 ++stats_.testedCasters;
@@ -464,6 +529,7 @@ public:
                             indices+=range.indexCount;
                         }
                         if(valid&&indices<original.indexCount){
+                            if(!batch.flush(matrix))return false;
                             for(const auto& range:resolved){
                                 auto part=original;
                                 part.index=leaf.index;part.firstIndex=range.firstIndex;
@@ -478,7 +544,7 @@ public:
                     }
                 }
                 if(!optimized){
-                    if(!draw(original,matrix))return false;
+                    if(!batch.append(original,matrix))return false;
                     stats_.encodedTriangles+=original.indexCount/3;
                 }
                 ++stats_.encodedCasters;
@@ -486,7 +552,7 @@ public:
                 else ++stats_.encodedDynamicCasters;
 
             }
-            return true; // empty, completely certified tile is valid
+            return batch.flush(matrix); // empty, completely certified tile is valid
         };
         if(split){
             // Preserve the host's total job bound, but do not waste a static
