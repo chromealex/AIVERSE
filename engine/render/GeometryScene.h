@@ -13,7 +13,7 @@
 namespace aiverse::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
-    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; struct SpatialParityReport;
+    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; class StrataSceneMetalProbes; struct SpatialParityReport;
     class PortableSource;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
@@ -299,6 +299,13 @@ public:
     void setStrataSpatialBatchAutoCalibration(bool enabled){
         strataSpatialBatchAutoCalibration_=enabled;
     }
+    // Explicit experimental scene-owned Metal request. Call once after ALL
+    // original ModelDraw submissions, before render, outside encoders. One
+    // staged source per frame. Returns queued originals, not GPU acceptance.
+    // The host must independently verify selection, raster and cost.
+    uint32_t queueStrataSceneMetalProbes(Renderer3D& renderer,gfx::Device& device,
+        const std::string& sourceKey,uint32_t capacity,bool selectionVerified,
+        bool rasterVerified,bool costVerified);
     // Explicit isolated calibration frame; do not invoke inside a render
     // pass or live draw traversal. Repeated calls alternate whole groups.
     bool stepStrataSpatialBatchCalibration(gfx::Device& device,
@@ -558,6 +565,7 @@ private:
     std::shared_ptr<strata::StrataSpatialAdaptive> strataSpatialAdaptive_;
     std::shared_ptr<strata::StrataSpatialBatchMask> strataSpatialBatch_;
     std::shared_ptr<strata::StrataSpatialBatchCalibration> strataSpatialBatchCalibration_;
+    std::shared_ptr<strata::StrataSceneMetalProbes> strataSceneMetalProbes_;
     uint64_t strataSpatialBatchAttemptFrame_=0;
     // Sources live until scene shutdown; aliases live until the following
     // draw epoch, after Renderer3D has consumed all ModelDraw pointers.

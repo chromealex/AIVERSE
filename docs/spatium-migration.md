@@ -104,3 +104,7 @@ The existing opt-in Metal PBR test family now includes a separate three-original
 ## Stage 30C — CPU roster admission contract
 
 The bounded exact identity and duplicate guards are now shared pure CPU predicates exercised by an ordinary SPATIUM CTest fixture. Renderer uses the same helpers. Native renderer and physical Metal acceptance remain separate gates.
+
+## Stage 31A — explicit scene-owned Metal diagnostic packets
+
+GeometryScene can explicitly queue one staged rigid source per physical Metal frame after all original ModelDraw submissions. The owner retains a bounded shared mask and individual probe leases. Host selection/raster/cost gates remain independent; HLOD, portable aliases, temporal and auxiliary configurations stay ordinary. Shutdown settles the probe owner before metadata and source models. No automatic production routing.
