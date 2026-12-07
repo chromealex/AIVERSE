@@ -58,7 +58,14 @@ int main(){
 #if defined(AIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT)
     // Keep the reported expression and layout available for native ARM64
     // reproduction, since diagnostic output can mask the failure.
+#if defined(AIVERSE_FUNCTIONAL_REPRO_SPLIT_ASSERT)
+    // Keep the original conditions; distinct source lines make the optimized
+    // abort location distinguish compile failure from sampling/density.
+    check(f.compile(d));
+    check(f.sample({},0,0,s)&&s.density==0);
+#else
     check(f.compile(d));check(f.sample({},0,0,s)&&s.density==0);
+#endif
 #else
     // Separate the reported ARM64 GCC Release failure (#340) into stages.
     // No tolerance is appropriate for a temporally inactive part.

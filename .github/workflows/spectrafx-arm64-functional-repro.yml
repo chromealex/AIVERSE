@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/spectrafx-arm64-functional-repro.yml'
       - 'tests/spectrafx_functional_volume_test.cpp'
+      - 'tests/spectrafx_functional_initial_probe.cpp'
       - 'engine/fx/SpectraFunctional*.h'
   workflow_dispatch:
 permissions:
@@ -25,6 +26,8 @@ jobs:
             flags: '-O2 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
           - variant: debug-original-O3
             flags: '-O3 -g -fno-crossjumping -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+          - variant: split-debug-O3
+            flags: '-O3 -g -fno-crossjumping -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_SPLIT_ASSERT'
           - variant: sanitized-O3
             flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
     steps:
@@ -37,7 +40,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
       - name: Install debugger for diagnostic variant
-        if: matrix.variant == 'debug-original-O3'
+        if: matrix.variant == 'debug-original-O3' || matrix.variant == 'split-debug-O3'
         run: sudo apt-get install -y -q gdb
       - name: Configure and build exact functional volume target
         env:
@@ -52,7 +55,7 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build/linux-release -R '^spectrafx_functional_volume$' --repeat until-fail:10 --output-on-failure
       - name: Capture optimized abort backtrace
-        if: failure() && steps.repeat_test.outcome == 'failure' && matrix.variant == 'debug-original-O3'
+        if: failure() && steps.repeat_test.outcome == 'failure' && (matrix.variant == 'debug-original-O3' || matrix.variant == 'split-debug-O3')
         run: |
           python3 - <<'PY'
           import json, subprocess
@@ -70,6 +73,27 @@ jobs:
               "gdb", "--batch", "-ex", "set pagination off",
               "-ex", "set disable-randomization off",
               "-ex", "run", "-ex", "bt 30",
+              "-ex", "frame 5", "-ex", "info locals",
+              "-ex", "info line *$pc", "-ex", "x/24i $pc-64",
+              "-ex", "disassemble /r $pc-96,$pc+96",
               "--args", *test["command"]
           ], cwd=cwd, check=True)
           PY
+  initial-field-probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare exact small field at O3, O2 and O3 without contraction
+        run: |
+          test "$(uname -m)" = aarch64
+          g++ --version
+          failed=0
+          for variant in O3 O2 no-contract; do
+            flags=(-O3)
+            if [ "$variant" = O2 ]; then flags=(-O2); fi
+            if [ "$variant" = no-contract ]; then flags=(-O3 -ffp-contract=off); fi
+            echo "=== $variant ==="
+            g++ -std=c++20 -DNDEBUG -fno-fast-math "${flags[@]}" -I. tests/spectrafx_functional_initial_probe.cpp -o "$RUNNER_TEMP/initial-$variant"
+            if ! "$RUNNER_TEMP/initial-$variant"; then failed=1; fi
+          done
+          exit "$failed"
