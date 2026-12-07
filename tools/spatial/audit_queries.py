@@ -66,7 +66,7 @@ def main():
     else:
         for kind, rows in (("legacy", legacy), ("candidate", candidates)):
             for row in rows:
-                print(f"{kind}: {row['path']}:{row['line']}: {\", \".join(row['tokens'])}")
+                print(f"{kind}: {row['path']}:{row['line']}: " + ", ".join(row["tokens"]))
         print(f"SPATIUM audit: {len(legacy)} legacy references, {len(candidates)} candidate matches")
     return int(args.check_legacy_includes and bool(legacy))
 
