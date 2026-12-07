@@ -252,6 +252,10 @@ public:
     uint32_t boundedRasterIndices(const gfx::Device& dev,gfx::BufferHandle commands,
         gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
         uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex)const noexcept;
+    // Verified Metal selection receipt for a single exact instance/pass.
+    // Diagnostic only; a successful receipt is not a raster certificate.
+    bool ownsVerifiedMetalSelection(const gfx::Device& dev,const GpuSelectionSubmission& s,
+        gfx::BufferHandle metadata,const GpuSceneInstance& instance,const GpuPassConfig& pass)const;
     // Renderer-side proof of the exact current-fence production batch packet.
     // Diagnostic receipts cannot satisfy this check.
     bool ownsSpatialBatchIndirect(const gfx::Device& dev,gfx::BufferHandle commands,
@@ -318,7 +322,9 @@ private:
         uint32_t casterCapacity=0;
         const gfx::Device* spatialDevice=nullptr;
         uint64_t spatialFence=0;
-        bool batchProduction=false;
+        bool batchProduction=false,verifiedMetalSelection=false;
+        uint32_t verifiedMetalCapacity=0;
+        spatial::MortonSnapshotRoute verifiedMetalRoute=spatial::MortonSnapshotRoute::Refused;
         GpuSceneInstance batchInstance{};
         GpuPassConfig batchView{};
         gfx::BufferHandle batchMetadata{};
