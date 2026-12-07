@@ -9,6 +9,24 @@ namespace aiverse::render::strata {
 inline constexpr uint32_t kMetalIcbMaxRoster=16;
 inline constexpr uint32_t kMetalIcbInvalidItem=UINT32_MAX;
 
+// A bounded immutable per-pass reservation mask. Ordinary batching may
+// never begin at or cross a reserved item; the individual route owns it.
+struct MetalIcbReservations {
+    uint32_t mask=0;
+    bool reserve(uint32_t item){
+        if(item>=kMetalIcbMaxRoster)return false;
+        const uint32_t bit=uint32_t(1)<<item;
+        if(mask&bit)return false;
+        mask|=bit;return true;
+    }
+    bool contains(uint32_t item)const{
+        return item<kMetalIcbMaxRoster&&(mask&(uint32_t(1)<<item));
+    }
+    bool canGroup(uint32_t first,uint32_t candidate)const{
+        return !contains(first)&&!contains(candidate);
+    }
+};
+
 // Borrowed identities, never retained by these pure admission predicates.
 struct MetalIcbRosterEntry {
     const void* source=nullptr;

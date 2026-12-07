@@ -108,3 +108,7 @@ The bounded exact identity and duplicate guards are now shared pure CPU predicat
 ## Stage 31A — explicit scene-owned Metal diagnostic packets
 
 GeometryScene can explicitly queue one staged rigid source per physical Metal frame after all original ModelDraw submissions. The owner retains a bounded shared mask and individual probe leases. Host selection/raster/cost gates remain independent; HLOD, portable aliases, temporal and auxiliary configurations stay ordinary. Shutdown settles the probe owner before metadata and source models. No automatic production routing.
+
+## Stage 31B — ordinary batching reservation barriers
+
+Main opaque queued original item indices reserve their individual route. Direct instancing and CPU MDI may group ordinary items only until a reserved original, including isolated host fallback of a reserved item. Auxiliary passes retain the original grouping rules. Mixed CPU/ICB passes do not train the CPU-only adaptive comparison. Generic GPU grouping is still bypassed for the frame when any explicit probe prepares. No physical performance claim.

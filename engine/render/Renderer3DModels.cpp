@@ -42,8 +42,8 @@
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
 #include "StrataGpuCulling.h"
 #include "StrataMetalIcbProbe.h"
-#include "StrataMetalIcbRoster.h"
 #endif
+#include "StrataMetalIcbRoster.h"
 #include "GiMainCpuBridge.h"
 #include "GiMainGpuBridge.h"
 #include "GiTextureBudget.h"
@@ -4921,9 +4921,6 @@ bool Renderer3D::strataMetalIcbItemEligible(uint32_t item,const strata::StrataMe
     if(!dev_||!dev_->gpuHealthy()||
        !dev_->supportsGpuEncodedIcb()||dev_->info().backend!=gfx::Backend::Metal||
        item!=q.item||item>=modelItems_.size()||modelItems_.size()!=q.rosterSize||
-       // First multi-item tier requires explicit ordinary single-draw mode.
-       // No CPU/GPU batch may consume a later queued item before its turn.
-       (q.rosterSize>1&&(modelInstancingEnabled_||modelMultiDrawEnabled_||gpuAuthoredDrawEnabled_))||
        !geometryMainView_||auxiliaryModelPass_||macroReceiverMrtPass_||
        quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
        modelEnvironment_.valid()||dynamicGiAtlas_.valid()||modelVirtualTextureResolver_||
@@ -5012,7 +5009,9 @@ bool Renderer3D::submitStrataMetalIcbProbe(uint32_t item,int phase){
     }
     ++modelStats_.strataMetalIcbSubmitted;
     recordModelSubmission(modelItems_[item],phase,ModelSubmissionKind::GpuIcb,currentPipe_);
-    lastItem_=&modelItems_[item];
+    // Native ICB may change pipeline/argument-buffer state. Force the
+    // next ordinary draw to rebind rather than inherit that state.
+    currentPipe_={};lastItem_=nullptr;
     ++drawCalls_;++profile_.draws[size_t(phase)];++profile_.instances[size_t(phase)];
     return true;
 #else
@@ -5042,8 +5041,8 @@ void Renderer3D::prepareGpuModelDraws() {
     gpuModelSlots_.clear();
     gpuModelRecords_.clear();
     // Experimental per-item requests are exclusive with generic GPU
-    // grouping when any candidate prepares. Multi-item mode is explicitly
-    // limited to ordinary single-draw policy; default routing is unchanged.
+    // grouping when any candidate prepares. CPU batching remains legal
+    // between individually reserved original items. Default is unchanged.
     if(prepareStrataMetalIcbProbe())return;
     // Dynamic probe GI uses the ICB argument-buffer tex13 and inherited U6.
     // Baked lightmaps/probes and deforming/graph models keep their own fallback.
@@ -6676,13 +6675,20 @@ void Renderer3D::renderModels(int phase) {
                materialGroup[xIndex] == materialGroup[yIndex] && x.baked == y.baked && bx == by && x.gi == y.gi && x.lmPage == y.lmPage &&
                (x.flags & (kDrawFadeDepth | kDrawTransparent | kDrawActorReveal)) == (y.flags & (kDrawFadeDepth | kDrawTransparent | kDrawActorReveal));
     };
+    // Reserve queued originals in the actual main opaque pass only. This
+    // does not change order_, source identities or any auxiliary passes.
+    strata::MetalIcbReservations strataReservations;
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!aoReplayCapture_&&!aoReplayExecuting_)
+        for(const auto& q:strataMetalIcbRequests_)strataReservations.reserve(q->item);
+#endif
     // Share exact ordinary CPU instance grouping, including the original
     // sorted order and hardware instance limit, with the native MRT path.
     auto directBatchEnd=[&](size_t i){
         size_t j=i+1;
-        if(batchable(modelItems_[order_[i]]))
+        if(!strataReservations.contains(order_[i])&&batchable(modelItems_[order_[i]]))
             while(j<order_.size()&&j-i<size_t(instanceLimit_)&&batchable(modelItems_[order_[j]])&&
-                  sameBatch(order_[i],order_[j]))++j;
+                  strataReservations.canGroup(order_[i],order_[j])&&sameBatch(order_[i],order_[j]))++j;
         return j;
     };
     // Invariant across all model batches in this pass. Avoid environment
@@ -6716,7 +6722,7 @@ void Renderer3D::renderModels(int phase) {
     const bool autoCpuLearn = autoBatchCpu && phase <= 1 &&
         !auxiliaryModelPass_ && geometryMainView_ &&
         // GPU ICB covers opaque only; shadow CPU samples remain valid.
-        (phase == 0 || gpuEncodedBatches_.empty()) &&
+        (phase == 0 || (gpuEncodedBatches_.empty()&&!strataReservations.mask)) &&
         modelMultiDrawEnabled_ &&
         order_.size() >= autoCpuMdiMinimum;
     // Non-learning passes (auxiliary/non-main views, opaque next to GPU
@@ -6735,7 +6741,7 @@ void Renderer3D::renderModels(int phase) {
     // or teach adaptive policies with speculative groups.
     const auto mdiFirstEligible=[&](uint32_t firstIndex){
         const auto& first=modelItems_[firstIndex];
-        return !first.vertexOverride.valid() && !first.model->geometry &&
+        return !strataReservations.contains(firstIndex)&&!first.vertexOverride.valid() && !first.model->geometry &&
                 first.gi == 0 && !first.materialRole && !first.shadowRole &&
                 !first.baked && first.joints < 0 && first.morph < 0 &&
                 !first.paletteMaterials && first.tint.w >= .99f&&
@@ -6743,7 +6749,7 @@ void Renderer3D::renderModels(int phase) {
     };
     const auto mdiCompatible=[&](uint32_t firstIndex,uint32_t candidateIndex,bool pooledStatic){
         const auto& first=modelItems_[firstIndex];const auto& y=modelItems_[candidateIndex];
-        return (!pooledStatic ||
+        return strataReservations.canGroup(firstIndex,candidateIndex)&&(!pooledStatic ||
             (staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
              eligibleStaticPage(y) &&
              (first.model == y.model ||
