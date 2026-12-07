@@ -416,6 +416,57 @@ public:
     bool restoreCommandSequences(const std::map<uint64_t,uint64_t>& saved){
         return commandAuthority_?commandAuthority_->restoreSequences(saved):saved.empty();
     }
+    // Content-bound checkpoint envelope. ECS bodies/markers and their
+    // physics shapes must be saved in the same world-owner phase by their
+    // existing owners. Transient SpatialWorld generations are not persisted.
+    struct BuildingAuthoredLiftCheckpoint {
+        uint32_t schema=1;
+        uint64_t sceneId=0;
+        std::string resourceIdentity;
+        BuildingCirculationCheckpoint circulation;
+        std::map<uint64_t,uint64_t> appliedRevisions;
+        std::map<uint64_t,Vec3> riderPositions;
+    };
+    bool captureAuthoredCheckpoint(BuildingAuthoredLiftCheckpoint& out)const{
+        if(!ecs_||!scene_.authoredFrame()||!lastPublishComplete_||
+           scene_.authoredResourceIdentity().empty())return false;
+        BuildingAuthoredLiftCheckpoint staged;
+        staged.sceneId=sceneId_;
+        staged.resourceIdentity=scene_.authoredResourceIdentity();
+        if(!scene_.host().captureCheckpoint(staged.circulation)||
+           !validatePassengers(*ecs_,sceneId_,staged.circulation))return false;
+        for(const auto& [key,feature]:staged.circulation.riders){
+            (void)feature;
+            const auto actor=Entity::fromPacked(key);
+            const auto* marker=ecs_->tryGet<BuildingLiftPassenger>(actor);
+            const auto* body=ecs_->tryGet<Body>(actor);
+            if(!marker||!body)return false;
+            staged.appliedRevisions.emplace(key,marker->lastAppliedRevision);
+            staged.riderPositions.emplace(key,body->pos);
+        }
+        out=std::move(staged);return true;
+    }
+    static bool validateAuthoredCheckpoint(World& ecs,const Json& doc,uint64_t sceneId,
+                                           const BuildingAuthoredLiftCheckpoint& saved){
+        if(saved.schema!=1||!sceneId||saved.sceneId!=sceneId||
+           saved.resourceIdentity!=doc.dump(0)||
+           saved.appliedRevisions.size()!=saved.circulation.riders.size()||
+           saved.riderPositions.size()!=saved.circulation.riders.size()||
+           !validatePassengers(ecs,sceneId,saved.circulation))return false;
+        for(const auto& [key,feature]:saved.circulation.riders){
+            (void)feature;
+            const auto actor=Entity::fromPacked(key);
+            const auto* marker=ecs.tryGet<BuildingLiftPassenger>(actor);
+            const auto* body=ecs.tryGet<Body>(actor);
+            const auto rev=saved.appliedRevisions.find(key);
+            const auto pos=saved.riderPositions.find(key);
+            if(!marker||!body||rev==saved.appliedRevisions.end()||
+               pos==saved.riderPositions.end()||rev->second!=marker->lastAppliedRevision||
+               pos->second.x!=body->pos.x||pos->second.y!=body->pos.y||
+               pos->second.z!=body->pos.z)return false;
+        }
+        return true;
+    }
     bool captureCheckpoint(BuildingCirculationCheckpoint& out)const{
         if(!ecs_||!scene_.attached()||scene_.faulted()||!lastPublishComplete_)
             return false;
