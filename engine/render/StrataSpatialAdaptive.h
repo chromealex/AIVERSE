@@ -97,7 +97,10 @@ public:
         if(!legacy(d,packet.metadata,instances,pass,baseline)||
            !spatial_.dispatch(d,owner,key,model,asset,instances,pass,scene,sourceEpoch,true,filtered)||
            !baseline.valid()||!filtered.valid()||!filtered.spatialPrefilterApplied||
-           filtered.indirect.valid())return false;
+           filtered.indirect.valid()){
+            timing_.reset(d);spatial_.invalidate();lastTrial_=lastBaseline_=0;
+            return false;
+        }
         auto state=std::make_shared<SpatialParityReadbacks>();
         const bool a=legacy_.requestReadback(d,baseline,[state](GpuSelectionReadback r){
             state->legacy=std::move(r);state->legacyReady=true;
@@ -105,7 +108,10 @@ public:
         const bool b=spatial_.requestReadback(d,filtered,[state](GpuSelectionReadback r){
             state->filtered=std::move(r);state->filteredReady=true;
         });
-        if(!a||!b)return false;
+        if(!a||!b){
+            timing_.reset(d);spatial_.invalidate();lastTrial_=lastBaseline_=0;
+            return false;
+        }
         parityReport_.status=SpatialParityStatus::Pending;
         parityReport_.route=filtered.spatialMaintenance;
         parityPacket_=std::move(packet);parityPass_=pass;
@@ -136,7 +142,9 @@ public:
            parityPacket_.metadata!=owner.findCasterMetadata(key,model,asset)||
            !owner.indexBinding(key,model,binding)||binding.firstIndex!=parityFirstIndex_){
             parityReport_.status=SpatialParityStatus::Expired;
-            clearParityProbe();return parityReport_;
+            clearParityProbe();
+            timing_.reset(d);spatial_.invalidate();lastTrial_=lastBaseline_=0;
+            return parityReport_;
         }
         if(!spatial::mortonSnapshotFenceReady(parityReport_.fence,d.gpuCompletedFence())||
            !pendingParity_->legacyReady||!pendingParity_->filteredReady)return parityReport_;
