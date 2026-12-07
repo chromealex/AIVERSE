@@ -82,19 +82,24 @@ export class PanelInput {
       this.push({cancel:false,buttons:this.buttons,keys:[...this.held]});
     };
     const cancel=()=>this.cancel();
-    const lost=()=>{if(this.buttons)this.cancel();};
+    const pointerCancel=(e:PointerEvent)=>{
+      if(this.pointerId===e.pointerId)this.cancel();
+    };
+    const lost=(e:PointerEvent)=>{
+      if(this.pointerId===e.pointerId&&this.buttons)this.cancel();
+    };
     const menu=(e:Event)=>e.preventDefault();
     const keyDown=key(true),keyUp=key(false);
     const add=(type:string,fn:EventListener,opts?:AddEventListenerOptions)=>element.addEventListener(type,fn,opts);
     add('pointerdown',down as EventListener);add('pointermove',pointer as EventListener);add('pointerup',pointer as EventListener);
-    add('pointercancel',cancel);add('lostpointercapture',lost);
+    add('pointercancel',pointerCancel as EventListener);add('lostpointercapture',lost as EventListener);
     add('wheel',wheel as EventListener,{passive:false});add('keydown',keyDown as EventListener);add('keyup',keyUp as EventListener);
     add('blur',cancel);add('contextmenu',menu);
     window.addEventListener('blur',cancel);
     if(this.options.gestureOnly)this.cancel(); // neutral handshake for a newly delivered frame
     return ()=>{
       element.removeEventListener('pointerdown',down as EventListener);element.removeEventListener('pointermove',pointer as EventListener);
-      element.removeEventListener('pointerup',pointer as EventListener);element.removeEventListener('pointercancel',cancel);element.removeEventListener('lostpointercapture',lost);
+      element.removeEventListener('pointerup',pointer as EventListener);element.removeEventListener('pointercancel',pointerCancel as EventListener);element.removeEventListener('lostpointercapture',lost as EventListener);
       element.removeEventListener('wheel',wheel as EventListener);element.removeEventListener('keydown',keyDown as EventListener);
       element.removeEventListener('keyup',keyUp as EventListener);element.removeEventListener('blur',cancel);
       element.removeEventListener('contextmenu',menu);window.removeEventListener('blur',cancel);
