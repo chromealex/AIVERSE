@@ -728,6 +728,10 @@ public:
     // the complete authored world. A host must separately certify coverage
     // and absence of duplicate near-forest casters.
     uint64_t sunVsmCoverageSourceRevision()const noexcept{return sourceRevision_;}
+    bool sunVsmCrossfadeActive()const{
+        return transition_.model&&transitionRevision_==sourceRevision_&&
+            settings_.regionTransitionMs&&activeCell_&&transitionFraction()<1.f;
+    }
     bool sunVsmResidentCasterBounds(ForestRenderOriginCm origin,
             render::SunVsmWorldBounds& out) const {
         if(!lumaForestCasterReady()||!activeBake_||!activeCell_||!requestedCell_||
@@ -785,6 +789,7 @@ public:
         ForestRenderOriginCm origin{};
         render::SunVsmWorldBounds actual{};
         std::vector<render::SunVsmWorldBounds> omitted;
+        bool crossfade=false;
     };
     bool prepareSunVsmCoverage(render::SunVsmEnvelopeBuilder& envelope,
             const render::Renderer3D& renderer,const gfx::Device& device,
@@ -793,8 +798,20 @@ public:
         receipt={};
         const std::array<int64_t,3> rebase{origin.x,origin.y,origin.z};
         render::SunVsmWorldBounds actual;
-        if(!device.gpuSubmissionFence()||!renderer.modelPacketDeviceMatches(device)||
-           !sunVsmResidentCasterBounds(origin,actual)||
+        if(!device.gpuSubmissionFence()||!renderer.modelPacketDeviceMatches(device))return envelope.reject();
+        // Both fading forest draws explicitly disable casting in the ordinary
+        // path. Mark ALL Horizon groups unavailable during the transition;
+        // never publish a false empty or double-caster page.
+        if(sunVsmCrossfadeActive()){
+            if(!model_||origin.y!=0)return envelope.reject();
+            std::vector<render::SunVsmWorldBounds> omitted;
+            if(!catalog.plan(sourceRevision_,rebase,std::span<const uint64_t>{},envelope,omitted))return false;
+            receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
+                sourceRevision_,model_->geometryRevision,model_->materialRevision,
+                lumaPresentationRevision_,origin,{},std::move(omitted),true};
+            return true;
+        }
+        if(!sunVsmResidentCasterBounds(origin,actual)||
            !catalog.containsResident(representedId,rebase,actual))return envelope.reject();
         std::vector<render::SunVsmWorldBounds> omitted;
         const std::array<uint64_t,1> represented{representedId};
@@ -818,13 +835,15 @@ public:
             prepared.origin.x==origin.x&&prepared.origin.y==origin.y&&prepared.origin.z==origin.z&&
             model_&&prepared.model==model_.get()&&prepared.source==sourceRevision_&&
             prepared.geometry==model_->geometryRevision&&prepared.material==model_->materialRevision&&
-            prepared.presentation==lumaPresentationRevision_&&sunVsmResidentCasterBounds(origin,actual)&&
-            render::sunVsmSamePoint(actual.lo,prepared.actual.lo)&&
-            render::sunVsmSamePoint(actual.hi,prepared.actual.hi);
+            prepared.presentation==lumaPresentationRevision_&&
+            (prepared.crossfade?sunVsmCrossfadeActive():
+                (sunVsmResidentCasterBounds(origin,actual)&&
+                 render::sunVsmSamePoint(actual.lo,prepared.actual.lo)&&
+                 render::sunVsmSamePoint(actual.hi,prepared.actual.hi)));
         if(ok)for(const auto& box:prepared.omitted)
             if(!renderer.excludeSunVsmCasterSource(box.lo,box.hi)){ok=false;break;}
         if(!ok)renderer.rejectSunVsmCasterSource();
-        submit(renderer,origin,ok);
+        submit(renderer,origin,ok&&!prepared.crossfade);
         return ok;
     }
 

@@ -389,6 +389,9 @@ int main() {
         std::vector<aiverse::render::SunVsmWorldBounds> omitted;
         AIVERSE_TEST_CHECK(coverage.plan(7,origin,present,proof,omitted)&&omitted.size()==1);
         AIVERSE_TEST_CHECK(omitted[0].lo.x<=2.f&&omitted[0].hi.x>=3.f);
+        aiverse::render::SunVsmEnvelopeBuilder transition;
+        std::vector<aiverse::render::SunVsmWorldBounds> fading;
+        AIVERSE_TEST_CHECK(coverage.plan(7,origin,std::span<const uint64_t>{},transition,fading)&&fading.size()==2);
         AIVERSE_TEST_CHECK(coverage.containsResident(1,origin,{{0,0,0},{1,1,1}}));
         AIVERSE_TEST_CHECK(!coverage.containsResident(1,origin,{{0,0,0},{2,1,1}}));
         AIVERSE_TEST_CHECK(!coverage.containsResident(3,origin,{{0,0,0},{1,1,1}}));
