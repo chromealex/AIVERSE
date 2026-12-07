@@ -1,0 +1,175 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import { invoke } from '../bridge';
+import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool } from '../types';
+import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea } from '../ui';
+import './GameMarkup.css';
+
+type Tool=StudioMarkupTool|'redact';
+type Frame={epoch:string;serial:string;tick:string;width:number;height:number;image:string};
+type Preview={previewId:string;text:string;image:string};
+type DraftStroke={tool:Tool;points:StudioMarkupPoint[]};
+type Props={scope:StudioMarkupScope;onReady:(ready:boolean)=>void;onClosed:()=>void;onError:(error:string)=>void;onClose:()=>void};
+
+function frameFrom(v:StudioMarkupResult):Frame {
+  if(!v.active||!v.ready||!v.epoch||!v.serial||!v.tick||!v.image?.startsWith('data:image/png;base64,')||
+    !Number.isInteger(v.width)||!Number.isInteger(v.height)||!v.width||!v.height||
+    v.width<1||v.height<1||v.width>1280||v.height>1280)throw Error('Invalid native MARKUP frame');
+  return {epoch:v.epoch,serial:v.serial,tick:v.tick,width:v.width,height:v.height,image:v.image};
+}
+function pointOnImage(svg:SVGSVGElement,frame:Frame,x:number,y:number,clamp:boolean):StudioMarkupPoint|null {
+  const b=svg.getBoundingClientRect(),scale=Math.min(b.width/frame.width,b.height/frame.height);
+  if(!Number.isFinite(scale)||scale<=0)return null;
+  const w=frame.width*scale,h=frame.height*scale;
+  const u=(x-b.left-(b.width-w)/2)/w,v=(y-b.top-(b.height-h)/2)/h;
+  if(!clamp&&(u<0||u>1||v<0||v>1))return null;
+  return [Math.max(0,Math.min(1,u)),Math.max(0,Math.min(1,v))];
+}
+function markGraphic(s:DraftStroke,f:Frame,key:number,arrowId:string) {
+  const first=s.points[0],last=s.points[s.points.length-1];
+  const x=first[0]*f.width,y=first[1]*f.height,X=last[0]*f.width,Y=last[1]*f.height;
+  if(s.tool==='redact')return <rect key={key} className="game-markup__redaction" x={Math.min(x,X)} y={Math.min(y,Y)} width={Math.abs(X-x)} height={Math.abs(Y-y)}/>;
+  if(s.tool==='rectangle')return <rect key={key} x={Math.min(x,X)} y={Math.min(y,Y)} width={Math.abs(X-x)} height={Math.abs(Y-y)} vectorEffect="non-scaling-stroke"/>;
+  if(s.tool==='ellipse')return <ellipse key={key} cx={(x+X)/2} cy={(y+Y)/2} rx={Math.abs(X-x)/2} ry={Math.abs(Y-y)/2} vectorEffect="non-scaling-stroke"/>;
+  if(s.tool==='arrow')return <line key={key} x1={x} y1={y} x2={X} y2={Y} markerEnd={'url(#'+arrowId+')'} vectorEffect="non-scaling-stroke"/>;
+  return <polyline key={key} points={s.points.map(p=>p[0]*f.width+','+p[1]*f.height).join(' ')} vectorEffect="non-scaling-stroke"/>;
+}
+export default function GameMarkup({scope,onReady,onClosed,onError,onClose}:Props) {
+  const [frame,setFrame]=useState<Frame|null>(null);
+  const [tool,setTool]=useState<Tool>('rectangle');
+  const [strokes,setStrokes]=useState<StudioMarkupStroke[]>([]);
+  const [redactions,setRedactions]=useState<[StudioMarkupPoint,StudioMarkupPoint][]>([]);
+  const [comment,setComment]=useState(''),[terms,setTerms]=useState('');
+  const [active,setActive]=useState<DraftStroke|null>(null);
+  const [preview,setPreview]=useState<Preview|null>(null);
+  const [error,setError]=useState(''),[message,setMessage]=useState(''),[working,setWorking]=useState(false);
+  const drag=useRef<{pointer:number;stroke:DraftStroke}|null>(null);
+  const live=useRef(false),work=useRef(false);
+  const callbacks=useRef({onReady,onClosed,onError});callbacks.current={onReady,onClosed,onError};
+  const id=useId(),arrowId='markup-arrow-'+id.replace(/[^a-zA-Z0-9_-]/g,'');
+  useEffect(()=>{
+    live.current=true;
+    let stopped=false,inFlight=false,loaded=false;
+    const poll=async()=>{
+      if(stopped||inFlight)return;
+      inFlight=true;
+      try{
+        const result=await invoke('studio.gameMarkup',{...scope,action:'status'});
+        if(stopped)return;
+        if(!result.active){if(result.error)callbacks.current.onError(result.error);callbacks.current.onClosed();return;}
+        if(result.error)callbacks.current.onError(result.error);
+        if(!result.ready&&loaded){loaded=false;setFrame(null);setPreview(null);callbacks.current.onReady(false);}
+        if(result.ready&&!loaded){
+          const value=frameFrom(await invoke('studio.gameMarkup',{...scope,action:'frame'}));
+          if(stopped)return;
+          loaded=true;setFrame(value);callbacks.current.onReady(true);
+        }
+      }catch(e){if(!stopped)callbacks.current.onError(String(e));}
+      finally{inFlight=false;}
+    };
+    void poll();const timer=window.setInterval(()=>void poll(),600);
+    return ()=>{stopped=true;live.current=false;window.clearInterval(timer);};
+  },[scope]);
+  const invalidate=()=>{setPreview(null);setMessage('');setError('');};
+  const pointerDown=(e:ReactPointerEvent<SVGSVGElement>)=>{
+    if(!frame||work.current||drag.current||e.button!==0||
+      (tool==='redact'?redactions.length>=32:strokes.length>=128))return;
+    const point=pointOnImage(e.currentTarget,frame,e.clientX,e.clientY,false);
+    if(!point)return;
+    e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+    invalidate();
+    const stroke={tool,points:[point]};drag.current={pointer:e.pointerId,stroke};setActive(stroke);
+  };
+  const append=(e:ReactPointerEvent<SVGSVGElement>)=>{
+    const d=drag.current;if(!frame||!d||d.pointer!==e.pointerId)return;
+    const p=pointOnImage(e.currentTarget,frame,e.clientX,e.clientY,true);if(!p)return;
+    const last=d.stroke.points[d.stroke.points.length-1];
+    if(last[0]===p[0]&&last[1]===p[1])return;
+    const points=d.stroke.tool==='pen'?(d.stroke.points.length<1024?[...d.stroke.points,p]:d.stroke.points):[d.stroke.points[0],p];
+    d.stroke={tool:d.stroke.tool,points};setActive(d.stroke);
+  };
+  const finish=(e:ReactPointerEvent<SVGSVGElement>)=>{
+    if(drag.current?.pointer!==e.pointerId)return;
+    append(e);
+    const s=drag.current.stroke;drag.current=null;setActive(null);
+    const a=s.points[0],b=s.points[s.points.length-1];
+    if(s.points.length<2)return;
+    if(s.tool==='redact'){
+      if(a[0]!==b[0]&&a[1]!==b[1])setRedactions(v=>[...v,[a,b]]);
+    }else if(s.points.some(p=>p[0]!==a[0]||p[1]!==a[1])){
+      const completed:StudioMarkupStroke={tool:s.tool,points:s.points};
+      setStrokes(v=>[...v,completed]);
+    }
+  };
+  const cancel=(e:ReactPointerEvent<SVGSVGElement>)=>{
+    if(drag.current?.pointer===e.pointerId){drag.current=null;setActive(null);}
+  };
+  const review=async()=>{
+    if(!frame||work.current||drag.current||!comment.trim()||!strokes.length)return;
+    work.current=true;setWorking(true);invalidate();
+    try{
+      const r=await invoke('studio.gameMarkup',{...scope,action:'preview',draft:{epoch:frame.epoch,serial:frame.serial,strokes,comment,redactions,terms}});
+      if(!r.previewId||typeof r.text!=='string'||!r.image?.startsWith('data:image/png;base64,'))throw Error('Invalid native export preview');
+      if(live.current)setPreview({previewId:r.previewId,text:r.text,image:r.image});
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  const copy=async(action:'copyText'|'copyImage')=>{
+    if(!preview||work.current)return;work.current=true;setWorking(true);setError('');setMessage('');
+    try{const r=await invoke('studio.gameMarkup',{...scope,action,previewId:preview.previewId});
+      if(live.current)setMessage(r.message||'Clipboard result unavailable');
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  if(!frame)return null;
+  return <section className="game-markup" data-native-overlay role="region" aria-label="Game frame markup">
+    <div className="game-markup__toolbar au-row">
+      <strong>MARKUP · tick {frame.tick}</strong>
+      {(['pen','rectangle','ellipse','arrow','redact'] as const).map(t=>
+        <StudioButton key={t} size="sm" variant={tool===t?'primary':'secondary'} aria-pressed={tool===t}
+          disabled={working||!!active} onClick={()=>setTool(t)}>{t==='redact'?'Redact':t[0].toUpperCase()+t.slice(1)}</StudioButton>)}
+      <StudioButton size="sm" disabled={working||!!active||!strokes.length} onClick={()=>{invalidate();setStrokes(v=>v.slice(0,-1));}}>Undo mark</StudioButton>
+      <StudioButton size="sm" disabled={working||!!active||!redactions.length} onClick={()=>{invalidate();setRedactions(v=>v.slice(0,-1));}}>Undo redaction</StudioButton>
+      <StudioButton size="sm" disabled={working} onClick={onClose}>Close</StudioButton>
+    </div>
+    <div className="game-markup__image">
+      <svg viewBox={'0 0 '+frame.width+' '+frame.height} preserveAspectRatio="xMidYMid meet" aria-label="Captured game frame, draw to annotate"
+        onPointerDown={pointerDown} onPointerMove={append} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+        <defs><marker id={arrowId} markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto-start-reverse"><path className="game-markup__arrow" d="M0 0 L6 3 L0 6 Z"/></marker></defs>
+        <image href={frame.image} width={frame.width} height={frame.height} preserveAspectRatio="none"/>
+        <g className="game-markup__marks">
+          {strokes.map((s,i)=>markGraphic(s,frame,i,arrowId))}
+          {redactions.map((p,i)=>markGraphic({tool:'redact',points:p},frame,128+i,arrowId))}
+          {active&&markGraphic(active,frame,200,arrowId)}
+        </g>
+      </svg>
+    </div>
+    <div className="game-markup__details au-stack">
+      <StudioField label="Comment" htmlFor={id+'-comment'}>
+        <StudioTextarea id={id+'-comment'} value={comment} disabled={working} maxLength={8192} rows={2}
+          onChange={e=>{invalidate();setComment(e.target.value);}} placeholder="What should the agent investigate?"/>
+      </StudioField>
+      <StudioField label="Scrub words (comma-separated)" htmlFor={id+'-terms'}>
+        <StudioInput id={id+'-terms'} value={terms} disabled={working} maxLength={4096}
+          onChange={e=>{invalidate();setTerms(e.target.value);}} placeholder="Names or project terms to redact"/>
+      </StudioField>
+      <div className="au-row">
+        <StudioButton variant="primary" loading={working} disabled={working||!!active||!strokes.length||!comment.trim()||new TextEncoder().encode(comment).length>8192} onClick={()=>void review()}>Review export</StudioButton>
+        <span>{strokes.length}/128 marks · {redactions.length}/32 redactions</span>
+      </div>
+      {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+      {message&&<StudioAlert>{message}</StudioAlert>}
+      {preview&&<>
+        <StudioAlert>Review the exact exported image and text. Copying is local and does not send anything to an agent or resume the game.</StudioAlert>
+        <img className="game-markup__preview" src={preview.image} alt="Redacted annotated export preview"/>
+        <StudioField label="Agent task" htmlFor={id+'-export'}>
+          <StudioTextarea id={id+'-export'} readOnly value={preview.text} rows={5}/>
+        </StudioField>
+        <div className="au-row">
+          <StudioButton disabled={working} onClick={()=>void copy('copyText')}>Copy text</StudioButton>
+          <StudioButton disabled={working} onClick={()=>void copy('copyImage')}>Copy image</StudioButton>
+        </div>
+      </>}
+    </div>
+  </section>;
+}
