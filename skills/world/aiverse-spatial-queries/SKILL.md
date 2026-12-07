@@ -161,3 +161,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 33D — shared GPU Morton key and merge source
 `MortonKeyMergeShader.h` provides a portable shader fragment for 10-bit axis interleave, lexicographic Morton/ordinal ordering and offset-aware independent merge ranks. Caller supplies sorted runs, unique ordinals, positive power-of-two width, bounded count, disjoint validated buffers and element bases. SPATIUM uses zero bases; LumaWeave AO uses existing regional offsets. Do not replace owner centroid quantization, tree topology, layout or RHI lifetime. CPU reference and source assembly checks authored; shader compile/native parity pending.
+
+## SPATIUM Stage 34A — AI sight and navigation grid
+Senses uses shared CPU `Bvh<3,size_t>` of immutable sorted target ordinals for broad-phase sight, with a conservative Q16 rounding margin and ordered candidates. No change to exact sensing, LOS/budget order, authoritative state or callback semantics. Small rosters retain the original scan. `IntegerCellRange.h::boundedOriginCell` checks finite half-open grid coordinates without signed subtraction overflow; NavMesh also shares inclusive X-fastest dirty-tile traversal. Keep path graphs, stacked spans and A*/funnel in navigation. Authored parity tests; C++/native runs pending.

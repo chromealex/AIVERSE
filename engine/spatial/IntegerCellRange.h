@@ -10,6 +10,17 @@ namespace aiverse::spatial {
 inline constexpr int64_t integerCellFloor(int64_t value,int64_t span) noexcept {
     return value/span-(value%span<0?1:0);
 }
+// Half-open finite grid with an arbitrary signed origin. Check position
+// before subtraction; unsigned difference handles the full int64 domain.
+// Refusal preserves the output, including for invalid extent/span.
+inline constexpr bool boundedOriginCell(int64_t value,int64_t origin,int64_t span,
+                                         int32_t extent,int32_t& cell) noexcept {
+    if(span<=0||extent<=0||value<origin)return false;
+    const uint64_t delta=uint64_t(value)-uint64_t(origin);
+    const uint64_t index=delta/uint64_t(span);
+    if(index>=uint64_t(extent))return false;
+    cell=int32_t(index);return true;
+}
 template<size_t N>
 size_t boundedCellRange(const std::array<int64_t,N>& min,
                         const std::array<int64_t,N>& max,int64_t span,

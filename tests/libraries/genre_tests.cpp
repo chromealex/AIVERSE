@@ -912,6 +912,37 @@ void losOrder(){
     c.sight.maxQueries=3;calls.clear();SensesState b;
     auto limited=stepSenses(c,d,b,0,in,[&](const SenseAgent& o,const SenseTarget& t){calls.emplace_back(o.id,t.id);return true;},[](const SenseAgent&,const NoiseEvent&){return 1000;});
     SCHECK(limited&&calls.size()==3&&calls.back()==std::make_pair<int64_t,int64_t>(3,10)&&limited->losSkipped==1&&!seen(*limited,3,20));
+    // Force indexed sight, with shuffled IDs, far targets, fixed rounding
+    // boundaries and a deliberately exhausted LOS budget. Brute-force
+    // sampleSight is the pre-migration oracle for the ordered callbacks.
+    for(const auto range:{Fixed{},Fixed::fromRaw(1),2_fx,20_fx,100000_fx}){
+        SensesConfig cfg;cfg.sight.nearRange=range;cfg.sight.range=range;
+        cfg.sight.peripheralRange=range;cfg.sight.halfAngle=Fixed::fromRatio(1,2);
+        cfg.sight.peripheralHalfAngle=cfg.sight.halfAngle;cfg.sight.maxQueries=7;
+        SensesInput fixture;fixture.observers={agent(3,1,{}),agent(1,1,{{},-1_fx,{}})};
+        fixture.observers[1].eyeHeight=1_fx;
+        for(int64_t i=0;i<128;++i){
+            const auto z=i<16?Fixed::fromRaw(i-8):Fixed::fromInt(i*17-900);
+            fixture.targets.push_back(target(100+i,2,{{},{},z}));
+        }
+        for(int64_t j=-2;j<=2;++j){
+            const auto z=Fixed::fromRaw(range.raw+j);
+            if(z<=100000_fx)fixture.targets.push_back(target(500+j,2,{{},{},z}));
+        }
+        std::reverse(fixture.targets.begin(),fixture.targets.end());
+        auto ordered=fixture.targets;std::sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+        std::vector<std::pair<int64_t,int64_t>> expected,actual;
+        uint32_t skipped=0;
+        for(const auto& observer:{fixture.observers[1],fixture.observers[0]})
+            for(const auto& t:ordered)if(sampleSight(cfg.sight,observer,t).strength>=cfg.sight.minMilli){
+                if(expected.size()<cfg.sight.maxQueries)expected.emplace_back(observer.id,t.id);else ++skipped;
+            }
+        SensesState state;
+        auto report=stepSenses(cfg,d,state,0,fixture,[&](const auto& o,const auto& t){
+            actual.emplace_back(o.id,t.id);return true;
+        },[](const SenseAgent&,const NoiseEvent&){return 1000;});
+        SCHECK(report&&actual==expected&&report->losQueries==expected.size()&&report->losSkipped==skipped);
+    }
 }
 void hearing(){
     SensesConfig c;SenseDefinitions d;SensesInput in;in.observers={agent(1,1,{}),agent(2,1,{{},{},-1_fx})};

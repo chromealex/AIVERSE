@@ -7,6 +7,7 @@
 // It never moves agents. Fixed math, integer ticks, deterministic order (stable ascending IDs).
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
+#include "engine/spatial/Bvh.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -339,11 +340,40 @@ std::optional<SensesReport> stepSenses(const SensesConfig& c,const SenseDefiniti
             if(t.exitHiding||away){event(SenseEventKind::HidingExited,0,t.id,h->second.spot,away&&!t.exitHiding);s.hiding.erase(h);}
         }
     }
-    // Sight.
+    // Sight. A temporary CPU index of the immutable, ID-sorted input
+    // reduces exact samples without changing callback/budget order.
+    using SightTree=aiverse::lib::algorithms::Bvh<3,std::size_t>;
+    const bool indexed=in.targets.size()>=32&&in.observers.size()>=2;
+    SightTree sightTree;
+    std::vector<std::size_t> candidates;
+    if(indexed){
+        std::vector<SightTree::Entry> points;
+        points.reserve(in.targets.size());
+        for(std::size_t i=0;i<in.targets.size();++i){
+            const auto p=in.targets[i].position;
+            const SightTree::Point rawPoint{p.x.raw,p.y.raw,p.z.raw};
+            points.push_back({i,{rawPoint,rawPoint}});
+        }
+        sightTree.build(points);
+    }else{
+        candidates.reserve(in.targets.size());
+        for(std::size_t i=0;i<in.targets.size();++i)candidates.push_back(i);
+    }
+    // Fixed Q16 products truncate by <1 raw squared unit per axis.
+    // fxSqrt floors, including its large-value path (<256 raw units).
+    // For validated poses/ranges, a one-metre expansion more than covers
+    // both roundoffs, even at zero range. The exact sample remains authoritative.
+    const int64_t radius=fxMax(c.sight.range,c.sight.peripheralRange).raw+Fixed::kOne;
     std::vector<std::pair<int64_t,int64_t>> saw; // (target, observer)
     for(const auto& o:in.observers){
         if(!o.sightMilli)continue;
-        for(const auto& t:in.targets){
+        if(indexed){
+            const auto p=eyeOf(o);
+            sightTree.query({{p.x.raw-radius,p.y.raw-radius,p.z.raw-radius},
+                             {p.x.raw+radius,p.y.raw+radius,p.z.raw+radius}},candidates);
+        }
+        for(const auto i:candidates){
+            const auto& t=in.targets[i];
             if(t.id==o.id||!hostile(o.team,t.team))continue;
             if(auto h=s.hiding.find(t.id);h!=s.hiding.end()&&!sensesContains(h->second.revealedTo,o.id))continue;
             auto sample=sampleSight(c.sight,o,t);if(sample.strength<c.sight.minMilli)continue;
