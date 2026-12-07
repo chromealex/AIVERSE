@@ -46,5 +46,13 @@ int main(){
                          R"({"triggers":[{"actions":[{"type":"script","fn":"event"}]}]})",
                          R"({"raid":{"points":[{"fn":"veto"}]}})"})
         if(!userScriptsModuleUsed(Json::parse(json)))return 13;
-    std::cout<<"PASS progression, built-in computer player, actor, voxel, direct-control and user-script module evidence\n";
+    using aiverse::build::raidModuleUsed;
+    using aiverse::build::raidMapModuleUsed;
+    for(const char* json:{"{}",R"({"raid":null,"items":[]})",R"({"inventory":{}})"})
+        if(raidModuleUsed(Json::parse(json))||raidMapModuleUsed(Json::parse(json)))return 14;
+    for(const char* json:{"null",R"({"raid":{}})",R"({"raid":false})",R"({"raid":[]})"})
+        if(!raidModuleUsed(Json::parse(json))||!raidMapModuleUsed(Json::parse(json)))return 15;
+    for(const char* json:{R"({"generate":{}})",R"({"world":{"bodies":[{"generate":{}}]}})"})
+        if(!raidMapModuleUsed(Json::parse(json)))return 16;
+    std::cout<<"PASS progression, built-in computer player, actor, voxel, direct-control, user-script and raid module evidence\n";
 }

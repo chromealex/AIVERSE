@@ -6,6 +6,16 @@ namespace aiverse::build {
 // Any non-null block requires the real module, including malformed data:
 // let the full parser report the original error rather than prune it.
 // The direct-control simulation is separate from shared input math.
+// Match lifecycle is authored in rules, with optional map-level overrides.
+inline bool raidModuleUsed(const Json& rules) {
+    return !rules.isObject()||!rules["raid"].isNull();
+}
+inline bool raidMapModuleUsed(const Json& map) {
+    if(raidModuleUsed(map)||!map["generate"].isNull())return true;
+    for(const auto& body:map["world"]["bodies"].items())
+        if(!body["generate"].isNull())return true;
+    return false;
+}
 inline bool directControlModuleUsed(const Json& rules) {
     return !rules.isObject()||!rules["topDown"].isNull();
 }

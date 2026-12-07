@@ -10,6 +10,9 @@ on:
       - 'engine/game/ScriptEngine.cpp'
       - 'engine/game/Script.h'
       - 'engine/game/UserScriptEvidence.h'
+      - 'engine/game/Raid*.cpp'
+      - 'engine/game/Raid*.h'
+      - 'engine/game/disabled/Raid.cpp'
       - 'engine/game/disabled/ComputerPlayer.cpp'
       - 'engine/game/ComputerPlayer*.cpp'
       - 'engine/game/ComputerPlayer.h'
@@ -76,6 +79,12 @@ jobs:
           cmake --build build/web --target aiverse_client
           test -s build/web/index.wasm
           node platform/web/smoke.mjs build/web direct-control-off-smoke
+      - name: Link and smoke with raid lifecycle also disabled
+        run: |
+          cmake -S . -B build/web -DAIVERSE_GAME_WITH_RAID=OFF
+          cmake --build build/web --target aiverse_client
+          test -s build/web/index.wasm
+          node platform/web/smoke.mjs build/web raid-off-smoke
       - name: Link with user script dispatch also disabled (stock Lua retained)
         run: |
           cmake -S . -B build/web -DAIVERSE_GAME_WITH_USER_SCRIPTS=OFF
