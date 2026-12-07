@@ -130,6 +130,17 @@ public:
     }
     // Native owner opt-in; admission and actor collision synchronization
     // are responsibilities of the existing ECS/physics owner.
+    // Optional native physics owner integration. Stage must be read-only;
+    // committed must not throw and refreshes the owner's collider leases.
+    using PassengerBoxStage=std::function<bool(const world::SpatialWorld&,
+        const std::map<uint64_t,uint32_t>&,int64_t,std::vector<world::BoxUpdate>&)>;
+    using PassengerBoxCommitted=std::function<void(const world::SpatialWorld&,
+        const std::vector<world::BoxUpdate>&)>;
+    bool configureAuthoredPassengerPhysics(PassengerBoxStage stage,PassengerBoxCommitted committed){
+        if(!authored_||faulted_||!host_.riderBindings().empty()||!stage||!committed)return false;
+        passengerBoxStage_=std::move(stage);passengerBoxCommitted_=std::move(committed);
+        return true;
+    }
     bool enableAuthoredPassengers(){
         if(!authored_||faulted_||!host_.riderBindings().empty())return false;
         authoredPassengers_=true;return true;
@@ -233,24 +244,34 @@ public:
                 auto step=budget(preview);
                 if(!step)return fail("Invalid authored phase budget");
                 preview.advance(step);
-                auto checked=authored_->preflight(preview);
+                std::vector<world::BoxUpdate> riderBoxes;
+                auto stageBoxes=[&](){
+                    riderBoxes.clear();
+                    const auto delta=preview.snapshot().platformYmm-lift.snapshot().platformYmm;
+                    return !passengerBoxStage_||passengerBoxStage_(spatial,host_.riderBindings(),delta,riderBoxes);
+                };
+                if(!stageBoxes())return fail("Authored passenger physics staging failed");
+                auto checked=authored_->preflight(preview,riderBoxes);
                 if(checked==MotionCheck::Obstructed&&closing&&!reopen){
                     preview=lift;
                     preview.reverseClosing();
                     step=budget(preview);
                     if(!step)return fail("Invalid authored reversal budget");
                     preview.advance(step);
-                    checked=authored_->preflight(preview);
+                    if(!stageBoxes())return fail("Authored passenger physics reversal staging failed");
+                    checked=authored_->preflight(preview,riderBoxes);
                     reopen=true;
                 }
                 if(checked!=MotionCheck::Clear)
                     return fail(checked==MotionCheck::Obstructed?
                         "Authored lift swept obstruction":"Authored lift ownership preflight failed");
+                if(!authored_->synchronize(preview,
+                        [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);},riderBoxes))
+                    return fail("Authored lift collision publication failed");
                 if(reopen)host_.reverseLiftDoorClosing(authoredFeature_);
                 auto tick=host_.advance(step);
-                if(!authored_->synchronize(host_.lifts().at(authoredFeature_),
-                        [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
-                    return fail("Authored lift collision publication failed");
+                if(passengerBoxCommitted_&&!riderBoxes.empty())
+                    passengerBoxCommitted_(spatial,riderBoxes);
                 // Earlier committed substeps remain authoritative if a later
                 // substep fails. Never expose the rejected substep's events.
                 result.tick.graphRevision=tick.graphRevision;
@@ -335,6 +356,7 @@ public:
             if(!authored_->detach([navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);})&&navmesh)
                 navmesh->markAllDirty();
             authored_.reset();authoredWorld_=nullptr;authoredFeature_=0;authoredPassengers_=false;
+            passengerBoxStage_={};passengerBoxCommitted_={};
             host_.clear();attached_=false;faulted_=false;obstructionProbe_={};
             return;
         }
@@ -366,6 +388,8 @@ private:
     world::SpatialWorld* authoredWorld_=nullptr;
     uint32_t authoredFeature_=0;
     bool authoredPassengers_=false;
+    PassengerBoxStage passengerBoxStage_;
+    PassengerBoxCommitted passengerBoxCommitted_;
     ObstructionProbe obstructionProbe_;
     Vec3 origin_{};
     float width_=0,depth_=0;
