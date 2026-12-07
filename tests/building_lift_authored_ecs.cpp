@@ -179,7 +179,7 @@ int main(int argc,char** argv){
         for(const auto& [id,gen]:riderLeases){
             auto box=w.colliders().at(id).bounds;
             box.min.y+=buildingFixedMm(delta);box.max.y+=buildingFixedMm(delta);
-            updates.push_back({id,gen,box,actor.packed()});
+            updates.push_back({id,gen,box,authoredPassengerRigidGroup(actor)});
         }
         return true;
     };
