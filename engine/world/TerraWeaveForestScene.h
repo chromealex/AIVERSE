@@ -3,6 +3,7 @@
 // draw submission use the existing Renderer3D/gfx::Device render thread.
 // Does not create one ECS entity per cosmetic tree or mutate game state.
 #pragma once
+#include "engine/world/VegetationOwnershipCatalog.h"
 
 #include "engine/render/TerraWeaveForestAdapter.h"
 #include "engine/world/AsyncChunkStream.h"
@@ -201,6 +202,21 @@ public:
     // than invalidating asynchronous jobs twice for the same chunk update.
     // Both providers must retain their captured data until they are released
     // by the last pending worker job.
+    // Immutable owner partition shared by synchronous scatter and workers.
+    // Existing recruits must already belong to Forest; never silently lose them.
+    bool setVegetationOwnership(std::shared_ptr<const VegetationOwnershipCatalog> catalog){
+        if(catalog==vegetationOwnership_)return true;
+        if(catalog){
+            if(!catalog->revision())return false;
+            for(const auto& [id,plant]:recruited_){
+                (void)id;
+                if(!catalog->owns(VegetationOwner::Forest,plant.xCm,plant.zCm))return false;
+            }
+        }
+        vegetationOwnership_=std::move(catalog);invalidate();return true;
+    }
+    const std::shared_ptr<const VegetationOwnershipCatalog>& vegetationOwnership()const noexcept{return vegetationOwnership_;}
+
     void setLandscapeSources(HeightSource height,
                              std::shared_ptr<const FoliageExclusionMask> mask) {
         heightSource_ = std::move(height);
@@ -328,9 +344,10 @@ public:
                 settings_.terrain, settings_.biomes, settings_.scatter,
                 {minX, minZ, minX + side, minZ + side},
                 species_, exclusions_);
-            if (heightSource_ || placementFilter_ || placementMask_) {
+            if (heightSource_ || placementFilter_ || placementMask_ || vegetationOwnership_) {
                 size_t write = 0;
                 for (auto instance : instances) {
+                    if(vegetationOwnership_&&!vegetationOwnership_->owns(VegetationOwner::Forest,instance.xCm,instance.zCm))continue;
                     if (heightSource_)
                         instance.heightCm = heightSource_(instance.xCm, instance.zCm);
                     if (int64_t(instance.heightCm) < -kWorldLimitCm ||
@@ -544,6 +561,8 @@ public:
             throw std::length_error("TerraWeave recruited sapling budget");
         std::map<ForestTreeIdentity,FoliageInstance> next;
         for(const auto& plant:plants){
+            if(vegetationOwnership_&&!vegetationOwnership_->owns(VegetationOwner::Forest,plant.xCm,plant.zCm))
+                throw std::invalid_argument("TerraWeave recruit outside Forest ownership");
             if(!plant.key || !plant.speciesId ||
                plant.habit==PlantHabit::Grass ||
                plant.scalePermille==0 || plant.scalePermille>10000 ||
@@ -1042,6 +1061,7 @@ private:
         HeightSource heightSource;
         PlacementFilter placementFilter;
         std::shared_ptr<const FoliageExclusionMask> placementMask;
+        std::shared_ptr<const VegetationOwnershipCatalog> vegetationOwnership;
         int32_t side = 0;
         uint64_t revision = 0;
         std::shared_ptr<const FiniteCatalog> finiteCatalog;
@@ -1060,6 +1080,7 @@ private:
         snap->heightSource = heightSource_;
         snap->placementFilter = placementFilter_;
         snap->placementMask = placementMask_;
+        snap->vegetationOwnership=vegetationOwnership_;
         snap->side = settings_.chunkSizeCm;
         snap->revision = revision_;
         if(finiteCatalogRevision_==revision_)snap->finiteCatalog=finiteCatalog_;
@@ -1071,9 +1092,10 @@ private:
         auto instances = scatter(s.terrain, s.biomes, s.scatter,
             {minX, minZ, minX + s.side, minZ + s.side},
             s.species, s.exclusions);
-        if (s.heightSource || s.placementFilter || s.placementMask) {
+        if (s.heightSource || s.placementFilter || s.placementMask || s.vegetationOwnership) {
             size_t write = 0;
             for (auto instance : instances) {
+                if(s.vegetationOwnership&&!s.vegetationOwnership->owns(VegetationOwner::Forest,instance.xCm,instance.zCm))continue;
                 if (s.heightSource)
                     instance.heightCm = s.heightSource(instance.xCm, instance.zCm);
                 if (int64_t(instance.heightCm) < -kWorldLimitCm ||
@@ -1227,6 +1249,7 @@ private:
     HeightSource heightSource_;
     PlacementFilter placementFilter_;
     std::shared_ptr<const FoliageExclusionMask> placementMask_;
+    std::shared_ptr<const VegetationOwnershipCatalog> vegetationOwnership_;
     std::map<std::pair<int64_t, int64_t>, std::vector<FoliageInstance>> patches_;
     ForestCameraCm observer_;
     uint64_t revision_ = 1;

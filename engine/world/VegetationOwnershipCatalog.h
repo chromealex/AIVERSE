@@ -79,6 +79,9 @@ public:
     uint64_t revision()const noexcept{return revision_;}
     bool current(uint64_t revision)const noexcept{return revision&&revision_==revision;}
     std::span<const VegetationOwnershipGroup> groups()const noexcept{return groups_;}
+    bool owns(VegetationOwner owner,int64_t x,int64_t z)const noexcept{
+        const auto* group=find(x,z);return group&&group->owner==owner;
+    }
     const VegetationOwnershipGroup* find(int64_t x,int64_t z)const noexcept{
         if(!domain_.contains(x,z))return nullptr;
         for(const auto& g:groups_)if(g.area.contains(x,z))return &g;

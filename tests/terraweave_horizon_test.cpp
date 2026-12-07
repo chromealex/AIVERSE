@@ -25,6 +25,9 @@ int main() {
         AIVERSE_TEST_CHECK(catalog->find(-1,0)&&catalog->find(-1,0)->owner==VegetationOwner::Forest);
         AIVERSE_TEST_CHECK(catalog->find(0,0)&&catalog->find(0,0)->owner==VegetationOwner::Horizon);
         AIVERSE_TEST_CHECK(!catalog->find(100,0));
+        AIVERSE_TEST_CHECK(catalog->owns(VegetationOwner::Forest,-1,0));
+        AIVERSE_TEST_CHECK(!catalog->owns(VegetationOwner::Forest,0,0));
+        AIVERSE_TEST_CHECK(!catalog->owns(VegetationOwner::Forest,100,0));
         groups[1].area.minX=-1;
         AIVERSE_TEST_CHECK(!VegetationOwnershipCatalog::build(9,domain,groups));
         groups[1].area.minX=1;
