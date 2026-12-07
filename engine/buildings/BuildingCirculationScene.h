@@ -18,6 +18,13 @@
 
 namespace aiverse::building {
 
+// SpatialWorld reserves group zero for independent shapes, whereas the
+// first live ECS entity is {index=0, generation=0}. Keep actor keys in the
+// host/checkpoint unchanged and encode only the transient physics group.
+inline constexpr uint64_t authoredPassengerRigidGroup(Entity actor) noexcept {
+    return actor.valid()?actor.packed()+uint64_t(1):uint64_t(0);
+}
+
 struct BuildingSceneUpdate {
     BuildingCirculationTick tick; // raw authoritative events and attempted moves
     // Only these motions have successfully committed physical collision.
@@ -99,6 +106,8 @@ public:
     // Exclusive imported-geometry mode, initially vacant. The obstruction
     // callback belongs to the existing authoritative owner, not a client.
     // No generated collision, boarding, navigation links or network admission.
+    // Rider map keys are raw packed entities; each BoxUpdate rigidGroup
+    // must use authoredPassengerRigidGroup(Entity::fromPacked(key)).
     using PassengerBoxStage=std::function<bool(const world::SpatialWorld&,
         const std::map<uint64_t,uint32_t>&,int64_t,std::vector<world::BoxUpdate>&)>;
     using PassengerBoxCommitted=std::function<void(const world::SpatialWorld&,
@@ -130,7 +139,7 @@ public:
             if(valid)valid=owner->validatePassengerBoxes(boxes);
             if(valid)for(const auto& box:boxes){
                 const auto& live=spatial.colliders().at(box.id).bounds;
-                if(!staged.riderBindings().contains(box.rigidGroup)||
+                if(!box.rigidGroup||!staged.riderBindings().contains(box.rigidGroup-1)||
                    live.min.x!=box.bounds.min.x||live.min.y!=box.bounds.min.y||
                    live.min.z!=box.bounds.min.z||live.max.x!=box.bounds.max.x||
                    live.max.y!=box.bounds.max.y||live.max.z!=box.bounds.max.z){valid=false;break;}
@@ -186,7 +195,8 @@ public:
            !authored_->validatePassengerBoxes(boxes))return false;
         std::set<uint64_t> groups;
         for(const auto& update:boxes){
-            const auto group=proposed.find(update.rigidGroup);
+            if(!update.rigidGroup)return false;
+            const auto group=proposed.find(update.rigidGroup-1);
             if(group==proposed.end()||group->second!=authoredFeature_)return false;
             const auto& b=authoredWorld_->colliders().at(update.id).bounds;
             if(update.bounds.min.x!=b.min.x||update.bounds.min.y!=b.min.y||
@@ -310,7 +320,7 @@ public:
                     std::set<uint64_t> groups;
                     const auto dy=Fixed::fromRatio(delta,1000);
                     for(const auto& update:riderBoxes){
-                        if(!host_.riderBindings().contains(update.rigidGroup))return false;
+                        if(!update.rigidGroup||!host_.riderBindings().contains(update.rigidGroup-1))return false;
                         const auto& old=spatial.colliders().at(update.id).bounds;
                         if(update.bounds.min.x!=old.min.x||update.bounds.max.x!=old.max.x||
                            update.bounds.min.z!=old.min.z||update.bounds.max.z!=old.max.z||
