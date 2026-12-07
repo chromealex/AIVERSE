@@ -4,6 +4,7 @@
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataSpatialAdaptive.h"
 #include "engine/render/StrataMetalIcbArguments.h"
+#include "engine/render/StrataMetalIcbProbe.h"
 #include "engine/render/StrataSpatialIndirectProbe.h"
 #include "engine/render/StrataGpuScene.h"
 #include "engine/render/GlobalGeometryPool.h"
@@ -32,6 +33,13 @@ struct Fixture {
     bool ownedReuseSubmitted=false;
     uint32_t verifiedStep=0,icbStep=0;
     MetalIcbArguments icbArguments;
+    StrataMetalIcbProbe icbProbe;
+    bool requireIcbExecution=false;
+    uint32_t rasterStep=0;
+    gfx::ShaderHandle icbShader{};
+    gfx::PipelineHandle icbPipeline{};
+    gfx::TextureHandle icbColor{},icbDepth{};
+    std::array<std::vector<uint8_t>,4> rasterCaptures{};
     gfx::BufferHandle icbCommands{},icbStatus{};
     SpatialDiagnosticInput verifiedInput{};
     std::vector<gfx::BufferHandle> spatialScratch;
@@ -491,9 +499,107 @@ struct Fixture {
         ++icbStep;
     }
 
+    // Dedicated RHI acceptance: ordinary source, selected ICB, overflow
+    // ICB, empty ICB. A simple texture-free shader consumes the actual
+    // 36-float row ABI and pooled vertex/index buffers. Not PBR parity.
+    void submitIcbRasterCase(gfx::Device& dev){
+        constexpr int extent=64;
+        if(!icbPipeline.valid()){
+            if(!dev.supportsGpuEncodedIcb()){fail("required Metal GPU ICB unavailable");return;}
+            gfx::ShaderDesc sh{};
+            sh.msl=R"MSL(
+#define GPU_INSTANCE_BUFFER 1
+#include <metal_stdlib>
+using namespace metal;
+struct In{float3 pos [[attribute(0)]];};
+struct Row{float4x4 world;float4 tint;float4 rest[4];};
+struct Out{float4 position [[position]];float4 color;};
+vertex Out vs_main(In v [[stage_in]],device const Row* rows [[buffer(1)]],uint i [[instance_id]]){
+    Out o;o.position=rows[i].world*float4(v.pos,1);o.color=rows[i].tint;return o;
+}
+fragment float4 fs_main(Out o [[stage_in]]){return o.color;}
+)MSL";
+            sh.uniformSlots=8;sh.label="STRATA ICB row parity";
+            icbShader=dev.createShader(sh);
+            gfx::PipelineDesc pd{};pd.shader=icbShader;
+            pd.attrCount=1;pd.attrs[0]={0,gfx::VertexFormat::Float3,uint32_t(offsetof(ModelVertex,pos))};
+            pd.stride=sizeof(ModelVertex);pd.indexType=gfx::IndexType::UInt32;
+            pd.cull=gfx::CullMode::None;pd.depthTest=false;pd.depthWrite=false;
+            pd.colorFormat=gfx::PixelFormat::RGBA8;pd.label="STRATA ICB probe";
+            icbPipeline=dev.createPipeline(pd);
+            gfx::TextureDesc rt{};rt.width=rt.height=extent;rt.renderTarget=true;rt.mipLevels=1;
+            icbColor=dev.createTexture(rt);rt.format=gfx::PixelFormat::Depth;icbDepth=dev.createTexture(rt);
+            if(!icbShader.valid()||!icbPipeline.valid()||!icbColor.valid()||!icbDepth.valid()){
+                fail("ICB raster fixture allocation");return;
+            }
+        }
+        GpuPassConfig pass{};pass.viewProjection=mat4::identity();
+        pass.width=pass.height=extent;pass.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+        pass.errorThresholdPixels=.01f;pass.maxOutputClusters=rasterStep==2?1u:8u;
+        const auto instance=makeGpuSceneInstance(mat4::translate({rasterStep==3?12.f:.125f,0,0}),0,8201);
+        MetalIcbInstanceRow row{};
+        std::memcpy(row.data(),instance.objectToWorld,sizeof(instance.objectToWorld));
+        row[16]=1.f;row[17]=.5f;row[18]=.25f;row[19]=1.f;
+        if(rasterStep){
+            auto& input=verifiedInput;input.frameSerial=dev.frameSerial();
+            GpuSelectionSubmission selection;
+            if(!culling.dispatchSpatialDiagnostic(dev,input.metadata,{instance},pass,input,selection)){
+                fail("ICB raster selection");return;
+            }
+            spatialFence=dev.gpuSubmissionFence();
+            auto forged=selection;++forged.capacity;
+            auto badRow=row;badRow[12]+=.25f;
+            if(icbProbe.prepare(dev,culling,gpu,"fixture",model,source,instance,pass,forged,row)||
+               icbProbe.prepare(dev,culling,gpu,"fixture",model,source,instance,pass,selection,badRow)||
+               !icbProbe.prepare(dev,culling,gpu,"fixture",model,source,instance,pass,selection,row)||
+               !icbProbe.matches(dev,gpu,"fixture",model,source,instance,pass,row)||
+               icbProbe.matches(dev,gpu,"fixture",model,source,instance,pass,badRow)){
+                fail("ICB receipt admission");return;
+            }
+            auto otherView=pass;otherView.errorThresholdPixels*=2;
+            if(icbProbe.matches(dev,gpu,"fixture",model,source,instance,otherView,row)){
+                fail("ICB accepted changed view");return;
+            }
+        }
+        gfx::RenderTargetPassDesc target{};target.colorCount=1;target.colors[0].texture=icbColor;
+        target.colors[0].clear=true;target.colors[0].clearColor[3]=1.f;
+        target.depth.texture=icbDepth;target.depth.clear=true;
+        if(!dev.beginRenderTargets(target)){fail("ICB raster render target");return;}
+        dev.setViewport({0,0,extent,extent});dev.setPipeline(icbPipeline);
+        dev.setVertexBuffer(model.vb);dev.setIndexBuffer(model.ib);
+        std::array<float,36> uniform{};
+        dev.setGpuIcbUniformBinding(true);
+        for(int i=1;i<8;++i)dev.setUniforms(i,uniform.data(),sizeof(uniform));
+        bool ok=true;
+        if(!rasterStep){
+            dev.setUniforms(0,row.data(),sizeof(row));
+            ok=dev.drawIndexedChecked(6,model.gpuFirstIndex,int32_t(model.gpuBaseVertex),1,true);
+        }else{
+            ok=icbProbe.execute(dev,gpu,"fixture",model,source,instance,pass,row)&&
+               !icbProbe.execute(dev,gpu,"fixture",model,source,instance,pass,row);
+        }
+        dev.setGpuIcbUniformBinding(false);dev.endPass();
+        if(!ok){fail("ICB raster execution: "+dev.lastError());return;}
+        spatialFence=dev.gpuSubmissionFence();
+        const uint32_t step=rasterStep++;
+        ++requested;
+        if(!dev.readTextureAsync(icbColor,{},[this,step](gfx::TextureReadbackResult r){
+            ++received;
+            if(!r.success()||r.width!=64||r.height!=64||r.format!=gfx::PixelFormat::RGBA8||
+               r.pixels.size()!=64u*64u*4u){fail("ICB raster readback");return;}
+            rasterCaptures[step]=std::move(r.pixels);
+            if(step==3){
+                const auto& base=rasterCaptures[0];const auto& empty=rasterCaptures[3];
+                if(base==empty||rasterCaptures[1]!=base||rasterCaptures[2]!=base)
+                    fail("Metal ICB native pixel parity");
+                else std::puts("[strata-metal] ICB selected/fallback/empty pixel parity PASS");
+            }
+        }))fail("ICB raster capture scheduling");
+    }
+
     void frame(gfx::Device& dev) {
         ++frameCount;
-        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && icbStep==4 && received == requested)) {
+        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && icbStep==4 && (!requireIcbExecution||rasterStep==4) && received == requested)) {
             platform::requestQuit();
             return;
         }
@@ -514,6 +620,9 @@ struct Fixture {
             }else if(verifiedStep==3&&icbStep<4&&received==requested&&
                 dev.gpuCompletedFence()>=spatialFence){
                 submitIcbArgumentCase(dev);
+            }else if(requireIcbExecution&&icbStep==4&&rasterStep<4&&received==requested&&
+                dev.gpuCompletedFence()>=spatialFence){
+                submitIcbRasterCase(dev);
             }
             return;
         }
@@ -551,6 +660,11 @@ struct Fixture {
             return; // retain resources until device teardown; no unsafe early release
         }
         if(!ownedSpatial.shutdown(*device)){fail("owned spatial shutdown before fence");return;}
+        if(!icbProbe.shutdown(*device)){fail("ICB probe shutdown before fence");return;}
+        if(icbPipeline.valid())device->destroyPipeline(icbPipeline);
+        if(icbShader.valid())device->destroyShader(icbShader);
+        if(icbColor.valid())device->destroyTexture(icbColor);
+        if(icbDepth.valid())device->destroyTexture(icbDepth);
         icbArguments.shutdown(*device);
         if(icbCommands.valid())device->destroyBuffer(icbCommands);
         if(icbStatus.valid())device->destroyBuffer(icbStatus);
@@ -570,6 +684,8 @@ int aiverseMain(int, char**) {
     // it does NOT turn on GPU-encoded ICB or Strata draw submission.
     if (setenv("AIVERSE_METAL_CPU_MDI", "1", 1) != 0) return 2;
     Fixture fixture;
+    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_ICB_PROBE"))
+        fixture.requireIcbExecution=std::strcmp(flag,"1")==0;
     platform::AppConfig cfg;
     cfg.title = "Strata Metal GPU/CPU selection parity (diagnostic)";
     cfg.width = 800; cfg.height = 600; cfg.highDpi = false;
@@ -581,7 +697,8 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 41 || fixture.received != 41)
+    const int expected=fixture.requireIcbExecution?45:41;
+    if (fixture.failed || fixture.requested != expected || fixture.received != expected)
         return 1;
     return 0;
 }
