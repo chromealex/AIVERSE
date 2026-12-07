@@ -33,6 +33,8 @@ on:
       - 'tools/aiversebuild/main.cpp'
       - 'tests/build/progression_module_evidence.cpp'
       - 'tools/gamecore_wasm_size.py'
+      - 'tools/gamecore_human_fixture.py'
+      - 'platform/web/smoke.mjs'
       - '.github/workflows/gamecore-progression-module.yml'
   workflow_dispatch:
 permissions:
@@ -54,14 +56,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/pkg/fetch_templates.py
+      - name: Fetch template and prepare human-only acceptance map
+        run: |
+          python3 tools/pkg/fetch_templates.py --out "$RUNNER_TEMP/templates" --only skirmish
+          python3 tools/gamecore_human_fixture.py "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/gamecore-fixture" > "$RUNNER_TEMP/human-map-index"
       - uses: mymindstorm/setup-emsdk@v14
         with: { version: 3.1.74 }
       - name: Link full game client (same-commit baseline)
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build brotli
-          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_GAME_WITH_PROGRESSION=ON -DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=ON -DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=ON -DAIVERSE_GAME_WITH_DIRECT_CONTROL=ON -DAIVERSE_GAME_WITH_RAID=ON -DAIVERSE_GAME_WITH_DRIVING=ON -DAIVERSE_GAME_WITH_USER_SCRIPTS=ON -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release "-DAIVERSE_TEMPLATES_DIR=$RUNNER_TEMP/templates" "-DAIVERSE_CONTENT_DIR=$RUNNER_TEMP/gamecore-fixture" -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_GAME_WITH_PROGRESSION=ON -DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=ON -DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=ON -DAIVERSE_GAME_WITH_DIRECT_CONTROL=ON -DAIVERSE_GAME_WITH_RAID=ON -DAIVERSE_GAME_WITH_DRIVING=ON -DAIVERSE_GAME_WITH_USER_SCRIPTS=ON -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/web --target aiverse_client
           test -s build/web/index.wasm
           python3 tools/gamecore_wasm_size.py record full build/web/index.wasm wasm-sizes
@@ -76,6 +81,7 @@ jobs:
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium
           node platform/web/smoke.mjs build/web progression-off-smoke
+          AIVERSE_SMOKE_REQUIRE_MATCH=1 node platform/web/smoke.mjs build/web progression-off-human-smoke 10 "map=$(cat "$RUNNER_TEMP/human-map-index")"
       - name: Link with actor host disabled (grid gameplay and world libraries retained)
         run: |
           cmake -S . -B build/web -DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF
@@ -117,12 +123,14 @@ jobs:
           cmake --build build/web --target aiverse_client
           test -s build/web/index.wasm
           python3 tools/gamecore_wasm_size.py record user-scripts-off build/web/index.wasm wasm-sizes
+          AIVERSE_SMOKE_REQUIRE_MATCH=1 node platform/web/smoke.mjs build/web user-scripts-off-human-smoke 10 "map=$(cat "$RUNNER_TEMP/human-map-index")"
       - name: Link with built-in computer policy also disabled
         run: |
           cmake -S . -B build/web -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=OFF
           cmake --build build/web --target aiverse_client
           test -s build/web/index.wasm
           python3 tools/gamecore_wasm_size.py record computer-player-off build/web/index.wasm wasm-sizes
+          AIVERSE_SMOKE_REQUIRE_MATCH=1 node platform/web/smoke.mjs build/web all-eight-off-human-smoke 10 "map=$(cat "$RUNNER_TEMP/human-map-index")"
       - name: Report measured size (including partial results)
         if: always()
         run: python3 tools/gamecore_wasm_size.py report wasm-sizes | tee -a "$GITHUB_STEP_SUMMARY"
