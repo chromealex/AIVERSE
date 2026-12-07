@@ -40,11 +40,12 @@ struct Fixture {
     Model source, fine, coarse;
     strata::ModelAsset asset;
     strata::GpuMetadataScene residency;
-    strata::StrataSpatialBatchMask spatialBatch{strata::SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    strata::StrataSpatialBatchMask spatialBatch{strata::SpatialSnapshotGpuLimits{8,8u*1024u*1024u,UINT64_MAX,true}};
     std::array<strata::StrataMetalIcbProbe,2> icbProbes;
-    bool requireIcb=false, multiIcb=false;
+    bool requireIcb=false, multiIcb=false, batchedIcb=false;
     uint32_t probeCount()const{return multiIcb?2u:1u;}
-    uint32_t originalCount()const{return multiIcb?3u:1u;}
+    uint32_t originalCount()const{return batchedIcb?5u:multiIcb?3u:1u;}
+    uint32_t probeOrdinal(uint32_t i)const{return batchedIcb?2u+2u*i:i;}
     Mesh floor{};
     uint32_t firstIndex = 0;
     int frame = 0;
@@ -177,8 +178,8 @@ struct Fixture {
         if(requireIcb&&!d.supportsGpuEncodedIcb()){fail("native Metal ICB unsupported");return false;}
         renderer.setTraceEnabled(false);
         renderer.setModelReflectionsEnabled(false);
-        renderer.setModelMultiDrawEnabled(false);
-        renderer.setModelInstancingEnabled(false);
+        renderer.setModelMultiDrawEnabled(batchedIcb);
+        renderer.setModelInstancingEnabled(batchedIcb);
         renderer.setGpuAuthoredDrawEnabled(false);
         renderer.setStaticCrossModelBatchMode(
             Renderer3D::StaticCrossModelBatchMode::Forbid);
@@ -371,7 +372,14 @@ struct Fixture {
                 draw.world=mat4::identity();
                 // Three distinct non-overlapping source instances. The
                 // centre is intentionally not queued and must draw normally.
-                if(multiIcb)draw.world.m[12]=i==0?-1.65f:i==1?1.65f:0.f;
+                if(batchedIcb){
+                    // Originals 0,1 form a legal ordinary instance batch;
+                    // 2 and 4 are reserved. 3 remains ordinary.
+                    constexpr float x[]={-1.05f,0.f,1.05f,-.55f,.55f};
+                    constexpr float y[]={.55f,.55f,.55f,-.50f,-.50f};
+                    draw.world.m[0]=draw.world.m[5]=draw.world.m[10]=.5f;
+                    draw.world.m[12]=x[i];draw.world.m[13]=y[i];
+                }else if(multiIcb)draw.world.m[12]=i==0?-1.65f:i==1?1.65f:0.f;
                 renderer.drawModel(draw);
                 instances.push_back(strata::makeGpuSceneInstance(draw.world*source.bindWorld[0],0,12345+i));
             }
@@ -384,10 +392,11 @@ struct Fixture {
                     fail("PBR ICB spatial batch refused");return;
                 }
                 for(uint32_t i=0;i<probeCount();++i){
-                    const auto& instance=instances[i];
+                    const auto ordinal=probeOrdinal(i);
+                    const auto& instance=instances[ordinal];
                     auto& probe=icbProbes[i];
                     strata::GpuSelectionSubmission selected;
-                    if(!spatialBatch.dispatchOrdinal(d,residency,"raster",source,asset,i,instance,view,selected)){
+                    if(!spatialBatch.dispatchOrdinal(d,residency,"raster",source,asset,ordinal,instance,view,selected)){
                         fail("PBR ICB spatial selection refused");return;
                     }
                     const auto* selector=spatialBatch.verifiedMetalSelector(d,selected,instance,view);
@@ -410,6 +419,9 @@ struct Fixture {
             if(icb.strataMetalIcbPrepared!=probeCount()||icb.strataMetalIcbSubmitted!=probeCount()||icb.strataMetalIcbFallbacks){
                 fail("PBR ICB did not exclusively submit");return;
             }
+        }
+        if(batchedIcb&&drawn&&!renderer.modelStats().instancedDraws){
+            fail("mixed ICB fixture lost ordinary CPU instancing");return;
         }
         auto stats = renderer.profile();
         shadowDraws[size_t(mode)] = stats.draws[0];
@@ -473,6 +485,10 @@ int aiverseMain(int,char**) {
         fixture.requireIcb=std::string(flag)=="1";
     if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_MULTI"))
         fixture.multiIcb=fixture.requireIcb&&std::string(flag)=="1";
+    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_BATCHED")){
+        fixture.batchedIcb=fixture.requireIcb&&std::string(flag)=="1";
+        fixture.multiIcb=fixture.multiIcb||fixture.batchedIcb;
+    }
     platform::AppConfig cfg;
     cfg.title="Strata real Metal Renderer3D raster A/B";
     cfg.width=kWidth; cfg.height=kHeight; cfg.highDpi=false;

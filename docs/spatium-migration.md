@@ -112,3 +112,7 @@ GeometryScene can explicitly queue one staged rigid source per physical Metal fr
 ## Stage 31B — ordinary batching reservation barriers
 
 Main opaque queued original item indices reserve their individual route. Direct instancing and CPU MDI may group ordinary items only until a reserved original, including isolated host fallback of a reserved item. Auxiliary passes retain the original grouping rules. Mixed CPU/ICB passes do not train the CPU-only adaptive comparison. Generic GPU grouping is still bypassed for the frame when any explicit probe prepares. No physical performance claim.
+
+## Stage 31C — reservation acceptance
+
+The CPU reservation contract is exhaustively tested over 16-bit masks. The opt-in native Metal raster family adds a five-original mixed mode with two reserved ICB items and three ordinary items, requiring an actual ordinary instanced draw, exact instance counts, independent GPU statuses and legacy pixel equality. CPU MDI remains guarded in source but a distinct native multi-primitive MDI acceptance is pending. No physical Metal or performance claim.

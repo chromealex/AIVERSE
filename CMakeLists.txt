@@ -4535,6 +4535,10 @@ if(AIVERSE_BUILD_STRATA)
             set_tests_properties(strata_metal_spatium_pbr_multi PROPERTIES
                 ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_MULTI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-multi"
                 LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+            add_test(NAME strata_metal_spatium_pbr_batched COMMAND aiverse_strata_metal_raster_parity)
+            set_tests_properties(strata_metal_spatium_pbr_batched PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_BATCHED=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-batched"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
         endif()
         # Stage 12: actual Renderer3D 2-view pixel and shadow Depth32Float
         # parity, using the SAME GlobalGeometryPool and no extra draw owner.
@@ -6688,7 +6692,7 @@ endif()
 
 # SPATIUM flat GPU query: native RHI acceptance against CPU oracle.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
-    foreach(_spatium_fixture IN ITEMS morton_snapshot morton_delta morton_measured_route legacy_clip_envelope morton_batch_workload morton_batch_trial_budget device_background_budget metal_icb_instance_rows metal_icb_roster)
+    foreach(_spatium_fixture IN ITEMS morton_snapshot morton_delta morton_measured_route legacy_clip_envelope morton_batch_workload morton_batch_trial_budget device_background_budget metal_icb_instance_rows metal_icb_roster metal_icb_reservations)
         add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
