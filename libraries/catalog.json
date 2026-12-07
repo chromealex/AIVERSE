@@ -72,13 +72,13 @@
     },
     {
       "id": "spatial",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "engine/spatial/Spatial.h",
       "skill": "skills/world/aiverse-spatial-queries/SKILL.md",
       "summary": "Generic spatial grids, hashes, BVH and trees",
-      "notes": "Engine-owned canonical integer queries; GameCore ordered bucket candidates use the shared dense backend; SpatialWorld uses the ordered sparse cell backend; PHYSIS uses budgeted ordinal point buckets; NEREID uses the shared allocation-free BVH visitor; Caverns uses shared budgeted grid/BVH point queries; TerraWeave building exclusion, scatter and residency use shared bounded point/cell traversal; other query migration pending. Include engine/spatial headers; package target and namespace unchanged. Integer AABB; floating distance queries not lockstep guaranteed.",
+      "notes": "Engine-owned canonical integer queries; GameCore ordered bucket candidates use the shared dense backend; SpatialWorld uses the ordered sparse cell backend; PHYSIS uses budgeted ordinal point buckets; NEREID uses the shared allocation-free BVH visitor; Caverns uses shared budgeted grid/BVH point queries; TerraWeave building exclusion, scatter and residency use shared bounded point/cell traversal; TerraWeave road/polygon masks and sparse forest selection reuse shared point and ordered map traversal; other query migration pending. Include engine/spatial headers; package target and namespace unchanged. Integer AABB; floating distance queries not lockstep guaranteed.",
       "verifiedPlatforms": [],
       "runtime": "header",
       "cmakeTarget": "AIVERSE::lib_spatial",
@@ -93,6 +93,7 @@
         "engine/spatial/IntegerCellRange.h",
         "engine/spatial/BudgetedPointBuckets.h",
         "engine/spatial/BudgetedPointBvh.h",
+        "engine/spatial/OrderedCellMap.h",
         "skills/core/aiverse-spatial/SKILL.md"
       ]
     },
