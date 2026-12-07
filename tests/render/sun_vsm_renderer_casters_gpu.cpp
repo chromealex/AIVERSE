@@ -240,7 +240,18 @@ struct Fixture {
             ModelDraw moving;moving.model=model.get();moving.persistentId=2;
             moving.world=mat4::translate({2,0,0});renderer.drawModel(moving);
         };
+        struct Capture{std::vector<uint8_t> pixels;bool done=false,failed=false;};
+        auto read=[&](const std::shared_ptr<Capture>& dst){
+            AIVERSE_TEST_CHECK(gpu.readTextureAsync(output.colorTarget,{},[dst](gfx::TextureReadbackResult r){
+                dst->failed=r.width!=W||r.height!=H||r.format!=gfx::PixelFormat::RGBA8||
+                    r.pixels.size()!=size_t(W)*H*4;
+                if(!dst->failed)dst->pixels=std::move(r.pixels);
+                dst->done=true;
+            }));
+        };
         for(bool split:{false,true}){
+            auto primaryPixels=std::make_shared<Capture>(),sameViewPixels=std::make_shared<Capture>();
+            auto rejectedPixels=std::make_shared<Capture>(),conventionalPixels=std::make_shared<Capture>();
             settle(2,false,false,0,split);
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             {
@@ -254,7 +265,15 @@ struct Fixture {
                 const auto lease=weak.lock();
                 AIVERSE_TEST_CHECK(lease&&lease->binding.split()==split&&lease->readable(gpu,secondary,71,1));
                 AIVERSE_TEST_CHECK(!lease->readable(gpu,primary,71,1));
-                renderer.resolvePrisma();gpu.endPass();
+                renderer.resolvePrisma();gpu.endPass();read(primaryPixels);
+
+                // Identical camera transform, different audience view ID.
+                // This directly compares primary and checked borrowed shading.
+                renderer.beginScene(camera,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(weak,secondary,71,1));
+                submit();renderer.render(output,&prisma);
+                AIVERSE_TEST_CHECK(renderer.sunVsmLightingStats().borrowedPages);
+                renderer.resolvePrisma();gpu.endPass();read(sameViewPixels);
 
                 Camera shifted=camera;shifted.target.x+=.25f;
                 renderer.beginScene(shifted,W,H);
@@ -288,7 +307,7 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(mismatch.borrowCohortChecked&&!mismatch.borrowCohortMatched&&
                     !mismatch.admitted&&!mismatch.borrowedPages&&
                     mismatch.borrowCohortResult==uint8_t(SunVsmCohortComparison::Count));
-                renderer.resolvePrisma();gpu.endPass();
+                renderer.resolvePrisma();gpu.endPass();read(rejectedPixels);
                 AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
 
                 // Revocation must reach even a retained strong reference.
@@ -296,13 +315,30 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(!lease->readable(gpu,secondary,71,1));
                 renderer.beginScene(shifted,W,H);
                 AIVERSE_TEST_CHECK(!renderer.requestBorrowedSunVsmLighting(weak,secondary,71,1));
-                submit();renderer.render(output,&prisma);
+                submit();renderer.drawModel(extra);renderer.render(output,&prisma);
                 AIVERSE_TEST_CHECK(!renderer.sunVsmLightingStats().admitted&&
                     !renderer.sunVsmLightingStats().borrowedPages);
-                renderer.resolvePrisma();gpu.endPass();
+                renderer.resolvePrisma();gpu.endPass();read(conventionalPixels);
                 AIVERSE_TEST_CHECK(gpu.gpuHealthy());
             }
             complete();
+            const auto done=[&](){return primaryPixels->done&&sameViewPixels->done&&
+                rejectedPixels->done&&conventionalPixels->done;};
+            for(int i=0;i<16&&!done();++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+            }
+            AIVERSE_TEST_CHECK(done());
+            for(const auto& capture:{primaryPixels,sameViewPixels,rejectedPixels,conventionalPixels})
+                AIVERSE_TEST_CHECK(!capture->failed&&capture->pixels.size()==size_t(W)*H*4);
+            // Fixed sampling seed, no temporal effects. Allow one RGBA8
+            // quantization step per channel, not a blanket average tolerance.
+            const auto parity=[](const Capture& a,const Capture& b){
+                for(size_t i=0;i<a.pixels.size();++i)
+                    if(std::abs(int(a.pixels[i])-int(b.pixels[i]))>1)return false;
+                return true;
+            };
+            AIVERSE_TEST_CHECK(parity(*primaryPixels,*sameViewPixels));
+            AIVERSE_TEST_CHECK(parity(*rejectedPixels,*conventionalPixels));
         }
     }
     void independentSecondaryFeedback(){
