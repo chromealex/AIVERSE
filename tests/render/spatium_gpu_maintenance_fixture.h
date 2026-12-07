@@ -45,7 +45,7 @@ inline void runMaintenance(gfx::Device& d) {
         sources[i]=allocate(count*sizeof(GpuBounds),scenes[i].data());
     const uint32_t one[]={0},duplicate[]={count-1,count-1},invalid[]={UINT32_MAX};
     const std::array<gfx::BufferHandle,4> dirty{
-        {},allocate(sizeof one,one),allocate(sizeof duplicate,duplicate),allocate(sizeof invalid,invalid)};
+        gfx::BufferHandle{},allocate(sizeof one,one),allocate(sizeof duplicate,duplicate),allocate(sizeof invalid,invalid)};
     const std::array<uint32_t,4> dirtyCounts{0,1,2,1};
     GpuMortonBuffers b{sources[0],allocate(count*sizeof(MortonKey)),
         allocate(count*sizeof(MortonKey)),allocate(size_t(plan.leaves)*sizeof(GpuWideNode)),
