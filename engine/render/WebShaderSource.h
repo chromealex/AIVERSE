@@ -20,45 +20,47 @@ constexpr bool keepComment(std::string_view comment,
     return false;
 }
 
-template<std::size_t SourceLength, class EmitCharacter, class Anchors = std::string_view>
-constexpr void visit(const char (&source)[SourceLength], EmitCharacter emitCharacter,
-                     const Anchors& keepLineComments = {}) {
+// Pass the extent explicitly to avoid dependent array declarators and
+// braced default arguments in the visitor's template signature.
+template<class EmitCharacter, class Anchors>
+constexpr void visit(const char* source, std::size_t sourceLength,
+                     EmitCharacter emitCharacter, const Anchors& keepLineComments) {
     // Translation-phase line splicing can extend a // comment across a
     // newline. Conservatively keep any source containing a backslash.
-    for (std::size_t i=0;i+1<SourceLength;++i) {
+    for (std::size_t i=0;i+1<sourceLength;++i) {
         if (source[i]=='\\') {
-            for (std::size_t k=0;k<SourceLength;++k) emitCharacter(source[k]);
+            for (std::size_t k=0;k<sourceLength;++k) emitCharacter(source[k]);
             return;
         }
     }
-    for (std::size_t i=0;i+1<SourceLength;) {
+    for (std::size_t i=0;i+1<sourceLength;) {
         const char c=source[i];
         // Preserve quoted preprocessor strings and their delimiters.
         if (c=='"' || c=='\'') {
             emitCharacter(source[i++]);
-            while (i+1<SourceLength) {
+            while (i+1<sourceLength) {
                 const char q=source[i++];
                 emitCharacter(q);
                 if (q==c) break;
             }
-        } else if (c=='/' && i+2<SourceLength && source[i+1]=='/') {
+        } else if (c=='/' && i+2<sourceLength && source[i+1]=='/') {
             const std::size_t start=i;
             i+=2;
-            while (i+1<SourceLength && source[i]!='\n' && source[i]!='\r') ++i;
+            while (i+1<sourceLength && source[i]!='\n' && source[i]!='\r') ++i;
             // Only the exact opted-in comment is an executable injection anchor.
             if (keepComment(std::string_view(source+start,i-start),keepLineComments))
                 for (std::size_t k=start;k<i;++k) emitCharacter(source[k]);
             // Keep the original line ending; don't join preprocessor lines.
-        } else if (c=='/' && i+2<SourceLength && source[i+1]=='*') {
+        } else if (c=='/' && i+2<sourceLength && source[i+1]=='*') {
             std::size_t end=i+2;
             bool multiline=false;
-            while (end+2<SourceLength && !(source[end]=='*' && source[end+1]=='/')) {
+            while (end+2<sourceLength && !(source[end]=='*' && source[end+1]=='/')) {
                 if (source[end]=='\n'||source[end]=='\r') multiline=true;
                 ++end;
             }
-            if (end+2>=SourceLength) {
+            if (end+2>=sourceLength) {
                 // Invalid input is not repaired by compaction.
-                while (i+1<SourceLength) emitCharacter(source[i++]);
+                while (i+1<sourceLength) emitCharacter(source[i++]);
             } else {
                 end+=2;
                 // Keep multiline block comments unchanged: preprocessor
@@ -73,23 +75,33 @@ constexpr void visit(const char (&source)[SourceLength], EmitCharacter emitChara
     emitCharacter('\0');
 }
 
-template<std::size_t SourceLength, class Anchors = std::string_view>
-consteval std::size_t compactSize(const char (&source)[SourceLength],
-                                 const Anchors& keepLineComments = {}) {
+template<std::size_t SourceLength, class Anchors>
+consteval std::size_t compactSize(const char (&shaderText)[SourceLength],
+                                 const Anchors& keepLineComments) {
     std::size_t count=0;
-    visit(source,[&](char){++count;},keepLineComments);
+    visit(shaderText,SourceLength,[&](char){++count;},keepLineComments);
     return count;
 }
 
-template<std::size_t StorageLength,std::size_t SourceLength, class Anchors = std::string_view>
-consteval auto compact(const char (&source)[SourceLength],
-                       const Anchors& keepLineComments = {}) {
+template<std::size_t SourceLength>
+consteval std::size_t compactSize(const char (&shaderText)[SourceLength]) {
+    return compactSize(shaderText,std::string_view());
+}
+
+template<std::size_t StorageLength,std::size_t SourceLength, class Anchors>
+consteval auto compact(const char (&shaderText)[SourceLength],
+                       const Anchors& keepLineComments) {
     std::array<char,StorageLength> result{};
     // Resolve std::array::data() once. Calling operator[] for every byte
     // consumes Clang's constexpr step budget on expanded ~90 KiB shaders.
     char* out=result.data();
-    visit(source,[&](char c){*out++=c;},keepLineComments);
+    visit(shaderText,SourceLength,[&](char c){*out++=c;},keepLineComments);
     return result;
+}
+
+template<std::size_t StorageLength,std::size_t SourceLength>
+consteval auto compact(const char (&shaderText)[SourceLength]) {
+    return compact<StorageLength>(shaderText,std::string_view());
 }
 } // namespace aiverse::render::web_shader
 
