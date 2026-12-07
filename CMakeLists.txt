@@ -3814,7 +3814,8 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
             target_link_libraries(aiverse_building_authored_world_test PRIVATE
                 AIVERSE::lib_building_style aiverse_engine aiverse_world aiverse_models aiverse_zstd_dec aiverse_net_replica)
             add_test(NAME building_authored_world COMMAND aiverse_building_authored_world_test
-                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json"
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.glb")
             set_tests_properties(building_authored_world PROPERTIES
                 FIXTURES_REQUIRED authored_lift_collision LABELS "BIM;ECS;PERSISTENCE")
         endif()
