@@ -1806,6 +1806,60 @@ struct Fixture {
         const auto rejected=submit(false,2,16,true);complete();
         AIVERSE_TEST_CHECK(!rejected.sampleBindingReady&&!rejected.complete);
     }
+    // Real resident owner (ordinary or STRATA original) independently
+    // enumerates the same complete cohort, including offscreen instances.
+    void checkedResidentSceneReplay(){
+        AIVERSE_TEST_CHECK(residentScene&&residentScene->instanceCount()==2);
+        const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0};
+        auto submit=[&](){
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+            ModelDraw fixed;fixed.model=model.get();fixed.world=mat4::translate({-1,0,0});
+            fixed.persistentId=1;fixed.flags=kDrawStatic;renderer.drawModel(fixed);
+            ModelDraw moving;moving.model=model.get();moving.persistentId=2;
+            moving.world=mat4::translate({2,0,0});renderer.drawModel(moving);
+        };
+        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        {
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            SunVsmEnvelopeBuilder proof;SunVsmWorldBounds envelope;
+            AIVERSE_TEST_CHECK(proof.append({{-12,-4,-12},{12,8,12}})&&
+                residentScene->appendSunVsmResidentBounds(proof,2)&&proof.finish(envelope));
+            AIVERSE_TEST_CHECK(renderer.setSunVsmAudience(primary)&&
+                renderer.setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
+                renderer.requestSunVsmLighting(1,0,false,32));
+            submit();residentScene->draw(renderer);renderer.render(output,&prisma);
+            AIVERSE_TEST_CHECK(renderer.sunVsmLightingStats().admitted);
+            const auto lease=renderer.publishSunVsmForViews(82);
+            AIVERSE_TEST_CHECK(!lease.expired());
+            renderer.resolvePrisma();gpu.endPass();
+
+            Camera shifted=camera;shifted.target.x+=.25f;
+            renderer.beginScene(shifted,W,H);
+            AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
+            submit();
+            AIVERSE_TEST_CHECK(!residentScene->submitCheckedSunVsmReplay(renderer,1));
+            renderer.render(output,&prisma);
+            const auto refused=renderer.sunVsmLightingStats();
+            AIVERSE_TEST_CHECK(refused.borrowCohortChecked&&!refused.borrowCohortMatched&&!refused.admitted);
+            renderer.resolvePrisma();gpu.endPass();
+
+            renderer.beginScene(shifted,W,H);
+            AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
+            submit();
+            AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmReplay(renderer,2));
+            renderer.render(output,&prisma);
+            const auto accepted=renderer.sunVsmLightingStats();
+            AIVERSE_TEST_CHECK(accepted.borrowCohortChecked&&accepted.borrowCohortMatched&&
+                accepted.admitted&&accepted.borrowedPages&&accepted.modelDraws>0);
+            const auto* owner=renderer.sunVsmCasterPages();
+            AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0&&
+                owner->stats().dynamicDepth.pagesRendered==0);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy());
+        }
+        complete();
+    }
     void residentSources(){
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
         Material material;material.doubleSided=true;
@@ -1829,6 +1883,7 @@ struct Fixture {
                stats.depth.requestMisses==0){ready=true;break;}
         }
         AIVERSE_TEST_CHECK(ready);
+        checkedResidentSceneReplay();
         const auto refusal=frame(2,false,false,true,false,0,false,false,32,true,true);complete();
         AIVERSE_TEST_CHECK(!refusal.roster.complete&&!refusal.sampleBindingReady&&
             refusal.roster.refusal==SunVsmCasterRefusal::Incomplete&&refusal.depth.residentPages==0&&
@@ -1910,6 +1965,7 @@ struct Fixture {
         AIVERSE_TEST_CHECK(ready&&residentScene->stats().strataPortableDraws>0);
         AIVERSE_TEST_CHECK(avoided>0&&selectedPages>0);
         if(disk)AIVERSE_TEST_CHECK(streamedSelections>0&&rangeDraws>0);
+        checkedResidentSceneReplay();
         const auto saved=camera;camera.distance*=2;camera.yaw+=.3f;
         const auto movedView=frame(2,false,false,true,false,0,false,false,32,true);complete();
         AIVERSE_TEST_CHECK(movedView.roster.complete&&movedView.roster.unchanged==movedView.roster.casters&&

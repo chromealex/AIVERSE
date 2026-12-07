@@ -1897,11 +1897,15 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     // Fixed terrain and static scene originals are independently
                     // enumerated; selected primary STRATA aliases never replay
                     // in the checked lane. Remaining model packets replay once.
-                    if(view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
+                    if(snapshot.canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides(),true)&&
+                       view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_)){
                         snapshot.submitGeometry(renderer);
-                        if(!snapshot.submitFinalizedModels(renderer,true))
-                            renderer.rejectSunVsmCasterSource();
+                        // The policy was checked before any scene packets were
+                        // replaced. Do not retry the whole snapshot afterwards.
+                        snapshot.forEachFinalizedModel(true,[&](const render::ModelDraw& d){
+                            renderer.drawModel(d);
+                        });
                     }else{
                         renderer.rejectSunVsmCasterSource();
                         snapshot.submit(renderer,camera.entity.packed());

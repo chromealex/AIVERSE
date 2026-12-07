@@ -527,9 +527,6 @@ struct ModelDraw {
     // VSM-only static/dynamic classification; does not opt ordinary
     // rendering into a static cache, batching path or different LOD.
     bool sunVsmStaticCaster=false;
-    // Capture-only provenance: GeometryScene already enumerated the original
-    // caster separately from this colour packet. Never a source certificate.
-    bool cameraSceneGeometryPacket=false;
     // Optional distinct immutable publication identity, for owners that
     // replace Models and may recycle their GPU handle IDs/revision values.
     // Advance on every new actual source generation, never on a camera pan.
@@ -565,6 +562,9 @@ struct ModelDraw {
     uint64_t sunVsmVertexStreamGeometryRevision=0;
     // Immutable exact pose used to certify owner-issued skin bounds.
     std::shared_ptr<const std::vector<mat4>> sunVsmVertexStreamSkinPose;
+    // Capture-only provenance: GeometryScene already enumerated the original
+    // caster separately from this colour packet. Never a source certificate.
+    bool cameraSceneGeometryPacket=false;
 };
 
 enum DrawFlags : uint32_t {
