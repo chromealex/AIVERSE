@@ -11,6 +11,7 @@
 #include "StrataGpuCulling.h"
 #include "StrataSpatialAdaptive.h"
 #include "StrataSpatialBatchMask.h"
+#include "StrataSpatialBatchCalibration.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
 #include "LumaStrataCasterSource.h"
@@ -163,6 +164,43 @@ bool GeometryScene::dispatchStrataGpuView(
                                       pass, frameSerial, out);
 #else
     (void)device; (void)sourceKey; (void)pass; (void)frameSerial; (void)out;
+    return false;
+#endif
+}
+
+bool GeometryScene::stepStrataSpatialBatchCalibration(gfx::Device& device,
+    const std::string& sourceKey,const strata::GpuPassConfig& pass){
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!strataGpuCullingEnabled_||!strataGpuMetadataEnabled_||!strataStagingEnabled_||
+       !strataGpuMetadata_||!strataStaging_||strataGpuDevice_!=&device||
+       !device.gpuHealthy()||!device.canUpdateSharedBuffers()||
+       device.info().executionKind!=gfx::GpuExecutionKind::Physical||
+       device.info().backend!=gfx::Backend::Vulkan)return false;
+    const auto it=models_.find(sourceKey);
+    const auto* asset=strataStaging_->find(sourceKey);
+    if(it==models_.end()||!it->second||!asset||asset->primitives.size()!=1||
+       it->second->bindWorld.size()!=1||it->second->nodes.size()!=1)return false;
+    const auto& model=*it->second;
+    if(!strataGpuMetadata_->findCasterMetadata(sourceKey,model,*asset).valid())return false;
+    std::vector<strata::GpuSceneInstance> roster;
+    for(size_t j=0;j<instances_.size();++j)if(instances_[j].model==&model){
+        if(roster.size()>=16||j>=UINT32_MAX)return false;
+        roster.push_back(strata::makeGpuSceneInstance(instances_[j].world*model.bindWorld[0],
+            0,uint32_t(j+1)));
+    }
+    if(roster.size()<2)return false;
+    if(!strataSpatialBatchCalibration_){
+        strata::SpatialSnapshotGpuLimits limits{16,8u*1024u*1024u,0,true};
+        const auto mp=spatial::planMortonBvh(limits.capacity);
+        const auto maintenance=spatial::planMortonMaintenance(mp,mp.entries);
+        limits.maxMaintenanceWork=std::max({mp.buildWork+uint64_t(mp.entries),
+            mp.refitWork,maintenance.work});
+        strataSpatialBatchCalibration_=std::make_shared<strata::StrataSpatialBatchCalibration>(limits);
+    }
+    return strataSpatialBatchCalibration_->step(device,*strataGpuMetadata_,sourceKey,model,*asset,
+        roster,pass,1,1);
+#else
+    (void)device;(void)sourceKey;(void)pass;
     return false;
 #endif
 }
@@ -358,7 +396,7 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
     // require the existing idle barrier before destruction.
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if (!completedSubmission && (!strataPortableSources_.empty() || strataGpuMetadata_ ||
-         strataGpuCulling_ || strataSpatialAdaptive_ || strataSpatialBatch_) && !dev.waitForResourceIdle())
+         strataGpuCulling_ || strataSpatialAdaptive_ || strataSpatialBatch_ || strataSpatialBatchCalibration_) && !dev.waitForResourceIdle())
         throw std::runtime_error(
             "geometry scene: STRATA GPU resources require idle before reload");
 #endif
@@ -370,6 +408,9 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
     if(strataSpatialBatch_&&!strataSpatialBatch_->shutdown(dev))
         throw std::runtime_error("geometry scene: SPATIUM batch fence incomplete");
     strataSpatialBatch_.reset();strataSpatialBatchAttemptFrame_=0;
+    if(strataSpatialBatchCalibration_&&!strataSpatialBatchCalibration_->shutdown(dev))
+        throw std::runtime_error("geometry scene: SPATIUM calibration fence incomplete");
+    strataSpatialBatchCalibration_.reset();
     // Renderer3D has consumed the previous draw epoch before scene unload.
     // Release alias borrowers BEFORE their index sidecars / source Models.
     strataPortableDrawModels_.clear();
@@ -454,7 +495,8 @@ bool GeometryScene::deferredShutdownEligible()const noexcept {
     return !strataStagingEnabled_ && !strataPortableRenderingEnabled_ &&
            !strataGpuMetadataEnabled_ && !strataGpuCullingEnabled_ &&
            failedStages_.empty() && !strataGpuMetadata_ &&
-           !strataGpuCulling_ && !strataSpatialAdaptive_ && !strataSpatialBatch_ && strataPortableSources_.empty() &&
+           !strataGpuCulling_ && !strataSpatialAdaptive_ && !strataSpatialBatch_ &&
+           !strataSpatialBatchCalibration_ && strataPortableSources_.empty() &&
            strataCompactBuffers_.empty() && strataGlobalIndexLeases_.empty();
 }
 bool GeometryScene::beginDeferredShutdown(gfx::Device& dev) {
@@ -473,6 +515,7 @@ bool GeometryScene::beginDeferredShutdownAfterFence(gfx::Device& dev,uint64_t la
        (strataGpuDevice_&&strataGpuDevice_!=&dev))return false;
     if(deferredShutdownStarted_)return true;
     if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||strataSpatialAdaptive_||strataSpatialBatch_||
+       strataSpatialBatchCalibration_||
        strataGpuMetadataEnabled_||strataGpuCullingEnabled_)return false;
     // The owner has detached all draws and aliases before the covering
     // fence. Release sidecars, page reservations and borrowed aliases in
@@ -550,6 +593,7 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     strataGpuCulling_=std::move(staged->strataGpuCulling_);
     strataSpatialAdaptive_=std::move(staged->strataSpatialAdaptive_);
     strataSpatialBatch_=std::move(staged->strataSpatialBatch_);
+    strataSpatialBatchCalibration_=std::move(staged->strataSpatialBatchCalibration_);
     strataSpatialBatchAttemptFrame_=staged->strataSpatialBatchAttemptFrame_;
     staged->strataSpatialBatchAttemptFrame_=0;
     strataPortableSources_=std::move(staged->strataPortableSources_);
@@ -613,6 +657,7 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
     strataSpatialBatchSelectionVerified_=o.strataSpatialBatchSelectionVerified_;
     strataSpatialBatchRasterVerified_=o.strataSpatialBatchRasterVerified_;
     strataSpatialBatchCostVerified_=o.strataSpatialBatchCostVerified_;
+    strataSpatialBatchMeasuredRouting_=o.strataSpatialBatchMeasuredRouting_;
     strataVulkanGpuSelectionParityVerified_=o.strataVulkanGpuSelectionParityVerified_;
     strataVulkanGpuRasterParityVerified_=o.strataVulkanGpuRasterParityVerified_;
     strataGpuTemporalParityVerified_=o.strataGpuTemporalParityVerified_;
@@ -1881,8 +1926,14 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                                 instances_[j].world*instance.model->bindWorld[0],0,uint32_t(j+1)));
                     // Epoch 1 is local to this scene-owned adapter. Exact
                     // metadata/asset/model revision changes also cold-start.
+                    const auto measuredGate=[&](spatial::MortonSnapshotRoute route){
+                        return !strataSpatialBatchMeasuredRouting_||
+                            (strataSpatialBatchCalibration_&&strataSpatialBatchCalibration_->prefer(
+                                dev,*strataGpuMetadata_,key,*instance.model,*staged,roster,
+                                batchView,1,1,route));
+                    };
                     if(strataSpatialBatch_->prepare(dev,*strataGpuMetadata_,key,*instance.model,
-                        *staged,roster,batchView,1,1,true))++stats_.strataSpatialBatchBuilds;
+                        *staged,roster,batchView,1,1,true,measuredGate))++stats_.strataSpatialBatchBuilds;
                 }
                 if(strataSpatialBatch_){
                     strata::GpuClusterCulling* batchOwner=nullptr;
