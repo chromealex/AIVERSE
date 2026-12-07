@@ -850,7 +850,52 @@ static void testExactResidentReceiverReceipt(){
     }
 }
 
+static void testCoarseResidentReceiverReceipt(){
+    for(bool foreignParent:{false,true}){
+        Recorder dev(gfx::Backend::Metal,false);
+        Model source=makeModel();
+        source.vertices.resize(6);
+        source.vertices[4].pos={0,0,.4f};
+        source.vertices[5].pos={.1f,0,.4f}; // not part of original primitive
+        source.indices={0,1,4,1,3,4,3,2,4,2,0,4};
+        auto& p=source.meshes[0].primitives[0];
+        p.indexCount=12;p.vertexCount=6;source.finalize();source.uploadPrepared=true;
+        auto asset=makeAsset();auto& g=asset.primitives[0].geometry;
+        g.indices={0,1,2,1,3,2,0,1,4,1,3,4,3,2,4,2,0,4};
+        if(foreignParent)g.indices[0]=5;
+        g.nodes[1].firstIndex=6;g.nodes[1].indexCount=6;
+        g.nodes[2].firstIndex=12;g.nodes[2].indexCount=6;
+        PortableSource staged;staged.prepareSunVsmLeafProof(source,asset);
+        gfx::BufferDesc desc{};desc.type=gfx::BufferType::Vertex;
+        desc.size=source.vertices.size()*sizeof(ModelVertex);desc.data=source.vertices.data();
+        source.vb=dev.createBuffer(desc);desc.type=gfx::BufferType::Index;
+        desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
+        source.ib=dev.createBuffer(desc);
+        std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
+        dev.testSubmissionFence_=6;dev.testCompletedFence_=5;
+        const auto world=mat4::identity();
+        const std::vector<PortablePassView> coarse{{world,800,600,true,10000.f}},
+            fine{{world,800,600,true,.01f}};
+        auto packet=staged.prepareResidentViewPacket(9,world,coarse,false,&error);
+        AIVERSE_TEST_CHECK(packet&&packet->model().meshes[0].primitives.size()==1);
+        AIVERSE_TEST_CHECK(packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true)==!foreignParent);
+        AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        if(!foreignParent)AIVERSE_TEST_CHECK(packet->originalTriangles()==4&&packet->selectedTriangles()==2);
+        auto exact=staged.prepareResidentViewPacket(9,world,fine,true,&error);
+        AIVERSE_TEST_CHECK(exact&&exact->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        auto noSaving=staged.prepareResidentViewPacket(9,world,fine,false,&error);
+        AIVERSE_TEST_CHECK(noSaving&&!noSaving->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
+        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,10,world,world,800,600,true));
+        dev.testCompletedFence_=6;
+        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
+        packet.reset();exact.reset();noSaving.reset();staged.shutdown(dev);
+        dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
+        AIVERSE_TEST_CHECK(dev.data_.empty());
+    }
+}
+
 int main(){
+    testCoarseResidentReceiverReceipt();
     testExactResidentReceiverReceipt();
     testCompactedCasterCapture();
     testPortableReliefProvenance();

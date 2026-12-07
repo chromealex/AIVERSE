@@ -98,13 +98,17 @@ macro::SurfaceRayStrataPatches buildMacroClusterPatches(const Model& source,cons
 void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset& asset){
     if(device_||source_)return; // do not mutate a published sidecar
     sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;
-    sunVsmProofRevision_=0;
+    sunVsmProofRevision_=0;sunVsmCoarseProofComplete_=false;
     // CPU arrays must be the exact source of the forthcoming upload, not
     // optional retained picking data from an already uploaded model.
     if(source.vb.valid()||source.ib.valid()||!source.uploadPrepared)return;
     try{
         size_t remaining=kSunVsmMaxStrataProofIndices;
         size_t leafBudget=16384;
+        // Bound additional parent-index inspection separately from exact
+        // leaves. A refused coarse proof must not invalidate exact leaves.
+        size_t parentBudget=kSunVsmMaxStrataProofIndices;
+        size_t coarsePrimitives=0;
         for(const auto& entry:asset.primitives){
             if(!safePrimitive(source,entry.mesh,entry.primitive,entry.material))continue;
             const auto& p=source.meshes[entry.mesh].primitives[entry.primitive];
@@ -116,11 +120,44 @@ void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset
                 std::span<const uint32_t>(source.indices).subspan(p.firstIndex,p.indexCount),
                 source.vertices,leaves)||leaves.size()>leafBudget)continue;
             leafBudget-=leaves.size();
+            bool parentSafe=true;
+            const auto& g=entry.geometry;
+            std::vector<uint32_t> allowed(source.indices.begin()+p.firstIndex,
+                source.indices.begin()+p.firstIndex+p.indexCount);
+            std::sort(allowed.begin(),allowed.end());
+            allowed.erase(std::unique(allowed.begin(),allowed.end()),allowed.end());
+            for(size_t n=0;n<g.nodes.size()&&parentSafe;++n){
+                const auto& node=g.nodes[n];
+                if(!node.childCount)continue;
+                if(!node.indexCount||node.indexCount%3||node.indexCount>parentBudget||
+                   node.firstIndex>g.indices.size()||node.indexCount>g.indices.size()-node.firstIndex){
+                    parentSafe=false;break;
+                }
+                parentBudget-=node.indexCount;
+                const auto& b=g.bounds[n];
+                const SunVsmWorldBounds box{{b.min[0],b.min[1],b.min[2]},
+                                            {b.max[0],b.max[1],b.max[2]}};
+                if(!box.valid()){parentSafe=false;break;}
+                for(size_t k=node.firstIndex;k<size_t(node.firstIndex)+node.indexCount;++k){
+                    const auto idx=g.indices[k];
+                    if(idx>=source.vertices.size()||!std::binary_search(allowed.begin(),allowed.end(),idx)){
+                        parentSafe=false;break;
+                    }
+                    const auto v=source.vertices[idx].pos;
+                    if(!sunVsmFinitePoint(v)||v.x<box.lo.x||v.x>box.hi.x||
+                       v.y<box.lo.y||v.y>box.hi.y||v.z<box.lo.z||v.z>box.hi.z){
+                        parentSafe=false;break;
+                    }
+                }
+            }
+            if(parentSafe)++coarsePrimitives;
             sunVsmLeafProofs_.emplace(std::pair{entry.mesh,entry.primitive},
                 std::make_shared<const std::vector<SunVsmStrataLeaf>>(std::move(leaves)));
         }
         sunVsmProofSource_=&source;sunVsmProofAsset_=&asset;sunVsmProofRevision_=source.geometryRevision;
-    }catch(...){sunVsmLeafProofs_.clear();}
+        sunVsmCoarseProofComplete_=!asset.primitives.empty()&&coarsePrimitives==asset.primitives.size()&&
+            sunVsmLeafProofs_.size()==asset.primitives.size();
+    }catch(...){sunVsmLeafProofs_.clear();sunVsmCoarseProofComplete_=false;}
 }
 size_t PortableSource::retainSunVsmDiskReference(size_t remainingSceneBytes)noexcept{
     sunVsmDiskReferenceBytes_=0;
@@ -699,6 +736,17 @@ bool ResidentViewPacket::matchesExactReceiver(const gfx::Device& device,
         std::equal(projection.m,projection.m+16,main.viewProjection.m);
 }
 
+bool ResidentViewPacket::matchesCoarseReceiver(const gfx::Device& device,
+        const Model& original,uint64_t view,const mat4& world,const mat4& projection,
+        int width,int height,bool zeroToOne)const noexcept{
+    if(!coarseCertified_||forceFinest_||!selectedTriangles_||selectedTriangles_>=originalTriangles_||
+       sourceIdentity_!=&original||view_!=view||passes_.size()!=1||!current(device)||
+       !std::equal(world.m,world.m+16,world_.m))return false;
+    const auto& main=passes_.front();
+    return main.width==width&&main.height==height&&main.clipDepthZeroToOne==zeroToOne&&
+        std::equal(projection.m,projection.m+16,main.viewProjection.m);
+}
+
 bool ResidentViewPacket::matches(const gfx::Device& device,uint64_t view,
         const mat4& world,std::span<const PortablePassView> passes,bool forceFinest)const noexcept{
     if(view!=view_||forceFinest!=forceFinest_||passes.size()!=passes_.size()||
@@ -731,22 +779,44 @@ std::unique_ptr<const ResidentViewPacket> PortableSource::prepareResidentViewPac
         packet->sourceFirst_=sourceFirstIndex_;packet->sourceBase_=baseVertex_;
         // Use the pre-upload exact triangle multiset/bounds proof, not
         // merely equal index counts or a post-upload retained CPU copy.
-        if(forceFinest&&!passes.empty()&&asset_&&source_&&
+        if(!passes.empty()&&asset_&&source_&&
+           (forceFinest||(passes.size()==1&&sunVsmCoarseProofComplete_))&&
            sunVsmProofSource_==source_&&sunVsmProofAsset_==asset_&&
            sunVsmProofRevision_==source_->geometryRevision&&
            sunVsmLeafProofs_.size()==asset_->primitives.size()){
-            packet->exactOriginal_=true;
+            bool allBindings=true;
             for(const auto& entry:asset_->primitives){
                 const auto binding=sunVsmLeafBinding(*source_,entry.mesh,entry.primitive);
                 if(!binding.valid()||binding.residentRanges||
                    binding.index!=packet->alias_.ib){
-                    packet->exactOriginal_=false;break;
+                    allBindings=false;break;
+                }
+            }
+            if(allBindings){
+                packet->exactOriginal_=forceFinest;
+                if(!forceFinest){
+                    // Count actual referenced node instances, not unused
+                    // meshes or authored alternative LOD mesh definitions.
+                    bool countsValid=true;
+                    for(const auto& node:source_->nodes){
+                        if(node.mesh<0)continue;
+                        const size_t mesh=size_t(node.mesh);
+                        if(mesh>=source_->meshes.size()||mesh>=packet->alias_.meshes.size()){
+                            countsValid=false;break;
+                        }
+                        for(const auto& prim:source_->meshes[mesh].primitives)
+                            packet->originalTriangles_+=prim.indexCount/3;
+                        for(const auto& prim:packet->alias_.meshes[mesh].primitives)
+                            packet->selectedTriangles_+=prim.indexCount/3;
+                    }
+                    packet->coarseCertified_=countsValid&&packet->selectedTriangles_>0&&
+                        packet->selectedTriangles_<packet->originalTriangles_;
                 }
             }
         }
         // Only the checked indexed stream was certified, not a separately
-        // cooked meshlet table. Exact receiver packets use indexed ranges.
-        if(packet->exactOriginal_)
+        // cooked meshlet table. Receiver packets use indexed ranges.
+        if(packet->exactOriginal_||packet->coarseCertified_)
             for(auto& mesh:packet->alias_.meshes)for(auto& prim:mesh.primitives)
                 prim.meshletRange={};
         if(!packet->current(*device_)){
@@ -1305,6 +1375,7 @@ void PortableSource::shutdown(gfx::Device& dev){
     primitiveOffsets_.clear(); legacyMaterialMask_.clear();
     sunVsmResidencyEpoch_.reset();sunVsmResidentRanges_.clear();sunVsmDiskStream_=false;sunVsmDiskReferenceBytes_=0;
     sunVsmLeafProofs_.clear();sunVsmProofSource_=nullptr;sunVsmProofAsset_=nullptr;sunVsmProofRevision_=0;
+    sunVsmCoarseProofComplete_=false;
     cpuGather_=false;
     cpuIndices_.clear();
     sidecarSkipped_=false;

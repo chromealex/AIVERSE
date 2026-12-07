@@ -63,3 +63,5 @@ coverage and indirect base-instance decoding. This route selects model LOD
 pairs, independent of the STRATA cluster frontier. No global ICB enablement.
 
 For the restricted GameClient benchmark, opt in with `AIVERSE_VSM_FIXED_TERRAIN=1 AIVERSE_VSM_CHECKED_LENS=1 AIVERSE_VSM_CHECKED_LENS_STRATA=1` together with the existing geometry/terrain benchmark and LENS camera configuration. Use fully resident STRATA with `mergeClusters:false` (no compacted-only route). `AIVERSE_LENS_LOG=1` reports `resident_strata_draws`, not a triangle saving. A zero counter is not acceptance. Host compilation and native multi-camera A/B are required before production.
+
+The separate `matchesCoarseReceiver` receipt requires complete pre-upload leaf and bounded parent-index proof plus strictly fewer selected triangles. It does not imply pixel parity or permission to replace original shadow casters. Until split conventional shadow routing and native acceptance land, keep coarse packets off the VSM draw path.

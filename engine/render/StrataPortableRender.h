@@ -46,7 +46,8 @@ class ResidentViewPacket final {
     gfx::BufferHandle sourceVertex_{},sourceIndex_{};
     uint32_t sourceFirst_=0,sourceBase_=0;
     uint64_t view_=0,fence_=0;
-    bool forceFinest_=false,exactOriginal_=false;
+    bool forceFinest_=false,exactOriginal_=false,coarseCertified_=false;
+    uint64_t originalTriangles_=0,selectedTriangles_=0;
     ResidentViewPacket()=default;
 public:
     ResidentViewPacket(const ResidentViewPacket&)=delete;
@@ -60,6 +61,14 @@ public:
     bool matchesExactReceiver(const gfx::Device&,const Model& original,uint64_t view,
         const mat4& world,const mat4& viewProjection,int width,int height,
         bool clipDepthZeroToOne)const noexcept;
+    // Separate bounded simplification receipt, not exact surface parity.
+    // Requires a full original caster and independent conventional shadow
+    // path; never use the selected parent triangles as caster identity.
+    bool matchesCoarseReceiver(const gfx::Device&,const Model& original,uint64_t view,
+        const mat4& world,const mat4& viewProjection,int width,int height,
+        bool clipDepthZeroToOne)const noexcept;
+    uint64_t originalTriangles()const noexcept{return originalTriangles_;}
+    uint64_t selectedTriangles()const noexcept{return selectedTriangles_;}
     bool matches(const gfx::Device& device,uint64_t view,const mat4& world,
                  std::span<const PortablePassView> passes,bool forceFinest)const noexcept;
 };
@@ -358,6 +367,7 @@ private:
     const ModelAsset* sunVsmProofAsset_=nullptr;
     uint64_t sunVsmProofRevision_=0;
     std::map<std::pair<uint32_t,uint32_t>,std::shared_ptr<const std::vector<SunVsmStrataLeaf>>> sunVsmLeafProofs_;
+    bool sunVsmCoarseProofComplete_=false;
     gfx::Device* device_ = nullptr; // borrowed: index handles belong to this RHI device
     const Model* source_ = nullptr; // borrowed, never dereference after unload
     std::shared_ptr<const PortableImageAliasProof> imageAliasProof_;
