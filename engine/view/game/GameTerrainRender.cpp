@@ -21,6 +21,7 @@
 #include "engine/render/RtScene.h"
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/SunShadowSamplingShaders.h"
+#include "engine/world/NereidWaterManifest.h"
 
 namespace aiverse::game {
 
@@ -2033,6 +2034,7 @@ struct TerrainRenderer::SunVsmTerrainReceipt {
     bool stagedCandidate=false;
     std::array<uint32_t,3> waterHandles{};
     std::array<float,10> waterState{};
+    std::shared_ptr<const Json> nereidManifest;
     std::vector<SunVsmCasterDraw> draws;
 };
 
@@ -2059,6 +2061,7 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
     receipt->expectedRevision=publicationRevision_+uint64_t(beforeFrame);
     receipt->stagedCandidate=candidate!=nullptr;
     if(!sunVsmResidentTerrainWithLegacyWater())return {};
+    receipt->nereidManifest=nereidWater_;
     if(hasWater_){
         gfx::BufferInfo vb{},ib{};
         const SunVsmWorldBounds waterBounds{water_.boundsMin,water_.boundsMax};
@@ -2135,7 +2138,18 @@ bool TerrainRenderer::appendSunVsmPreparedTerrainBounds(
 }
 
 bool TerrainRenderer::sunVsmResidentTerrainWithLegacyWater()const noexcept{
-    if(!built_||!look_.render||!mapSurfaceEnabled_||nereidWater_||authoredWater_)return false;
+    if(!built_||!look_.render||!mapSurfaceEnabled_)return false;
+    if(nereidWater_){
+        if(hasWater_||water_.indexCount||water_.vb.valid()||water_.ib.valid()||
+           (authoredWater_&&authoredWater_!=nereidWater_))return false;
+        try{
+            const auto parsed=world::parseNereidWaterManifest(*nereidWater_);
+            for(const auto& surface:parsed.surfaces)
+                if(!render::validNereidWaterStyle(surface.style))return false;
+            return true;
+        }catch(...){return false;}
+    }
+    if(authoredWater_)return false;
     if(!hasWater_)return !water_.indexCount&&!water_.vb.valid()&&!water_.ib.valid();
     const auto c=look_.waterColor;
     return water_.vb.valid()&&water_.ib.valid()&&water_.indexCount&&water_.indexCount%3==0&&
@@ -2202,7 +2216,8 @@ bool TerrainRenderer::submitSunVsmPreparedTerrainSources(Renderer3D& r,const Map
     try {
         const auto current=captureSunVsmPreparedTerrain(r,g);
         if(!current||current->draws.size()!=receipt->draws.size()||
-           current->waterHandles!=receipt->waterHandles||current->waterState!=receipt->waterState)return reject();
+           current->waterHandles!=receipt->waterHandles||current->waterState!=receipt->waterState||
+           current->nereidManifest!=receipt->nereidManifest)return reject();
         // Compare exact record identity, including LOD upload, camera and
         // thresholds. A late change or failed publication poisons the roster.
         for(size_t i=0;i<current->draws.size();++i){

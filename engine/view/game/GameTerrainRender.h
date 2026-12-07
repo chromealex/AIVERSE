@@ -156,6 +156,8 @@ public:
     // ordinary owner frame transaction; exact draw identity must survive it.
     bool appendSunVsmNextTerrainBounds(render::SunVsmEnvelopeBuilder&,
         const render::Renderer3D&,const MapGrid&)const;
+    // Water is a separate noncasting presentation owner. Legacy mesh and
+    // immutable NEREID manifest publications cannot coexist.
     bool sunVsmResidentTerrainWithLegacyWater()const noexcept;
     // Inspect the exact unpublished candidate LODs without installing them
     // or extending their lifetime beyond the existing owner transaction.

@@ -718,6 +718,7 @@ void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
         nereidLegacy_->update(*dev_,&observer);
         nereidLegacy_->draw(r,{},1);
     } catch(const std::exception& e) {
+        if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
         std::fprintf(stderr,"[water] NEREID map water: %s\n",e.what());
     }
 }
@@ -1738,6 +1739,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         if(geometryTerrainBenchmark_&&hasTerrain_&&!tiles&&!surfaceLease){
             layers.append("benchmark terrain",LayerPhase::Geometry,[&]{
                 terrain_->draw(r,grid,vision,groundFx_->drawsDig());
+                drawNereidLegacyWater(r,hasTerrain_);
             });
         }else if(geometryTerrainBenchmark_&&surfaceLease&&!tiles&&
                   (hasTerrain_||surfaceLease->topology)){
@@ -2126,6 +2128,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 !sunVsmStaticViewEligible(input,vision,allowDeferredLens)))
                 r.rejectSunVsmCasterSource();
             terrain_->draw(r,grid,vision,groundFx_->drawsDig());
+            drawNereidLegacyWater(r,hasTerrain_);
         }
     }
     // Explicit benchmark only: all surface owners have committed. Draw
