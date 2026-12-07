@@ -1080,7 +1080,7 @@ void StudioHost::gameEvent(const platform::Event& event) {
     if (game_ && platform_.surfaceDrawable(StudioSurface::Game)) game_->event(event);
 }
 void StudioHost::surfaceDetached(StudioSurface surface) {
-    if (surface == StudioSurface::Scene) { cancelScenePointer();scenePadIndex_=-1;scenePadTime_=0;placement_ = {}; readyEmitted_ = false; }
+    if (surface == StudioSurface::Scene) { closeSceneMarkup();cancelScenePointer();scenePadIndex_=-1;scenePadTime_=0;placement_ = {}; readyEmitted_ = false; }
     else if(surface>=StudioSurface::Material) {
         auto& asset=assetSurface(surface);
         asset.placement={};
@@ -1222,6 +1222,10 @@ void StudioHost::tickAgentScreenshot() {
     const bool game=session_->agentGameScreenshotPending();
     const bool window=session_->agentWindowScreenshotPending();
     const bool scene=session_->agentScreenshotPending() && !window && !game && !nature;
+    if(scene&&sceneMarkup_&&!agentShot_) {
+        session_->finishAgentScreenshot("",0,0,"Close Scene MARKUP before requesting a Scene screenshot.");
+        return;
+    }
     if(scene && (session_->agentSceneDocument()!=session_->sceneDocument() ||
         (agentShot_ && (!preview_ || !placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene) || platform_.now()>=sceneShotDeadline_)))){
         if(preview_)onScene([&]{preview_->cancelMapCapture();});
@@ -2021,7 +2025,7 @@ void StudioHost::tickSceneGamepad(){
     // Composite Scene obtains standard snapshots from its focused WebView.
     // The existing game client owns native polling whenever its host exists.
     if(htmlComposite_)return;
-    if(game_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+    if(sceneMarkup_||game_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
        !platform_.sceneFocused()||sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
        !scenePickerToken_.empty()||forestPlantArm_.isObject()){
         sceneNavigation_.cancelPad();scenePadIndex_=-1;scenePadTime_=0;return;
@@ -2077,6 +2081,7 @@ void StudioHost::tick() {
     }
     // AgentLink can change map/history without any new pointer sample.
     reconcileSceneCapture();
+    pollSceneMarkup();
     reapPreviewProjects();
     // An empty workspace has a provisional MapDoc. Only render a loaded project.
     if (session_->workspace().project.dir.empty()) return;
@@ -2438,6 +2443,7 @@ void StudioHost::publishSceneFrame(const FrameOutputs& out) {
     publishCamera(out.camera);
 }
 void StudioHost::failScene(const std::string& message) {
+    closeSceneMarkup();
     platform_.log("AIVERSE native Scene failed: " + message);
     sendEvent("viewport.error", message);
     readyEmitted_ = false;
@@ -4024,7 +4030,7 @@ bool StudioHost::reconcileSceneCapture(){
     return true;
 }
 void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx, double dy, double w, double h, StudioSceneMods mods) {
-    if(sceneNavigation_.touchActive())return;
+    if(sceneMarkup_||sceneNavigation_.touchActive())return;
     if(projectLoading_||!preview_||!session_||button<0||button>2||phase<0||phase>2||
        !finite({x,y,dx,dy,w,h})||w<2||h<2||w>20000||h>20000)return;
     if(!reconcileSceneCapture()&&phase!=0)return;
@@ -4188,6 +4194,7 @@ void StudioHost::sceneMouse(int phase, int button, double x, double y, double dx
     select(x, y, w, h, mode);
 }
 void StudioHost::sceneTouch(const StudioNavigationTouch& touch){
+    if(sceneMarkup_){sceneNavigation_.cancelDevices();return;}
     if(touch.phase==StudioNavigationTouch::Phase::Cancel){
         sceneNavigation_.cancelDevices();return;
     }
@@ -4201,18 +4208,18 @@ void StudioHost::sceneTouch(const StudioNavigationTouch& touch){
     applySceneNavigationActions(sceneNavigation_.resolveTouch(touch,mode.first,mode.second));
 }
 void StudioHost::sceneMagnify(double magnification){
-    if(projectLoading_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+    if(sceneMarkup_||projectLoading_||!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
        sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active||
        !scenePickerToken_.empty()||forestPlantArm_.isObject()||
        !std::isfinite(magnification)||std::abs(magnification)>2)return;
     applySceneNavigationActions(sceneNavigation_.resolveMagnify(magnification));
 }
 void StudioHost::sceneWheel(double amount) {
-    if(sceneCaptureActive()||sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
+    if(sceneMarkup_||sceneCaptureActive()||sceneNavigation_.touchActive()||!std::isfinite(amount)||std::abs(amount)>1000)return;
     StudioSceneNavigationInput::Sample sample;sample.wheel=float(amount);applySceneNavigation(sample);
 }
 bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, unsigned buttons,bool repeat,bool edgeOnly) {
-    if(projectLoading_||!preview_)return false;
+    if(sceneMarkup_||projectLoading_||!preview_)return false;
     using K=StudioSceneKey;
     using A=StudioSceneShortcutInput::Action;
     const bool fly=(buttons&(1u<<sceneNavigation_.deviceBindings().lookButton()))!=0;
@@ -5206,6 +5213,141 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
 }
 
 // Methods the host answers itself (windows, native views, game, dialogs). False: StudioSession's.
+void StudioHost::closeSceneMarkup() {
+    if(!sceneMarkup_)return;
+    const auto pending=sceneMarkup_->readback;
+    sceneMarkup_.reset();
+    if(preview_&&pending)onScene([&]{preview_->cancelMarkupMapCapture(pending);});
+}
+void StudioHost::pollSceneMarkup() {
+    if(!sceneMarkup_)return;
+    if(projectLoading_||!session_||!preview_||session_->sceneDocument()!=sceneMarkup_->document) {
+        sceneMarkupError_="Scene document changed; MARKUP closed.";
+        closeSceneMarkup();return;
+    }
+    const auto now=platform_.now();
+    if(now>=sceneMarkup_->leaseDeadline) {
+        sceneMarkupError_="Scene MARKUP lease expired.";closeSceneMarkup();return;
+    }
+    if(sceneMarkup_->frame)return;
+    const auto& pending=sceneMarkup_->readback;
+    if(pending&&pending->ready()) {
+        auto frame=pending->take(sceneMarkup_->document);
+        if(!frame){sceneMarkupError_="Scene capture failed or became stale.";closeSceneMarkup();return;}
+        sceneMarkup_->frame=std::move(*frame);return;
+    }
+    if(now>=sceneMarkup_->acquisitionDeadline) {
+        sceneMarkupError_="Scene MARKUP capture timed out.";closeSceneMarkup();
+    }
+}
+Json StudioHost::sceneMarkupCommand(const Json& params) {
+    if(projectLoading_||!session_)throw std::runtime_error("Scene is loading");
+    pollSceneMarkup();
+    const auto action=params.getStr("action");
+    Json result=Json::object();
+    const auto inactive=[&] {
+        result.set("active",Json::fromBool(false));
+        result.set("ready",Json::fromBool(false));
+        result.set("error",Json::string(sceneMarkupError_));
+        return result;
+    };
+    if(action=="start") {
+        if(sceneMarkup_)throw std::runtime_error("Scene MARKUP already active");
+        if(!sameDocumentScope(params["document"],session_->graphDocumentScope())||
+           params.getStr("expectedProject")!=session_->workspace().project.dir||
+           params.getStr("expectedEpoch")!=session_->graphDocumentScope().getStr("epoch"))
+            throw std::runtime_error("Scene document changed");
+        if(!preview_||!placement_.visible||!platform_.surfaceDrawable(StudioSurface::Scene)||
+           !readyEmitted_||session_->agentScreenshotPending()||agentShot_||
+           sceneCaptureActive()||mouse_.active||!splineDrag_.empty()||wpDrag_.active)
+            throw std::runtime_error("Show a ready Scene viewport and finish the active edit or capture first");
+        cancelScenePointer();
+        if(!sameDocumentScope(params["document"],session_->graphDocumentScope()))
+            throw std::runtime_error("Scene document changed during capture admission");
+        const auto document=session_->sceneDocument();
+        const int w=placement_.pixelsW,h=placement_.pixelsH;
+        if(w<2||h<2)throw std::runtime_error("Scene viewport unavailable");
+        const auto [width,height]=editor::SceneScreenshotOptions::boundedViewportSize(w,h);
+        auto pending=std::make_shared<SceneMarkupReadback>(document,width,height);
+        if(!onScene([&]{return preview_->requestMarkupMapCapture(document,width,height,pending);}))
+            throw std::runtime_error("Scene capture slot busy or unavailable");
+        const double now=platform_.now();
+        sceneMarkup_=SceneMarkupSession{document,std::to_string(++sceneMarkupSerial_),now+5,now+15,pending,{},{}};
+        sceneMarkupError_.clear();
+    } else {
+        const auto lease=params.getStr("lease");
+        if(!sceneMarkup_||lease.empty()||lease!=sceneMarkup_->lease) {
+            if(action=="status"||action=="close")return inactive();
+            throw std::runtime_error("Scene MARKUP lease changed");
+        }
+        if(!sameDocumentScope(params["document"],session_->graphDocumentScope())) {
+            sceneMarkupError_="Scene document changed; MARKUP closed.";closeSceneMarkup();return inactive();
+        }
+        if(action=="close"){closeSceneMarkup();return inactive();}
+        sceneMarkup_->leaseDeadline=platform_.now()+15;
+        if(action!="status") {
+            if(!sceneMarkup_->frame)throw std::runtime_error("Scene MARKUP frame not ready");
+            const auto& frame=*sceneMarkup_->frame;
+            auto& cache=sceneMarkup_->preview;
+            if(action=="frame"||action=="preview") {
+                std::vector<markup::Stroke> strokes;
+                std::optional<StudioMarkupDraft> draft;
+                if(action=="preview") {
+                    cache.reset();draft=studioMarkupDraft(frame.image,params["draft"]);
+                    strokes=draft->annotation.strokes;
+                }
+                auto image=markup::attachmentImage(frame.image.key,frame.image.rgba,strokes,1280);
+                if(!image)throw std::runtime_error("Scene MARKUP image conversion failed");
+                if(draft)markup::applyRedactions(*image,draft->redactions.rects());
+                auto png=encodePng(image->rgba,image->width,image->height);
+                if(png.empty()||png.size()>8u*1024u*1024u)throw std::runtime_error("Scene MARKUP image limit exceeded");
+                result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
+                result.set("width",Json::number(int64_t(image->width)));
+                result.set("height",Json::number(int64_t(image->height)));
+                if(draft) {
+                    const auto text=markup::agentClipboardText(draft->annotation,{frame.image.key,std::nullopt,{}});
+                    if(!text)throw std::runtime_error("Scene MARKUP export rejected");
+                    std::ostringstream context;context.imbue(std::locale::classic());
+                    context<<"Studio Scene View (offscreen authoring capture; not a simulation tick)\n"
+                           <<"Document revision: "<<frame.document.revision<<"\n"
+                           <<"Camera eye: "<<frame.camera.eye[0]<<","<<frame.camera.eye[1]<<","<<frame.camera.eye[2]
+                           <<" target: "<<frame.camera.target[0]<<","<<frame.camera.target[1]<<","<<frame.camera.target[2]
+                           <<" fovY(rad): "<<frame.camera.fovY<<" orthographic: "<<frame.camera.ortho
+                           <<" near/far: "<<frame.camera.nearPlane<<"/"<<frame.camera.farPlane<<"\n";
+                    auto scrubbed=markup::scrubText(context.str()+*text,draft->redactions.terms());
+                    const auto id=std::to_string(++gameMarkupPreviewSerial_);
+                    result.set("previewId",Json::string(id));result.set("text",Json::string(scrubbed));
+                    cache=GameMarkupPreview{lease,id,std::move(scrubbed),std::move(png)};
+                }
+            } else if(action=="copyText"||action=="copyImage") {
+                if(!cache||cache->lease!=lease||cache->id!=params.getStr("previewId"))
+                    throw std::runtime_error("Prepare and review a new Scene MARKUP preview first");
+                if(action=="copyText") {
+                    platform::setClipboardText(cache->text);
+                    result.set("message",Json::string("Text clipboard write requested. Select the preview text if unavailable."));
+                } else {
+#if !defined(NDEBUG)
+                    if(!platform::setClipboardPng(std::vector<uint8_t>(cache->png.begin(),cache->png.end())))
+                        throw std::runtime_error("Image clipboard unavailable on this host");
+                    result.set("message",Json::string("Annotated image copied."));
+#else
+                    throw std::runtime_error("Image clipboard requires a Debug Studio host.");
+#endif
+                }
+            } else throw std::runtime_error("Unknown Scene MARKUP operation");
+        }
+    }
+    result.set("active",Json::fromBool(true));
+    result.set("ready",Json::fromBool(sceneMarkup_->frame.has_value()));
+    result.set("lease",Json::string(sceneMarkup_->lease));
+    if(const auto& frame=sceneMarkup_->frame) {
+        result.set("epoch",Json::string(std::to_string(frame->image.key.epoch)));
+        result.set("serial",Json::string(std::to_string(frame->image.key.serial)));
+        result.set("revision",Json::string(std::to_string(frame->document.revision)));
+    }
+    return result;
+}
+
 bool StudioHost::handleHostMethod(const Json& req) {
     const std::string method = req.getStr("method");
     const bool hasId = req["id"].isNumber();
@@ -5892,7 +6034,11 @@ bool StudioHost::handleHostMethod(const Json& req) {
         out.set("url",Json::string("data:image/png;base64,"+editor::base64Encode(encodePng(pixels,width,height))));
         return out;
     });
-    if (method == "studio.viewportInput") return answer([&] { return viewportInput(params); });
+    if (method == "studio.viewportInput") return answer([&] {
+        if(sceneMarkup_&&params.getStr("surface")!="character"&&params.getStr("surface")!="appearance")
+            return Json::object();
+        return viewportInput(params);
+    });
     if (method == "studio.gameSelectEntity" || method == "studio.gameEntities" || method == "studio.gameInspect" || method == "studio.gameRegions" ||
         method == "studio.gameProfile" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
         method == "studio.previewPlayChanges" || method == "studio.keepPlayChanges") {
@@ -5908,6 +6054,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
     });
     if (method == "studio.gameScriptLog") return answer([&] { return game_ ? game_->scriptLog(false) : Json::array(); });
     if (method == "studio.gameDevices") return answer([&] { return studioGameDevices(); });
+    if (method=="studio.sceneMarkup") return answer([&] { return sceneMarkupCommand(params); });
     if (method=="studio.gameMarkup") return answer([&] {
         if(!game_||params.getStr("expectedProject")!=session_->workspace().project.dir||
            params.getStr("expectedEpoch")!=std::to_string(game_->runtimeEpoch()))
@@ -6817,7 +6964,7 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                 };
                 using Reject=StudioSceneCaptureGeneration::Reject;
                 const bool focused=sender&&senderFocused&&!platform_.gameFocused();
-                const bool available=focused&&!projectLoading_&&preview_&&placement_.visible&&
+                const bool available=focused&&!sceneMarkup_&&!projectLoading_&&preview_&&placement_.visible&&
                     platform_.surfaceDrawable(StudioSurface::Scene);
                 auto rejected=[&]{
                     Json result=Json::object();result.set("ok",Json::fromBool(false));
