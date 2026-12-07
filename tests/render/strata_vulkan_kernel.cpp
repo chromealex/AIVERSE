@@ -312,7 +312,7 @@ int main(int argc,char** argv) {
         "#version 450\nvoid main(){missing_function();}",spirv,&error));
     AIVERSE_TEST_CHECK(!error.empty() && spirv==saved);
     std::cout<<"[strata-vulkan] GLSL/SPIR-V compiler contract PASS\n";
-    for(const auto* source:{vulkanCompleteCasterCullingShader(),kGiGpuClusterCasterScanGlsl,
+    for(const auto* source:{vulkanCompleteCasterCullingShader(),vulkanSpatialCullingShader(),kGiGpuClusterCasterScanGlsl,
                              kGiGpuClusterCasterExpandGlsl,kGiGpuCasterRefitGlsl}){
         AIVERSE_TEST_CHECK(aiverse::gfx::vk::compileComputeProgram(source,spirv,&error));
         AIVERSE_TEST_CHECK(!spirv.empty()&&spirv.front()==0x07230203u);
