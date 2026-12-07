@@ -208,6 +208,19 @@ public:
 
     // Read-only preflight of a temporary controller; caller holds the same
     // exclusive world phase through subsequent publication.
+    // External box updates are staged by the authoritative body owner.
+    // Validate leases independently; do not transfer their lifetime to us.
+    bool validatePassengerBoxes(const std::vector<world::BoxUpdate>& riders)const{
+        if(!spatial_||faulted_)return false;
+        std::set<uint32_t> seen;
+        for(const auto& r:riders){
+            if(!r.id||!r.expectedGeneration||leases_.contains(r.id)||
+               !seen.insert(r.id).second||!valid(r.bounds)||
+               !spatial_->isBoxCollider(r.id)||
+               spatial_->colliderGeneration(r.id)!=r.expectedGeneration)return false;
+        }
+        return true;
+    }
     MotionCheck preflight(const Controller& controller)const{
         if(!spatial_||faulted_)return MotionCheck::OwnershipFault;
         auto frame=layout_->project(controller);
@@ -223,7 +236,8 @@ public:
         }
         return checkSweep(desired,changed);
     }
-    bool synchronize(const Controller& controller,const Dirty& dirty){
+    bool synchronize(const Controller& controller,const Dirty& dirty,
+                     const std::vector<world::BoxUpdate>& riders={}){
         if(!spatial_||faulted_||!dirty)return false;
         auto fail=[&](){faulted_=true;published_.reset();return false;};
         auto frame=layout_->project(controller);
@@ -237,10 +251,11 @@ public:
                !same(it->second.bounds,l.bounds)||!desired.contains(id))return fail();
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
-        if(checkSweep(desired,changed)!=MotionCheck::Clear)return fail();
-        if(changed.empty()){published_=std::move(frame);return true;}
-        std::vector<world::BoxUpdate> updates;updates.reserve(changed.size());
+        if(!validatePassengerBoxes(riders)||checkSweep(desired,changed)!=MotionCheck::Clear)return fail();
+        if(changed.empty()&&riders.empty()){published_=std::move(frame);return true;}
+        std::vector<world::BoxUpdate> updates;updates.reserve(changed.size()+riders.size());
         for(auto id:changed)updates.push_back({id,leases_.at(id).generation,desired.at(id)});
+        updates.insert(updates.end(),riders.begin(),riders.end());
         if(!spatial_->applyBoxBatch(updates))return fail();
         for(auto id:changed){
             auto& l=leases_.at(id);dirty(l.bounds);
