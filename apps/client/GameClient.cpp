@@ -1564,6 +1564,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
         r3d_->beginScene(renderCam,renderW,renderH);
+        auto& gs = mod().state(*sim_);
         bool sunVsmSubmitted=false;
         std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
         const auto reportSunVsm=[&](const char* status){
@@ -1583,8 +1584,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
 #if defined(AIVERSE_CLIENT_NO_FX) && !defined(__EMSCRIPTEN__)
             // Only a native geometry-only benchmark built without FX can
             // certify this initial whole view. Other gameplay owners are
-            // not inferred absent from camera visibility. No alpha epoch:
-            // masked world/forest routes continue to refuse in the renderer.
+            // not inferred absent from camera visibility. Finite forest
+            // uses its owner-certified alpha resources, checked by the renderer.
             const auto* encounters=mod().encounters();
             if(geometryOnly&&geometryShadows&&spectator_&&!presentationOnly&&
                !planet()&&!cavernsVisual_&&(!lensCamerasActive_||geometryTerrain)&&mode_==Mode::Normal&&
@@ -1600,7 +1601,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                ){
                 render::SunVsmEnvelopeBuilder proof;
                 render::SunVsmWorldBounds envelope;
-                if((!worldScene_||worldScene_->appendSunVsmResidentBounds(proof,{},1))&&
+                const bool finiteForest=worldScene_&&worldScene_->sunVsmForestLandscapeReady();
+                if((!worldScene_||(finiteForest?
+                    worldScene_->appendSunVsmResidentBounds(proof,{},1,dev,r3d_->sceneWind()):
+                    worldScene_->appendSunVsmResidentBounds(proof,{},1)))&&
                    (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_,lensCamerasActive_):
                     view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
                    proof.finish(envelope)){
@@ -1615,7 +1619,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     sunVsmPolicy.emplace(*r3d_,policy);
                     sunVsmSubmitted=sunVsmWorldEpoch_&&
                         r3d_->setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
-                        r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,0,
+                        r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,finiteForest?sunVsmWorldEpoch_:0,
                             sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
                     if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
                 }else status=geometryTerrain?"terrain benchmark source incomplete; conventional":
@@ -1630,7 +1634,6 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),true);
         if (worldScene_ && !planet()) worldScene_->draw(*r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(*r3d_);
-        auto& gs = mod().state(*sim_);
         {   // input state for the overlays (placement footprint / build grids, held keys, modes, cursor)
             static const char* kModes[] = {"normal", "attack", "patrol", "place", "rally", "ability", "claim"};
             OverlayContext oc;

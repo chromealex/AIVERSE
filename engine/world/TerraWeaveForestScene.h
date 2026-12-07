@@ -808,14 +808,14 @@ public:
         }
         if(!frame&&!attempted)frame=prepareSunVsmFinite(device,renderer.sceneWind(),origin,maxLocalWind);
         if(!frame||!frame->current(*this,device,renderer.sceneWind(),origin,maxLocalWind)){
-            submit(renderer,origin);return false;
+            renderer.rejectSunVsmCasterSource();submit(renderer,origin);return false;
         }
         // Recheck all species receipts, including currently omitted ones.
         // This is bounded by species, not placements. Resource edits cannot
         // silently extend the previous envelope.
         for(const auto& [species,radius]:frame->radii){
             const auto actual=adapter_.sunVsmFiniteSpeciesRadius(device,species,maxLocalWind);
-            if(!actual||*actual!=radius){submit(renderer,origin);return false;}
+            if(!actual||*actual!=radius){renderer.rejectSunVsmCasterSource();submit(renderer,origin);return false;}
         }
         return adapter_.submitSunVsmCovered(renderer,device,frame->batches,origin,
             frame->coverage,lumaPresentationRevision_);

@@ -1216,9 +1216,9 @@ void WorldScene::drawImpl(render::Renderer3D& renderer,Cell origin,int size,
             int64_t(origin.x)*factor,0,int64_t(origin.z)*factor};
         const auto submit=[&]{
             if(forestVsm)
-                terraForest_->submitSunVsmFinite(renderer,
+                {if(!terraForest_->submitSunVsmFinite(renderer,
                     *forestPreparation->device,forestOrigin,
-                    *terraForest_->settings().sunVsmMaxLocalWind);
+                    *terraForest_->settings().sunVsmMaxLocalWind))renderer.rejectSunVsmCasterSource();}
             else terraForest_->submit(renderer,forestOrigin);
         };
         if(roster&&captureEmbeddedForest&&!roster->failed()){

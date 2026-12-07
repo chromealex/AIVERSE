@@ -71,7 +71,9 @@ public:
     bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize)const;
     // Explicit finite forest route. Call before requesting VSM on the
     // same owner thread/view; draw consumes the preparation once.
-    // The host still supplies the whole-scene envelope and epochs.
+    // The host still supplies the whole-scene envelope and epochs; forest
+    // alpha resources require a nonzero alpha epoch. A refused submission
+    // poisons the optional VSM roster rather than dropping the ordinary draw.
     bool appendSunVsmResidentBounds(render::SunVsmEnvelopeBuilder&,Cell origin,int originCellSize,
         gfx::Device&,const render::wind::SceneWind&)const;
     bool sunVsmForestLandscapeReady()const;
