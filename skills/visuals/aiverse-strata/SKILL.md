@@ -115,3 +115,6 @@ Opt in with `GeometryScene::setStrataSpatialBatchDynamicWorkloads(true)`; exact-
 
 ## SPATIUM Stage 28A — bounded auto calibration
 Opt in with `GeometryScene::setStrataSpatialBatchAutoCalibration(true)` alongside existing physical Vulkan main-view selection/raster gates and measured routing. First eligible scene batch gets one automatic tick per GPU frame; pending trial polling has priority. Production host cost gate remains separate. Default logical limits: gap 8 frames, 16 attempts/128-frame window, 16 instances, 65,536 node-work units, 512 KiB requested readbacks. Failed attempts consume reservation. Per-scene budget is not a hard GPU time guarantee. CPU fixture passed GCC/Clang and ASan/UBSan; strict native fixture not run. See `docs/agent-handoffs/spatium-stage28a-auto-calibration.md`.
+
+## SPATIUM Stage 28B — device-wide automatic budget
+Automatic calibration must pass both its local trial budget and `gfx::Device::gpuBackgroundWorkBudget()`. Shared fixed cadence/work/readback caps apply across participating scenes; previous GPU fence must complete, even after failed encode or scene replacement. Separate DeviceBudgetDenied counter. Manual calibration is outside automatic admission; no device-wide memory/time guarantee or fairness scheduler. Isolated CPU fixture 3/3 PASS; native competing-scene test not executed.
