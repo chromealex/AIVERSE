@@ -207,6 +207,59 @@ bool GeometryScene::dispatchStrataSpatialDiagnostic(
 #endif
 }
 
+bool GeometryScene::beginStrataSpatialParityProbe(
+    gfx::Device& device,const std::string& sourceKey,const strata::GpuPassConfig& pass,
+    uint64_t sceneEpoch,uint64_t sourceEpoch) {
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!strataGpuCullingEnabled_||!strataStagingEnabled_||!strataGpuMetadataEnabled_||
+       !strataGpuMetadata_||!strataStaging_||strataGpuDevice_!=&device||
+       !sceneEpoch||!sourceEpoch||!device.gpuHealthy()||!device.frameSerial()||
+       !device.gpuSubmissionFence()||!device.canUpdateSharedBuffers())return false;
+    const auto modelIt=models_.find(sourceKey);
+    const auto* asset=strataStaging_->find(sourceKey);
+    if(modelIt==models_.end()||!modelIt->second||!asset||
+       !strataGpuMetadata_->findCasterMetadata(sourceKey,*modelIt->second,*asset).valid())
+        return false;
+    std::vector<strata::GpuSceneInstance> instances;
+    if(!collectStrataGpuInstances(sourceKey,instances))return false;
+    if(!strataSpatialAdaptive_){
+        strata::SpatialSnapshotGpuLimits limits{};
+        const auto plan=spatial::planMortonBvh(limits.capacity);
+        if(!plan.valid)return false;
+        const auto maintenance=spatial::planMortonMaintenance(plan,plan.entries);
+        limits.maxMaintenanceWork=std::max({plan.buildWork+uint64_t(plan.entries),
+            plan.refitWork,maintenance.work});
+        strataSpatialAdaptive_=std::make_shared<strata::StrataSpatialAdaptive>(limits);
+    }
+    return strataSpatialAdaptive_->beginParityProbe(device,*strataGpuMetadata_,
+        sourceKey,*modelIt->second,*asset,instances,pass,sceneEpoch,sourceEpoch);
+#else
+    (void)device;(void)sourceKey;(void)pass;(void)sceneEpoch;(void)sourceEpoch;
+    return false;
+#endif
+}
+
+bool GeometryScene::pollStrataSpatialParityProbe(
+    gfx::Device& device,const std::string& sourceKey,uint64_t sceneEpoch,
+    uint64_t sourceEpoch,strata::SpatialParityReport& out) {
+#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+    if(!strataSpatialAdaptive_||strataGpuDevice_!=&device||
+       !strataGpuMetadata_||!strataStaging_)return false;
+    const auto modelIt=models_.find(sourceKey);
+    const auto* asset=strataStaging_->find(sourceKey);
+    if(modelIt==models_.end()||!modelIt->second||!asset){
+        strataSpatialAdaptive_->invalidate(device);
+        out={};out.status=strata::SpatialParityStatus::Expired;return true;
+    }
+    out=strataSpatialAdaptive_->pollParityProbe(device,*strataGpuMetadata_,
+        sourceKey,*modelIt->second,*asset,sceneEpoch,sourceEpoch);
+    return out.status!=strata::SpatialParityStatus::None;
+#else
+    (void)device;(void)sourceKey;(void)sceneEpoch;(void)sourceEpoch;(void)out;
+    return false;
+#endif
+}
+
 bool GeometryScene::requestStrataSpatialReadback(
     gfx::Device& device,const strata::GpuSelectionSubmission& submission,
     std::function<void(strata::GpuSelectionReadback)> callback) {
