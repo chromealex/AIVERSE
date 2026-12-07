@@ -15,6 +15,51 @@ class BuildingLiftAuthoredCollision {
     using LocalBoxes=std::map<std::string,std::vector<world::Bounds>>;
 public:
     using Ids=std::map<std::string,std::vector<uint32_t>>;
+    // Plan a deterministic contiguous ID slice within the caller's reserved
+    // namespace. No world mutation; input row order does not affect IDs.
+    // The full geometry and motion binding are still validated by attach().
+    static std::optional<Ids> planIds(const Json& doc,uint32_t feature,
+                                      uint64_t first,uint64_t last){
+        if(!first||first>last||last>UINT32_MAX||
+           doc["format"].str()!="aiverse-lift-collision-layout"||
+           !doc["schema"].isNumber()||doc["schema"].numberLiteral()!="1"||
+           !doc["synthetic"].boolean())return {};
+        const auto layout=BuildingLiftAuthoredLayout::read(doc["motion"],feature);
+        if(!layout)return {};
+        Controller controller;
+        if(!layout->initialize(controller))return {};
+        const auto frame=layout->project(controller);
+        if(!frame)return {};
+        const auto& rows=doc["boxes"];
+        if(!rows.isArray()||rows.size()!=frame->nodes.size())return {};
+        std::map<std::string,size_t> counts;
+        size_t total=0;
+        try{
+            for(const auto& row:rows.items()){
+                auto id=row["id"].str();
+                const auto& boxes=row["boundsMm"];
+                if(id.empty()||id.size()>96||!boxes.isArray()||!boxes.size()||
+                   boxes.size()>4096-total||!counts.emplace(id,boxes.size()).second)return {};
+                total+=boxes.size();
+                for(const auto& box:boxes.items()){
+                    if(!box.isArray()||box.size()!=6)return {};
+                    std::array<Fixed,6> b;
+                    for(size_t i=0;i<6;++i)b[i]=Fixed::fromRatio(integer(box[i]),1000);
+                    if(!valid({{b[0],b[1],b[2]},{b[3],b[4],b[5]}}))return {};
+                }
+            }
+        }catch(const std::invalid_argument&){return {};}
+        if(total>last-first+1)return {};
+        for(const auto& node:frame->nodes)if(!counts.contains(node.id))return {};
+        Ids result;
+        for(const auto& [id,count]:counts){
+            auto& slice=result[id];
+            slice.reserve(count);
+            for(size_t i=0;i<count;++i)slice.push_back(uint32_t(first++));
+        }
+        return result;
+    }
+
     // The existing navigation owner supplies an invalidation callback.
     // Called after successful publication; must not throw.
     using Dirty=std::function<void(const world::Bounds&)>;
