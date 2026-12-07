@@ -3,6 +3,8 @@
 // Opt-in native test; requires a macOS Metal layer, NOT a recording RHI.
 #include "engine/render/StrataGpuCulling.h"
 #include "engine/render/StrataSpatialAdaptive.h"
+#include "engine/render/StrataMetalIcbArguments.h"
+#include "engine/render/StrataSpatialIndirectProbe.h"
 #include "engine/render/StrataGpuScene.h"
 #include "engine/render/GlobalGeometryPool.h"
 #include "engine/platform/Platform.h"
@@ -28,7 +30,9 @@ struct Fixture {
     GpuClusterCulling culling;
     SpatialSnapshotGpu ownedSpatial{SpatialSnapshotGpuLimits{16,8u*1024u*1024u,UINT64_MAX}};
     bool ownedReuseSubmitted=false;
-    uint32_t verifiedStep=0;
+    uint32_t verifiedStep=0,icbStep=0;
+    MetalIcbArguments icbArguments;
+    gfx::BufferHandle icbCommands{},icbStatus{};
     SpatialDiagnosticInput verifiedInput{};
     std::vector<gfx::BufferHandle> spatialScratch;
     SpatialDiagnosticInput persistentInput{};
@@ -63,6 +67,11 @@ struct Fixture {
         model.vertices[2].pos = {-0.5f,  0.5f, 0.4f};
         model.vertices[3].pos = { 0.5f,  0.5f, 0.4f};
         model.indices = {0, 1, 2, 1, 3, 2};
+        model.nodes.resize(1);model.nodes[0].mesh=0;
+        model.order={0};model.bindWorld={mat4::identity()};
+        model.meshes.resize(1);model.materials.resize(1);
+        aiverse::render::Primitive original;original.indexCount=6;original.vertexCount=4;original.material=0;
+        model.meshes[0].primitives.push_back(original);
         if (!uploadModelToGeometryPool(dev, model)) {
             fail("shared pool upload failed (set AIVERSE_METAL_CPU_MDI=1)");
             return false;
@@ -406,9 +415,76 @@ struct Fixture {
         ++verifiedStep;
     }
 
+    // Real Metal conversion of verified selection ranges into the existing
+    // 20-byte ICB argument ABI. No ICB execution and no new raster owner.
+    void submitIcbArgumentCase(gfx::Device& dev){
+        if(!icbCommands.valid()){
+            gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;
+            desc.usage=gfx::Usage::Immutable;
+            desc.size=8*sizeof(gfx::DrawIndexedIndirectCommand);
+            icbCommands=dev.createBuffer(desc);desc.size=sizeof(uint32_t);
+            icbStatus=dev.createBuffer(desc);
+            if(!icbCommands.valid()||!icbStatus.valid()){fail("Metal ICB scratch allocation");return;}
+        }
+        auto& input=verifiedInput;input.frameSerial=dev.frameSerial();
+        GpuPassConfig pass{};
+        pass.viewProjection=mat4::identity();pass.width=800;pass.height=600;
+        pass.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
+        pass.errorThresholdPixels=1.f;pass.maxOutputClusters=icbStep==2?1u:8u;
+        const std::vector<GpuSceneInstance> instances{makeGpuSceneInstance(
+            mat4::translate({icbStep==1?12.f:0.f,0,0}),0,8101)};
+        GpuMetadataScene::IndexBinding binding;
+        VulkanIndirectContract contract;GpuPassConfig guarded{};
+        if(!gpu.indexBinding("fixture",model,binding)||
+           !prepareMetalIcbProbeContract(dev,model,source,binding,pass,contract,guarded)){
+            fail("Metal ICB pooled preflight");return;
+        }
+        GpuSelectionSubmission selection;
+        if(!culling.dispatchSpatialDiagnostic(dev,input.metadata,instances,pass,input,selection)){
+            fail("Metal ICB verified selection");return;
+        }
+        spatialFence=dev.gpuSubmissionFence();
+        MetalIcbArgumentParams params{selection.capacity,8,binding.firstIndex,binding.indexCount,
+            contract.originalFirstIndex,contract.originalIndexCount,uint32_t(contract.pooledBaseVertex),
+            instances[0].instanceToken,contract.primitiveOrdinal,contract.expectedMaterial};
+        if(!icbArguments.dispatch(dev,selection,params,icbCommands,icbStatus)){
+            fail("Metal ICB argument conversion");return;
+        }
+        struct Reads{GpuSelectionReadback selection;std::vector<uint8_t> bytes;uint32_t status=UINT32_MAX;uint32_t ready=0;};
+        auto reads=std::make_shared<Reads>();
+        const bool overflow=icbStep==2;
+        const uint32_t expected=icbStep==1?0u:2u;
+        guarded.maxOutputClusters=params.commandCapacity;
+        const auto check=[this,reads,instances,pass,guarded,overflow,expected](){
+            ++received;
+            if(++reads->ready!=3)return;
+            if(reads->status!=uint32_t(overflow)||
+               reads->selection.counters.produced!=expected||
+               (overflow?reads->selection.status!=GpuSelectionReadback::Status::Overflow:
+                !compareGpuSelection(source,instances,pass,pooledIndexBase,reads->selection))||
+               !validateSpatialIndirectBytes(reads->bytes,reads->selection,guarded))
+                fail("Metal ICB selection/command/fallback mismatch");
+        };
+        ++requested;
+        if(!culling.requestReadback(dev,selection,[reads,check](GpuSelectionReadback r){
+            reads->selection=std::move(r);check();
+        })){fail("Metal ICB selection readback");return;}
+        ++requested;
+        if(!dev.readBufferAsync(icbCommands,8*sizeof(gfx::DrawIndexedIndirectCommand),
+            [reads,check](std::vector<uint8_t> b){reads->bytes=std::move(b);check();})){
+            fail("Metal ICB command readback");return;
+        }
+        ++requested;
+        if(!dev.readBufferAsync(icbStatus,sizeof(uint32_t),[reads,check](std::vector<uint8_t> b){
+            if(b.size()==sizeof(uint32_t))std::memcpy(&reads->status,b.data(),sizeof(uint32_t));
+            check();
+        })){fail("Metal ICB status readback");return;}
+        ++icbStep;
+    }
+
     void frame(gfx::Device& dev) {
         ++frameCount;
-        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && received == requested)) {
+        if (failed || (submitted && persistentStep==6 && ownedReuseSubmitted && verifiedStep==3 && icbStep==3 && received == requested)) {
             platform::requestQuit();
             return;
         }
@@ -426,6 +502,9 @@ struct Fixture {
             }else if(persistentStep==6&&ownedReuseSubmitted&&verifiedStep<3&&
                 received==requested&&dev.gpuCompletedFence()>=spatialFence){
                 submitVerifiedCase(dev);
+            }else if(verifiedStep==3&&icbStep<3&&received==requested&&
+                dev.gpuCompletedFence()>=spatialFence){
+                submitIcbArgumentCase(dev);
             }
             return;
         }
@@ -463,6 +542,9 @@ struct Fixture {
             return; // retain resources until device teardown; no unsafe early release
         }
         if(!ownedSpatial.shutdown(*device)){fail("owned spatial shutdown before fence");return;}
+        icbArguments.shutdown(*device);
+        if(icbCommands.valid())device->destroyBuffer(icbCommands);
+        if(icbStatus.valid())device->destroyBuffer(icbStatus);
         culling.shutdown(*device);
         for(auto h:spatialScratch)device->destroyBuffer(h);
         spatialScratch.clear();
@@ -490,7 +572,7 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 29 || fixture.received != 29)
+    if (fixture.failed || fixture.requested != 38 || fixture.received != 38)
         return 1;
     return 0;
 }
