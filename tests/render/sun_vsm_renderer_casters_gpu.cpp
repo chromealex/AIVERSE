@@ -215,6 +215,28 @@ struct Fixture {
         AIVERSE_TEST_CHECK(renderer.modelError().empty()&&gpu.gpuHealthy());
         return stats;
     }
+    void waterReceiver(){
+        for(bool split:{false,true}){
+            bool ready=false;
+            for(int i=0;i<50&&!ready;++i){
+                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+                renderer.beginScene(camera,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(901,0,split));
+                renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawNoCastShadow);
+                ModelDraw d;d.model=model.get();d.persistentId=1;d.flags=kDrawStatic;
+                renderer.drawModel(d);
+                renderer.drawNereidRippleMesh(floor,mat4::translate({0,.25f,0}),{.1f,.2f,.3f,.6f},.5f,.2f,{});
+                renderer.render(output,&prisma);
+                const auto stats=renderer.sunVsmLightingStats();
+                const auto* owner=renderer.sunVsmCasterPages();
+                const bool completeRoster=owner&&owner->stats().roster.complete;
+                ready=stats.waterDraws>0;
+                renderer.resolvePrisma();gpu.endPass();gpu.endFrame();complete();
+                AIVERSE_TEST_CHECK(completeRoster&&gpu.gpuHealthy());
+            }
+            AIVERSE_TEST_CHECK(ready);
+        }
+    }
     void complete(){
         // Only the acceptance fixture explicitly drains submitted work.
         // The production page owner relies on normal asynchronous fences.
@@ -2110,6 +2132,7 @@ struct Fixture {
         requireRemovedCoverage(cut,empty);
         const auto recovered=settle(2);
         AIVERSE_TEST_CHECK(recovered.roster.complete&&recovered.sampleBindingReady);
+        waterReceiver();
         splitCache();
         budgetPolicy(false);budgetPolicy(true);
         rigidPoseMotion();

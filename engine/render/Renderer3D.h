@@ -862,6 +862,7 @@ public:
         uint64_t bindingFence=0;
         uint64_t meshDraws=0,modelDraws=0;
         uint64_t terrainDraws=0,conventionalTerrainDraws=0;
+        uint64_t waterDraws=0,conventionalWaterDraws=0;
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
         uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
@@ -2861,7 +2862,7 @@ private:
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
     bool bindSunVsmReceiverTextures();
     bool sunVsmColourResourcesCurrent()const;
-    gfx::PipelineHandle sunVsmLitPipeline(bool combined=false);
+    gfx::PipelineHandle sunVsmLitPipeline(bool combined=false,bool waterBlend=false);
     gfx::PipelineHandle localVsmSurfaceLitPipeline();
     bool localVsmSurfaceModelCurrent()const;
     bool bindLocalVsmSurfaceModel(bool combined=false);
@@ -2975,9 +2976,9 @@ private:
     uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
     int sunVsmPageJobs_=kSunVsmMaxPageJobs;
     bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmSplitRequested_=false;
-    std::array<bool,4> sunVsmLitAttempted_{};
-    std::array<gfx::ShaderHandle,4> sunVsmLitShader_{};
-    std::array<gfx::PipelineHandle,4> sunVsmLitPipe_{};
+    std::array<bool,6> sunVsmLitAttempted_{};
+    std::array<gfx::ShaderHandle,6> sunVsmLitShader_{};
+    std::array<gfx::PipelineHandle,6> sunVsmLitPipe_{};
     SunVsmLightingStats sunVsmLightingStats_{};
     int shadowSize_ = 0;
     int highShadowSize_ = 2048;
