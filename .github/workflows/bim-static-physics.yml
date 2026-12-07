@@ -22,6 +22,8 @@ on:
       - 'engine/buildings/BuildingCirculationEcsScene.h'
       - 'engine/buildings/BuildingLiftEcsBridge.h'
       - 'engine/buildings/BuildingWorldRuntime.h'
+      - 'engine/buildings/BuildingAgentNavigation.h'
+      - 'tools/bim-h15-native.sh'
       - 'engine/buildings/BuildingLiftRenderState.h'
       - 'engine/buildings/BuildingLiftAuthoredModels.h'
       - 'engine/buildings/BuildingAuthoredNavSource.h'
