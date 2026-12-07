@@ -104,6 +104,43 @@ public:
         if(!valid(gap))return {};
         return gap;
     }
+    // Test a straight, translation-only passage across the landing aperture.
+    // The motor supplies both endpoint volumes and remains responsible for
+    // external obstacles, floor support, actor ownership and path history.
+    bool fitsLandingPassage(const Controller& controller,uint32_t floor,
+                            const world::Bounds& from,const world::Bounds& to)const{
+        if(!valid(from)||!valid(to))return false;
+        const auto delta=to.min-from.min;
+        const auto deltaMax=to.max-from.max;
+        if(delta.x!=deltaMax.x||delta.y!=deltaMax.y||delta.z!=deltaMax.z)return false;
+        const auto gap=landingAperture(controller,floor);
+        const auto pair=layout_?layout_->landingDoorPair(floor):std::nullopt;
+        if(!gap||!pair)return false;
+        const auto zero=Fixed::fromInt(0);
+        // Only a horizontal normal-axis crossing is certified here.
+        if(delta.y!=zero||(pair->alongX?delta.x:delta.z)!=zero)return false;
+        if(from.min.y<gap->min.y||from.max.y>gap->max.y)return false;
+        if(pair->alongX){
+            if(from.min.x<gap->min.x||from.max.x>gap->max.x)return false;
+            if(!((from.max.z<=gap->min.z&&to.min.z>=gap->max.z)||
+                 (to.max.z<=gap->min.z&&from.min.z>=gap->max.z)))return false;
+        }else{
+            if(from.min.z<gap->min.z||from.max.z>gap->max.z)return false;
+            if(!((from.max.x<=gap->min.x&&to.min.x>=gap->max.x)||
+                 (to.max.x<=gap->min.x&&from.min.x>=gap->max.x)))return false;
+        }
+        const world::Bounds sweep{
+            {fxMin(from.min.x,to.min.x),fxMin(from.min.y,to.min.y),fxMin(from.min.z,to.min.z)},
+            {fxMax(from.max.x,to.max.x),fxMax(from.max.y,to.max.y),fxMax(from.max.z,to.max.z)}};
+        for(const auto& [id,lease]:leases_){
+            (void)id;
+            const auto& c=lease.bounds;
+            if(sweep.min.x<c.max.x&&sweep.max.x>c.min.x&&
+               sweep.min.y<c.max.y&&sweep.max.y>c.min.y&&
+               sweep.min.z<c.max.z&&sweep.max.z>c.min.z)return false;
+        }
+        return true;
+    }
     // Query only committed geometry under the existing world owner phase.
     // The motor supplies the complete body bounds, not just its origin.
     bool admitsPassenger(const Controller& controller,const world::Bounds& body,
