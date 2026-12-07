@@ -107,6 +107,37 @@ void strataPageLeaves(){
         selected.size()==1&&selected[0].indexCount==6);
     const auto empty=frame.pageAt(25,25,0);
     AIVERSE_TEST_CHECK(sunVsmSelectStrataPageRanges(leaves,projected,empty,selected)&&selected.empty());
+    // The same exact oriented leaf proof can be projected into a spot or
+    // individual cube face. A leaf outside the frustum is not an error.
+    for(bool point:{false,true}){
+        VirtualShadowMapIdentity id{91,1,1,point?VirtualShadowLightKind::Point:VirtualShadowLightKind::Spot,
+            uint8_t(point?3:0)};
+        LocalShadowProjection lp;
+        AIVERSE_TEST_CHECK(point?localShadowPointProjection(id,{0,5,0},.1f,30,lp):
+            localShadowSpotProjection(id,{0,5,0},{0,-1,0},.70710678f,.1f,30,lp));
+        LocalVsmStrataProjection projectedLocal;
+        AIVERSE_TEST_CHECK(localVsmProjectStrataLeaves(leaves,mat4{},lp,projectedLocal)&&
+            projectedLocal.leaves[0].coverage==LocalShadowCoverage::Intersects&&
+            projectedLocal.leaves[1].coverage==LocalShadowCoverage::Outside);
+        float2 uv;float depth;
+        AIVERSE_TEST_CHECK(lp.receiver(vertices[0].pos,uv,depth));
+        LocalShadowFrame lf;lf.maps[0]=id;
+        const auto page=lf.pageAt(0,uv.x,uv.y);
+        size_t remaining=2;
+        AIVERSE_TEST_CHECK(localVsmSelectStrataPageRanges(leaves,projectedLocal,page,remaining,selected)&&
+            remaining==0&&selected.size()==1&&selected[0].firstIndex==0&&selected[0].indexCount==3);
+        AIVERSE_TEST_CHECK(!localVsmSelectStrataPageRanges(leaves,projectedLocal,page,remaining,selected)&&selected.empty());
+        remaining=2;
+        AIVERSE_TEST_CHECK(localVsmSelectStrataPageRanges(leaves,projectedLocal,lf.pageAt(0,0,0),remaining,selected)&&selected.empty());
+        auto other=page;other.map.projectionRevision++;
+        remaining=2;
+        AIVERSE_TEST_CHECK(!localVsmSelectStrataPageRanges(leaves,projectedLocal,other,remaining,selected)&&selected.empty());
+        // Near-plane crossings must never be treated as an empty leaf.
+        const std::array<SunVsmStrataLeaf,1> crossing{{{0,3,{{-.1f,4.8f,-.1f},{.1f,5.1f,.1f}}}}};
+        AIVERSE_TEST_CHECK(localVsmProjectStrataLeaves(crossing,mat4{},lp,projectedLocal)&&
+            projectedLocal.leaves[0].coverage==LocalShadowCoverage::Intersects&&
+            projectedLocal.leaves[0].bounds.minX==0&&projectedLocal.leaves[0].bounds.maxX==1);
+    }
     std::swap(asset.indices[0],asset.indices[1]);
     AIVERSE_TEST_CHECK(!sunVsmBuildStrataLeaves(asset,original,vertices,leaves)&&leaves.empty());
     std::swap(asset.indices[0],asset.indices[1]);

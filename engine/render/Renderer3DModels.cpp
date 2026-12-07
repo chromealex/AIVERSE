@@ -720,10 +720,16 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Only a single plain colour draw can prove that no fragment is discarded.
     // Mixed batches, auxiliary outputs and authored effects keep the general shader.
     // Explicit secondary PSO request; leave the ordinary material/geometry
-    // permutation selection untouched. Reject unqualified source variants.
+    // permutation selection untouched. A certified dedicated stream already
+    // contains final positions/normals: it must not execute skin/morph twice.
+    const bool vsmStream=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
+        it.sunVsmCertifiedVertexStream&&it.vertexOverride.valid()&&
+        modelVertexOverrideGpuReady(*dev_,*it.model,it.vertexOverride,it.vertexOverrideCount);
+    const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream;
+    // Reject unqualified source variants.
     if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
        tileReplay||checkedMacro||surfaceRay||mask||blend||lodFade||skinned||baked||morph||
-       !it.rigid||it.vertexOverride.valid()||it.displacedVertexSource||it.gpuIndexed.valid()||
+       !vsmGeometry||it.displacedVertexSource||it.gpuIndexed.valid()||
        it.gpuLodAvailable||it.mat->shaderGraph||materialPalette||materialCapture||gbufferMrt||
        aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
@@ -731,7 +737,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
     if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
        instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
-       mask||blend||lodFade||skinned||baked||morph||!it.rigid||it.vertexOverride.valid()||
+       mask||blend||lodFade||skinned||baked||morph||!vsmGeometry||
        it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
        materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
        vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
@@ -1593,6 +1599,19 @@ bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const
            (farRenderThisFrame_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
 }
 
+// Same certificate for page raster and primary colour receiver. Never
+// infer stream content identity from a recycled buffer handle.
+static bool sunVsmCertifiedPredeformed(const gfx::Device& dev,const ModelDraw& d){
+    if(!d.model||!d.sunVsmSourceGeneration||!d.sunVsmVertexStreamRevision||
+       !std::isfinite(d.sunVsmVertexStreamLocalOffset)||d.sunVsmVertexStreamLocalOffset<0||
+       d.sunVsmVertexStreamLocalOffset>kSunVsmFiniteWorldLimit||
+       (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache||
+       d.baked||d.useVertexParameters||d.maxVertexOffsetMetres!=0||
+       !modelVertexOverrideGpuReady(dev,*d.model,d.vertexOverride,d.vertexOverrideCount))return false;
+    gfx::BufferInfo vb{};
+    return dev.bufferInfo(d.vertexOverride,vb)&&
+        uint64_t(d.vertexOverrideCount)*sizeof(ModelVertex)<=vb.logicalBytes;
+}
 void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable) {
 #if !defined(AIVERSE_STRATA_STAGING_ENABLED)
     (void)portable;
@@ -1607,11 +1626,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     if((d.tint.w<.99f&&!(d.flags&kDrawKeepShadow))||d.dissolve>0)return;
     const auto* m=d.model;
     const bool predeformed=d.vertexOverride.valid()||d.vertexOverrideCount;
-    if(predeformed&&(!m||!d.sunVsmSourceGeneration||!d.sunVsmVertexStreamRevision||
-       !std::isfinite(d.sunVsmVertexStreamLocalOffset)||d.sunVsmVertexStreamLocalOffset<0||
-       d.sunVsmVertexStreamLocalOffset>kSunVsmFiniteWorldLimit||
-       (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache||
-       !modelVertexOverrideGpuReady(*dev_,*m,d.vertexOverride,d.vertexOverrideCount))){
+    if(predeformed&&!sunVsmCertifiedPredeformed(*dev_,d)){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
     }
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
@@ -1789,6 +1804,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         modelError_="model vertex override: unsupported backend, extent or draw route";
         return;
     }
+    const bool certifiedVsmStream=customVertexStream&&sunVsmCasterCollecting_&&
+        sunVsmCertifiedPredeformed(*dev_,d);
     // Same admitted source for ray tracing, before camera/shadow culling.
     if(rtScene_)collectRayTracingModel(d,customVertexStream);
     if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
@@ -2500,6 +2517,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             it.tint = d.tint; it.team = d.team; it.flash = d.flash; it.flashColor = d.flashColor; it.flags = d.flags | (mats[size_t(std::clamp(mi, 0, int(mats.size()) - 1))].transparent ? uint32_t(kDrawTransparent) : 0u);
             it.dissolve = d.dissolve; it.teamGlow = d.teamGlow; it.outline = d.outline;
             it.rigid = rigid;
+            it.sunVsmCertifiedVertexStream=certifiedVsmStream&&node.skin<0&&p.jointPalette.empty()&&
+                meshIndex==node.mesh&&!displaced&&materialRole==0&&shadowRole==0;
             it.motionPersistentId = d.persistentId;
             // Deliberately disjoint from ordinary/static/RT identities. The
             // portable host does not opt into cached original draw packets.
@@ -4311,7 +4330,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
-       it.rigid&&it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
+       (it.rigid||it.sunVsmCertifiedVertexStream)&&it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
        !it.mat->shaderGraph&&!it.paletteMaterials){
         // No VSM-specific state leaked into an unrelated ordinary compile
         // error. The existing cache owns/polls/retire-fences optional PSOs.
@@ -4343,7 +4362,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(submit&&phase==1&&!virtualReceiver&&localVsmSurfaceModelCurrent()&&!tilePass&&!checkedMacro&&
        !instanced&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
-       !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&it.rigid&&
+       !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
+       (it.rigid||it.sunVsmCertifiedVertexStream)&&
        it.mat->alpha==AlphaMode::Opaque&&it.tint.w>=.99f&&it.dissolve<=0&&
        !it.mat->shaderGraph&&!it.paletteMaterials){
         const auto savedError=modelError_;
@@ -4717,9 +4737,13 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(virtualReceiver)++localVsmSurfaceStats_.combinedModelDraws;
         if(dynamicGi)++localVsmSurfaceStats_.dynamicGiModelDraws;
         if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
+        if(it.sunVsmCertifiedVertexStream)++localVsmSurfaceStats_.predeformedModelDraws;
     }
     if(sunVsmColourPass_&&phase==1){
-        if(virtualReceiver)++sunVsmLightingStats_.modelDraws;
+        if(virtualReceiver){
+            ++sunVsmLightingStats_.modelDraws;
+            if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;
+        }
         else ++sunVsmLightingStats_.conventionalModelDraws;
     }
     // Capture the actual indexed batch and source range for exact replay.

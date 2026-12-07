@@ -774,7 +774,7 @@ public:
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
         uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
-        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0;
+        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
@@ -832,7 +832,7 @@ public:
         uint64_t bindingFence=0;
         uint64_t meshDraws=0,modelDraws=0;
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
-        uint64_t pipelineFallbacks=0;
+        uint64_t pipelineFallbacks=0,predeformedModelDraws=0;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
@@ -2619,6 +2619,7 @@ private:
         std::optional<std::uint64_t> markupEntity{};
 #endif
         uint32_t vertexOverrideCount=0;
+        bool sunVsmCertifiedVertexStream=false; // current draw's explicit content/bounds certificate
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.
         gfx::BufferHandle vertexOverride{};

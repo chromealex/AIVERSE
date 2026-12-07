@@ -13,6 +13,7 @@
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/GiMainCpuBridge.h"
+#include "engine/render/ModelVertexStreamOverride.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
 #include "engine/render/VirtualShadowLightRegistry.h"
@@ -49,7 +50,8 @@ struct Fixture {
     LumaWeaveScreenMetal hybridProbeProducer;
     std::array<gfx::TextureHandle,4> hybridProbeTextures{};
     Prisma prisma;
-    std::unique_ptr<Model> model,maskModel;
+    std::unique_ptr<Model> model,maskModel,predeformedModel;
+    std::array<gfx::BufferHandle,2> predeformedBuffers{};
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
     std::unique_ptr<terraweave::TerrainMutationCoordinator> terrain;
@@ -554,6 +556,62 @@ struct Fixture {
             AIVERSE_TEST_CHECK(readyEnv);
             AIVERSE_TEST_CHECK(renderer.setModelEnvironment({}));
         }else std::puts("SKIP local VSM HDR IBL fixture: texture unavailable");
+    }
+
+    void certifiedPredeformedReceiver(){
+        if(!modelVertexOverrideBackendSupported(gpu)){
+            std::puts("SKIP VSM dedicated predeformed stream: backend unavailable");return;
+        }
+        MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
+        Material mat;mat.doubleSided=true;
+        predeformedModel=modelFromParts("vsm-predeformed-receiver",{{"box",&box,mat,mat4{}}});
+        AIVERSE_TEST_CHECK(predeformedModel!=nullptr);
+        predeformedModel->batching.autoLod=false;
+        AIVERSE_TEST_CHECK(uploadModel(gpu,*predeformedModel,true));
+        const auto count=uint32_t(predeformedModel->vertices.size());
+        AIVERSE_TEST_CHECK(count!=0);
+        for(size_t pose=0;pose<2;++pose){
+            auto vertices=predeformedModel->vertices;
+            for(auto& v:vertices)v.pos.x+=pose?.35f:.1f;
+            gfx::BufferDesc bd;bd.type=gfx::BufferType::Vertex;
+            bd.data=vertices.data();bd.size=vertices.size()*sizeof(ModelVertex);
+            bd.label="VSM certified deformed vertex stream";
+            predeformedBuffers[pose]=gpu.createBuffer(bd);
+            AIVERSE_TEST_CHECK(predeformedBuffers[pose].valid());
+        }
+        renderer.lights.setQuality(LightQuality::High);
+        auto submit=[&](size_t pose,bool certified,bool directional,bool local){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            AIVERSE_TEST_CHECK(modelVertexOverrideGpuReady(gpu,*predeformedModel,predeformedBuffers[pose],count));
+            if(directional)AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(205,0,false,32));
+            if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(205,0,1,32));
+            PointLight spot;spot.key=951;spot.virtualShadowLifetime=1;
+            spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
+            renderer.lights.add(spot);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
+            ModelDraw draw;draw.model=predeformedModel.get();draw.world=mat4::translate({1,0,0});
+            draw.persistentId=205;draw.vertexOverride=predeformedBuffers[pose];draw.vertexOverrideCount=count;
+            draw.sunVsmSourceGeneration=1;draw.sunVsmVertexStreamRevision=certified?pose+1:0;
+            draw.sunVsmVertexStreamLocalOffset=.4f;
+            renderer.drawModel(draw);
+            renderer.render(output,&prisma);
+            const auto sun=renderer.sunVsmLightingStats();const auto ls=renderer.localVsmSurfaceStats();
+            if(!certified)AIVERSE_TEST_CHECK(!sun.predeformedModelDraws&&!ls.predeformedModelDraws);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return (!directional||sun.predeformedModelDraws==1)&&(!local||ls.predeformedModelDraws==1);
+        };
+        const bool combined=gpu.maxFragmentTextureSlots()>=32;
+        for(bool local:{false,true}){
+            const bool directional=!local||combined;
+            bool ready=false;
+            for(int i=0;i<90&&!ready;++i){ready=submit(0,true,directional,local);complete();}
+            AIVERSE_TEST_CHECK(ready);
+            submit(1,true,directional,local);complete();
+            submit(1,false,directional,local);complete();
+        }
     }
 
     void sharedLocalCasterPages(){
@@ -1164,6 +1222,7 @@ struct Fixture {
         sharedLocalCasterPages();
         legacyLocalLightMap();
         legacyLocalSurface();
+        certifiedPredeformedReceiver();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -1192,6 +1251,8 @@ struct Fixture {
         if(prismaReady)prisma.shutdown();
         if(model)releaseModel(gpu,*model);
         if(maskModel)releaseModel(gpu,*maskModel);
+        for(auto& b:predeformedBuffers)if(b.valid())gpu.destroyBuffer(b);
+        if(predeformedModel)releaseModel(gpu,*predeformedModel);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);

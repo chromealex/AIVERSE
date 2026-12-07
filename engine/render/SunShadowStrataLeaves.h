@@ -131,6 +131,24 @@ inline bool sunVsmResolveStrataRanges(const SunVsmStrataBinding& binding,
         out.swap(staged);return true;
     }catch(...){return false;}
 }
+// Shared exact leaf world AABB for directional and perspective VSM.
+// Parent approximations or camera-selected cuts never enter this proof.
+inline bool sunVsmStrataLeafWorldBounds(const SunVsmStrataLeaf& leaf,
+        const mat4& world,SunVsmWorldBounds& out){
+    out={};
+    if(!leaf.local.valid())return false;
+    for(float a:world.m)if(!std::isfinite(a))return false;
+    if(world.m[3]!=0||world.m[7]!=0||world.m[11]!=0||world.m[15]!=1)return false;
+    SunVsmWorldBounds box{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
+    for(int i=0;i<8;++i){
+        const auto v=world.transformPoint({i&1?leaf.local.hi.x:leaf.local.lo.x,
+            i&2?leaf.local.hi.y:leaf.local.lo.y,i&4?leaf.local.hi.z:leaf.local.lo.z});
+        if(!sunVsmFinitePoint(v))return false;
+        box.lo=min3(box.lo,v);box.hi=max3(box.hi,v);
+    }
+    if(!box.valid())return false;
+    out=box;return true;
+}
 // Preproject once per immutable caster/view, then use the same conservative
 // intersection predicate as ordinary VSM caster records.
 inline bool sunVsmProjectStrataLeaves(std::span<const SunVsmStrataLeaf> leaves,
@@ -142,14 +160,8 @@ inline bool sunVsmProjectStrataLeaves(std::span<const SunVsmStrataLeaf> leaves,
     try{
         std::vector<SunVsmBounds> staged;staged.reserve(leaves.size());
         for(const auto& leaf:leaves){
-            if(!leaf.local.valid())return false;
-            SunVsmWorldBounds box{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f}};
-            for(int i=0;i<8;++i){
-                const auto v=world.transformPoint({i&1?leaf.local.hi.x:leaf.local.lo.x,
-                    i&2?leaf.local.hi.y:leaf.local.lo.y,i&4?leaf.local.hi.z:leaf.local.lo.z});
-                if(!sunVsmFinitePoint(v))return false;
-                box.lo=min3(box.lo,v);box.hi=max3(box.hi,v);
-            }
+            SunVsmWorldBounds box;
+            if(!sunVsmStrataLeafWorldBounds(leaf,world,box))return false;
             const auto bounds=projection.projectBounds(box);
             if(!bounds.valid())return false;
             staged.push_back(bounds);

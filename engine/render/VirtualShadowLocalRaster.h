@@ -42,6 +42,9 @@ public:
     using Binding=VirtualShadowDepthBinding<LocalShadowFrame>;
     using Change=VirtualShadowCasterChange<LocalShadowBounds>;
     using Draw=std::function<bool(gfx::Device&,uint64_t,const mat4&)>;
+    // Optional page-aware consumer of the same certified caster token.
+    // It may select exact subranges, never omit an uncertified caster.
+    using PageDraw=std::function<bool(gfx::Device&,uint64_t,const mat4&,LocalShadowPage)>;
     bool initialize(gfx::Device& d,int physicalPages){
         if(device_)return false;
         // Keep ownership even when initialization is partial; explicit
@@ -57,7 +60,7 @@ public:
             std::span<const LocalShadowRequest> requests,size_t budget,
             std::span<const LocalShadowRasterCaster> casters,
             std::span<const Change> changes,std::span<const LocalShadowBounds> excluded,
-            bool complete,bool invalidateAll,const Draw& draw){
+            bool complete,bool invalidateAll,const Draw& draw,const PageDraw& pageDraw={}){
         stats_={};
         const bool reset=!historyValid_||invalidateAll;
         historyValid_=false;
@@ -100,7 +103,8 @@ public:
                 for(const auto& caster:projected[size_t(page.page.layer)]){
                     ++stats_.testedCasters;
                     if(!caster.bounds.touches(page.page))continue;
-                    if(!draw(gpu,caster.token,matrix))return false;
+                    if(!(pageDraw?pageDraw(gpu,caster.token,matrix,page.page):
+                                    draw(gpu,caster.token,matrix)))return false;
                     ++stats_.encodedCasters;
                 }
                 return true;
