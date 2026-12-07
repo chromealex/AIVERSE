@@ -1298,6 +1298,10 @@ public:
     // participants must agree before any previous-scene state is discarded.
     bool canDetachCompletedGraphImageReplay() const noexcept;
     bool detachCompletedGraphImageReplay() noexcept;
+    // Explicit end-of-view CPU reader barrier, after render, resolvePostFx
+    // and endPass. Keeps the primary VSM page owner/publication alive.
+    // No new render or replay of this view is allowed before beginScene.
+    bool detachCompletedSunVsmViewReplay() noexcept;
     // Hierarchical wind masks (WindRigShader.h). Scene wind drives every
     // rigged draw that does not supply its own vertexParameters; the debug
     // view (editors only) recolours rigged materials by part/depth/weight.
@@ -2923,6 +2927,8 @@ private:
     void drawModelImpl(const ModelDraw& d,bool captureVsm);
     void captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable=nullptr);
     const SunShadowReceiverFeedback* sunVsmStreamingFeedback()const;
+    void discardSceneCpuSubmission() noexcept;
+    void detachSceneCpuReplayReferences() noexcept;
     void renderSunVsmCasterPages();
     bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
     bool bindSunVsmReceiverTextures();

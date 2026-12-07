@@ -224,8 +224,8 @@ public:
     // instance, otherwise submit the original once. Never reuse primary
     // alias storage. Finish after all post/replay consumers are complete.
     bool submitCheckedSunVsmResidentReplay(Renderer3D&,size_t expectedInstances,uint64_t view);
-    // Broad existing CPU detachment resets scene submission/publication;
-    // call only at a host boundary where no more views need this atlas.
+    // Explicit host boundary after all render/post/replay readers. Keeps
+    // the primary atlas publication alive; no replay before beginScene.
     bool finishCheckedSunVsmResidentReplay(Renderer3D&);
     size_t pendingCheckedSunVsmResidentPackets()const noexcept;
     void setRuntimeOptions(bool hlod,bool geometry,bool surfaces,bool cache) { hlod_=hlod;geometryEnabled_=geometry;surfacesEnabled_=surfaces;cacheEnabled_=cache; }

@@ -634,13 +634,30 @@ bool Renderer3D::detachCompletedGraphImageReplay()noexcept{
     // This discards CPU replay/diagnostic references, not submitted GPU work.
     // The existing image retirement queue still fences all previous use.
     discardSceneSubmission();
+    detachSceneCpuReplayReferences();
+    return true;
+}
+
+bool Renderer3D::detachCompletedSunVsmViewReplay()noexcept{
+    if(!dev_||!dev_->gpuHealthy()||!canDetachCompletedGraphImageReplay()||
+       !modelSubmissionMainEncoded_||post_||sunVsmColourPass_||sunVsmCasterCollecting_||
+       !geometryMainView_||auxiliaryModelPass_||probeBakePass_||rayTracingSceneEnabled())return false;
+    // The host certifies all external readers and post encoders are done.
+    // Clear the same CPU submission roots as broad detachment without
+    // suspending the page owner or revoking the primary publication.
+    discardSceneCpuSubmission();
+    detachSceneCpuReplayReferences();
+    resetAoReplay();
+    return true;
+}
+
+void Renderer3D::detachSceneCpuReplayReferences()noexcept{
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     modelSubmitted_.clear();trackedModels_.fill(nullptr);trackedModelCount_=0;
     modelSubmissionTruncated_=true;modelSubmissionMainEncoded_=false;
     gpuMaterialResources_.reset();gpuEncodedBatches_.clear();gpuEncodedCovered_.clear();
     gpuModelCommandsReady_=false;gpuBatchPlan_.signature.clear();gpuBatchPlan_.groups.clear();
     lastItem_=nullptr;
-    return true;
 }
 
 void Renderer3D::setPresentationTime(float seconds) {
@@ -920,6 +937,10 @@ void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
     sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
+    discardSceneCpuSubmission();
+}
+
+void Renderer3D::discardSceneCpuSubmission() noexcept {
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
     dynamicGiAtlas_={};

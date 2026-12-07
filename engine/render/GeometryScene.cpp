@@ -1593,9 +1593,8 @@ bool GeometryScene::finishCheckedSunVsmResidentReplay(Renderer3D& r){
     auto& pool=*sunVsmResidentPacketPool_;
     for(auto ticket:sunVsmResidentTickets_)if(!pool.retainedModel(ticket))return false;
     // Caller certifies all post passes and external CPU readers finished.
-    // This existing broad detachment also revokes VSM publications, so it
-    // is not a suitable automatic per-frame production LENS hook.
-    if(!r.detachCompletedGraphImageReplay())return false;
+    // Retire only CPU view references, not the primary atlas publication.
+    if(!r.detachCompletedSunVsmViewReplay())return false;
     for(auto ticket:sunVsmResidentTickets_){
         r.invalidateModelCachesFor(pool.retainedModel(ticket));
         pool.markCpuDetached(ticket);

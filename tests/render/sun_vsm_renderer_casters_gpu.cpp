@@ -1885,12 +1885,29 @@ struct Fixture {
                 submit();
                 AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,secondary.view));
                 AIVERSE_TEST_CHECK(residentScene->pendingCheckedSunVsmResidentPackets()==2);
+                AIVERSE_TEST_CHECK(!residentScene->finishCheckedSunVsmResidentReplay(renderer));
                 renderer.render(output,&prisma);
                 const auto& exact=renderer.sunVsmLightingStats();
                 AIVERSE_TEST_CHECK(exact.admitted&&exact.borrowCohortMatched&&exact.residentStrataModelDraws>0);
                 AIVERSE_TEST_CHECK(owner->stats().depth.pagesRendered==0);
                 renderer.resolvePrisma();gpu.endPass();
                 AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer));
+                const auto published=lease.lock();
+                AIVERSE_TEST_CHECK(published&&published->readable(gpu,secondary,82,1));
+                // A later camera must still match and borrow the same
+                // publication after the previous packet CPU roots detach.
+                const SunVsmAudience third{1,5,1,UINT32_MAX,0};
+                renderer.beginScene(shifted,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,third,82,1));
+                submit();
+                AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,third.view));
+                renderer.render(output,&prisma);
+                const auto& next=renderer.sunVsmLightingStats();
+                AIVERSE_TEST_CHECK(next.admitted&&next.borrowCohortMatched&&next.residentStrataModelDraws>0);
+                AIVERSE_TEST_CHECK(owner->stats().depth.pagesRendered==0);
+                renderer.resolvePrisma();gpu.endPass();
+                AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer));
+                AIVERSE_TEST_CHECK(published->readable(gpu,third,82,1));
             }
         }
         complete();
