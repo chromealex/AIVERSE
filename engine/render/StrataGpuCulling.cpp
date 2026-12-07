@@ -1,4 +1,5 @@
 #include "StrataGpuCulling.h"
+#include "StrataSpatialParity.h"
 #include "StrataVulkanCullingShaders.h"
 #include "engine/spatial/HomogeneousClipShader.h"
 
@@ -889,6 +890,8 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     slot.spatialDevice=nullptr;slot.spatialFence=0;
     slot.verifiedIndirectCapacity=0;slot.verifiedIndirectRoute=spatial::MortonSnapshotRoute::Refused;
     slot.batchProduction=false;slot.batchMetadata={};
+    slot.verifiedMetalSelection=false;slot.verifiedMetalCapacity=0;
+    slot.verifiedMetalRoute=spatial::MortonSnapshotRoute::Refused;
     slot.rasterBound=0; // publish only after the guarded dispatch is encoded
     const size_t inputBytes = instances.size() * sizeof(GpuSceneInstance);
     const size_t outputBytes =
@@ -1120,6 +1123,13 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     }else if(filtered){
         if(!dev.gpuHealthy()||slot.spatialFence!=dev.gpuSubmissionFence())return false;
     }else ++cursors_[index];
+    if(!vulkan&&verifiedMask&&instances.size()==1&&!temporal&&
+       instances[0].enabled==1&&instances[0].instanceToken&&!instances[0].reserved&&
+       config.maxOutputClusters<=256){
+        slot.verifiedMetalSelection=true;slot.verifiedMetalCapacity=config.maxOutputClusters;
+        slot.verifiedMetalRoute=spatialMaintenance;slot.batchMetadata=gpuMetadataV2;
+        slot.batchInstance=instances[0];slot.batchView=config;
+    }
     if(batchProduction){
         slot.batchProduction=true;slot.batchMetadata=gpuMetadataV2;
         slot.batchInstance=instances[0];slot.batchView=config;
@@ -1140,6 +1150,29 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         temporalStats_.peakSubmissionsPerFrameSlot,cursors_[index]);
     out = ready;
     return true;
+}
+
+bool GpuClusterCulling::ownsVerifiedMetalSelection(const gfx::Device& dev,
+        const GpuSelectionSubmission& s,gfx::BufferHandle metadata,
+        const GpuSceneInstance& instance,const GpuPassConfig& pass)const{
+    const auto frame=dev.frameSerial(),fence=dev.gpuSubmissionFence();
+    if(dev.info().backend!=gfx::Backend::Metal||!dev.gpuHealthy()||
+       !frame||!fence||!s.valid()||s.frameSerial!=frame||
+       !s.spatialPrefilterApplied||s.indirect.valid()||s.temporalApplied||
+       s.temporalState.valid()||s.casterOffsets.valid()||s.submittedInstances!=1||
+       s.capacity>256||s.spatialMaintenance==spatial::MortonSnapshotRoute::Refused||
+       !metadata.valid())return false;
+    const auto index=frame%kFramesInFlight;
+    if(epochs_[index]!=frame||s.submission>=cursors_[index]||
+       s.submission>=slots_[index].size())return false;
+    const auto& slot=slots_[index][s.submission];const auto& a=slot.batchInstance;
+    return slot.verifiedMetalSelection&&slot.spatialDevice==&dev&&slot.spatialFence==fence&&
+        slot.verifiedMetalCapacity==s.capacity&&slot.verifiedMetalRoute==s.spatialMaintenance&&
+        slot.batchMetadata==metadata&&slot.ranges==s.ranges&&slot.counters==s.counters&&
+        a.instanceToken==instance.instanceToken&&a.primitiveIndex==instance.primitiveIndex&&
+        a.enabled==instance.enabled&&a.reserved==instance.reserved&&
+        std::memcmp(a.objectToWorld,instance.objectToWorld,sizeof(a.objectToWorld))==0&&
+        sameSpatialParityPass(slot.batchView,pass);
 }
 
 bool GpuClusterCulling::ownsSpatialBatchIndirect(const gfx::Device& dev,gfx::BufferHandle commands,
