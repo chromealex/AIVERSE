@@ -75,6 +75,24 @@ public:
         for(const auto& [id,l]:leases_){(void)id;dirty(l.bounds);}
         return true;
     }
+    enum class MotionCheck { Clear, Obstructed, OwnershipFault };
+    // Read-only preflight of a temporary controller; caller holds the same
+    // exclusive world phase through subsequent publication.
+    MotionCheck preflight(const Controller& controller)const{
+        if(!spatial_||faulted_)return MotionCheck::OwnershipFault;
+        auto frame=layout_->project(controller);
+        std::map<uint32_t,world::Bounds> desired;
+        if(!frame||!build(*frame,boxes_,ids_,desired)||desired.size()!=leases_.size()||
+           (published_&&frame->revision<published_->revision))return MotionCheck::OwnershipFault;
+        std::vector<uint32_t> changed;
+        for(const auto& [id,l]:leases_){
+            auto it=spatial_->colliders().find(id);
+            if(it==spatial_->colliders().end()||it->second.generation!=l.generation||
+               !same(it->second.bounds,l.bounds)||!desired.contains(id))return MotionCheck::OwnershipFault;
+            if(!same(l.bounds,desired.at(id)))changed.push_back(id);
+        }
+        return checkSweep(desired,changed);
+    }
     bool synchronize(const Controller& controller,const Dirty& dirty){
         if(!spatial_||faulted_||!dirty)return false;
         auto fail=[&](){faulted_=true;published_.reset();return false;};
@@ -89,24 +107,7 @@ public:
                !same(it->second.bounds,l.bounds)||!desired.contains(id))return fail();
             if(!same(l.bounds,desired.at(id)))changed.push_back(id);
         }
-        // Conservative translational swept AABB against external geometry.
-        // Own shaft/cabin/door boxes are excluded only after all leases
-        // above have been generation-validated. Contact without penetration
-        // is allowed. A foreign triangle is conservatively its indexed AABB.
-        for(auto id:changed){
-            const auto& a=leases_.at(id).bounds;
-            const auto& b=desired.at(id);
-            const world::Bounds sweep{
-                {fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),fxMin(a.min.z,b.min.z)},
-                {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),fxMax(a.max.z,b.max.z)}};
-            for(auto other:spatial_->query(sweep)){
-                if(leases_.contains(other))continue;
-                const auto& c=spatial_->colliders().at(other).bounds;
-                if(sweep.min.x<c.max.x&&sweep.max.x>c.min.x&&
-                   sweep.min.y<c.max.y&&sweep.max.y>c.min.y&&
-                   sweep.min.z<c.max.z&&sweep.max.z>c.min.z)return fail();
-            }
-        }
+        if(checkSweep(desired,changed)!=MotionCheck::Clear)return fail();
         if(changed.empty()){published_=std::move(frame);return true;}
         std::vector<world::BoxUpdate> updates;updates.reserve(changed.size());
         for(auto id:changed)updates.push_back({id,leases_.at(id).generation,desired.at(id)});
@@ -134,6 +135,28 @@ public:
     bool faulted()const{return faulted_;}
     const std::optional<BuildingLiftAuthoredFrame>& published()const{return published_;}
 private:
+    MotionCheck checkSweep(const std::map<uint32_t,world::Bounds>& desired,
+                           const std::vector<uint32_t>& changed)const{
+        // Conservative translational swept AABB against external geometry.
+        // Own shaft/cabin/door boxes are excluded only after all leases
+        // above have been generation-validated. Contact without penetration
+        // is allowed. A foreign triangle is conservatively its indexed AABB.
+        for(auto id:changed){
+            const auto& a=leases_.at(id).bounds;
+            const auto& b=desired.at(id);
+            const world::Bounds sweep{
+                {fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),fxMin(a.min.z,b.min.z)},
+                {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),fxMax(a.max.z,b.max.z)}};
+            for(auto other:spatial_->query(sweep)){
+                if(leases_.contains(other))continue;
+                const auto& c=spatial_->colliders().at(other).bounds;
+                if(sweep.min.x<c.max.x&&sweep.max.x>c.min.x&&
+                   sweep.min.y<c.max.y&&sweep.max.y>c.min.y&&
+                   sweep.min.z<c.max.z&&sweep.max.z>c.min.z)return MotionCheck::Obstructed;
+            }
+        }
+        return MotionCheck::Clear;
+    }
     static int64_t integer(const Json& j){
         if(!j.isNumber())throw std::invalid_argument("expected millimetre integer");
         const auto& s=j.numberLiteral();int64_t x=0;
