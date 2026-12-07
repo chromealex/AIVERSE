@@ -1579,7 +1579,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         };
         if(sunVsmSettings_.enabled()){
-            const char* status=planet()?"planetary source not certified":
+            const char* status=!spectator_?"player audience not certified; conventional":
+                planet()?"planetary source not certified":
                 cavernsVisual_?"cavern source not certified":
                 !view_->sunVsmGeometryPublished()?"GameView authored geometry not published":
                 worldScene_&&worldScene_->vegetationOwnershipPublished()?

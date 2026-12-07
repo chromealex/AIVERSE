@@ -10,6 +10,16 @@
 #include <vector>
 
 namespace aiverse::render {
+// Full-audience reference path only. A complete visible list does not
+// establish absence of concealed actors. Restricted audiences must use a
+// separate owner-issued membership and cache namespace in a later route.
+inline constexpr bool sunVsmFullAudience(uint8_t viewer,bool filteredVision,uint32_t layers)noexcept{
+    return viewer==0&&!filteredVision&&layers==UINT32_MAX;
+}
+inline bool sunVsmFiniteOutline(float4 outline)noexcept{
+    return std::isfinite(outline.x)&&std::isfinite(outline.y)&&std::isfinite(outline.z)&&
+        std::isfinite(outline.w)&&outline.w>=0.f;
+}
 struct SunVsmActorRoster {
     SunVsmWorldBounds domain{};
     std::vector<uint64_t> expected;
@@ -54,7 +64,7 @@ struct SunVsmActorRoster {
 inline bool sunVsmActorMaterialGeometry(const ModelDraw& d,bool skin,bool predeformed=false){
     const auto* m=d.model;
     if(!m||!m->vb.valid()||!m->ib.valid()||!d.persistentId||
-       !d.sunVsmSourceGeneration||d.tint.w!=1.f||d.dissolve!=0.f||
+       !d.sunVsmSourceGeneration||d.tint.w!=1.f||d.dissolve!=0.f||!sunVsmFiniteOutline(d.outline)||
        (d.flags&~uint32_t(kDrawStatic))||(!skin&&d.baked)||d.nodeMaterial||d.nodeMask||
        d.materialMask||d.primitiveMaterialFilter>=0||d.variant>=0||
        d.geometry.clusters||d.geometry.shadowClusters||d.geometry.occlusion||

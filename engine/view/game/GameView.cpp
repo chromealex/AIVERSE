@@ -1335,7 +1335,6 @@ bool GameView::sunVsmActorIds(const GameScene& scene,std::vector<uint64_t>& ids)
     for(const auto& o:scene.objects){
         if(!o.entity.valid()||(o.persistentKey&&o.persistentKey!=o.entity.packed())||
            !o.visible||o.blip||o.isProjectile||o.body!=-1||o.parented||
-           (outline_&&(o.selected||o.hovered))||
            o.fade!=1.f||!sunVsmFinitePoint(o.pos)||!sunVsmFinitePoint(o.facing)||
            o.modelType()>=looks_.size()||o.modelType()>=rules_->types.size()||
            !typeLoaded(o.modelType())||(twoD_&&twoD_->hasSprite(o.modelType())))return false;
@@ -1361,7 +1360,10 @@ bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector
     std::vector<uint64_t> ids;
     bool actorsEmpty=scene.objects.empty()&&anims_.empty();
     if(geometryActorBenchmark()||production)try{actorsEmpty=sunVsmActorIds(scene,ids);}catch(...){return false;}
-    if(production&&(geometryOnly_||allowDeferredLens||scene.viewer!=0||scene.paintLayers))return false;
+    if(production&&(geometryOnly_||allowDeferredLens))return false;
+    // Never use a complete-world certificate with a player-filtered scene,
+    // even when the filtered list happens to contain no actors.
+    if(!sunVsmFullAudience(scene.viewer,vision&&!vision->empty(),UINT32_MAX))return false;
     return (geometryOnly_||production)&&!planets_->active()&&(!cameraPreparedCapture_||allowDeferredLens)&&
         !nativeGraphCallbackActive_&&!strictAppearanceReload_&&
         actorsEmpty&&scene.events.empty()&&scene.fields.empty()&&
@@ -1373,7 +1375,8 @@ bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector
 bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envelope,
         const GameScene& scene,const std::vector<uint8_t>* vision,const Renderer3D& r)const{
     sunVsmViewReceipt_.reset();
-    if(geometryTerrainBenchmark_||!dev_||!r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,vision)||
+    if(geometryTerrainBenchmark_||!dev_||!r.modelPacketDeviceMatches(*dev_)||
+       !sunVsmFullAudience(scene.viewer,vision&&!vision->empty(),r.visibilityMask())||!sunVsmStaticViewEligible(scene,vision)||
        !appendSunVsmGeometryBounds(envelope))return envelope.reject();
     sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r};
     return true;
@@ -1383,6 +1386,7 @@ bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&
         const GameScene& scene,Renderer3D& r,const MapGrid& grid,double time,bool deferredLens,bool production){
     sunVsmViewReceipt_.reset();
     if((!production&&!geometryTerrainBenchmark_)||!dev_||!hasTerrain_||
+       !sunVsmFullAudience(scene.viewer,false,r.visibilityMask())||
        !r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,nullptr,deferredLens,production)||
        !appendSunVsmGeometryBounds(envelope))return envelope.reject();
     try{
@@ -1464,7 +1468,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     if(r.wantsSunVsmCasterSources()){
         render::SunVsmEnvelopeBuilder proof;
         if(!receipt||receipt->revision!=sunVsmGeometryRevision_||receipt->scene!=&input||
-           receipt->renderer!=&r||!receiptMatchesTerrain(false)||!sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)||
+           receipt->renderer!=&r||!sunVsmFullAudience(input.viewer,vision&&!vision->empty(),r.visibilityMask())||!receiptMatchesTerrain(false)||!sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)||
            !appendSunVsmGeometryBounds(proof))r.rejectSunVsmCasterSource();
     }
     if(nativeGraphCallbackActive_ || strictAppearanceReload_)
@@ -2149,7 +2153,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // owner preflight. Do not retain admission if any empty-source
     // assumption or publication revision changed during this view.
     if(r.wantsSunVsmCasterSources()&&(!receipt||
-       receipt->revision!=sunVsmGeometryRevision_||!receiptMatchesTerrain(true)||
+       receipt->revision!=sunVsmGeometryRevision_||!sunVsmFullAudience(input.viewer,vision&&!vision->empty(),r.visibilityMask())||!receiptMatchesTerrain(true)||
        !sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)))r.rejectSunVsmCasterSource();
     if(sunVsmActorFrame_){
         try{

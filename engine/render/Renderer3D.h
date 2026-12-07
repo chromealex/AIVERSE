@@ -75,7 +75,7 @@
 #include <array>
 #include <unordered_map>
 
-namespace aiverse::game { class TerrainRenderer; class GameGroundFx; class GameOverlays; }
+namespace aiverse::game { class TerrainRenderer; class GameGroundFx; class GameOverlays; class GamePaintLayers; }
 namespace aiverse::roads { class RoadView; }
 namespace aiverse::render {
 namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
@@ -2849,13 +2849,14 @@ private:
     friend class ::aiverse::game::TerrainRenderer;
     friend class ::aiverse::game::GameGroundFx;
     friend class ::aiverse::game::GameOverlays;
+    friend class ::aiverse::game::GamePaintLayers;
     bool addSunVsmGroundMesh(const SunVsmCasterDraw&);
     void drawSunVsmGroundRock(const Mesh&);
     friend class ::aiverse::roads::RoadView;
     // Only the audited road owner may register its conventional colour-only overlay.
     bool queueSunVsmRoadOverlay(CustomDraw fn);
     bool queueSunVsmGroundOverlay(CustomDraw fn);
-    // Audited GameOverlays pass: blended colour only, no depth writes.
+    // Audited GameOverlays / GamePaintLayers: blended colour only, no depth writes.
     void queueSunVsmGameplayOverlay(CustomDraw fn);
     // Restricted lane: only the native terrain owner can mark its exact
     // prepared draw after successful all-chunk submission.

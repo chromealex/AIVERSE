@@ -2198,6 +2198,12 @@ struct Fixture {
 };
 }
 int main(){
+    AIVERSE_TEST_CHECK(aiverse::render::sunVsmFullAudience(0,false,UINT32_MAX));
+    AIVERSE_TEST_CHECK(!aiverse::render::sunVsmFullAudience(1,false,UINT32_MAX));
+    AIVERSE_TEST_CHECK(!aiverse::render::sunVsmFullAudience(0,true,UINT32_MAX));
+    AIVERSE_TEST_CHECK(!aiverse::render::sunVsmFullAudience(0,false,1u));
+    AIVERSE_TEST_CHECK(aiverse::render::sunVsmFiniteOutline({.25f,.6f,1.f,.03f}));
+    AIVERSE_TEST_CHECK(!aiverse::render::sunVsmFiniteOutline({1.f,1.f,1.f,-1.f}));
     std::unique_ptr<gfx::Device> device;
 #if defined(AIVERSE_SUN_VSM_TEST_METAL)
     device=gfx::createMetalDevice(nullptr);
