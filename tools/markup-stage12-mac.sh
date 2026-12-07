@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # Focused MARKUP acceptance. Does not replace interactive Studio or merged-tree QA.
 set -euo pipefail
+automated_only=0
+if [[ "${1:-}" == --automated-only && "$#" == 1 ]]; then
+    automated_only=1
+elif [[ "$#" != 0 ]]; then
+    echo 'Usage: markup-stage12-mac.sh [--automated-only]' >&2
+    exit 2
+fi
 [[ "$(uname -s)" == Darwin ]] || { echo 'MARKUP native acceptance requires macOS and Metal.' >&2; exit 2; }
 : "${BUILD_ROOT:?Set BUILD_ROOT to the designated external build directory.}"
 [[ -d "$BUILD_ROOT" ]] || { echo 'External build directory unavailable.' >&2; exit 2; }
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$source_dir"
 sha="$(git rev-parse HEAD)"
-[[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo 'Use a clean tracked checkout.' >&2; exit 2; }
+[[ -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Use a clean checkout, including untracked files.' >&2; exit 2; }
+printf 'Tested source SHA: %s\n' "$sha"
 jobs="${AIVERSE_JOBS:-8}"
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid AIVERSE_JOBS.' >&2; exit 2; }
 node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
@@ -57,6 +65,10 @@ if failed:
 print('Required focused CTest cases passed:', len(required))
 PY
 python3 tools/skills/catalog.py check
-[[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=no)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
+[[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
 echo 'Focused automated MARKUP checks passed; live native capture, agent and retention workflow still require interactive acceptance.'
-python3 tools/agents/check_feature.py docs/features/aiverse-markup.json --ready
+if [[ "$automated_only" == 1 ]]; then
+    echo 'AUTOMATED-ONLY: no strict readiness or interactive acceptance claimed.'
+else
+    python3 tools/agents/check_feature.py docs/features/aiverse-markup.json --ready
+fi
