@@ -61,6 +61,7 @@ public:
                 scene,sourceEpoch,parityCertified,out,gate);
             timing_.finishSpatial(d,out,ok);
             if(ok)return true;
+            evidence_={};timing_.reset(d);spatial_.invalidate();lastTrial_=lastBaseline_=0;
             // Do not label a mixed failed spatial + legacy attempt as a
             // clean baseline sample. Any submitted spatial work stays leased.
             out={};
