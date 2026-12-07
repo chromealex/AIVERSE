@@ -22,3 +22,5 @@ For Quake III IBSP v46, keep the BSP under maps/ and its named diffuse images un
 ## IFC semantic preview
 
 For synthetic IFC2X3/IFC4 building semantics (not mesh import), use the optional offline `tools/importers/bim/ifc_extract.py` documented in `docs/bim-ifc.md`. Extract explicit rectangular spaces and filled openings in metres; review diagnostics. Never infer unsupported geometry, room usage or runtime entities. External dependency approval and actual parser/platform acceptance remain pending.
+
+For synthetic orthogonal BIM assets, see `docs/bim-ifc.md` and the existing physics skill. The optional `StaticBoxSceneBatch` is a host-owned runtime lease over an existing Scene; use Y-up metres, a nonzero owner token, and explicit lifetime teardown before scene destruction. Never use partial IFC opening inventories as complete slab geometry, never persist backend handles, and do not claim ECS binding or verified contacts until actual native acceptance.

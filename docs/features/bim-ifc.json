@@ -50,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2g planned: optional Scene static box batch registration and rollback; no ECS authority or IFC export activation.",
+      "note": "H15c.2g optional static box Scene adapter and lifecycle preflight, no automatic ECS registration or IFC activation.",
       "evidence": []
     },
     "architecture": {
@@ -60,12 +60,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Planned explicit host-owned Scene adapter; full native build pending.",
+      "note": "StaticBoxSceneBatch header authored; actual Scene compilation/contact tests NOT RUN.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Existing asset import skill extended for neutral IFC semantic CLI; catalog generator/check pending.",
+      "note": "Existing asset import skill updated; generated skill catalog check NOT RUN.",
       "evidence": [
         "skills/visuals/aiverse-assets-import/SKILL.md"
       ]
@@ -122,7 +122,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H15c.2f isolated Python 4/4 PASS: volume, disjoint interiors, 2000 seeded coverage probes, deterministic ordering, rejection and budgets.",
+      "note": "Standalone C++ fake-backend test executed successfully on GCC and Clang ASan/UBSan; actual Box3D CTest NOT RUN.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -133,7 +133,9 @@
         "tools/importers/bim/test_ifc_slab_openings.py",
         "tools/importers/bim/test_ifc_stair_voids.py",
         "tools/importers/bim/test_orthogonal_mesh.py",
-        "tools/importers/bim/test_orthogonal_collision.py"
+        "tools/importers/bim/test_orthogonal_collision.py",
+        "tests/physics/static_box_batch.cpp",
+        "tests/physics/static_box_scene.cpp"
       ]
     },
     "handoff": {
