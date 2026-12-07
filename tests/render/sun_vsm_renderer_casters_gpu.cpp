@@ -656,7 +656,7 @@ struct Fixture {
             material.alpha=AlphaMode::Mask;material.baseTex=maskImage;
             material.vertexColors=false;material.alphaCutoff=.5f;
         }
-        auto submit=[&](float weight,bool certified,bool baked=false,bool masked=false,uint64_t alphaEpoch=1){
+        auto submit=[&](float weight,bool certified,bool baked=false,bool masked=false,uint64_t alphaEpoch=1,bool crowd=false,bool mixed=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -668,7 +668,7 @@ struct Fixture {
             renderer.lights.add(spot);
             renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
             auto world=model.bindWorld;world[size_t(joint)]=mat4::translate({weight*.25f,0,0});
-            std::vector<NodePose> pose(model.nodes.size());pose[meshNode].w[0]=weight;
+            std::vector<NodePose> pose(model.nodes.size());pose[meshNode].w[0]=crowd?0.f:weight;
             BakedSample sample;sample.clipA=-1;sample.clipB=0;
             sample.timeB=weight;sample.loopB=false;sample.mix=weight;
             ModelDraw draw;draw.model=&model;draw.nodeWorld=&world;draw.pose=&pose;
@@ -677,15 +677,25 @@ struct Fixture {
             draw.world=mat4::translate({1,0,0});draw.persistentId=206;
             draw.sunVsmSourceGeneration=1;draw.sunVsmAnimationRevision=certified?1:0;
             draw.sunVsmAnimationBoundsMin={-2,-2,-2};draw.sunVsmAnimationBoundsMax={2,3,2};
-            renderer.drawModel(draw);renderer.render(output,&prisma);
+            renderer.drawModel(draw);
+            if(crowd){
+                auto second=draw;auto other=sample;other.timeB=1.f-weight;other.mix=1.f-weight;
+                second.baked=&other;second.world=mat4::translate({-1,0,0});second.persistentId=208;
+                if(mixed){second.sunVsmAnimationRevision=0;second.flags|=kDrawNoCastShadow;}
+                renderer.drawModel(second);
+            }
+            renderer.render(output,&prisma);
             const auto stats=renderer.sunVsmLightingStats();
             const auto ls=renderer.localVsmSurfaceStats();
+            if(mixed)AIVERSE_TEST_CHECK(!stats.animatedInstancedDraws&&!ls.animatedInstancedDraws);
             if(!certified||(masked&&!alphaEpoch))AIVERSE_TEST_CHECK(!stats.animatedModelDraws&&!ls.animatedModelDraws);
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
             return stats.animatedModelDraws==1&&(!local||ls.animatedModelDraws==1)&&
                 (!baked||(stats.bakedModelDraws==1&&(!local||ls.bakedModelDraws==1)))&&
-                (!masked||(stats.animatedMaskModelDraws==1&&(!local||ls.animatedMaskModelDraws==1)));
+                (!masked||(stats.animatedMaskModelDraws==1&&(!local||ls.animatedMaskModelDraws==1)))&&
+                (!crowd||(stats.animatedInstancedDraws==1&&stats.animatedInstanceMembers==2&&
+                    (!local||(ls.animatedInstancedDraws==1&&ls.animatedInstanceMembers==2))));
         };
         for(bool baked:{false,true})for(bool masked:{false,true}){
             bool ready=false;
@@ -699,6 +709,15 @@ struct Fixture {
             }
             submit(.75f,false,baked,masked);complete();
         }
+        renderer.setModelInstancingEnabled(true);
+        for(bool masked:{false,true}){
+            bool ready=false;
+            for(int i=0;i<90&&!ready;++i){ready=submit(.25f,true,true,masked,1,true);complete();}
+            AIVERSE_TEST_CHECK(ready);
+            submit(.75f,true,true,masked,1,true);complete();
+            submit(.75f,true,true,masked,1,true,true);complete();
+        }
+        renderer.setModelInstancingEnabled(false);
     }
 
     void certifiedWindReceiver(){
@@ -728,7 +747,7 @@ struct Fixture {
         auto cutout=model.materials;
         for(auto& material:cutout){material.alpha=AlphaMode::Mask;material.alphaCutoff=.5f;}
         renderer.lights.setQuality(LightQuality::High);
-        auto submit=[&](float seconds,bool certified,bool masked){
+        auto submit=[&](float seconds,bool certified,bool masked,bool crowd=false,bool mixed=false){
             AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
             renderer.beginScene(camera,W,H);
@@ -744,12 +763,22 @@ struct Fixture {
             if(masked)draw.materials=&cutout;
             draw.sunVsmSourceGeneration=1;draw.sunVsmAnimationRevision=certified?1:0;
             draw.sunVsmAnimationBoundsMin={-2,-2,-2};draw.sunVsmAnimationBoundsMax={2,3,2};
-            renderer.drawModel(draw);renderer.render(output,&prisma);
+            renderer.drawModel(draw);
+            if(crowd){
+                auto second=draw;second.world=mat4::translate({-1,0,0});second.persistentId=209;
+                renderer.setSceneWind({2,1,seconds+.5f,.3f,.035f});
+                if(mixed){second.sunVsmAnimationRevision=0;second.flags|=kDrawNoCastShadow;}
+                renderer.drawModel(second);
+            }
+            renderer.render(output,&prisma);
             const auto stats=renderer.sunVsmLightingStats();const auto ls=renderer.localVsmSurfaceStats();
+            if(mixed)AIVERSE_TEST_CHECK(!stats.animatedInstancedDraws&&!ls.animatedInstancedDraws);
             if(!certified)AIVERSE_TEST_CHECK(!stats.windModelDraws&&!ls.windModelDraws);
             renderer.resolvePrisma();gpu.endPass();
             AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
-            return stats.windModelDraws==1&&(!local||ls.windModelDraws==1);
+            return stats.windModelDraws==1&&(!local||ls.windModelDraws==1)&&
+                (!crowd||(stats.animatedInstancedDraws==1&&stats.animatedInstanceMembers==2&&
+                    (!local||(ls.animatedInstancedDraws==1&&ls.animatedInstanceMembers==2))));
         };
         for(bool masked:{false,true}){
             bool ready=false;
@@ -758,6 +787,15 @@ struct Fixture {
             submit(2,true,masked);complete();
             submit(2,false,masked);complete();
         }
+        renderer.setModelInstancingEnabled(true);
+        for(bool masked:{false,true}){
+            bool ready=false;
+            for(int i=0;i<90&&!ready;++i){ready=submit(1,true,masked,true);complete();}
+            AIVERSE_TEST_CHECK(ready);
+            submit(2,true,masked,true);complete();
+            submit(2,true,masked,true,true);complete();
+        }
+        renderer.setModelInstancingEnabled(false);
         renderer.setSceneWind({});
     }
 

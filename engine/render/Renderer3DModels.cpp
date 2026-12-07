@@ -736,15 +736,19 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool vsmStream=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
         it.sunVsmCertifiedVertexStream&&it.vertexOverride.valid()&&
         modelVertexOverrideGpuReady(*dev_,*it.model,it.vertexOverride,it.vertexOverrideCount);
-    const bool vsmShaderPose=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
+    // BAKED and canonical WindRig use per-instance U0.anim. The actual
+    // batch is checked member-by-member in drawModelBatch before requesting
+    // this permutation. Shared U3 skin matrices and U4 morph remain single.
+    const bool vsmShaderPose=(sunVsmReceiver||localSurfaceReceiver)&&
+        (!instanced||(baked&&!skinned&&!morph))&&
         it.sunVsmCertifiedShaderPose&&!it.vertexOverride.valid();
-    const bool vsmWind=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
+    const bool vsmWind=(sunVsmReceiver||localSurfaceReceiver)&&
         it.sunVsmCertifiedWind&&selectedGraph==wind::windRigGraph()&&
         !dynamicGi&&!availableVirtual&&!environment&&!skinned&&!baked&&!morph&&
         !it.vertexOverride.valid()&&sampling.graphSlot==13;
     const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose||vsmWind;
     const bool vsmMask=mask&&sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose||vsmWind)&&
-        sunVsmEquivalentCutout(*it.mat)&&!instanced;
+        sunVsmEquivalentCutout(*it.mat)&&(!instanced||vsmWind||(vsmShaderPose&&baked&&!morph));
     // Reject unqualified source variants.
     if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
        tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
@@ -755,7 +759,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
     if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
-       instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
+       (instanced&&!vsmWind&&!(vsmShaderPose&&baked&&!morph))||
+       gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
        (mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
        (it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||
        materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
@@ -4514,9 +4519,53 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
     const auto conventionalPipe=ph;
     bool virtualReceiver=false,localSurfaceReceiver=false;
+    // Ordinary batching is not a VSM certificate. For animated instances
+    // verify every member, not only the representative ModelItem. Never
+    // split or reorder an already selected ordinary batch to force VSM.
+    bool animatedVsmBatch=false;
+    bool vsmBatchQualified=true;
+    if(instanced&&submit&&phase==1&&!gpuInstances&&!instancePalette&&
+       (sunVsmColourResourcesCurrent()||localVsmSurfaceModelCurrent())){
+        const bool bakedBatch=it.baked&&it.sunVsmCertifiedShaderPose;
+        const bool windBatch=it.sunVsmCertifiedWind;
+        if(bakedBatch||windBatch){
+            animatedVsmBatch=count<=instanceLimit_&&it.model&&it.prim&&it.mat&&
+                it.joints<0&&it.morph<0&&!it.vertexOverride.valid()&&
+                !it.model->geometryPoolPage&&!it.model->gpuBaseVertex&&!it.model->gpuFirstIndex;
+            for(uint32_t k=0;k<count&&animatedVsmBatch;++k){
+                const auto& member=modelItems_[items[k]];
+                // Exact material and original primitive identity make all
+                // shared shader state, atlas/palette and graph bindings
+                // identical. Per-instance world/anim values may differ.
+                animatedVsmBatch=member.model==it.model&&member.prim==it.prim&&member.mat==it.mat&&
+                    member.firstIndex==it.firstIndex&&member.indexCount==it.indexCount&&
+                    member.baked==it.baked&&member.sunVsmCertifiedShaderPose==it.sunVsmCertifiedShaderPose&&
+                    member.sunVsmCertifiedWind==it.sunVsmCertifiedWind&&
+                    member.joints<0&&member.morph<0&&!member.vertexOverride.valid()&&
+                    !member.gpuIndexed.valid()&&!member.gpuLodAvailable&&!member.gi&&
+                    !member.materialRole&&!member.shadowRole&&!member.particleSide&&!member.paletteMaterials&&
+                    member.lodThreshold>=1.f&&!member.lodInvert&&member.gpuLodFadeWidth==0&&
+                    member.tint.w>=.99f&&member.dissolve<=0&&
+                    !(member.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal|kDrawTransparent))&&
+                    std::isfinite(member.anim.x)&&std::isfinite(member.anim.y)&&
+                    std::isfinite(member.anim.z)&&std::isfinite(member.anim.w);
+            }
+            vsmBatchQualified=animatedVsmBatch;
+        }else{
+            // Preserve the established rigid directional batch path,
+            // but never let a rigid representative admit a mixed batch.
+            for(uint32_t k=0;k<count;++k){
+                const auto& member=modelItems_[items[k]];
+                if(member.sunVsmCertifiedWind||member.sunVsmCertifiedShaderPose||member.baked||
+                   member.joints>=0||member.morph>=0||member.vertexOverride.valid()){
+                    vsmBatchQualified=false;break;
+                }
+            }
+        }
+    }
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
-    if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&!tilePass&&!checkedMacro&&
+    if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
        !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
@@ -4528,8 +4577,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto savedError=modelError_;
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
-        if(!instanced&&localVsmSurfaceModelCurrent()){
-            const auto both=modelPipeline(it,phase,false,false,false,false,nullptr,false,
+        if((!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
+            const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
             if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
                 ph=both;virtualReceiver=true;localSurfaceReceiver=true;
@@ -4550,15 +4599,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
         modelError_=savedError;
     }
-    if(submit&&phase==1&&!virtualReceiver&&localVsmSurfaceModelCurrent()&&!tilePass&&!checkedMacro&&
-       !instanced&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
+    if(submit&&phase==1&&!virtualReceiver&&localVsmSurfaceModelCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
+       (!instanced||animatedVsmBatch)&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
        (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
        (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
        (!it.mat->shaderGraph||it.sunVsmCertifiedWind)&&!it.paletteMaterials){
         const auto savedError=modelError_;
-        const auto candidate=modelPipeline(it,phase,false,false,false,false,nullptr,false,
+        const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
             0,-1,screenDetail,nullptr,{},false,false,true);
         modelError_=savedError;
         if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindLocalVsmSurfaceModel()){
@@ -4925,6 +4974,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     if(localSurfaceReceiver){
         ++localVsmSurfaceStats_.modelDraws;
+        if(animatedVsmBatch){++localVsmSurfaceStats_.animatedInstancedDraws;
+            localVsmSurfaceStats_.animatedInstanceMembers+=count;}
         if(virtualReceiver)++localVsmSurfaceStats_.combinedModelDraws;
         if(dynamicGi)++localVsmSurfaceStats_.dynamicGiModelDraws;
         if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
@@ -4937,6 +4988,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(sunVsmColourPass_&&phase==1){
         if(virtualReceiver){
             ++sunVsmLightingStats_.modelDraws;
+            if(animatedVsmBatch){++sunVsmLightingStats_.animatedInstancedDraws;
+                sunVsmLightingStats_.animatedInstanceMembers+=count;}
             if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;
             if(it.mat->alpha==AlphaMode::Mask)++sunVsmLightingStats_.animatedMaskModelDraws;
             if(it.sunVsmCertifiedWind)++sunVsmLightingStats_.windModelDraws;
