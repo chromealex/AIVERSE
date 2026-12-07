@@ -31,6 +31,8 @@ jobs:
             flags: '-O3 -g -fno-crossjumping -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_SPLIT_ASSERT'
           - variant: sanitized-O3
             flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
+          - variant: sanitized-trace-O3
+            flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -41,7 +43,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
       - name: Install debugger for diagnostic variant
-        if: matrix.variant == 'debug-original-O3' || matrix.variant == 'split-debug-O3'
+        if: matrix.variant == 'debug-original-O3' || matrix.variant == 'split-debug-O3' || matrix.variant == 'sanitized-O3' || matrix.variant == 'sanitized-trace-O3'
         run: sudo apt-get install -y -q gdb
       - name: Configure and build exact functional volume target
         env:
@@ -54,7 +56,38 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: ctest --test-dir build/linux-release -R '^spectrafx_functional_volume$' --repeat until-fail:10 --output-on-failure
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          repeat=10
+          if [[ "$VARIANT" == sanitized-* ]]; then repeat=1; fi
+          ctest --test-dir build/linux-release -R '^spectrafx_functional_volume$' --repeat until-fail:$repeat --output-on-failure
+      - name: Capture sanitizer abort backtrace from the same binary
+        if: failure() && steps.repeat_test.outcome == 'failure' && (matrix.variant == 'sanitized-O3' || matrix.variant == 'sanitized-trace-O3')
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          build = Path("build/linux-release").resolve()
+          tests = json.loads(subprocess.check_output([
+              "ctest", "--test-dir", str(build), "-R",
+              "^spectrafx_functional_volume$", "--show-only=json-v1"
+          ], text=True))["tests"]
+          assert len(tests) == 1
+          test = tests[0]
+          cwd = next((p["value"] for p in test["properties"]
+                      if p["name"] == "WORKING_DIRECTORY"), str(build))
+          subprocess.run([
+              "gdb", "--batch", "-ex", "set pagination off",
+              "-ex", "set disable-randomization off",
+              "-ex", "run", "-ex", "bt full",
+              "-ex", "frame 5", "-ex", "info line *($pc-4)",
+              "-ex", "x/24i $pc-64",
+              "--args", *test["command"]
+          ], cwd=cwd, check=True)
+          PY
       - name: Capture optimized abort backtrace
         if: failure() && steps.repeat_test.outcome == 'failure' && (matrix.variant == 'debug-original-O3' || matrix.variant == 'split-debug-O3')
         run: |
