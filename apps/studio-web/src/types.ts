@@ -278,14 +278,15 @@ export type StudioMarkupVisualVerdict='pass'|'fail'|'unresolved';
 export type StudioMarkupRecheckProvenance='user-confirmed-archive'|'user-confirmed-native-fresh';
 export interface StudioMarkupVisualRecheck {captureId:string;verdict:StudioMarkupVisualVerdict;provenance:StudioMarkupRecheckProvenance}
 export interface StudioMarkupFreshCapture {captureId:string;frame:string}
+export type StudioMarkupRetentionKind='run'|'reference'|'verdict'|'receipt';
 export interface StudioMarkupAgentRun {
-  id:string;client:'codex'|'claude-code';state:'prepared'|'submitted'|'refused'|'exited';running:boolean;exitCode?:number;references?:StudioMarkupAgentReference[];rechecks?:StudioMarkupVisualRecheck[];freshCaptures?:StudioMarkupFreshCapture[];
+  id:string;feedbackId?:string;client:'codex'|'claude-code';state:'prepared'|'submitted'|'refused'|'exited';running:boolean;exitCode?:number;references?:StudioMarkupAgentReference[];rechecks?:StudioMarkupVisualRecheck[];freshCaptures?:StudioMarkupFreshCapture[];
 }
 export interface StudioMarkupHistoryResult {
   history?:StudioMarkupHistoryEntry[];historyId?:string;historySurface?:'game'|'scene';
   text?:string;image?:string;finalImage?:string;message?:string;cancelled?:boolean;
   agentReviewId?:string;agentPrompt?:string;agentSubmitted?:boolean;
-  agentRunId?:string;agentRuns?:StudioMarkupAgentRun[];agentJournalWarning?:string;
+  agentRunId?:string;agentRuns?:StudioMarkupAgentRun[];orphanRuns?:StudioMarkupAgentRun[];agentJournalWarning?:string;
   captureId?:string;recheckReviewId?:string;recheckImage?:string;recheckText?:string;recheckProvenance?:StudioMarkupRecheckProvenance;
 }
 export interface StudioMarkupResult {
@@ -724,10 +725,11 @@ export interface StudioParams {
   'studio.gameStop': Record<string,never>;
   'studio.scriptWatch': {restart?:boolean};
   'studio.gameScriptLog': Record<string,never>;
-  'studio.markupHistory': {expectedProject:string} & ({action:'historyList'} |
+  'studio.markupHistory': {expectedProject:string} & ({action:'historyList'|'historyOrphanRuns'} |
     {action:'historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview'|'historyAgentRuns';historyId:string} |
     {action:'historyAgentStart';historyId:string;agentReviewId:string;client:'codex'|'claude-code'} |
     {action:'historyAgentReference';historyId:string;agentRunId:string;referenceUrl:string} |
+    {action:'historyRetention';historyId:string;agentRunId:string;retentionKind:StudioMarkupRetentionKind;target:string} |
     {action:'historyRecheckArm';historyId:string;agentRunId:string} |
     {action:'historyRecheckCancel';historyId:string} |
     {action:'historyRecheckPreview';historyId:string;agentRunId:string;captureId:string} |

@@ -49,5 +49,12 @@ int main(){
     check(gate.preview(2,true,"project","game","lease","second",other,13));
     check(!gate.take(2,true,"project","game","lease","first",frame,14));
     check(bool(gate.take(2,true,"project","game","lease","second",other,14)));
+    check(arm());check(gate.protectsRun("project",run,11));
+    check(!gate.protectsRun("other",run,11));
+    check(!gate.protectsRun("project",std::string(32,'c'),11));
+    check(!gate.protectsRun("project",run,130));
+    check(arm());check(gate.begin(2,true,"project","game","lease",11));
+    check(gate.protectsRun("project",run,12));gate.cancelCapture("game");
+    check(!gate.protectsRun("project",run,13));
     std::cout<<"MARKUP fresh recheck: "<<count<<" checks passed\n";
 }

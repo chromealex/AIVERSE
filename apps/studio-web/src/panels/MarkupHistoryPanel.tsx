@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun, StudioMarkupVisualVerdict, StudioMarkupRecheckProvenance } from '../types';
+import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun, StudioMarkupVisualVerdict, StudioMarkupRecheckProvenance, StudioMarkupRetentionKind } from '../types';
 import { StudioAlert, StudioButton, StudioEmptyState, StudioField, StudioInput, StudioSelect, StudioTextarea } from '../ui';
 import { filterMarkupHistory, type MarkupArchiveFilter } from './markupHistoryFilter';
 import './MarkupHistoryPanel.css';
@@ -38,6 +38,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   const [agentClient,setAgentClient]=useState<'codex'|'claude-code'>('codex');
   const [submitted,setSubmitted]=useState(false);
   const [agentRuns,setAgentRuns]=useState<StudioMarkupAgentRun[]>([]);
+  const [orphanRuns,setOrphanRuns]=useState<StudioMarkupAgentRun[]|null>(null);
   const [referenceDraft,setReferenceDraft]=useState<{runId:string;url:string}|null>(null);
   const [visualDraft,setVisualDraft]=useState<VisualDraft|null>(null);
   const [journalWarning,setJournalWarning]=useState('');
@@ -48,7 +49,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   useEffect(()=>{
     const token=++generation.current;
     pending.current=false;
-    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setReferenceDraft(null);setVisualDraft(null);setJournalWarning('');setLoaded(false);setError('');setMessage('');
+    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setOrphanRuns(null);setReferenceDraft(null);setVisualDraft(null);setJournalWarning('');setLoaded(false);setError('');setMessage('');
     if(project&&connected){
       pending.current=true;setBusy(true);
       void invoke('studio.markupHistory',{expectedProject:project,action:'historyList'})
@@ -69,7 +70,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     const token=generation.current;
     pending.current=true;setBusy(true);setError('');setMessage('');
     if(action==='historyOpen'){setRecord(null);setAgentRuns([]);setJournalWarning('');}
-    if(action==='historyOpen'||action==='historyList'||action==='historyDelete'){setReferenceDraft(null);setVisualDraft(null);}
+    if(action==='historyOpen'||action==='historyList'||action==='historyDelete'){setReferenceDraft(null);setVisualDraft(null);setOrphanRuns(null);}
     if(action==='historyOpen'||action==='historyList'||action==='historyDelete'||action==='historyAgentReview'){
       setAgentReview(null);setSubmitted(false);
     }
@@ -158,6 +159,35 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     }catch(e){if(token===generation.current)setError(String(e));}
     finally{if(token===generation.current){pending.current=false;setBusy(false);}}
   };
+  const refreshOrphans=async()=>{
+    if(!project||!connected||pending.current)return;
+    const token=generation.current;
+    pending.current=true;setBusy(true);setError('');setMessage('');
+    try{
+      const result=await invoke('studio.markupHistory',{expectedProject:project,action:'historyOrphanRuns'});
+      if(token!==generation.current)return;
+      if(!Array.isArray(result.orphanRuns))throw Error('Local orphan journal list unavailable');
+      setOrphanRuns(result.orphanRuns.slice(0,128));
+    }catch(e){if(token===generation.current){setError(String(e));setOrphanRuns(null);}}
+    finally{if(token===generation.current){pending.current=false;setBusy(false);}}
+  };
+  const removeMetadata=async(run:StudioMarkupAgentRun,kind:StudioMarkupRetentionKind,target='',orphan=false)=>{
+    if(!project||!connected||pending.current||run.running)return;
+    const id=orphan?run.feedbackId:record?.id;
+    if(!isId(id)||!/^[0-9a-f]{32}$/.test(run.id))return;
+    const token=generation.current;
+    pending.current=true;setBusy(true);setError('');setMessage('');
+    try{
+      const result=await invoke('studio.markupHistory',{expectedProject:project,action:'historyRetention',historyId:id,
+        agentRunId:run.id,retentionKind:kind,target});
+      if(token!==generation.current||result.cancelled)return;
+      if(result.historyId!==id||!Array.isArray(result.agentRuns))throw Error('Retention readback unavailable; refresh History');
+      if(orphan)setOrphanRuns(old=>old?.filter(r=>r.id!==run.id)??null);
+      else setAgentRuns(result.agentRuns.slice(0,128));
+      setVisualDraft(null);setReferenceDraft(null);setAgentReview(null);setMessage(result.message??'');
+    }catch(e){if(token===generation.current)setError(String(e));}
+    finally{if(token===generation.current){pending.current=false;setBusy(false);}}
+  };
   const reviewVisual=async(save:boolean)=>{
     if(!project||!connected||pending.current||!record||!visualDraft||!isId(visualDraft.captureId)||
        visualDraft.captureId===record.id||!agentRuns.some(r=>r.id===visualDraft.runId&&r.state==='exited')||
@@ -201,6 +231,20 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
         <StudioButton size="sm" disabled={busy} onClick={()=>void run('historyList')}>Refresh</StudioButton>
         <span className="markup-history__hint">{visible.length} / {rows.length} records</span>
       </div>
+      <div className="au-row markup-history__actions">
+        <StudioButton size="sm" disabled={busy} onClick={()=>void refreshOrphans()}>Find orphaned runs</StudioButton>
+        {orphanRuns!==null&&<StudioButton size="sm" disabled={busy} onClick={()=>setOrphanRuns(null)}>Close orphan list</StudioButton>}
+      </div>
+      {orphanRuns!==null&&<div className="au-stack">
+        <span className="markup-history__hint">Runs with missing or damaged source archives. Removing a run deletes only its local metadata.</span>
+        {!orphanRuns.length&&<span>No orphaned runs.</span>}
+        {orphanRuns.map(run=><div key={run.id} className="au-stack">
+          <strong>{run.client} · {run.id.slice(0,12)} · {run.state}</strong>
+          <StudioInput aria-label="Orphaned feedback ID" value={run.feedbackId??''} readOnly/>
+          <span>{(run.references??[]).length} links · {(run.rechecks??[]).length} verdicts · {(run.freshCaptures??[]).length} receipts</span>
+          <StudioButton size="sm" disabled={busy||run.running} onClick={()=>void removeMetadata(run,'run','',true)}>Remove orphaned run</StudioButton>
+        </div>)}
+      </div>}
       {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
       {message&&<StudioAlert>{message}</StudioAlert>}
       {busy&&<span role="status">Reading local archive…</span>}
@@ -241,16 +285,19 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
             {agentRuns.map(run=><div key={run.id} className="au-stack">
               <strong>{run.client} · {run.id.slice(0,12)}</strong>
               <span>{runLabel(run)}</span>
+              <StudioButton size="sm" disabled={busy||run.running} onClick={()=>void removeMetadata(run,'run')}>Remove local run and metadata</StudioButton>
               {(run.rechecks??[]).map(check=><div key={check.captureId} className="au-stack">
                 <strong>Visual verdict: {check.verdict}</strong>
                 <span>{check.provenance==='user-confirmed-native-fresh'?'Native post-exit capture':'Manual archive'} · {check.captureId.slice(0,12)} · user-confirmed</span>
                 {!captures.some(row=>row.id===check.captureId)&&<span>Capture not in current archive list; refresh to check availability.</span>}
                 <StudioInput aria-label="Visual recheck capture ID" value={check.captureId} readOnly/>
+                <StudioButton size="sm" disabled={busy||run.running} onClick={()=>void removeMetadata(run,'verdict',check.captureId)}>Remove verdict</StudioButton>
               </div>)}
               {(run.freshCaptures??[]).filter(c=>!(run.rechecks??[]).some(v=>v.captureId===c.captureId)).map(c=>
                 <div key={c.captureId} className="au-stack">
                   <span>Native post-exit capture · verdict pending · {c.captureId.slice(0,12)}</span>
                   <span>Frame {c.frame}</span>
+                  <StudioButton size="sm" disabled={busy||run.running} onClick={()=>void removeMetadata(run,'receipt',c.captureId)}>Remove receipt</StudioButton>
                   {captures.some(row=>row.id===c.captureId)?
                     <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:c.captureId,verdict:'unresolved'})}>Review this capture</StudioButton>:
                     <span>Refresh archive to check capture availability.</span>}
@@ -293,6 +340,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
               {(run.references??[]).map(ref=><div key={ref.url} className="au-stack">
                 <span>{ref.kind} · User-confirmed (not remotely verified)</span>
                 <StudioInput aria-label="Associated GitHub reference" value={ref.url} readOnly/>
+                <StudioButton size="sm" disabled={busy||run.running} onClick={()=>void removeMetadata(run,'reference',ref.url)}>Remove local link</StudioButton>
               </div>)}
               {(run.state==='submitted'||run.state==='exited')&&(run.references?.length??0)<8&&
                 <StudioButton size="sm" disabled={busy} onClick={()=>setReferenceDraft({runId:run.id,url:''})}>Associate GitHub reference</StudioButton>}

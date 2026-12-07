@@ -17,6 +17,7 @@ class StudioMarkupAgentJournal {
 public:
     enum class State { Prepared, Submitted, Refused, Exited };
     enum class Verdict { Pass, Fail, Unresolved };
+    enum class Retention { Run, Reference, Verdict, Receipt };
     struct Recheck {
         std::string captureId;
         Verdict verdict=Verdict::Unresolved;
@@ -36,6 +37,7 @@ public:
         std::vector<std::string> references{};
         std::vector<Recheck> rechecks{};
         std::vector<FreshCapture> freshCaptures{};
+        friend bool operator==(const Run&,const Run&)=default;
     };
     static constexpr std::size_t MaxRuns=128,MaxReferences=8,MaxReferenceBytes=256;
     static constexpr std::size_t MaxRechecks=8,MaxFreshCaptures=8;
@@ -296,18 +298,72 @@ public:
         if(r.rechecks.size()>=MaxRechecks)throw std::runtime_error("MARKUP run recheck limit reached");
         r.rechecks.push_back(check);publish(r);return true;
     }
-    std::vector<Run> list(std::string_view feedback) const {
-        if(!markupAgentRecordId(feedback))throw std::runtime_error("Invalid MARKUP feedback identity");
+    // A native confirmation must name the exact current snapshot. Never cascade
+    // from one image to a different run, or silently remove a receipt's verdict.
+    static std::optional<Run> retentionCandidate(const Run& snapshot,Retention kind,
+                                                  std::string_view target,std::string_view protectedRun) {
+        if(!valid(snapshot)||snapshot.id==protectedRun)
+            throw std::runtime_error("MARKUP run is active or unavailable for removal");
+        auto candidate=snapshot;
+        if(kind==Retention::Run){
+            if(!target.empty())throw std::runtime_error("Unexpected MARKUP run removal target");
+            return {};
+        }
+        if(kind==Retention::Reference){
+            const auto it=std::find(candidate.references.begin(),candidate.references.end(),target);
+            if(it==candidate.references.end())throw std::runtime_error("MARKUP reference changed");
+            candidate.references.erase(it);
+        }else if(kind==Retention::Verdict){
+            const auto it=std::find_if(candidate.rechecks.begin(),candidate.rechecks.end(),[&](const auto& c){return c.captureId==target;});
+            if(it==candidate.rechecks.end())throw std::runtime_error("MARKUP verdict changed");
+            candidate.rechecks.erase(it);
+        }else if(kind==Retention::Receipt){
+            if(std::any_of(candidate.rechecks.begin(),candidate.rechecks.end(),[&](const auto& c){return c.captureId==target;}))
+                throw std::runtime_error("Remove the dependent visual verdict before removing its native receipt");
+            const auto it=std::find_if(candidate.freshCaptures.begin(),candidate.freshCaptures.end(),[&](const auto& c){return c.captureId==target;});
+            if(it==candidate.freshCaptures.end())throw std::runtime_error("MARKUP receipt changed");
+            candidate.freshCaptures.erase(it);
+        }else throw std::runtime_error("Unknown MARKUP retention action");
+        if(!valid(candidate))throw std::runtime_error("Invalid MARKUP retention candidate");
+        return candidate;
+    }
+    void applyRetention(const Run& expected,Retention kind,std::string_view target,std::string_view protectedRun) {
+        const auto current=load(expected.id);
+        if(current!=expected)throw std::runtime_error("MARKUP run changed during confirmation; refresh and review again");
+        auto candidate=retentionCandidate(current,kind,target,protectedRun);
+        if(candidate){publish(*candidate);return;}
+        std::error_code ec;
+        const auto path=dir_/(current.id+".run");
+        const auto status=std::filesystem::symlink_status(path,ec);
+        if(ec||!std::filesystem::is_regular_file(status)||std::filesystem::is_symlink(status)||
+           !std::filesystem::remove(path,ec)||ec)throw std::runtime_error("Cannot remove MARKUP run");
+    }
+    std::vector<Run> listAll() const {
         auto files=inventory();
         std::sort(files.begin(),files.end(),[](const File& a,const File& b){
             return a.time!=b.time?a.time>b.time:a.id<b.id;
         });
         std::vector<Run> out;
-        for(const auto& file:files){
-            auto r=load(file.id);
-            if(r.feedback==feedback)out.push_back(std::move(r));
-        }
+        for(const auto& file:files)out.push_back(load(file.id));
         return out;
+    }
+    std::vector<Run> list(std::string_view feedback) const {
+        if(!markupAgentRecordId(feedback))throw std::runtime_error("Invalid MARKUP feedback identity");
+        auto all=listAll();
+        all.erase(std::remove_if(all.begin(),all.end(),[&](const auto& r){return r.feedback!=feedback;}),all.end());
+        return all;
+    }
+    // Scan the whole bounded journal, including runs whose source was deleted
+    // by an older binary. Fail closed if any record is damaged.
+    std::vector<std::string> dependentRuns(std::string_view archiveId) const {
+        if(!markupAgentRecordId(archiveId))throw std::runtime_error("Invalid MARKUP archive identity");
+        std::vector<std::string> ids;
+        for(const auto& r:listAll()){
+            if(r.feedback==archiveId||hasFreshCapture(r,archiveId)||
+               std::any_of(r.rechecks.begin(),r.rechecks.end(),[&](const auto& c){return c.captureId==archiveId;}))
+                ids.push_back(r.id);
+        }
+        return ids;
     }
 private:
     struct File {std::string id;std::filesystem::file_time_type time;};

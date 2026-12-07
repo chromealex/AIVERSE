@@ -2546,6 +2546,9 @@ static std::string readWizardDocument(const std::string& project, const std::str
     return text;
 }
 
+std::string StudioSession::markupAgentTrackedId() const {
+    return markupAgentLink_&&markupAgentLink_->serial==agentLaunchSerial_?markupAgentLink_->id:std::string{};
+}
 std::string StudioSession::markupAgentRunningId() const {
     return markupAgentLink_&&markupAgentLink_->serial==agentLaunchSerial_&&agentRun_.running()
         ?markupAgentLink_->id:std::string{};

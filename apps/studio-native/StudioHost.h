@@ -459,7 +459,7 @@ private:
     };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
-    StudioMarkupAgentReview markupAgentReview_,markupRecheckReview_,markupFreshArmReview_;
+    StudioMarkupAgentReview markupAgentReview_,markupRecheckReview_,markupFreshArmReview_,markupRetentionReview_;
     StudioMarkupFreshRecheck markupFreshRecheck_;
     std::string saveFreshMarkupReceipt(StudioPreviewWebOwners::View sender,bool focused,const std::string& surface,
         const GameMarkupPreview& preview,markup::FrameKey key,const std::string& captureId);

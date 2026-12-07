@@ -95,12 +95,12 @@ fs::path localMarkupAgentDirectory(const std::string& project) {
     if(ec||!platform::plainDirectory(folder))throw std::runtime_error("MARKUP agent journal unavailable");
     return folder;
 }
-Json markupAgentRuns(const std::string& project,const std::string& feedback,const std::string& running) {
+Json markupAgentRows(const std::vector<StudioMarkupAgentJournal::Run>& runs,const std::string& running) {
     Json rows=Json::array();
-    const StudioMarkupAgentJournal journal(localMarkupAgentDirectory(project));
-    for(const auto& run:journal.list(feedback)){
+    for(const auto& run:runs){
         Json row=Json::object();
         row.set("id",Json::string(run.id));row.set("client",Json::string(run.client));
+        row.set("feedbackId",Json::string(run.feedback));
         row.set("state",Json::string(StudioMarkupAgentJournal::stateName(run.state)));
         row.set("running",Json::fromBool(run.id==running));
         if(run.state==StudioMarkupAgentJournal::State::Exited)row.set("exitCode",Json::number(int64_t(run.exitCode)));
@@ -134,6 +134,23 @@ Json markupAgentRuns(const std::string& project,const std::string& feedback,cons
     }
     return rows;
 }
+Json markupAgentRuns(const std::string& project,const std::string& feedback,const std::string& running) {
+    return markupAgentRows(StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).list(feedback),running);
+}
+Json markupOrphanRuns(const std::string& project,const std::string& running) {
+    const auto archive=localMarkupHistory(project).list();
+    auto all=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).listAll();
+    all.erase(std::remove_if(all.begin(),all.end(),[&](const auto& run){
+        return std::any_of(archive.begin(),archive.end(),[&](const auto& row){return row.id==run.feedback&&row.surface!="invalid";});
+    }),all.end());
+    return markupAgentRows(all,running);
+}
+void requireUnlinkedMarkupArchive(const std::string& project,const std::string& id) {
+    const auto dependents=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).dependentRuns(id);
+    if(!dependents.empty())
+        throw std::runtime_error("MARKUP archive is linked to "+std::to_string(dependents.size())+
+            " agent run(s), including source or visual evidence. Remove the dependent run, receipt or verdict in MARKUP History first.");
+}
 Json markupHistoryRead(const std::string& project,const Json& params) {
     auto history=localMarkupHistory(project);
     Json result=Json::object();
@@ -150,9 +167,7 @@ Json markupHistoryRead(const std::string& project,const Json& params) {
     }else{
         if(!params["historyId"].isString())throw std::runtime_error("MARKUP record ID required");
         const auto id=params.getStr("historyId");
-        if(action=="historyDelete"){
-            history.erase(id);result.set("message",Json::string("Local MARKUP record deleted."));
-        }else if(action=="historyOpen"){
+        if(action=="historyOpen"){
             const auto record=history.load(id);
             result.set("historyId",Json::string(id));
             result.set("historySurface",Json::string(record.surface));
@@ -1066,7 +1081,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
         return;
     }
     sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;
-    markupFreshRecheck_.clear();markupFreshArmReview_.clear();markupRecheckReview_.clear();
+    markupFreshRecheck_.clear();markupFreshArmReview_.clear();markupRecheckReview_.clear();markupRetentionReview_.clear();
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -6292,6 +6307,10 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         };
         if(!current())return answer([&]()->Json{throw std::runtime_error("MARKUP history project changed");});
         if(action=="historyList")return answer([&]{return markupHistoryRead(project,params);});
+        if(action=="historyOrphanRuns")return answer([&]{
+            session_->pollMarkupAgentOutcome();
+            Json result=Json::object();result.set("orphanRuns",markupOrphanRuns(project,session_->markupAgentRunningId()));return result;
+        });
         if(action=="historyOpen"||action=="historyAgentRuns")return answer([&]{
             Json result=Json::object();
             if(action=="historyOpen")result=markupHistoryRead(project,params);
@@ -6437,14 +6456,75 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             result.set("message",Json::string(added?"Local GitHub reference saved (user-confirmed; not remotely verified).":"Reference already associated."));
             return result;
         });
-        if(action=="historyDelete")return answer([&]{
+        if(action=="historyDelete"||action=="historyRetention")return answer([&]{
+            if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP confirmation");
+            struct ConfirmationGuard {
+                bool& busy;explicit ConfirmationGuard(bool& b):busy(b){busy=true;}
+                ~ConfirmationGuard(){busy=false;}
+            } guard(markupAgentConfirming_);
             Json result=Json::object();
-            if(!platform_.confirmDiscardChanges("Delete local MARKUP record?",
-                "This removes the archived feedback only. Game and project state are unchanged.","Delete")){
-                result.set("cancelled",Json::fromBool(true));return result;
+            if(action=="historyDelete"){
+                requireUnlinkedMarkupArchive(project,id);
+                const std::string binding="delete-archive:"+id;
+                const auto token=markupRetentionReview_.issue(sender,project,id,binding);
+                if(!token)throw std::runtime_error("Cannot prepare archive deletion");
+                if(!platform_.confirmDiscardChanges("Delete local MARKUP record?",
+                    "Permanently remove archived feedback "+id.substr(0,12)+
+                    ". No linked agent runs or visual evidence may remain. Game and project state are unchanged.","Delete")){
+                    markupRetentionReview_.clear();result.set("cancelled",Json::fromBool(true));return result;
+                }
+                if(!current()||!markupRetentionReview_.consume(sender,project,id,*token,binding))
+                    throw std::runtime_error("MARKUP archive deletion scope changed");
+                requireUnlinkedMarkupArchive(project,id);
+                localMarkupHistory(project).erase(id);
+                markupAgentReview_.clear();markupRecheckReview_.clear();
+                result.set("message",Json::string("Unlinked local MARKUP record deleted."));
+                return result;
             }
-            if(!current())throw std::runtime_error("MARKUP history project changed during confirmation");
-            return markupHistoryRead(project,params);
+            using Journal=StudioMarkupAgentJournal;
+            using Retention=Journal::Retention;
+            const auto runId=params.getStr("agentRunId"),kind=params.getStr("retentionKind"),target=params.getStr("target");
+            if(!params["agentRunId"].isString()||!Journal::validRunId(runId)||
+               !params["retentionKind"].isString()||!params["target"].isString())
+                throw std::runtime_error("Choose an exact local MARKUP retention target");
+            Retention operation;
+            if(kind=="run")operation=Retention::Run;
+            else if(kind=="reference"&&!Journal::referenceKind(target).empty())operation=Retention::Reference;
+            else if(kind=="verdict"&&StudioMarkupHistory::validId(target))operation=Retention::Verdict;
+            else if(kind=="receipt"&&StudioMarkupHistory::validId(target))operation=Retention::Receipt;
+            else throw std::runtime_error("Invalid MARKUP retention target");
+            const auto protectedRun=[&]{
+                session_->pollMarkupAgentOutcome();
+                if(markupFreshRecheck_.protectsRun(project,runId,platform_.now()))
+                    throw std::runtime_error("Cancel the pending native recheck intent or wait for it to expire");
+                return session_->markupAgentTrackedId();
+            };
+            auto journal=Journal(localMarkupAgentDirectory(project));
+            const auto snapshot=journal.load(runId);
+            if(snapshot.feedback!=id)throw std::runtime_error("MARKUP retention run scope changed");
+            (void)Journal::retentionCandidate(snapshot,operation,target,protectedRun());
+            const std::string binding="retention:"+kind+":"+target+"\n"+Journal::encode(snapshot);
+            const auto token=markupRetentionReview_.issue(sender,project,id,binding);
+            if(!token)throw std::runtime_error("Cannot prepare MARKUP retention review");
+            const std::string description=operation==Retention::Run?
+                "Run "+runId.substr(0,12)+" ("+Journal::stateName(snapshot.state)+"), "+
+                    std::to_string(snapshot.references.size())+" links, "+std::to_string(snapshot.rechecks.size())+
+                    " verdicts, "+std::to_string(snapshot.freshCaptures.size())+" receipts. "+
+                    "Unresolved process status does not prove that a process stopped; check other Studio instances before removal.":
+                "Run "+runId.substr(0,12)+" · "+kind+": "+target+".";
+            if(!platform_.confirmDiscardChanges("Remove local MARKUP metadata?",
+                description+" This permanently removes only local metadata. Archived images, GitHub objects and game state are unchanged.","Remove")){
+                markupRetentionReview_.clear();result.set("cancelled",Json::fromBool(true));return result;
+            }
+            if(!current()||!markupRetentionReview_.consume(sender,project,id,*token,binding))
+                throw std::runtime_error("MARKUP retention scope changed during confirmation");
+            const auto protectedId=protectedRun();
+            Journal(localMarkupAgentDirectory(project)).applyRetention(snapshot,operation,target,protectedId);
+            markupAgentReview_.clear();markupRecheckReview_.clear();
+            result.set("historyId",Json::string(id));
+            result.set("agentRuns",markupAgentRuns(project,id,session_->markupAgentRunningId()));
+            result.set("message",Json::string("Local MARKUP metadata removed."));
+            return result;
         });
         if(action=="historyAgentReview"||action=="historyAgentStart")return answer([&]{
             if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP agent confirmation");
@@ -7398,7 +7478,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
     markupAgentReview_.retire(sender);
     markupRecheckReview_.retire(sender);
-    markupFreshArmReview_.retire(sender);markupFreshRecheck_.retire(sender);
+    markupFreshArmReview_.retire(sender);markupFreshRecheck_.retire(sender);markupRetentionReview_.retire(sender);
 #if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
     if(sender&&gameMarkupOwner_==sender){
         gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();gameMarkupOutcomeArchive_.reset();

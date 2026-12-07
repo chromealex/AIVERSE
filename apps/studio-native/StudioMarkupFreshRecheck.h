@@ -35,6 +35,10 @@ public:
     void expire(double now) noexcept {
         if(intent_&&(!std::isfinite(now)||now>=intent_->expires))clear();
     }
+    bool protectsRun(std::string_view project,std::string_view run,double now) noexcept {
+        expire(now);
+        return intent_&&intent_->project==project&&intent_->run==run;
+    }
     bool begin(View view,bool focused,std::string_view project,std::string_view surface,
                std::string lease,double now) {
         expire(now);

@@ -187,6 +187,13 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     if(work.current||drag.current||transaction)return;
     work.current=true;setWorking(true);setError('');setMessage('');
     try{
+      if(action==='historyDelete'){
+        const result=await invoke('studio.markupHistory',{expectedProject:scope.expectedProject,action,historyId});
+        if(live.current&&!result.cancelled){
+          setArchived(null);setHistory(v=>v?.filter(row=>row.id!==historyId)??null);setMessage(result.message??'');
+        }
+        return;
+      }
       const result=action==='historyList'?await invoke(method,{...scope,action}):
         await invoke(method,{...scope,action,historyId});
       if(!live.current)return;
@@ -197,8 +204,6 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         if(result.finalImage!==undefined&&!result.finalImage.startsWith('data:image/png;base64,'))
           throw Error('Invalid archived final MARKUP image');
         setArchived({id:historyId,surface:result.historySurface,text:result.text,image:result.image,finalImage:result.finalImage});
-      }else if(action==='historyDelete'){
-        setArchived(null);setHistory(v=>v?.filter(row=>row.id!==historyId)??null);setMessage(result.message??'');
       }else{
         if(!Array.isArray(result.history))throw Error('Local MARKUP history unavailable');
         setHistory(result.history.slice(0,32));setArchived(null);

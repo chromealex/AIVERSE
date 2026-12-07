@@ -82,6 +82,7 @@ public:
     Json startMarkupAgent(const Json& request,const std::filesystem::path& journalDir,const std::string& feedbackId);
     void pollMarkupAgentOutcome();
     std::string markupAgentRunningId() const;
+    std::string markupAgentTrackedId() const;
     // view_screenshot from the agent: the host captures the Scene's next frame and answers here
     // (png "" + error when there is nothing to capture).
     // Scene brush (Terrain / Tiles / Fields / Roads / Water panels → Scene): while armed, a Scene drag
