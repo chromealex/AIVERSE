@@ -79,7 +79,13 @@
     "docs/agent-handoffs/bim-ifc-stage6b.md",
     "tools/importers/bim/lift_doors.py",
     "tools/importers/bim/test_lift_doors.py",
-    "docs/agent-handoffs/bim-ifc-stage6c.md"
+    "docs/agent-handoffs/bim-ifc-stage6c.md",
+    "engine/systems/BuildingCirculationRuntime.h",
+    "engine/buildings/BuildingLiftAuthoredPose.h",
+    "tests/physics/static_box_lift_authored.cpp",
+    "docs/agent-handoffs/bim-ifc-stage6d.md",
+    "engine/buildings/BuildingLiftPresentation.h",
+    "docs/building-runtime-circulation.md"
   ],
   "traits": {
     "editable": false,
@@ -90,7 +96,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4c explicit synthetic sliding leaf geometry, swept-volume preflight and synchronized static poses; runtime not activated.",
+      "note": "H15c.4d in progress: explicit imported lift layout and projection using existing BuildingLiftController; no parallel controller.",
       "evidence": []
     },
     "architecture": {
