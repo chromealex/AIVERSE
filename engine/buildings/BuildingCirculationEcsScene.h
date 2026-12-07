@@ -149,6 +149,24 @@ public:
         // collision and genuine motor history before releasing the binding.
         return exitAuthored(actor,feature,floor);
     }
+    // Native motor owner supplies verified crossing history and its current
+    // collider lease. External support is checked before releasing the rider.
+    bool exitAuthoredOntoSupportedLanding(Entity actor,uint32_t feature,uint32_t floor,
+                                          const world::Bounds& from,
+                                          const AuthoredBodyBounds& liveBounds,
+                                          uint32_t actorId,uint64_t actorGeneration,
+                                          Fixed tolerance=Fixed::fromRatio(20,1000)){
+        if(!ecs_||!liveBounds||!authoredExit_||!ecs_->alive(actor)||
+           !scene_.host().isRider(actor.packed(),feature)||
+           !scene_.authoredPassengerLanding(feature,floor))return false;
+        const auto* body=ecs_->tryGet<Body>(actor);
+        if(!body)return false;
+        const auto to=liveBounds(actor,*body);
+        if(!to||!scene_.admitsAuthoredPassenger(feature,floor,from,tolerance)||
+           !scene_.hasClearAuthoredLanding(feature,floor,from,*to,actorId,actorGeneration,tolerance))
+            return false;
+        return exitAuthored(actor,feature,floor);
+    }
     bool requestAuthoredDestination(Entity actor,uint32_t feature,uint32_t floor){
         return ecs_&&ecs_->alive(actor)&&scene_.host().isRider(actor.packed(),feature)&&
             scene_.requestAuthoredDestination(feature,floor);
