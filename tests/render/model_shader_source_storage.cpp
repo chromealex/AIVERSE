@@ -4,6 +4,10 @@
 #include "engine/render/SurfaceGBuffer.h"
 #include "engine/render/MacroSlabTransmissionShaders.h"
 #include "engine/render/MacroParticleMixShaders.h"
+#include "engine/render/MacroScreenResolveShaders.h"
+#include "engine/render/MacroTileCaptureShaders.h"
+#include "engine/render/MacroTileCompositionShaders.h"
+#include "engine/render/MacroTileFeatherShaders.h"
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -15,6 +19,24 @@ static bool unique(std::string_view text,std::string_view anchor) {
     return at!=std::string_view::npos &&
         text.find(anchor,at+anchor.size())==std::string_view::npos;
 }
+// Web opt-out affects comments, not unsupported native backends.
+constexpr const char* kNativeOnlySources[]={
+    macro::kScreenResolveMetal,macro::kScreenResolveVulkan,
+    macro::kTileCaptureMetal,macro::kTileCaptureVulkan,
+    macro::kTileCompositeMetal,macro::kTileCompositeVulkan,
+    macro::kTileFeatherMetal,macro::kTileFeatherVulkan,macro::kSlabMsl
+};
+constexpr bool nativeStorageContract(){
+    for(const auto* source:kNativeOnlySources){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0')return false;
+#else
+        if(!source||std::string_view(source).size()<1000)return false;
+#endif
+    }
+    return true;
+}
+static_assert(nativeStorageContract());
 int main(int argc,char** argv) {
     const std::string vs=shaders::kModelVS,fs=shaders::kModelFS,
         sv=shaders::kModelShadowVS,sf=shaders::kModelShadowFS;
@@ -32,6 +54,14 @@ int main(int argc,char** argv) {
     if(!macro::injectAppearanceGlsl(g)){
         std::cerr<<"FAIL MACRO appearance GLSL injection\n";return 1;
     }
+#if defined(__EMSCRIPTEN__)
+    g=fs;
+    std::string unusedMetal="unchanged";
+    if(macro::injectSlabTransmissionShaders(g,unusedMetal,true)||
+       g!=fs||unusedMetal!="unchanged"){
+        std::cerr<<"FAIL native-only slab request did not fail closed\n";return 1;
+    }
+#endif
     g=fs;
     if(!macro::injectSlabTransmissionGlsl(g)){
         std::cerr<<"FAIL MACRO slab GLSL injection\n";return 1;
