@@ -4499,7 +4499,7 @@ if(AIVERSE_BUILD_STRATA)
             tests/render/strata_metal_parity.cpp
             $<TARGET_OBJECTS:aiverse_runtime>)
         target_link_libraries(aiverse_strata_metal_parity PRIVATE
-            aiverse_runtime aiverse_strata_gpu_culling aiverse_strata_gpu_scene)
+            aiverse_runtime aiverse_strata_render_routing aiverse_strata_gpu_culling aiverse_strata_gpu_scene)
         add_test(NAME strata_metal_spatium_parity COMMAND aiverse_strata_metal_parity)
         set_tests_properties(strata_metal_spatium_parity PROPERTIES
             LABELS "STRATA;SPATIUM;GPU;METAL" TIMEOUT 180 RUN_SERIAL TRUE)
