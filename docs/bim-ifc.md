@@ -7,3 +7,7 @@ Schema 1, format aiverse-bim, synthetic true, units m, ifcSchema, buildings [{id
 Test `python3 tools/importers/bim/test_ifc_extract.py` exercises rectangle validation without optional parser. Actual synthetic IFC extraction fixture, dependencies, native/Studio integration, memory/time sandboxing and platform acceptance remain pending.
 
 Real parser fixture: `python3 tools/importers/bim/test_ifc_integration.py` (requires externally installed, reviewed IfcOpenShell 0.8.5 and NumPy). This generates a fictional IFC4 model, writes and reopens it, checks millimetre-to-metre conversion and filled-opening identity. NOT RUN in current environment; parser dependency unavailable.
+
+## Explicit door-space association (H15b.2)
+
+Optional `doors[].spaceIds` contains two sorted distinct IFC space GlobalIDs when directly associated by physical/internal `IfcRelSpaceBoundary` records referencing the door or its filled opening. All such records must agree, refer to supported spaces on the door storey and contain exactly two distinct spaces. No relations: omit field for legacy neutral consumers; ambiguous, incomplete, external or virtual relations: diagnose and skip the door. Wall-only boundary records never infer adjacency. Pure relation tests `python3 tools/importers/bim/test_ifc_boundaries.py`; actual IfcOpenShell roundtrip and dependency approval still pending.

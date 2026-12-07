@@ -71,6 +71,39 @@ def ancestor(entity, kind):
     raise ValueError("missing " + kind)
 
 
+def index_space_boundaries(relations):
+    """Only direct physical internal boundaries. Never infer from wall adjacency.
+
+    Index all relations by related element, so a door with incomplete or
+    contradictory records cannot fall back to a guessed pair.
+    """
+    result = {}
+    if len(relations) > 65536:
+        raise ValueError("IFC space boundary budget")
+    for rel in relations:
+        element = getattr(rel, "RelatedBuildingElement", None)
+        if element is not None and (element.is_a("IfcDoor") or element.is_a("IfcOpeningElement")):
+            result.setdefault(element.id(), []).append(rel)
+    return result
+
+
+def door_space_ids(index, door, opening):
+    relations = index.get(door.id(), []) + index.get(opening.id(), [])
+    if not relations:
+        return None
+    ids = set()
+    for rel in relations:
+        space = getattr(rel, "RelatingSpace", None)
+        if (space is None or not space.is_a("IfcSpace")
+                or getattr(rel, "PhysicalOrVirtualBoundary", None) != "PHYSICAL"
+                or getattr(rel, "InternalOrExternalBoundary", None) != "INTERNAL"):
+            raise ValueError("unsupported door space boundary")
+        ids.add(guid(space))
+    if len(ids) != 2:
+        raise ValueError("door requires two distinct explicit space boundaries")
+    return sorted(ids)
+
+
 def extract(model, placement, unit_scale, np):
     if not math.isfinite(unit_scale) or unit_scale <= 0:
         raise ValueError("invalid IFC length unit")
@@ -81,6 +114,7 @@ def extract(model, placement, unit_scale, np):
     storeys = model.by_type("IfcBuildingStorey")
     spaces = model.by_type("IfcSpace")
     doors = model.by_type("IfcDoor")
+    boundary_index = index_space_boundaries(model.by_type("IfcRelSpaceBoundary"))
     if len(buildings)+len(storeys)+len(spaces)+len(doors) > MAX_OBJECTS:
         raise ValueError("IFC semantic object budget")
     ids = set()
@@ -161,6 +195,7 @@ def extract(model, placement, unit_scale, np):
             out["spaces"].append({"id":guid(s),"storey":storey,"name":name(s),"bounds":prism(s)})
         except Exception as exc:
             reject(s,exc)
+    supported_spaces = {s["id"]: s["storey"] for s in out["spaces"]}
     for d in ordered(doors):
         try:
             storey = guid(ancestor(d,"IfcBuildingStorey"))
@@ -170,7 +205,13 @@ def extract(model, placement, unit_scale, np):
             if len(fills) != 1:
                 raise ValueError("door requires one explicit opening")
             opening = fills[0].RelatingOpeningElement
-            out["doors"].append({"id":guid(d),"storey":storey,"name":name(d),"openingId":guid(opening),"bounds":prism(opening)})
+            row = {"id":guid(d),"storey":storey,"name":name(d),"openingId":guid(opening),"bounds":prism(opening)}
+            pair = door_space_ids(boundary_index,d,opening)
+            if pair is not None:
+                if any(supported_spaces.get(ident) != storey for ident in pair):
+                    raise ValueError("door boundaries reference unsupported or different-storey spaces")
+                row["spaceIds"] = pair
+            out["doors"].append(row)
         except Exception as exc:
             reject(d,exc)
     return out
