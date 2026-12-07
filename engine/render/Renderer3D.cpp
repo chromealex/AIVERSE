@@ -2,6 +2,9 @@
 #include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupReactiveReadback.h"
+#endif
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
@@ -796,6 +799,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
 #if !defined(NDEBUG)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
+    markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -867,6 +871,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
 #if !defined(NDEBUG)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
+    markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -1516,6 +1521,9 @@ void Renderer3D::renderCurrentFrameReactiveMask(
     PostProcess& post, ObjectMotionHistory& history,
     gfx::TextureHandle sceneDepth, int w, int h) {
     if (!dev_ || !sceneDepth.valid()) return;
+#if !defined(NDEBUG)
+    std::uint32_t markupWaterDraws=0;
+#endif
     struct MotionU { float current[16], previous[16], params[4]; };
     // Conservative translucent coverage: surfaces whose true motion
     // cannot be reconstructed suppress blur locally via a reactive mask.
@@ -1899,6 +1907,9 @@ void Renderer3D::renderCurrentFrameReactiveMask(
                 dev_->drawIndexed(ranged?item.waterIndexCount:item.mesh->indexCount,
                                   ranged?item.waterFirstIndex:0);
                 ++objectMotionStats_.reactiveMeshDraws;
+#if !defined(NDEBUG)
+                if(markupReactiveRequest_.valid()&&(item.flags&kDrawWaterSurface))++markupWaterDraws;
+#endif
             }
         }
         // Animated translucent current-pose silhouettes. We intentionally
@@ -2027,6 +2038,15 @@ void Renderer3D::renderCurrentFrameReactiveMask(
             ++objectMotionStats_.reactiveCallbacks;
         }
         dev_->endPass();
+#if !defined(NDEBUG)
+        if(markupReactiveRequest_.valid()&&w>0&&h>0&&
+           markupReactiveRequest_.width==std::uint32_t(w)&&markupReactiveRequest_.height==std::uint32_t(h)) {
+            const markup::ReactiveDrawCounts counts{
+                objectMotionStats_.reactiveDraws,objectMotionStats_.reactiveAnimatedDraws,
+                objectMotionStats_.reactiveMeshDraws,markupWaterDraws,objectMotionStats_.reactiveCallbacks};
+            markupReactiveResult_=markup::scheduleReactiveReadback(*dev_,markupReactiveRequest_,history.reactive,counts);
+        }
+#endif
         post.acceptMotionReactiveMask(MotionTextureInput::declared(
             history.reactive,w,h,gfx::PixelFormat::RGBA8));
         objectMotionStats_.reactiveSubmitted = true;
@@ -2592,6 +2612,9 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
 void Renderer3D::resolvePrisma() {
     if(dev_)checkGpuDevice(*dev_);
     if (!post_) {
+#if !defined(NDEBUG)
+        markupReactiveRequest_={};
+#endif
         sceneDepthConsumer_={};resolvedDepthSource_={};
         objectMotionStats_ = {};
         objectMotionStats_.reactiveCallbacksDropped =
@@ -2623,6 +2646,9 @@ void Renderer3D::resolvePrisma() {
         !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
     checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     renderObjectMotionVectors(*post);
+#if !defined(NDEBUG)
+    markupReactiveRequest_={};
+#endif
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
                 sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight(),
