@@ -494,6 +494,7 @@ void Renderer3D::shutdown() {
             "Renderer3D shutdown: pending GPU render target completion");
     targetRetirement_.reset();
     programRetirement_.reset();
+    strataDiagnosticViewFrame_=0;
     dev_ = nullptr;
 }
 
@@ -802,6 +803,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
+    strataDiagnosticViewFrame_=dev_?dev_->frameSerial():0;
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
     modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs
     trackedModels_.fill(nullptr);
@@ -844,6 +846,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
+    strataDiagnosticViewFrame_=0;
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
     dynamicGiAtlas_={};
