@@ -51,7 +51,7 @@ struct Fixture {
     LumaWeaveScreenMetal hybridProbeProducer;
     std::array<gfx::TextureHandle,4> hybridProbeTextures{};
     Prisma prisma;
-    std::unique_ptr<Model> model,maskModel,predeformedModel,shaderAnimatedModel;
+    std::unique_ptr<Model> model,maskModel,predeformedModel,shaderAnimatedModel,windModel;
     std::array<gfx::BufferHandle,2> predeformedBuffers{};
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
@@ -701,6 +701,66 @@ struct Fixture {
         }
     }
 
+    void certifiedWindReceiver(){
+        MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
+        Material mat;mat.doubleSided=true;mat.vertexColors=false;
+        windModel=modelFromParts("vsm-wind-receiver",{{"box",&box,mat,mat4{}}});
+        AIVERSE_TEST_CHECK(windModel!=nullptr);
+        auto& model=*windModel;model.batching.autoLod=false;
+        for(auto& v:model.vertices)v.color=0xff000000u; // node 0, no flutter
+        AIVERSE_TEST_CHECK(uploadModel(gpu,model,true));
+        wind::WindMaskLibrary masks;wind::WindRig rig;rig.nodes.emplace_back();
+        rig.nodes[0].mask=masks.require("uniform");
+        auto table=[&](const std::vector<uint8_t>& bytes,int width,int height){
+            gfx::TextureDesc td;td.width=width;td.height=height;td.format=gfx::PixelFormat::RGBA8;
+            td.filter=gfx::Filter::Nearest;td.data=bytes.data();
+            const auto tex=gpu.createTexture(td);AIVERSE_TEST_CHECK(tex.valid());
+            const int index=int(model.images.size());auto& img=model.images.emplace_back();
+            img.width=width;img.height=height;img.tex=tex;return index;
+        };
+        std::vector<uint8_t> bytes;int width=0,height=0;
+        wind::packWindRig(rig,bytes,width,height);const int rigImage=table(bytes,width,height);
+        masks.packAtlas(bytes,width,height);const int masksImage=table(bytes,width,height);
+        for(auto& material:model.materials){
+            material.shaderGraph=wind::windRigGraph();
+            material.graphTextures[0]=rigImage;material.graphTextures[1]=masksImage;
+        }
+        auto cutout=model.materials;
+        for(auto& material:cutout){material.alpha=AlphaMode::Mask;material.alphaCutoff=.5f;}
+        renderer.lights.setQuality(LightQuality::High);
+        auto submit=[&](float seconds,bool certified,bool masked){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            struct End{gfx::Device& d;~End(){d.endFrame();}} end{gpu};
+            renderer.beginScene(camera,W,H);
+            const bool local=gpu.maxFragmentTextureSlots()>=32;
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(207,masked?1:0,false,32));
+            if(local)AIVERSE_TEST_CHECK(renderer.requestLocalVsmSurfaceLighting(207,masked?1:0,1,32));
+            renderer.setSceneWind({2,1,seconds,.3f,.035f});
+            PointLight spot;spot.key=953;spot.virtualShadowLifetime=1;
+            spot.pos={0,6,0};spot.radius=16;spot.intensity=2;spot.makeSpot({0,-1,0},80);
+            renderer.lights.add(spot);
+            renderer.drawMesh(floor,{}, {.7f,.7f,.7f,1},kDrawStatic);
+            ModelDraw draw;draw.model=&model;draw.world=mat4::translate({1,0,0});draw.persistentId=207;
+            if(masked)draw.materials=&cutout;
+            draw.sunVsmSourceGeneration=1;draw.sunVsmAnimationRevision=certified?1:0;
+            draw.sunVsmAnimationBoundsMin={-2,-2,-2};draw.sunVsmAnimationBoundsMax={2,3,2};
+            renderer.drawModel(draw);renderer.render(output,&prisma);
+            const auto stats=renderer.sunVsmLightingStats();const auto ls=renderer.localVsmSurfaceStats();
+            if(!certified)AIVERSE_TEST_CHECK(!stats.windModelDraws&&!ls.windModelDraws);
+            renderer.resolvePrisma();gpu.endPass();
+            AIVERSE_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
+            return stats.windModelDraws==1&&(!local||ls.windModelDraws==1);
+        };
+        for(bool masked:{false,true}){
+            bool ready=false;
+            for(int i=0;i<90&&!ready;++i){ready=submit(1,true,masked);complete();}
+            AIVERSE_TEST_CHECK(ready);
+            submit(2,true,masked);complete();
+            submit(2,false,masked);complete();
+        }
+        renderer.setSceneWind({});
+    }
+
     void sharedLocalCasterPages(){
         LumaWeaveRegistry sources;
         LumaLight lamp;lamp.key=(uint64_t(9)<<32)|7;lamp.kind=LumaLightKind::Spot;
@@ -1311,6 +1371,7 @@ struct Fixture {
         legacyLocalSurface();
         certifiedPredeformedReceiver();
         certifiedShaderAnimationReceiver();
+        certifiedWindReceiver();
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -1342,6 +1403,7 @@ struct Fixture {
         for(auto& b:predeformedBuffers)if(b.valid())gpu.destroyBuffer(b);
         if(predeformedModel)releaseModel(gpu,*predeformedModel);
         if(shaderAnimatedModel)releaseModel(gpu,*shaderAnimatedModel);
+        if(windModel)releaseModel(gpu,*windModel);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);

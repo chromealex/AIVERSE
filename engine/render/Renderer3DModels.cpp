@@ -550,7 +550,8 @@ bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
 // remapping, procedural hair and fringe. Admit only the equivalent contract.
 static bool sunVsmEquivalentCutout(const Material& mat){
     return mat.alpha==AlphaMode::Mask&&mat.shading==ShadingModel::Pbr&&
-        !mat.transparent&&!mat.vertexColors&&!mat.coverageFringe&&!mat.shaderGraph&&
+        !mat.transparent&&!mat.vertexColors&&!mat.coverageFringe&&
+        (!mat.shaderGraph||mat.shaderGraph==wind::windRigGraph())&&
         mat.team!=TeamMode::BaseAlpha&&mat.team!=TeamMode::VertexAlpha&&
         std::isfinite(mat.alphaCutoff)&&mat.alphaCutoff>=0&&mat.alphaCutoff<=1&&
         std::isfinite(mat.baseColor.w)&&mat.baseColor.w>=0&&mat.baseColor.w<=1;
@@ -737,14 +738,18 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         modelVertexOverrideGpuReady(*dev_,*it.model,it.vertexOverride,it.vertexOverrideCount);
     const bool vsmShaderPose=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
         it.sunVsmCertifiedShaderPose&&!it.vertexOverride.valid();
-    const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose;
-    const bool vsmMask=mask&&sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose)&&
+    const bool vsmWind=(sunVsmReceiver||localSurfaceReceiver)&&!instanced&&
+        it.sunVsmCertifiedWind&&selectedGraph==wind::windRigGraph()&&
+        !dynamicGi&&!availableVirtual&&!environment&&!skinned&&!baked&&!morph&&
+        !it.vertexOverride.valid()&&sampling.graphSlot==13;
+    const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose||vsmWind;
+    const bool vsmMask=mask&&sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose||vsmWind)&&
         sunVsmEquivalentCutout(*it.mat)&&!instanced;
     // Reject unqualified source variants.
     if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
        tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
-       !vsmGeometry||it.displacedVertexSource||it.gpuIndexed.valid()||
-       it.gpuLodAvailable||it.mat->shaderGraph||materialPalette||materialCapture||gbufferMrt||
+       !vsmGeometry||(it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||
+       it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||materialPalette||materialCapture||gbufferMrt||
        aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
@@ -752,7 +757,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
        instanced||gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
        (mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
-       it.displacedVertexSource||it.gpuIndexed.valid()||it.gpuLodAvailable||it.mat->shaderGraph||
+       (it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||
        materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
        vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
        it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||it.mat->sssStrength>0.f||
@@ -1561,7 +1566,7 @@ ModelStaticEligibility Renderer3D::cachedStaticModelEligibility(const Model& sou
 
 // Rigged draws (windRigGraph materials): fill scene wind and the editor
 // debug material override, then resubmit once. Returns true if resubmitted.
-bool Renderer3D::applyWindRig(const ModelDraw& d) {
+bool Renderer3D::applyWindRig(const ModelDraw& d,bool captureVsm) {
     const bool debug = windDebugView_ == wind::WindDebugView::Parts ||
                        windDebugView_ == wind::WindDebugView::Depth ||
                        windDebugView_ == wind::WindDebugView::Weight;
@@ -1600,10 +1605,10 @@ bool Renderer3D::applyWindRig(const ModelDraw& d) {
     if (!copy.useVertexParameters) copy.useVertexParameters = d.useVertexParameters;
     // Guard: the copy carries vertex parameters and/or debug materials, so the
     // recursive call returns false here.
-    if (!debug) { drawModel(copy); return true; }
+    if (!debug) { drawModelImpl(copy,captureVsm); return true; }
     const auto saved = windDebugView_;
     windDebugView_ = wind::WindDebugView::Off;
-    drawModel(copy);
+    drawModelImpl(copy,captureVsm);
     windDebugView_ = saved;
     return true;
 }
@@ -1645,13 +1650,19 @@ static bool sunVsmBakedRows(const Model& model,const BakedSample& b,float4& out)
          std::clamp(b.mix,0.f,1.f),0};
     return true;
 }
-static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d){
+static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d,bool windRig=false){
     const auto* model=d.model;
     return model&&d.sunVsmSourceGeneration&&d.sunVsmAnimationRevision&&
         SunVsmWorldBounds{d.sunVsmAnimationBoundsMin,d.sunVsmAnimationBoundsMax}.valid()&&
         !d.vertexOverride.valid()&&!d.vertexOverrideCount&&
         !(d.flags&kDrawStatic)&&!d.sunVsmStaticCaster&&!d.staticCache&&
-        !d.useVertexParameters&&d.maxVertexOffsetMetres==0&&!d.hostSelectedRigidLod&&d.lodLevel<=0&&
+        (windRig?(d.useVertexParameters&&!d.baked&&
+            std::isfinite(d.vertexParameters.x)&&std::isfinite(d.vertexParameters.y)&&
+            std::isfinite(d.vertexParameters.z)&&std::isfinite(d.vertexParameters.w)&&
+            d.vertexParameters.w>=0&&d.vertexParameters.w<=1&&
+            std::isfinite(d.maxVertexOffsetMetres)&&d.maxVertexOffsetMetres>=0):
+            (!d.useVertexParameters&&d.maxVertexOffsetMetres==0))&&
+        !d.hostSelectedRigidLod&&d.lodLevel<=0&&
         !model->geometryPoolPage&&!model->gpuBaseVertex&&!model->gpuFirstIndex&&
         !model->geometry&&!model->bspVisibility&&!model->hasPortableImageAlias()&&
         !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&d.gpuShadowPrimitives.empty()&&
@@ -1674,6 +1685,8 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     const auto* m=d.model;
     const bool predeformed=d.vertexOverride.valid()||d.vertexOverrideCount;
     const bool certifiedAnimation=sunVsmCertifiedShaderAnimation(d);
+    const bool certifiedWind=sunVsmCertifiedShaderAnimation(d,true)&&
+        windDebugView_==wind::WindDebugView::Off;
     float4 bakedRows{};
     if(d.baked&&(!certifiedAnimation||!m||!sunVsmBakedRows(*m,*d.baked,bakedRows))){
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
@@ -1683,7 +1696,7 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
     }
     if(!m||!m->vb.valid()||!m->ib.valid()||!m->geometryRevision||!m->materialRevision||
        m->geometry||m->bspVisibility||m->hasPortableImageAlias()||
-       d.useVertexParameters||d.maxVertexOffsetMetres!=0||
+       ((d.useVertexParameters||d.maxVertexOffsetMetres!=0)&&!certifiedWind)||
        d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||!d.gpuShadowPrimitives.empty()||
        d.geometry.clusters||d.geometry.shadowClusters||d.hostSelectedRigidLod||d.lodLevel>0||
        (d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||
@@ -1738,17 +1751,21 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
             const auto& mat=mats[size_t(material)];
             if(!mat.castShadow||mat.transparent||alphaBlended(mat.alpha))continue;
             const bool masked=mat.alpha==AlphaMode::Mask;
-            if((mat.alpha!=AlphaMode::Opaque&&(!masked||!sunVsmAlphaEpoch_))||mat.shaderGraph||
+            const bool windCaster=mat.shaderGraph==wind::windRigGraph();
+            if((mat.alpha!=AlphaMode::Opaque&&(!masked||!sunVsmAlphaEpoch_))||
+               (mat.shaderGraph&&!windCaster)||
                (mat.macroParticleMix.material>=0&&mat.macroParticleMix.fraction>0)){
                 roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
             }
             const bool skin=node.skin>=0&&!prim.jointPalette.empty();
             const bool bakedSkin=skin&&d.baked&&node.skin==m->baked.skin;
-            const bool shaderAnimation=!predeformed&&(skin||prim.morphTargets>0);
+            const bool shaderAnimation=!predeformed&&(skin||prim.morphTargets>0||windCaster);
             if((node.skin>=0&&!skin)||(!prim.jointPalette.empty()&&!skin)||
-               (predeformed&&skin)||
+               (predeformed&&(skin||windCaster))||
                (!predeformed&&mesh.deformable&&!shaderAnimation)||
-               (shaderAnimation&&(!certifiedAnimation||portable))||
+               (windCaster&&(!certifiedWind||skin||prim.morphTargets||mat.vertexColors||
+                    mat.shading!=ShadingModel::Pbr||dev_->maxFragmentTextureSlots()<15))||
+               (shaderAnimation&&((windCaster?!certifiedWind:!certifiedAnimation)||portable))||
                ((predeformed||shaderAnimation)&&masked&&!sunVsmEquivalentCutout(mat))){
 
                 roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);return;
@@ -1781,7 +1798,21 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 try{packet=std::make_shared<SunVsmAnimationPacket>();}catch(...){
                     roster.refuse(SunVsmCasterRefusal::Capacity);return;
                 }
-                if(bakedSkin){
+                if(windCaster){
+                    packet->windRig=true;
+                    packet->windParameters={d.vertexParameters.x,d.vertexParameters.y,
+                        d.vertexParameters.z,d.vertexParameters.w};
+                    for(size_t slot=0;slot<2;++slot){
+                        const auto texture=resolvedGraphSourceTexture(*m,mat,slot);
+                        gfx::TextureInfo info{};
+                        if(!texture.valid()||!dev_->textureInfo(texture,info)||
+                           info.format!=gfx::PixelFormat::RGBA8||info.sampleCount!=1||
+                           info.width!=wind::kTextureWidth||info.height<1){
+                            roster.refuse(SunVsmCasterRefusal::InvalidRange);return;
+                        }
+                        packet->windTextures[slot]=texture;packet->windHeights[slot]=info.height;
+                    }
+                }else if(bakedSkin){
                     gfx::TextureInfo info{};
                     if(!dev_->textureInfo(m->baked.tex,info)||info.format!=gfx::PixelFormat::RGBA32F||
                        info.sampleCount!=1||info.width!=m->baked.joints*3||info.height!=m->baked.rows||
@@ -1861,9 +1892,10 @@ void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSou
                 // No retained Model/Material pointer in either roster snapshot.
                 const auto base=resolvedMaterialTexture(*m,mat,&Material::baseTex);
                 const auto coverage=resolvedMaterialAlphaCoverage(*m,mat);
-                const auto sampling=modelSamplingPlan(dev_->maxFragmentTextureSlots(),0,false,false,
+                const auto sampling=modelSamplingPlan(dev_->maxFragmentTextureSlots(),windCaster?2:0,windCaster,false,
                     false,false,coverage.valid(),false);
-                if(modelUsedTextureSlots(sampling,0,true,false,false)>dev_->maxFragmentTextureSlots()){
+                if((windCaster&&!sampling.graph)||
+                   modelUsedTextureSlots(sampling,windCaster?2:0,true,false,false)>dev_->maxFragmentTextureSlots()){
                     roster.refuse(SunVsmCasterRefusal::UnsupportedMaterial);return;
                 }
                 record.alphaEpoch=sunVsmAlphaEpoch_;
@@ -1919,16 +1951,18 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     drawModelImpl(d,true);
 }
 void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
-    // Opt-in source capture BEFORE wind/LOD/camera/shadow culling and
-    // packet-cache reuse. Only GeometryScene may supply the complete
-    // original source separately before submitting a portable cut.
+    // Resolve the exact owner wind parameters BEFORE capturing the source.
+    // Recursive resubmission preserves the caller's capture policy; never
+    // capture the unprepared source or a portable cut a second time.
+    if(d.model&&d.model->vb.valid()&&!d.model->nodes.empty()&&
+       (d.layers&visibilityMask_)&&applyWindRig(d,captureVsm))return;
+    // Capture before LOD/camera/shadow culling or packet-cache reuse.
     if(captureVsm&&sunVsmCasterCollecting_)captureSunVsmModel(d);
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
     if (!m || !m->vb.valid() || m->nodes.empty()) return;
     if(d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||d.staticCache||(d.flags&kDrawStatic)))return;
     if ((d.layers & visibilityMask_) == 0) return;
-    if (applyWindRig(d)) return;
     if(modelPacketTap_)modelPacketTap_(d);
     const auto overrideStatus = modelVertexOverrideStatus(
         *m, d.vertexOverride, d.vertexOverrideCount);
@@ -1952,7 +1986,10 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     }
     const bool certifiedVsmStream=customVertexStream&&sunVsmCasterCollecting_&&
         sunVsmCertifiedPredeformed(*dev_,d);
-    const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&sunVsmCertifiedShaderAnimation(d);
+    const bool certifiedVsmWind=sunVsmCasterCollecting_&&
+        windDebugView_==wind::WindDebugView::Off&&sunVsmCertifiedShaderAnimation(d,true);
+    const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&
+        (sunVsmCertifiedShaderAnimation(d)||certifiedVsmWind);
     // Same admitted source for ray tracing, before camera/shadow culling.
     if(rtScene_)collectRayTracingModel(d,customVertexStream);
     if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
@@ -2488,12 +2525,12 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         const bool gpuPacketSource = d.gpuIndexed.valid() ||
                                      !d.gpuIndexedPrimitives.empty() ||
                                      !d.gpuShadowPrimitives.empty();
-        const bool shadowBatch = !techniques && !customVertexStream && d.primitiveMaterialFilter < 0 && !d.materialMask &&
+        const bool shadowBatch = !techniques && !customVertexStream && !certifiedVsmWind && d.primitiveMaterialFilter < 0 && !d.materialMask &&
                                  !gpuPacketSource && !m->geometry &&
                                  !d.nodeMaterial && d.variant < 0 &&
                                  shadowBatchCompatible(drawMesh,mats);
         std::vector<const MaterialBatch*> colourBatches;
-        if (bspCluster < 0 && !techniques && !customVertexStream && !shadowOnly && d.primitiveMaterialFilter < 0 && !d.materialMask && !gpuPacketSource &&
+        if (bspCluster < 0 && !techniques && !customVertexStream && !certifiedVsmWind && !shadowOnly && d.primitiveMaterialFilter < 0 && !d.materialMask && !gpuPacketSource &&
             !m->geometry && !d.nodeMaterial &&
             d.variant < 0 && d.tint.w >= .99f && !transparentItem(d.flags))
             for (const auto& batch : drawMesh.materialBatches)
@@ -2736,7 +2773,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                     morphData_[off+2u*size_t(kMaxMorphTargets)]=float(slot);
                 }
             }
-            it.sunVsmCertifiedShaderPose=certifiedVsmAnimation&&!customVertexStream&&
+            it.sunVsmCertifiedShaderPose=certifiedVsmAnimation&&!certifiedVsmWind&&!customVertexStream&&
                 (it.joints>=0||it.baked||p.morphTargets>0)&&meshIndex==node.mesh&&
                 !displaced&&materialRole==0&&shadowRole==0;
             float3 wc = it.world.transformPoint((p.boundsMin + p.boundsMax) * 0.5f);
@@ -2748,6 +2785,9 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             if(d.useVertexParameters && it.joints<0 && !it.baked &&
                it.morph<0 && it.gi!=1 && it.mat->shaderGraph)
                 it.anim=d.vertexParameters;
+            it.sunVsmCertifiedWind=certifiedVsmWind&&it.mat->shaderGraph==wind::windRigGraph()&&
+                it.joints<0&&!it.baked&&it.morph<0&&!it.gi&&!customVertexStream&&
+                meshIndex==node.mesh&&materialRole==0&&shadowRole==0;
             it.shadowRole = shadowRole;
             it.materialRole = materialRole;
             if (materialRole == 2) it.paletteMaterials = &mats;
@@ -4480,9 +4520,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
-       (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose)&&
+       (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
        (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
-       !it.mat->shaderGraph&&!it.paletteMaterials){
+       (!it.mat->shaderGraph||it.sunVsmCertifiedWind)&&!it.paletteMaterials){
         // No VSM-specific state leaked into an unrelated ordinary compile
         // error. The existing cache owns/polls/retire-fences optional PSOs.
         const auto savedError=modelError_;
@@ -4514,9 +4554,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        !instanced&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
-       (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose)&&
+       (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
        (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
-       !it.mat->shaderGraph&&!it.paletteMaterials){
+       (!it.mat->shaderGraph||it.sunVsmCertifiedWind)&&!it.paletteMaterials){
         const auto savedError=modelError_;
         const auto candidate=modelPipeline(it,phase,false,false,false,false,nullptr,false,
             0,-1,screenDetail,nullptr,{},false,false,true);
@@ -4890,6 +4930,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
         if(it.sunVsmCertifiedVertexStream)++localVsmSurfaceStats_.predeformedModelDraws;
         if(it.mat->alpha==AlphaMode::Mask)++localVsmSurfaceStats_.animatedMaskModelDraws;
+        if(it.sunVsmCertifiedWind)++localVsmSurfaceStats_.windModelDraws;
         if(it.sunVsmCertifiedShaderPose){++localVsmSurfaceStats_.animatedModelDraws;
             if(it.baked)++localVsmSurfaceStats_.bakedModelDraws;}
     }
@@ -4898,6 +4939,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             ++sunVsmLightingStats_.modelDraws;
             if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;
             if(it.mat->alpha==AlphaMode::Mask)++sunVsmLightingStats_.animatedMaskModelDraws;
+            if(it.sunVsmCertifiedWind)++sunVsmLightingStats_.windModelDraws;
             if(it.sunVsmCertifiedShaderPose){++sunVsmLightingStats_.animatedModelDraws;
                 if(it.baked)++sunVsmLightingStats_.bakedModelDraws;}
         }

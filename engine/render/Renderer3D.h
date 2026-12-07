@@ -531,9 +531,9 @@ struct ModelDraw {
     // Zero revision disables admission; zero displacement is permitted.
     uint64_t sunVsmVertexStreamRevision=0;
     float sunVsmVertexStreamLocalOffset=0;
-    // Explicit certificate for GPU palette skinning, baked clips and morph deltas.
+    // Explicit certificate for GPU palette skinning, baked clips, morph deltas and WindRig.
     // Bounds cover all final deformed positions BEFORE the shader's instance
-    // transform (model space for skinning, node-local for morph-only).
+    // transform (model space for skinning, node-local for morph-only and wind).
     // Host owns conservative bounds and advances revision on animation
     // texture content changes/republication; exact pose values are compared.
     // Zero disables the certificate. No static or pooled source admission.
@@ -782,7 +782,7 @@ public:
         bool requested=false,admitted=false;
         uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
         uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
-        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0;
+        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         size_t lights=0,mapLights=0;
     };
     const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
@@ -840,7 +840,7 @@ public:
         uint64_t bindingFence=0;
         uint64_t meshDraws=0,modelDraws=0;
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
-        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0;
+        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
     };
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
@@ -2600,7 +2600,7 @@ private:
     wind::WindDebugView windDebugView_ = wind::WindDebugView::Off;
     struct WindDebugMaterials { const Model* model=nullptr; uint64_t revision = 0; size_t count = 0; std::vector<Material> materials; };
     std::unordered_map<const void*, WindDebugMaterials> windDebugMaterials_;
-    bool applyWindRig(const ModelDraw& d);
+    bool applyWindRig(const ModelDraw& d,bool captureVsm);
     struct DrawItem {
         const Mesh* mesh; mat4 model; float4 color;
         uint32_t flags; float specular, emissive;
@@ -2629,6 +2629,7 @@ private:
         uint32_t vertexOverrideCount=0;
         bool sunVsmCertifiedVertexStream=false; // current draw's explicit content/bounds certificate
         bool sunVsmCertifiedShaderPose=false;
+        bool sunVsmCertifiedWind=false;
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.
         gfx::BufferHandle vertexOverride{};

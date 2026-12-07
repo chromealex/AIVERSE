@@ -1347,6 +1347,16 @@ void Renderer3D::renderSunVsmCasterPages() {
                 roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
             }
         }
+        if(record.animation&&record.animation->windRig){
+            const auto& a=*record.animation;
+            for(size_t i=0;i<2;++i){
+                gfx::TextureInfo info{};
+                if(!dev_->textureInfo(a.windTextures[i],info)||info.format!=gfx::PixelFormat::RGBA8||
+                   info.sampleCount!=1||info.width!=wind::kTextureWidth||info.height!=a.windHeights[i]){
+                    roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
+                }
+            }
+        }
         if(record.animation&&record.animation->baked){
             gfx::TextureInfo info{};const auto& a=*record.animation;
             if(!dev_->textureInfo(a.bakedTexture,info)||info.format!=gfx::PixelFormat::RGBA32F||
@@ -1392,6 +1402,10 @@ void Renderer3D::renderSunVsmCasterPages() {
                 const std::array<float,40> material{};
                 const auto& a=*record.animation;
                 if(a.baked)std::copy(a.bakedSample.begin(),a.bakedSample.end(),instance.begin()+28);
+                if(a.windRig){
+                    std::copy(a.windParameters.begin(),a.windParameters.end(),instance.begin()+28);
+                    dev_->setTexture(13,a.windTextures[0]);dev_->setTexture(14,a.windTextures[1]);
+                }
                 dev_->setUniforms(0,instance.data(),sizeof instance);
                 dev_->setUniforms(2,record.alphaEpoch?record.alphaU2.data():material.data(),sizeof material);
                 if(record.alphaEpoch){

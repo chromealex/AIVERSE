@@ -38,17 +38,30 @@ enum class SunVsmCasterRefusal : uint8_t {
 // a lossy pose hash. Texture content revision is separately host-certified.
 inline constexpr size_t kSunVsmMaxAnimationCasters=1024;
 struct SunVsmAnimationPacket {
-    bool skin=false,morph=false,baked=false;
+    bool skin=false,morph=false,baked=false,windRig=false;
     gfx::TextureHandle morphTexture{},bakedTexture{};
+    std::array<gfx::TextureHandle,2> windTextures{};
+    std::array<int,2> windHeights{};
+    std::array<float,4> windParameters{}; // actual Inst.anim: local wind x/z, phase, gust
     uint32_t bakedJoints=0,bakedRows=0,bakedPaletteCount=0;
     std::array<float,4> bakedSample{}; // actual atlas rows A/B, blend, reserved
     std::array<float,kMaxPaletteJoints> bakedPalette{};
     std::array<float,size_t(kMaxPaletteJoints)*12> joints{};
     std::array<float,2*kMaxMorphTargets+8> weights{};
-    auto key()const{return std::tie(skin,morph,baked,morphTexture.id,bakedTexture.id,
+    auto key()const{return std::tie(skin,morph,baked,windRig,morphTexture.id,bakedTexture.id,
+        windTextures[0].id,windTextures[1].id,windHeights,windParameters,
         bakedJoints,bakedRows,bakedPaletteCount,bakedSample,bakedPalette,joints,weights);}
     bool valid()const{
         if(morph!=morphTexture.valid()||baked!=bakedTexture.valid()||(skin&&baked))return false;
+        for(float v:windParameters)if(!std::isfinite(v))return false;
+        if(windRig){
+            // Canonical packed WindRig + mask library (64 texels per row).
+            // Owner certifies actual table contents, indices and bounds.
+            if(skin||morph||baked||!windTextures[0].valid()||!windTextures[1].valid()||
+               windHeights[0]<1||windHeights[0]>4096||windHeights[1]<1||windHeights[1]>32||
+               windParameters[3]<0||windParameters[3]>1)return false;
+        }else if(windTextures[0].valid()||windTextures[1].valid()||
+                 windHeights!=std::array<int,2>{}||windParameters!=std::array<float,4>{})return false;
         for(float v:bakedSample)if(!std::isfinite(v))return false;
         for(float v:bakedPalette)if(!std::isfinite(v))return false;
         if(baked){
