@@ -197,6 +197,26 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
 #endif
         if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
         candidate->setup(rules, map);
+        // Replay consumes recorded commands, not local bot decisions.
+        // Validate the effective seats after authored overrides and before
+        // publishing the new Simulation, including saved bots and spectate.
+        if (!playback && !ComputerPlayer::builtinAvailable()) {
+            auto* core=dynamic_cast<GameCore*>(&candidate->module());
+            if(core && !core->systems() && !core->rules().scriptedAI && !core->aiKind()){
+                bool needsBuiltin=file && !file->bots.empty();
+                if(!file) {
+                    for(const auto& seat:candidate->players()){
+                        const auto& authored=map["players"][size_t(seat.slot-1)];
+                        needsBuiltin |= authored.has("controller")
+                            ? seat.controller==SeatController::Computer
+                            : (seat.slot!=human || setup.getBool("spectator"));
+                    }
+                    needsBuiltin |= std::getenv("AIVERSE_FAST_FORWARD")!=nullptr;
+                }
+                if(needsBuiltin)throw std::runtime_error(
+                    "Built-in computer player is not in this build; add computer-player to packaging.engineModules");
+            }
+        }
         std::vector<ComputerPlayer> restoredBots;
         if (file && !playback) {
             if (!candidate->deserialize(file->simulation,&terr)) throw std::runtime_error(terr);

@@ -4,6 +4,10 @@ on:
     paths:
       - 'CMakeLists.txt'
       - 'engine/game/disabled/Progression.cpp'
+      - 'engine/game/disabled/ComputerPlayer.cpp'
+      - 'engine/game/ComputerPlayer*.cpp'
+      - 'engine/game/ComputerPlayer.h'
+      - 'apps/client/GameClientMatch.cpp'
       - 'tools/aiversebuild/SimModuleEvidence.h'
       - 'tools/aiversebuild/main.cpp'
       - 'tests/build/progression_module_evidence.cpp'
@@ -39,3 +43,8 @@ jobs:
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium
           node platform/web/smoke.mjs build/web progression-off-smoke
+      - name: Link with built-in computer policy also disabled
+        run: |
+          cmake -S . -B build/web -DAIVERSE_GAME_WITH_COMPUTER_PLAYER=OFF
+          cmake --build build/web --target aiverse_client
+          test -s build/web/index.wasm

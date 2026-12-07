@@ -171,7 +171,15 @@ DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 and the simulation systems that run only when their data asks for them:
 `traffic` (rules `"traffic"`), `bw-ai` (rules `ai.controller: "bw"`),
 `encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
-and `mapgen` (maps or world bodies with a `"generate"` block).
+and `mapgen` (maps or world bodies with a `"generate"` block),
+and `computer-player` (built-in local bot strategy, not registered AI controllers).
+The built-in strategy remains enabled for any implicit, computer, generated,
+unknown or unreadable seat configuration, even with an older explicit module
+list. It can be omitted for maps whose authored seats are all explicitly
+human/empty. Dynamic local seat overrides, spectator mode with implicit
+seats, fast-forward and saved built-in bots require the module; an unsupported
+local match is rejected before publication. Recorded-command replays and
+registered AI controllers keep the shared host and archive.
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the
 composed rules, per-map `rules` overrides and map blocks (every JSON under

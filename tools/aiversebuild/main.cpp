@@ -815,6 +815,7 @@ const SimModule kSimModules[] = {
     {"careers", "AIVERSE_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
     {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
+    {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
     {"mapgen", "AIVERSE_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
         if (m["generate"].isObject()) return true;
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
@@ -839,12 +840,18 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.push_back(it->path());
+    // Unknown maps cannot establish that local built-in AI is unused.
+    auto keepBuiltin = [&] {
+        for(size_t i=0;i<kSimModuleCount;++i)
+            if(std::string(kSimModules[i].name)=="computer-player")used[i]=true;
+    };
+    if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepBuiltin();
     for (const auto& path : maps) {
         try {
             const Json m = Json::parseFile(path.string());
             if (m["rules"].isObject()) checkRules(m["rules"]);
             for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
-        } catch (const std::exception&) {}
+        } catch (const std::exception&) {keepBuiltin();}
     }
     return used;
 }
@@ -909,6 +916,9 @@ std::string engineModuleVars(const Options& o) {
     const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
     for (size_t i = 0; i < kSimModuleCount; ++i) {
         if (automatic) sim[i] = sim[i] || simUsed[i];
+        // Preserve pre-existing explicit module lists: maps with possible
+        // built-in AI always retain this newly selectable policy.
+        if(std::string(kSimModules[i].name)=="computer-player"&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }

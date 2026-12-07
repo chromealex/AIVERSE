@@ -442,17 +442,13 @@ add_library(aiverse_game STATIC
     engine/game/Effects.cpp
     engine/game/SkillObjects.cpp
     engine/game/Skills.cpp
-    engine/game/ComputerPlayer.cpp
+    engine/game/ComputerPlayerHost.cpp
     engine/game/OriginalsData.cpp
     engine/game/Originals.cpp
     engine/game/FidelityData.cpp
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
-    engine/game/Modes.cpp
-    engine/game/ComputerPlayerOriginals.cpp
-    engine/game/ComputerPlayerFidelity.cpp
-    engine/game/ComputerPlayerTerrain.cpp
-    engine/game/ComputerPlayerTactics.cpp)
+    engine/game/Modes.cpp)
 target_link_libraries(aiverse_game PUBLIC aiverse_fps aiverse_voxelgame)   # actor / voxel systems: engine/actor, engine/voxel CMakeLists
 target_link_libraries(aiverse_game PUBLIC aiverse_engine)
 # Shared recurring work policy for data-driven population decisions.
@@ -543,6 +539,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (AIVERSE_BUILD_TESTS OR AIVERS
 endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
+list(REMOVE_ITEM AIVERSE_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(aiverse_game PRIVATE ${AIVERSE_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -566,6 +563,17 @@ function(aiverse_game_module var description stub)
         target_sources(aiverse_game PRIVATE ${stub})
     endif()
 endfunction()
+
+# Only the built-in decision policy is optional. The shared controller
+# host, registered controllers, AI presets and save archive remain linked.
+aiverse_game_module(AIVERSE_GAME_WITH_COMPUTER_PLAYER "Include built-in computer-player decision policy"
+    engine/game/disabled/ComputerPlayer.cpp
+    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerOriginals.cpp
+    engine/game/ComputerPlayerFidelity.cpp engine/game/ComputerPlayerTerrain.cpp
+    engine/game/ComputerPlayerTactics.cpp engine/game/MechAI.cpp)
+if(NOT AIVERSE_GAME_WITH_COMPUTER_PLAYER)
+    target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
+endif()
 
 # agent-bw-ai: Bunker Wars computer player (rules ai.controller "bw")
 file(GLOB AIVERSE_BWAI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/BwAI*.cpp)

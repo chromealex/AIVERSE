@@ -7,4 +7,17 @@ namespace aiverse::build {
 inline bool progressionModuleUsed(const Json& rules) {
     return !rules["progression"].isNull();
 }
+// An authored, explicit non-computer seat list is the only safe proof
+// available to the packager. Generated and implicit seats remain eligible.
+inline bool builtinComputerModuleUsed(const Json& map) {
+    if(!map.isObject()||!map["players"].isArray()||map["players"].size()==0||
+       !map["generate"].isNull())return true;
+    for(const auto& body:map["world"]["bodies"].items())
+        if(!body["generate"].isNull())return true;
+    for(const auto& seat:map["players"].items()){
+        const auto controller=seat["controller"].str();
+        if(controller!="human"&&controller!="empty")return true;
+    }
+    return false;
+}
 }
