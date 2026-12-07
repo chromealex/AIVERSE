@@ -1549,6 +1549,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         static const bool geometryGround=[]{
             const char* e=std::getenv("AIVERSE_GEOMETRY_GROUNDFX");return e&&*e&&*e!='0';
         }();
+        static const bool geometryActors=[]{
+            const char* e=std::getenv("AIVERSE_GEOMETRY_ACTORS");return e&&*e&&*e!='0';
+        }();
+        view_->setGeometryActorBenchmark(geometryOnly&&geometryTerrain&&geometryActors);
         view_->setGeometryGroundBenchmark(geometryOnly&&geometryTerrain&&geometryGround);
         view_->setGeometryTerrainBenchmark(geometryOnly&&geometryTerrain);
         view_->setGeometrySurfaceBenchmark(geometryOnly&&geometryTerrain&&geometrySurfaces);

@@ -345,6 +345,18 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         // The renderer itself never depends on RTS types or game rules.
         d.staticPacketRevision = 1;
     }
+    if(sunVsmActorFrame_&&r.wantsSunVsmCasterSources()){
+        // Validate the actual ordinary draw, after placement, vehicle body,
+        // stage choice and rigid node pose. Never evaluate animation again.
+        d.sunVsmSourceGeneration=show->modelGeneration;
+        SunVsmWorldBounds actual;
+        try{
+            if(tintOverride||placement||st.dead||st.genericViewPose||hasFx||
+               !ch.attach.empty()||!show->fx.empty()||!(d.layers&r.visibilityMask())||
+               !sunVsmRigidActorDrawBounds(d,actual)||
+               !sunVsmActorFrame_->consume(d.persistentId,actual))r.rejectSunVsmCasterSource();
+        }catch(...){r.rejectSunVsmCasterSource();}
+    }
     if(st.genericViewPose && genericView_ && !tintOverride && !placement &&
        show==&ch) {
         // This is an adapter: the RTS module builds its authored draw packet,

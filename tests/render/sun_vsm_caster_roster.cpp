@@ -3,6 +3,7 @@
 #include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/SunShadowSurfaceSource.h"
 #include "engine/render/SunShadowGroundSource.h"
+#include "engine/render/SunShadowActorSource.h"
 #include "engine/render/SunShadowWindPose.h"
 #include "engine/render/SunShadowImpostorSource.h"
 #include "engine/render/SunShadowStrataLeaves.h"
@@ -18,6 +19,32 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
     AIVERSE_TEST_CHECK(sunVsmSetCasterTransform(d,mat4::translate({x,0,0}),
                                              {0,0,0},{.4f,1,.4f}));
     return d;
+}
+void actorCoverage(){
+    SunVsmActorRoster roster;
+    const SunVsmWorldBounds domain{{-10,-10,-10},{10,10,10}},inside{{0,0,0},{1,1,1}},outside{{0,0,0},{11,1,1}};
+    AIVERSE_TEST_CHECK(!roster.begin({2,2},domain));
+    AIVERSE_TEST_CHECK(roster.begin({2,1},domain)&&!roster.complete());
+    AIVERSE_TEST_CHECK(roster.consume(1,inside)&&!roster.complete());
+    AIVERSE_TEST_CHECK(roster.consume(2,inside)&&roster.complete());
+    AIVERSE_TEST_CHECK(!roster.consume(2,inside)&&!roster.complete());
+    AIVERSE_TEST_CHECK(roster.begin({1},domain)&&!roster.consume(1,outside));
+    AIVERSE_TEST_CHECK(roster.begin({1},domain)&&!roster.consume(2,inside));
+    Model m;
+    m.vb={1};m.ib={2};m.nodes.resize(1);m.nodes[0].mesh=0;
+    m.bindWorld={mat4{}};m.order={0};m.meshes.resize(1);m.materials.resize(1);
+    m.batching.autoLod=false;
+    m.materials[0].shading=ShadingModel::Pbr;m.materials[0].alpha=AlphaMode::Opaque;
+    auto& p=m.meshes[0].primitives.emplace_back();
+    p.indexCount=3;p.vertexCount=3;p.material=0;p.boundsMin={0,0,0};p.boundsMax={1,1,1};
+    ModelDraw d;d.model=&m;d.persistentId=1;d.sunVsmSourceGeneration=1;
+    SunVsmWorldBounds actual;
+    AIVERSE_TEST_CHECK(sunVsmRigidActorDrawBounds(d,actual));
+    std::vector<mat4> pose{mat4::translate({2,0,0})};d.nodeWorld=&pose;
+    AIVERSE_TEST_CHECK(sunVsmRigidActorDrawBounds(d,actual)&&actual.lo.x>=1.99f);
+    p.morphTargets=1;AIVERSE_TEST_CHECK(!sunVsmRigidActorDrawBounds(d,actual));
+    p.morphTargets=0;d.sunVsmSourceGeneration=0;
+    AIVERSE_TEST_CHECK(!sunVsmRigidActorDrawBounds(d,actual));
 }
 void groundCoverage(){
     const auto a=nextSunVsmGroundMeshGeneration(),b=nextSunVsmGroundMeshGeneration();
@@ -723,7 +750,7 @@ void run(){
 }
 }
 int main(){
-    try{groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }

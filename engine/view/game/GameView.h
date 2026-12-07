@@ -47,6 +47,7 @@ namespace kingston { struct CabinResidentDraw; }
 #include <vector>
 #include "../../render/Animation.h"
 #include "../../render/Renderer3D.h"
+#include "../../render/SunShadowActorSource.h"
 #include "../../sim/Simulation.h"
 #include "../../game/GameData.h"
 #include "../../game/MapGrid.h"
@@ -718,6 +719,8 @@ public:
     void setGeometryTerrainBenchmark(bool on){geometryTerrainBenchmark_=on;}
     void setGeometrySurfaceBenchmark(bool on){geometrySurfaceBenchmark_=on;}
     void setGeometryGroundBenchmark(bool on){geometryGroundBenchmark_=on;}
+    void setGeometryActorBenchmark(bool on){geometryActorBenchmark_=on;}
+    bool geometryActorBenchmark()const noexcept{return geometryOnly_&&geometryTerrainBenchmark_&&geometryActorBenchmark_;}
     bool geometryGroundBenchmark()const noexcept{return geometryOnly_&&geometryTerrainBenchmark_&&geometryGroundBenchmark_;}
     bool appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&,
         const GameScene&,render::Renderer3D&,const MapGrid&,double time,
@@ -1130,11 +1133,15 @@ private:
         uint64_t terrainGeneration=0,gridSignature=0;
         bool topologyCandidate=false,deferredLens=false;
         bool surfaces=false,road=false,shore=false,ground=false;
+        std::optional<render::SunVsmActorRoster> actors;
     };
     mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
     bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*,
         bool allowDeferredLens=false)const;
     bool geometryTerrainBenchmark_=false,geometrySurfaceBenchmark_=false,geometryGroundBenchmark_=false;
+    bool geometryActorBenchmark_=false;
+    render::SunVsmActorRoster* sunVsmActorFrame_=nullptr; // synchronous draw scope only
+    bool sunVsmActorIds(const GameScene&,std::vector<uint64_t>&)const;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;
