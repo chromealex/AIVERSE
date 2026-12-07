@@ -272,6 +272,18 @@ public:
         return consumeFeedback(frame_);
     }
     bool belongsTo(const gfx::Device& d)const{return gpu_==&d;}
+    // Reassign a completed producer to a different camera without allocating
+    // a second target. The owner proves completion of every attempted fence.
+    bool resetForCameraReuse(){
+        if(!ready_||!gpu_||!gpu_->gpuHealthy()||pass_.active()||
+           stats_.capturedFence>gpu_->gpuCompletedFence()||pass_.pending())return false;
+        (void)pass_.takeVisibleRegions(regions_);
+        if(pass_.pending()||pass_.readyToSubmit())return false;
+        tracker_.invalidate();frame_={};capturedFrame_={};consumedFrame_={};
+        regions_.clear();requests_.clear();stats_={};nextPhase_=0;
+        stats_.targetBytesEstimate=targetBytes;stats_.readbackBytesPerCapture=readbackBytes;
+        return true;
+    }
 private:
     bool consumeFeedback(const SunVsmFrame& previousFrame){
         const bool consumed=pass_.takeVisibleRegions(regions_,&stats_.decoder);

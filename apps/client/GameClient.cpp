@@ -50,6 +50,7 @@
 #include "engine/render/HybridAoSceneHost.h"
 #include "engine/render/RenderLightingSettings.h"
 #include "engine/render/SunShadowProjection.h"
+#include "engine/render/SunShadowCasterPages.h"
 #include "StartPlayers.h"
 #include "engine/view/game/EncounterDecals.h"   // boss encounters: ground marks
 #include "engine/platform/ContentReader.h"
@@ -1407,6 +1408,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         pass.clearColor[0] = 0.18f; pass.clearColor[1] = 0.19f; pass.clearColor[2] = 0.21f;   // geometry-only benchmark background
     }
     render::LightSystem::PreparedFrame lensLightingSnapshot;
+    std::optional<render::SunVsmWorldBounds> lensSunVsmBounds;
+    uint64_t lensSunVsmEpoch=0;
+    const render::SunVsmAudience lensSunVsmPrimary{1,3,1,UINT32_MAX,0};
     if (sim_) {
         if (planet()) { // orbit camera -> view-world Camera; space is black
             if(!presentationOnly)cam_ = view_->updatePlanetCamera(scene_->seconds, float(dt), fbH());
@@ -1645,6 +1649,14 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,(finiteForest||jointVegetation)?sunVsmWorldEpoch_:0,
                             sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
                     if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
+                    else if(lensCamerasActive_){
+                        // Only the already-admitted deferred terrain benchmark
+                        // reaches here. Demand cannot grant caster admission.
+                        render::SunVsmProjectionTracker tracker;
+                        if(tracker.update(r3d_->lighting.sunDir,envelope,sunVsmWorldEpoch_,lensSunVsmPrimary))
+                            r3d_->setSunVsmSecondaryDemand(lensCameras_->collectSunVsmSecondaryDemand(tracker.projection()));
+                        lensSunVsmBounds=envelope;lensSunVsmEpoch=sunVsmWorldEpoch_;
+                    }
                 }else status=production?"ordinary primary source incomplete; conventional":jointVegetation?"joint Forest/Horizon benchmark source incomplete; conventional":
                     (geometryTerrain?"terrain benchmark source incomplete; conventional":
                     "static benchmark source incomplete; conventional");
@@ -1751,6 +1763,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_->render(pass, mainPost);
         if(sunVsmSubmitted)reportSunVsm(r3d_->sunVsmLightingStats().admitted?
             "binding ready":"pending or fallback");
+        if(lensSunVsmBounds){
+            const auto* owner=r3d_->sunVsmCasterPages();
+            if(!owner||!owner->stats().roster.complete||
+               owner->stats().refusal!=render::SunVsmCasterRefusal::None)
+                lensSunVsmBounds.reset();
+        }
         sunVsmPolicy.reset();
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
         fx_->render(r3d_->lighting,r3d_.get());
@@ -1812,9 +1830,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             !hybridAoFrame_.rejected&&lensModelSnapshot_->dropped()==0&&
             !worldScene_&&!cavernsVisual_&&!planet();
         fx_->retainVolumeViews(lensCameras_->host().entities());
-        const auto result=lensCameras_->renderPrepared(
-            *lensModelSnapshot_,visualId,float(dt),
-            [&](const render::CameraModelSnapshot& snapshot,
+        auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
                 if(worldScene_ && !planet())
                     worldScene_->draw(renderer,world::Cell{0,0,0},1);
@@ -1833,7 +1849,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // Re-submit final pose/material/attachment packets directly.
                 // GameView::draw and MotionWeave::update are NOT repeated.
                 snapshot.submit(renderer,camera.entity.packed());
-            },{},[&](const render::EcsCameraView& camera,
+            };
+        auto afterLens=[&](const render::EcsCameraView& camera,
                      render::Renderer3D& renderer,int width,int height) {
                 // The already updated particle population is reprojected
                 // into each camera's still-open draw pass. No FX tick/event.
@@ -1844,11 +1861,19 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 if(camera.visibilityMask==UINT32_MAX)
                     if(auto* post=lensCameras_->host().postFx().prismaForView(camera.entity))
                         fx_->contributeVolumes(*post,camera.entity.packed());
-            },secondaryAoCoverage);
+            };
+        // Feedback-only benchmark integration. Secondary cameras still
+        // select their own colour LOD and use conventional shadow maps.
+        // Never promote this advisory demand into a caster certificate.
+        const auto result=lensSunVsmBounds?
+            lensCameras_->renderPreparedWithSunVsmFeedback(*lensModelSnapshot_,visualId,float(dt),
+                lensSunVsmPrimary,*lensSunVsmBounds,lensSunVsmEpoch,submitLens,{},afterLens,secondaryAoCoverage):
+            lensCameras_->renderPrepared(*lensModelSnapshot_,visualId,float(dt),
+                submitLens,{},afterLens,secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
                 result.submitted,result.skipped,result.diagnostics.size());
-    }
+    }else if(lensCamerasActive_)lensCameras_->invalidateSunVsmFeedback();
     if (!sim_) {
         // Menu-only output: no active camera view; avoid keeping the
         // previous match's private histories and size caches indefinitely.

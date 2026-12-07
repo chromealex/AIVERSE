@@ -288,7 +288,7 @@ struct Fixture {
         }
     }
     void independentSecondaryFeedback(){
-        CameraSunVsmFeedbackPool pool;
+        CameraSunVsmFeedbackPool pool(1);
         AIVERSE_TEST_CHECK(pool.init(gpu));
         const SunVsmAudience primary{1,3,1,UINT32_MAX,0},secondary{1,4,1,UINT32_MAX,0};
         const SunVsmWorldBounds bounds{{-12,-4,-12},{12,8,12}};
@@ -341,7 +341,18 @@ struct Fixture {
         pool.beginReplay();
         AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
         AIVERSE_TEST_CHECK(pool.collect(projection).views.empty());
-        gpu.endFrame();complete();pool.shutdownAfterGpuIdle();
+        gpu.endFrame();complete();
+        // Wait using test-only completed frames, not a production GPU stall.
+        for(uint64_t i=0;i<kSunVsmMaxFeedbackAgeFences+1;++i){
+            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();complete();
+        }
+        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        renderer.beginScene(camera,W,H);
+        const SunVsmAudience replacement{1,8,1,UINT32_MAX,0};
+        AIVERSE_TEST_CHECK(pool.attach(renderer,replacement,bounds,111));
+        AIVERSE_TEST_CHECK(pool.ownerCount()==1&&pool.reusedOwnerCount()==1);
+        renderer.discardSceneSubmission();gpu.endFrame();complete();
+        pool.shutdownAfterGpuIdle();
         AIVERSE_TEST_CHECK(pool.ownerCount()==0);
     }
     void waterReceiver(){
