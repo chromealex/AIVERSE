@@ -326,13 +326,14 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 12I-C5E: exact confirmed source SHA, focused acceptance results, strict gate failure, historical report index, known limitations, and next verification procedure are recorded in the handoff. This status is for handoff documentation only, not implementation readiness.",
+      "note": "Stage 12I-C5E: exact confirmed source SHA, focused acceptance results, strict gate failure, historical report index, known limitations, and next verification procedure are recorded in the handoff. This status is for handoff documentation only, not implementation readiness. Stage 12I-C6A implementation SHAs, source checks, unexecuted tests and outstanding input migration recorded in the separate handoff.",
       "evidence": [
         "docs/agent-handoffs/markup-stage12ic5e-evidence-refresh.md",
         "docs/agent-handoffs/markup-stage12ic5d-mac-acceptance.md",
         "docs/agent-handoffs/markup-stage12ic4.md",
         "docs/agent-handoffs/markup-stage12ic5f-recorded-acceptance.md",
-        "docs/agent-handoffs/markup-stage12ic5g-surface-audit.md"
+        "docs/agent-handoffs/markup-stage12ic5g-surface-audit.md",
+        "docs/agent-handoffs/markup-stage12ic6a-inputflow-shortcuts.md"
       ]
     },
     "documentation": {
