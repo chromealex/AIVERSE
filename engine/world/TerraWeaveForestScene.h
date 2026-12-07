@@ -216,6 +216,24 @@ public:
         vegetationOwnership_=std::move(catalog);invalidate();return true;
     }
     const std::shared_ptr<const VegetationOwnershipCatalog>& vegetationOwnership()const noexcept{return vegetationOwnership_;}
+    // Whole Forest-owned rectangles must lie in the authored finite scatter
+    // domain. Reject non-aligned groups for this bounded reference route.
+    bool coversVegetationOwnership(const VegetationOwnershipCatalog& catalog)const{
+        if(!catalog.revision()||finiteDomainCells_.empty())return false;
+        const int64_t side=settings_.chunkSizeCm;
+        for(const auto& group:catalog.groups()){
+            if(group.owner!=VegetationOwner::Forest)continue;
+            const auto& a=group.area;
+            if(a.minX%side||a.maxX%side||a.minZ%side||a.maxZ%side)return false;
+            const auto nx=(a.maxX-a.minX)/side,nz=(a.maxZ-a.minZ)/side;
+            if(nx<=0||nz<=0||uint64_t(nx)>finiteDomainCells_.size()||
+               uint64_t(nz)>finiteDomainCells_.size()||uint64_t(nx)*uint64_t(nz)>finiteDomainCells_.size())return false;
+            for(int64_t z=a.minZ/side;z<a.maxZ/side;++z)
+                for(int64_t x=a.minX/side;x<a.maxX/side;++x)
+                    if(!finiteDomainCells_.contains({x,z}))return false;
+        }
+        return true;
+    }
 
     void setLandscapeSources(HeightSource height,
                              std::shared_ptr<const FoliageExclusionMask> mask) {

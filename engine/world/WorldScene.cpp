@@ -232,6 +232,23 @@ void WorldScene::setVegetationClearings(
     vegetationClearingsDirty_=true;
 }
 
+bool WorldScene::setVegetationOwnership(std::shared_ptr<const terraweave::VegetationOwnershipCatalog> catalog){
+    if(catalog==vegetationOwnership_)return true;
+    if(catalog&&(!terraForest_||!terraHorizon_||!catalog->revision()||
+        !terraForest_->coversVegetationOwnership(*catalog)))return false;
+    if(terraForest_&&!terraForest_->setVegetationOwnership(catalog))return false;
+    vegetationOwnership_=std::move(catalog);
+    vegetationOwnershipDirty_=true;
+    sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
+    sunVsmLandscapeForestGeneration_=0;
+    return true;
+}
+bool WorldScene::vegetationOwnershipPublished()const noexcept{
+    return vegetationOwnership_&&!vegetationOwnershipDirty_&&terraForest_&&terraHorizon_&&
+        terraForest_->vegetationOwnership()==vegetationOwnership_&&
+        terraHorizon_->vegetationOwnership()==vegetationOwnership_;
+}
+
 void WorldScene::setVegetationPhenology(terraweave::CanopyPhenology state) {
     terraweave::validateCanopyPhenology(state);
     if(state==vegetationPhenology_)return;
@@ -622,7 +639,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
     }
     if((terraForest_ || terraHorizon_) &&
        (landscapeChanged || vegetationClearingsDirty_ ||
-        vegetationPhenologyDirty_ || vegetationTerrainDirty_)){
+        vegetationPhenologyDirty_ || vegetationTerrainDirty_ || vegetationOwnershipDirty_)){
         // Cleared patches may extend far beyond resident collision tiles.
         // Include BOTH old and new rectangles so an old canopy silhouette
         // is invalidated when a clearing is restored or moved.
@@ -643,7 +660,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         // clearings and soil: reuse the last height/obstacle snapshot instead
         // of resampling every resident tile.
         const bool phenologyOnly=vegetationPhenologyDirty_ && !landscapeChanged &&
-            !vegetationClearingsDirty_ && !vegetationTerrainDirty_ &&
+            !vegetationClearingsDirty_ && !vegetationTerrainDirty_ && !vegetationOwnershipDirty_ &&
             lastVegetationHeights_;
         auto mutableHeights=phenologyOnly ? nullptr :
             std::make_shared<terraweave::AuthoredWorldHeightSnapshot>(assets_.cellSize);
@@ -730,7 +747,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
         lastVegetationHeights_=heights;lastVegetationMask_=mask;
         if(terraForest_ &&
            (landscapeChanged || vegetationClearingsDirty_ ||
-            vegetationTerrainDirty_)){
+            vegetationTerrainDirty_ || vegetationOwnershipDirty_)){
             const terraweave::TerrainSettings fallback=
                 terraForest_->settings().terrain;
             const auto soil=vegetationTerrain_;
@@ -764,6 +781,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
             const auto fallback=terraHorizon_->terrainSettings();
             auto surface=std::make_shared<terraweave::HorizonSurfaceSources>();
             surface->phenology=vegetationPhenology_;
+            surface->vegetationOwnership=vegetationOwnership_;
             const auto soil=vegetationTerrain_;
             surface->heightAtCm=[heights,fallback,soil](int64_t x,int64_t z){
                 if(soil){
@@ -809,6 +827,7 @@ void WorldScene::update(gfx::Device& device,std::span<const Vec3> observers,int 
                     editedLandscape.data(),editedLandscape.size()));
         }
         vegetationClearingsDirty_=false;
+        vegetationOwnershipDirty_=false;
         vegetationPhenologyDirty_=false;
         vegetationTerrainDirty_=false;
         vegetationTerrainEdited_.clear();
@@ -989,7 +1008,7 @@ bool WorldScene::allSunVsmAuthoredCellsResident()const{
 bool WorldScene::sunVsmForestLandscapeReady()const{
     return terraForest_&&terraForestReady_&&terraForest_->hasSunVsmFiniteDomain()&&
         terraForest_->settings().sunVsmMaxLocalWind.has_value()&&
-        !vegetationTerrain_&&!vegetationTerrainDirty_&&!vegetationClearingsDirty_&&
+        !vegetationTerrain_&&!vegetationTerrainDirty_&&!vegetationClearingsDirty_&&!vegetationOwnershipDirty_&&
         lastVegetationHeights_&&
         (sunVsmPartialWorld_?(sunVsmAuthoredLandscape_.size()==assets_.chunks.size()&&
             sunVsmLandscapeAuthoredRevision_!=0):
@@ -1043,6 +1062,7 @@ bool WorldScene::appendSunVsmForestHorizonBounds(render::SunVsmEnvelopeBuilder& 
     sunVsmForestPreparation_.reset();sunVsmHorizonPreparation_={};sunVsmHorizonWorldRevision_=0;
     if(!terraForest_||!terraHorizon_||sunVsmPartialWorld_||size<=0||size>4096||origin.y!=0||
        !catalog.complete||!catalog.disjointNearForest||!forestGeneration||
+       (vegetationOwnership_&&!vegetationOwnershipPublished())||
        !sunVsmForestLandscapeReady()||forestGeneration!=terraForest_->generationRevision()||
        !appendSunVsmRigidBounds(envelope,origin,size,true,nullptr,true))return envelope.reject();
     const int64_t factor=int64_t(size)*100;
