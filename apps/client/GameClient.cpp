@@ -97,7 +97,7 @@ bool GameClient::bindLensColorTarget(int slot,uint64_t key) const {
     return lensCamerasActive_&&dev_&&lensCameras_->bindColorTarget(*dev_,slot,key);
 }
 #if !defined(NDEBUG)
-markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return r3d_->takeMarkupOpaqueCapture(); }
+markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return std::exchange(markupOpaqueCapture_,{}); }
 markup::PerfFrame GameClient::markupPerfSnapshot() const {
     markup::PerfFrame p;std::vector<markup::PerfEntry> cpu;
     for(const auto& s:r3d_->renderSections())cpu.push_back({markup::perfLabel(s.name),s.ms});
@@ -1142,6 +1142,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
 #if !defined(NDEBUG)
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
+    const auto markupOpaqueEpoch=markupContextRequested?markupContextEpoch:markupOpaqueOnlyEpoch_;
+    markupOpaqueOnlyEpoch_=0;
     markupContextRequested_=false;markupContextEpoch_=0;
     if(!presentationOnly)livePatchRelaunchStep();
 #endif
@@ -1589,8 +1591,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
 #if !defined(NDEBUG)
+        const bool markupOpaqueRequested=markupOpaqueEpoch&&hostPaused()&&sim_;
+        if(markupOpaqueRequested)r3d_->requestMarkupOpaqueCapture(markupOpaqueEpoch,1,fbW(),fbH());
         if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_) {
-            r3d_->requestMarkupOpaqueCapture(markupContextEpoch,1,fbW(),fbH());
             if(fbW()>0&&fbH()>0)
                 r3d_->requestMarkupReactiveCapture({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
         }
@@ -1647,6 +1650,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if(const auto* report=prisma_->effectReport(markupPostView))markupPriorPostSequence=report->sequence;
 #endif
         r3d_->render(pass, mainPost);
+#if !defined(NDEBUG)
+        // Retain the primary result before secondary views can alter renderer state.
+        if(markupOpaqueRequested)markupOpaqueCapture_=r3d_->takeMarkupOpaqueCapture();
+#endif
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
         fx_->render(r3d_->lighting,r3d_.get());
         if(presentationOnly)fx_->renderPreparedGraphPool(r3d_->lighting,r3d_.get());

@@ -19,6 +19,7 @@ namespace aiverse { class Simulation; class Json; }
 namespace aiverse::client { class GameClient; }
 namespace aiverse::render { enum class PrismaQuality; }
 namespace aiverse::game { class ViewScripts; }
+namespace aiverse::markup { class OpaqueMetadataReadback; }
 
 namespace aiverse::client {
 
@@ -77,6 +78,10 @@ public:
     std::string errorText() const;
     bool canControl() const;
     bool canDebug() const;
+#if !defined(NDEBUG)
+    bool requestMarkupOpaque(std::uint64_t epoch);
+    std::shared_ptr<markup::OpaqueMetadataReadback> takeMarkupOpaque();
+#endif
     bool paused() const;
     bool canStep() const;
     bool setPaused(bool paused);

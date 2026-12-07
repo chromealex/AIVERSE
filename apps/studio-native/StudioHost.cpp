@@ -6113,7 +6113,13 @@ bool StudioHost::handleHostMethod(const Json& req) {
                         markup::applyRedactions(*image,draft.redactions.rects());
                         auto png=encodePng(image->rgba,image->width,image->height);
                         if(png.empty()||png.size()>8u*1024u*1024u)throw std::runtime_error("MARKUP export image limit exceeded");
-                        auto scrubbed=markup::scrubText("Studio Game View\nMarked-pixel ownership: unavailable in Studio. Runtime ECS/LivePatch target: unavailable.\n"+*text,draft.redactions.terms());
+                        std::string context="Studio Game View\n";
+                        if(auto owners=game_->markupOwnershipReport(draft.annotation)) {
+                            context+="Opaque replay checked against main depth; transparency, HUD and equal-depth ownership are not certified.\n";
+                            context+=*owners;
+                        } else context+="Marked-pixel ownership: unavailable in Studio for this frame.\n";
+                        context+="Automatic ECS selection and LivePatch target: unavailable.\n";
+                        auto scrubbed=markup::scrubText(context+*text,draft.redactions.terms());
                         auto id=std::to_string(++gameMarkupPreviewSerial_);
                         result.set("previewId",Json::string(id));
                         result.set("text",Json::string(scrubbed));

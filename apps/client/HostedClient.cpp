@@ -313,6 +313,16 @@ bool HostedClient::loading() const { return client_ && (step_ < kSteps || client
 std::string HostedClient::errorText() const { return client_ ? client_->errorText() : std::string(); }
 bool HostedClient::canControl() const { return client_ && currentEpochValid() && step_ >= kSteps && client_->hostCanControl(); }
 bool HostedClient::canDebug() const { return canControl() && client_->hostCanDebug(); }
+#if !defined(NDEBUG)
+bool HostedClient::requestMarkupOpaque(std::uint64_t epoch) {
+    if(!epoch||!canDebug()||!paused()||!inMatch())return false;
+    Scope scope(*this);client_->requestMarkupOpaqueOnly(epoch);return true;
+}
+std::shared_ptr<markup::OpaqueMetadataReadback> HostedClient::takeMarkupOpaque() {
+    if(!client_||!currentEpochValid())return {};
+    Scope scope(*this);return client_->takeMarkupOpaqueCapture();
+}
+#endif
 bool HostedClient::paused() const { return client_ && step_ >= kSteps && client_->hostPaused(); }
 bool HostedClient::canStep() const { return client_ && currentEpochValid() && step_ >= kSteps && client_->hostCanStep(); }
 bool HostedClient::checkpoint(bool restore) {

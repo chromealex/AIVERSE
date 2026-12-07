@@ -3,6 +3,9 @@
 #include <chrono>
 #include "apps/studio-native/StudioMarkupCapture.h"
 #include "engine/markup/MarkupSession.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupOpaqueCapture.h"
+#endif
 #include "StudioPhysisFieldEdit.h"
 #include "apps/fps/HostedActorClient.h"
 #include "apps/client/HostedClient.h"
@@ -67,6 +70,7 @@ public:
     void pollMarkupCapture();
     bool markupActive() const noexcept {return markupGate_.blocksGameplayInput();}
     const StudioMarkupFrame* markupFrame() const noexcept {return markupFrame_?&*markupFrame_:nullptr;}
+    std::optional<std::string> markupOwnershipReport(const markup::Annotation& annotation) const;
     const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
     std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
     bool renewMarkupLease(const std::string& lease);
@@ -119,6 +123,10 @@ private:
     std::uint64_t markupLeaseSerial_=0;
     std::shared_ptr<StudioMarkupReadback> markupReadback_;
     std::optional<StudioMarkupFrame> markupFrame_;
+#if !defined(NDEBUG)
+    markup::OpaqueMetadataReadback::Ptr markupOwnersPending_;
+    std::optional<markup::PixelOwnership> markupOwners_;
+#endif
     std::string markupCaptureError_;
     void discardMarkupCapture() noexcept;
     void scheduleMarkupCapture(int w,int h);

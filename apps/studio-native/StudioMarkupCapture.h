@@ -37,6 +37,18 @@ struct StudioMarkupFrame {
         return k.valid()&&k.width<=4096&&k.height<=4096&&k.width<=MaxPixels/k.height;
     }
 };
+// Match the immutable producer frame and local ECS world before publishing
+// generational owner references. The caller supplies the real ECS alive check.
+template<class Owners,class Alive>
+bool studioMarkupOwnersCurrent(markup::FrameKey producer,markup::FrameKey current,
+                              std::uint64_t world,const Owners& owners,Alive&& alive) {
+    if(!current.valid()||producer!=current||!world||owners.empty())return false;
+    for(const auto& owner:owners) {
+        const auto index=std::uint32_t(owner.entity),generation=std::uint32_t(owner.entity>>32);
+        if(owner.world!=world||index==UINT32_MAX||!alive(index,generation))return false;
+    }
+    return true;
+}
 class StudioMarkupReadback {
 public:
     StudioMarkupReadback(markup::FrameKey key,std::uint64_t tick):key_(key),tick_(tick){}

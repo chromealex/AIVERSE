@@ -49,5 +49,18 @@ int main() {
     check(!resumed.take(4,40,false));
     StudioMarkupReadback duplicate(key,40);duplicate.finish(13,8,4,bytes);duplicate.finish(12,8,4,bytes);
     check(!duplicate.take(4,40,true));
+    struct Owner {std::uint64_t world,entity;};
+    const std::vector<Owner> owners{{1,(std::uint64_t(9)<<32)|7}};
+    const auto alive=[](std::uint32_t i,std::uint32_t g){return i==7&&g==9;};
+    check(studioMarkupOwnersCurrent(key,key,1,owners,alive));
+    check(!studioMarkupOwnersCurrent({5,12,8,4},key,1,owners,alive));
+    check(!studioMarkupOwnersCurrent({4,13,8,4},key,1,owners,alive));
+    check(!studioMarkupOwnersCurrent({4,12,4,8},key,1,owners,alive));
+    check(!studioMarkupOwnersCurrent(key,key,2,owners,alive));
+    check(!studioMarkupOwnersCurrent(key,key,0,owners,alive));
+    check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{},alive));
+    check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{{1,(std::uint64_t(8)<<32)|7}},alive));
+    check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{{1,UINT32_MAX}},[](auto,auto){return true;}));
+    check(!studioMarkupOwnersCurrent(key,key,1,std::vector<Owner>{owners[0],{2,owners[0].entity}},alive));
     std::cout<<"Studio MARKUP capture: "<<count<<" checks passed\n";
 }

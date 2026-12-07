@@ -145,7 +145,18 @@ void StudioGameSurface::frame(int w,int h,float pw,float ph,double dt,bool focus
     try {
         // A loading step may not draw yet; initialize the actual drawable.
         gfx::PassDesc clear;device_->beginPass(clear);device_->endPass();
+#if !defined(NDEBUG)
+        const auto* markupSim=liveSimulation();
+        const bool requestOwners=markupGate_.phase()==markup::PauseGate::Phase::AwaitFrame&&
+            !markupReadback_&&!captureSlot_.busy()&&markupEpoch_==runtimeEpoch_&&markupSim&&
+            markupSim->tick()==markupTick_&&device_->gpuHealthy()&&
+            StudioMarkupFrame::validKey({markupEpoch_,device_->frameSerial(),std::uint32_t(w),std::uint32_t(h)})&&
+            host_->requestMarkupOpaque(markupEpoch_);
+#endif
         host_->frame(std::clamp(dt,0.0,0.1),{}, {},w,h,logical.first,logical.second,profile_.profile().touch,profile_.insets());
+#if !defined(NDEBUG)
+        if(requestOwners)markupOwnersPending_=host_->takeMarkupOpaque();
+#endif
         scheduleMarkupCapture(w,h);
         device_->endFrame();
         pollMarkupCapture();
@@ -191,6 +202,9 @@ void StudioGameSurface::discardMarkupCapture() noexcept {
     // Stop/restart is a runtime replacement; never resume a new authority.
     markupGate_.runtimeReplaced();markupEpoch_=markupTick_=0;
     markupReadback_.reset();markupFrame_.reset();markupDeadline_={};markupLeaseDeadline_={};
+#if !defined(NDEBUG)
+    markupOwnersPending_.reset();markupOwners_.reset();
+#endif
 }
 bool StudioGameSurface::beginMarkupCapture() {
     if(markupActive())return false;
@@ -234,6 +248,9 @@ bool StudioGameSurface::renewMarkupLease(const std::string& lease) {
 bool StudioGameSurface::endMarkupCapture() {
     if(!markupActive())return true;
     markupFrame_.reset();markupReadback_.reset();
+#if !defined(NDEBUG)
+    markupOwnersPending_.reset();markupOwners_.reset();
+#endif
     if(markupEpoch_!=runtimeEpoch_||!liveSimulation()||!host_->canDebug()) {
         discardMarkupCapture();return true;
     }
@@ -262,6 +279,18 @@ void StudioGameSurface::pollMarkupCapture() {
         markupCaptureError_="Runtime or paused tick changed; MARKUP capture cancelled.";
         (void)endMarkupCapture();return;
     }
+#if !defined(NDEBUG)
+    if(markupFrame_&&markupOwnersPending_) {
+        if(markupOwnersPending_->ready()) {
+            auto owners=markupOwnersPending_->take(markupFrame_->key);
+            markupOwnersPending_.reset();
+            if(owners&&markup::validPixelOwnership(*owners,markupFrame_->key)&&
+               studioMarkupOwnersCurrent(owners->frame,markupFrame_->key,1,owners->owners,
+                 [&](std::uint32_t index,std::uint32_t generation){return sim->world().alive(Entity{index,generation});}))
+                markupOwners_=std::move(*owners);
+        } else if(std::chrono::steady_clock::now()>=markupDeadline_)markupOwnersPending_.reset();
+    }
+#endif
     if(markupGate_.phase()!=P::AwaitFrame)return;
     if(markupReadback_&&markupReadback_->ready()) {
         auto frame=markupReadback_->take(markupEpoch_,markupTick_,true);
@@ -276,6 +305,19 @@ void StudioGameSurface::pollMarkupCapture() {
         markupCaptureError_="Game MARKUP capture timed out.";
         (void)endMarkupCapture();
     }
+}
+std::optional<std::string> StudioGameSurface::markupOwnershipReport(const markup::Annotation& annotation) const {
+#if !defined(NDEBUG)
+    const auto* sim=liveSimulation();
+    if(markupFrame_&&markupOwners_&&sim&&host_->canDebug()&&host_->paused()&&
+       markupEpoch_==runtimeEpoch_&&sim->tick()==markupTick_&&annotation.frame==markupFrame_->key&&
+       studioMarkupOwnersCurrent(markupOwners_->frame,annotation.frame,1,markupOwners_->owners,
+         [&](std::uint32_t index,std::uint32_t generation){return sim->world().alive(Entity{index,generation});}))
+        return markup::pixelOwnershipReport(annotation,*markupOwners_);
+#else
+    (void)annotation;
+#endif
+    return {};
 }
 void StudioGameSurface::scheduleMarkupCapture(int w,int h) {
     if(markupGate_.phase()!=markup::PauseGate::Phase::AwaitFrame||markupReadback_)return;

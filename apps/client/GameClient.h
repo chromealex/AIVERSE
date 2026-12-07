@@ -250,7 +250,11 @@ public:
                                                        std::string& why);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     void requestMarkupContext(std::uint64_t epoch) {
-        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
+        markupContextRequested_=true;markupContextEpoch_=epoch;markupOpaqueCapture_.reset();markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
+    }
+    // Studio needs only the primary opaque diagnostic, not the other Debug attachments.
+    void requestMarkupOpaqueOnly(std::uint64_t epoch) {
+        markupOpaqueOnlyEpoch_=epoch;markupOpaqueCapture_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
     std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCoverage() {
@@ -315,7 +319,8 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaGraph(const livepatch::PrismaGraphCandidate&);
     bool markupContextRequested_=false;
-    std::uint64_t markupContextEpoch_=0;
+    std::uint64_t markupContextEpoch_=0,markupOpaqueOnlyEpoch_=0;
+    markup::OpaqueMetadataReadback::Ptr markupOpaqueCapture_;
     std::optional<markup::SceneContext> markupContext_;
     std::optional<markup::UiCoverage> markupUiCoverage_;
     std::shared_ptr<markup::ReactiveCoverage> markupReactiveCoverage_;
