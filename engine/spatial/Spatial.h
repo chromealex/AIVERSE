@@ -1,4 +1,5 @@
 #pragma once
+#include "IntegerCellRange.h"
 #include <array>
 #include <map>
 #include <set>
@@ -43,20 +44,12 @@ private:
         else bucket.erase(std::remove(bucket.begin(),bucket.end(),id),bucket.end());
     }
     static constexpr size_t maxCells=4096;
-    int64_t cell(int64_t x)const {return x/cellSize_-(x%cellSize_<0);}
+    int64_t cell(int64_t x)const {return spatial::integerCellFloor(x,cellSize_);}
     bool range(const Bounds& b,Point& lo,Point& hi)const {
-        size_t count=1;
-        for(size_t i=0;i<N;++i){
-            if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
-            lo[i]=cell(b.min[i]);hi[i]=cell(b.max[i]);
-            const auto span=uint64_t(hi[i])-uint64_t(lo[i]);
-            if(span>=maxCells||count>maxCells/(span+1))return false;
-            count*=size_t(span+1);
-        }return true;
+        return spatial::boundedCellRange(b.min,b.max,cellSize_,maxCells,lo,hi)!=0;
     }
     template<class F> static void visit(Point lo,const Point& hi,F f){
-        Point p=lo;
-        for(;;){f(p);size_t i=0;for(;i<N;++i){if(p[i]<hi[i]){++p[i];break;}p[i]=lo[i];}if(i==N)break;}
+        spatial::visitCellRange(lo,hi,f);
     }
     static bool intersects(const Bounds&a,const Bounds&b){for(size_t i=0;i<N;++i)if(a.max[i]<b.min[i]||b.max[i]<a.min[i])return false;return true;}
 public:
