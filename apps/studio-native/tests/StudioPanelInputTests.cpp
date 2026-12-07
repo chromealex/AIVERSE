@@ -140,6 +140,17 @@ int main(){
         auto next=input.handle(7,true,"lease",b,request(3,R"([{"cancel":true},{"cancel":false,"x":4,"y":5,"buttons":1},{"cancel":false,"x":5,"y":6,"buttons":0}])"));
         AIVERSE_TEST_CHECK(next["drawingEvents"].size()==3&&next["drawingEvents"][0].getStr("kind")=="dragCancel"&&
             next["drawingEvents"][1].getStr("kind")=="dragStart"&&next["drawingEvents"][2].getStr("kind")=="dragEnd");
+        // A held newly mapped Cancel key cannot trigger on profile replacement.
+        auto bindings=I::keyboardDefaults;bindings[3]=I::Key::F8;
+        input.setProfile(I::keyboardProfile(bindings));
+        auto heldKey=request(3,R"([{"cancel":false,"keys":["F8"]}])");
+        auto remap=input.handle(7,true,"lease",b,heldKey);
+        AIVERSE_TEST_CHECK(remap["drawingEvents"].size()==1&&remap["drawingEvents"][0].getStr("kind")=="dragCancel");
+        AIVERSE_TEST_CHECK(input.handle(7,true,"lease",b,heldKey)["drawingEvents"].size()==0);
+        auto released=input.handle(7,true,"lease",b,request(3,R"([{"cancel":false,"keys":[]}])"));
+        AIVERSE_TEST_CHECK(released["drawingEvents"].size()==0);
+        auto freshKey=input.handle(7,true,"lease",b,heldKey);
+        AIVERSE_TEST_CHECK(freshKey["drawingEvents"].size()==1&&freshKey["drawingEvents"][0].getStr("kind")=="cancel");
         input.retire(7);
         rejected=false;try{input.handle(7,true,"lease",b,request(3,"[]"));}catch(const std::runtime_error&){rejected=true;}AIVERSE_TEST_CHECK(rejected);
     }

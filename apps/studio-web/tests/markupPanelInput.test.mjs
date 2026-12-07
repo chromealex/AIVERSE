@@ -37,7 +37,14 @@ test('unfocused and rejected input cannot publish semantic gestures',async()=>{
 class TestPanel extends EventTarget {
   tabIndex=0;
   focus(){}
-  setPointerCapture(){}
+  captured=null;
+  released=[];
+  setPointerCapture(id){this.captured=id;}
+  hasPointerCapture(id){return this.captured===id;}
+  releasePointerCapture(id){
+    assert.equal(this.captured,id);this.captured=null;this.released.push(id);
+    this.pointer('lostpointercapture',id,0);
+  }
   getBoundingClientRect(){return {left:10,top:20};}
   pointer(type,pointerId,buttons=1,isPrimary=true){
     const event=Object.assign(new Event(type,{cancelable:true}),{
@@ -79,6 +86,36 @@ test('only the admitted pointer may cancel a MARKUP gesture; blur remains global
     assert.equal(cancels,4);assert.deepEqual(requests.at(-1),[{cancel:true}]);
   }finally{
     detach();await tick();
+    if(savedHTMLElement===undefined)delete globalThis.HTMLElement;else globalThis.HTMLElement=savedHTMLElement;
+    if(savedWindow===undefined)delete globalThis.window;else globalThis.window=savedWindow;
+  }
+});
+
+test('native rejection and explicit cancel release DOM capture without recursive cancellation',async()=>{
+  const savedHTMLElement=globalThis.HTMLElement,savedWindow=globalThis.window;
+  globalThis.HTMLElement=TestPanel;globalThis.window=new EventTarget();
+  const panel=new TestPanel(),requests=[];let cancels=0,rejectNext=false;
+  const input=createPanelInput(async(_method,args)=>{
+    requests.push(args.samples);
+    if(rejectNext){rejectNext=false;return {events:[],focused:false};}
+    return {events:[]};
+  },{panel:'markup',viewport:'scene',gestureOnly:true,onEvents:()=>{},onCancel:()=>++cancels});
+  const detach=input.attach(panel);let detached=false;
+  try{
+    await tick();rejectNext=true;
+    panel.pointer('pointerdown',1);await tick();
+    assert.deepEqual(panel.released,[1]);assert.equal(panel.captured,null);assert.equal(cancels,2);
+    panel.pointer('pointermove',1);await tick();assert.equal(requests.length,2);
+    panel.pointer('pointerdown',2);await tick();
+    assert.equal(requests.at(-1).length,2);
+    assert.deepEqual(requests.at(-1)[0],{cancel:true});
+    assert.equal(requests.at(-1)[1].buttons,1);
+    input.cancel();await tick();
+    assert.deepEqual(panel.released,[1,2]);assert.equal(cancels,3);
+    panel.pointer('pointerdown',3);await tick();
+    detach();detached=true;await tick();assert.deepEqual(panel.released,[1,2,3]);assert.equal(cancels,4);
+  }finally{
+    if(!detached){detach();await tick();}
     if(savedHTMLElement===undefined)delete globalThis.HTMLElement;else globalThis.HTMLElement=savedHTMLElement;
     if(savedWindow===undefined)delete globalThis.window;else globalThis.window=savedWindow;
   }

@@ -7,6 +7,7 @@
 #include "engine/markup/MarkupFrameKey.h"
 #include "apps/editor/EditorSpeech.h"
 #include "engine/data/Json.h"
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <iterator>
@@ -268,7 +269,9 @@ public:
         for(const auto& sample:samples){
             if(sample.cancel){needsNeutral_=false;admitted.push_back(sample);continue;}
             if(needsNeutral_){
-                if(sample.buttons!=0)continue;
+                // A remap/focus/frame transition must not synthesize a press
+                // from either a held button or a held keyboard action.
+                if(sample.buttons!=0||std::any_of(sample.keys.begin(),sample.keys.end(),[](bool held){return held;}))continue;
                 needsNeutral_=false;
             }
             admitted.push_back(sample);

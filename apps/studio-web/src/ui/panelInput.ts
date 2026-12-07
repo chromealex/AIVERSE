@@ -36,6 +36,7 @@ export class PanelInput {
   private last=0;
   private generation=0;
   private pointerId:number|null=null;
+  private releaseCapture:(()=>void)|null=null;
   private needsReset=false;
   private invoke:PanelInputInvoke;
   private options:PanelInputOptions;
@@ -53,13 +54,18 @@ export class PanelInput {
       if(this.options.gestureOnly&&this.pointerId===null)return;
       this.buttons=e.buttons&7;
       this.push({cancel:false,buttons:this.buttons,...point(e),keys:[...this.held]});
-      if(!this.buttons)this.pointerId=null;
+      if(!this.buttons){this.pointerId=null;this.releaseCapture=null;}
     };
     const down=(e:PointerEvent)=>{
       if(e.pointerType==='touch'&&!e.isPrimary)return;
       if(this.pointerId!==null&&this.pointerId!==e.pointerId)return;
       (element as HTMLElement).focus?.({preventScroll:true});
-      try{element.setPointerCapture(e.pointerId);}catch{if(this.options.gestureOnly){this.cancel();return;}}
+      try{
+        element.setPointerCapture(e.pointerId);
+        this.releaseCapture=()=>{
+          if(element.hasPointerCapture(e.pointerId))element.releasePointerCapture(e.pointerId);
+        };
+      }catch{if(this.options.gestureOnly){this.cancel();return;}}
       this.pointerId=e.pointerId;
       if(e.button!==0||this.options.gestureOnly)e.preventDefault();
       pointer(e);
@@ -117,6 +123,9 @@ export class PanelInput {
   private resetLocal(){
     ++this.generation;
     this.held.clear();this.buttons=0;this.pointerId=null;this.last=0;
+    // Clear ownership first: releasePointerCapture may deliver lostpointercapture.
+    const release=this.releaseCapture;this.releaseCapture=null;
+    try{release?.();}catch{/* pointer already released or element detached */}
     this.options.onCancel?.();
   }
   private push(sample:PanelInputSample){
