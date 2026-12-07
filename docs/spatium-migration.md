@@ -31,6 +31,10 @@ PHYSIS FieldBuckets now delegates to shared `BudgetedPointBuckets<2>`. The new b
 
 WaterQueryIndex now uses the shared integer Bvh2D with four entries per leaf and generation-safe packed IDs. No per-query temporary candidate vector; visit order is tree-dependent but exact water reduction is order-independent (priority, graded surface, packed ID). Infinite oceans and the existing conservative geometry bounds, exact coverage and flow/flood postprocessing remain NEREID-owned. Existing read-phase lifetime and adaptive sampling route unchanged. Standalone BVH visitor parity passes; native NEREID/reference sampling, save/replay and cross-system integration remain unverified. Spherical water and specialized shoreline/flow queries are not included in this migration.
 
+## Stage 16 — Caverns authored influence hybrid
+
+CaveSnapshotSpatialIndex now uses shared BudgetedPointBvh<3,uint32_t> for both stamps and entrances, retaining separate posting budgets, exact overflow AABB pruning, whole-cell local candidates, source ordinal IDs, immutable snapshot identity/revision and original conservative influence bounds. Integer max/min reduction and separate Carve/Fill passes unchanged; existing indexed SDF consumers inherit the migration. dirtyCaveChunks now shares checked bounded integer range enumeration, preserving half-open region semantics and X-fastest order. Actual standalone field/ray/mesh parity passes GCC/Clang and sanitizers. Full native planet/streaming/nav/editor/GPU acceptance pending. Terrain foliage exclusion, terrain streaming and other TerraWeave-specific indices remain candidate migration work.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
