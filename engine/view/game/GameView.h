@@ -708,6 +708,9 @@ public:
     bool sunVsmCheckedReplayEligible(const GameScene&,const MapGrid&,double,uint64_t,uint64_t)const;
     bool submitSunVsmCheckedGeometryReplay(render::Renderer3D&,const GameScene&,
         const MapGrid&,double,uint64_t,uint64_t)const;
+    bool submitSunVsmCheckedResidentReplay(render::Renderer3D&,const GameScene&,
+        const MapGrid&,double,uint64_t,uint64_t,uint64_t view);
+    bool finishSunVsmCheckedResidentReplay(render::Renderer3D&);
     uint64_t sunVsmGeometryRevision()const noexcept{return sunVsmGeometryRevision_;}
     bool sunVsmGeometryPublished()const noexcept{return sunVsmExpectedGeometry_.has_value();}
     // Narrow complete GameView owner: the existing geometry-only mode

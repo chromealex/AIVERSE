@@ -89,14 +89,15 @@ public:
              class AfterScene=std::nullptr_t>
     CameraExecutionResult renderPrepared(const PreparedFrame& frame,
             CameraVisualFrameId id,float dt,SubmitFn&& submit,
-            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
+            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false,
+            const CameraCompletedView& completedView={}) {
         sunVsmFeedback_.beginReplay();
         if(!loaded_ || !id.valid())return {};
         auto visual=makeCameraVisualFrame(frame,id,std::forward<SubmitFn>(submit));
         return host_.render(++frame_,id.seconds,dt,
             [&](const EcsCameraView& camera,Renderer3D& renderer) {
                 (void)visual.submit(camera,renderer);
-            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady,completedView);
     }
     // Optional read-only VSM replay for a host that can certify the exact
     // same immutable caster cohort for a secondary camera. The default
@@ -127,7 +128,8 @@ public:
     CameraExecutionResult renderPreparedWithSunVsmFeedback(const PreparedFrame& frame,
             CameraVisualFrameId id,float dt,const SunVsmAudience& primaryAudience,
             const SunVsmWorldBounds& bounds,uint64_t worldEpoch,SubmitFn&& submit,
-            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false){
+            Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false,
+            const CameraCompletedView& completedView={}){
         return renderPrepared(frame,id,dt,
             [&](const PreparedFrame& prepared,const EcsCameraView& camera,Renderer3D& renderer){
                 SunVsmAudience audience=primaryAudience;
@@ -136,7 +138,7 @@ public:
                    primaryAudience.view!=audience.view&&!camera.camera.obliqueClip)
                     sunVsmFeedback_.attach(renderer,audience,bounds,worldEpoch);
                 submit(prepared,camera,renderer);
-            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady,completedView);
     }
     // Combined explicit route: collect independent receiver demand even
     // when the certificate/lease cannot admit read-only shadow sampling.

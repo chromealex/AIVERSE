@@ -403,6 +403,8 @@ void GeometryScene::shutdown(gfx::Device& dev) {
 static constexpr size_t kSceneSourceVertexBudget=12000000;
 void GeometryScene::load(gfx::Device& dev,const Json& json,const FileReader& read){loadImpl(dev,json,read,{},kSceneSourceVertexBudget);}
 void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const FileReader& read) {
+    if(!sunVsmResidentTickets_.empty())
+        throw std::runtime_error("geometry scene: resident VSM packet CPU detachment pending");
     // The host may call recoverFailedStagesAfterGpuIdle() explicitly when
     // the device becomes responsive. Do not block here or create more GPU
     // work while the retained failure budget is exhausted.

@@ -17,6 +17,7 @@
 #include "CameraHdrResolve.h"
 #include "CameraFrameRecorder.h"
 #include <cstdint>
+#include <functional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -36,6 +37,10 @@ struct CameraExecutionResult {
     std::vector<CameraExecutionDiagnostic> diagnostics;
     size_t submitted=0, skipped=0;
 };
+
+// Optional CPU-owner barrier after all view/post encoders close. The
+// callback may detach consumed CPU references, but must not issue draws.
+using CameraCompletedView=std::function<void(const EcsCameraView&,Renderer3D&)>;
 
 class CameraRenderPipeline {
 public:
@@ -85,7 +90,7 @@ public:
              double seconds,Submit&& submit,PostProvider&& postFor,
              Modifier&& modify,Vec3 renderOrigin={},
              AfterScene&& afterScene=nullptr,CameraPostFxPool* managedAo=nullptr,
-             bool aoCoverageReady=false) {
+             bool aoCoverageReady=false,const CameraCompletedView& completedView={}) {
         CameraExecutionResult result;
         result.plan=scheduler_.buildPlan(world,frame,seconds,renderOrigin);
         // A full-screen view plus explicit viewports/overlays uses isolated
@@ -185,6 +190,7 @@ public:
             renderer_.resolvePostFx(); // no-op without an active post chain
             if(managedAo)managedAo->finishHybridAo(view.entity,renderer_);
             device_.endPass();
+            if(completedView)completedView(view,renderer_);
             if (!device_.gpuHealthy()) {
                 ++result.skipped;
                 result.diagnostics.push_back({view.entity,CameraExecutionIssue::DeviceLost,
@@ -231,7 +237,8 @@ public:
     CameraExecutionResult executeManaged(const World& world,uint64_t frame,
              double seconds,float dt,Submit&& submit,
              CameraRigEvaluator& rigs,CameraPostFxPool& post,
-             Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
+             Vec3 renderOrigin={},AfterScene&& afterScene=nullptr,bool aoCoverageReady=false,
+             const CameraCompletedView& completedView={}) {
         post.bindWorld(world);
         return executeWithPostAndModifier(world,frame,seconds,
             std::forward<Submit>(submit),
@@ -245,7 +252,7 @@ public:
             [&](EcsCameraView& camera,int width,int height) {
                 rigs.apply(world,camera,seconds,dt,renderOrigin);
                 camera.camera=post.prepare(camera,width,height);
-            },renderOrigin,std::forward<AfterScene>(afterScene),&post,aoCoverageReady);
+            },renderOrigin,std::forward<AfterScene>(afterScene),&post,aoCoverageReady,completedView);
     }
     // Explicit non-ECS captures for cubemap faces, stereo eyes, portals,
     // mirrors and one-shot scene previews. The host supplies distinct keys

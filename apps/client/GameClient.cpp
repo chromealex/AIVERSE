@@ -644,6 +644,8 @@ void GameClient::shutdown() {
     ui_.setDynamicTexture("portrait",{},portraitSize_,portraitSize_);
     selectionPortrait_->shutdown();
     portraitModel_->shutdown(*dev_);
+    if(!view_->finishSunVsmCheckedResidentReplay(*r3d_))
+        throw std::runtime_error("LENS resident packet CPU detachment pending at shutdown");
     view_->shutdown(*dev_);
     if(hybridAoHost_&&!hybridAoHost_->shutdown(*dev_)){
         // Cannot release in-flight resources on a borrowed editor device.
@@ -1137,6 +1139,11 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
 #endif
 
 void GameClient::frame(gfx::Device& dev, double dt) {
+    // Retry an exceptional previous-view CPU detachment before live reload
+    // or a new primary submission. Empty ticket list is a no-op.
+    const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);
+    if(!residentReplayReady)
+        std::fprintf(stderr,"[lens vsm] previous resident packet detachment pending; original replay only\n");
 #if !defined(NDEBUG)
     const bool presentationOnly=pausedPresentation_;
 #else
@@ -1857,6 +1864,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         fx_->retainVolumeViews(lensCameras_->host().entities());
         std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> checkedLensPolicy;
         bool checkedLensAttempted=false,checkedLensReplaced=false;
+        const char* residentFlag=std::getenv("AIVERSE_VSM_CHECKED_LENS_STRATA");
+        bool residentReplay=residentReplayReady&&residentFlag&&std::strcmp(residentFlag,"1")==0;
         auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
                 checkedLensPolicy.reset();
@@ -1870,6 +1879,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                        visualId.presentationFrame,sunVsmViewRevision_)){
                     auto policy=renderer.modelRenderPolicyOverrides();
                     policy.lod=policy.multiDraw=policy.gpuAuthored=false;
+                    if(residentReplay)policy.instancing=false;
                     if(snapshot.canSubmitFinalizedModels(policy,true)){
                         checkedLensPolicy.emplace(renderer,policy);
                         auto audience=lensSunVsmPrimary;audience.view=camera.entity.packed();
@@ -1900,8 +1910,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     // enumerated; selected primary STRATA aliases never replay
                     // in the checked lane. Remaining model packets replay once.
                     if(snapshot.canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides(),true)&&
-                       view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
-                           mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_)){
+                       (residentReplay?
+                        view_->submitSunVsmCheckedResidentReplay(renderer,*scene_,
+                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_,camera.entity.packed()):
+                        view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
+                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_))){
                         checkedLensReplaced=true;
                         snapshot.submitGeometry(renderer);
                         // The policy was checked before any scene packets were
@@ -1922,13 +1935,14 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                      render::Renderer3D& renderer,int width,int height) {
                 if(checkedLensAttempted&&std::getenv("AIVERSE_LENS_LOG")){
                     const auto& st=renderer.sunVsmLightingStats();
-                    std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu cached_models=%u\n",
+                    std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu cached_models=%u resident_strata_draws=%llu\n",
                         static_cast<unsigned long long>(camera.entity.packed()),int(checkedLensReplaced),
                         int(st.borrowCohortMatched),int(st.admitted),unsigned(st.borrowCohortResult),
                         st.borrowCohortRecords,st.borrowCohortExclusions,st.borrowCohortCompareUs,
                         st.borrowCohortCpuBytes,
                         static_cast<unsigned long long>(renderer.profile().cameraModelTriangles),
-                        unsigned(renderer.profile().cachedModels));
+                        unsigned(renderer.profile().cachedModels),
+                        static_cast<unsigned long long>(st.residentStrataModelDraws));
                 }
                 checkedLensPolicy.reset();
                 // The already updated particle population is reprojected
@@ -1941,13 +1955,23 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     if(auto* post=lensCameras_->host().postFx().prismaForView(camera.entity))
                         fx_->contributeVolumes(*post,camera.entity.packed());
             };
+        // Only after post resolution, managed AO completion and endPass:
+        // the owner may detach the finished view without revoking the atlas.
+        const render::CameraCompletedView completedLens=[&](const render::EcsCameraView& camera,
+                render::Renderer3D& renderer){
+            if(!view_->finishSunVsmCheckedResidentReplay(renderer)){
+                residentReplay=false;
+                std::fprintf(stderr,"[lens vsm] view=%llu resident packet detachment refused; retaining ownership\n",
+                    static_cast<unsigned long long>(camera.entity.packed()));
+            }
+        };
         // Independent feedback remains active even when the narrow checked
         // replay is refused. Ordinary production cameras are unchanged.
         const auto result=lensSunVsmBounds?
             lensCameras_->renderPreparedWithSunVsmFeedback(*lensModelSnapshot_,visualId,float(dt),
-                lensSunVsmPrimary,*lensSunVsmBounds,lensSunVsmEpoch,submitLens,{},afterLens,secondaryAoCoverage):
+                lensSunVsmPrimary,*lensSunVsmBounds,lensSunVsmEpoch,submitLens,{},afterLens,secondaryAoCoverage,completedLens):
             lensCameras_->renderPrepared(*lensModelSnapshot_,visualId,float(dt),
-                submitLens,{},afterLens,secondaryAoCoverage);
+                submitLens,{},afterLens,secondaryAoCoverage,completedLens);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
                 result.submitted,result.skipped,result.diagnostics.size());

@@ -611,6 +611,14 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     // Final teardown continues to call the blocking shutdown barrier.
     if(!incomingGeometryWarning.empty())warnings_.push_back(incomingGeometryWarning);
     if(incomingGeometryPresent) {
+        // Only the explicit checked fixed-terrain LENS benchmark needs
+        // pre-upload exact leaf proof. No default production activation.
+        const auto enabled=[](const char* key){
+            const char* value=std::getenv(key);return value&&std::string(value)=="1";
+        };
+        geometryScene_->setSunVsmStrataLeafSelectionEnabled(
+            enabled("AIVERSE_VSM_FIXED_TERRAIN")&&enabled("AIVERSE_VSM_CHECKED_LENS")&&
+            enabled("AIVERSE_VSM_CHECKED_LENS_STRATA"));
         // AIVERSE_STRATA_DEBUG: STRATA debug view for acceptance screenshots.
         // "bounds" (cluster boxes), "wire" (cluster triangle edges), "fill"
         // (flat cluster colours); add ",lod" to colour by hierarchy depth.
@@ -1397,6 +1405,17 @@ bool GameView::submitSunVsmCheckedGeometryReplay(Renderer3D& r,const GameScene& 
         r.rejectSunVsmCasterSource();return false;
     }
     return geometryScene_->submitCheckedSunVsmReplay(r,*sunVsmExpectedGeometry_);
+}
+
+bool GameView::submitSunVsmCheckedResidentReplay(Renderer3D& r,const GameScene& scene,
+        const MapGrid& grid,double seconds,uint64_t epoch,uint64_t geometryRevision,uint64_t view){
+    if(!sunVsmCheckedReplayEligible(scene,grid,seconds,epoch,geometryRevision)){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    return geometryScene_->submitCheckedSunVsmResidentReplay(r,*sunVsmExpectedGeometry_,view);
+}
+bool GameView::finishSunVsmCheckedResidentReplay(Renderer3D& r){
+    return geometryScene_->finishCheckedSunVsmResidentReplay(r);
 }
 
 bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envelope,
