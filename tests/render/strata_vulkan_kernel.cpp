@@ -379,6 +379,27 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     read(baseline,[&](const auto& s,auto cb){return adaptive.requestReadback(dev,s,std::move(cb));});
     drain();
     AIVERSE_TEST_CHECK(requested==8&&received==8);
+    // Independent A/B probe: compare both GPU readbacks and the CPU oracle.
+    dev.beginFrame(64,64);
+    AIVERSE_TEST_CHECK(adaptive.beginParityProbe(dev,owner,"vk-spatial",model,asset,
+        instances,view,1,2));
+    AIVERSE_TEST_CHECK(adaptive.parityProbePending());
+    dev.endFrame();
+    SpatialParityReport parity{};
+    for(int i=0;i<16;++i){
+        dev.beginFrame(64,64);
+        parity=adaptive.pollParityProbe(dev,owner,"vk-spatial",model,asset,1,2);
+        dev.endFrame();
+        if(parity.status!=SpatialParityStatus::Pending)break;
+    }
+    AIVERSE_TEST_CHECK(parity.status==SpatialParityStatus::Matched&&
+        parity.legacyRanges==8&&parity.spatialRanges==8&&
+        parity.instanceCount==16&&parity.sourceKey=="vk-spatial"&&
+        !adaptive.parityProbePending());
+    AIVERSE_TEST_CHECK(adaptive.pollParityProbe(dev,owner,"vk-spatial",model,asset,1,3)
+        .status==SpatialParityStatus::None);
+    AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
+    std::cout<<"[strata-vulkan] owned SPATIUM independent A/B probe PASS\n";
     AIVERSE_TEST_CHECK(adaptive.shutdown(dev)&&spatialOwner.shutdown(dev)&&noBudget.shutdown(dev));
     owner.shutdown(dev);releaseModelGeometryPool(dev,model);
     std::cout<<"[strata-vulkan] owned SPATIUM parity PASS cases=8\n";
