@@ -71,7 +71,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3b planned: explicit orthogonal cross-section oriented rail solids and direct POST members; no inferred assembly or safety.",
+      "note": "H15c.3b exact oriented rectangular rail geometry, explicit flight/post ownership; no assembly or runtime activation.",
       "evidence": []
     },
     "architecture": {
@@ -143,7 +143,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Prior 7 native tests passed on 49bf4c5d; new oriented geometry tests pending.",
+      "note": "Actual local Python 7/7 focused tests (4 previous stair parts, 3 new NumPy orientation and ownership); prior native static-box CI 7/7 on 49bf4c5d; full IFC integration not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -162,7 +162,8 @@
         "tests/physics/static_box_persistence.cpp",
         "tests/physics/static_box_registry.cpp",
         "tests/physics/static_box_simulation.cpp",
-        "tools/importers/bim/test_ifc_stair_parts.py"
+        "tools/importers/bim/test_ifc_stair_parts.py",
+        "tools/importers/bim/test_ifc_oriented_box.py"
       ]
     },
     "handoff": {

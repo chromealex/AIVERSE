@@ -8,7 +8,8 @@ from ifc_stair_dimensions import stair_dimensions
 from ifc_stair_geometry import extract_stair_geometry
 from ifc_slab_openings import slab_openings
 from ifc_stair_voids import stair_void_candidates
-from ifc_stair_parts import stair_parts
+from ifc_stair_parts import stair_parts, unique_stair_flights
+from ifc_oriented_box import oriented_box
 
 VERSION = "0.8.5"
 MAX_BYTES = 64 * 1024 * 1024
@@ -192,7 +193,7 @@ def extract(model, placement, unit_scale, np):
         if len(bodies) != 1 or len(bodies[0].Items) != 1:
             raise ValueError("expected one Body solid")
         solid = bodies[0].Items[0]
-        if not solid.is_a("IfcExtrudedAreaSolid") or not solid.SweptArea.is_a("IfcRectangleProfileDef"):
+        if solid.is_a() != "IfcExtrudedAreaSolid" or not solid.SweptArea.is_a("IfcRectangleProfileDef"):
             raise ValueError("unsupported body: expected rectangular extrusion")
         profile = solid.SweptArea
         if profile.ProfileType != "AREA":
@@ -313,11 +314,19 @@ def extract(model, placement, unit_scale, np):
     accepted_stair_ids = {row["id"] for row in out["verticalConnectors"] if row["kind"] == "stairs"}
     stair_owners = {e.id():guid(e) for e in connectors if guid(e) in accepted_stair_ids}
     if stair_owners:
+        aggregates = model.by_type("IfcRelAggregates")
+        occupied = ids | {d["openingId"] for d in out["doors"]} | {v[k] for v in voids for k in ("id","slabId")}
+        flights = unique_stair_flights(aggregates, stair_owners, occupied, guid)
+        flight_by_stair = {owner:flight for owner,flight in flights.values()}
+        for row in out["verticalConnectors"]:
+            if row["id"] in flight_by_stair:
+                row["stairFlightId"] = flight_by_stair[row["id"]]
+        occupied |= set(flight_by_stair.values())
         parts, part_diagnostics = stair_parts(
-            model.by_type("IfcRelAggregates"), stair_owners,
+            aggregates, stair_owners,
             {r.RelatingBuildingElement.id() for r in model.by_type("IfcRelVoidsElement")},
-            ids | {d["openingId"] for d in out["doors"]} |
-            {v[k] for v in voids for k in ("id","slabId")}, prism, guid)
+            occupied, prism, guid,
+            lambda entity: oriented_box(entity, world, placement, np, unit_scale), flights)
         if parts:
             out["stairParts"] = parts
         diagnostics.extend(part_diagnostics)
