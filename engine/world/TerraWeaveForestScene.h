@@ -7,6 +7,7 @@
 #include "engine/render/TerraWeaveForestAdapter.h"
 #include "engine/world/AsyncChunkStream.h"
 #include "engine/world/TerraWeaveExclusions.h"
+#include "engine/spatial/OrderedCellMap.h"
 #include "engine/world/TerraWeaveVegetationSoil.h"
 #include <algorithm>
 #include <atomic>
@@ -626,45 +627,23 @@ public:
         const int64_t radiusSquared=radius*radius;
         std::optional<FoliageInstance> best;
         int64_t bestDist=radiusSquared;
-        for(const auto& [cell,patch]:patches_){
-            if(!patchOverlaps(cell,{xCm-radius,zCm-radius,
-                                    xCm+radius+1,zCm+radius+1}))continue;
-            for(const FoliageInstance& instance:patch) {
-                const int64_t dx=instance.xCm-xCm,dz=instance.zCm-zCm;
-                if(dx<-radius || dx>radius ||
-                   dz<-radius || dz>radius)continue;
-                const int64_t dist=dx*dx+dz*dz;
-                if(dist>bestDist)continue;
-                const auto shown=presentationInstance(instance);
-                if(!shown)continue;
-                if(!best || dist<bestDist ||
-                   (dist==bestDist &&
-                    ForestTreeIdentity{shown->key,shown->speciesId} <
-                    ForestTreeIdentity{best->key,best->speciesId})){
-                    best=*shown;
-                    bestDist=dist;
-                }
-            }
-        }
-        // These are explicit ECS-grown saplings, not present in procedural
-        // scatter patches. Selection/harvest queries must see them too.
-        for(const auto& [id,instance]:recruited_){
-            (void)id;
+        const RectCm region{xCm-radius,zCm-radius,xCm+radius+1,zCm+radius+1};
+        auto consider=[&](const FoliageInstance& instance){
             const int64_t dx=instance.xCm-xCm,dz=instance.zCm-zCm;
-            if(dx<-radius || dx>radius || dz<-radius || dz>radius)
-                continue;
+            if(dx<-radius || dx>radius || dz<-radius || dz>radius)return;
             const int64_t dist=dx*dx+dz*dz;
-            if(dist>bestDist)continue;
+            if(dist>bestDist)return;
             const auto shown=presentationInstance(instance);
-            if(!shown)continue;
+            if(!shown)return;
             if(!best || dist<bestDist ||
                (dist==bestDist &&
                 ForestTreeIdentity{shown->key,shown->speciesId} <
                 ForestTreeIdentity{best->key,best->speciesId})){
-                best=*shown;
-                bestDist=dist;
+                best=*shown;bestDist=dist;
             }
-        }
+        };
+        visitResidentRegion(region,consider);
+        visitRecruitedRegion(region,consider);
         return best;
     }
 
@@ -680,26 +659,19 @@ public:
         if(maxResults==0 || maxResults>100000)
             throw std::invalid_argument("TerraWeave tree query result budget");
         std::vector<FoliageInstance> results;
-        for(const auto& [cell,patch]:patches_){
-            if(!patchOverlaps(cell,region))continue;
-            for(const FoliageInstance& instance:patch){
-                if(!region.contains(instance.xCm,instance.zCm))continue;
-                const auto shown=presentationInstance(instance);
-                if(!shown)continue;
-                if(results.size()==maxResults)
-                    throw std::length_error("TerraWeave tree query result overflow");
-                results.push_back(*shown);
-            }
-        }
-        for(const auto& [id,instance]:recruited_){
-            (void)id;
-            if(!region.contains(instance.xCm,instance.zCm))continue;
+        auto collect=[&](const FoliageInstance& instance,const char* overflow){
+            if(!region.contains(instance.xCm,instance.zCm))return;
             const auto shown=presentationInstance(instance);
-            if(!shown)continue;
-            if(results.size()==maxResults)
-                throw std::length_error("TerraWeave recruited tree query overflow");
+            if(!shown)return;
+            if(results.size()==maxResults)throw std::length_error(overflow);
             results.push_back(*shown);
-        }
+        };
+        visitResidentRegion(region,[&](const FoliageInstance& instance){
+            collect(instance,"TerraWeave tree query result overflow");
+        });
+        visitRecruitedRegion(region,[&](const FoliageInstance& instance){
+            collect(instance,"TerraWeave recruited tree query overflow");
+        });
         std::sort(results.begin(),results.end(),
             [](const FoliageInstance& a,const FoliageInstance& b){
                 if(a.speciesId!=b.speciesId)return a.speciesId<b.speciesId;
@@ -783,11 +755,33 @@ private:
            z<-kWorldLimitCm || z>kWorldLimitCm)
             throw std::out_of_range("TerraWeave tree query world extent");
     }
-    bool patchOverlaps(std::pair<int64_t,int64_t> cell,RectCm region) const {
-        const int64_t side=settings_.chunkSizeCm;
-        const int64_t minX=cell.first*side,minZ=cell.second*side;
-        return minX<region.maxX && minX+side>region.minX &&
-               minZ<region.maxZ && minZ+side>region.minZ;
+    template<class Visitor>
+    void visitResidentRegion(RectCm r,Visitor&& fn)const{
+        spatial::visitOrderedCellMap(patches_,{r.minX,r.minZ},{r.maxX,r.maxZ},
+            settings_.chunkSizeCm,[&](const auto&,const auto& patch){
+                for(const auto& instance:patch)fn(instance);
+            });
+    }
+    template<class Visitor>
+    void visitRecruitedRegion(RectCm r,Visitor&& fn)const{
+        // For wide regions retain the original identity-order scan, avoiding
+        // an unbounded sort/allocation. For local queries use existing chunks
+        // then restore the original identity order before exact filtering.
+        std::array<int64_t,2> lo{},hi{};
+        if(!spatial::boundedCellRange(
+            std::array<int64_t,2>{r.minX,r.minZ},
+            std::array<int64_t,2>{r.maxX-1,r.maxZ-1},
+            settings_.chunkSizeCm,std::min<size_t>(4096,recruitedByChunk_.size()),lo,hi)){
+            for(const auto& [id,instance]:recruited_){(void)id;fn(instance);}
+            return;
+        }
+        std::vector<ForestTreeIdentity> ids;
+        spatial::visitOrderedCellMap(recruitedByChunk_,{r.minX,r.minZ},{r.maxX,r.maxZ},
+            settings_.chunkSizeCm,[&](const auto&,const auto& bucket){
+                ids.insert(ids.end(),bucket.begin(),bucket.end());
+            });
+        std::sort(ids.begin(),ids.end());
+        for(const auto& id:ids)fn(recruited_.at(id));
     }
     std::optional<FoliageInstance> presentationInstance(
             const FoliageInstance& instance) const {
