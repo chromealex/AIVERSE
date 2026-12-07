@@ -129,3 +129,5 @@ Cells are signed lattice indices, not centimetre positions; this block explicitl
 - Stage 44.5f8 (in progress): finite WorldScene complete authored landscape publication and explicit native forest source envelope; partial authored world chunks still refuse until independently certified.
 
 - Stage 44.5f8 source: WorldScene refreshes the finite forest catalog only after all authored chunk terrain/placement sources are published, including the last non-landscape chunk transition. Exact authored revision and forest generation bind the native forest landscape certificate; dirty clearings, terrain replacement, unknown providers and partial world residency refuse. Explicit device/wind envelope overload and one-shot draw receipt compose existing rigid world and independently streamed forest coverage; AO and Luma gates unchanged. General partial authored WorldScene support and GameClient/Studio activation remain pending. Native hashed-world fixture NOT RUN.
+
+- Stage 44.5f9 (in progress): explicit bounded independently verified WorldScene landscape and rigid source catalog; missing authored chunks use existing VSM exclusions rather than whole-view rejection.
