@@ -3906,6 +3906,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_;
     if(localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
        (localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
+       (!localVsmSurfaceRequested_||(lights.count()<=kLocalVsmSurfaceLights&&!lights.staticPointLightsActive()))&&
        dev_->supportsPersistentDepthAtlas()){
         if(!localVsmRegistry_)localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
         const bool registered=localVsmLumaSources_?
@@ -4310,7 +4311,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     gfx::PipelineHandle opaqueMeshPipe=litPipe_;
     auto drawItem = [&](const DrawItem& it,uint32_t mergedIndexCount=0) {
         bool virtualReceiver=false,surfaceReceiver=false;
-        if(surfaceLit.valid()&&it.color.w>=.99f&&
+        // Untagged glossy puddles can also select the water branch in the
+        // ordinary lit shader. Keep them on that established path.
+        if(surfaceLit.valid()&&it.color.w>=.99f&&it.specular<.85f&&
            !(it.flags&(kDrawWaterSurface|kDrawNereidCascade|kDrawUnlit|kDrawNoReceiveShadow))&&
            surfaceLights.fence==dev_->gpuSubmissionFence()){
             if(dev_->setPipelineChecked(surfaceLit)){
