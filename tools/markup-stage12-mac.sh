@@ -6,12 +6,14 @@ bash -n "${BASH_SOURCE[0]}"
 automated_only=0
 with_release=0
 with_mcp=0
+with_bridge_build=0
 for arg in "$@"; do
     case "$arg" in
         --automated-only) automated_only=1 ;;
         --with-release) with_release=1 ;;
         --with-mcp) with_mcp=1 ;;
-        *) echo 'Usage: markup-stage12-mac.sh [--automated-only] [--with-release] [--with-mcp]' >&2; exit 2 ;;
+        --with-bridge-build) with_bridge_build=1 ;;
+        *) echo 'Usage: markup-stage12-mac.sh [--automated-only] [--with-release] [--with-mcp] [--with-bridge-build]' >&2; exit 2 ;;
     esac
 done
 [[ "$(uname -s)" == Darwin ]] || { echo 'MARKUP native acceptance requires macOS and Metal.' >&2; exit 2; }
@@ -93,6 +95,21 @@ if any(n not in cases or cases[n].get('status') in ('notrun','disabled','skipped
 print('Release client compiled; three portable Release fixtures passed (not runtime acceptance).')
 PY
 fi
+if [[ "$with_bridge_build" == 1 ]]; then
+    # Compile code behind AIVERSE_BRIDGE_ORIGIN in a distinct Debug cache.
+    # A reserved invalid hostname and synthetic project hash: compile only,
+    # never launch, pair, upload or contact a service with this build.
+    bridge_build="$root/native-bridge-debug"
+    synthetic_project="$(printf '%064d' 0)"
+    cmake -S . -B "$bridge_build" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+        -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=ON \
+        -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF -DAIVERSE_BUILD_TOOLS=OFF \
+        -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
+        -DAIVERSE_BRIDGE_ORIGIN=https://markup-compile.invalid \
+        -DAIVERSE_BRIDGE_BUILD="$sha" -DAIVERSE_BRIDGE_PROJECT="$synthetic_project"
+    cmake --build "$bridge_build" --config Debug --parallel "$jobs" --target aiverse_client
+    echo 'Bridge-enabled standalone Debug client compiled (synthetic identity, compile only).'
+fi
 if [[ "$with_mcp" == 1 ]]; then
     # Workspace registry and bundled executable are independent of Agent Bridge.
     ctest --test-dir "$build" -C Debug --output-on-failure --no-tests=error \
@@ -111,6 +128,7 @@ PY
     # packages or reuse an actual project/session credential in the runner.
     bridge_python="${AIVERSE_BRIDGE_PYTHON:-python3}"
     "$bridge_python" -B tools/agent_bridge/audit_markup.py
+    "$bridge_python" -B -m unittest discover -s tests/agent_bridge -p 'test_*.py'
 fi
 python3 tools/skills/catalog.py check
 [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=all)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
