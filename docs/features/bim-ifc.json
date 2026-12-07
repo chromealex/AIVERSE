@@ -168,7 +168,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 5a records implementation SHA, actual prior native CI and focused Python results.",
+      "note": "Stage 5b records implementation SHA and actual isolated oriented rail/ownership tests; integration pending.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -183,7 +183,8 @@
         "docs/agent-handoffs/bim-ifc-stage4h.md",
         "docs/agent-handoffs/bim-ifc-stage4i.md",
         "docs/agent-handoffs/bim-ifc-stage4j.md",
-        "docs/agent-handoffs/bim-ifc-stage5a.md"
+        "docs/agent-handoffs/bim-ifc-stage5a.md",
+        "docs/agent-handoffs/bim-ifc-stage5b.md"
       ]
     },
     "documentation": {
