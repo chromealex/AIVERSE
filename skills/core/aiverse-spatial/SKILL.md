@@ -58,3 +58,5 @@ Exact standalone CPU fixture passed GCC/Clang and ASan/UBSan (245 queries). Isol
 
 ## Stage 11 canonical include migration
 The five integer spatial headers live in `engine/spatial/` now. Existing `aiverse::lib::algorithms` types and `AIVERSE::lib_spatial` target are unchanged; old `aiverselib/algorithms/` include paths are removed, not forwarded. EVOLVE uses `AdaptiveSpatial2D` pinned explicitly to the deterministic binary BVH; half-open to inclusive conversion and stable ordinal order are unchanged. Stage 1–10 sections are historical.
+
+View's existing four-side-plane AABB/sphere tests now use `engine/spatial/SpatialPredicates.h` with exact legacy behavior. Keep the conservative float presentation boundary policy separate; do not silently change near/far clipping, candidate order or deterministic authority. See `docs/spatium-migration.md` for current migration status. Use `python3 tools/spatial/audit_queries.py --json` to inventory candidates, and `--check-legacy-includes` to reject removed headers. The isolated migration parity fixture passes GCC/Clang and ASan/UBSan; full native integration is pending.
