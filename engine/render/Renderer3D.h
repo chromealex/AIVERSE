@@ -49,6 +49,7 @@
 #include "MacroSelectedCommands.h"
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupOpaqueCapture.h"
+#include "engine/markup/MarkupReactiveCoverage.h"
 #endif
 #include "MacroSurfaceRayRasterBudget.h"
 #include "MacroTemporalReceivers.h"
@@ -2074,6 +2075,13 @@ public:
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture() {
         return std::exchange(markupOpaqueResult_,{});
     }
+    // Optional read-only capture of an already encoded primary reactive mask.
+    void requestMarkupReactiveCapture(markup::FrameKey frame) {
+        markupReactiveRequest_=frame;markupReactiveResult_.reset();
+    }
+    std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCapture() {
+        return std::exchange(markupReactiveResult_,{});
+    }
 #endif
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
@@ -3270,6 +3278,8 @@ private:
         int width=0,height=0;
     } markupOpaqueRequest_;
     markup::OpaqueMetadataReadback::Ptr markupOpaqueResult_;
+    markup::FrameKey markupReactiveRequest_{};
+    std::shared_ptr<markup::ReactiveCoverage> markupReactiveResult_;
     void captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h);
     bool bindMarkupOpaqueModel(const macro::SelectedOpaqueCommand& command,std::uint32_t token);
 #endif
