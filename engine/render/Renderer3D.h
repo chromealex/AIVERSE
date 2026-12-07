@@ -93,6 +93,7 @@ struct LumaGpuInputPacket;
 struct LumaVsmGpuPacket;
 class SunVsmCasterPages;
 class SunVsmPagePublication;
+class SunVsmCasterRoster;
 struct SunVsmCasterDraw;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
@@ -789,6 +790,10 @@ public:
     // caster cohort (including omitted regions). Receiver-only, no writes.
     bool requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication>,
         const SunVsmAudience&,uint64_t ownerPublication,uint64_t worldEpoch);
+    // Same renderer/fence only. Host certifies complete replay submission;
+    // renderer independently captures and compares exact caster identities.
+    bool requestCheckedBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication>,
+        const SunVsmAudience&,uint64_t ownerPublication,uint64_t worldEpoch,uint64_t alphaEpoch=0);
     // Optional bounded, immutable copy of host-collected secondary demand.
     // Set after primary caster request and before submitting geometry.
     bool setSunVsmSecondaryDemand(const SunVsmSecondaryDemand&);
@@ -896,6 +901,7 @@ public:
         uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
         bool borrowedPages=false,secondaryFeedbackPreservedPrimary=false;
+        bool borrowCohortChecked=false,borrowCohortMatched=false;
         size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
         size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
     };
@@ -2904,6 +2910,7 @@ private:
     bool bindSunVsmReceiverTextures();
     bool sunVsmColourResourcesCurrent()const;
     std::shared_ptr<const SunVsmPagePublication> currentBorrowedSunVsm()const;
+    void collectSunVsmImmediateCasters(SunVsmCasterRoster&);
     gfx::PipelineHandle sunVsmLitPipeline(bool combined=false,bool waterBlend=false);
     gfx::PipelineHandle localVsmSurfaceLitPipeline();
     bool localVsmSurfaceModelCurrent()const;
@@ -3015,7 +3022,7 @@ private:
     ShadowBoundsState sunVsmSourceBounds_{};
     SunVsmAudience sunVsmAudience_{};
     bool sunVsmAudienceChanged_=false;
-    bool sunVsmBorrowRequested_=false;
+    bool sunVsmBorrowRequested_=false,sunVsmBorrowChecked_=false,sunVsmBorrowMatched_=false;
     std::weak_ptr<const SunVsmPagePublication> sunVsmBorrowed_;
     uint64_t sunVsmBorrowOwner_=0,sunVsmBorrowEpoch_=0;
     uint64_t sunVsmFeedbackEpoch_=0;

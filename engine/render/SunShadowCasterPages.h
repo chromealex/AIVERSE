@@ -412,6 +412,62 @@ private:
     bool sealed_=false;
 };
 
+// Exact bounded CPU depth identity. This is intentionally not a hash and
+// does not certify that the host enumerated all source owners. A host must
+// independently certify completeness for each replay. No GPU sidecars escape.
+class SunVsmCasterCohort {
+    std::vector<SunVsmCasterDraw> draws_;
+    std::vector<std::array<float,6>> exclusions_;
+    uint64_t fence_=0;
+    bool valid_=false;
+    static std::array<float,6> boxKey(const SunVsmWorldBounds& b){
+        return {b.lo.x,b.lo.y,b.lo.z,b.hi.x,b.hi.y,b.hi.z};
+    }
+    static bool eligible(const SunVsmCasterDraw& d,uint64_t fence){
+        return d.valid()&&(d.layout!=SunVsmCasterLayout::Terrain||
+            (d.terrainFixedBase&&d.terrainFence==fence));
+    }
+public:
+    bool capture(const SunVsmCasterRoster& roster,uint64_t fence){
+        valid_=false;draws_.clear();exclusions_.clear();fence_=0;
+        if(!fence||!roster.stats().complete||roster.stats().refusal!=SunVsmCasterRefusal::None||
+           roster.draws().size()>kSunVsmMaxCasters||
+           roster.excludedWorldBounds().size()>kSunVsmMaxExcludedBounds)return false;
+        for(const auto& d:roster.draws())if(!eligible(d,fence))return false;
+        try{
+            draws_.assign(roster.draws().begin(),roster.draws().end());
+            for(auto& d:draws_)d.strataLeaves={};
+            std::sort(draws_.begin(),draws_.end());
+            for(const auto& b:roster.excludedWorldBounds()){
+                if(!b.valid())return false;
+                exclusions_.push_back(boxKey(b));
+            }
+            std::sort(exclusions_.begin(),exclusions_.end());
+        }catch(...){draws_.clear();exclusions_.clear();return false;}
+        fence_=fence;valid_=true;return true;
+    }
+    bool valid()const noexcept{return valid_;}
+    bool matches(const SunVsmCasterRoster& candidate,uint64_t fence)const{
+        if(!valid_||fence!=fence_||candidate.stats().refusal!=SunVsmCasterRefusal::None||
+           candidate.draws().size()!=draws_.size()||
+           candidate.excludedWorldBounds().size()!=exclusions_.size())return false;
+        for(const auto& d:candidate.draws())if(!eligible(d,fence))return false;
+        try{
+            std::vector<const SunVsmCasterDraw*> sorted;sorted.reserve(draws_.size());
+            for(const auto& d:candidate.draws())sorted.push_back(&d);
+            std::sort(sorted.begin(),sorted.end(),[](auto x,auto y){return *x<*y;});
+            for(size_t i=0;i<draws_.size();++i)
+                if(draws_[i]<*sorted[i]||*sorted[i]<draws_[i])return false;
+            std::vector<std::array<float,6>> boxes;boxes.reserve(exclusions_.size());
+            for(const auto& b:candidate.excludedWorldBounds()){
+                if(!b.valid())return false;
+                boxes.push_back(boxKey(b));
+            }
+            std::sort(boxes.begin(),boxes.end());return boxes==exclusions_;
+        }catch(...){return false;}
+    }
+};
+
 // Bias the first domain's quota using last-frame demand and current exact
 // invalidation. The second domain gets the first's unused job budget in
 // this frame. Keep a minimum share when both domains might need new pages.
@@ -467,6 +523,7 @@ public:
     uint64_t ownerPublication=0;
     SunVsmProjection projection{};
     SunVsmDepthBinding binding{};
+    SunVsmCasterCohort cohort{};
     bool readable(const gfx::Device& d,const SunVsmAudience& consumer,
             uint64_t owner,uint64_t epoch)const noexcept{
         return live_&&device==&d&&d.gpuHealthy()&&binding.valid()&&projection.valid()&&
@@ -677,6 +734,9 @@ public:
         auto next=std::make_shared<SunVsmPagePublication>();
         next->device=&device;next->ownerPublication=ownerPublication;
         next->projection=encoded;next->binding=binding;next->live_=true;
+        // A camera-dependent terrain publication is still usable by the
+        // legacy externally-certified lane, never the checked cohort lane.
+        (void)next->cohort.capture(roster_,binding.frameFence);
         revokePublication();publication_=std::move(next);return publication_;
     }
     // Diagnostic readback only, not a shader binding.

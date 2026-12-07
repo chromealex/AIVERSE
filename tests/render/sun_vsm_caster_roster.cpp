@@ -237,6 +237,39 @@ void nativeTerrainLodSelection(){
     AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(0,4,[](int){return false;})==-1);
     AIVERSE_TEST_CHECK(sunVsmTerrainResidentLevel(4,4,coarse)==-1);
 }
+void sharedCasterCohort(){
+    SunVsmProjectionTracker tracker;
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto& p=tracker.projection();
+    auto a=record(1,0,true),b=record(2,1,false);
+    const SunVsmWorldBounds x{{1,1,1},{2,2,2}},y{{3,3,3},{4,4,4}};
+    SunVsmCasterRoster primary,secondary;
+    primary.begin();
+    AIVERSE_TEST_CHECK(primary.add(a)&&primary.add(b)&&primary.exclude(x)&&primary.exclude(y)&&primary.seal(p,envelope,true));
+    SunVsmCasterCohort cohort;
+    AIVERSE_TEST_CHECK(cohort.capture(primary,10)&&cohort.valid());
+    secondary.begin();
+    AIVERSE_TEST_CHECK(secondary.add(b)&&secondary.add(a)&&secondary.exclude(y)&&secondary.exclude(x));
+    AIVERSE_TEST_CHECK(cohort.matches(secondary,10)&&!cohort.matches(secondary,11));
+    secondary.refuse(SunVsmCasterRefusal::Incomplete);
+    AIVERSE_TEST_CHECK(!cohort.matches(secondary,10));
+    secondary.begin();AIVERSE_TEST_CHECK(secondary.add(a)&&secondary.add(b)&&secondary.exclude(x));
+    AIVERSE_TEST_CHECK(!cohort.matches(secondary,10));
+    secondary.begin();++b.geometryRevision;
+    AIVERSE_TEST_CHECK(secondary.add(a)&&secondary.add(b)&&secondary.exclude(x)&&secondary.exclude(y));
+    AIVERSE_TEST_CHECK(!cohort.matches(secondary,10));
+    auto terrain=record(3,0,false);terrain.layout=SunVsmCasterLayout::Terrain;
+    terrain.sourceGeneration=1;terrain.terrainVertexCount=4;terrain.terrainFence=10;
+    terrain.terrainMorph={0,5,0,10,20};
+    primary.begin();AIVERSE_TEST_CHECK(primary.add(terrain)&&primary.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(!cohort.capture(primary,10)&&!cohort.valid());
+    terrain.terrainFixedBase=true;terrain.staticCaster=true;terrain.terrainMorph={0,0,0,1e9f,2e9f};
+    primary.begin();AIVERSE_TEST_CHECK(primary.add(terrain)&&primary.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(cohort.capture(primary,10));
+    secondary.begin();AIVERSE_TEST_CHECK(secondary.add(terrain)&&cohort.matches(secondary,10));
+    ++terrain.terrainFence;secondary.begin();AIVERSE_TEST_CHECK(secondary.add(terrain)&&!cohort.matches(secondary,10));
+}
 void nativeTerrainIdentity(){
     auto a=record(1,0,false);
     a.layout=SunVsmCasterLayout::Terrain;a.sourceGeneration=1;
@@ -890,7 +923,7 @@ void run(){
 }
 }
 int main(){
-    try{bakedActorBounds();morphActorBounds();skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{bakedActorBounds();morphActorBounds();skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();sharedCasterCohort();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }

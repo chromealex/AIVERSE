@@ -160,6 +160,28 @@ public:
                 submit(prepared,camera,renderer);
             },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
+    // Checked replay requires independently complete source submission
+    // and matching actual renderer records. No default host activation.
+    template<class PreparedFrame,class SubmitFn,class Certify,
+             class AfterScene=std::nullptr_t>
+    CameraExecutionResult renderPreparedWithCheckedSunVsm(const PreparedFrame& frame,
+            CameraVisualFrameId id,float dt,
+            std::weak_ptr<const SunVsmPagePublication> publication,
+            const SunVsmAudience& primaryAudience,const SunVsmWorldBounds& bounds,uint64_t worldEpoch,
+            uint64_t alphaEpoch,SubmitFn&& submit,Certify&& certify,Vec3 renderOrigin={},
+            AfterScene&& afterScene=nullptr,bool aoCoverageReady=false){
+        return renderPreparedWithSunVsmFeedback(frame,id,dt,primaryAudience,bounds,worldEpoch,
+            [&](const PreparedFrame& prepared,const EcsCameraView& camera,Renderer3D& renderer){
+                SunVsmAudience audience=primaryAudience;
+                audience.view=camera.entity.packed();audience.layers=camera.visibilityMask;
+                if(id.valid()&&!aoCoverageReady&&!camera.camera.obliqueClip&&
+                   primaryAudience.sameAudience(audience)&&audience.unrestricted()&&
+                   primaryAudience.view!=audience.view&&certify(prepared,camera,id))
+                    renderer.requestCheckedBorrowedSunVsmLighting(publication,audience,
+                        id.presentationFrame,worldEpoch,alphaEpoch);
+                submit(prepared,camera,renderer);
+            },renderOrigin,std::forward<AfterScene>(afterScene),aoCoverageReady);
+    }
     // Call inside the next GPU frame, before the primary caster update.
     SunVsmSecondaryDemand collectSunVsmSecondaryDemand(const SunVsmProjection& primary){
         return sunVsmFeedback_.collect(primary);

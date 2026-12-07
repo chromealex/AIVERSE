@@ -385,6 +385,7 @@ void Renderer3D::shutdown() {
     sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
     sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
+    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
     if(sunVsmTerrainPipe_.valid())dev_->destroyPipeline(sunVsmTerrainPipe_);
@@ -659,6 +660,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
     sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
+    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
@@ -916,6 +918,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
     sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
     sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
+    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
     if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
@@ -1102,8 +1105,20 @@ bool Renderer3D::requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePub
     return true;
 }
 
+bool Renderer3D::requestCheckedBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication> source,
+        const SunVsmAudience& audience,uint64_t ownerPublication,uint64_t worldEpoch,uint64_t alphaEpoch){
+    auto publication=source.lock();
+    if(!dev_||!publication||!publication->cohort.valid()||!sunVsmCasterPages_||
+       !sunVsmCasterPages_->sameFenceOwner(*dev_)||modelLodEnabled_||
+       !requestBorrowedSunVsmLighting(source,audience,ownerPublication,worldEpoch))return false;
+    sunVsmBorrowChecked_=true;sunVsmBorrowMatched_=false;
+    sunVsmCasterEpoch_=worldEpoch;sunVsmAlphaEpoch_=alphaEpoch;
+    // Reuse the reset write-side CPU roster, but never update/allocate atlas.
+    sunVsmCasterCollecting_=true;return true;
+}
+
 std::shared_ptr<const SunVsmPagePublication> Renderer3D::currentBorrowedSunVsm()const{
-    if(!sunVsmBorrowRequested_||!dev_||sunVsmAudienceChanged_||
+    if(!sunVsmBorrowRequested_||(sunVsmBorrowChecked_&&!sunVsmBorrowMatched_)||!dev_||sunVsmAudienceChanged_||
        sunVsmAudience_.layers!=visibilityMask_||!dev_->gpuHealthy())return {};
     auto source=sunVsmBorrowed_.lock();
     if(!source||!source->readable(*dev_,sunVsmAudience_,sunVsmBorrowOwner_,sunVsmBorrowEpoch_)||
@@ -1437,31 +1452,7 @@ gfx::PipelineHandle Renderer3D::localVsmSurfaceLitPipeline(){
     p.label="local VSM 3D mesh receiver";
     localVsmSurfacePipe_=dev_->createPipeline(p);return localVsmSurfacePipe_;
 }
-void Renderer3D::renderSunVsmCasterPages() {
-    // No writes/suspension of the primary owner during read-only camera
-    // replay. A rejected lease simply leaves conventional receivers active.
-    if(sunVsmBorrowRequested_){if(localVsmCasterPages_)localVsmCasterPages_->suspend();return;}
-    if(!sunVsmCasterPages_)return;
-    if(sunVsmSecondaryFeedbackPrepared_&&!sunVsmCasterRequested_&&!localVsmCasterRequested_&&
-       dev_&&sunVsmCasterPages_->sameFenceOwner(*dev_)){
-        if(localVsmCasterPages_)localVsmCasterPages_->suspend();
-        sunVsmLightingStats_.secondaryFeedbackPreservedPrimary=true;
-        return;
-    }
-    const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
-        !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&sunVsmAudience_.layers==visibilityMask_&&
-        quality_==ShadowQuality::High;
-    const bool directional=common&&!localVsmOnly_&&sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&
-        sunVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
-        sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_&&
-        sunVsmReceiverFeedback_->projection().audience==sunVsmAudience_;
-    const bool local=common&&localVsmCasterRequested_&&localVsmRegistry_&&
-        localVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
-        ((localVsmLumaSources_||localVsmSurfaceRequested_)?(localVsmFeedbackPrepared_&&localVsmFeedback_):localVsmGroundPrepared_);
-    if(!local&&localVsmCasterPages_)localVsmCasterPages_->suspend();
-    if(!directional&&!local){sunVsmCasterPages_->suspend();return;}
-    sunVsmCasterRequested_=false;localVsmCasterRequested_=false;
-    auto& roster=sunVsmCasterPages_->roster();
+void Renderer3D::collectSunVsmImmediateCasters(SunVsmCasterRoster& roster){
     // The unversioned custom shadow callbacks can submit arbitrary depth;
     // never publish a partial shadow map if they are present.
     if(!customShadow_.empty()||hasUnqualifiedSunVsmOpaque())
@@ -1488,6 +1479,48 @@ void Renderer3D::renderSunVsmCasterPages() {
         }
         if(!roster.add(std::move(record)))break;
     }
+}
+void Renderer3D::renderSunVsmCasterPages() {
+    // No writes/suspension of the primary owner during read-only camera
+    // replay. A rejected lease simply leaves conventional receivers active.
+    if(sunVsmBorrowRequested_){
+        if(localVsmCasterPages_)localVsmCasterPages_->suspend();
+        if(sunVsmBorrowChecked_){
+            sunVsmLightingStats_.borrowCohortChecked=true;
+            const auto publication=sunVsmBorrowed_.lock();
+            if(dev_&&publication&&sunVsmCasterPages_&&!sunVsmAudienceChanged_&&
+               !modelLodEnabled_&&!modelMultiDrawEnabled_&&!gpuAuthoredDrawEnabled_&&
+               publication->readable(*dev_,sunVsmAudience_,sunVsmBorrowOwner_,sunVsmBorrowEpoch_)){
+                auto& roster=sunVsmCasterPages_->roster();
+                collectSunVsmImmediateCasters(roster);
+                sunVsmBorrowMatched_=publication->cohort.matches(roster,dev_->gpuSubmissionFence());
+            }
+            sunVsmLightingStats_.borrowCohortMatched=sunVsmBorrowMatched_;
+        }
+        return;
+    }
+    if(!sunVsmCasterPages_)return;
+    if(sunVsmSecondaryFeedbackPrepared_&&!sunVsmCasterRequested_&&!localVsmCasterRequested_&&
+       dev_&&sunVsmCasterPages_->sameFenceOwner(*dev_)){
+        if(localVsmCasterPages_)localVsmCasterPages_->suspend();
+        sunVsmLightingStats_.secondaryFeedbackPreservedPrimary=true;
+        return;
+    }
+    const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
+        !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&sunVsmAudience_.layers==visibilityMask_&&
+        quality_==ShadowQuality::High;
+    const bool directional=common&&!localVsmOnly_&&sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&
+        sunVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
+        sunVsmReceiverFeedback_->projection().worldEpoch==sunVsmCasterEpoch_&&
+        sunVsmReceiverFeedback_->projection().audience==sunVsmAudience_;
+    const bool local=common&&localVsmCasterRequested_&&localVsmRegistry_&&
+        localVsmFeedbackEpoch_==sunVsmCasterEpoch_&&
+        ((localVsmLumaSources_||localVsmSurfaceRequested_)?(localVsmFeedbackPrepared_&&localVsmFeedback_):localVsmGroundPrepared_);
+    if(!local&&localVsmCasterPages_)localVsmCasterPages_->suspend();
+    if(!directional&&!local){sunVsmCasterPages_->suspend();return;}
+    sunVsmCasterRequested_=false;localVsmCasterRequested_=false;
+    auto& roster=sunVsmCasterPages_->roster();
+    collectSunVsmImmediateCasters(roster);
     // Same production opaque sun-shadow VS and depth bias, specialized
     // only for the existing ModelVertex layout and double-sided material.
     // Do not call ordinary renderModels(0): that queue is camera/LOD culled.

@@ -261,17 +261,32 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
                 AIVERSE_TEST_CHECK(!renderer.requestBorrowedSunVsmLighting(weak,secondary,72,1));
                 AIVERSE_TEST_CHECK(!renderer.requestBorrowedSunVsmLighting(weak,secondary,71,2));
-                AIVERSE_TEST_CHECK(renderer.requestBorrowedSunVsmLighting(weak,secondary,71,1));
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(weak,secondary,71,1));
                 AIVERSE_TEST_CHECK(!renderer.requestSunVsmCasterPages(1,0,split));
                 submit();renderer.render(output,&prisma);
                 const auto stats=renderer.sunVsmLightingStats();
-                AIVERSE_TEST_CHECK(stats.admitted&&stats.borrowedPages&&stats.meshDraws>0&&stats.modelDraws>0);
+                AIVERSE_TEST_CHECK(stats.admitted&&stats.borrowedPages&&stats.meshDraws>0&&stats.modelDraws>0&&
+                    stats.borrowCohortChecked&&stats.borrowCohortMatched);
                 const auto* owner=renderer.sunVsmCasterPages();
                 AIVERSE_TEST_CHECK(owner&&owner->stats().depth.pagesRendered==0&&
                     owner->stats().dynamicDepth.pagesRendered==0);
                 AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
                 AIVERSE_TEST_CHECK(renderer.publishSunVsmForViews(71).expired());
                 renderer.resolvePrisma();gpu.endPass();
+
+                // An extra actual caster changes the exact depth cohort.
+                // The same lease stays live, but this consumer must fall back.
+                renderer.beginScene(shifted,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(weak,secondary,71,1));
+                submit();
+                ModelDraw extra;extra.model=model.get();extra.persistentId=9;
+                extra.world=mat4::translate({0,0,2});renderer.drawModel(extra);
+                renderer.render(output,&prisma);
+                const auto mismatch=renderer.sunVsmLightingStats();
+                AIVERSE_TEST_CHECK(mismatch.borrowCohortChecked&&!mismatch.borrowCohortMatched&&
+                    !mismatch.admitted&&!mismatch.borrowedPages);
+                renderer.resolvePrisma();gpu.endPass();
+                AIVERSE_TEST_CHECK(lease->readable(gpu,secondary,71,1));
 
                 // Revocation must reach even a retained strong reference.
                 renderer.beginScene(camera,W,H);renderer.discardSceneSubmission();
