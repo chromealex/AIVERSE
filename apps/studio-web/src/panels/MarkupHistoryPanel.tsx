@@ -1,15 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult } from '../types';
+import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun } from '../types';
 import { StudioAlert, StudioButton, StudioEmptyState, StudioField, StudioInput, StudioSelect, StudioTextarea } from '../ui';
 import { filterMarkupHistory, type MarkupArchiveFilter } from './markupHistoryFilter';
 import './MarkupHistoryPanel.css';
 
 type OpenRecord={id:string;surface:'game'|'scene';text:string;image:string;finalImage?:string};
-type Action='historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview';
+type Action='historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview'|'historyAgentRuns';
 type AgentReview={recordId:string;id:string;prompt:string};
 const isId=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const isImage=(value:unknown):value is string=>typeof value==='string'&&value.startsWith('data:image/png;base64,');
+function runLabel(run:StudioMarkupAgentRun):string {
+  if(run.running)return 'Running in this Studio';
+  switch(run.state){
+    case 'prepared':return 'Start not confirmed';
+    case 'submitted':return 'Submitted · exit not recorded';
+    case 'refused':return 'Start refused';
+    case 'exited':return run.exitCode===0?'Process exited (0) · visual verification pending':
+      'Process exited ('+String(run.exitCode)+') · review required';
+  }
+}
 function openRecord(result:StudioMarkupHistoryResult,id:string):OpenRecord {
   if(result.historyId!==id||(result.historySurface!=='game'&&result.historySurface!=='scene')||
     typeof result.text!=='string'||!isImage(result.image)||
@@ -25,6 +35,8 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   const [agentReview,setAgentReview]=useState<AgentReview|null>(null);
   const [agentClient,setAgentClient]=useState<'codex'|'claude-code'>('codex');
   const [submitted,setSubmitted]=useState(false);
+  const [agentRuns,setAgentRuns]=useState<StudioMarkupAgentRun[]>([]);
+  const [journalWarning,setJournalWarning]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [loaded,setLoaded]=useState(false);
   const generation=useRef(0);
@@ -32,7 +44,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   useEffect(()=>{
     const token=++generation.current;
     pending.current=false;
-    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setLoaded(false);setError('');setMessage('');
+    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setJournalWarning('');setLoaded(false);setError('');setMessage('');
     if(project&&connected){
       pending.current=true;setBusy(true);
       void invoke('studio.markupHistory',{expectedProject:project,action:'historyList'})
@@ -52,7 +64,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     if(action!=='historyList'&&!isId(id))return;
     const token=generation.current;
     pending.current=true;setBusy(true);setError('');setMessage('');
-    if(action==='historyOpen')setRecord(null);
+    if(action==='historyOpen'){setRecord(null);setAgentRuns([]);setJournalWarning('');}
     if(action==='historyOpen'||action==='historyList'||action==='historyDelete'||action==='historyAgentReview'){
       setAgentReview(null);setSubmitted(false);
     }
@@ -66,8 +78,11 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
         const next=result.history.slice(0,32).filter(row=>isId(row.id));
         setRows(next);setLoaded(true);
         setRecord(old=>old&&next.some(row=>row.id===old.id&&row.surface!=='invalid')?old:null);
-      }else if(action==='historyOpen'){
-        setRecord(openRecord(result,id));
+      }else if(action==='historyOpen'||action==='historyAgentRuns'){
+        if(action==='historyOpen')setRecord(openRecord(result,id));
+        if(result.historyId!==id)throw Error('MARKUP agent run scope changed');
+        setAgentRuns(Array.isArray(result.agentRuns)?result.agentRuns.slice(0,128):[]);
+        setJournalWarning(result.agentJournalWarning??'');
       }else if(action==='historyAgentReview'){
         if(result.historyId!==id||typeof result.agentReviewId!=='string'||!result.agentReviewId||
            typeof result.agentPrompt!=='string'||!result.agentPrompt||
@@ -92,9 +107,19 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
         historyId:review.recordId,agentReviewId:review.id,client:agentClient});
       if(token!==generation.current)return;
       if(!result.cancelled){
-        if(result.agentSubmitted!==true||result.historyId!==review.recordId)
+        if(result.agentSubmitted!==true||result.historyId!==review.recordId||
+           typeof result.agentRunId!=='string'||!/^[0-9a-f]{32}$/.test(result.agentRunId))
           throw Error('Agent submission could not be confirmed');
         setSubmitted(true);setMessage(result.message??'Request submitted; verification pending.');
+        setJournalWarning(result.agentJournalWarning??'');
+        // Status is read back from the journal, never inferred from submission.
+        try{
+          const next=await invoke('studio.markupHistory',{expectedProject:project,action:'historyAgentRuns',historyId:review.recordId});
+          if(token===generation.current&&next.historyId===review.recordId){
+            setAgentRuns(Array.isArray(next.agentRuns)?next.agentRuns.slice(0,128):[]);
+            if(next.agentJournalWarning)setJournalWarning(next.agentJournalWarning);
+          }
+        }catch{if(token===generation.current)setJournalWarning('Agent was submitted; journal refresh failed. Do not retry automatically.');}
       }
     }catch(e){if(token===generation.current)setError(String(e));}
     finally{if(token===generation.current){setAgentReview(null);pending.current=false;setBusy(false);}}
@@ -143,6 +168,20 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
             {record.finalImage&&<figure><figcaption>Final · verified result or restored frame</figcaption><img src={record.finalImage} alt="Archived verified final MARKUP frame"/></figure>}
           </div>
           <StudioTextarea aria-label="Archived feedback text" readOnly rows={10} value={record.text}/>
+          <div className="au-stack">
+            <div className="au-row markup-history__actions">
+              <strong>Agent run history</strong>
+              <StudioButton size="sm" disabled={busy} onClick={()=>void run('historyAgentRuns',record.id)}>Refresh runs</StudioButton>
+              <StudioButton size="sm" disabled={busy} onClick={showAgent}>Open Agent panel</StudioButton>
+            </div>
+            {journalWarning&&<StudioAlert tone="warning">{journalWarning}</StudioAlert>}
+            {!agentRuns.length&&!journalWarning&&<span className="markup-history__hint">No recorded agent runs.</span>}
+            {agentRuns.map(run=><div key={run.id} className="au-stack">
+              <strong>{run.client} · {run.id.slice(0,12)}</strong>
+              <span>{runLabel(run)}</span>
+            </div>)}
+            <span className="markup-history__hint">Process exit is not evidence that the defect is fixed. Archived run IDs are local, not provider task IDs.</span>
+          </div>
           {agentReview?.recordId===record.id&&<div className="au-stack">
             <StudioAlert>Review the exact request before sending. Only this archived text is included; images must be shared separately using the exported bundle.</StudioAlert>
             <StudioTextarea aria-label="Reviewed MARKUP agent request" readOnly rows={12} value={agentReview.prompt}/>

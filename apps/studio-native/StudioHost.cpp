@@ -68,7 +68,7 @@ namespace fs = std::filesystem;
 
 namespace {
 std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p);
-StudioMarkupHistory localMarkupHistory(const std::string& project) {
+fs::path localMarkupDirectory(const std::string& project) {
     // The local path is used only to derive a private namespace; never returned
     // or persisted as feedback metadata. Manifest edits do not change history.
     if(project.empty())throw std::runtime_error("Open a project before using MARKUP history");
@@ -83,7 +83,30 @@ StudioMarkupHistory localMarkupHistory(const std::string& project) {
     folder/=StudioMarkupHistory::digest(canonical.generic_string());
     fs::create_directory(folder,ec);
     if(ec||!platform::plainDirectory(folder))throw std::runtime_error("MARKUP project history unavailable");
-    return StudioMarkupHistory(std::move(folder));
+    return folder;
+}
+StudioMarkupHistory localMarkupHistory(const std::string& project) {
+    return StudioMarkupHistory(localMarkupDirectory(project));
+}
+fs::path localMarkupAgentDirectory(const std::string& project) {
+    auto folder=localMarkupDirectory(project)/"agent-runs";
+    std::error_code ec;
+    fs::create_directory(folder,ec);
+    if(ec||!platform::plainDirectory(folder))throw std::runtime_error("MARKUP agent journal unavailable");
+    return folder;
+}
+Json markupAgentRuns(const std::string& project,const std::string& feedback,const std::string& running) {
+    Json rows=Json::array();
+    const StudioMarkupAgentJournal journal(localMarkupAgentDirectory(project));
+    for(const auto& run:journal.list(feedback)){
+        Json row=Json::object();
+        row.set("id",Json::string(run.id));row.set("client",Json::string(run.client));
+        row.set("state",Json::string(StudioMarkupAgentJournal::stateName(run.state)));
+        row.set("running",Json::fromBool(run.id==running));
+        if(run.state==StudioMarkupAgentJournal::State::Exited)row.set("exitCode",Json::number(int64_t(run.exitCode)));
+        rows.push(std::move(row));
+    }
+    return rows;
 }
 Json markupHistoryRead(const std::string& project,const Json& params) {
     auto history=localMarkupHistory(project);
@@ -6216,8 +6239,17 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 project==session_->workspace().project.dir;
         };
         if(!current())return answer([&]()->Json{throw std::runtime_error("MARKUP history project changed");});
-        if(action=="historyList"||action=="historyOpen")
-            return answer([&]{return markupHistoryRead(project,params);});
+        if(action=="historyList")return answer([&]{return markupHistoryRead(project,params);});
+        if(action=="historyOpen"||action=="historyAgentRuns")return answer([&]{
+            Json result=Json::object();
+            if(action=="historyOpen")result=markupHistoryRead(project,params);
+            else{(void)localMarkupHistory(project).load(id);result.set("historyId",Json::string(id));}
+            try{
+                session_->pollMarkupAgentOutcome();
+                result.set("agentRuns",markupAgentRuns(project,id,session_->markupAgentRunningId()));
+            }catch(...){result.set("agentJournalWarning",Json::string("Local agent run journal unavailable."));}
+            return result;
+        });
         if(!sender||!senderFocused||!params["historyId"].isString()||!StudioMarkupHistory::validId(id))
             return answer([&]()->Json{throw std::runtime_error("Select a local MARKUP record in the focused Studio panel");});
         if(action=="historyDelete")return answer([&]{
@@ -6267,11 +6299,8 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             request.set("id",req["id"]);request.set("method",Json::string("studio.agentStart"));
             start.set("expectedProject",Json::string(project));start.set("client",Json::string(client));
             start.set("prompt",Json::string(prompt));request.set("params",std::move(start));
-            // Reuse the sole agent runner, CLI validation, MCP and history owner.
-            const auto reply=session_->dispatch(request);
-            if(reply.has("error"))throw std::runtime_error(reply.getStr("error","Agent start refused"));
-            if(!reply["result"].isObject())throw std::runtime_error("Agent runner did not return status");
-            result.set("agentSubmitted",Json::fromBool(true));
+            // Reuse the sole agent runner; native-only journal admission happens before launch.
+            result=session_->startMarkupAgent(request,localMarkupAgentDirectory(project),id);
             result.set("historyId",Json::string(id));
             result.set("message",Json::string("MARKUP request submitted to the Studio agent. Visual verification is still pending."));
             sendEvent("agent.changed","");
