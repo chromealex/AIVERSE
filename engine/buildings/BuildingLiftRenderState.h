@@ -120,7 +120,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);assets_={};authoredModels_.clear();
     }
     void clear(){
-        std::lock_guard<std::mutex> lock(mutex_);assets_={};frame_={};
+        std::lock_guard<std::mutex> lock(mutex_);assets_={};frame_={};authoredModels_.clear();authoredFrame_.reset();
     }
 private:
     mutable std::mutex mutex_;
