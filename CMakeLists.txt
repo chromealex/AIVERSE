@@ -3809,6 +3809,15 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
         add_test(NAME building_native_world_lockstep
             COMMAND aiverse_building_world_example ${PROJECT_SOURCE_DIR} --lockstep)
         set_tests_properties(building_native_world_lockstep PROPERTIES LABELS "ECS;NETWORK;PERSISTENCE")
+        if(TARGET aiverse_building_lift_authored_ecs_test)
+            add_executable(aiverse_building_authored_world_test tests/building_authored_world_test.cpp)
+            target_link_libraries(aiverse_building_authored_world_test PRIVATE
+                AIVERSE::lib_building_style aiverse_engine aiverse_world aiverse_models aiverse_zstd_dec aiverse_net_replica)
+            add_test(NAME building_authored_world COMMAND aiverse_building_authored_world_test
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+            set_tests_properties(building_authored_world PROPERTIES
+                FIXTURES_REQUIRED authored_lift_collision LABELS "BIM;ECS;PERSISTENCE")
+        endif()
     endif()
     # Runtime functional modules (doors, gates, operable windows, roof):
     # open/close/toggle with speed on the real Simulation + collision + nav.
