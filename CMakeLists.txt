@@ -4420,7 +4420,7 @@ if(AIVERSE_BUILD_STRATA)
             add_executable(aiverse_strata_vulkan_kernel_tests
                 tests/render/strata_vulkan_kernel.cpp)
             target_link_libraries(aiverse_strata_vulkan_kernel_tests PRIVATE
-                aiverse_strata_gpu_culling aiverse_gfx_vulkan aiverse_zstd_dec)
+                aiverse_strata_render_routing aiverse_strata_gpu_culling aiverse_gfx_vulkan aiverse_zstd_dec)
             add_test(NAME strata_vulkan_compile
                 COMMAND aiverse_strata_vulkan_kernel_tests --compile-only)
             add_test(NAME strata_vulkan_kernel
