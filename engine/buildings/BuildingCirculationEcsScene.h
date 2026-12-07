@@ -131,6 +131,24 @@ public:
         return ecs_&&authoredExit_&&scene_.authoredPassengerLanding(feature,floor)&&
             ecsBridge_.exitAuthored(*ecs_,scene_.host(),sceneId_,actor,feature,floor,authoredExit_);
     }
+    // The existing motor supplies the actual start/end of its completed
+    // straight crossing. The end volume must be obtained from the live body;
+    // no teleport or synthetic movement is performed by the lift owner.
+    bool exitAuthoredThroughLanding(Entity actor,uint32_t feature,uint32_t floor,
+                                    const world::Bounds& from,
+                                    const AuthoredBodyBounds& liveBounds){
+        if(!ecs_||!liveBounds||!authoredExit_||!ecs_->alive(actor)||
+           !scene_.host().isRider(actor.packed(),feature)||
+           !scene_.authoredPassengerLanding(feature,floor))return false;
+        const auto* body=ecs_->tryGet<Body>(actor);
+        if(!body)return false;
+        const auto to=liveBounds(actor,*body);
+        if(!to||!scene_.admitsAuthoredPassenger(feature,floor,from,Fixed::fromRatio(20,1000))||
+           !scene_.fitsAuthoredLandingPassage(feature,floor,from,*to))return false;
+        // The landing policy must still verify floor support, external
+        // collision and genuine motor history before releasing the binding.
+        return exitAuthored(actor,feature,floor);
+    }
     bool requestAuthoredDestination(Entity actor,uint32_t feature,uint32_t floor){
         return ecs_&&ecs_->alive(actor)&&scene_.host().isRider(actor.packed(),feature)&&
             scene_.requestAuthoredDestination(feature,floor);
