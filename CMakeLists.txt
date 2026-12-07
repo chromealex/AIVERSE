@@ -4486,6 +4486,9 @@ if(AIVERSE_BUILD_STRATA)
             $<TARGET_OBJECTS:aiverse_runtime>)
         target_link_libraries(aiverse_strata_metal_parity PRIVATE
             aiverse_runtime aiverse_strata_gpu_culling aiverse_strata_gpu_scene)
+        add_test(NAME strata_metal_spatium_parity COMMAND aiverse_strata_metal_parity)
+        set_tests_properties(strata_metal_spatium_parity PROPERTIES
+            LABELS "STRATA;SPATIUM;GPU;METAL" TIMEOUT 180 RUN_SERIAL TRUE)
         # Stage 17.4: opt-in native Metal GPU per-node temporal mask parity.
         # Three consecutive frames, asynchronously checked against CPU LOD.
         add_executable(aiverse_strata_metal_temporal
