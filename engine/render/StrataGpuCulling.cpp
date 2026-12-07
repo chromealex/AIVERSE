@@ -673,7 +673,7 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
 }
 bool GpuClusterCulling::dispatchBatchMaskDiagnostic(gfx::Device& dev,
         gfx::BufferHandle metadata,const GpuSceneInstance& instance,
-        const GpuPassConfig& config,const BatchMaskSlice& slice,GpuSelectionSubmission& out){
+        const GpuPassConfig& config,const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production){
     out={};
     const auto backend=dev.info().backend;
     if((backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
@@ -686,8 +686,15 @@ bool GpuClusterCulling::dispatchBatchMaskDiagnostic(gfx::Device& dev,
        slice.mask==metadata||!spatial::gpu_query_detail::bufferFits(dev,slice.mask,(size_t(slice.count)+1)*4)||
        !instance.instanceToken||instance.enabled!=1||instance.reserved||
        !config.frustumCull||config.hysteresisFraction!=0.f||
-       config.maxRasterIndexCount||config.gpuFallbackEnabled)return false;
-    return dispatchImpl(dev,metadata,{instance},config,slice.frame,out,false,nullptr,&slice);
+       config.maxRasterIndexCount||
+       (!production&&config.gpuFallbackEnabled)||
+       (production&&(backend!=gfx::Backend::Vulkan||
+          dev.info().executionKind!=gfx::GpuExecutionKind::Physical||
+          !dev.supportsMultiDrawIndirect()||!config.gpuFallbackEnabled||
+          !config.gpuFallbackIndexCount||config.gpuFallbackIndexCount%3u||
+          config.gpuFallbackBaseVertex!=config.baseVertex||
+          uint64_t(config.gpuFallbackFirstIndex)+config.gpuFallbackIndexCount>UINT32_MAX)))return false;
+    return dispatchImpl(dev,metadata,{instance},config,slice.frame,out,false,nullptr,&slice,production);
 }
 
 bool GpuClusterCulling::dispatchVerifiedSpatialIndirectProbe(gfx::Device& dev,
@@ -773,9 +780,9 @@ bool GpuClusterCulling::ownsCompleteCasterFrontier(const gfx::Device& dev,
 bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         gfx::BufferHandle gpuMetadataV2,const std::vector<GpuSceneInstance>& instances,
         const GpuPassConfig& config,uint64_t frameSerial,GpuSelectionSubmission& out,
-        bool checkedCaster,const SpatialDiagnosticInput* spatialInput,const BatchMaskSlice* batchMask) {
+        bool checkedCaster,const SpatialDiagnosticInput* spatialInput,const BatchMaskSlice* batchMask,bool batchProduction) {
     const bool filtered=spatialInput!=nullptr||batchMask!=nullptr;
-    if(spatialInput&&batchMask)return false;
+    if((spatialInput&&batchMask)||(batchProduction&&!batchMask))return false;
     auto spatialMaintenance=batchMask?batchMask->route:spatial::MortonSnapshotRoute::Refused;
     const bool vulkan=dev.info().backend==gfx::Backend::Vulkan;
     const bool casterVk=vulkan&&checkedCaster;
@@ -879,6 +886,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     slot.casterDevice=nullptr;slot.casterFence=0;slot.casterCapacity=0;
     slot.spatialDevice=nullptr;slot.spatialFence=0;
     slot.verifiedIndirectCapacity=0;slot.verifiedIndirectRoute=spatial::MortonSnapshotRoute::Refused;
+    slot.batchProduction=false;slot.batchMetadata={};
     slot.rasterBound=0; // publish only after the guarded dispatch is encoded
     const size_t inputBytes = instances.size() * sizeof(GpuSceneInstance);
     const size_t outputBytes =
@@ -1077,7 +1085,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     GpuSelectionSubmission ready{};
     ready.ranges = slot.ranges;
     ready.counters = slot.counters;
-    if(indirectVk&&!filtered)ready.indirect=slot.indirect;
+    if(indirectVk&&(!filtered||batchProduction))ready.indirect=slot.indirect;
     ready.spatialPrefilterApplied=filtered;
     ready.spatialMaintenance=spatialMaintenance;
     ready.capacity = config.maxOutputClusters;
@@ -1110,6 +1118,10 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     }else if(filtered){
         if(!dev.gpuHealthy()||slot.spatialFence!=dev.gpuSubmissionFence())return false;
     }else ++cursors_[index];
+    if(batchProduction){
+        slot.batchProduction=true;slot.batchMetadata=gpuMetadataV2;
+        slot.batchInstance=instances[0];slot.batchView=config;
+    }
     if(verifiedMask&&indirectVk&&instances.size()==1){
         slot.verifiedIndirectCapacity=config.maxOutputClusters;
         slot.verifiedIndirectRoute=spatialMaintenance;
@@ -1126,6 +1138,30 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
         temporalStats_.peakSubmissionsPerFrameSlot,cursors_[index]);
     out = ready;
     return true;
+}
+
+bool GpuClusterCulling::ownsSpatialBatchIndirect(const gfx::Device& dev,gfx::BufferHandle commands,
+        gfx::BufferHandle metadata,uint32_t capacity,uint32_t primitive,uint32_t token,
+        uint32_t fallbackFirst,uint32_t fallbackCount,int32_t baseVertex,
+        const mat4& world,const mat4& projection,int width,int height)const noexcept{
+    const auto frame=dev.frameSerial(),fence=dev.gpuSubmissionFence();
+    if(!frame||!fence||!dev.gpuHealthy()||!commands.valid()||!metadata.valid()||
+       dev.info().backend!=gfx::Backend::Vulkan||dev.info().executionKind!=gfx::GpuExecutionKind::Physical)
+        return false;
+    const auto index=frame%kFramesInFlight;
+    if(epochs_[index]!=frame)return false;
+    for(size_t i=0;i<cursors_[index]&&i<slots_[index].size();++i){
+        const auto& s=slots_[index][i];const auto& v=s.batchView;
+        if(s.batchProduction&&s.spatialDevice==&dev&&s.spatialFence==fence&&
+           s.indirect==commands&&s.batchMetadata==metadata&&v.maxOutputClusters==capacity&&
+           s.batchInstance.primitiveIndex==primitive&&s.batchInstance.instanceToken==token&&
+           v.gpuFallbackEnabled&&v.gpuFallbackFirstIndex==fallbackFirst&&
+           v.gpuFallbackIndexCount==fallbackCount&&v.baseVertex==baseVertex&&
+           v.gpuFallbackBaseVertex==baseVertex&&v.width==width&&v.height==height&&
+           std::memcmp(s.batchInstance.objectToWorld,world.m,sizeof(world.m))==0&&
+           std::memcmp(v.viewProjection.m,projection.m,sizeof(projection.m))==0)return true;
+    }
+    return false;
 }
 
 uint32_t GpuClusterCulling::boundedRasterIndices(const gfx::Device& dev,gfx::BufferHandle commands,
