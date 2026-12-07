@@ -39,5 +39,18 @@ int main() {
     check(unsubmitted.ready()&&!unsubmitted.take(doc));
     SceneMarkupReadback oversized(doc,4096,4096);
     check(!oversized.begin(doc,12,4096,4096,cam));
+    const auto exists=[](const std::string& uid){return uid!="missing";};
+    auto selection=SceneMarkupSelection::collect({"entity:@a","entity:@a","entity:@missing",
+        "entity:3","entity:@","entity:@bad/path","entity:@line\nbreak","entity:@b-2"},exists);
+    check(selection.ids==std::vector<std::string>{"entity:@a","entity:@b-2"});
+    check(selection.omitted==6);
+    check(SceneMarkupSelection::collect({"entity:@"+std::string(129,'x')},exists).ids.empty());
+    std::vector<std::string> many;
+    for(int i=0;i<100;++i)many.push_back("entity:@id-"+std::to_string(i));
+    auto capped=SceneMarkupSelection::collect(many,exists);
+    check(capped.ids.size()==32&&capped.omitted==68&&capped.ids.back()=="entity:@id-31");
+    many.assign(128,"invalid");many.push_back("entity:@not-scanned");
+    check(SceneMarkupSelection::collect(many,exists).ids.empty());
+    check(SceneMarkupSelection::collect({},exists).omitted==0);
     std::cout<<"Scene MARKUP capture: "<<count<<" checks passed\n";
 }

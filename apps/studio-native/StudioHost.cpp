@@ -5265,6 +5265,9 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
         if(!sameDocumentScope(params["document"],session_->graphDocumentScope()))
             throw std::runtime_error("Scene document changed during capture admission");
         const auto document=session_->sceneDocument();
+        const auto& map=session_->workspace().map;
+        auto selection=SceneMarkupSelection::collect(session_->selectedObjectIds(),
+            [&](const std::string& uid){return map.findEntity(uid)>=0;});
         const int w=placement_.pixelsW,h=placement_.pixelsH;
         if(w<2||h<2)throw std::runtime_error("Scene viewport unavailable");
         const auto [width,height]=editor::SceneScreenshotOptions::boundedViewportSize(w,h);
@@ -5272,7 +5275,7 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
         if(!onScene([&]{return preview_->requestMarkupMapCapture(document,width,height,pending);}))
             throw std::runtime_error("Scene capture slot busy or unavailable");
         const double now=platform_.now();
-        sceneMarkup_=SceneMarkupSession{document,std::to_string(++sceneMarkupSerial_),now+5,now+15,pending,{},{}};
+        sceneMarkup_=SceneMarkupSession{document,std::to_string(++sceneMarkupSerial_),now+5,now+15,pending,{},{},std::move(selection)};
         sceneMarkupError_.clear();
     } else {
         const auto lease=params.getStr("lease");
@@ -5314,6 +5317,13 @@ Json StudioHost::sceneMarkupCommand(const Json& params) {
                            <<" target: "<<frame.camera.target[0]<<","<<frame.camera.target[1]<<","<<frame.camera.target[2]
                            <<" fovY(rad): "<<frame.camera.fovY<<" orthographic: "<<frame.camera.ortho
                            <<" near/far: "<<frame.camera.nearPlane<<"/"<<frame.camera.farPlane<<"\n";
+                    context<<"Authored selection at capture request (not pixel ownership):";
+                    if(sceneMarkup_->selection.ids.empty())context<<" none verified";
+                    for(const auto& id:sceneMarkup_->selection.ids)context<<" "<<id;
+                    context<<"\n";
+                    if(sceneMarkup_->selection.omitted)
+                        context<<"Selection entries omitted: "<<sceneMarkup_->selection.omitted<<"\n";
+                    context<<"Marked-pixel ownership: unavailable. Runtime ECS/LivePatch target: unavailable.\n";
                     auto scrubbed=markup::scrubText(context.str()+*text,draft->redactions.terms());
                     const auto id=std::to_string(++gameMarkupPreviewSerial_);
                     result.set("previewId",Json::string(id));result.set("text",Json::string(scrubbed));
@@ -6103,7 +6113,7 @@ bool StudioHost::handleHostMethod(const Json& req) {
                         markup::applyRedactions(*image,draft.redactions.rects());
                         auto png=encodePng(image->rgba,image->width,image->height);
                         if(png.empty()||png.size()>8u*1024u*1024u)throw std::runtime_error("MARKUP export image limit exceeded");
-                        auto scrubbed=markup::scrubText("Studio Game View\n"+*text,draft.redactions.terms());
+                        auto scrubbed=markup::scrubText("Studio Game View\nMarked-pixel ownership: unavailable in Studio. Runtime ECS/LivePatch target: unavailable.\n"+*text,draft.redactions.terms());
                         auto id=std::to_string(++gameMarkupPreviewSerial_);
                         result.set("previewId",Json::string(id));
                         result.set("text",Json::string(scrubbed));

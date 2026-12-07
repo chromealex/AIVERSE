@@ -454,6 +454,7 @@ private:
         std::shared_ptr<SceneMarkupReadback> readback;
         std::optional<SceneMarkupFrame> frame;
         std::optional<GameMarkupPreview> preview;
+        SceneMarkupSelection selection;
     };
     std::optional<SceneMarkupSession> sceneMarkup_;
     std::uint64_t sceneMarkupSerial_=0;

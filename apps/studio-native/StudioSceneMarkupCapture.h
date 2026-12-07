@@ -4,6 +4,7 @@
 #include "StudioMarkupCapture.h"
 #include "StudioSceneDocument.h"
 #include <array>
+#include <algorithm>
 #include <cmath>
 
 namespace aiverse::studio {
@@ -16,6 +17,29 @@ struct SceneMarkupCamera {
         for(float v:target)if(!std::isfinite(v))return false;
         return std::isfinite(fovY)&&fovY>0&&fovY<3.141593f&&std::isfinite(nearPlane)&&
             std::isfinite(farPlane)&&nearPlane<farPlane;
+    }
+};
+// Authoring selection at lease admission, NOT the entities under a mark.
+// Only stable map entity IDs validated by the document owner are retained.
+struct SceneMarkupSelection {
+    static constexpr std::size_t MaxIds=32,MaxScanned=128,MaxIdBytes=128;
+    std::vector<std::string> ids;
+    std::size_t omitted=0;
+    template<class Exists>
+    static SceneMarkupSelection collect(const std::vector<std::string>& selected,Exists&& exists) {
+        SceneMarkupSelection out;
+        for(std::size_t i=0;i<selected.size()&&i<MaxScanned&&out.ids.size()<MaxIds;++i) {
+            const auto& id=selected[i];
+            if(id.size()<=8||id.size()>MaxIdBytes||id.rfind("entity:@",0)!=0)continue;
+            const auto safe=[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||
+                (c>='0'&&c<='9')||c=='-'||c=='_'||c=='.';};
+            if(!std::all_of(id.begin()+8,id.end(),safe)||
+               std::find(out.ids.begin(),out.ids.end(),id)!=out.ids.end()||
+               !exists(id.substr(8)))continue;
+            out.ids.push_back(id);
+        }
+        out.omitted=selected.size()-out.ids.size();
+        return out;
     }
 };
 struct SceneMarkupFrame {

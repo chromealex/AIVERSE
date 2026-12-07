@@ -188,6 +188,10 @@ The host validates exact document identity again before publishing and on every 
 
 Portable Scene readback fixture compiled with GCC 14.2 and passed 18/18 checks in both ordinary and optimized builds; exact five Git source hashes verified. Integrated Studio native/HTML compilation, actual GPU capture, viewport and clipboard behavior and Mac quick gate remain unverified.
 
+## Stage 12D: Studio authored selection context (source implementation)
+
+Scene MARKUP retains a bounded snapshot of the editor selection at lease admission. Only stable `entity:@` identifiers that resolve in the current native map document are included (maximum 32, scan at most 128, 128 bytes per ID, restricted ASCII alphabet, duplicates omitted). The snapshot does not follow later selection changes and is exported through the existing scrubbed, reviewed text preview. This is authoring context at request time, not evidence that any selected entity occupies a marked pixel, and not a runtime ECS generation or a LivePatch target. The Game and Scene exports explicitly report unavailable ownership/LivePatch targeting rather than implying it from the annotation. No selection change, simulation edit or external dispatch. Native exact-frame picking and Studio LivePatch integration remain pending. Fixture expanded; execution and integrated acceptance pending.
+
 ## Next stages
 
 1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
