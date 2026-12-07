@@ -37,6 +37,7 @@
 #include <vector>
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/gfx/GpuAllocationBudget.h"
+#include "engine/gfx/GpuBackgroundWorkBudget.h"
 
 namespace aiverse::gfx {
 
@@ -1119,6 +1120,9 @@ public:
     // Shared-device clients must route scope results instead of draining
     // raw backend results. The legacy editor still receives its raw tags.
     GpuScopeTimingRouter& gpuScopeTimingRouter(){return gpuScopeTimingRouter_;}
+    // Shared device-local admission for opt-in background GPU compute.
+    GpuBackgroundWorkBudget& gpuBackgroundWorkBudget(){return backgroundWorkBudget_;}
+    const GpuBackgroundWorkBudget& gpuBackgroundWorkBudget()const{return backgroundWorkBudget_;}
     std::vector<GpuTiming> takeLegacyGpuScopeTimings(){
         gpuScopeTimingRouter_.poll(*this);
         std::vector<GpuTiming> out;
@@ -1524,6 +1528,7 @@ protected:
 private:
     GpuTimingRouter gpuTimingRouter_{};
     GpuScopeTimingRouter gpuScopeTimingRouter_{};
+    GpuBackgroundWorkBudget backgroundWorkBudget_{};
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     GpuAllocationBudget transferBudget_{};
 };
