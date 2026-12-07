@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterMarkupHistory} from '../src/panels/markupHistoryFilter.ts';
+import {filterMarkupHistory,eligibleMarkupRecheck} from '../src/panels/markupHistoryFilter.ts';
 
 const rows=[
   {id:'abc123',surface:'game',summary:'Fix wall light'},
@@ -26,4 +26,15 @@ test('surface, pair, and invalid filters remain distinct',()=>{
 test('no match and empty archive remain empty',()=>{
   assert.deepEqual(filterMarkupHistory(rows,'missing','all'),[]);
   assert.deepEqual(filterMarkupHistory([],'','all'),[]);
+});
+
+test('visual recheck accepts only independent same-surface archives not already reviewed',()=>{
+  const eligible=(id,existing=[])=>eligibleMarkupRecheck(rows,'source','game',existing,id);
+  assert.equal(eligible('abc123'),true);
+  assert.equal(eligible('abc123',[{captureId:'abc123'}]),false);
+  assert.equal(eligible('def456'),false);
+  assert.equal(eligible('789abc'),false);
+  assert.equal(eligible('bad000'),false);
+  assert.equal(eligible('missing'),false);
+  assert.equal(eligibleMarkupRecheck(rows,'abc123','game',[],'abc123'),false);
 });

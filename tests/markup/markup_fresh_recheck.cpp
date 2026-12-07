@@ -1,6 +1,7 @@
 #include "apps/studio-native/StudioMarkupFreshRecheck.h"
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 using aiverse::studio::StudioMarkupFreshRecheck;
 using aiverse::markup::FrameKey;
 static unsigned count=0;
@@ -56,5 +57,13 @@ int main(){
     check(arm());check(gate.begin(2,true,"project","game","lease",11));
     check(gate.protectsRun("project",run,12));gate.cancelCapture("game");
     check(!gate.protectsRun("project",run,13));
+    check(!gate.arm(1,"project",feedback,run,"game",-1));
+    check(!gate.arm(1,"project",feedback,run,"game",std::numeric_limits<double>::max()));
+    check(arm());check(!gate.protectsRun("project",run,9));
+    check(!gate.begin(2,true,"project","game","lease",11));
+    check(arm());check(gate.begin(2,true,"project","game","lease",11));
+    check(gate.preview(2,true,"project","game","lease","preview",frame,12));
+    check(!gate.take(2,true,"project","game","lease","preview",frame,9));
+    check(!gate.take(2,true,"project","game","lease","preview",frame,13));
     std::cout<<"MARKUP fresh recheck: "<<count<<" checks passed\n";
 }

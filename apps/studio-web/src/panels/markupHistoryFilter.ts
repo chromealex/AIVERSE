@@ -15,3 +15,11 @@ export function filterMarkupHistory<T extends MarkupArchiveRow>(
     return tokens.every(token=>searchable.includes(token));
   });
 }
+
+// Only an independent, same-surface reviewed archive can be a new visual
+// comparison. The native owner still validates the exact journal and receipt.
+export function eligibleMarkupRecheck(rows:readonly MarkupArchiveRow[], sourceId:string,
+  surface:'game'|'scene', existing:readonly {captureId:string}[], captureId:string):boolean {
+  return captureId!==sourceId&&!existing.some(check=>check.captureId===captureId)&&
+    rows.some(row=>row.id===captureId&&row.surface===surface&&!row.comparison);
+}

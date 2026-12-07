@@ -16,13 +16,15 @@ public:
         View owner=0;
         std::string project,feedback,run,surface;
         double expires=0;
+        double armedAt=0;
     };
     static constexpr double Lifetime=120.0;
     bool arm(View owner,std::string project,std::string feedback,std::string run,std::string surface,double now) {
         if(!owner||project.empty()||!hex(feedback,64)||!hex(run,32)||
-           (surface!="game"&&surface!="scene")||!std::isfinite(now))return false;
+           (surface!="game"&&surface!="scene")||!std::isfinite(now)||now<0||
+           !std::isfinite(now+Lifetime)||now+Lifetime<=now)return false;
         clear();
-        intent_=Intent{owner,std::move(project),std::move(feedback),std::move(run),std::move(surface),now+Lifetime};
+        intent_=Intent{owner,std::move(project),std::move(feedback),std::move(run),std::move(surface),now+Lifetime,now};
         return true;
     }
     void clear() noexcept {intent_.reset();captureView_=0;lease_.clear();preview_.clear();frame_={};}
@@ -33,7 +35,7 @@ public:
         if(intent_&&captureView_&&intent_->surface==surface)clear();
     }
     void expire(double now) noexcept {
-        if(intent_&&(!std::isfinite(now)||now>=intent_->expires))clear();
+        if(intent_&&(!std::isfinite(now)||now<intent_->armedAt||now>=intent_->expires))clear();
     }
     bool protectsRun(std::string_view project,std::string_view run,double now) noexcept {
         expire(now);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
 import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun, StudioMarkupVisualVerdict, StudioMarkupRecheckProvenance, StudioMarkupRetentionKind } from '../types';
 import { StudioAlert, StudioButton, StudioEmptyState, StudioField, StudioInput, StudioSelect, StudioTextarea } from '../ui';
-import { filterMarkupHistory, type MarkupArchiveFilter } from './markupHistoryFilter';
+import { filterMarkupHistory, eligibleMarkupRecheck, type MarkupArchiveFilter } from './markupHistoryFilter';
 import './MarkupHistoryPanel.css';
 
 type OpenRecord={id:string;surface:'game'|'scene';text:string;image:string;finalImage?:string};
@@ -83,10 +83,12 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
         if(!Array.isArray(result.history))throw Error('Local MARKUP history unavailable');
         const next=result.history.slice(0,32).filter(row=>isId(row.id));
         setRows(next);setLoaded(true);
-        setRecord(old=>old&&next.some(row=>row.id===old.id&&row.surface!=='invalid')?old:null);
+        if(record&&!next.some(row=>row.id===record.id&&row.surface!=='invalid')){
+          setRecord(null);setAgentRuns([]);setJournalWarning('');
+        }
       }else if(action==='historyOpen'||action==='historyAgentRuns'){
-        if(action==='historyOpen')setRecord(openRecord(result,id));
         if(result.historyId!==id)throw Error('MARKUP agent run scope changed');
+        if(action==='historyOpen')setRecord(openRecord(result,id));
         setAgentRuns(Array.isArray(result.agentRuns)?result.agentRuns.slice(0,128):[]);
         setJournalWarning(result.agentJournalWarning??'');
       }else if(action==='historyAgentReview'){
@@ -121,13 +123,15 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
         // Status is read back from the journal, never inferred from submission.
         try{
           const next=await invoke('studio.markupHistory',{expectedProject:project,action:'historyAgentRuns',historyId:review.recordId});
-          if(token===generation.current&&next.historyId===review.recordId){
-            setAgentRuns(Array.isArray(next.agentRuns)?next.agentRuns.slice(0,128):[]);
-            if(next.agentJournalWarning)setJournalWarning(next.agentJournalWarning);
-          }
+          if(token!==generation.current)return;
+          if(next.historyId!==review.recordId||!Array.isArray(next.agentRuns))throw Error('Agent journal readback unavailable');
+          setAgentRuns(next.agentRuns.slice(0,128));
+          setJournalWarning(next.agentJournalWarning??'');
         }catch{if(token===generation.current)setJournalWarning('Agent was submitted; journal refresh failed. Do not retry automatically.');}
       }
-    }catch(e){if(token===generation.current)setError(String(e));}
+    }catch(e){if(token===generation.current){
+      setError(String(e));setJournalWarning('Agent start could not be confirmed. Refresh runs and inspect the Agent panel before preparing another request.');
+    }}
     finally{if(token===generation.current){setAgentReview(null);pending.current=false;setBusy(false);}}
   };
   const submitReference=async()=>{
@@ -147,6 +151,8 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   };
   const freshIntent=async(runId:string,cancel=false)=>{
     if(!project||!connected||pending.current||!record)return;
+    if(!cancel&&!agentRuns.some(run=>run.id===runId&&run.state==='exited'&&!run.running&&
+       (run.freshCaptures?.length??0)<8&&(run.rechecks?.length??0)<8))return;
     const token=generation.current,id=record.id;
     pending.current=true;setBusy(true);setError('');setMessage('');
     try{
@@ -190,8 +196,9 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   };
   const reviewVisual=async(save:boolean)=>{
     if(!project||!connected||pending.current||!record||!visualDraft||!isId(visualDraft.captureId)||
-       visualDraft.captureId===record.id||!agentRuns.some(r=>r.id===visualDraft.runId&&r.state==='exited')||
        (save&&!visualDraft.review))return;
+    const run=agentRuns.find(r=>r.id===visualDraft.runId&&r.state==='exited'&&!r.running);
+    if(!run||(run.rechecks?.length??0)>=8||!eligibleMarkupRecheck(rows,record.id,record.surface,run.rechecks??[],visualDraft.captureId))return;
     const token=generation.current,draft=visualDraft,id=record.id;
     pending.current=true;setBusy(true);setError('');setMessage('');
     try{
@@ -302,7 +309,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
                     <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:c.captureId,verdict:'unresolved'})}>Review this capture</StudioButton>:
                     <span>Refresh archive to check capture availability.</span>}
                 </div>)}
-              {run.state==='exited'&&(run.rechecks?.length??0)<8&&<div className="au-stack">
+              {run.state==='exited'&&!run.running&&(run.rechecks?.length??0)<8&&<div className="au-stack">
                 {(run.freshCaptures?.length??0)<8&&<StudioButton size="sm" disabled={busy} onClick={()=>void freshIntent(run.id)}>Arm fresh native capture</StudioButton>}
                 <StudioButton size="sm" disabled={busy} onClick={()=>void freshIntent(run.id,true)}>Cancel pending capture intent</StudioButton>
                 <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:'',verdict:'unresolved'})}>Review another capture</StudioButton>
