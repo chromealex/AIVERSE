@@ -45,5 +45,24 @@ int main(int argc,char** argv){
     check(!owner.advance(spatial,nullptr,100).complete&&!owner.scene().authoredFrame()&&!owner.callAuthored(0),"fault closes publication");
     owner.detach(spatial,nullptr);
     check(spatial.colliders().size()==10000&&ecs.alive(actor),"no unrelated mutation");
+    // Restore lower-floor vacant state in a fresh scene, then introduce
+    // external geometry intersecting a moving leaf. Failed publication
+    // must not change any owned collider generations or foreign geometry.
+    BuildingCirculationEcsScene<TestBody> sweptOwner;
+    check(sweptOwner.attachAuthored(ecs,spatial,nullptr,doc,17,ids,8,sensor),"sweep scene");
+    const auto bounds=spatial.colliders().at(leaf).bounds;
+    check(spatial.add({42,bounds}),"foreign blocker");
+    const auto foreign=spatial.colliderGeneration(42);
+    std::map<uint32_t,uint64_t> generations;
+    for(const auto& [node,colliderIds]:ids)
+        for(auto id:colliderIds)generations.emplace(id,spatial.colliderGeneration(id));
+    check(sweptOwner.callAuthored(1),"sweep trip");
+    check(!sweptOwner.advance(spatial,nullptr,100).complete,"swept obstruction rejected");
+    check(!sweptOwner.scene().authoredFrame(),"no rejected frame");
+    for(const auto& [id,generation]:generations)
+        check(spatial.colliderGeneration(id)==generation,"no partial collision publication");
+    sweptOwner.detach(spatial,nullptr);
+    check(spatial.colliderGeneration(42)==foreign,"foreign geometry preserved");
+    spatial.remove(42);
     std::cout<<"PASS existing ECS authored vacant lift, obstruction, checkpoint and fault\n";
 }
