@@ -383,11 +383,77 @@ public:
         scenes_.emplace(id,std::move(scene));
         if(error)error->clear();return true;
     }
+    // Opt-in native passenger policy before Simulation setup. The owner
+    // provides complete world-space body bounds and trusted motor/physics
+    // callbacks; no generated boarding geometry or client command path.
+    using AuthoredAdmission=AuthoredWorldLiftOwner::AuthoredAdmission;
+    using AuthoredBodyBounds=AuthoredWorldLiftOwner::AuthoredBodyBounds;
+    bool configureAuthoredPassengers(uint64_t id,AuthoredBodyBounds bounds,
+        AuthoredAdmission board,AuthoredAdmission exit,
+        BuildingCirculationScene::PassengerBoxStage stage,
+        BuildingCirculationScene::PassengerBoxCommitted committed,
+        std::string* error=nullptr){
+        auto* s=find(id);
+        if(sim_->setupComplete()||!s||!s->authoredResource||s->authoredBoard||
+           !bounds||!board||!exit||!stage||!committed)
+            return fail(error,"Invalid authored passenger configuration");
+        if(!sim_->world().resourceConst<BuildingAuthoredLiftWorldCheckpoints>())
+            registerBuildingAuthoredLiftCheckpointPersistence(*sim_);
+        s->authoredBodyBounds=std::move(bounds);
+        s->authoredBoard=std::move(board);s->authoredExit=std::move(exit);
+        s->authoredStage=std::move(stage);s->authoredCommitted=std::move(committed);
+        if(error)error->clear();return true;
+    }
+    bool boardAuthoredLift(uint64_t id,Entity actor){
+        auto* s=find(id);
+        if(!authoredPassengerReady(s)||!sim_->world().alive(actor))return false;
+        const auto* body=sim_->world().tryGetConst<Transform>(actor);
+        if(!body)return false;
+        const auto volume=s->authoredBodyBounds(actor,*body);
+        const auto feature=s->authoredFeature;
+        const auto floor=s->circulation.scene().host().lifts().at(feature).snapshot().currentFloor;
+        if(!volume||!s->circulation.scene().admitsAuthoredPassenger(feature,floor,*volume,Fixed::fromRatio(20,1000)))
+            return false;
+        for(const auto& [key,otherFeature]:s->circulation.scene().host().riderBindings()){
+            if(otherFeature!=feature)continue;
+            const auto other=Entity::fromPacked(key);
+            const auto* otherBody=sim_->world().tryGetConst<Transform>(other);
+            if(!sim_->world().alive(other)||!otherBody)return false;
+            const auto box=s->authoredBodyBounds(other,*otherBody);
+            if(!box||box->min.x>=box->max.x||box->min.y>=box->max.y||box->min.z>=box->max.z||
+               (volume->min.x<box->max.x&&volume->max.x>box->min.x&&
+                volume->min.y<box->max.y&&volume->max.y>box->min.y&&
+                volume->min.z<box->max.z&&volume->max.z>box->min.z))return false;
+        }
+        // Validate the proposed complete physical inventory before boarding.
+        auto proposed=s->circulation.scene().host().riderBindings();
+        if(!proposed.emplace(actor.packed(),feature).second)return false;
+        // The stage policy may require an already-bound marker, so its
+        // canonical inventory is checked after binding and before motion.
+        if(!s->circulation.boardAuthored(actor,feature))return false;
+        return commitAuthoredAction(*s);
+    }
+    bool requestAuthoredLiftDestination(uint64_t id,Entity actor,uint32_t floor){
+        auto* s=find(id);
+        if(!authoredPassengerReady(s)||
+           !s->circulation.requestAuthoredDestination(actor,s->authoredFeature,floor))return false;
+        return commitAuthoredAction(*s);
+    }
+    bool exitAuthoredLift(uint64_t id,Entity actor,uint32_t floor,
+                         const world::Bounds& from,uint32_t colliderId,uint64_t generation){
+        auto* s=find(id);
+        if(!authoredPassengerReady(s)||
+           !s->circulation.exitAuthoredOntoSupportedLanding(actor,s->authoredFeature,floor,
+               from,s->authoredBodyBounds,colliderId,generation))return false;
+        return commitAuthoredAction(*s);
+    }
+
     // Trusted native owner command only, not a network admission path.
     bool callAuthoredLift(uint64_t id,uint32_t floor){
         auto* s=find(id);
-        return s&&s->authoredResource&&ready()&&s->status==Status::Active&&
-            !s->physics.pendingGraphs()&&s->circulation.callAuthored(floor);
+        if(!s||!s->authoredResource||!ready()||s->status!=Status::Active||
+           s->physics.pendingGraphs()||!s->circulation.callAuthored(floor))return false;
+        return s->authoredBoard?commitAuthoredAction(*s):true;
     }
     std::optional<BuildingLiftAuthoredFrame> authoredLiftFrame(uint64_t id)const{
         const auto* s=find(id);
@@ -434,7 +500,7 @@ public:
             s->status=Status::Loading;
         }
         BuildingCirculationCheckpoint initialLifts;
-        if(!s->circulation.captureCheckpoint(initialLifts))
+        if(!captureSceneLiftCheckpoint(*s,initialLifts))
             return fail(error,"Initial lift checkpoint is inconsistent with ECS");
         const auto ack=s->router.publish({id,1,UINT32_MAX,
             BuildingGraphChangeKind::Created,s->domains,s->bounds,false});
@@ -492,6 +558,7 @@ public:
             all->scenes.erase(id);all->contentHashes.erase(id);
         }
         if(auto* lifts=liftCheckpoints())lifts->scenes.erase(id);
+        if(auto* authored=sim_->world().resource<BuildingAuthoredLiftWorldCheckpoints>())authored->scenes.erase(id);
         if(error)error->clear();
         return true;
     }
@@ -520,6 +587,17 @@ public:
         const auto* liftState=sim_->world().resourceConst<BuildingLiftWorldCheckpoints>();
         if(!all||!liftState||all->contentHashes.size()!=all->scenes.size())
             return fail(error,"Restored building namespace or content table differs");
+        const auto* authoredState=sim_->world().resourceConst<BuildingAuthoredLiftWorldCheckpoints>();
+        if(authoredState){
+            if(!validateBuildingAuthoredLiftCheckpoints(sim_->world(),lastError_))
+                return fail(error,lastError_);
+            for(const auto& [id,bytes]:authoredState->scenes){
+                (void)bytes;
+                const auto* s=find(id);
+                if(!s||!s->authoredBoard||!all->scenes.contains(id))
+                    return fail(error,"Orphaned authored lift checkpoint");
+            }
+        }
         for(const auto& [id,saved]:liftState->scenes){
             (void)saved;
             const auto* s=find(id);
@@ -531,7 +609,8 @@ public:
             const auto hash=all->contentHashes.find(id);
             if(!s||state.sceneId!=id||hash==all->contentHashes.end()||
                hash->second!=s->contentHash||
-               (liftState->scenes.contains(id)!=(!s->liftLayout.empty())))
+               (liftState->scenes.contains(id)!=(!s->liftLayout.empty()))||
+               (bool(s->authoredBoard)!=bool(authoredState&&authoredState->scenes.contains(id))))
                 return fail(error,"Restored building content identity differs");
         }
         for(const auto& [id,s]:scenes_){
@@ -841,8 +920,10 @@ public:
         for(auto& [id,s]:scenes_){
             (void)id;
             if(s->status==Status::Active&&
-               s->circulation.scene().host().riderBindings().contains(actor.packed())&&
-               !s->circulation.prepareActorRetirement(actor,error))return false;
+               s->circulation.scene().host().riderBindings().contains(actor.packed())){
+                if(s->authoredResource)return fail(error,"Authored rider must exit at a supported landing before retirement");
+                if(!s->circulation.prepareActorRetirement(actor,error))return false;
+            }
         }
         for(auto& [id,s]:scenes_){
             (void)id;
@@ -852,7 +933,7 @@ public:
                 [&](const Command& c){return !c.units.empty()&&c.units[0]==actor;}),s->liftQueue.end());
             if(s->status==Status::Active&&!s->liftLayout.empty()){
                 BuildingCirculationCheckpoint cp;
-                if(!s->circulation.captureCheckpoint(cp)||!liftCheckpoints()){
+                if(!captureSceneLiftCheckpoint(*s,cp)||!liftCheckpoints()){
                     s->faulted=true;return fail(error,"Lift passenger retirement checkpoint failed");
                 }
                 liftCheckpoints()->scenes[s->def.sceneId]=std::move(cp);
@@ -1028,6 +1109,7 @@ public:
         for(auto& [id,s]:scenes_){(void)id;if(!dropPhysical(*s,error))return false;}
         if(auto* all=collection()){all->scenes.clear();all->contentHashes.clear();}
         if(auto* lifts=liftCheckpoints())lifts->scenes.clear();
+        if(auto* authored=sim_->world().resource<BuildingAuthoredLiftWorldCheckpoints>())authored->scenes.clear();
         if(auto* state=sim_->world().resource<BuildingLockstepWorldState>())state->scenes.clear();
         if(error)error->clear();return true;
     }
@@ -1048,6 +1130,10 @@ private:
         std::optional<std::vector<world::Bounds>> importedStatics;
         uint32_t authoredFeature=0;
         BuildingCirculationScene::ObstructionProbe authoredObstruction;
+        AuthoredBodyBounds authoredBodyBounds;
+        AuthoredAdmission authoredBoard,authoredExit;
+        BuildingCirculationScene::PassengerBoxStage authoredStage;
+        BuildingCirculationScene::PassengerBoxCommitted authoredCommitted;
         BuildingLiftAuthoredCollision::Ids authoredIds;
         std::map<uint32_t,uint32_t> platformIds;
         std::map<BuildingLiftDoorKey,BuildingLiftDoorIds> landingIds;
@@ -1272,10 +1358,26 @@ private:
     }
     bool attachCirculation(Scene& s,const BuildingCirculationCheckpoint* saved,
                            std::string* error){
-        if(s.authoredResource)
-            return s.circulation.attachAuthored(sim_->world(),*spatial_,nullptr,
+        if(s.authoredResource){
+            if(s.authoredBoard&&saved){
+                const auto* all=sim_->world().resourceConst<BuildingAuthoredLiftWorldCheckpoints>();
+                AuthoredWorldLiftOwner::BuildingAuthoredLiftCheckpoint cp;
+                if(!all||!all->scenes.contains(s.def.sceneId)||
+                   !AuthoredWorldLiftOwner::decodeAuthoredCheckpoint(all->scenes.at(s.def.sceneId),cp)||
+                   cp.circulation!=*saved)
+                    return fail(error,"Missing or inconsistent authored lift checkpoint");
+                return s.circulation.restoreAuthoredCheckpoint(sim_->world(),*spatial_,nullptr,
+                    *s.authoredResource,s.authoredFeature,s.authoredIds,s.def.sceneId,cp,
+                    s.authoredObstruction,s.authoredBoard,s.authoredExit,s.authoredStage,s.authoredCommitted,error);
+            }
+            if(!s.circulation.attachAuthored(sim_->world(),*spatial_,nullptr,
                 *s.authoredResource,s.authoredFeature,s.authoredIds,s.def.sceneId,
-                s.authoredObstruction,error,saved);
+                s.authoredObstruction,error,saved))return false;
+            if(s.authoredBoard&&(!s.circulation.enableAuthoredPassengers(s.authoredBoard,s.authoredExit)||
+                !s.circulation.scene().configureAuthoredPassengerPhysics(s.authoredStage,s.authoredCommitted)))
+                return fail(error,"Authored passenger owner configuration failed");
+            return true;
+        }
         if(!s.circulation.attach(sim_->world(),*spatial_,nullptr,s.generated,s.platformIds,
                       s.def.sceneId,s.def.origin,s.def.yaw,error,saved))return false;
         if(s.liftLayout.empty())return true;
@@ -1403,6 +1505,39 @@ private:
         }
         return true;
     }
+    bool authoredPassengerReady(const Scene* s)const{
+        return s&&s->authoredBoard&&ready()&&s->status==Status::Active&&
+            !s->physics.pendingGraphs();
+    }
+    bool captureSceneLiftCheckpoint(Scene& s,BuildingCirculationCheckpoint& out){
+        if(!s.authoredBoard)return s.circulation.captureCheckpoint(out);
+        auto* all=sim_->world().resource<BuildingAuthoredLiftWorldCheckpoints>();
+        AuthoredWorldLiftOwner::BuildingAuthoredLiftCheckpoint cp;
+        std::string bytes;
+        if(!all||!s.circulation.captureAuthoredCheckpoint(cp)||
+           !AuthoredWorldLiftOwner::encodeAuthoredCheckpoint(cp,bytes))return false;
+        all->scenes[s.def.sceneId]=std::move(bytes);
+        out=std::move(cp.circulation);
+        return true;
+    }
+    // Commands are native owner barriers. Persist the canonical rider
+    // index immediately, then issue the existing graph commit/ACK.
+    bool commitAuthoredAction(Scene& s){
+        BuildingCirculationCheckpoint cp;
+        auto* records=liftCheckpoints();
+        if(!records||!captureSceneLiftCheckpoint(s,cp)){
+            s.faulted=true;lastError_="Authored command checkpoint failed";return false;
+        }
+        records->scenes[s.def.sceneId]=std::move(cp);
+        const auto commit=s.physics.publishExternalCommit(s.router,s.bounds,s.domains);
+        auto* state=buildingEcsSceneState(sim_->world(),s.def.sceneId);
+        if(!commit.committed||!state){
+            s.faulted=true;lastError_="Authored command graph publication failed";return false;
+        }
+        state->revision=commit.revision;state->graphAcknowledged=commit.graphsAcknowledged;
+        if(!commit.graphsAcknowledged)lastError_=commit.error;
+        return true;
+    }
     bool advanceLift(Scene& s,Simulation& sim){
         if(s.liftLayout.empty())return true;
         if(s.physics.pendingGraphs())return true;
@@ -1432,7 +1567,7 @@ private:
         BuildingCirculationCheckpoint after;
         if(!result.complete||!verifiedLiftBounds(s)||
            !publishRiders(s,&lastError_)||
-           !s.circulation.captureCheckpoint(after)){
+           !captureSceneLiftCheckpoint(s,after)){
             lastError_=result.error.empty()?"Lift physical/ECS checkpoint failed":result.error;
             return false;
         }
