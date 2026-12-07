@@ -24,6 +24,8 @@ on:
       - 'engine/buildings/BuildingWorldRuntime.h'
       - 'engine/buildings/BuildingLiftRenderState.h'
       - 'engine/buildings/BuildingLiftAuthoredModels.h'
+      - 'engine/buildings/BuildingAuthoredNavSource.h'
+      - 'engine/nav/NavMesh.h'
       - 'engine/render/ModelGltf.cpp'
       - 'engine/render/Model.h'
       - 'engine/buildings/BuildingRenderer3DScene.h'
