@@ -1224,6 +1224,7 @@ private:
         std::optional<nav::Config> authoredNavConfig;
         Fixed authoredNavHeight{};
         std::set<size_t> authoredNavSupports;
+        std::map<uint32_t,world::Bounds> authoredNavCommitted;
         uint32_t authoredFeature=0;
         BuildingCirculationScene::ObstructionProbe authoredObstruction;
         AuthoredBodyBounds authoredBodyBounds;
@@ -1359,10 +1360,23 @@ private:
                 if(!mesh.built()){
                     if(!mesh.build(source,*s.authoredNavConfig,&lastError_))return false;
                 }else{
-                    markBuildingNavCollisionChanged(mesh,change.bounds);
+                    // Only the native nav consumer needs these spatial
+                    // differences; other graph owners retain the normal ACK.
+                    // Retry keeps old committed snapshot and dirty tiles.
+                    for(const auto& [id,old]:s.authoredNavCommitted){
+                        const auto it=shapes->find(id);
+                        if(it==shapes->end()||!same(old,it->second))
+                            markBuildingNavCollisionChanged(mesh,old);
+                    }
+                    for(const auto& [id,box]:*shapes){
+                        const auto it=s.authoredNavCommitted.find(id);
+                        if(it==s.authoredNavCommitted.end()||!same(box,it->second))
+                            markBuildingNavCollisionChanged(mesh,box);
+                    }
                     if(!mesh.refresh(source,&lastError_))return false;
                 }
                 if(!source.current()||mesh.dirty()){mesh.markAllDirty();return false;}
+                s.authoredNavCommitted=*shapes;
                 return true;
             });
         }else if(s.def.regionalNavigation){
@@ -1563,6 +1577,7 @@ private:
         s.router={};s.router.setTimingEnabled(bool(graphMonitor_));s.statics.clear();s.leafIds.clear();s.platformIds.clear();
         s.landingIds.clear();s.authoredIds.clear();s.liftQueue.clear();s.lease.reset();
         s.runtime.reset();s.shell.reset();s.renderer.reset();s.liftRender.clear();
+        s.authoredNavCommitted.clear();
         s.status=Status::Unloaded;s.removeRevision=0;s.faulted=false;
     }
     bool dropPhysical(Scene& s,std::string* error){
