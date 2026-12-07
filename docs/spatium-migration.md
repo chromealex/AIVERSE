@@ -47,6 +47,10 @@ Roads, polygon water masks and rotated footprints use shared budgeted point cand
 
 Geometry and STRATA CPU final visibility use shared exact eight-corner homogeneous clip rejection; CPU LOD coarsening selects its existing depth convention. STRATA Metal/Vulkan source assembly uses one shared shader predicate with existing [-w,w] final-selection semantics and nonfinite fail-open. Projected error, cluster hierarchy, residency, temporal state, GPU metadata and draw ownership unchanged. Exact CPU predicate and isolated software GLES fragment parity pass. Full native STRATA shaders/selection/draws are not verified; no GPU BVH/Morton backend integration or measured culling benefit claimed. Remaining scene-level culling, conservative clipmap and other render consumers need separate semantic review.
 
+## Stage 20 — STRATA diagnostic Morton prefilter
+
+Explicit dispatchSpatialDiagnostic composes existing Morton build and Wide BVH query, followed by checked GPU candidate mask and a separate STRATA selector variant. Mask invalidity retains all; encoded refusal publishes no filtered receipt. Certified conservative source bounds, matching legacy frustum, complete valid resident metadata and exclusive caller buffer leases are prerequisites. Stateless frustum passes only; production indirect commands not exposed. Full STRATA/RHI/physical device acceptance remains outstanding; no default scene integration or measured routing. Generic CPU mask and direct software GLES reset/mark parity pass; native Metal and Vulkan compile fixtures authored but not executed.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
