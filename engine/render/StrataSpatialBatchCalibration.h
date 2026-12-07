@@ -1,7 +1,7 @@
 #pragma once
 #include "StrataSpatialBatchMask.h"
 #include "StrataSpatialIndirectProbe.h"
-#include "engine/spatial/MortonMeasuredRoute.h"
+#include "engine/spatial/MortonBatchWorkload.h"
 #include <chrono>
 
 namespace aiverse::render::strata {
@@ -19,6 +19,13 @@ public:
     StrataSpatialBatchCalibration(const StrataSpatialBatchCalibration&)=delete;
     StrataSpatialBatchCalibration& operator=(const StrataSpatialBatchCalibration&)=delete;
 
+    // Explicit dynamic workload mode: timing classes may survive motion.
+    // Correctness always uses the exact per-trial snapshot, never a class.
+    void setDynamicWorkloads(gfx::Device& d,bool enabled){
+        if((device_&&device_!=&d)||dynamic_==enabled)return;
+        resetEvidence(d);batch_.invalidate();identity_={};dynamic_=enabled;
+    }
+
     // Call once per frame outside render/compute encoders. Alternates the
     // complete ordinary and guarded spatial group on accepted trials.
     // The host chooses an isolated calibration frame (not live render).
@@ -35,16 +42,19 @@ public:
            !asset.primitives[0].geometry.seamCertified)return false;
         PreparedSpatialSnapshot snapshot;
         if(!prepareSpatialSnapshot(owner,key,model,asset,instances,pass,frame,snapshot))return false;
+        spatial::MortonBatchWorkload workload;
+        if(!classify(snapshot,pass,workload))return false;
         if(!matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)){
             resetEvidence(d);batch_.invalidate();
-            identity_=std::move(snapshot);pass_=pass;scene_=scene;sourceEpoch_=sourceEpoch;
-            materialRevision_=model.materialRevision;timingKey_={1,1,uint32_t(instances.size())};
+            identity_=snapshot;pass_=pass;scene_=scene;sourceEpoch_=sourceEpoch;
+            materialRevision_=model.materialRevision;
         }
         device_=&d;
-        if(!policy_.prepare(timingKey_,frame))return false;
         poll(d,asset);
         if(pending_||!d.gpuHealthy())return false;
-        if(!policy_.prepare(timingKey_,frame))return false;
+        auto* entry=bank_.prepare(workload,frame,true);
+        if(!entry)return false;
+        activeWorkload_=workload;
         const auto slot=frame%legacyFences_.size();
         if(!spatial::mortonSnapshotFenceReady(legacyFences_[slot],d.gpuCompletedFence()))return false;
         auto& router=d.gpuScopeTimingRouter();
@@ -52,7 +62,7 @@ public:
         const uint64_t tag=router.begin(d);
         if(!tag)return false;
         lastFrame_=frame;
-        const bool spatialTrial=nextSpatial_;
+        const bool spatialTrial=entry->nextSpatial;
         // RAII ends and cancels any abandoned scope on exception.
         struct Scope {
             StrataSpatialBatchCalibration& self;gfx::Device& d;
@@ -115,9 +125,10 @@ public:
             if(!a||!b)return false;
         }
         pending_=std::move(reads);guarded_=std::move(guarded);
+        trialSnapshot_=std::move(snapshot);trialPass_=pass;pendingWorkload_=workload;
         pendingTag_=tag;pendingFence_=fence;pendingFrame_=frame;pendingCpu_=cpu;
         pendingRoute_=route;firstIndex_=binding.firstIndex;
-        scope.retain=true;nextSpatial_=!spatialTrial;return true;
+        scope.retain=true;entry->nextSpatial=!spatialTrial;return true;
     }
 
     // Only the exact calibrated group and actual maintenance route can
@@ -129,9 +140,17 @@ public:
         Route route=Route::Legacy;
         if(device_!=&d||!d.gpuHealthy()||d.info().executionKind!=gfx::GpuExecutionKind::Physical||
            !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)||
-           !spatial::mortonCostRoute(predicted,route)||
-           !policy_.prepare(timingKey_,d.frameSerial()))return false;
-        return policy_.prefer(route,true,true);
+           !spatial::mortonCostRoute(predicted,route))return false;
+        if(!dynamic_){
+            auto* entry=bank_.prepare(activeWorkload_,d.frameSerial(),false);
+            return entry&&entry->policy.prefer(route,true,true);
+        }
+        PreparedSpatialSnapshot snapshot;
+        spatial::MortonBatchWorkload workload;
+        if(!prepareSpatialSnapshot(owner,key,model,asset,instances,pass,d.frameSerial(),snapshot)||
+           !classify(snapshot,pass,workload))return false;
+        auto* entry=bank_.prepare(workload,d.frameSerial(),false);
+        return entry&&entry->policy.prefer(route,true,true);
     }
     // Poll-only completion lets a host stop scheduling trials while still
     // consuming the last accepted sample. Identity must remain live.
@@ -139,11 +158,12 @@ public:
         const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
         const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch){
         if(device_!=&d||!d.gpuHealthy()||
-           !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)||
-           !policy_.prepare(timingKey_,d.frameSerial()))return false;
+           !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch))return false;
         poll(d,asset);return !pending_;
     }
-    spatial::MortonRouteEstimate estimate(Route route)const{return policy_.estimate(route);}
+    spatial::MortonRouteEstimate estimate(Route route){
+        auto* e=bank_.find(activeWorkload_);return e?e->policy.estimate(route):spatial::MortonRouteEstimate{};
+    }
     bool pending()const{return bool(pending_);}
     bool shutdown(gfx::Device& d){
         if(device_&&device_!=&d)return false;
@@ -160,11 +180,31 @@ private:
     bool matches(const GpuMetadataScene& owner,const std::string& key,const Model& model,
         const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
         const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch)const{
+        auto comparablePass=pass;
+        if(dynamic_)comparablePass.viewProjection=pass_.viewProjection;
+        if(dynamic_){
+            if(identity_.instances.size()!=instances.size())return false;
+            for(size_t i=0;i<instances.size();++i){
+                const auto& a=identity_.instances[i];const auto& b=instances[i];
+                if(a.instanceToken!=b.instanceToken||a.primitiveIndex!=b.primitiveIndex||
+                   a.enabled!=b.enabled||a.reserved!=b.reserved)return false;
+            }
+        }
         return identity_.owner==&owner&&identity_.model==&model&&identity_.asset==&asset&&
             identity_.sourceKey==key&&identity_.sourceRevision==model.geometryRevision&&
             materialRevision_==model.materialRevision&&scene_==scene&&sourceEpoch_==sourceEpoch&&
             identity_.metadata.valid()&&identity_.metadata==owner.findCasterMetadata(key,model,asset)&&
-            sameSpatialParityPass(pass_,pass)&&sameSpatialParityInstances(identity_.instances,instances);
+            sameSpatialParityPass(pass_,comparablePass)&&
+            (dynamic_||sameSpatialParityInstances(identity_.instances,instances));
+    }
+    bool classify(const PreparedSpatialSnapshot& snapshot,const GpuPassConfig& pass,
+        spatial::MortonBatchWorkload& workload)const{
+        if(!dynamic_){
+            workload={};workload.count=uint32_t(snapshot.instances.size());
+            workload.footprint[0]=workload.count;return workload.valid();
+        }
+        return spatial::classifyMortonBatchWorkload(snapshot.bounds,snapshot.query,
+            snapshot.viewProjection,uint32_t(pass.width),uint32_t(pass.height),workload);
     }
     void poll(gfx::Device& d,const ModelAsset& asset){
         if(!pending_)return;
@@ -178,32 +218,37 @@ private:
         bool valid=sample->valid;
         for(size_t i=0;valid&&i<pending_->items.size();++i){
             const auto& item=pending_->items[i];
-            valid=compareGpuSelection(asset,{identity_.instances[i]},pass_,firstIndex_,item.selection)&&
+            valid=compareGpuSelection(asset,{trialSnapshot_.instances[i]},trialPass_,firstIndex_,item.selection)&&
                 validateSpatialIndirectBytes(item.commands,item.selection,guarded_[i]);
         }
-        if(valid)valid=policy_.record(timingKey_,pendingRoute_,pendingFrame_,pendingCpu_,
-            sample->milliseconds,spatial::SpatialMeasurement::PhysicalGpuCompleted);
-        if(!valid){policy_.reset();policy_.prepare(timingKey_,frame);batch_.invalidate();nextSpatial_=false;}
-        pending_.reset();guarded_.clear();pendingTag_=pendingFence_=pendingFrame_=0;
+        auto* entry=bank_.prepare(pendingWorkload_,frame,false);
+        if(valid)valid=entry&&entry->policy.record(bank_.timingKey(pendingWorkload_),
+            pendingRoute_,pendingFrame_,pendingCpu_,sample->milliseconds,
+            spatial::SpatialMeasurement::PhysicalGpuCompleted);
+        if(!valid){resetEvidence(d);batch_.invalidate();return;}
+        pending_.reset();guarded_.clear();trialSnapshot_={};trialPass_={};
+        pendingWorkload_={};pendingTag_=pendingFence_=pendingFrame_=0;
     }
     void resetEvidence(gfx::Device& d){
         if(pendingTag_)d.gpuScopeTimingRouter().cancel(pendingTag_);
         pending_.reset();guarded_.clear();pendingTag_=pendingFence_=pendingFrame_=0;
-        policy_.reset();nextSpatial_=false;
+        trialSnapshot_={};trialPass_={};pendingWorkload_={};activeWorkload_={};bank_.reset();
     }
     gfx::Device* device_=nullptr;
     uint64_t lastFrame_=0,scene_=0,sourceEpoch_=0,materialRevision_=0;
     PreparedSpatialSnapshot identity_{};
     GpuPassConfig pass_{};
-    spatial::MortonTimingKey timingKey_{};
-    spatial::MortonMeasuredRoute policy_;
+    bool dynamic_=false;
+    spatial::MortonBatchCostBank bank_;
+    spatial::MortonBatchWorkload activeWorkload_{},pendingWorkload_{};
+    PreparedSpatialSnapshot trialSnapshot_{};
+    GpuPassConfig trialPass_{};
     std::shared_ptr<Reads> pending_;
     std::vector<GpuPassConfig> guarded_;
     uint64_t pendingTag_=0,pendingFence_=0,pendingFrame_=0;
     double pendingCpu_=0;
     uint32_t firstIndex_=0;
     Route pendingRoute_=Route::Legacy;
-    bool nextSpatial_=false;
     std::array<uint64_t,3> legacyFences_{};
     StrataSpatialBatchMask batch_;
     GpuClusterCulling legacy_;
