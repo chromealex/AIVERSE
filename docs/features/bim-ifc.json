@@ -172,7 +172,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 5b records implementation SHA and actual isolated oriented rail/ownership tests; integration pending.",
+      "note": "Stage 5c records implementation SHA and real isolated oriented mesh/contact tests; native orientation and integration pending.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -188,7 +188,8 @@
         "docs/agent-handoffs/bim-ifc-stage4i.md",
         "docs/agent-handoffs/bim-ifc-stage4j.md",
         "docs/agent-handoffs/bim-ifc-stage5a.md",
-        "docs/agent-handoffs/bim-ifc-stage5b.md"
+        "docs/agent-handoffs/bim-ifc-stage5b.md",
+        "docs/agent-handoffs/bim-ifc-stage5c.md"
       ]
     },
     "documentation": {
