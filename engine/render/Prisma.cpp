@@ -2700,6 +2700,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     auto& effectReport = effectReports_[viewId_];
     ++effectReport.sequence;
     effectReport.viewId = viewId_;
+    effectReport.frameSerial = dev.frameSerial();
+    effectReport.outputWidth = effectReport.outputHeight = 0;
+    effectReport.compositeEncoded = false;
     effectReport.quality = quality_;
     effectReport.hdr = hdrFrame_;
     effectReport.sceneReady = sceneReady_;
@@ -2758,6 +2761,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // size is still filled correctly by the ordinary composite fallback.
     stats_.width=w;stats_.height=h;
     stats_.outputWidth=outW;stats_.outputHeight=outH;
+    effectReport.outputWidth=outW;effectReport.outputHeight=outH;
     Sized& set = sized(w, h);
     Target scene = target(set, kScene, w, h);
     const float flip = dev.info().renderTargetFlipY ? 1.0f : 0.0f;
@@ -5356,6 +5360,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // resolve for this stable view, not a hypothetical prepared shader or a
     // result from another viewport. GPU completion/pixel validity is unknown.
     const bool compositeEncoded = pipe.valid();
+    effectReport.compositeEncoded=compositeEncoded;
     effectReport.toneMappingEncoded=hdrFrame_&&compositeEncoded&&liveToneMapping;
     const auto optIn = [](const char* key) { return prismaOptIn(key); };
     for (const auto& authored : settings_.effects) {
