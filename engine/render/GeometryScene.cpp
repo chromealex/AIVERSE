@@ -1517,7 +1517,18 @@ size_t GeometryScene::pendingCheckedSunVsmResidentPackets()const noexcept{
 #endif
 }
 
-bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expected,uint64_t view){
+bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expected,uint64_t view,
+        SunVsmResidentSelection selection,float errorPixels){
+    sunVsmResidentReplayStats_={};
+    const bool coarse=selection==SunVsmResidentSelection::PreferCoarseConventional||
+        selection==SunVsmResidentSelection::PreferCoarseDirectional;
+    if((!coarse&&selection!=SunVsmResidentSelection::ExactOnly)||
+       (coarse&&(!std::isfinite(errorPixels)||errorPixels<=0.f||errorPixels>64.f)))return false;
+    const auto originalOnly=[&](){
+        const bool ok=submitCheckedSunVsmReplay(r,expected);
+        if(ok)sunVsmResidentReplayStats_.originalFallbacks=expected;
+        return ok;
+    };
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!view||!r.sunVsmCheckedBorrowing()||!r.wantsSunVsmCasterSources())return false;
     SunVsmEnvelopeBuilder proof;
@@ -1533,44 +1544,71 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
     // renderer owners while any previous CPU consumer remains attached.
     if(!expected||!sunVsmStrataLeafSelectionEnabled_||!strataPortableRenderingEnabled_||
        policy.instancing||(sunVsmResidentRenderer_&&sunVsmResidentRenderer_!=&r))
-        return submitCheckedSunVsmReplay(r,expected);
+        return originalOnly();
     auto& dev=*strataPortableDevice_;
     try{
         if(!sunVsmResidentPacketPool_)
             sunVsmResidentPacketPool_=std::make_shared<strata::ResidentViewPacketPool>(dev);
         sunVsmResidentTickets_.reserve(strata::ResidentViewPacketPool::kMaxPackets);
-    }catch(...){return submitCheckedSunVsmReplay(r,expected);}
+    }catch(...){return originalOnly();}
     auto& pool=*sunVsmResidentPacketPool_;
     pool.collect();
     const std::vector<strata::PortablePassView> passes{{r.viewProj(),r.sceneWidth(),
-        r.sceneHeight(),r.clipDepthZeroToOne(),1.f}};
+        r.sceneHeight(),r.clipDepthZeroToOne(),coarse?errorPixels:1.f}};
     for(const auto& instance:instances_){
         bool submitted=false;
         if(instance.strataRoute&&pool.size()<strata::ResidentViewPacketPool::kMaxPackets){
             const auto staged=strataPortableSources_.find(instance.model);
             if(staged!=strataPortableSources_.end()&&staged->second){
-                auto packet=staged->second->prepareResidentViewPacket(view,instance.world,passes,true);
-                if(packet&&packet->matchesExactReceiver(dev,*instance.model,view,instance.world,
-                    r.viewProj(),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())){
+                const auto attempt=[&](bool simplified){
+                    if(pool.size()>=strata::ResidentViewPacketPool::kMaxPackets)return false;
+                    auto packet=staged->second->prepareResidentViewPacket(view,instance.world,passes,!simplified);
+                    if(!packet)return false;
+                    const bool certified=simplified?
+                        packet->matchesCoarseReceiver(dev,*instance.model,view,instance.world,
+                            r.viewProj(),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne()):
+                        packet->matchesExactReceiver(dev,*instance.model,view,instance.world,
+                            r.viewProj(),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne());
+                    if(!certified)return false;
                     const auto ticket=pool.adopt(packet);
-                    if(ticket){
-                        const auto* current=pool.current(ticket);
-                        // Reserve and register before handing raw pointers to
-                        // the renderer; even an exception keeps ownership.
-                        sunVsmResidentTickets_.push_back(ticket);
-                        sunVsmResidentRenderer_=&r;
-                        if(current)submitted=r.submitCheckedSunVsmResidentPacket(*current,
+                    if(!ticket)return false;
+                    const auto* current=pool.current(ticket);
+                    // Register before handing raw pointers to the renderer;
+                    // a throw retains all CPU roots for explicit detachment.
+                    sunVsmResidentTickets_.push_back(ticket);
+                    sunVsmResidentRenderer_=&r;
+                    bool ok=false;
+                    if(current){
+                        if(simplified)ok=r.submitDiagnosticSunVsmCoarseResidentPacket(*current,
+                            *instance.model,instance.world,instance.layers,
+                            selection==SunVsmResidentSelection::PreferCoarseDirectional?
+                                SunVsmCoarseReceiverMode::DiagnosticDirectional:SunVsmCoarseReceiverMode::Conventional);
+                        else ok=r.submitCheckedSunVsmResidentPacket(*current,
                             *instance.model,instance.world,instance.layers);
-                        if(!submitted){
-                            pool.markCpuDetached(ticket);
-                            sunVsmResidentTickets_.pop_back();
-                            if(sunVsmResidentTickets_.empty())sunVsmResidentRenderer_=nullptr;
-                        }
                     }
+                    if(!ok){
+                        // Refused admission did not expose a draw packet.
+                        pool.markCpuDetached(ticket);
+                        sunVsmResidentTickets_.pop_back();
+                        if(sunVsmResidentTickets_.empty())sunVsmResidentRenderer_=nullptr;
+                        return false;
+                    }
+                    if(simplified){
+                        ++sunVsmResidentReplayStats_.coarsePackets;
+                        sunVsmResidentReplayStats_.coarseOriginalTriangles+=current->originalTriangles();
+                        sunVsmResidentReplayStats_.coarseSelectedTriangles+=current->selectedTriangles();
+                    }else ++sunVsmResidentReplayStats_.exactPackets;
+                    return true;
+                };
+                if(coarse){
+                    submitted=attempt(true);
+                    if(!submitted)++sunVsmResidentReplayStats_.coarseRefusals;
                 }
+                if(!submitted)submitted=attempt(false);
             }
         }
         if(!submitted){
+            ++sunVsmResidentReplayStats_.originalFallbacks;
             ModelDraw source;source.model=instance.model;source.world=instance.world;
             source.layers=instance.layers;source.sunVsmStaticCaster=true;
             r.captureSunVsmModel(source);
@@ -1583,7 +1621,7 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
     }
     return true;
 #else
-    (void)view;return submitCheckedSunVsmReplay(r,expected);
+    (void)view;return originalOnly();
 #endif
 }
 

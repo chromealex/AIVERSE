@@ -1883,7 +1883,16 @@ struct Fixture {
                 renderer.beginScene(shifted,W,H);
                 AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
                 submit();
+                using Selection=GeometryScene::SunVsmResidentSelection;
+                const auto pendingBefore=residentScene->pendingCheckedSunVsmResidentPackets();
+                AIVERSE_TEST_CHECK(!residentScene->submitCheckedSunVsmResidentReplay(renderer,2,secondary.view,
+                    Selection::PreferCoarseDirectional,0.f)&&
+                    !residentScene->submitCheckedSunVsmResidentReplay(renderer,2,secondary.view,
+                        Selection::PreferCoarseDirectional,65.f)&&
+                    residentScene->pendingCheckedSunVsmResidentPackets()==pendingBefore);
                 AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,secondary.view));
+                const auto exactOwner=residentScene->sunVsmResidentReplayStats();
+                AIVERSE_TEST_CHECK(exactOwner.exactPackets==2&&!exactOwner.coarsePackets&&!exactOwner.originalFallbacks);
                 AIVERSE_TEST_CHECK(residentScene->pendingCheckedSunVsmResidentPackets()==2);
                 AIVERSE_TEST_CHECK(!residentScene->finishCheckedSunVsmResidentReplay(renderer));
                 renderer.render(output,&prisma);
@@ -1908,6 +1917,28 @@ struct Fixture {
                 renderer.resolvePrisma();gpu.endPass();
                 AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer));
                 AIVERSE_TEST_CHECK(published->readable(gpu,third,82,1));
+
+                // Explicit coarse preference uses the same bounded owner.
+                // This cooked asset need not have a certified reduced cut;
+                // either exact or full original must cover every refusal.
+                const SunVsmAudience fourth{1,6,1,UINT32_MAX,0};
+                renderer.beginScene(shifted,W,H);
+                AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,fourth,82,1));
+                submit();
+                AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmResidentReplay(renderer,2,fourth.view,
+                    Selection::PreferCoarseDirectional,16.f));
+                const auto chosen=residentScene->sunVsmResidentReplayStats();
+                AIVERSE_TEST_CHECK(chosen.coarsePackets+chosen.exactPackets+chosen.originalFallbacks==2&&
+                    chosen.coarsePackets+chosen.coarseRefusals==2);
+                if(chosen.coarsePackets)AIVERSE_TEST_CHECK(chosen.coarseSelectedTriangles<chosen.coarseOriginalTriangles);
+                if(chosen.coarsePackets+chosen.exactPackets)
+                    AIVERSE_TEST_CHECK(!residentScene->finishCheckedSunVsmResidentReplay(renderer));
+                renderer.render(output,&prisma);
+                const auto& coarseOwner=renderer.sunVsmLightingStats();
+                AIVERSE_TEST_CHECK(coarseOwner.admitted&&coarseOwner.borrowCohortMatched&&owner->stats().depth.pagesRendered==0);
+                renderer.resolvePrisma();gpu.endPass();
+                AIVERSE_TEST_CHECK(residentScene->finishCheckedSunVsmResidentReplay(renderer));
+                AIVERSE_TEST_CHECK(published->readable(gpu,fourth,82,1));
             }
         }
         complete();

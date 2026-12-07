@@ -223,7 +223,20 @@ public:
     // Explicit native experiment: attempt exact resident packets per
     // instance, otherwise submit the original once. Never reuse primary
     // alias storage. Finish after all post/replay consumers are complete.
-    bool submitCheckedSunVsmResidentReplay(Renderer3D&,size_t expectedInstances,uint64_t view);
+    enum class SunVsmResidentSelection : uint8_t {
+        ExactOnly, PreferCoarseConventional, PreferCoarseDirectional
+    };
+    struct SunVsmResidentReplayStats {
+        size_t coarsePackets=0,exactPackets=0,originalFallbacks=0,coarseRefusals=0;
+        uint64_t coarseOriginalTriangles=0,coarseSelectedTriangles=0;
+    };
+    // Per-call explicit diagnostic policy, no stored production setting.
+    // Prefer coarse only for a complete certified current resident cut
+    // with strictly fewer triangles; otherwise try exact, then original.
+    // The error threshold is in camera pixels, finite in (0, 64].
+    bool submitCheckedSunVsmResidentReplay(Renderer3D&,size_t expectedInstances,uint64_t view,
+        SunVsmResidentSelection selection=SunVsmResidentSelection::ExactOnly,float errorPixels=1.f);
+    SunVsmResidentReplayStats sunVsmResidentReplayStats()const noexcept{return sunVsmResidentReplayStats_;}
     // Explicit host boundary after all render/post/replay readers. Keeps
     // the primary atlas publication alive; no replay before beginScene.
     bool finishCheckedSunVsmResidentReplay(Renderer3D&);
@@ -536,6 +549,7 @@ private:
     std::shared_ptr<strata::ResidentViewPacketPool> sunVsmResidentPacketPool_;
     std::vector<uint64_t> sunVsmResidentTickets_;
     Renderer3D* sunVsmResidentRenderer_=nullptr; // identity, explicit finish required
+    SunVsmResidentReplayStats sunVsmResidentReplayStats_{}; // last explicit replay call only
     // Reservation tokens are released AFTER GPU sidecars are destroyed.
     std::map<const Model*,uint64_t> strataGlobalIndexLeases_;
     std::map<const Instance*, std::unique_ptr<Model>> strataPortableDrawModels_;
