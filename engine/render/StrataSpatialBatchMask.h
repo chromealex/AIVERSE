@@ -102,6 +102,18 @@ public:
             uint32_t(packet_.instances.size()),ordinal,packet_.frameSerial,slot.fence,slot.route};
         return selector_.dispatchBatchMaskDiagnostic(d,packet_.metadata,instance,pass,slice,out);
     }
+    // Borrow the selector only for a live verified Metal receipt. The
+    // batch owner and source must survive the renderer's last GPU fence.
+    const GpuClusterCulling* verifiedMetalSelector(const gfx::Device& d,
+        const GpuSelectionSubmission& selection,const GpuSceneInstance& instance,
+        const GpuPassConfig& view)const{
+        if(device_!=&d||active_>=kSlots||packet_.frameSerial!=d.frameSerial()||
+           slots_[active_].fence!=d.gpuSubmissionFence()||
+           !selector_.ownsVerifiedMetalSelection(d,selection,packet_.metadata,instance,view))
+            return nullptr;
+        return &selector_;
+    }
+
     // Separate production opt-in. Gates belong to the host/deployed build;
     // never infer native selection/raster/cost evidence from diagnostic encode.
     bool dispatchProductionOrdinal(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
