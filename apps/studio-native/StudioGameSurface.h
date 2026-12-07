@@ -68,6 +68,8 @@ public:
     bool markupActive() const noexcept {return markupGate_.blocksGameplayInput();}
     const StudioMarkupFrame* markupFrame() const noexcept {return markupFrame_?&*markupFrame_:nullptr;}
     const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
+    std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
+    bool renewMarkupLease(const std::string& lease);
     uint64_t runtimeEpoch() const { return runtimeEpoch_; }
     std::optional<uint64_t> physisTick() const;
     Json physisFrame(const Json& params) const;
@@ -113,7 +115,8 @@ private:
     StudioCaptureSlot captureSlot_;
     markup::PauseGate markupGate_;
     std::uint64_t markupEpoch_=0,markupTick_=0;
-    std::chrono::steady_clock::time_point markupDeadline_{};
+    std::chrono::steady_clock::time_point markupDeadline_{},markupLeaseDeadline_{};
+    std::uint64_t markupLeaseSerial_=0;
     std::shared_ptr<StudioMarkupReadback> markupReadback_;
     std::optional<StudioMarkupFrame> markupFrame_;
     std::string markupCaptureError_;
