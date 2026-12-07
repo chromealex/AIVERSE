@@ -23,6 +23,13 @@ LSS_FN float localSurfaceSpotFallback(LSS_U,vec3 world){
     return .25*(LSS_COMPARE(uv+vec2(-t,-t),d)+LSS_COMPARE(uv+vec2(t,-t),d)+
                 LSS_COMPARE(uv+vec2(-t,t),d)+LSS_COMPARE(uv+vec2(t,t),d));
 }
+LSS_FN float localSurfaceVisibility(LSS_LIGHT src,vec3 world,LSS_U LSS_MAP_ARGS){
+    if(src.control.y>=.5)return 1.0;
+    float mapped=-1.0;
+    if(src.map.position.w>0.0)mapped=localVsmVisibility(src.map,world,0.0,atlas,table);
+    if(mapped>=0.0)return mapped;
+    return src.control.x>.5?LSS_FALLBACK(world):1.0;
+}
 LSS_FN vec3 localSurfaceDirect(vec3 world,vec3 n,vec3 V,float specK,LSS_U LSS_MAP_ARGS){
     vec3 sum=vec3(0.0);
     for(int i=0;i<8;++i){
@@ -40,13 +47,7 @@ LSS_FN vec3 localSurfaceDirect(vec3 world,vec3 n,vec3 V,float specK,LSS_U LSS_MA
             a*=cone*cone;
         }
         if(a<=0.0)continue;
-        float visibility=1.0;
-        if(src.control.y<.5){
-            float mapped=-1.0;
-            if(src.map.position.w>0.0)mapped=localVsmVisibility(src.map,world+n*.02,0.0,atlas,table);
-            if(mapped>=0.0)visibility=mapped;
-            else if(src.control.x>.5)visibility=LSS_FALLBACK(world+n*.02);
-        }
+        float visibility=localSurfaceVisibility(src,world+n*.02,LSS_CALL_ARGS);
         vec3 H=L+V;
         float h2=dot(H,H);
         float spec=h2>1e-8?pow(max(dot(n,H*LSS_RSQRT(h2)),0.0),40.0)*max(specK,0.0):0.0;
@@ -54,11 +55,43 @@ LSS_FN vec3 localSurfaceDirect(vec3 world,vec3 n,vec3 V,float specK,LSS_U LSS_MA
     }
     return max(sum,vec3(0.0));
 }
+// Separate incident diffuse and specular terms; the existing material
+// pipeline applies base color, metallic and F0 exactly once.
+struct LocalSurfaceLobes { vec3 diffuse,specular; };
+LSS_FN LocalSurfaceLobes localSurfacePbr(vec3 world,vec3 n,vec3 V,float rough,LSS_U LSS_MAP_ARGS){
+    LocalSurfaceLobes lobes;
+    lobes.diffuse=vec3(0.0);lobes.specular=vec3(0.0);
+    float gloss=1.0-clamp(rough,float(0.0),float(1.0));
+    float shin=mix(float(8.0),float(256.0),gloss*gloss);
+    for(int i=0;i<8;++i){
+        if(i>=int(LSS_INFO.x))break;
+        LSS_LIGHT src=LSS_LIGHT_AT(i);
+        vec3 delta=src.positionRadius.xyz-world;
+        float d2=dot(delta,delta),r=src.positionRadius.w;
+        if(!(d2>1e-8&&d2<r*r))continue;
+        vec3 L=delta*LSS_RSQRT(d2);
+        float ndl=max(dot(n,L),0.0);
+        if(ndl<=0.0)continue;
+        float a=1.0-d2/(r*r);a*=a;
+        if(src.directionOuter.w>-1.5){
+            float cone=smoothstep(src.directionOuter.w,src.energyInner.w,dot(-L,src.directionOuter.xyz));
+            a*=cone*cone;
+        }
+        if(a<=0.0)continue;
+        vec3 incident=src.energyInner.rgb*(a*localSurfaceVisibility(src,world+n*.02,LSS_CALL_ARGS));
+        lobes.diffuse+=incident*ndl;
+        vec3 H=L+V;
+        float h2=dot(H,H);
+        if(h2>1e-8)lobes.specular+=incident*(ndl*pow(max(dot(n,H*LSS_RSQRT(h2)),0.0),shin)*(shin+8.0)*.04);
+    }
+    return lobes;
+}
 )";
 inline constexpr char undefines[]=R"(
 #undef LSS_FN
 #undef LSS_U
 #undef LSS_MAP_ARGS
+#undef LSS_CALL_ARGS
 #undef LSS_SPOTVP
 #undef LSS_SPOTINFO
 #undef LSS_INFO
@@ -86,6 +119,7 @@ uniform highp sampler2DShadow tex27;
 #define LSS_FN
 #define LSS_U sampler2DShadow spot
 #define LSS_MAP_ARGS ,sampler2D atlas,sampler2DArray table
+#define LSS_CALL_ARGS spot,atlas,table
 #define LSS_SPOTVP localSpotVP
 #define LSS_SPOTINFO localSpotInfo
 #define LSS_INFO localInfo
@@ -114,6 +148,7 @@ struct LocalSurfaceU {
 #define LSS_FN inline
 #define LSS_U constant LocalSurfaceU& u,depth2d<float> spot,sampler spotSampler
 #define LSS_MAP_ARGS ,depth2d<float> atlas,texture2d_array<float,access::read> table
+#define LSS_CALL_ARGS u,spot,spotSampler,atlas,table
 #define LSS_SPOTVP u.spotVP
 #define LSS_SPOTINFO u.spotInfo
 #define LSS_INFO u.info
@@ -139,6 +174,22 @@ inline bool injectMesh(std::string& fs,std::string& msl){
        !replace(m,"depth2d<float> tex24 [[texture(24)]]) {",
           "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(4)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]], sampler s27 [[sampler(27)]]) {")||
        !replace(m,native,"float ambientVisibility=interiorSky(l,in.wpos,n);float3 local=localSurfaceDirect(in.wpos,n,V,u.params.y,localU,tex27,s27,tex25,tex26);"))return false;
+    fs.swap(g);msl.swap(m);return true;
+}
+// Plain PBR uses U0..U5; the optional local packet occupies U6 (Metal
+// buffer 7). The caller must exclude conflicting GI/environment/VT/MACRO
+// permutations. Directional VSM still uses the same texture slots.
+inline bool injectModel(std::string& fs,std::string& msl){
+    auto g=fs,m=msl,helpers=glslHelpers();
+    if(!replace(helpers,"uniform U3","uniform U6")||
+       !replace(g,"void main() {",helpers+"\nvoid main() {")||
+       !replace(g,"vec3 dd,ds;float ambientVisibility;dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
+          "float ambientVisibility=interiorSky(v_wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(v_wpos,n,V,rough,tex27,tex25,tex26);vec3 dd=localLobes.diffuse,ds=localLobes.specular;")||
+       !replace(m,"fragment float4 fs_main(",metalHelpers()+"\nfragment float4 fs_main(")||
+       !replace(m,"depth2d<float> tex24 [[texture(24)]]\n#endif",
+          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(7)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]], sampler s27 [[sampler(27)]]\n#endif")||
+       !replace(m,"float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
+          "float ambientVisibility=interiorSky(lu,in.wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(in.wpos,n,V,rough,localU,tex27,s27,tex25,tex26);float3 dd=localLobes.diffuse,ds=localLobes.specular;"))return false;
     fs.swap(g);msl.swap(m);return true;
 }
 } // namespace aiverse::render::local_vsm_surface_shader

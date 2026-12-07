@@ -5,6 +5,7 @@
 #include "engine/render/VirtualShadowLightMapShader.h"
 #include "engine/render/VirtualShadowSurfaceShaders.h"
 #include "engine/render/Shaders.h"
+#include "engine/render/ModelShaders.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -217,6 +218,21 @@ void localSurfacePacket(){
         fs.find("float ambientVisibility;vec3 local=dynamicLightAmbient(v_wpos")==std::string::npos&&
         msl.find("constant LocalSurfaceU& localU [[buffer(4)]]")!=std::string::npos);
 }
+void localSurfaceModelShader(){
+    std::string fs=shaders::kModelFS,msl=shaders::kModelMSL;
+    AIVERSE_TEST_CHECK(local_vsm_surface_shader::injectModel(fs,msl));
+    AIVERSE_TEST_CHECK(fs.find("uniform U6")!=std::string::npos&&
+        msl.find("constant LocalSurfaceU& localU [[buffer(7)]]")!=std::string::npos&&
+        fs.find("localSurfacePbr(v_wpos,n,V,rough")!=std::string::npos&&
+        msl.find("localSurfacePbr(in.wpos,n,V,rough")!=std::string::npos&&
+        fs.find("dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);")==std::string::npos&&
+        msl.find("dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);")==std::string::npos);
+    const auto goodFs=fs,goodMsl=msl;
+    AIVERSE_TEST_CHECK(!local_vsm_surface_shader::injectModel(fs,msl)&&fs==goodFs&&msl==goodMsl);
+    fs=shaders::kModelFS;msl="invalid";
+    const auto original=fs;
+    AIVERSE_TEST_CHECK(!local_vsm_surface_shader::injectModel(fs,msl)&&fs==original&&msl=="invalid");
+}
 void legacyGroundFeedback(){
     PointLight spot;spot.key=11;spot.virtualShadowLifetime=1;spot.shadowMode=ShadowVisibilityMode::Hybrid;
     spot.pos={0,5,0};spot.groundY=0;spot.radius=10;spot.makeSpot({0,-1,0},80);
@@ -293,7 +309,7 @@ void localLightRegistry(){
 }
 }
 int main(){
-    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();}
+    try{envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();localSurfaceModelShader();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }
