@@ -53,6 +53,21 @@ constexpr auto kPrismaMarkerOutput =
 static_assert(std::string_view(kPrismaMarkerOutput.data()).find(
     "    RETURN(vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0));")!=std::string_view::npos);
 
+// Model GLSL vertex injection uses an exact comment, not an identifier.
+// Keep only the opted-in line, including CRLF and original indentation.
+constexpr char kVertexAnchorInput[] =
+    "// SG_VERTEX documentation\n"
+    "    // SG_VERTEX\r\n"
+    "    v_opos = p.xyz; // ordinary comment\n"
+    "\"// SG_VERTEX\"; // other comment";
+constexpr auto kVertexAnchorOutput =
+    aiverse::render::web_shader::compact<
+        aiverse::render::web_shader::compactSize(kVertexAnchorInput,"// SG_VERTEX")>(
+            kVertexAnchorInput,"// SG_VERTEX");
+static_assert(std::string_view(kVertexAnchorOutput.data())==
+    "\n    // SG_VERTEX\r\n    v_opos = p.xyz; \n\"// SG_VERTEX\"; ");
+static_assert(kVertexAnchorOutput.size()<sizeof(kVertexAnchorInput));
+
 int main(int argc,char** argv){
     using namespace aiverse::render::shaders;
     const std::string_view glsl(kLitFS),msl(kLitMSL);

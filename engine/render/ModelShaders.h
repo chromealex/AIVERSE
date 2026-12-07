@@ -42,6 +42,7 @@
 #include "GiDynamicShaders.h"
 #include "ReflectionProbeShaders.h"
 #include "ModelEnvironmentShaders.h"
+#include "WebShaderSource.h"
 
 #include <string>
 
@@ -140,7 +141,7 @@ namespace aiverse::render::shaders {
 
 // ---------------------------------------------------------------- GLSL
 
-inline const char* kModelVS =
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelVS, "// SG_VERTEX",
     AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
     "#if defined(PROBES)\n" AIVERSE_GLSL_PROBES "#endif\n"
     R"(
@@ -214,7 +215,7 @@ void main() {
 #endif
     gl_Position = u_viewProj * wp;
 }
-)";
+)");
 
 inline const char* kModelFS =
     "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS_AT("U5", "tex9") AIVERSE_GLSL_TRACE_AT("tex10") AIVERSE_GLSL_SSR_AT("tex11", "tex12") AIVERSE_GLSL_DYNAMIC_GI
@@ -841,7 +842,7 @@ void main() {
 }
 )";
 
-inline const char* kModelShadowVS =
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowVS, "// SG_VERTEX",
     AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
     R"(
 out vec2 v_uv;
@@ -859,7 +860,7 @@ void main() {
     v_nrm=mat3(cross(c1,c2),cross(c2,c0),cross(c0,c1))*n*(dot(c0,cross(c1,c2))<0.0?-1.0:1.0);
     gl_Position = u_lightViewProj * (I.model * p);
 }
-)";
+)");
 
 inline const char* kModelShadowFS =
     AIVERSE_GLSL_MODEL_BLOCKS
