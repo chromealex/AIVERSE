@@ -273,8 +273,9 @@ export interface StudioMarkupObjectField {component:string;field:string;kind:'in
 export interface StudioMarkupObjectDraft {state:'draft_only';target:string;payload:string;before:string;proposed:string;epoch:string;serial:string;tick:string}
 export interface StudioMarkupObjectTransaction {active:boolean;state?:'preview'|'restoring'|'recovery'|'staged'|'resolving';patchId?:string;refreshFailed?:boolean;acceptAvailable?:boolean;rollbackAvailable?:boolean}
 export interface StudioMarkupHistoryEntry {id:string;surface:'game'|'scene'|'invalid';summary:string;comparison?:boolean}
+export interface StudioMarkupAgentReference {url:string;kind:'issue'|'pull'|'commit';provenance:'user-confirmed'}
 export interface StudioMarkupAgentRun {
-  id:string;client:'codex'|'claude-code';state:'prepared'|'submitted'|'refused'|'exited';running:boolean;exitCode?:number;
+  id:string;client:'codex'|'claude-code';state:'prepared'|'submitted'|'refused'|'exited';running:boolean;exitCode?:number;references?:StudioMarkupAgentReference[];
 }
 export interface StudioMarkupHistoryResult {
   history?:StudioMarkupHistoryEntry[];historyId?:string;historySurface?:'game'|'scene';
@@ -720,7 +721,8 @@ export interface StudioParams {
   'studio.gameScriptLog': Record<string,never>;
   'studio.markupHistory': {expectedProject:string} & ({action:'historyList'} |
     {action:'historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview'|'historyAgentRuns';historyId:string} |
-    {action:'historyAgentStart';historyId:string;agentReviewId:string;client:'codex'|'claude-code'});
+    {action:'historyAgentStart';historyId:string;agentReviewId:string;client:'codex'|'claude-code'} |
+    {action:'historyAgentReference';historyId:string;agentRunId:string;referenceUrl:string});
   'studio.gameMarkup': {action:'start';expectedProject:string;expectedEpoch:string}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})

@@ -37,6 +37,47 @@ int main(){
     rejects([&]{(void)reopened.load("../outside");});
     rejects([&]{(void)reopened.list("invalid");});
     rejects([&]{(void)StudioMarkupAgentJournal::encode({first,feedback,"codex",State::Submitted,7});});
+    const std::string issue="https://github.com/Owner/Repo/issues/42";
+    const std::string pull="https://github.com/Owner/Repo/pull/12";
+    const std::string commit="https://github.com/Owner/Repo/commit/"+std::string(40,'a');
+    check(StudioMarkupAgentJournal::referenceKind(issue)=="issue");
+    check(StudioMarkupAgentJournal::referenceKind(pull)=="pull");
+    check(StudioMarkupAgentJournal::referenceKind(commit)=="commit");
+    check(StudioMarkupAgentJournal::encode(run).starts_with("AIVMARKRUN1\n"));
+    for(const std::string bad:{"http://github.com/o/r/issues/1","https://github.com.evil/o/r/issues/1",
+        "https://github.com/o/r/issues/0","https://github.com/o/r/pull/01","https://github.com/o/r/issues/1?x=y",
+        "https://github.com/o/r/issues/1#fragment","https://github.com/o/../issues/1",
+        "https://github.com/o/r/commit/abc","https://github.com/o/r/issues/1/extra",
+        "https://github.com/o/r/issues/18446744073709551616","https://github.com/o/r/issues/1\n",
+        "https://github.com/o/r/issues/%31","https://github.com/o/r/issues/+1"})
+        check(StudioMarkupAgentJournal::referenceKind(bad).empty());
+    rejects([&]{reopened.addReference(first,other,issue);});
+    rejects([&]{reopened.addReference(second,feedback,issue);});
+    rejects([&]{reopened.addReference(first,feedback,"file:///secret");});
+    check(reopened.addReference(first,feedback,issue));
+    check(!reopened.addReference(first,feedback,"https://github.com/owner/repo/issues/42"));
+    check(reopened.addReference(first,feedback,pull));
+    check(reopened.addReference(first,feedback,commit));
+    const auto linked=StudioMarkupAgentJournal(dir).load(first);
+    check(linked.references==std::vector<std::string>({issue,pull,commit}));
+    check(linked.state==State::Exited&&linked.exitCode==0);
+    const auto encoded=StudioMarkupAgentJournal::encode(linked);
+    check(encoded.starts_with("AIVMARKRUN2\n"));
+    check(StudioMarkupAgentJournal::decode(encoded).references==linked.references);
+    auto tampered=encoded;tampered.replace(tampered.find("user-confirmed"),14,"agent-inferred");
+    rejects([&]{(void)StudioMarkupAgentJournal::decode(tampered);});
+    rejects([&]{(void)StudioMarkupAgentJournal::decode(encoded+"user-confirmed\n"+issue+"\n");});
+    for(unsigned n=0;n<5;++n)check(reopened.addReference(first,feedback,"https://github.com/o/r/issues/"+std::to_string(n+1)));
+    rejects([&]{reopened.addReference(first,feedback,"https://github.com/o/r/issues/99");});
+    check(reopened.load(first).references.size()==StudioMarkupAgentJournal::MaxReferences);
+    const std::string fourth(32,'4');
+    reopened.begin({fourth,feedback,"codex"});
+    rejects([&]{reopened.addReference(fourth,feedback,pull);});
+    reopened.transition(fourth,State::Submitted);
+    check(reopened.addReference(fourth,feedback,pull));
+    reopened.transition(fourth,State::Exited,4);
+    check(reopened.load(fourth).references==std::vector<std::string>{pull});
+    check(reopened.load(fourth).exitCode==4);
     {std::ofstream f(dir/(third+".run"),std::ios::binary|std::ios::app);f<<"damage";}
     rejects([&]{(void)reopened.load(third);});
     std::cout<<"MARKUP agent journal: "<<count<<" checks passed\n";

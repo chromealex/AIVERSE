@@ -104,6 +104,15 @@ Json markupAgentRuns(const std::string& project,const std::string& feedback,cons
         row.set("state",Json::string(StudioMarkupAgentJournal::stateName(run.state)));
         row.set("running",Json::fromBool(run.id==running));
         if(run.state==StudioMarkupAgentJournal::State::Exited)row.set("exitCode",Json::number(int64_t(run.exitCode)));
+        Json references=Json::array();
+        for(const auto& url:run.references){
+            Json ref=Json::object();
+            ref.set("url",Json::string(url));
+            ref.set("kind",Json::string(std::string(StudioMarkupAgentJournal::referenceKind(url))));
+            ref.set("provenance",Json::string(std::string(StudioMarkupAgentJournal::ReferenceProvenance)));
+            references.push(std::move(ref));
+        }
+        row.set("references",std::move(references));
         rows.push(std::move(row));
     }
     return rows;
@@ -6252,6 +6261,37 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         });
         if(!sender||!senderFocused||!params["historyId"].isString()||!StudioMarkupHistory::validId(id))
             return answer([&]()->Json{throw std::runtime_error("Select a local MARKUP record in the focused Studio panel");});
+        if(action=="historyAgentReference")return answer([&]{
+            if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP agent confirmation");
+            const auto runId=params.getStr("agentRunId"),url=params.getStr("referenceUrl");
+            if(!params["agentRunId"].isString()||!StudioMarkupAgentJournal::validRunId(runId)||
+               !params["referenceUrl"].isString()||StudioMarkupAgentJournal::referenceKind(url).empty())
+                throw std::runtime_error("Enter an exact GitHub issue, pull request or full commit URL without query or fragment");
+            (void)localMarkupHistory(project).load(id);
+            auto journal=StudioMarkupAgentJournal(localMarkupAgentDirectory(project));
+            const auto run=journal.load(runId);
+            if(run.feedback!=id||(run.state!=StudioMarkupAgentJournal::State::Submitted&&
+               run.state!=StudioMarkupAgentJournal::State::Exited))
+                throw std::runtime_error("MARKUP reference run scope or state changed");
+            struct ConfirmationGuard {
+                bool& busy;explicit ConfirmationGuard(bool& b):busy(b){busy=true;}
+                ~ConfirmationGuard(){busy=false;}
+            } guard(markupAgentConfirming_);
+            Json result=Json::object();
+            if(!platform_.confirmDiscardChanges("Associate GitHub reference?",
+                "Link this URL to local run "+runId.substr(0,12)+" of feedback "+id.substr(0,12)+
+                ": "+url+". This records your assertion only, not a verified fix or remote status.","Save reference")){
+                result.set("cancelled",Json::fromBool(true));return result;
+            }
+            if(!current())throw std::runtime_error("MARKUP project changed during reference confirmation");
+            (void)localMarkupHistory(project).load(id);
+            session_->pollMarkupAgentOutcome();
+            const bool added=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).addReference(runId,id,url);
+            result.set("historyId",Json::string(id));
+            result.set("agentRuns",markupAgentRuns(project,id,session_->markupAgentRunningId()));
+            result.set("message",Json::string(added?"Local GitHub reference saved (user-confirmed; not remotely verified).":"Reference already associated."));
+            return result;
+        });
         if(action=="historyDelete")return answer([&]{
             Json result=Json::object();
             if(!platform_.confirmDiscardChanges("Delete local MARKUP record?",

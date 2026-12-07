@@ -4,6 +4,8 @@
 #include "engine/platform/StagedWrite.h"
 #include <algorithm>
 #include <charconv>
+#include <cstdint>
+#include <string_view>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -17,8 +19,12 @@ public:
         std::string id,feedback,client;
         State state=State::Prepared;
         int exitCode=0; // meaningful only for Exited
+        // Explicit local user assertions; never inferred from agent output.
+        std::vector<std::string> references{};
     };
-    static constexpr std::size_t MaxRuns=128,MaxRecordBytes=256;
+    static constexpr std::size_t MaxRuns=128,MaxReferences=8,MaxReferenceBytes=256;
+    static constexpr std::size_t MaxRecordBytes=256+MaxReferences*(MaxReferenceBytes+16);
+    static constexpr std::string_view ReferenceProvenance="user-confirmed";
     explicit StudioMarkupAgentJournal(std::filesystem::path dir):dir_(std::move(dir)){}
     static bool validRunId(std::string_view s) noexcept {
         return s.size()==32&&s.find_first_not_of("0123456789abcdef")==std::string_view::npos;
@@ -32,11 +38,53 @@ public:
         }
         return "invalid";
     }
+    // Only canonical HTTPS GitHub object URLs. No query, fragment, credentials,
+    // percent escaping, local path, shortened hash or arbitrary provider URL.
+    static std::string_view referenceKind(std::string_view url) noexcept {
+        constexpr std::string_view prefix="https://github.com/";
+        if(url.size()>MaxReferenceBytes||!url.starts_with(prefix))return {};
+        url.remove_prefix(prefix.size());
+        const auto take=[&](std::string_view& out){
+            const auto slash=url.find('/');
+            if(slash==std::string_view::npos)return false;
+            out=url.substr(0,slash);url.remove_prefix(slash+1);return true;
+        };
+        std::string_view owner,repo,kind;
+        if(!take(owner)||!take(repo)||!take(kind))return {};
+        constexpr std::string_view alpha="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        const auto allowed=[&](std::string_view value,std::string_view extra,std::size_t max){
+            if(value.empty()||value.size()>max||value=="."||value=="..")return false;
+            for(char c:value)if(alpha.find(c)==std::string_view::npos&&extra.find(c)==std::string_view::npos)return false;
+            return true;
+        };
+        if(!allowed(owner,"-",39)||!allowed(repo,"-_.",100))return {};
+        if(kind=="commit")
+            return url.size()==40&&url.find_first_not_of("0123456789abcdef")==std::string_view::npos?"commit":"";
+        if(kind!="issues"&&kind!="pull")return {};
+        if(url.empty()||url.front()=='0'||url.find_first_not_of("0123456789")!=std::string_view::npos)return {};
+        std::uint64_t number=0;
+        const auto parsed=std::from_chars(url.data(),url.data()+url.size(),number);
+        if(parsed.ec!=std::errc{}||parsed.ptr!=url.data()+url.size()||!number)return {};
+        return kind=="issues"?"issue":"pull";
+    }
+    static bool sameReference(std::string_view a,std::string_view b) noexcept {
+        if(a.size()!=b.size())return false;
+        const auto lower=[](char c){return c>='A'&&c<='Z'?char(c-'A'+'a'):c;};
+        for(std::size_t i=0;i<a.size();++i)if(lower(a[i])!=lower(b[i]))return false;
+        return true;
+    }
     static bool valid(const Run& r) noexcept {
-        return validRunId(r.id)&&markupAgentRecordId(r.feedback)&&
-            (r.client=="codex"||r.client=="claude-code")&&
-            (r.state==State::Exited||((r.state==State::Prepared||r.state==State::Submitted||
-                r.state==State::Refused)&&r.exitCode==0));
+        if(!validRunId(r.id)||!markupAgentRecordId(r.feedback)||
+           (r.client!="codex"&&r.client!="claude-code")||
+           !(r.state==State::Exited||((r.state==State::Prepared||r.state==State::Submitted||
+               r.state==State::Refused)&&r.exitCode==0))||
+           r.references.size()>MaxReferences)return false;
+        if(!r.references.empty()&&r.state!=State::Submitted&&r.state!=State::Exited)return false;
+        for(std::size_t i=0;i<r.references.size();++i){
+            if(referenceKind(r.references[i]).empty())return false;
+            for(std::size_t j=0;j<i;++j)if(sameReference(r.references[i],r.references[j]))return false;
+        }
+        return true;
     }
     static bool canTransition(State from,State to) noexcept {
         return (from==State::Prepared&&(to==State::Submitted||to==State::Refused||to==State::Exited))||
@@ -44,8 +92,11 @@ public:
     }
     static std::string encode(const Run& r) {
         if(!valid(r))throw std::runtime_error("Invalid MARKUP agent run");
-        return "AIVMARKRUN1\n"+r.id+"\n"+r.feedback+"\n"+r.client+"\n"+stateName(r.state)+"\n"+
+        std::string bytes=(r.references.empty()?"AIVMARKRUN1\n":"AIVMARKRUN2\n")+r.id+"\n"+r.feedback+"\n"+r.client+"\n"+stateName(r.state)+"\n"+
             std::to_string(r.exitCode)+"\n";
+        for(const auto& url:r.references){bytes+=ReferenceProvenance;bytes+='\n';bytes+=url;bytes+='\n';}
+        if(bytes.size()>MaxRecordBytes)throw std::runtime_error("Invalid MARKUP run size");
+        return bytes;
     }
     static Run decode(std::string_view s) {
         if(s.size()>MaxRecordBytes)throw std::runtime_error("Invalid MARKUP run size");
@@ -54,7 +105,8 @@ public:
             if(end==std::string_view::npos)throw std::runtime_error("Invalid MARKUP run record");
             auto part=s.substr(0,end);s.remove_prefix(end+1);return part;
         };
-        if(line()!="AIVMARKRUN1")throw std::runtime_error("Unknown MARKUP run format");
+        const auto version=line();
+        if(version!="AIVMARKRUN1"&&version!="AIVMARKRUN2")throw std::runtime_error("Unknown MARKUP run format");
         Run r{std::string(line()),std::string(line()),std::string(line())};
         const auto state=line();
         if(state=="submitted")r.state=State::Submitted;
@@ -63,8 +115,17 @@ public:
         else if(state!="prepared")throw std::runtime_error("Invalid MARKUP run state");
         const auto code=line();
         auto parsed=std::from_chars(code.data(),code.data()+code.size(),r.exitCode);
-        if(!s.empty()||parsed.ec!=std::errc{}||parsed.ptr!=code.data()+code.size()||
-           std::to_string(r.exitCode)!=code||!valid(r))throw std::runtime_error("Invalid MARKUP run record");
+        if(parsed.ec!=std::errc{}||parsed.ptr!=code.data()+code.size()||
+           std::to_string(r.exitCode)!=code)throw std::runtime_error("Invalid MARKUP run record");
+        if(version=="AIVMARKRUN2"){
+            while(!s.empty()){
+                if(r.references.size()>=MaxReferences||line()!=ReferenceProvenance)
+                    throw std::runtime_error("Invalid MARKUP reference provenance or count");
+                r.references.emplace_back(line());
+            }
+            if(r.references.empty())throw std::runtime_error("Empty MARKUP reference record");
+        }
+        if(!s.empty()||!valid(r))throw std::runtime_error("Invalid MARKUP run record");
         return r;
     }
     static std::string newId() {
@@ -106,6 +167,20 @@ public:
         auto r=load(id);
         if(!canTransition(r.state,state))throw std::runtime_error("MARKUP run transition refused");
         r.state=state;r.exitCode=exitCode;publish(r);
+    }
+    // The native caller is responsible for obtaining explicit user confirmation.
+    // Scope is checked again here; an unrelated run cannot be linked by ID alone.
+    bool addReference(const std::string& id,std::string_view feedback,const std::string& url) {
+        if(referenceKind(url).empty()||!markupAgentRecordId(feedback))
+            throw std::runtime_error("Invalid MARKUP GitHub reference");
+        auto r=load(id);
+        if(r.feedback!=feedback||(r.state!=State::Submitted&&r.state!=State::Exited))
+            throw std::runtime_error("MARKUP reference run scope or state changed");
+        for(const auto& old:r.references)if(sameReference(old,url))return false;
+        if(r.references.size()>=MaxReferences)throw std::runtime_error("MARKUP run reference limit reached");
+        r.references.push_back(url);
+        publish(r);
+        return true;
     }
     std::vector<Run> list(std::string_view feedback) const {
         if(!markupAgentRecordId(feedback))throw std::runtime_error("Invalid MARKUP feedback identity");

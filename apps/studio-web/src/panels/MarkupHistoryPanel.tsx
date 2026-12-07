@@ -36,6 +36,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   const [agentClient,setAgentClient]=useState<'codex'|'claude-code'>('codex');
   const [submitted,setSubmitted]=useState(false);
   const [agentRuns,setAgentRuns]=useState<StudioMarkupAgentRun[]>([]);
+  const [referenceDraft,setReferenceDraft]=useState<{runId:string;url:string}|null>(null);
   const [journalWarning,setJournalWarning]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [loaded,setLoaded]=useState(false);
@@ -44,7 +45,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   useEffect(()=>{
     const token=++generation.current;
     pending.current=false;
-    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setJournalWarning('');setLoaded(false);setError('');setMessage('');
+    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setReferenceDraft(null);setJournalWarning('');setLoaded(false);setError('');setMessage('');
     if(project&&connected){
       pending.current=true;setBusy(true);
       void invoke('studio.markupHistory',{expectedProject:project,action:'historyList'})
@@ -65,6 +66,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     const token=generation.current;
     pending.current=true;setBusy(true);setError('');setMessage('');
     if(action==='historyOpen'){setRecord(null);setAgentRuns([]);setJournalWarning('');}
+    if(action==='historyOpen'||action==='historyList'||action==='historyDelete')setReferenceDraft(null);
     if(action==='historyOpen'||action==='historyList'||action==='historyDelete'||action==='historyAgentReview'){
       setAgentReview(null);setSubmitted(false);
     }
@@ -124,6 +126,21 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     }catch(e){if(token===generation.current)setError(String(e));}
     finally{if(token===generation.current){setAgentReview(null);pending.current=false;setBusy(false);}}
   };
+  const submitReference=async()=>{
+    if(!project||!connected||pending.current||!record||!referenceDraft||
+       !/^[0-9a-f]{32}$/.test(referenceDraft.runId)||!referenceDraft.url||referenceDraft.url.length>256||
+       !agentRuns.some(r=>r.id===referenceDraft.runId&&(r.state==='submitted'||r.state==='exited')))return;
+    const token=generation.current,draft=referenceDraft,id=record.id;
+    pending.current=true;setBusy(true);setError('');setMessage('');
+    try{
+      const result=await invoke('studio.markupHistory',{expectedProject:project,action:'historyAgentReference',
+        historyId:id,agentRunId:draft.runId,referenceUrl:draft.url});
+      if(token!==generation.current||result.cancelled)return;
+      if(result.historyId!==id||!Array.isArray(result.agentRuns))throw Error('MARKUP reference readback unavailable; refresh runs before retrying');
+      setAgentRuns(result.agentRuns.slice(0,128));setReferenceDraft(null);setMessage(result.message??'');
+    }catch(e){if(token===generation.current)setError(String(e));}
+    finally{if(token===generation.current){pending.current=false;setBusy(false);}}
+  };
   if(!project||!connected)return <StudioEmptyState title="MARKUP History" description="Open a project in native Studio to browse its saved local feedback. No game session is required."/>;
   const visible=filterMarkupHistory(rows,query,filter);
   return <section className="markup-history" aria-busy={busy} aria-label="Local MARKUP history">
@@ -179,6 +196,22 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
             {agentRuns.map(run=><div key={run.id} className="au-stack">
               <strong>{run.client} · {run.id.slice(0,12)}</strong>
               <span>{runLabel(run)}</span>
+              {(run.references??[]).map(ref=><div key={ref.url} className="au-stack">
+                <span>{ref.kind} · User-confirmed (not remotely verified)</span>
+                <StudioInput aria-label="Associated GitHub reference" value={ref.url} readOnly/>
+              </div>)}
+              {(run.state==='submitted'||run.state==='exited')&&(run.references?.length??0)<8&&
+                <StudioButton size="sm" disabled={busy} onClick={()=>setReferenceDraft({runId:run.id,url:''})}>Associate GitHub reference</StudioButton>}
+              {referenceDraft?.runId===run.id&&<div className="au-stack">
+                <StudioField label="GitHub issue, pull request or full commit URL">
+                  <StudioInput aria-label="GitHub reference URL" maxLength={256} value={referenceDraft.url} disabled={busy}
+                    placeholder="https://github.com/owner/repo/issues/123" onChange={e=>setReferenceDraft({runId:run.id,url:e.target.value})}/>
+                </StudioField>
+                <div className="au-row markup-history__actions">
+                  <StudioButton size="sm" disabled={busy||!referenceDraft.url} onClick={()=>void submitReference()}>Review and save</StudioButton>
+                  <StudioButton size="sm" disabled={busy} onClick={()=>setReferenceDraft(null)}>Cancel</StudioButton>
+                </div>
+              </div>}
             </div>)}
             <span className="markup-history__hint">Process exit is not evidence that the defect is fixed. Archived run IDs are local, not provider task IDs.</span>
           </div>
