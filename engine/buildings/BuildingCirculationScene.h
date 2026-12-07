@@ -99,24 +99,53 @@ public:
     // Exclusive imported-geometry mode, initially vacant. The obstruction
     // callback belongs to the existing authoritative owner, not a client.
     // No generated collision, boarding, navigation links or network admission.
+    using PassengerBoxStage=std::function<bool(const world::SpatialWorld&,
+        const std::map<uint64_t,uint32_t>&,int64_t,std::vector<world::BoxUpdate>&)>;
+    using PassengerBoxCommitted=std::function<void(const world::SpatialWorld&,
+        const std::vector<world::BoxUpdate>&)>;
     bool attachAuthored(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                         const Json& doc,uint32_t feature,
                         const BuildingLiftAuthoredCollision::Ids& ids,
                         ObstructionProbe probe,std::string* error=nullptr,
-                        const BuildingCirculationCheckpoint* restored=nullptr){
+                        const BuildingCirculationCheckpoint* restored=nullptr,
+                        PassengerBoxStage restoreStage={},PassengerBoxCommitted restoreCommitted={}){
         auto fail=[&](const char* why){if(error)*error=why;return false;};
         if(attached_||!probe)return fail("Authored lift requires an unused scene and obstruction probe");
         auto layout=BuildingLiftAuthoredLayout::read(doc["motion"],feature,error);
         BuildingCirculationHost staged;
         if(!layout||!staged.initializeAuthored(*layout,feature,error))return false;
-        if(restored&&(!restored->riders.empty()||!staged.restoreCheckpoint(*restored)))
-            return fail("Invalid vacant authored checkpoint");
+        const bool occupied=restored&&!restored->riders.empty();
+        if((occupied&&(!restoreStage||!restoreCommitted))||
+           (restored&&!staged.restoreCheckpoint(*restored)))
+            return fail("Invalid authored checkpoint or missing occupied restore physics policy");
+        auto resourceIdentity=doc.dump(0);
         auto owner=std::make_unique<BuildingLiftAuthoredCollision>();
         if(!owner->attach(spatial,doc,feature,staged.lifts().at(feature),ids,
                 [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);}))
             return fail("Authored lift collision registration failed");
+        if(occupied){
+            std::vector<world::BoxUpdate> boxes;
+            bool valid=restoreStage(spatial,staged.riderBindings(),0,boxes);
+            std::set<uint64_t> groups;
+            if(valid)valid=owner->validatePassengerBoxes(boxes);
+            if(valid)for(const auto& box:boxes){
+                const auto& live=spatial.colliders().at(box.id).bounds;
+                if(!staged.riderBindings().contains(box.rigidGroup)||
+                   live.min.x!=box.bounds.min.x||live.min.y!=box.bounds.min.y||
+                   live.min.z!=box.bounds.min.z||live.max.x!=box.bounds.max.x||
+                   live.max.y!=box.bounds.max.y||live.max.z!=box.bounds.max.z){valid=false;break;}
+                groups.insert(box.rigidGroup);
+            }
+            if(!valid||groups.size()!=staged.riderBindings().size()||
+               owner->preflight(staged.lifts().at(feature),boxes)!=BuildingLiftAuthoredCollision::MotionCheck::Clear){
+                owner->detach([navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);});
+                return fail("Restored rider collider inventory or clearance invalid");
+            }
+        }
         host_=std::move(staged);authored_=std::move(owner);authoredWorld_=&spatial;
-        authoredResourceIdentity_=doc.dump(0);
+        authoredResourceIdentity_=std::move(resourceIdentity);
+        authoredPassengers_=occupied;
+        passengerBoxStage_=std::move(restoreStage);passengerBoxCommitted_=std::move(restoreCommitted);
         authoredFeature_=feature;obstructionProbe_=std::move(probe);
         attached_=true;faulted_=false;
         if(error)error->clear();
@@ -136,10 +165,6 @@ public:
     // are responsibilities of the existing ECS/physics owner.
     // Optional native physics owner integration. Stage must be read-only;
     // committed must not throw and refreshes the owner's collider leases.
-    using PassengerBoxStage=std::function<bool(const world::SpatialWorld&,
-        const std::map<uint64_t,uint32_t>&,int64_t,std::vector<world::BoxUpdate>&)>;
-    using PassengerBoxCommitted=std::function<void(const world::SpatialWorld&,
-        const std::vector<world::BoxUpdate>&)>;
     bool configureAuthoredPassengerPhysics(PassengerBoxStage stage,PassengerBoxCommitted committed){
         if(!authored_||faulted_||!host_.riderBindings().empty()||!stage||!committed)return false;
         passengerBoxStage_=std::move(stage);passengerBoxCommitted_=std::move(committed);
