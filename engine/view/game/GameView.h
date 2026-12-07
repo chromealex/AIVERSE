@@ -717,6 +717,8 @@ public:
     // suppressed exactly as in geometry-only mode. Not general gameplay.
     void setGeometryTerrainBenchmark(bool on){geometryTerrainBenchmark_=on;}
     void setGeometrySurfaceBenchmark(bool on){geometrySurfaceBenchmark_=on;}
+    void setGeometryGroundBenchmark(bool on){geometryGroundBenchmark_=on;}
+    bool geometryGroundBenchmark()const noexcept{return geometryOnly_&&geometryTerrainBenchmark_&&geometryGroundBenchmark_;}
     bool appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&,
         const GameScene&,render::Renderer3D&,const MapGrid&,double time,
         bool deferredLens=false);
@@ -1127,12 +1129,12 @@ private:
         const MapGrid* grid=nullptr;
         uint64_t terrainGeneration=0,gridSignature=0;
         bool topologyCandidate=false,deferredLens=false;
-        bool surfaces=false,road=false,shore=false;
+        bool surfaces=false,road=false,shore=false,ground=false;
     };
     mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
     bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*,
         bool allowDeferredLens=false)const;
-    bool geometryTerrainBenchmark_=false,geometrySurfaceBenchmark_=false;
+    bool geometryTerrainBenchmark_=false,geometrySurfaceBenchmark_=false,geometryGroundBenchmark_=false;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;

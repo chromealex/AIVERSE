@@ -32,6 +32,7 @@ void groundCoverage(){
     const std::array<uint8_t,3> authored{0,1,0},stale{0,0,0};
     AIVERSE_TEST_CHECK(sunVsmGroundMemoryMatches(authored,authored,3));
     AIVERSE_TEST_CHECK(!sunVsmGroundMemoryMatches(authored,stale,3));
+    AIVERSE_TEST_CHECK(!sunVsmGroundMemoryMatches(authored,authored,2));
 }
 void rigidSurfaceIdentity(){
     Model m;

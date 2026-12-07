@@ -2843,6 +2843,7 @@ private:
     friend class ::aiverse::roads::RoadView;
     // Only the audited road owner may register its conventional colour-only overlay.
     bool queueSunVsmRoadOverlay(CustomDraw fn);
+    bool queueSunVsmGroundOverlay(CustomDraw fn);
     // Restricted lane: only the native terrain owner can mark its exact
     // prepared draw after successful all-chunk submission.
     bool queueSunVsmTerrainOpaque(CustomDraw fn);
@@ -3062,7 +3063,7 @@ private:
         bool sunVsmTerrain=false;
     };
     std::vector<CustomDraw> custom_, customShadow_;
-    size_t sunVsmRoadOverlayCount_=0;
+    size_t sunVsmRoadOverlayCount_=0,sunVsmGroundOverlayCount_=0;
     std::vector<CheckedCustomDepthDraw> customSpotShadow_;
     std::vector<CheckedCustomColourDraw> customPlanarMirror_;
     CustomAuxiliaryStats customAuxiliaryStats_{};

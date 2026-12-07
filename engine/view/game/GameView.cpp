@@ -1367,11 +1367,13 @@ bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&
         if(!ok)return envelope.reject();
         const bool road=geometrySurfaceBenchmark_&&roads_->active();
         const bool shore=geometrySurfaceBenchmark_&&shores_->active();
-        if((road&&!roads_->appendSunVsmBounds(envelope,r,lease->roadCandidate))||
+        const bool ground=geometryGroundBenchmark();
+        if((ground&&!groundFx_->appendSunVsmBounds(envelope,r,grid,lease->groundCandidate))||
+           (road&&!roads_->appendSunVsmBounds(envelope,r,lease->roadCandidate))||
            (shore&&!shores_->appendSunVsmBounds(envelope,r,lease->shoreCandidate)))return envelope.reject();
         sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r,true,
             &grid,terrainGeneration_,mapLeaseFingerprint(grid),lease->topology,deferredLens,
-            geometrySurfaceBenchmark_,road,shore};
+            geometrySurfaceBenchmark_,road,shore,ground};
         return true;
     }catch(...){return envelope.reject();}
 }
@@ -1392,7 +1394,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     const bool allowDeferredLens=receipt&&receipt->terrainBenchmark&&receipt->deferredLens&&deferredLens;
     const auto receiptMatchesTerrain=[&](bool afterCommit){
         return receipt&&receipt->terrainBenchmark==geometryTerrainBenchmark_&&
-            (!receipt->terrainBenchmark||(receipt->surfaces==geometrySurfaceBenchmark_&&
+            (!receipt->terrainBenchmark||(receipt->ground==geometryGroundBenchmark()&&
+             receipt->surfaces==geometrySurfaceBenchmark_&&
              receipt->road==(geometrySurfaceBenchmark_&&roads_->active())&&
              receipt->shore==(geometrySurfaceBenchmark_&&shores_->active())&&
              receipt->deferredLens==deferredLens&&receipt->grid==&grid&&
@@ -2078,6 +2081,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // Explicit benchmark only: all surface owners have committed. Draw
     // original ModelDraw sources exactly once; their one-shot receipts
     // independently reject any stale geometry or unsupported overlay.
+    if(geometryGroundBenchmark()&&!tiles)
+        groundFx_->drawPrepared(r,s,time,vision,grid,*this);
     if(geometryOnly_&&geometryTerrainBenchmark_&&geometrySurfaceBenchmark_){
         if(roads_->active())roads_->drawPrepared(r);
         if(shores_->active())shores_->drawPrepared(r);

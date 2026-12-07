@@ -1136,8 +1136,9 @@ std::shared_ptr<GameGroundFx::PreparedFrame> GameGroundFx::prepareSceneIntoCandi
         for(Chunk& c:next.chunks_)c.dT=c.dD=c.dM=c.dR=c.dC=true;
         next.laneCount_=~size_t(0);
     }
+    const bool completeGround=v.geometryGroundBenchmark()&&(!vision||vision->empty());
     if((next.useT_ || next.useD_ || next.useR_ || next.useC_) &&
-       (time>=next.nextScan_ || next.nextScan_<0)) {
+       (completeGround||time>=next.nextScan_ || next.nextScan_<0)) {
         next.scan(g,vision,next.viewer_);
         next.nextScan_=time+(next.terr_.smooth?0.05:0.2);
     }
@@ -1195,6 +1196,23 @@ std::shared_ptr<GameGroundFx::PreparedFrame> GameGroundFx::prepareSceneIntoCandi
                     next.buildConcrete(c,cx,cy,g,v);
                 ++builtChunks;
             }
+        // Spend only remaining ordinary preparation budget on off-camera
+        // dirty rock geometry. Visible colour priority stays unchanged.
+        if(completeGround&&next.useD_&&next.dig_.on){
+            for(int cy=0;cy<next.chunksY_&&builtChunks<kBatchChunkLimit;++cy)
+                for(int cx=0;cx<next.chunksX_&&builtChunks<kBatchChunkLimit;++cx){
+                    if(batch.stagedBytes()>=kBatchBytes)break;
+                    const size_t index=size_t(cy*next.chunksX_+cx);
+                    Chunk& c=next.chunks_[index];
+                    if(!c.dD)continue;
+                    bool occupied=false;
+                    for(int y=cy*kChunk;y<std::min(g.h,(cy+1)*kChunk);++y)
+                        for(int x=cx*kChunk;x<std::min(g.w,(cx+1)*kChunk);++x)
+                            occupied|=next.memD_[size_t(y)*size_t(g.w)+size_t(x)]!=0;
+                    if(!occupied&&!c.rock.indexCount&&!c.veins.indexCount&&!c.gems.indexCount)continue;
+                    next.buildDig(c,cx,cy,g,v);++builtChunks;
+                }
+        }
         next.activeMeshBatch_=nullptr;
         // Publish only into the PRIVATE staging clone. All public old buffers
         // are retired separately by commitFrame() after the shared cohort
@@ -1321,7 +1339,7 @@ struct GameGroundFx::SunVsmGroundReceipt {
     uint64_t revision=0,fence=0;
     std::vector<SunVsmCasterDraw> rocks;
     // Noncasting vein/gem draws are tracked separately for receiver bounds.
-    std::vector<SunVsmCasterDraw> companions;
+    std::vector<SunVsmCasterDraw> companions,overlays;
     std::vector<int> visible;
 };
 
@@ -1336,9 +1354,11 @@ GameGroundFx::captureSunVsmGround(const Renderer3D& r,const MapGrid& g,uint64_t 
     const size_t count=size_t(g.w)*size_t(g.h);
     const bool dig=useD_&&dig_.on;
     if(dig&&!sunVsmGroundMemoryMatches(g.dig,memD_,count))return {};
-    // Only the native rock domain and ordinary no-cast companions are
-    // admitted in this stage. Other actual decal packets remain unqualified.
-    if(lane_.on&&lanes_.indexCount)return {};
+    if(dig){
+        if(memW_.size()!=count)return {};
+        for(size_t i=0;i<count;++i)
+            if(memW_[i]!=(g.dig[i]&&i<g.wall.size()?g.wall[i]:0))return {};
+    }
     auto proof=std::make_shared<SunVsmGroundReceipt>();
     proof->renderer=&r;proof->device=dev_;proof->revision=expectedRevision;
     proof->fence=dev_->gpuSubmissionFence();proof->visible=visible_;
@@ -1346,12 +1366,7 @@ GameGroundFx::captureSunVsmGround(const Renderer3D& r,const MapGrid& g,uint64_t 
     std::vector<uint8_t> seen(chunks_.size(),0);
     for(int i:visible_){
         if(i<0||size_t(i)>=chunks_.size()||seen[size_t(i)]++)return {};
-        const auto& c=chunks_[size_t(i)];
-        if((useT_&&terr_.on&&(c.fill.indexCount||c.border.indexCount))||
-           (useC_&&conc_.on&&c.concrete.indexCount)||(useR_&&road_.on&&c.road.indexCount)||
-           (dig&&c.marks.indexCount))return {};
     }
-    if(!dig)return proof;
     const auto add=[&](const Mesh& mesh,uint64_t generation,uint64_t instance,
             std::vector<SunVsmCasterDraw>& out){
         if(!mesh.indexCount)return !mesh.vb.valid()&&!mesh.ib.valid();
@@ -1367,6 +1382,21 @@ GameGroundFx::captureSunVsmGround(const Renderer3D& r,const MapGrid& g,uint64_t 
         if(!sunVsmSetCasterTransform(d,mat4{},mesh.boundsMin,mesh.boundsMax))return false;
         out.push_back(std::move(d));return true;
     };
+    // Match the exact ordinary overlay packet order. The frame revision
+    // is provenance for these colour-only meshes, not a caster cache key.
+    uint64_t ordinal=0;
+    const auto overlay=[&](const Mesh& mesh){
+        return add(mesh,expectedRevision,++ordinal,proof->overlays);
+    };
+    for(int i:visible_)if(useT_&&terr_.on){
+        const auto& c=chunks_[size_t(i)];
+        if(!overlay(c.fill)||!overlay(c.border))return {};
+    }
+    for(int i:visible_)if(useC_&&conc_.on&&!overlay(chunks_[size_t(i)].concrete))return {};
+    for(int i:visible_)if(useR_&&road_.on&&!overlay(chunks_[size_t(i)].road))return {};
+    if(lane_.on&&!overlay(lanes_))return {};
+    for(int i:visible_)if(dig&&!overlay(chunks_[size_t(i)].marks))return {};
+    if(!dig)return proof;
     for(size_t i=0;i<chunks_.size();++i){
         const auto& c=chunks_[i];
         const int cx=int(i%size_t(chunksX_))*kChunk,cy=int(i/size_t(chunksX_))*kChunk;
@@ -1397,7 +1427,7 @@ bool GameGroundFx::appendSunVsmBounds(SunVsmEnvelopeBuilder& envelope,const Rend
         }
         auto proof=source->captureSunVsmGround(r,g,expected);
         if(!proof)return envelope.reject();
-        for(const auto* domain:{&proof->rocks,&proof->companions})
+        for(const auto* domain:{&proof->rocks,&proof->companions,&proof->overlays})
             for(const auto& d:*domain)if(!envelope.append(d.bounds()))return envelope.reject();
         sunVsmReceipt_=std::move(proof);return true;
     }catch(...){return envelope.reject();}
@@ -1417,7 +1447,8 @@ bool GameGroundFx::submitSunVsmGround(Renderer3D& r,const MapGrid& g){
             for(size_t i=0;i<a.size();++i)if(a[i]<b[i]||b[i]<a[i])return false;
             return true;
         };
-        if(!same(current->rocks,proof->rocks)||!same(current->companions,proof->companions))return reject();
+        if(!same(current->rocks,proof->rocks)||!same(current->companions,proof->companions)||
+           !same(current->overlays,proof->overlays))return reject();
         for(const auto& record:current->rocks)
             if(!r.addSunVsmGroundMesh(record))return reject();
         return true;
@@ -1451,7 +1482,7 @@ void GameGroundFx::drawPrepared(Renderer3D& r,const GameScene& /*s*/,double /*ti
         }
     if (useD_ && dig_.on) drawProgress(r, g, v, vision);
 
-    if (!pipe_.valid()) return;
+    if (!pipe_.valid()){if(qualified)r.rejectSunVsmCasterSource();return;}
     // Frame-local immutable presentation packet: no callback can traverse
     // chunks_, visible_, look settings or the TextureCache after submission.
     // Mesh GPU handles are kept alive by NativePresentationRetirement.
@@ -1516,10 +1547,21 @@ void GameGroundFx::drawPrepared(Renderer3D& r,const GameScene& /*s*/,double /*ti
                    hi_?0.4f:0.0f,0.1f);
     if(qualified){
         if(packets.empty())return;
-        r.rejectSunVsmCasterSource();
+        // The colour-only pass has depthWrite=false. Still verify actual
+        // bound resources and finite uniforms, not only the mesh inventory.
+        for(const auto& packet:packets){
+            gfx::TextureInfo info{};
+            if(!packet.texture.valid()||!dev_->textureInfo(packet.texture,info)||info.sampleCount!=1){
+                qualified=false;break;
+            }
+            const auto& u=packet.uniforms;
+            for(const auto* row:{u.color,u.params,u.params2,u.rect})
+                for(int i=0;i<4;++i)if(!std::isfinite(row[i]))qualified=false;
+        }
+        if(!qualified)r.rejectSunVsmCasterSource();
     }
     const gfx::PipelineHandle pipeline=pipe_;
-    r.drawCustom([&r,pipeline,packets=std::move(packets)](gfx::Device& dev) {
+    auto colour=[&r,pipeline,packets=std::move(packets)](gfx::Device& dev) {
         dev.setPipeline(pipeline);
         r.bindLitFrame();
         for(const Packet& packet:packets) {
@@ -1529,7 +1571,11 @@ void GameGroundFx::drawPrepared(Renderer3D& r,const GameScene& /*s*/,double /*ti
             dev.setIndexBuffer(packet.mesh.ib);
             dev.drawIndexed(packet.mesh.indexCount);
         }
-    });
+    };
+    if(!qualified||!r.queueSunVsmGroundOverlay(colour)){
+        if(qualified)r.rejectSunVsmCasterSource();
+        r.drawCustom(std::move(colour));
+    }
 }
 
 } // namespace aiverse::game
