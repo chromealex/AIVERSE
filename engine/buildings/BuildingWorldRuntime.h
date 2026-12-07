@@ -1084,6 +1084,27 @@ public:
         view.setBuildingRenderOwner(id,s->renderer);
         if(error)error->clear();return true;
     }
+    // Imported models are supplied by the existing asset loader in the
+    // exact authored node-local coordinate frame. Static shell is optional
+    // when an external scene renderer already owns it.
+    template<class SceneView>
+    bool prepareAuthoredGraphics(uint64_t id,gfx::Device& device,render::Renderer3D& renderer,
+        render::RenderDeviceLifetime::Lease lease,SceneView& view,
+        BuildingLiftRenderState::AuthoredModels models,
+        std::unique_ptr<render::Model> shell={},std::string* error=nullptr){
+        auto* s=find(id);
+        if(!s||!s->authoredResource||!s->importedStatics||!ready()||
+           s->status!=Status::Active||s->physics.pendingGraphs()||!graphicsDetached(*s))
+            return fail(error,"Imported graphics activation unavailable");
+        s->liftRender.clearAssets();
+        if(!s->liftRender.initializeAuthored(std::move(models),error))return false;
+        s->shell=std::move(shell);
+        s->renderer=std::make_shared<BuildingRenderer3DScene>();
+        if(!s->renderer->initialize(device,renderer,std::move(lease),s->session,id,
+                                    error,s->shell.get(),{},&s->liftRender))return false;
+        view.setBuildingRenderOwner(id,s->renderer);
+        if(error)error->clear();return true;
+    }
     template<class SceneView>
     bool retireGraphics(uint64_t id,SceneView& view,std::string* error=nullptr){
         auto* s=find(id);
@@ -1397,7 +1418,10 @@ private:
         return publishRiders(s,error);
     }
     bool publishLiftPresentation(Scene& s){
-        if(s.authoredResource)return bool(s.circulation.scene().authoredFrame());
+        if(s.authoredResource){
+            const auto* frame=s.circulation.scene().authoredFrame();
+            return frame&&s.liftRender.publishAuthored(*frame);
+        }
         if(s.liftLayout.empty())return true;
         const auto size=s.generated.building.constructionSize;
         return s.liftRender.publish(buildingLiftVisualFrame(s.circulation.scene().host(),
