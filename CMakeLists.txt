@@ -7390,6 +7390,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(markup_studio_capture PROPERTIES LABELS "MARKUP;EDITOR")
 endif()
 
+# MARKUP Scene document/camera capture identity (portable).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_markup_scene_capture_tests tests/markup/markup_scene_capture.cpp)
+    target_include_directories(aiverse_markup_scene_capture_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_markup_scene_capture_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_markup_scene_capture_tests PRIVATE Threads::Threads)
+    add_test(NAME markup_scene_capture COMMAND aiverse_markup_scene_capture_tests)
+    set_tests_properties(markup_scene_capture PROPERTIES LABELS "MARKUP;EDITOR")
+endif()
+
 # MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_markup_edits_tests tests/markup/markup_edits.cpp)
