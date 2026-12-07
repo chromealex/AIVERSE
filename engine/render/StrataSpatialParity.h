@@ -16,6 +16,9 @@ struct SpatialParityReport {
     uint64_t frame=0,fence=0,scene=0,sourceEpoch=0,sourceRevision=0;
     spatial::MortonSnapshotRoute route=spatial::MortonSnapshotRoute::Refused;
     uint32_t legacyRanges=0,spatialRanges=0,legacyExamined=0,spatialExamined=0;
+    std::string sourceKey;
+    GpuPassConfig pass{};
+    uint32_t instanceCount=0;
 };
 
 inline bool equalSpatialSelection(const GpuSelectionReadback& a,
