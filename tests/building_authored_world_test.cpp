@@ -73,7 +73,7 @@ public:
                w.colliderGeneration(actorCollider)!=actorGeneration)return false;
             auto b=w.colliders().at(actorCollider).bounds;
             const auto dy=Fixed::fromRatio(delta,1000);b.min.y+=dy;b.max.y+=dy;
-            updates.push_back({actorCollider,actorGeneration,b,actor.packed()});
+            updates.push_back({actorCollider,actorGeneration,b,authoredPassengerRigidGroup(actor)});
             return true;
         };
         auto refresh=[this](const world::SpatialWorld& w,const std::vector<world::BoxUpdate>&){
