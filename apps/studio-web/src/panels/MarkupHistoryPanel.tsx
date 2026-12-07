@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun } from '../types';
+import type { StudioMarkupHistoryEntry, StudioMarkupHistoryResult, StudioMarkupAgentRun, StudioMarkupVisualVerdict } from '../types';
 import { StudioAlert, StudioButton, StudioEmptyState, StudioField, StudioInput, StudioSelect, StudioTextarea } from '../ui';
 import { filterMarkupHistory, type MarkupArchiveFilter } from './markupHistoryFilter';
 import './MarkupHistoryPanel.css';
@@ -8,6 +8,8 @@ import './MarkupHistoryPanel.css';
 type OpenRecord={id:string;surface:'game'|'scene';text:string;image:string;finalImage?:string};
 type Action='historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview'|'historyAgentRuns';
 type AgentReview={recordId:string;id:string;prompt:string};
+type VisualDraft={runId:string;captureId:string;verdict:StudioMarkupVisualVerdict;
+  review?:{id:string;image:string;text:string}};
 const isId=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const isImage=(value:unknown):value is string=>typeof value==='string'&&value.startsWith('data:image/png;base64,');
 function runLabel(run:StudioMarkupAgentRun):string {
@@ -16,7 +18,7 @@ function runLabel(run:StudioMarkupAgentRun):string {
     case 'prepared':return 'Start not confirmed';
     case 'submitted':return 'Submitted · exit not recorded';
     case 'refused':return 'Start refused';
-    case 'exited':return run.exitCode===0?'Process exited (0) · visual verification pending':
+    case 'exited':return run.exitCode===0?'Process exited (0) · see independent visual verdicts':
       'Process exited ('+String(run.exitCode)+') · review required';
   }
 }
@@ -37,6 +39,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   const [submitted,setSubmitted]=useState(false);
   const [agentRuns,setAgentRuns]=useState<StudioMarkupAgentRun[]>([]);
   const [referenceDraft,setReferenceDraft]=useState<{runId:string;url:string}|null>(null);
+  const [visualDraft,setVisualDraft]=useState<VisualDraft|null>(null);
   const [journalWarning,setJournalWarning]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [loaded,setLoaded]=useState(false);
@@ -45,7 +48,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
   useEffect(()=>{
     const token=++generation.current;
     pending.current=false;
-    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setReferenceDraft(null);setJournalWarning('');setLoaded(false);setError('');setMessage('');
+    setBusy(false);setRows([]);setRecord(null);setAgentReview(null);setSubmitted(false);setAgentRuns([]);setReferenceDraft(null);setVisualDraft(null);setJournalWarning('');setLoaded(false);setError('');setMessage('');
     if(project&&connected){
       pending.current=true;setBusy(true);
       void invoke('studio.markupHistory',{expectedProject:project,action:'historyList'})
@@ -66,7 +69,7 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     const token=generation.current;
     pending.current=true;setBusy(true);setError('');setMessage('');
     if(action==='historyOpen'){setRecord(null);setAgentRuns([]);setJournalWarning('');}
-    if(action==='historyOpen'||action==='historyList'||action==='historyDelete')setReferenceDraft(null);
+    if(action==='historyOpen'||action==='historyList'||action==='historyDelete'){setReferenceDraft(null);setVisualDraft(null);}
     if(action==='historyOpen'||action==='historyList'||action==='historyDelete'||action==='historyAgentReview'){
       setAgentReview(null);setSubmitted(false);
     }
@@ -141,8 +144,35 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
     }catch(e){if(token===generation.current)setError(String(e));}
     finally{if(token===generation.current){pending.current=false;setBusy(false);}}
   };
+  const reviewVisual=async(save:boolean)=>{
+    if(!project||!connected||pending.current||!record||!visualDraft||!isId(visualDraft.captureId)||
+       visualDraft.captureId===record.id||!agentRuns.some(r=>r.id===visualDraft.runId&&r.state==='exited')||
+       (save&&!visualDraft.review))return;
+    const token=generation.current,draft=visualDraft,id=record.id;
+    pending.current=true;setBusy(true);setError('');setMessage('');
+    try{
+      const scope={expectedProject:project,historyId:id,agentRunId:draft.runId,captureId:draft.captureId};
+      const result=save&&draft.review
+        ?await invoke('studio.markupHistory',{...scope,action:'historyRecheckSave',recheckReviewId:draft.review.id,verdict:draft.verdict})
+        :await invoke('studio.markupHistory',{...scope,action:'historyRecheckPreview'});
+      if(token!==generation.current)return;
+      if(result.cancelled){setVisualDraft(null);return;}
+      if(result.historyId!==id)throw Error('MARKUP visual recheck scope changed');
+      if(save){
+        if(!Array.isArray(result.agentRuns))throw Error('Verdict readback unavailable; refresh runs');
+        setAgentRuns(result.agentRuns.slice(0,128));setVisualDraft(null);setMessage(result.message??'');
+      }else{
+        if(result.captureId!==draft.captureId||typeof result.recheckReviewId!=='string'||
+           !result.recheckReviewId||!isImage(result.recheckImage)||typeof result.recheckText!=='string')
+          throw Error('Invalid visual recheck preview');
+        setVisualDraft({...draft,review:{id:result.recheckReviewId,image:result.recheckImage,text:result.recheckText}});
+      }
+    }catch(e){if(token===generation.current){setError(String(e));setVisualDraft(null);}}
+    finally{if(token===generation.current){pending.current=false;setBusy(false);}}
+  };
   if(!project||!connected)return <StudioEmptyState title="MARKUP History" description="Open a project in native Studio to browse its saved local feedback. No game session is required."/>;
   const visible=filterMarkupHistory(rows,query,filter);
+  const captures=rows.filter(row=>row.id!==record?.id&&row.surface===record?.surface&&!row.comparison);
   return <section className="markup-history" aria-busy={busy} aria-label="Local MARKUP history">
     <div className="au-stack markup-history__tools">
       <strong>Local feedback and verified changes</strong>
@@ -196,6 +226,43 @@ export default function MarkupHistoryPanel({project,connected,showAgent}:{projec
             {agentRuns.map(run=><div key={run.id} className="au-stack">
               <strong>{run.client} · {run.id.slice(0,12)}</strong>
               <span>{runLabel(run)}</span>
+              {(run.rechecks??[]).map(check=><div key={check.captureId} className="au-stack">
+                <strong>Visual verdict: {check.verdict}</strong>
+                <span>Reviewed archive · {check.captureId.slice(0,12)} · user-confirmed</span>
+                {!captures.some(row=>row.id===check.captureId)&&<span>Capture not in current archive list; refresh to check availability.</span>}
+                <StudioInput aria-label="Visual recheck capture ID" value={check.captureId} readOnly/>
+              </div>)}
+              {run.state==='exited'&&(run.rechecks?.length??0)<8&&
+                <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft({runId:run.id,captureId:'',verdict:'unresolved'})}>Review another capture</StudioButton>}
+              {visualDraft?.runId===run.id&&<div className="au-stack">
+                <StudioAlert>Capture the same defect again in Game or Scene, save a reviewed MARKUP record and refresh this archive. Review the two exact archived images. Studio does not prove capture chronology or scenario equivalence.</StudioAlert>
+                <StudioField label="Separate reviewed capture">
+                  <StudioSelect aria-label="Visual recheck capture" value={visualDraft.captureId} disabled={busy}
+                    onChange={e=>setVisualDraft({...visualDraft,captureId:e.target.value,review:undefined,verdict:'unresolved'})}>
+                    <option value="">Select capture</option>
+                    {captures.filter(row=>!(run.rechecks??[]).some(check=>check.captureId===row.id)).map(row=>
+                      <option key={row.id} value={row.id}>{row.id.slice(0,12)} · {row.summary}</option>)}
+                  </StudioSelect>
+                </StudioField>
+                <StudioButton size="sm" disabled={busy||!visualDraft.captureId} onClick={()=>void reviewVisual(false)}>Load comparison</StudioButton>
+                {visualDraft.review&&<div className="au-stack">
+                  <div className="markup-history__images">
+                    <figure><figcaption>Original · {record.id.slice(0,12)}</figcaption><img src={record.image} alt="Original reviewed defect"/></figure>
+                    <figure><figcaption>Recheck · {visualDraft.captureId.slice(0,12)}</figcaption><img src={visualDraft.review.image} alt="Separate reviewed capture"/></figure>
+                  </div>
+                  <StudioTextarea aria-label="Recheck capture text" readOnly rows={5} value={visualDraft.review.text}/>
+                  <StudioField label="Your visual verdict">
+                    <StudioSelect aria-label="Visual verdict" value={visualDraft.verdict} disabled={busy}
+                      onChange={e=>setVisualDraft({...visualDraft,verdict:e.target.value as StudioMarkupVisualVerdict})}>
+                      <option value="unresolved">Unresolved / inconclusive</option>
+                      <option value="pass">Pass · defect not observed</option>
+                      <option value="fail">Fail · defect persists</option>
+                    </StudioSelect>
+                  </StudioField>
+                  <StudioButton variant="primary" disabled={busy} onClick={()=>void reviewVisual(true)}>Confirm verdict</StudioButton>
+                </div>}
+                <StudioButton size="sm" disabled={busy} onClick={()=>setVisualDraft(null)}>Cancel recheck</StudioButton>
+              </div>}
               {(run.references??[]).map(ref=><div key={ref.url} className="au-stack">
                 <span>{ref.kind} · User-confirmed (not remotely verified)</span>
                 <StudioInput aria-label="Associated GitHub reference" value={ref.url} readOnly/>

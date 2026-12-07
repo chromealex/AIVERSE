@@ -15,15 +15,23 @@ namespace aiverse::studio {
 class StudioMarkupAgentJournal {
 public:
     enum class State { Prepared, Submitted, Refused, Exited };
+    enum class Verdict { Pass, Fail, Unresolved };
+    struct Recheck {
+        std::string captureId;
+        Verdict verdict=Verdict::Unresolved;
+        friend bool operator==(const Recheck&,const Recheck&)=default;
+    };
     struct Run {
         std::string id,feedback,client;
         State state=State::Prepared;
         int exitCode=0; // meaningful only for Exited
         // Explicit local user assertions; never inferred from agent output.
         std::vector<std::string> references{};
+        std::vector<Recheck> rechecks{};
     };
     static constexpr std::size_t MaxRuns=128,MaxReferences=8,MaxReferenceBytes=256;
-    static constexpr std::size_t MaxRecordBytes=256+MaxReferences*(MaxReferenceBytes+16);
+    static constexpr std::size_t MaxRechecks=8;
+    static constexpr std::size_t MaxRecordBytes=256+MaxReferences*(MaxReferenceBytes+16)+MaxRechecks*96;
     static constexpr std::string_view ReferenceProvenance="user-confirmed";
     explicit StudioMarkupAgentJournal(std::filesystem::path dir):dir_(std::move(dir)){}
     static bool validRunId(std::string_view s) noexcept {
@@ -73,16 +81,39 @@ public:
         for(std::size_t i=0;i<a.size();++i)if(lower(a[i])!=lower(b[i]))return false;
         return true;
     }
+    static std::string_view verdictName(Verdict v) noexcept {
+        switch(v){
+        case Verdict::Pass:return "pass";
+        case Verdict::Fail:return "fail";
+        case Verdict::Unresolved:return "unresolved";
+        }
+        return {};
+    }
+    static Verdict parseVerdict(std::string_view value) {
+        if(value=="pass")return Verdict::Pass;
+        if(value=="fail")return Verdict::Fail;
+        if(value=="unresolved")return Verdict::Unresolved;
+        throw std::runtime_error("Invalid MARKUP visual verdict");
+    }
+    static bool validRecheck(std::string_view source,const Recheck& check) noexcept {
+        return markupAgentRecordId(source)&&markupAgentRecordId(check.captureId)&&
+            source!=check.captureId&&!verdictName(check.verdict).empty();
+    }
     static bool valid(const Run& r) noexcept {
         if(!validRunId(r.id)||!markupAgentRecordId(r.feedback)||
            (r.client!="codex"&&r.client!="claude-code")||
            !(r.state==State::Exited||((r.state==State::Prepared||r.state==State::Submitted||
                r.state==State::Refused)&&r.exitCode==0))||
-           r.references.size()>MaxReferences)return false;
+           r.references.size()>MaxReferences||r.rechecks.size()>MaxRechecks)return false;
+        if(!r.rechecks.empty()&&r.state!=State::Exited)return false;
         if(!r.references.empty()&&r.state!=State::Submitted&&r.state!=State::Exited)return false;
         for(std::size_t i=0;i<r.references.size();++i){
             if(referenceKind(r.references[i]).empty())return false;
             for(std::size_t j=0;j<i;++j)if(sameReference(r.references[i],r.references[j]))return false;
+        }
+        for(std::size_t i=0;i<r.rechecks.size();++i){
+            if(!validRecheck(r.feedback,r.rechecks[i]))return false;
+            for(std::size_t j=0;j<i;++j)if(r.rechecks[i].captureId==r.rechecks[j].captureId)return false;
         }
         return true;
     }
@@ -92,9 +123,12 @@ public:
     }
     static std::string encode(const Run& r) {
         if(!valid(r))throw std::runtime_error("Invalid MARKUP agent run");
-        std::string bytes=(r.references.empty()?"AIVMARKRUN1\n":"AIVMARKRUN2\n")+r.id+"\n"+r.feedback+"\n"+r.client+"\n"+stateName(r.state)+"\n"+
+        std::string bytes=(!r.rechecks.empty()?"AIVMARKRUN3\n":r.references.empty()?"AIVMARKRUN1\n":"AIVMARKRUN2\n")+r.id+"\n"+r.feedback+"\n"+r.client+"\n"+stateName(r.state)+"\n"+
             std::to_string(r.exitCode)+"\n";
         for(const auto& url:r.references){bytes+=ReferenceProvenance;bytes+='\n';bytes+=url;bytes+='\n';}
+        for(const auto& check:r.rechecks){
+            bytes+="visual-user-confirmed\n";bytes+=check.captureId;bytes+='\n';bytes+=verdictName(check.verdict);bytes+='\n';
+        }
         if(bytes.size()>MaxRecordBytes)throw std::runtime_error("Invalid MARKUP run size");
         return bytes;
     }
@@ -106,7 +140,7 @@ public:
             auto part=s.substr(0,end);s.remove_prefix(end+1);return part;
         };
         const auto version=line();
-        if(version!="AIVMARKRUN1"&&version!="AIVMARKRUN2")throw std::runtime_error("Unknown MARKUP run format");
+        if(version!="AIVMARKRUN1"&&version!="AIVMARKRUN2"&&version!="AIVMARKRUN3")throw std::runtime_error("Unknown MARKUP run format");
         Run r{std::string(line()),std::string(line()),std::string(line())};
         const auto state=line();
         if(state=="submitted")r.state=State::Submitted;
@@ -117,13 +151,18 @@ public:
         auto parsed=std::from_chars(code.data(),code.data()+code.size(),r.exitCode);
         if(parsed.ec!=std::errc{}||parsed.ptr!=code.data()+code.size()||
            std::to_string(r.exitCode)!=code)throw std::runtime_error("Invalid MARKUP run record");
-        if(version=="AIVMARKRUN2"){
+        if(version=="AIVMARKRUN2"||version=="AIVMARKRUN3"){
             while(!s.empty()){
-                if(r.references.size()>=MaxReferences||line()!=ReferenceProvenance)
-                    throw std::runtime_error("Invalid MARKUP reference provenance or count");
-                r.references.emplace_back(line());
+                const auto tag=line();
+                if(tag==ReferenceProvenance&&r.rechecks.empty()&&r.references.size()<MaxReferences){
+                    r.references.emplace_back(line());
+                }else if(version=="AIVMARKRUN3"&&tag=="visual-user-confirmed"&&r.rechecks.size()<MaxRechecks){
+                    const std::string capture(line());
+                    r.rechecks.push_back({capture,parseVerdict(line())});
+                }else throw std::runtime_error("Invalid MARKUP journal entry");
             }
-            if(r.references.empty())throw std::runtime_error("Empty MARKUP reference record");
+            if((version=="AIVMARKRUN2"&&r.references.empty())||(version=="AIVMARKRUN3"&&r.rechecks.empty()))
+                throw std::runtime_error("Empty MARKUP journal extension");
         }
         if(!s.empty()||!valid(r))throw std::runtime_error("Invalid MARKUP run record");
         return r;
@@ -181,6 +220,18 @@ public:
         r.references.push_back(url);
         publish(r);
         return true;
+    }
+    // Only the native reviewed archive path may call this after validating both records.
+    bool addRecheck(const std::string& id,std::string_view feedback,const Recheck& check) {
+        if(!validRecheck(feedback,check))throw std::runtime_error("Invalid MARKUP visual recheck");
+        auto r=load(id);
+        if(r.feedback!=feedback||r.state!=State::Exited)throw std::runtime_error("MARKUP recheck run scope or state changed");
+        for(const auto& old:r.rechecks)if(old.captureId==check.captureId){
+            if(old==check)return false;
+            throw std::runtime_error("This capture already has a verdict; save another reviewed capture");
+        }
+        if(r.rechecks.size()>=MaxRechecks)throw std::runtime_error("MARKUP run recheck limit reached");
+        r.rechecks.push_back(check);publish(r);return true;
     }
     std::vector<Run> list(std::string_view feedback) const {
         if(!markupAgentRecordId(feedback))throw std::runtime_error("Invalid MARKUP feedback identity");

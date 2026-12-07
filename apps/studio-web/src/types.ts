@@ -274,14 +274,17 @@ export interface StudioMarkupObjectDraft {state:'draft_only';target:string;paylo
 export interface StudioMarkupObjectTransaction {active:boolean;state?:'preview'|'restoring'|'recovery'|'staged'|'resolving';patchId?:string;refreshFailed?:boolean;acceptAvailable?:boolean;rollbackAvailable?:boolean}
 export interface StudioMarkupHistoryEntry {id:string;surface:'game'|'scene'|'invalid';summary:string;comparison?:boolean}
 export interface StudioMarkupAgentReference {url:string;kind:'issue'|'pull'|'commit';provenance:'user-confirmed'}
+export type StudioMarkupVisualVerdict='pass'|'fail'|'unresolved';
+export interface StudioMarkupVisualRecheck {captureId:string;verdict:StudioMarkupVisualVerdict;provenance:'user-confirmed-archive'}
 export interface StudioMarkupAgentRun {
-  id:string;client:'codex'|'claude-code';state:'prepared'|'submitted'|'refused'|'exited';running:boolean;exitCode?:number;references?:StudioMarkupAgentReference[];
+  id:string;client:'codex'|'claude-code';state:'prepared'|'submitted'|'refused'|'exited';running:boolean;exitCode?:number;references?:StudioMarkupAgentReference[];rechecks?:StudioMarkupVisualRecheck[];
 }
 export interface StudioMarkupHistoryResult {
   history?:StudioMarkupHistoryEntry[];historyId?:string;historySurface?:'game'|'scene';
   text?:string;image?:string;finalImage?:string;message?:string;cancelled?:boolean;
   agentReviewId?:string;agentPrompt?:string;agentSubmitted?:boolean;
   agentRunId?:string;agentRuns?:StudioMarkupAgentRun[];agentJournalWarning?:string;
+  captureId?:string;recheckReviewId?:string;recheckImage?:string;recheckText?:string;
 }
 export interface StudioMarkupResult {
   active:boolean;ready:boolean;error?:string;lease?:string;epoch?:string;serial?:string;tick?:string;revision?:string;
@@ -722,7 +725,9 @@ export interface StudioParams {
   'studio.markupHistory': {expectedProject:string} & ({action:'historyList'} |
     {action:'historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview'|'historyAgentRuns';historyId:string} |
     {action:'historyAgentStart';historyId:string;agentReviewId:string;client:'codex'|'claude-code'} |
-    {action:'historyAgentReference';historyId:string;agentRunId:string;referenceUrl:string});
+    {action:'historyAgentReference';historyId:string;agentRunId:string;referenceUrl:string} |
+    {action:'historyRecheckPreview';historyId:string;agentRunId:string;captureId:string} |
+    {action:'historyRecheckSave';historyId:string;agentRunId:string;captureId:string;recheckReviewId:string;verdict:StudioMarkupVisualVerdict});
   'studio.gameMarkup': {action:'start';expectedProject:string;expectedEpoch:string}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})

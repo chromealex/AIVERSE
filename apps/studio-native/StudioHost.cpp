@@ -113,6 +113,15 @@ Json markupAgentRuns(const std::string& project,const std::string& feedback,cons
             references.push(std::move(ref));
         }
         row.set("references",std::move(references));
+        Json rechecks=Json::array();
+        for(const auto& check:run.rechecks){
+            Json entry=Json::object();
+            entry.set("captureId",Json::string(check.captureId));
+            entry.set("verdict",Json::string(std::string(StudioMarkupAgentJournal::verdictName(check.verdict))));
+            entry.set("provenance",Json::string("user-confirmed-archive"));
+            rechecks.push(std::move(entry));
+        }
+        row.set("rechecks",std::move(rechecks));
         rows.push(std::move(row));
     }
     return rows;
@@ -6261,6 +6270,63 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         });
         if(!sender||!senderFocused||!params["historyId"].isString()||!StudioMarkupHistory::validId(id))
             return answer([&]()->Json{throw std::runtime_error("Select a local MARKUP record in the focused Studio panel");});
+        if(action=="historyRecheckPreview"||action=="historyRecheckSave")return answer([&]{
+            if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP confirmation");
+            const auto runId=params.getStr("agentRunId"),captureId=params.getStr("captureId");
+            if(!params["agentRunId"].isString()||!StudioMarkupAgentJournal::validRunId(runId)||
+               !params["captureId"].isString()||!StudioMarkupHistory::validId(captureId)||captureId==id)
+                throw std::runtime_error("Choose a distinct archived MARKUP capture");
+            const auto validate=[&]{
+                auto history=localMarkupHistory(project);
+                const auto original=history.load(id);
+                auto candidate=history.load(captureId);
+                if(candidate.surface!=original.surface||!candidate.finalPng.empty())
+                    throw std::runtime_error("Choose a single reviewed capture from the same Game or Scene surface");
+                const auto run=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).load(runId);
+                if(run.feedback!=id||run.state!=StudioMarkupAgentJournal::State::Exited)
+                    throw std::runtime_error("MARKUP recheck run scope or state changed");
+                return candidate;
+            };
+            const std::string binding="visual-recheck:"+runId+":"+captureId;
+            Json result=Json::object();
+            if(action=="historyRecheckPreview"){
+                markupRecheckReview_.clear();
+                const auto candidate=validate();
+                result.set("historyId",Json::string(id));
+                result.set("captureId",Json::string(captureId));
+                result.set("recheckImage",Json::string("data:image/png;base64,"+editor::base64Encode(candidate.png)));
+                result.set("recheckText",Json::string(candidate.text));
+                const auto token=markupRecheckReview_.issue(sender,project,id,binding);
+                if(!token)throw std::runtime_error("Cannot prepare visual recheck");
+                result.set("recheckReviewId",Json::string(*token));
+                return result;
+            }
+            if(!params["verdict"].isString()||!params["recheckReviewId"].isString())
+                throw std::runtime_error("Review the capture and choose a visual verdict");
+            const auto verdict=StudioMarkupAgentJournal::parseVerdict(params.getStr("verdict"));
+            const auto token=params.getStr("recheckReviewId");
+            if(!markupRecheckReview_.matches(sender,project,id,token,binding))
+                throw std::runtime_error("Review the exact archived capture before saving a verdict");
+            (void)validate();
+            struct ConfirmationGuard {
+                bool& busy;explicit ConfirmationGuard(bool& b):busy(b){busy=true;}
+                ~ConfirmationGuard(){busy=false;}
+            } guard(markupAgentConfirming_);
+            if(!platform_.confirmDiscardChanges("Save visual recheck verdict?",
+                "Original "+id.substr(0,12)+", capture "+captureId.substr(0,12)+", run "+runId.substr(0,12)+
+                ": "+std::string(StudioMarkupAgentJournal::verdictName(verdict))+
+                ". You confirm that you reviewed these exact archived images. Capture chronology and scenario equivalence are not verified.","Save verdict")){
+                markupRecheckReview_.clear();result.set("cancelled",Json::fromBool(true));return result;
+            }
+            if(!current()||!markupRecheckReview_.consume(sender,project,id,token,binding))
+                throw std::runtime_error("MARKUP recheck scope changed during confirmation");
+            (void)validate();
+            const bool added=StudioMarkupAgentJournal(localMarkupAgentDirectory(project)).addRecheck(runId,id,{captureId,verdict});
+            result.set("historyId",Json::string(id));
+            result.set("agentRuns",markupAgentRuns(project,id,session_->markupAgentRunningId()));
+            result.set("message",Json::string(added?"User visual verdict saved. No automatic defect closure.":"Identical visual verdict already saved."));
+            return result;
+        });
         if(action=="historyAgentReference")return answer([&]{
             if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP agent confirmation");
             const auto runId=params.getStr("agentRunId"),url=params.getStr("referenceUrl");
@@ -7248,6 +7314,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
 }
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
     markupAgentReview_.retire(sender);
+    markupRecheckReview_.retire(sender);
 #if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
     if(sender&&gameMarkupOwner_==sender){
         gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();gameMarkupOutcomeArchive_.reset();

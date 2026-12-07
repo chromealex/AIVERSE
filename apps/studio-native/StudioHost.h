@@ -458,7 +458,7 @@ private:
     };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
-    StudioMarkupAgentReview markupAgentReview_;
+    StudioMarkupAgentReview markupAgentReview_,markupRecheckReview_;
     bool markupAgentConfirming_=false;
 #if !defined(NDEBUG)
     std::optional<std::string> gameMarkupLaunchHash_;
