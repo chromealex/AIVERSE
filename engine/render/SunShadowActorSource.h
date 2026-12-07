@@ -208,4 +208,19 @@ inline bool sunVsmCertifyActorDraw(ModelDraw& d,SunVsmWorldBounds& out,
         return device&&sunVsmPredeformedActorDrawBounds(d,*device,out);
     return sunVsmRigidActorDrawBounds(d,out)||sunVsmCertifySkinActorDraw(d,out);
 }
+// Transient owner draws use exact roster multiset identity, not a persistent
+// scene ID. The temporary ID exists only inside the proof and is never drawn.
+inline bool sunVsmCertifyTransientActorDraw(ModelDraw& d,uint64_t generation,SunVsmWorldBounds& out){
+    if(!generation||d.persistentId||d.sunVsmSourceGeneration||d.sunVsmAnimationRevision||
+       d.sunVsmStaticCaster||d.staticCache||(d.flags&kDrawStatic)||
+       d.vertexOverride.valid()||d.vertexOverrideCount)return false;
+    ModelDraw proof=d;proof.persistentId=1;proof.sunVsmSourceGeneration=generation;
+    SunVsmWorldBounds actual;
+    if(!sunVsmCertifyActorDraw(proof,actual))return false;
+    d.sunVsmSourceGeneration=generation;
+    d.sunVsmAnimationRevision=proof.sunVsmAnimationRevision;
+    d.sunVsmAnimationBoundsMin=proof.sunVsmAnimationBoundsMin;
+    d.sunVsmAnimationBoundsMax=proof.sunVsmAnimationBoundsMax;
+    out=actual;return true;
+}
 } // namespace aiverse::render

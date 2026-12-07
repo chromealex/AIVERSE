@@ -3,6 +3,7 @@
 #include "../render/Animation.h"
 #include "../render/ModelAssetProvider.h"
 #include "../render/Renderer3D.h"
+#include "../render/SunShadowActorSource.h"
 
 namespace aiverse::fx {
 // Model and texture lifetime belongs to the native provider. The submitted draw borrows
@@ -63,6 +64,15 @@ public:
                     }
                 }
                 draw.materials = &frame.materials;
+            }
+            // Same frame-local pose/material packet as the ordinary draw.
+            // No persistent scene registration for short-lived FX instances.
+            if(effect.castShadow&&renderer.wantsSunVsmCasterSources()){
+                render::SunVsmWorldBounds actual;
+                try{
+                    if(!render::sunVsmCertifyTransientActorDraw(draw,assets_.resources().generation(),actual))
+                        renderer.rejectSunVsmCasterSource();
+                }catch(...){renderer.rejectSunVsmCasterSource();}
             }
             renderer.drawModel(draw);
         }

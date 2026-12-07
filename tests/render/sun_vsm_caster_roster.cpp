@@ -57,6 +57,12 @@ void bakedActorBounds(){
     morphPose[0].w[0]=std::numeric_limits<float>::infinity();
     AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
     morphPose[0].w[0]=0.f;
+    ModelDraw transient=d;transient.persistentId=0;transient.sunVsmSourceGeneration=0;
+    transient.sunVsmAnimationRevision=0;
+    AIVERSE_TEST_CHECK(sunVsmCertifyTransientActorDraw(transient,77,box));
+    AIVERSE_TEST_CHECK(!transient.persistentId&&transient.sunVsmSourceGeneration==77&&
+        transient.sunVsmAnimationRevision==m.sunVsmBakedCatalog->generation);
+    AIVERSE_TEST_CHECK(!sunVsmCertifyTransientActorDraw(transient,78,box));
     sample.loopB=true;
     AIVERSE_TEST_CHECK(sunVsmBakedRows(m,sample,rows)&&rows.y==1);
     sample.timeB=-1;AIVERSE_TEST_CHECK(!sunVsmBakedSampleBounds(m,sample,box));
