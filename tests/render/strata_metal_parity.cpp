@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -24,6 +25,7 @@ struct Fixture {
     ModelAsset source;
     GpuMetadataScene gpu;
     GpuClusterCulling culling;
+    std::vector<gfx::BufferHandle> spatialScratch;
     uint32_t frameCount = 0;
     int requested = 0, received = 0;
     uint32_t pooledIndexBase = 0;
@@ -143,6 +145,67 @@ struct Fixture {
         if (!accepted) fail(std::string(name) + ": async readback scheduling failed");
     }
 
+    void submitSpatialCase(const GpuPassConfig& pass) {
+        if(failed||!device)return;
+        auto& dev=*device;
+        const std::vector<GpuSceneInstance> instances{
+            makeGpuSceneInstance(mat4::identity(),0,2001),
+            makeGpuSceneInstance(mat4::translate({12,0,0}),0,2002)};
+        const std::array<spatial::GpuBounds,2> bounds{{
+            {{-.5f,-.5f,.2f,0},{.5f,.5f,.8f,0}},
+            {{11.5f,-.5f,.2f,0},{12.5f,.5f,.8f,0}}}};
+        const auto plan=spatial::planMortonBvh(2);
+        auto allocate=[&](size_t size,const void* initial=nullptr){
+            gfx::BufferDesc desc{};
+            desc.type=gfx::BufferType::Storage;desc.size=size;desc.data=initial;
+            auto h=dev.createBuffer(desc);if(h.valid())spatialScratch.push_back(h);
+            return h;
+        };
+        SpatialDiagnosticInput input{};
+        input.metadata=gpu.find("fixture",model);
+        input.build={allocate(sizeof(bounds),bounds.data()),
+            allocate(2*sizeof(spatial::MortonKey)),allocate(2*sizeof(spatial::MortonKey)),
+            allocate(plan.leaves*sizeof(spatial::GpuWideNode)),
+            allocate(2*sizeof(spatial::GpuGridEntry)),allocate(plan.nodes*sizeof(spatial::GpuWideNode))};
+        input.indices=allocate(2*sizeof(uint32_t));
+        input.counters=allocate(sizeof(spatial::GpuQueryCounters));
+        input.mask=allocate(3*sizeof(uint32_t));
+        input.domain={{-1,-1,-1,0},{13,1,1,0}};
+        input.query.info={2,uint32_t(spatial::QueryMode::Frustum),6,0};
+        input.query.planes={{{1,0,0,1},{-1,0,0,1},{0,1,0,1},
+                            {0,-1,0,1},{0,0,1,1},{0,0,-1,1}}};
+        input.frameSerial=dev.frameSerial();input.topologyRevision=1;
+        input.maxLogicalBytes=spatialDiagnosticLogicalBytes(plan);input.maxBuildWork=plan.buildWork;
+        GpuSelectionSubmission selection;
+        if(culling.dispatchSpatialDiagnostic(dev,input.metadata,instances,pass,input,selection)){
+            fail("uncertified spatial diagnostic accepted");return;
+        }
+        // Hand-authored source and identity view certify the exact union of
+        // all selectable nodes and legacy six-plane clip volume.
+        input.certified=true;
+        if(!culling.dispatchSpatialDiagnostic(dev,input.metadata,instances,pass,input,selection)||
+           !selection.spatialPrefilterApplied||selection.indirect.valid()){
+            fail("spatial diagnostic dispatch failed: "+dev.lastError());return;
+        }
+        ++requested;
+        if(!culling.requestReadback(dev,selection,[this,instances,pass](GpuSelectionReadback readback){
+            ++received;
+            std::string reason;
+            if(!compareGpuSelection(source,instances,pass,pooledIndexBase,readback,&reason)||
+               readback.counters.produced!=2||readback.counters.examined!=3)
+                fail("spatial diagnostic cluster parity: "+reason);
+            else std::printf("[strata-metal] PASS: Morton spatial prefilter cluster parity\n");
+        }))fail("spatial diagnostic readback scheduling failed");
+        ++requested;
+        if(!dev.readBufferAsync(input.mask,3*sizeof(uint32_t),[this](std::vector<uint8_t> bytes){
+            ++received;
+            std::array<uint32_t,3> mask{};
+            if(bytes.size()!=sizeof(mask)){fail("spatial mask readback size");return;}
+            std::memcpy(mask.data(),bytes.data(),sizeof(mask));
+            if(mask!=std::array<uint32_t,3>{0,1,0})fail("spatial mask membership");
+        }))fail("spatial mask readback scheduling failed");
+    }
+
     void frame(gfx::Device& dev) {
         ++frameCount;
         if (failed || (submitted && received == requested)) {
@@ -178,11 +241,15 @@ struct Fixture {
         GpuPassConfig overflow = fine;
         overflow.maxOutputClusters = 1;
         submitCase("bounded-output", overflow, {a,b}, 4, true);
+        submitSpatialCase(fine);
     }
 
     void shutdown() {
         if (!device) return;
+        if(!spatialScratch.empty()&&!device->waitForSubmittedGpuWork())fail("spatial scratch fence wait failed");
         culling.shutdown(*device);
+        for(auto h:spatialScratch)device->destroyBuffer(h);
+        spatialScratch.clear();
         gpu.shutdown(*device);
         releaseModelGeometryPool(*device, model);
         std::printf("[strata-metal] cases=%d/%d status=%s\n",
@@ -207,7 +274,7 @@ int aiverseMain(int, char**) {
     callbacks.frame = [&](gfx::Device& dev, double) { fixture.frame(dev); };
     callbacks.shutdown = [&] { fixture.shutdown(); };
     platform::run(cfg, callbacks);
-    if (fixture.failed || fixture.requested != 5 || fixture.received != 5)
+    if (fixture.failed || fixture.requested != 7 || fixture.received != 7)
         return 1;
     return 0;
 }
