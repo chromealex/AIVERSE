@@ -735,6 +735,14 @@ public:
     // the complete authored world. A host must separately certify coverage
     // and absence of duplicate near-forest casters.
     uint64_t sunVsmCoverageSourceRevision()const noexcept{return sourceRevision_;}
+    // Spatial membership evidence from the actual current worker bake.
+    // Never infer membership from primitive AABBs or loaded region counts.
+    std::optional<std::vector<uint64_t>> sunVsmEvaluatedOwnershipGroups()const{
+        if(!vegetationOwnership_||!activeBake_||!activeCell_||!requestedCell_||
+           *activeCell_!=*requestedCell_||activeRevision_!=sourceRevision_||
+           sunVsmCrossfadeActive())return {};
+        return horizonVsmEvaluatedGroups(*vegetationOwnership_,*activeBake_,settings_);
+    }
     bool sunVsmCrossfadeActive()const{
         return transition_.model&&transitionRevision_==sourceRevision_&&
             settings_.regionTransitionMs&&activeCell_&&transitionFraction()<1.f;

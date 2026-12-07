@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/render/SunShadowProjection.h"
 #include "engine/world/VegetationOwnershipCatalog.h"
+#include "engine/world/TerraWeaveHorizon.h"
 #include <array>
 #include <span>
 #include <vector>
@@ -30,6 +31,44 @@ inline bool horizonVsmRebase(const HorizonVsmCoverageCell& cell,
     if(!next.valid())return false;
     out=next;return true;
 }
+// Conservative membership evidence: every point of a group must be
+// covered by a fully evaluated single-tier lattice. Mixed-tier edges,
+// partial visibility, unvisited tiles and legacy archives remain omitted.
+// This is spatial sampling coverage, not an assertion of depth parity.
+inline std::optional<std::vector<uint64_t>> horizonVsmEvaluatedGroups(
+        const VegetationOwnershipCatalog& ownership,const HorizonBake& bake,
+        const HorizonSettings& settings){
+    if(!ownership.current(bake.ownershipRevision)||
+       bake.evaluatedOwnershipTiles.size()>2048)return {};
+    using TileKey=std::pair<int64_t,int64_t>;
+    std::set<TileKey> middle,far;
+    for(const auto& t:bake.evaluatedOwnershipTiles){
+        const int64_t side=t.middle?settings.middleTileCm:settings.distantTileCm;
+        if(side<=0||t.sideCm!=side||t.x%side||t.z%side||
+           t.x < -kWorldLimitCm||t.z < -kWorldLimitCm||
+           t.x > kWorldLimitCm-side||t.z > kWorldLimitCm-side)return {};
+        if(!(t.middle?middle:far).emplace(t.x/side,t.z/side).second)return {};
+    }
+    const auto covered=[](const VegetationOwnershipRect& a,int64_t side,
+            const std::set<TileKey>& tiles){
+        if(side<=0||tiles.empty())return false;
+        const int64_t x0=detail::floorDiv(a.minX,side),z0=detail::floorDiv(a.minZ,side);
+        const int64_t x1=detail::floorDiv(a.maxX-1,side),z1=detail::floorDiv(a.maxZ-1,side);
+        const uint64_t nx=uint64_t(x1-x0+1),nz=uint64_t(z1-z0+1);
+        if(nx>tiles.size()||nz>tiles.size()||nx*nz>tiles.size())return false;
+        for(int64_t z=z0;z<=z1;++z)for(int64_t x=x0;x<=x1;++x)
+            if(!tiles.contains({x,z}))return false;
+        return true;
+    };
+    std::vector<uint64_t> represented;
+    for(const auto& group:ownership.groups()){
+        if(group.owner!=VegetationOwner::Horizon)continue;
+        if(covered(group.area,settings.middleTileCm,middle)||
+           covered(group.area,settings.distantTileCm,far))represented.push_back(group.id);
+    }
+    return represented;
+}
+
 struct HorizonVsmCoverage {
     uint64_t sourceRevision=0;
     std::vector<HorizonVsmCoverageCell> cells;

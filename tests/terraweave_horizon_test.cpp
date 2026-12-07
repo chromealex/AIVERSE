@@ -430,6 +430,29 @@ int main() {
     AIVERSE_TEST_CHECK(guardedRestored.nearWeldSlopeFallback);
     AIVERSE_TEST_CHECK(guardedRestored.nearSeamSamples.empty());
 
+    // Full evaluated tile evidence includes empty tiles; partially
+    // evaluated owner groups and incompatible revisions cannot qualify.
+    {
+        const VegetationOwnershipRect domain{-2000,0,2000,1000};
+        const std::vector<VegetationOwnershipGroup> groups{
+            {1,{-2000,0,0,1000},VegetationOwner::Horizon},
+            {2,{0,0,2000,1000},VegetationOwner::Horizon}};
+        auto ownership=VegetationOwnershipCatalog::build(3,domain,groups);
+        AIVERSE_TEST_CHECK(ownership);
+        HorizonSettings s;s.middleTileCm=1000;s.distantTileCm=2000;
+        HorizonBake proof;proof.ownershipRevision=3;
+        proof.evaluatedOwnershipTiles={{-2000,0,1000,true},{-1000,0,1000,true},{0,0,1000,true}};
+        auto represented=horizonVsmEvaluatedGroups(*ownership,proof,s);
+        AIVERSE_TEST_CHECK(represented&&represented->size()==1&&represented->front()==1);
+        proof.evaluatedOwnershipTiles.push_back({1000,0,1000,true});
+        represented=horizonVsmEvaluatedGroups(*ownership,proof,s);
+        AIVERSE_TEST_CHECK(represented&&represented->size()==2);
+        proof.ownershipRevision=4;
+        AIVERSE_TEST_CHECK(!horizonVsmEvaluatedGroups(*ownership,proof,s));
+        proof.ownershipRevision=3;
+        proof.evaluatedOwnershipTiles.push_back(proof.evaluatedOwnershipTiles.front());
+        AIVERSE_TEST_CHECK(!horizonVsmEvaluatedGroups(*ownership,proof,s));
+    }
     // Potential far bounds include complete card width and wind margin.
     {
         const VegetationOwnershipRect domain{-200,-200,200,200};
