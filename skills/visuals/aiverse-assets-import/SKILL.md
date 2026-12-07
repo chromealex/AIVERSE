@@ -40,3 +40,5 @@ For explicit rectangular/oriented stair parts, the offline oriented_box_mesh.py 
 StaticBoxInput now has optional rigid local-to-world axes (Y-up metres), with identity default and checked quaternion conversion through the existing Scene. Use reviewed immutable assets and existing ECS lease lifecycle. Native tests must verify oriented contacts; no automatic ingestion of IFC preview or host adoption.
 
 For a synthetic single-flight staircase use stair_assembly.py with the existing orthogonal and oriented kernels. Keep explicit part ownership, separate resources, terminal landing checks and complete synthetic slab declaration. Do not equate this fixture with complete real IFC or runtime readiness.
+
+For a synthetic rectangular lift shaft, use lift_shaft.py and the existing slab kernel with explicit four-wall and aperture inventory. Optional cabin bounds/floor determine a geometric travel envelope only. Do not infer thickness, cabin size, service stops, or safety clearance from an IFC name or partial opening set.

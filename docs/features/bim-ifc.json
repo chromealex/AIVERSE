@@ -84,7 +84,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4a in progress: explicit synthetic shaft wall geometry, through apertures, and optional cabin envelope travel interval.",
+      "note": "H15c.4a synthetic shaft side-wall meshes and collision descriptions, explicit stop apertures and optional geometric cabin floor range; actual IFC/runtime not activated.",
       "evidence": []
     },
     "architecture": {
@@ -156,7 +156,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 4/4 assembly tests passed against exact existing geometry kernels. Native CI 47791874548 at 49c726a1 passed all nine prior tests; current native/IFC/SDK acceptance pending.",
+      "note": "Actual local Python 5/5 lift shaft tests passed with exact orthogonal kernel; prior native orientation CI 9/9 at 49c726a1. Real IFC/native SDK acceptance pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -180,7 +180,8 @@
         "tools/importers/bim/test_oriented_box_mesh.py",
         "tests/physics/static_box_orientation.cpp",
         "tests/physics/static_box_oriented_scene.cpp",
-        "tools/importers/bim/test_stair_assembly.py"
+        "tools/importers/bim/test_stair_assembly.py",
+        "tools/importers/bim/test_lift_shaft.py"
       ]
     },
     "handoff": {
