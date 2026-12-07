@@ -8,6 +8,7 @@
 #include "Renderer3D.h"
 #include "SunShadowCasterPages.h"
 #include "SunShadowBakedSource.h"
+#include "SunShadowVertexStreamSource.h"
 #include "SunShadowSamplingShaders.h"
 #include "VirtualShadowSurfaceShaders.h"
 #include "BspVisibility.h"
@@ -1632,6 +1633,7 @@ bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const
 // infer stream content identity from a recycled buffer handle.
 static bool sunVsmCertifiedPredeformed(const gfx::Device& dev,const ModelDraw& d){
     if(!d.model||!d.sunVsmSourceGeneration||!d.sunVsmVertexStreamRevision||
+       !sunVsmVertexStreamFrameCurrent(dev,d)||
        !std::isfinite(d.sunVsmVertexStreamLocalOffset)||d.sunVsmVertexStreamLocalOffset<0||
        d.sunVsmVertexStreamLocalOffset>kSunVsmFiniteWorldLimit||
        (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache||

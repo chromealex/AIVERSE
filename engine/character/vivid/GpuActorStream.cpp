@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include "engine/render/SunShadowProjection.h"
+#include "engine/render/SunShadowActorSource.h"
 #include "engine/render/ModelCpuPosePrimitive.h"
 #include <limits>
 #include <utility>
@@ -312,6 +313,7 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
        lastEncodedFence_==device_->gpuSubmissionFence()&&device_->gpuHealthy()&&
        model_->geometryRevision==shadowGeometryRevision_&&
        !draw.sunVsmSourceGeneration&&!draw.sunVsmVertexStreamRevision&&!draw.sunVsmAnimationRevision&&
+       !draw.sunVsmVertexStreamFrame&&!draw.sunVsmVertexStreamFence&&
        !draw.sunVsmStaticCaster&&!draw.staticCache&&!draw.useVertexParameters&&
        draw.maxVertexOffsetMetres==0){
         render::SunVsmWorldBounds skinBounds{};
@@ -321,6 +323,8 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
         draw.sunVsmSourceGeneration=shadowSourceGeneration_;
         draw.sunVsmVertexStreamRevision=shadowContentRevision_;
         draw.sunVsmVertexStreamLocalOffset=shadowLocalOffset_;
+        draw.sunVsmVertexStreamFrame=lastCompletedFrame_;
+        draw.sunVsmVertexStreamFence=lastEncodedFence_;
         if(shadowHasSkin_){
             // Palette values and final bounds participate exactly in the roster key.
             // No animation texture is used here, so the stream content epoch suffices.
@@ -330,6 +334,20 @@ bool GpuActorStream::attach(render::ModelDraw& draw) const noexcept {
         }
     }
     return true;
+}
+
+bool GpuActorStream::attachSunVsm(render::ModelDraw& draw,render::SunVsmWorldBounds& bounds)const noexcept{
+    try{
+        render::ModelDraw candidate=draw;
+        render::SunVsmWorldBounds actual;
+        if(!attach(candidate)||!device_||
+           candidate.sunVsmSourceGeneration!=shadowSourceGeneration_||
+           candidate.sunVsmVertexStreamRevision!=shadowContentRevision_||
+           candidate.sunVsmVertexStreamFrame!=lastCompletedFrame_||
+           candidate.sunVsmVertexStreamFence!=lastEncodedFence_||
+           !render::sunVsmPredeformedActorDrawBounds(candidate,*device_,actual))return false;
+        draw=std::move(candidate);bounds=actual;return true;
+    }catch(...){return false;}
 }
 
 bool GpuActorStream::download(std::span<render::ModelVertex> result) const {

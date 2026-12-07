@@ -5,6 +5,8 @@
 #include "SunShadowRigidPose.h"
 #include "SunShadowSkinSource.h"
 #include "SunShadowBakedSource.h"
+#include "SunShadowVertexStreamSource.h"
+#include "ModelVertexStreamOverride.h"
 #include <vector>
 
 namespace aiverse::render {
@@ -49,14 +51,14 @@ struct SunVsmActorRoster {
 // Exact rigid node pose (including a rigid articulated vehicle). No
 // displacement, skin, morph, shader graph, alternate geometry or masks.
 // Material overrides are checked for the actual referenced primitive.
-inline bool sunVsmActorMaterialGeometry(const ModelDraw& d,bool skin){
+inline bool sunVsmActorMaterialGeometry(const ModelDraw& d,bool skin,bool predeformed=false){
     const auto* m=d.model;
     if(!m||!m->vb.valid()||!m->ib.valid()||!d.persistentId||
        !d.sunVsmSourceGeneration||d.tint.w!=1.f||d.dissolve!=0.f||
        (d.flags&~uint32_t(kDrawStatic))||(!skin&&d.baked)||d.nodeMaterial||d.nodeMask||
        d.materialMask||d.primitiveMaterialFilter>=0||d.variant>=0||
        d.geometry.clusters||d.geometry.shadowClusters||d.geometry.occlusion||
-       d.geometry.occluder||d.vertexOverride.valid()||d.vertexOverrideCount||
+       d.geometry.occluder||(!predeformed&&(d.vertexOverride.valid()||d.vertexOverrideCount))||
        d.useVertexParameters||d.maxVertexOffsetMetres!=0.f||d.hostSelectedRigidLod||
        d.lodLevel>0||d.gpuIndexed.valid()||!d.gpuIndexedPrimitives.empty()||
        !d.gpuShadowPrimitives.empty()||m->batching.autoLod||
@@ -146,7 +148,64 @@ inline bool sunVsmCertifySkinActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
     d.sunVsmAnimationBoundsMin=local.lo;d.sunVsmAnimationBoundsMax=local.hi;
     return true;
 }
-inline bool sunVsmCertifyActorDraw(ModelDraw& d,SunVsmWorldBounds& out){
+// A compute-stream owner has already certified the actual immutable
+// deformed positions and (if skinned) their final palette envelope.
+// Verify the precise ordinary raster draw and world envelope without
+// applying legacy morph weights a second time.
+inline bool sunVsmPredeformedActorDrawBounds(const ModelDraw& d,const gfx::Device& dev,
+        SunVsmWorldBounds& out){
+    if(!sunVsmActorMaterialGeometry(d,true,true)||d.baked||
+       (d.flags&kDrawStatic)||d.sunVsmStaticCaster||d.staticCache||
+       !d.sunVsmVertexStreamRevision||!sunVsmVertexStreamFrameCurrent(dev,d,true)||
+       !std::isfinite(d.sunVsmVertexStreamLocalOffset)||d.sunVsmVertexStreamLocalOffset<0||
+       d.sunVsmVertexStreamLocalOffset>kSunVsmFiniteWorldLimit)return false;
+    const auto& m=*d.model;
+    if(m.bspVisibility||m.hasPortableImageAlias()||
+       !modelVertexOverrideGpuReady(dev,m,d.vertexOverride,d.vertexOverrideCount)||
+       (d.nodeWorld&&d.nodeWorld->size()!=m.nodes.size())||
+       (d.pose&&d.pose->size()!=m.nodes.size()))return false;
+    gfx::BufferInfo vb{},ib{};
+    if(!dev.bufferInfo(d.vertexOverride,vb)||!dev.bufferInfo(m.ib,ib)||
+       uint64_t(d.vertexOverrideCount)*sizeof(ModelVertex)>vb.logicalBytes)return false;
+    const auto& pose=d.nodeWorld?*d.nodeWorld:m.bindWorld;
+    if(pose.size()!=m.nodes.size())return false;
+    const float e=d.sunVsmVertexStreamLocalOffset;
+    const float3 margin{e,e,e};
+    const SunVsmWorldBounds skinBounds{d.sunVsmAnimationBoundsMin,d.sunVsmAnimationBoundsMax};
+    SunVsmEnvelopeBuilder proof;
+    bool skin=false;
+    for(size_t n=0;n<m.nodes.size();++n){
+        const auto& node=m.nodes[n];
+        if(node.mesh<0)continue;
+        for(const auto& p:m.meshes[size_t(node.mesh)].primitives){
+            if(uint64_t(p.firstVertex)+p.vertexCount>d.vertexOverrideCount||
+               (uint64_t(p.firstIndex)+p.indexCount)*sizeof(uint32_t)>ib.logicalBytes)return false;
+            if(node.skin>=0){
+                if(!d.nodeWorld||size_t(node.skin)>=m.skins.size()||p.jointPalette.empty()||
+                   p.jointPalette.size()>kMaxPaletteJoints||
+                   !d.sunVsmAnimationRevision||!skinBounds.valid())return false;
+                const auto& rig=m.skins[size_t(node.skin)];
+                for(const auto joint:p.jointPalette){
+                    if(joint>=rig.joints.size()||joint>=rig.inverseBind.size()||
+                       rig.joints[joint]<0||size_t(rig.joints[joint])>=pose.size())return false;
+                    const auto matrix=modelSkinJointMatrix(rig,joint,pose);
+                    for(float v:matrix.m)if(!std::isfinite(v))return false;
+                    if(matrix.m[3]!=0||matrix.m[7]!=0||matrix.m[11]!=0||matrix.m[15]!=1)return false;
+                }
+                skin=true;
+                if(!proof.append(skinBounds,d.world))return false;
+            }else{
+                if(!p.jointPalette.empty()||
+                   !proof.append({p.boundsMin-margin,p.boundsMax+margin},d.world*pose[n]))return false;
+            }
+        }
+    }
+    return skin==bool(d.sunVsmAnimationRevision)&&proof.finish(out);
+}
+inline bool sunVsmCertifyActorDraw(ModelDraw& d,SunVsmWorldBounds& out,
+        const gfx::Device* device=nullptr){
+    if(d.vertexOverride.valid()||d.vertexOverrideCount)
+        return device&&sunVsmPredeformedActorDrawBounds(d,*device,out);
     return sunVsmRigidActorDrawBounds(d,out)||sunVsmCertifySkinActorDraw(d,out);
 }
 } // namespace aiverse::render

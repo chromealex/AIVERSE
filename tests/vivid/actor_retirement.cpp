@@ -216,6 +216,8 @@ void shadowStreamCertificate() {
     require(a.sunVsmSourceGeneration&&b.sunVsmSourceGeneration&&a.sunVsmSourceGeneration!=b.sunVsmSourceGeneration&&
         a.sunVsmVertexStreamRevision==dev.currentFrame&&a.sunVsmVertexStreamLocalOffset>=.001f,
         "missing exact actor stream certificate");
+    require(a.sunVsmVertexStreamFrame==dev.frameSerial()&&a.sunVsmVertexStreamFence==dev.gpuSubmissionFence(),
+        "missing current stream owner provenance");
     const auto generation=a.sunVsmSourceGeneration,revision=a.sunVsmVertexStreamRevision;
     render::float3 lo{},hi{};
     require(first->sharedAsset()->positionEnvelope(lo,hi)&&lo.x<=0&&hi.x>=1&&lo.y<=0&&hi.y>=0,
@@ -228,6 +230,10 @@ void shadowStreamCertificate() {
     render::ModelDraw next;next.model=&model;
     require(first->attach(next)&&next.sunVsmSourceGeneration==generation&&next.sunVsmVertexStreamRevision==revision,
         "unchanged stream revision churned");
+    require(next.sunVsmVertexStreamFrame==dev.frameSerial()&&
+        next.sunVsmVertexStreamFence==dev.gpuSubmissionFence()&&
+        next.sunVsmVertexStreamFrame!=a.sunVsmVertexStreamFrame,
+        "unchanged content retained expired frame provenance");
     dev.endFrame();dev.beginFrame(16,16);
     face.values[static_cast<size_t>(Channel::JawOpen)]=.75f;
     require(first->dispatch(face,fixture.mapping),"changed stream dispatch");

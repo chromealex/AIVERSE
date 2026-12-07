@@ -551,6 +551,9 @@ struct ModelDraw {
     // Explicit owner-issued finite alpha impostor certificate, including
     // exact current camera-facing world/UV and optional canonical canopy.
     bool sunVsmImpostorCaster=false;
+    // Optional strict same-submission owner provenance. Neither field is a
+    // content revision or part of the persistent VSM page cache key.
+    uint64_t sunVsmVertexStreamFrame=0,sunVsmVertexStreamFence=0;
 };
 
 enum DrawFlags : uint32_t {

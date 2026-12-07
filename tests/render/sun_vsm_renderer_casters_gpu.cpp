@@ -11,6 +11,7 @@
 #include "engine/render/Prisma.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowActorSource.h"
 #include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/VirtualShadowLocalCasterPages.h"
 #include "engine/render/GiMainCpuBridge.h"
@@ -686,14 +687,21 @@ struct Fixture {
             std::vector<NodePose> pose(m.nodes.size());pose[node].w[0]=legacyWeight;
             ModelDraw d;d.model=&m;d.nodeWorld=&world;d.pose=&pose;
             d.world=mat4::translate({1,0,0});d.persistentId=209;
-            AIVERSE_TEST_CHECK(combinedVividActor.attach(d)&&d.sunVsmSourceGeneration&&
+            SunVsmWorldBounds actorBounds;
+            AIVERSE_TEST_CHECK(combinedVividActor.attachSunVsm(d,actorBounds)&&d.sunVsmSourceGeneration&&
                                d.sunVsmVertexStreamRevision&&d.sunVsmAnimationRevision);
+            AIVERSE_TEST_CHECK(actorBounds.valid()&&d.sunVsmVertexStreamFrame==gpu.frameSerial()&&
+                               d.sunVsmVertexStreamFence==gpu.gpuSubmissionFence());
+            SunVsmActorRoster actorRoster;
+            AIVERSE_TEST_CHECK(actorRoster.begin({209},actorBounds)&&
+                               actorRoster.consume(209,actorBounds)&&actorRoster.complete());
             const auto revision=d.sunVsmVertexStreamRevision;
             if(reference){
                 // Independent ordinary shader morph + skin uses the same
                 // exact translation and a stable conservative envelope.
                 d.vertexOverride={};d.vertexOverrideCount=0;d.sunVsmVertexStreamRevision=0;
                 d.sunVsmVertexStreamLocalOffset=0;d.sunVsmSourceGeneration=209;
+                d.sunVsmVertexStreamFrame=d.sunVsmVertexStreamFence=0;
                 d.sunVsmAnimationRevision=1;
             }
             if(!certified){d.sunVsmSourceGeneration=0;d.sunVsmVertexStreamRevision=0;d.sunVsmAnimationRevision=0;}

@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+namespace aiverse::render { struct SunVsmWorldBounds; }
 namespace aiverse::vivid {
 
 class GpuActorStream final {
@@ -47,6 +48,9 @@ public:
     // MotionWeave's final bone matrices are supplied by the caller via
     // draw.nodeWorld; VIVID never schedules skeleton animation.
     bool attach(render::ModelDraw& draw) const noexcept;
+    // Strict VSM host path: current owner publication AND complete actual
+    // world bounds. On refusal neither the caller draw nor bounds change.
+    bool attachSunVsm(render::ModelDraw& draw,render::SunVsmWorldBounds& bounds)const noexcept;
     bool download(std::span<render::ModelVertex> vertices) const;
 
     // Synchronous rare scene teardown: call at a host frame boundary after

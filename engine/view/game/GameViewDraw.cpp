@@ -348,13 +348,14 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     const bool checkVsm=sunVsmActorFrame_&&r.wantsSunVsmCasterSources();
     const ::aiverse::view::View::FinalModelCheck checkFinal=[&](ModelDraw& finalDraw,bool exactPose){
         if(!checkVsm)return;
-        finalDraw.sunVsmSourceGeneration=show->modelGeneration;
+        if(!finalDraw.vertexOverride.valid()&&!finalDraw.vertexOverrideCount)
+            finalDraw.sunVsmSourceGeneration=show->modelGeneration;
         SunVsmWorldBounds actual;
         try{
             if(!exactPose||tintOverride||placement||st.dead||hasFx||
                !ch.attachmentsComplete||!show->fx.empty()||
                !(finalDraw.layers&r.visibilityMask())||
-               !sunVsmCertifyActorDraw(finalDraw,actual)||
+               !sunVsmCertifyActorDraw(finalDraw,actual,dev_)||
                !sunVsmActorFrame_->consume(finalDraw.persistentId,actual))
                 r.rejectSunVsmCasterSource();
         }catch(...){r.rejectSunVsmCasterSource();}
