@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -28,6 +29,32 @@ uint64_t boundedFloatCellRange(const std::array<double,N>& lower,
         count*=cells;
     }
     lo=nextLo;hi=nextHi;return count;
+}
+
+// Closed AABB in a finite normalized grid. Pad is expressed in cell units.
+// The owner controls the axis resolution and storage budget. Clamp only after
+// floor, preserving boundary inclusion and the packed-grid addressing policy.
+// Refusal leaves both outputs unchanged. This is not a point/shader lookup.
+template<std::size_t N>
+bool clampedNormalizedFloatCellRange(const std::array<double,N>& lower,
+    const std::array<double,N>& upper,const std::array<double,N>& origin,
+    const std::array<double,N>& span,unsigned axisCells,double pad,
+    std::array<unsigned,N>& first,std::array<unsigned,N>& last){
+    static_assert(N>0);
+    if(!axisCells||!std::isfinite(pad)||pad<0)return false;
+    std::array<unsigned,N> nextFirst{},nextLast{};
+    const double hi=double(axisCells)-1.0;
+    for(std::size_t k=0;k<N;++k){
+        if(!std::isfinite(lower[k])||!std::isfinite(upper[k])||lower[k]>upper[k]||
+            !std::isfinite(origin[k])||!std::isfinite(span[k])||span[k]<=0)return false;
+        const double x=(lower[k]-origin[k])/span[k]*double(axisCells);
+        const double y=(upper[k]-origin[k])/span[k]*double(axisCells);
+        const double l=std::floor(x-pad),h=std::floor(y+pad);
+        if(!std::isfinite(l)||!std::isfinite(h))return false;
+        nextFirst[k]=unsigned(std::clamp(l,0.,hi));
+        nextLast[k]=unsigned(std::clamp(h,0.,hi));
+    }
+    first=nextFirst;last=nextLast;return true;
 }
 
 } // namespace aiverse::spatial

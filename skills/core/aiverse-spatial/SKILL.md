@@ -128,3 +128,6 @@ Automatic SPATIUM calibration uses the generic device-owned `engine/gfx/GpuBackg
 
 ## SPATIUM Stage 33A — floating-point cell addressing
 `engine/spatial/FloatCellRange.h` provides `boundedFloatCellRange` for closed floating AABBs with double floor, signed cell bounds, per-axis size and total reference budget; refusal leaves outputs unchanged. LumaWeave DDGI uses it in its existing surfel hash builder. Do not replace the DDGI hash/packed GPU cell ABI, query scoring or lighting owner. Exact CPU packed-index parity against the previous builder passed 2000 generated and 12 additional cases on GCC, Clang and ASan/UBSan; native GI/GPU and catalog checks remain pending.
+
+## SPATIUM Stage 33B — normalized finite-grid addressing
+`FloatCellRange.h` also provides `clampedNormalizedFloatCellRange`: closed AABB insertion into an owner-sized finite grid with cell-unit edge padding, double floor then clamp and transactional refusal. SpectraFX retains its 4x4x4 packed 64-bit masks, 66 rows, float point lookup, GPU shader ABI and full-scan fallback. This helper is not the signed unbounded DDGI address contract and must not replace shader point addressing. Frozen legacy mask/row parity and invalid/boundary checks authored in the existing SpectraFX functional volume fixture; not run. Native GPU and catalog gates pending.

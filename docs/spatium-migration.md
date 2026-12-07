@@ -140,3 +140,7 @@ Metal frame-cost keys now include process-local device, scene/fixture scope, sou
 ## Stage 33A — LumaWeave DDGI cell addressing migration
 
 `DdgiSpatialIndex::build` now uses `engine/spatial/FloatCellRange.h` for bounded closed support AABB cell addressing. Keep the existing DDGI hash, linear probing, z/y/x traversal, source order, per-cell candidate cap, packed 32-byte cell ABI and GPU lookup shader unchanged. Failed conversion/build never publishes a partial index. CPU comparison against the frozen former builder requires identical packed bytes and success/refusal decisions across generated and boundary workloads. Other GI acceleration structures, GPU lookup/lighting and native acceptance remain with LumaWeave.
+
+## Stage 33B — SpectraFX normalized packed grid
+
+SpectraFX functional spatial AABB insertion uses the shared `clampedNormalizedFloatCellRange` in `FloatCellRange.h`. The separate normalized finite-grid contract retains double arithmetic, floor then clamp, the existing 0.0001 cell-unit edge pad, 4x4x4 layout, 64-bit masks, 66 packed rows, float point addressing and shader ABI. Part boxes, transport, scoring and owner-side admission stay with SpectraFX. On invalid helper input the shared outputs are transactional and the owner clears its index for full-scan fallback. The existing functional volume test now includes a frozen pre-migration builder comparing every mask and packed row, plus helper refusal and boundary coverage. Authored, not compiled/run; native shader and catalog gates remain pending.
