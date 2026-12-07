@@ -98,8 +98,26 @@ public:
             [this,bounds=std::move(bounds),policy=std::move(boardPolicy),feetTolerance]
             (Entity actor,const Body& body,uint32_t feature,uint32_t floor){
                 const auto volume=bounds(actor,body);
-                return volume&&scene_.admitsAuthoredPassenger(feature,floor,*volume,feetTolerance)&&
-                    policy(actor,body,feature,floor);
+                if(!volume||!scene_.admitsAuthoredPassenger(feature,floor,*volume,feetTolerance))
+                    return false;
+                // The authoritative host owns the bounded rider inventory.
+                // No world-wide ECS scan and no second passenger registry.
+                for(const auto& [key,riderFeature]:scene_.host().riderBindings()){
+                    if(riderFeature!=feature)continue;
+                    const auto rider=Entity::fromPacked(key);
+                    if(rider==actor||!ecs_->alive(rider))return false;
+                    const auto* otherBody=ecs_->tryGet<Body>(rider);
+                    const auto* marker=ecs_->tryGet<BuildingLiftPassenger>(rider);
+                    if(!otherBody||!marker||!marker->attached||marker->sceneId!=sceneId_||
+                       marker->liftFeature!=feature)return false;
+                    const auto other=bounds(rider,*otherBody);
+                    if(!other||other->min.x>=other->max.x||
+                       other->min.y>=other->max.y||other->min.z>=other->max.z)return false;
+                    if(volume->min.x<other->max.x&&volume->max.x>other->min.x&&
+                       volume->min.y<other->max.y&&volume->max.y>other->min.y&&
+                       volume->min.z<other->max.z&&volume->max.z>other->min.z)return false;
+                }
+                return policy(actor,body,feature,floor);
             },std::move(exitPolicy));
     }
     bool boardAuthored(Entity actor,uint32_t feature){
