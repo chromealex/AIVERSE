@@ -62,7 +62,7 @@ struct Fixture {
     std::unique_ptr<Model> combinedVividModel;
     std::unique_ptr<terraweave::ArborForestAdapter> finiteWindForest;
     std::unique_ptr<terraweave::TerraWeaveForestScene> finiteForestScene,finiteAsyncForestScene;
-    std::unique_ptr<world::WorldScene> finiteForestWorld;
+    std::unique_ptr<world::WorldScene> finiteForestWorld,partialForestWorld;
     vivid::GpuActorStream combinedVividActor;
     std::unique_ptr<GeometryScene> residentScene;
     std::unique_ptr<terraweave::EarthworksLayer> terrainEarth;
@@ -1263,7 +1263,7 @@ struct Fixture {
     // Real hashed WorldScene asset stream. All authored terrain and
     // obstacles must be published before the independent forest residency
     // is eligible for partial-page exclusion.
-    void finiteWorldForestOwner(){
+    void finiteWorldForestOwner(bool partial=false){
         const std::string first=R"({"terrain":{"resolution":2,"heights":[0,0,0,0]}})";
         const std::string second=R"({"terrain":{"resolution":2,"heights":[1,1,1,1]}})";
         const auto digest=[](const std::string& bytes){
@@ -1284,13 +1284,27 @@ struct Fixture {
             }})");
         manifest.set("assets",Json::parse(std::string("{\"a.json\":\"")+digest(first)+
             "\",\"b.json\":\""+digest(second)+"\"}"));
-        finiteForestWorld=std::make_unique<world::WorldScene>(manifest,
-            [first,second](const std::string& path,std::string& bytes){
-                if(path=="a.json"){bytes=first;return true;}
-                if(path=="b.json"){bytes=second;return true;}
-                return false;
-            });
-        auto& world=*finiteForestWorld;
+        manifest.set("sunVsmPartialWorld",Json::fromBool(partial));
+        auto reader=[first,second](const std::string& path,std::string& bytes){
+            if(path=="a.json"){bytes=first;return true;}
+            if(path=="b.json"){bytes=second;return true;}
+            return false;
+        };
+        if(partial){
+            // A missing distant asset must fail the independent catalogue,
+            // not quietly become an empty omitted chunk.
+            bool refused=false;
+            try{
+                world::WorldScene invalid(manifest,[&](const std::string& path,std::string& bytes){
+                    if(path=="b.json"){bytes="corrupt";return true;}
+                    return reader(path,bytes);
+                });
+            }catch(const JsonError&){refused=true;}
+            AIVERSE_TEST_CHECK(refused);
+        }
+        auto& storage=partial?partialForestWorld:finiteForestWorld;
+        storage=std::make_unique<world::WorldScene>(manifest,reader);
+        auto& world=*storage;
         auto& forest=*world.forestScene();
         const Vec3 left{2_fx,{},2_fx},right{18_fx,{},2_fx};
         auto load=[&](Vec3 observer,int radius,size_t count){
@@ -1318,7 +1332,7 @@ struct Fixture {
                 AIVERSE_TEST_CHECK(renderer.setSunVsmSourceBounds(bounds.lo,bounds.hi));
             }
             if(stale)world.setVegetationPresentationTick(forest.presentationTick()+1);
-            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(400+world.lumaAuthoredGeometryRevision(),1,false,32));
+            AIVERSE_TEST_CHECK(renderer.requestSunVsmLighting(partial?451:400+world.lumaAuthoredGeometryRevision(),1,false,32));
             world.draw(renderer,{},16);
             renderer.render(output,&prisma);
             const auto* pages=renderer.sunVsmCasterPages();AIVERSE_TEST_CHECK(pages);
@@ -1329,8 +1343,10 @@ struct Fixture {
             return std::make_pair(bounds,stats.excludedSources);
         };
         load(left,0,1);
-        AIVERSE_TEST_CHECK(!world.sunVsmForestLandscapeReady());
-        submit(false);complete();
+        AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady()==partial);
+        const auto firstPartial=submit(partial);complete();
+        if(partial)AIVERSE_TEST_CHECK(firstPartial.second==2);
+        const auto forestGeneration=forest.generationRevision();
         load(left,1,2);
         AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady());
         AIVERSE_TEST_CHECK(!world.completeHybridAoCoverage(1024));
@@ -1338,6 +1354,11 @@ struct Fixture {
         AIVERSE_TEST_CHECK(!world.appendSunVsmResidentBounds(vertical,{0,1,0},16,gpu,renderer.sceneWind()));
         const auto initial=submit(true);complete();
         AIVERSE_TEST_CHECK(initial.second==1);
+        if(partial){
+            AIVERSE_TEST_CHECK(forest.generationRevision()==forestGeneration&&
+                sunVsmSamePoint(firstPartial.first.lo,initial.first.lo)&&
+                sunVsmSamePoint(firstPartial.first.hi,initial.first.hi));
+        }
         submit(false,true);complete(); // stale owner frame
         load(right,1,2); // authored terrain unchanged, forest residency changes
         AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady());
@@ -1347,9 +1368,14 @@ struct Fixture {
         const auto moved=submit(true);complete();
         AIVERSE_TEST_CHECK(moved.second==1&&sunVsmSamePoint(initial.first.lo,moved.first.lo)&&
             sunVsmSamePoint(initial.first.hi,moved.first.hi));
-        load(right,0,1); // loss of an authored landscape source
-        AIVERSE_TEST_CHECK(!world.sunVsmForestLandscapeReady());
-        submit(false);complete();
+        load(right,0,1); // loss of an authored geometry source
+        AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady()==partial);
+        const auto evicted=submit(partial);complete();
+        if(partial){
+            AIVERSE_TEST_CHECK(evicted.second==2&&forest.generationRevision()==forestGeneration&&
+                sunVsmSamePoint(initial.first.lo,evicted.first.lo)&&
+                sunVsmSamePoint(initial.first.hi,evicted.first.hi));
+        }
         load(right,1,2);
         AIVERSE_TEST_CHECK(world.sunVsmForestLandscapeReady());
         const auto restored=submit(true);complete();
@@ -2052,6 +2078,7 @@ struct Fixture {
         finiteForestSceneOwner();
         finiteForestSceneOwner(true);
         finiteWorldForestOwner();
+        finiteWorldForestOwner(true);
         hybridShadowKernelProbe();
         residentSources();
 #if defined(AIVERSE_SUN_VSM_TEST_STRATA)
@@ -2090,6 +2117,7 @@ struct Fixture {
         if(finiteForestScene)finiteForestScene->releaseModels(gpu);
         if(finiteAsyncForestScene){finiteAsyncForestScene->shutdownAsync();finiteAsyncForestScene->releaseModels(gpu);}
         if(finiteForestWorld)finiteForestWorld->shutdown(gpu);
+        if(partialForestWorld)partialForestWorld->shutdown(gpu);
         if(maskTexture.valid())gpu.destroyTexture(maskTexture);
         if(floor.vb.valid())gpu.destroyBuffer(floor.vb);
         if(floor.ib.valid())gpu.destroyBuffer(floor.ib);
