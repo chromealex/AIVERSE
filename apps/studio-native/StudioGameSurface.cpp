@@ -938,6 +938,7 @@ Json StudioGameSurface::state(bool includeScriptErrors) const {
     out.set("epoch",Json::string(std::to_string(runtimeEpoch_)));
     out.set("paused",Json::fromBool(paused()));
     out.set("runtimeDebugEdited",Json::fromBool(runtimeDebugEdited_));
+    out.set("markupActive",Json::fromBool(markupActive()));
     out.set("canControl",Json::fromBool(canControl()));
     if (!actor_ && host_->canControl()) out.set("simulationSpeed",Json::number(host_->simulationSpeed()));
     out.set("canStep",Json::fromBool(canStep()));
