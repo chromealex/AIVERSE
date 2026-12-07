@@ -1311,7 +1311,7 @@ private:
                 ImGui::Text("serial %llu, tick %s, %.2f s before live",static_cast<unsigned long long>(f->serial),
                     f->tick?std::to_string(*f->tick).c_str():"unknown",clip_.at(clip_.size()-1)->seconds-f->seconds);
         }
-        if(ImGui::Checkbox("Record clip (F10)",&clipOn_)&&!clipOn_)clipClearPending_=true;
+        if(ImGui::Checkbox("Record clip##markup-clip",&clipOn_)&&!clipOn_)clipClearPending_=true;
         if(clipIndex_<0&&ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
            &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
