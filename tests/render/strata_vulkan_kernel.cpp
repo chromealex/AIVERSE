@@ -315,7 +315,7 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
     GpuPassConfig view{};view.viewProjection=mat4::identity();
     view.width=640;view.height=480;view.maxOutputClusters=8;
     view.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
-    const std::vector<GpuSceneInstance> instances{makeGpuSceneInstance(mat4::identity(),0,7001)};
+    std::vector<GpuSceneInstance> instances{makeGpuSceneInstance(mat4::identity(),0,7001)};
     dev.beginFrame(64,64);
     input.metadata=metadata;input.certified=true;input.verifyNegativeMask=true;
     input.frameSerial=dev.frameSerial();input.topologyRevision=1;
@@ -347,8 +347,22 @@ static void testVerifiedSpatialNegative(gfx::Device& dev,gfx::BufferHandle metad
     dev.endFrame();
     for(int i=0;i<16&&(!selected||!maskReady);++i){dev.beginFrame(64,64);dev.endFrame();}
     AIVERSE_TEST_CHECK(selected&&maskReady&&dev.waitForSubmittedGpuWork());
+    // Same negative candidate, but now the actual instance is outside.
+    // The verified branch may skip the terminal root with no legacy visits.
+    instances[0]=makeGpuSceneInstance(mat4::translate({11.5f,0,0}),0,7001);
+    selected=false;
+    dev.beginFrame(64,64);input.frameSerial=dev.frameSerial();
+    AIVERSE_TEST_CHECK(culling.dispatchSpatialDiagnostic(dev,metadata,instances,view,input,result));
+    AIVERSE_TEST_CHECK(culling.requestReadback(dev,result,[&](GpuSelectionReadback read){
+        AIVERSE_TEST_CHECK(compareGpuSelection(asset,instances,view,firstIndex,read));
+        AIVERSE_TEST_CHECK(read.counters.produced==0&&read.counters.examined==0);
+        selected=true;
+    }));
+    dev.endFrame();
+    for(int i=0;i<16&&!selected;++i){dev.beginFrame(64,64);dev.endFrame();}
+    AIVERSE_TEST_CHECK(selected&&dev.waitForSubmittedGpuWork());
     culling.shutdown(dev);for(auto h:owned)dev.destroyBuffer(h);
-    std::cout<<"[strata-vulkan] verified false-negative mask recovery PASS\\n";
+    std::cout<<"[strata-vulkan] verified negative mask recovery and rejection PASS\n";
 }
 
 static bool testOwnedSpatialVulkan(gfx::Device& dev){
@@ -466,12 +480,12 @@ static bool testOwnedSpatialVulkan(gfx::Device& dev){
     changedInstances=instances;
     changedInstances[0]=makeGpuSceneInstance(mat4::translate({.2f,0,0}),0,3000);
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,changedInstances,view,1,2));
+    testVerifiedSpatialNegative(dev,owner.findCasterMetadata("vk-spatial",model,asset),asset,binding.firstIndex);
     model.markMaterialChanged();
     AIVERSE_TEST_CHECK(!adaptive.hasExactParity(dev,owner,"vk-spatial",model,asset,instances,view,1,2));
     AIVERSE_TEST_CHECK(dev.waitForSubmittedGpuWork());
     std::cout<<"[strata-vulkan] owned SPATIUM independent A/B probe PASS\n";
     AIVERSE_TEST_CHECK(adaptive.shutdown(dev)&&spatialOwner.shutdown(dev)&&noBudget.shutdown(dev));
-    testVerifiedSpatialNegative(dev,owner.findCasterMetadata("vk-spatial",model,asset),asset,binding.firstIndex);
     owner.shutdown(dev);releaseModelGeometryPool(dev,model);
     std::cout<<"[strata-vulkan] owned SPATIUM parity PASS cases=8\n";
     return true;
