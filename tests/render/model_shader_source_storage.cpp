@@ -8,6 +8,11 @@
 #include "engine/render/MacroTileCaptureShaders.h"
 #include "engine/render/MacroTileCompositionShaders.h"
 #include "engine/render/MacroTileFeatherShaders.h"
+#include "engine/render/RtReflectionShadersMetal.h"
+#include "engine/render/RtDebugShaders.h"
+#include "engine/render/RtDebugShadersMetal.h"
+#include "engine/render/GiGpuSmallSceneShaders.h"
+#include "engine/render/GiGpuVulkanShaders.h"
 #include "engine/fx/SpectraFxCrystalParticleShaders.h"
 #include "engine/render/GeometryClipmapMacroCompositeShaders.h"
 #include "engine/render/GeometryClipmapMacroReliefShaders.h"
@@ -41,7 +46,37 @@ constexpr bool nativeStorageContract(){
     return true;
 }
 static_assert(nativeStorageContract());
+constexpr const char* kNativeRaySources[]={
+    rt_debug::kComputeGlsl,rt_debug::kComputeMetal,
+    rt_debug::kBlitVertex,rt_debug::kBlitFragment,rt_debug::kBlitMetal,
+    gi_gpu::kMetalSmallScene,gi_gpu::kVulkanSmallScene
+};
+constexpr bool raySourceContract(){
+    for(const auto* source:kNativeRaySources){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0')return false;
+#else
+        if(!source||std::string_view(source).size()<50)return false;
+#endif
+    }
+    return true;
+}
+static_assert(raySourceContract());
 int main(int argc,char** argv) {
+    const auto rtGlsl=rtrefl::glslKernel(32),rtMetal=rtrefl::mslKernel(32);
+#if defined(__EMSCRIPTEN__)
+    if(!rtGlsl.empty()||!rtMetal.empty()||!rtrefl::glslKernelCommon(32).empty()||
+       !rtrefl::rtHitLightingGlsl().empty()||!rtrefl::rtLumaGlsl().empty()||
+       !rtrefl::rtLumaMsl().empty()){
+        std::cerr<<"FAIL native ray query source retained\n";return 1;
+    }
+#else
+    if(rtGlsl.find("rayQueryEXT")==std::string::npos||
+       rtMetal.find("metal_raytracing")==std::string::npos||
+       rtrefl::glslKernelCommon(32).empty()){
+        std::cerr<<"FAIL native ray query source missing\n";return 1;
+    }
+#endif
     const std::string vs=shaders::kModelVS,fs=shaders::kModelFS,
         sv=shaders::kModelShadowVS,sf=shaders::kModelShadowFS;
     if(!unique(vs,"    // SG_VERTEX\n")||!unique(sv,"    // SG_VERTEX\n")||
