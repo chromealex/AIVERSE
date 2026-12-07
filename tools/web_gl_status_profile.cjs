@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Diagnostic only. Run against an already served Release Web client.
 // Requires the same Playwright installation as other browser acceptance scripts.
-const { chromium, firefox, webkit } = require("playwright");
 
 function installWebGLStatusProfile(scope=globalThis) {
     const proto=scope.WebGL2RenderingContext?.prototype;
@@ -40,28 +39,52 @@ function installWebGLStatusProfile(scope=globalThis) {
     scope.__aiverseGLStatusProfile={milestones,snapshot};
 }
 
-async function main() {
-    const [url, engine="chromium", timeoutArg="180000"] = process.argv.slice(2);
-    const timeout=Number(timeoutArg);
-    if (!url || !["chromium","firefox","webkit"].includes(engine) || !Number.isFinite(timeout) || timeout<=0)
-        throw new Error("Usage: node tools/web_gl_status_profile.cjs URL [chromium|firefox|webkit] [timeout-ms]");
-    const browser=await ({chromium,firefox,webkit})[engine].launch({headless:process.env.AIVERSE_PROFILE_HEADED!=="1"});
+const ENGINES=["chromium","firefox","webkit"];
+function launchOptions(engine) {
+    const options={headless:process.env.AIVERSE_PROFILE_HEADED!=="1"};
+    if(engine==="chromium"&&process.env.AIVERSE_PROFILE_SWIFTSHADER==="1")
+        options.args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"];
+    return options;
+}
+async function profilePage(browser,url,timeout) {
+    const context=await browser.newContext({viewport:{width:1280,height:760}});
     try {
-        const context=await browser.newContext();
         const page=await context.newPage();
+        const errors=[];
+        page.on("pageerror",error=>errors.push(String(error)));
+        page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
+        page.on("requestfailed",request=>errors.push("request failed: "+request.url()));
         await page.addInitScript(installWebGLStatusProfile);
         let failure=null;
         try {
             await page.goto(url,{waitUntil:"commit",timeout});
             await page.waitForFunction(()=>!!globalThis.__aiverseGLStatusProfile?.milestones["first map frame"],null,{timeout});
         } catch(error) { failure=String(error); }
-        const data=await page.evaluate(()=>{
-            const p=globalThis.__aiverseGLStatusProfile;
-            return p?{milestones:p.milestones,final:p.snapshot()}:null;
-        });
-        console.log(JSON.stringify({url,engine,browserVersion:browser.version(),failure,profile:data},null,2));
-        if(failure||!data?.milestones["map assets ready"]||!data?.milestones["first map frame"]||
-            !data.milestones["first map frame"].queries.getError?.calls)process.exitCode=1;
-    } finally { await browser.close(); }
+        let data=null;
+        try {
+            data=await page.evaluate(()=>{
+                const p=globalThis.__aiverseGLStatusProfile;
+                return p?{milestones:p.milestones,final:p.snapshot()}:null;
+            });
+        } catch(error) {failure=failure??String(error);}
+        if(!failure&&errors.length)failure=errors.join("\n");
+        if(!failure&&(!data?.milestones["map assets ready"]||!data?.milestones["first map frame"]||
+            !data.milestones["first map frame"].queries.getError?.calls))
+            failure="missing loading milestone or getError observations";
+        return {url,browserVersion:browser.version(),failure,errors,profile:data};
+    } finally {await context.close();}
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+async function main() {
+    const [url,engine="chromium",timeoutArg="180000"]=process.argv.slice(2);
+    const timeout=Number(timeoutArg);
+    if(!url||!ENGINES.includes(engine)||!Number.isFinite(timeout)||timeout<=0)
+        throw new Error("Usage: node tools/web_gl_status_profile.cjs URL [chromium|firefox|webkit] [timeout-ms]");
+    const browser=await require("playwright")[engine].launch(launchOptions(engine));
+    try {
+        const result=await profilePage(browser,url,timeout);
+        console.log(JSON.stringify({engine,...result},null,2));
+        if(result.failure)process.exitCode=1;
+    }finally{await browser.close();}
+}
+module.exports={installWebGLStatusProfile,profilePage,launchOptions,ENGINES};
+if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1;});
