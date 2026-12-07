@@ -724,7 +724,7 @@ public:
     bool geometryGroundBenchmark()const noexcept{return geometryOnly_&&geometryTerrainBenchmark_&&geometryGroundBenchmark_;}
     bool appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&,
         const GameScene&,render::Renderer3D&,const MapGrid&,double time,
-        bool deferredLens=false);
+        bool deferredLens=false,bool production=false);
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
     // and frame time. Drawn when AIVERSE_GEOMETRY_ONLY or AIVERSE_STRATA_DEBUG is set.
@@ -1137,10 +1137,11 @@ private:
         bool topologyCandidate=false,deferredLens=false;
         bool surfaces=false,road=false,shore=false,ground=false;
         std::optional<render::SunVsmActorRoster> actors;
+        bool production=false;
     };
     mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
     bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*,
-        bool allowDeferredLens=false)const;
+        bool allowDeferredLens=false,bool production=false)const;
     bool geometryTerrainBenchmark_=false,geometrySurfaceBenchmark_=false,geometryGroundBenchmark_=false;
     bool geometryActorBenchmark_=false;
     render::SunVsmActorRoster* sunVsmActorFrame_=nullptr; // synchronous draw scope only

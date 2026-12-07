@@ -1589,7 +1589,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             // not inferred absent from camera visibility. Finite forest
             // uses its owner-certified alpha resources, checked by the renderer.
             const auto* encounters=mod().encounters();
-            if(geometryOnly&&geometryShadows&&spectator_&&!presentationOnly&&
+            // Ordinary primary draw, without the geometry-only presentation
+            // overrides. Keep the no-FX and full visibility guard for now.
+            const bool production=!geometryOnly&&!lensCamerasActive_;
+            if((production||(geometryOnly&&geometryShadows))&&spectator_&&!presentationOnly&&
                !planet()&&!cavernsVisual_&&(!lensCamerasActive_||geometryTerrain)&&mode_==Mode::Normal&&
                groundCanvas_.empty()&&pendingPings_.empty()&&pendingOrders_.empty()&&
                (!encounters||!encounters->active())&&
@@ -1613,7 +1616,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     (finiteForest?worldScene_->appendSunVsmResidentBounds(proof,{},1,dev,r3d_->sceneWind()):
                         worldScene_->appendSunVsmResidentBounds(proof,{},1)));
                 if(worldCertified&&
-                   (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_,lensCamerasActive_):
+                   ((geometryTerrain||production)?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_,lensCamerasActive_,production):
                     view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
                    proof.finish(envelope)){
                     const auto viewRevision=view_->sunVsmGeometryRevision();
@@ -1630,7 +1633,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,(finiteForest||jointVegetation)?sunVsmWorldEpoch_:0,
                             sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
                     if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
-                }else status=jointVegetation?"joint Forest/Horizon benchmark source incomplete; conventional":
+                }else status=production?"ordinary primary source incomplete; conventional":jointVegetation?"joint Forest/Horizon benchmark source incomplete; conventional":
                     (geometryTerrain?"terrain benchmark source incomplete; conventional":
                     "static benchmark source incomplete; conventional");
             }

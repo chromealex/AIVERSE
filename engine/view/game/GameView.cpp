@@ -1353,14 +1353,15 @@ bool GameView::sunVsmActorIds(const GameScene& scene,std::vector<uint64_t>& ids)
 }
 
 bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector<uint8_t>* vision,
-        bool allowDeferredLens)const{
+        bool allowDeferredLens,bool production)const{
     // Geometry-only suppresses the custom terrain/ground/road/shore
     // passes but does NOT suppress the actor/corpse/sprite loops below.
     // Require those owners to be empty, including persistent view state.
     std::vector<uint64_t> ids;
     bool actorsEmpty=scene.objects.empty()&&anims_.empty();
-    if(geometryActorBenchmark())try{actorsEmpty=sunVsmActorIds(scene,ids);}catch(...){return false;}
-    return geometryOnly_&&!planets_->active()&&(!cameraPreparedCapture_||allowDeferredLens)&&
+    if(geometryActorBenchmark()||production)try{actorsEmpty=sunVsmActorIds(scene,ids);}catch(...){return false;}
+    if(production&&(geometryOnly_||allowDeferredLens||scene.viewer!=0||scene.paintLayers||scene.gameplayOverlays))return false;
+    return (geometryOnly_||production)&&!planets_->active()&&(!cameraPreparedCapture_||allowDeferredLens)&&
         !nativeGraphCallbackActive_&&!strictAppearanceReload_&&
         actorsEmpty&&scene.events.empty()&&scene.fields.empty()&&
         scene.roads.empty()&&scene.entityFrames.empty()&&scene.moveMarkers.empty()&&
@@ -1378,10 +1379,10 @@ bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envel
 }
 
 bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder& envelope,
-        const GameScene& scene,Renderer3D& r,const MapGrid& grid,double time,bool deferredLens){
+        const GameScene& scene,Renderer3D& r,const MapGrid& grid,double time,bool deferredLens,bool production){
     sunVsmViewReceipt_.reset();
-    if(!geometryTerrainBenchmark_||!dev_||!hasTerrain_||
-       !r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,nullptr,deferredLens)||
+    if((!production&&!geometryTerrainBenchmark_)||!dev_||!hasTerrain_||
+       !r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,nullptr,deferredLens,production)||
        !appendSunVsmGeometryBounds(envelope))return envelope.reject();
     try{
         // Reuse the same primary owner prewarm, including already prepared
@@ -1395,14 +1396,15 @@ bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&
             terrain_->appendSunVsmMapCandidateBounds(envelope,r,grid,lease->topologyCandidate):
             terrain_->appendSunVsmFrameCandidateBounds(envelope,r,grid,lease->terrainCandidate);
         if(!ok)return envelope.reject();
-        const bool road=geometrySurfaceBenchmark_&&roads_->active();
-        const bool shore=geometrySurfaceBenchmark_&&shores_->active();
-        const bool ground=geometryGroundBenchmark();
+        const bool surfaces=production||geometrySurfaceBenchmark_;
+        const bool road=surfaces&&roads_->active();
+        const bool shore=surfaces&&shores_->active();
+        const bool ground=production||geometryGroundBenchmark();
         if((ground&&!groundFx_->appendSunVsmBounds(envelope,r,grid,lease->groundCandidate))||
            (road&&!roads_->appendSunVsmBounds(envelope,r,lease->roadCandidate))||
            (shore&&!shores_->appendSunVsmBounds(envelope,r,lease->shoreCandidate)))return envelope.reject();
         std::optional<SunVsmActorRoster> actors;
-        if(geometryActorBenchmark()){
+        if(geometryActorBenchmark()||production){
             std::vector<uint64_t> ids;
             SunVsmWorldBounds domain;
             if(!sunVsmActorIds(scene,ids)||!envelope.finish(domain))return envelope.reject();
@@ -1418,7 +1420,7 @@ bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&
         }
         sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r,true,
             &grid,terrainGeneration_,mapLeaseFingerprint(grid),lease->topology,deferredLens,
-            geometrySurfaceBenchmark_,road,shore,ground,std::move(actors)};
+            surfaces,road,shore,ground,std::move(actors),production};
         return true;
     }catch(...){return envelope.reject();}
 }
@@ -1441,13 +1443,15 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         }
     } sunVsmDeferredGuard{r,deferredLens&&r.wantsSunVsmCasterSources(),false};
     const bool allowDeferredLens=receipt&&receipt->terrainBenchmark&&receipt->deferredLens&&deferredLens;
+    const bool production=receipt&&receipt->production;
+    const bool vsmSurfaces=production||geometrySurfaceBenchmark_;
     const auto receiptMatchesTerrain=[&](bool afterCommit){
-        return receipt&&receipt->terrainBenchmark==geometryTerrainBenchmark_&&
-            (!receipt->terrainBenchmark||(bool(receipt->actors)==geometryActorBenchmark()&&
-             receipt->ground==geometryGroundBenchmark()&&
-             receipt->surfaces==geometrySurfaceBenchmark_&&
-             receipt->road==(geometrySurfaceBenchmark_&&roads_->active())&&
-             receipt->shore==(geometrySurfaceBenchmark_&&shores_->active())&&
+        return receipt&&receipt->terrainBenchmark==(production||geometryTerrainBenchmark_)&&
+            (!receipt->terrainBenchmark||(bool(receipt->actors)==(production||geometryActorBenchmark())&&
+             receipt->ground==(production||geometryGroundBenchmark())&&
+             receipt->surfaces==vsmSurfaces&&
+             receipt->road==(vsmSurfaces&&roads_->active())&&
+             receipt->shore==(vsmSurfaces&&shores_->active())&&
              receipt->deferredLens==deferredLens&&receipt->grid==&grid&&
              receipt->terrainGeneration==terrainGeneration_&&
              receipt->gridSignature==mapLeaseFingerprint(grid)&&hasTerrain_&&
@@ -1459,7 +1463,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     if(r.wantsSunVsmCasterSources()){
         render::SunVsmEnvelopeBuilder proof;
         if(!receipt||receipt->revision!=sunVsmGeometryRevision_||receipt->scene!=&input||
-           receipt->renderer!=&r||!receiptMatchesTerrain(false)||!sunVsmStaticViewEligible(input,vision,allowDeferredLens)||
+           receipt->renderer!=&r||!receiptMatchesTerrain(false)||!sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)||
            !appendSunVsmGeometryBounds(proof))r.rejectSunVsmCasterSource();
     }
     if(nativeGraphCallbackActive_ || strictAppearanceReload_)
@@ -2125,7 +2129,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             stagedHeightFn_=nullptr;stagedHeightGrid_=nullptr;stagedRoadFn_=nullptr;
             if(r.wantsSunVsmCasterSources()&&
                (!allowDeferredLens||!receiptMatchesTerrain(true)||
-                !sunVsmStaticViewEligible(input,vision,allowDeferredLens)))
+                !sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)))
                 r.rejectSunVsmCasterSource();
             terrain_->draw(r,grid,vision,groundFx_->drawsDig());
             drawNereidLegacyWater(r,hasTerrain_);
@@ -2145,7 +2149,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // assumption or publication revision changed during this view.
     if(r.wantsSunVsmCasterSources()&&(!receipt||
        receipt->revision!=sunVsmGeometryRevision_||!receiptMatchesTerrain(true)||
-       !sunVsmStaticViewEligible(input,vision,allowDeferredLens)))r.rejectSunVsmCasterSource();
+       !sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)))r.rejectSunVsmCasterSource();
     if(sunVsmActorFrame_){
         try{
             std::vector<uint64_t> ids;
