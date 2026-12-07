@@ -84,6 +84,24 @@ public:
         if(!ecs_||!board||!exit||!scene_.enableAuthoredPassengers())return false;
         authoredBoard_=std::move(board);authoredExit_=std::move(exit);return true;
     }
+    // Bounds provider belongs to the existing authoritative body/motor
+    // owner. It returns world-space bounds in the imported layout frame.
+    using AuthoredBodyBounds=std::function<std::optional<world::Bounds>(Entity,const Body&)>;
+    bool enableGeometricAuthoredPassengers(AuthoredBodyBounds bounds,
+                                          AuthoredAdmission boardPolicy,
+                                          AuthoredAdmission exitPolicy,
+                                          Fixed feetTolerance=Fixed::fromRatio(20,1000)){
+        if(!bounds||!boardPolicy||!exitPolicy||
+           feetTolerance<Fixed::fromInt(0)||feetTolerance>Fixed::fromRatio(100,1000))
+            return false;
+        return enableAuthoredPassengers(
+            [this,bounds=std::move(bounds),policy=std::move(boardPolicy),feetTolerance]
+            (Entity actor,const Body& body,uint32_t feature,uint32_t floor){
+                const auto volume=bounds(actor,body);
+                return volume&&scene_.admitsAuthoredPassenger(feature,floor,*volume,feetTolerance)&&
+                    policy(actor,body,feature,floor);
+            },std::move(exitPolicy));
+    }
     bool boardAuthored(Entity actor,uint32_t feature){
         if(!ecs_||!authoredBoard_||!scene_.authoredFrame())return false;
         const auto it=scene_.host().lifts().find(feature);
