@@ -11,6 +11,8 @@
 #include "engine/render/RtReflectionShadersMetal.h"
 #include "engine/render/RtDenoiseShaders.h"
 #include "engine/render/LumaWeaveHybridMaterialQuery.h"
+#include "engine/render/LumaWeaveHybridAoNativeAssist.h"
+#include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
 #include "engine/render/RtDebugShaders.h"
 #include "engine/render/RtDebugShadersMetal.h"
 #include "engine/render/GiGpuSmallSceneShaders.h"
@@ -114,7 +116,51 @@ constexpr bool nativeQueryStorageContract(){
     return true;
 }
 static_assert(nativeQueryStorageContract());
+constexpr const char* kNativeAoSources[]={
+    hybrid::hybridAoNativeOpaquePackBody,
+    hybrid::hybridAoNativeValidityReduceBody,
+    hybrid::hybridAoNativeOpaqueQueryGLSL,
+    hybrid::hybridAoNativeOpaqueQueryMetal,
+    hybrid::hybridAoNativeOpaqueCompareBody,
+    hybrid::hybridAoNativePrefixBody,
+    hybrid::hybridAoNativeAssistReduceBody,
+    hybrid::hybridAoNativeDiagnosticReduceBody
+};
+constexpr bool nativeAoStorageContract(){
+    for(const auto* source:kNativeAoSources){
+#if defined(__EMSCRIPTEN__)
+        if(!source||source[0]!='\0')return false;
+#else
+        if(!source||std::string_view(source).size()<100)return false;
+#endif
+    }
+    return true;
+}
+static_assert(nativeAoStorageContract());
 int main(int argc,char** argv) {
+    const std::string nativeAoGenerated[]={
+        hybrid::hybridAoNativeOpaquePackMetal(),
+        hybrid::hybridAoNativeOpaquePackGLSL(),
+        hybrid::hybridAoNativeValidityMetal(),
+        hybrid::hybridAoNativeValidityGLSL(),
+        hybrid::hybridAoNativeOpaqueCompareMetal(),
+        hybrid::hybridAoNativeOpaqueCompareGLSL(),
+        hybrid::hybridAoNativePrefixMetal(),
+        hybrid::hybridAoNativePrefixGLSL(),
+        hybrid::hybridAoNativeDiagnosticReduceMetal(),
+        hybrid::hybridAoNativeDiagnosticReduceGLSL()
+    };
+    for(const auto& source:nativeAoGenerated){
+#if defined(__EMSCRIPTEN__)
+        if(!source.empty()){
+            std::cerr<<"FAIL native AO source generated on Web\n";return 1;
+        }
+#else
+        if(source.size()<100){
+            std::cerr<<"FAIL native AO source missing\n";return 1;
+        }
+#endif
+    }
     const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl,rtdn::kDnBlock,
         rtdn::kDnHelpers,rtdn::kDnTemporal,rtdn::kDnAtrous,rtdn::kDnUpsample};
     for(const auto* source:sharedRtBodies){

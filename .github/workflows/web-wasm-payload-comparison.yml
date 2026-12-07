@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/web-wasm-payload-comparison.yml'
       - '.github/scripts/wasm-payload-report.py'
+      - '.github/scripts/test-wasm-payload-report.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -56,6 +57,8 @@ jobs:
         with:
           name: wasm-candidate
           path: payload/candidate
+      - name: Verify payload report parser
+        run: python3 .github/scripts/test-wasm-payload-report.py
       - name: Measure raw, gzip -9 and Brotli -11
         run: |
           sudo apt-get update -q
