@@ -90,7 +90,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4c in progress: explicit synthetic sliding door leaf geometry, swept-volume preflight and synchronized stop poses.",
+      "note": "H15c.4c explicit synthetic sliding leaf geometry, swept-volume preflight and synchronized static poses; runtime not activated.",
       "evidence": []
     },
     "architecture": {
@@ -162,7 +162,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 9/9 shaft/cabin tests passed (5 prior, 4 new) against exact geometry kernels. Native and actual IFC acceptance pending.",
+      "note": "Actual local Python 15/15 shaft/cabin/door tests PASS (6 new door tests); real IFC and native door motion not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -188,7 +188,8 @@
         "tests/physics/static_box_oriented_scene.cpp",
         "tools/importers/bim/test_stair_assembly.py",
         "tools/importers/bim/test_lift_shaft.py",
-        "tools/importers/bim/test_lift_cabin.py"
+        "tools/importers/bim/test_lift_cabin.py",
+        "tools/importers/bim/test_lift_doors.py"
       ]
     },
     "handoff": {

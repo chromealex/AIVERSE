@@ -44,3 +44,5 @@ For a synthetic single-flight staircase use stair_assembly.py with the existing 
 For a synthetic rectangular lift shaft, use lift_shaft.py and the existing slab kernel with explicit four-wall and aperture inventory. Optional cabin bounds/floor determine a geometric travel envelope only. Do not infer thickness, cabin size, service stops, or safety clearance from an IFC name or partial opening set.
 
 Synthetic cabin shell preview can use lift_cabin.py with the existing lift shaft and orthogonal kernels: explicit inner and outer envelopes, floor datum and through-notch apertures; preserve moving cabin panel IDs separately from shaft walls. Geometric alignment does not create doors or native movement and does not establish safety or real IFC completeness.
+
+For synthetic sliding elevator doors, use lift_doors.py with the shared cabin/shaft kernels. Require explicit leaf bounds and strokes, clear swept space, complete synthetic door inventory and served-stop identity. Static pose previews are not a native door controller, real IFC inventory or safety interlock.
