@@ -2655,7 +2655,8 @@ private:
                         uint8_t* appliedScreenDetail=nullptr,
                         std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={},
                         uint32_t selectedRayIndexBound=0,macro::SelectedOpaqueCommand* boundGraph=nullptr,
-                        macro::SurfaceRayBatchReceipt* batchGraph=nullptr,bool checkedMacro=false);
+                        macro::SurfaceRayBatchReceipt* batchGraph=nullptr,bool checkedMacro=false,
+                        bool checkedStrataIcb=false);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
