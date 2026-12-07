@@ -4,6 +4,7 @@
 // revisions and (opt-in) masked texture generations. No default activation.
 #pragma once
 #include "SunShadowProjection.h"
+#include "SunShadowTerrainSource.h"
 #include "SunShadowStrataLeaves.h"
 #include "SunShadowDepthAtlas.h"
 #include "QualityGovernor.h"
@@ -28,7 +29,7 @@ inline constexpr size_t kSunVsmMaxCasterChanges=256;
 inline constexpr int kSunVsmReferencePhysicalPages=1024;
 inline constexpr size_t kSunVsmReferencePageBudget=kSunVsmMaxPageJobs;
 
-enum class SunVsmCasterLayout : uint8_t { Mesh,Model };
+enum class SunVsmCasterLayout : uint8_t { Mesh,Model,Terrain };
 enum class SunVsmCasterRefusal : uint8_t {
     None,Incomplete,UnsupportedGeometry,UnsupportedMaterial,InvalidRange,
     Bounds,Capacity,Pipeline,Atlas,WrongFrame
@@ -116,6 +117,11 @@ struct SunVsmCasterDraw {
     uint32_t node=0,primitive=0;
     SunVsmCasterLayout layout=SunVsmCasterLayout::Mesh;
     bool doubleSided=false,staticCaster=false;
+    // Native terrain uses world-space vertices and primary colour-camera CDLOD.
+    // Fence is current submission provenance, not persistent depth identity.
+    uint32_t terrainVertexCount=0;
+    uint64_t terrainFence=0;
+    std::array<float,5> terrainMorph{}; // eye.xyz, start, end
     // Explicit host-certified coverage generation; zero means ordinary opaque.
     // Handles are borrowed only during this submission; previous records
     // retain identity for invalidation, never for GPU access.
@@ -140,7 +146,7 @@ struct SunVsmCasterDraw {
         return std::tie(vertex.id,index.id,firstIndex,indexCount,baseVertex,
             geometryRevision,materialRevision,sourceGeneration,vertexStreamRevision,vertexStreamCount,animationRevision,instance,node,primitive,layout,
             doubleSided,staticCaster,alphaEpoch,alphaBase.id,alphaCoverage.id,
-            world,worldBox);
+            world,worldBox,terrainVertexCount,terrainMorph);
     }
     bool operator<(const SunVsmCasterDraw& b)const{
         const auto order=key()<=>b.key();
@@ -155,6 +161,16 @@ struct SunVsmCasterDraw {
            uint64_t(firstIndex)+indexCount>std::numeric_limits<uint32_t>::max()||
            baseVertex>uint32_t(std::numeric_limits<int32_t>::max())||
            !geometryRevision||!materialRevision||!bounds().valid())return false;
+        if(layout==SunVsmCasterLayout::Terrain){
+            const SunVsmTerrainMorphState morph{{terrainMorph[0],terrainMorph[1],terrainMorph[2]},
+                                               terrainMorph[3],terrainMorph[4]};
+            const mat4 identity{};
+            if(!sourceGeneration||!terrainFence||!terrainVertexCount||staticCaster||
+               firstIndex||baseVertex||vertexStreamRevision||vertexStreamCount||
+               animation||animationRevision||animationPipeline.valid()||
+               animationInstancedPipeline.valid()||alphaEpoch||strataLeaves.valid()||
+               !morph.valid()||!std::equal(world.begin(),world.end(),identity.m))return false;
+        }else if(terrainVertexCount||terrainFence||terrainMorph!=std::array<float,5>{})return false;
         if(bool(vertexStreamRevision)!=bool(vertexStreamCount))return false;
         if(vertexStreamRevision&&(!sourceGeneration||staticCaster||layout!=SunVsmCasterLayout::Model||
            baseVertex||strataLeaves.valid()))return false;

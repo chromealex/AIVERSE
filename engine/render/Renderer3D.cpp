@@ -9,6 +9,7 @@
 #include "VirtualShadowSurfaceShaders.h"
 #include "LumaWeaveShadowGpuPacket.h"
 #include "SunShadowCasterPages.h"
+#include "SunShadowTerrainShaders.h"
 #include "SunShadowSamplingShaders.h"
 #include <cstddef>
 #include "RtScene.h"
@@ -382,6 +383,9 @@ void Renderer3D::shutdown() {
     sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};
     if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
     for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
+    if(sunVsmTerrainPipe_.valid())dev_->destroyPipeline(sunVsmTerrainPipe_);
+    if(sunVsmTerrainShader_.valid())dev_->destroyShader(sunVsmTerrainShader_);
+    sunVsmTerrainPipe_={};sunVsmTerrainShader_={};sunVsmTerrainAttempted_=false;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     for(auto pipe:sunVsmLitPipe_)if(pipe.valid())dev_->destroyPipeline(pipe);
     if(localVsmSurfacePipe_.valid())dev_->destroyPipeline(localVsmSurfacePipe_);
@@ -1159,6 +1163,18 @@ void Renderer3D::rejectSunVsmCasterSource() noexcept {
         sunVsmCasterPages_->roster().refuse(SunVsmCasterRefusal::Incomplete);
 }
 
+bool Renderer3D::addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record){
+    if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return false;
+    const auto eye=cam_.eye();
+    if(!dev_||!geometryMainView_||auxiliaryModelPass_||
+       record.layout!=SunVsmCasterLayout::Terrain||!record.valid()||
+       record.terrainFence!=dev_->gpuSubmissionFence()||
+       !sunVsmSamePoint(eye,{record.terrainMorph[0],record.terrainMorph[1],record.terrainMorph[2]})){
+        rejectSunVsmCasterSource();return false;
+    }
+    return sunVsmCasterPages_->roster().add(record);
+}
+
 bool Renderer3D::excludeSunVsmCasterSource(float3 lo,float3 hi) {
     if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return false;
     return sunVsmCasterPages_->roster().exclude({lo,hi});
@@ -1339,6 +1355,34 @@ void Renderer3D::renderSunVsmCasterPages() {
     // Even when every requested page is already resident, validate the
     // current certified coverage handles before exposing the old depth.
     for(const auto& record:roster.draws()){
+        if(record.layout==SunVsmCasterLayout::Terrain){
+            gfx::BufferInfo vb{},ib{};
+            if(record.terrainFence!=dev_->gpuSubmissionFence()||
+               !sunVsmSamePoint(cam_.eye(),{record.terrainMorph[0],record.terrainMorph[1],record.terrainMorph[2]})||
+               !dev_->bufferInfo(record.vertex,vb)||!dev_->bufferInfo(record.index,ib)||
+               uint64_t(record.terrainVertexCount)*kSunVsmTerrainVertexStride>vb.logicalBytes||
+               uint64_t(record.indexCount)*sizeof(uint32_t)>ib.logicalBytes){
+                roster.refuse(SunVsmCasterRefusal::InvalidRange);break;
+            }
+            if(!sunVsmTerrainAttempted_){
+                sunVsmTerrainAttempted_=true;
+                gfx::ShaderDesc sd;
+                sd.glslVertex=sun_vsm_terrain_shader::vs;sd.glslFragment=sun_vsm_terrain_shader::fs;
+                sd.msl=sun_vsm_terrain_shader::msl;sd.uniformSlots=1;sd.label="VSM terrain CDLOD depth";
+                sunVsmTerrainShader_=dev_->createShader(sd);
+                if(sunVsmTerrainShader_.valid()){
+                    gfx::PipelineDesc p;
+                    p.shader=sunVsmTerrainShader_;
+                    p.attrs[0]={0,gfx::VertexFormat::Float3,0};
+                    p.attrs[1]={1,gfx::VertexFormat::Float2,kSunVsmTerrainMorphOffset};
+                    p.attrCount=2;p.stride=kSunVsmTerrainVertexStride;p.indexType=gfx::IndexType::UInt32;
+                    p.depthOnly=true;p.cull=gfx::CullMode::None;
+                    p.depthBiasConstant=2.f;p.depthBiasSlope=2.5f;p.label="VSM terrain CDLOD depth";
+                    sunVsmTerrainPipe_=dev_->createPipeline(p);
+                }
+            }
+            if(!sunVsmTerrainPipe_.valid()){roster.refuse(SunVsmCasterRefusal::Pipeline);break;}
+        }
         if(record.vertexStreamRevision){
             gfx::BufferInfo vb{},ib{};
             if(!dev_->bufferInfo(record.vertex,vb)||!dev_->bufferInfo(record.index,ib)||
@@ -1383,6 +1427,16 @@ void Renderer3D::renderSunVsmCasterPages() {
     }
     if(!(diagnosticModelPassMask_&1u))roster.refuse(SunVsmCasterRefusal::Incomplete);
     const auto encode=[&](const SunVsmCasterDraw& record,const mat4& pageMatrix){
+            if(record.layout==SunVsmCasterLayout::Terrain){
+                if(!dev_->setPipelineChecked(sunVsmTerrainPipe_))return false;
+                std::array<float,24> u{};
+                std::copy(pageMatrix.m,pageMatrix.m+16,u.begin());
+                std::copy_n(record.terrainMorph.begin(),3,u.begin()+16);
+                u[20]=record.terrainMorph[3];u[21]=record.terrainMorph[4];
+                dev_->setUniforms(0,u.data(),sizeof u);
+                dev_->setVertexBuffer(record.vertex);dev_->setIndexBuffer(record.index);
+                return dev_->drawIndexedChecked(record.indexCount,0,0,1,true)&&dev_->gpuHealthy();
+            }
             const auto pipe=record.animation?record.animationPipeline:record.alphaEpoch?record.alphaPipeline:
                 record.layout==SunVsmCasterLayout::Mesh?shadowPipe_:
                 sunVsmRigidModelPipes_[record.doubleSided?1:0];

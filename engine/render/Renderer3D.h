@@ -87,6 +87,7 @@ class LumaWeaveRegistry;
 struct LumaGpuInputPacket;
 struct LumaVsmGpuPacket;
 class SunVsmCasterPages;
+struct SunVsmCasterDraw;
 namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
     struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
@@ -832,6 +833,9 @@ public:
     // upstream source cannot be enumerated. Does not change normal draws.
     bool wantsSunVsmCasterSources()const noexcept{return sunVsmCasterCollecting_;}
     void rejectSunVsmCasterSource() noexcept;
+    // Explicit current-frame native terrain record; does not certify all chunks
+    // or admit custom colour callbacks. Missing coverage must still refuse.
+    bool addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record);
     // Explicit unavailable-source coverage, NOT a residency inference.
     // Call after requesting VSM, for every omitted source in the complete
     // authored domain. Bounds must cover its possible shadow geometry;
@@ -2942,6 +2946,9 @@ private:
     bool sunVsmFeedbackPrepared_=false;
     std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;
     std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
+    gfx::ShaderHandle sunVsmTerrainShader_{};
+    gfx::PipelineHandle sunVsmTerrainPipe_{};
+    bool sunVsmTerrainAttempted_=false;
     bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
     uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
     int sunVsmPageJobs_=kSunVsmMaxPageJobs;

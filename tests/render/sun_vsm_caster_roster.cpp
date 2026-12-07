@@ -17,6 +17,41 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
                                              {0,0,0},{.4f,1,.4f}));
     return d;
 }
+void nativeTerrainIdentity(){
+    auto a=record(1,0,false);
+    a.layout=SunVsmCasterLayout::Terrain;a.sourceGeneration=1;
+    a.terrainVertexCount=4;a.terrainFence=10;a.terrainMorph={0,5,0,10,20};
+    AIVERSE_TEST_CHECK(a.valid()&&!sunVsmBatchableAnimation(a));
+    auto b=a;++b.terrainFence;
+    AIVERSE_TEST_CHECK(b.valid()&&!(a<b)&&!(b<a));
+    b.terrainMorph[0]=1;
+    AIVERSE_TEST_CHECK(b.valid()&&((a<b)||(b<a)));
+    b=a;b.terrainMorph[4]=21;
+    AIVERSE_TEST_CHECK(b.valid()&&((a<b)||(b<a)));
+    b=a;++b.geometryRevision;
+    AIVERSE_TEST_CHECK(b.valid()&&((a<b)||(b<a)));
+    b=a;b.staticCaster=true;AIVERSE_TEST_CHECK(!b.valid());
+    b=a;b.terrainFence=0;AIVERSE_TEST_CHECK(!b.valid());
+    b=a;b.terrainMorph[4]=b.terrainMorph[3];AIVERSE_TEST_CHECK(!b.valid());
+    b=a;b.firstIndex=1;AIVERSE_TEST_CHECK(!b.valid());
+    b=a;b.layout=SunVsmCasterLayout::Mesh;AIVERSE_TEST_CHECK(!b.valid());
+    b=a;b.world[12]=1;AIVERSE_TEST_CHECK(!b.valid());
+    SunVsmProjectionTracker tracker;
+    const SunVsmWorldBounds envelope{{-100,-100,-100},{100,100,100}};
+    AIVERSE_TEST_CHECK(tracker.update({0,1,0},envelope,1));
+    const auto& p=tracker.projection();
+    SunVsmCasterRoster roster;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(a)&&roster.seal(p,envelope,true));
+    roster.accept(p.spaceRevision);
+    b=a;++b.terrainFence;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().unchanged==1&&roster.changes().empty());
+    roster.accept(p.spaceRevision);
+    ++b.terrainFence;b.terrainMorph[0]=1;
+    roster.begin();AIVERSE_TEST_CHECK(roster.add(b)&&roster.seal(p,envelope,true));
+    AIVERSE_TEST_CHECK(roster.stats().removed==1&&roster.stats().added==1&&
+                       roster.dynamicChanges().size()==2&&roster.staticChanges().empty());
+}
 void packedWindBounds(){
     float calm=0,strong=0,shortBranch=0;
     AIVERSE_TEST_CHECK(sunVsmPackedWindLocalOffset({0,0,0,0},1.f,calm)&&calm>0);
@@ -621,7 +656,7 @@ void run(){
 }
 }
 int main(){
-    try{run();}
+    try{nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }
