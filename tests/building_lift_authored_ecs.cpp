@@ -94,6 +94,24 @@ int main(int argc,char** argv){
     check(!passengerOwner.boardAuthored(actor,17),"no double boarding");
     check(!passengerOwner.canUnload(),"occupied scene cannot unload");
     check(!passengerOwner.captureCheckpoint(saved),"occupied checkpoint not supported");
+    using Owner=BuildingCirculationEcsScene<TestBody>;
+    Owner::BuildingAuthoredLiftCheckpoint occupied,decoded;
+    check(passengerOwner.captureAuthoredCheckpoint(occupied),"content-bound occupied capture");
+    std::string encoded,reencoded;
+    check(Owner::encodeAuthoredCheckpoint(occupied,encoded),"checkpoint encode");
+    check(Owner::decodeAuthoredCheckpoint(encoded,decoded),"checkpoint decode");
+    check(Owner::encodeAuthoredCheckpoint(decoded,reencoded)&&encoded==reencoded,
+          "deterministic checkpoint roundtrip");
+    check(Owner::validateAuthoredCheckpoint(ecs,doc,9,decoded),"validate decoded rider state");
+    check(!Owner::validateAuthoredCheckpoint(ecs,doc,10,decoded),"reject different scene");
+    check(!Owner::decodeAuthoredCheckpoint(encoded.substr(0,encoded.size()-1),decoded),
+          "reject truncated checkpoint");
+    check(!Owner::decodeAuthoredCheckpoint(encoded+"x",decoded),"reject trailing bytes");
+    auto corrupt=encoded;corrupt[0]='X';
+    check(!Owner::decodeAuthoredCheckpoint(corrupt,decoded),"reject wrong magic");
+    check(Owner::encodeAuthoredCheckpoint(decoded,reencoded)&&encoded==reencoded,
+          "failed decode preserves destination");
+
     const auto startY=ecs.get<TestBody>(actor).pos.y;
     const auto startPlatform=passengerOwner.scene().host().lifts().at(17).snapshot().platformYmm;
     check(passengerOwner.requestAuthoredDestination(actor,17,1),"rider destination");
