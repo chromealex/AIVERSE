@@ -10,7 +10,9 @@ namespace aiverse::render::strata {
 // covers the complete group, including mask preparation and EVERY ordinal.
 // Readbacks and CPU oracle comparison are outside the timed interval.
 // No calibration from software GPU, partial/mixed encode, invalid readback
-// or a different source/view/roster. CPU+GPU is a cost proxy, not frame FPS.
+// or a different source/policy. Dynamic workload classes share cost only;
+// each completed trial is checked against its own immutable exact capture.
+// CPU+GPU is a cost proxy, not frame FPS.
 class StrataSpatialBatchCalibration {
 public:
     using Route=spatial::MortonCostRoute;
@@ -131,14 +133,16 @@ public:
         scope.retain=true;entry->nextSpatial=!spatialTrial;return true;
     }
 
-    // Only the exact calibrated group and actual maintenance route can
-    // admit production. Caller must still provide independent raster gates.
+    // Only a calibrated exact group (or an explicitly enabled comparable
+    // cost class) and measured maintenance route can admit production.
+    // Caller must still provide independent selection/raster gates.
     bool prefer(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
         const Model& model,const ModelAsset& asset,const std::vector<GpuSceneInstance>& instances,
         const GpuPassConfig& pass,uint64_t scene,uint64_t sourceEpoch,
         spatial::MortonSnapshotRoute predicted){
         Route route=Route::Legacy;
-        if(device_!=&d||!d.gpuHealthy()||d.info().executionKind!=gfx::GpuExecutionKind::Physical||
+        if(device_!=&d||!d.gpuHealthy()||d.frameSerial()<lastFrame_||
+           d.info().executionKind!=gfx::GpuExecutionKind::Physical||
            !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch)||
            !spatial::mortonCostRoute(predicted,route))return false;
         if(!dynamic_){
@@ -163,6 +167,23 @@ public:
     }
     spatial::MortonRouteEstimate estimate(Route route){
         auto* e=bank_.find(activeWorkload_);return e?e->policy.estimate(route):spatial::MortonRouteEstimate{};
+    }
+    // Current-workload evidence lookup, without scheduling or inserting a class.
+    // A changed source/policy/roster or unmeasured class returns empty.
+    spatial::MortonRouteEstimate estimateFor(gfx::Device& d,const GpuMetadataScene& owner,
+        const std::string& key,const Model& model,const ModelAsset& asset,
+        const std::vector<GpuSceneInstance>& instances,const GpuPassConfig& pass,
+        uint64_t scene,uint64_t sourceEpoch,Route route){
+        if(device_!=&d||!d.gpuHealthy()||d.frameSerial()<lastFrame_||
+           !matches(owner,key,model,asset,instances,pass,scene,sourceEpoch))return {};
+        spatial::MortonBatchWorkload workload=activeWorkload_;
+        if(dynamic_){
+            PreparedSpatialSnapshot snapshot;
+            if(!prepareSpatialSnapshot(owner,key,model,asset,instances,pass,d.frameSerial(),snapshot)||
+               !classify(snapshot,pass,workload))return {};
+        }
+        auto* e=bank_.prepare(workload,d.frameSerial(),false);
+        return e?e->policy.estimate(route):spatial::MortonRouteEstimate{};
     }
     bool pending()const{return bool(pending_);}
     bool shutdown(gfx::Device& d){
@@ -209,7 +230,7 @@ private:
     void poll(gfx::Device& d,const ModelAsset& asset){
         if(!pending_)return;
         const auto frame=d.frameSerial();
-        if(frame<pendingFrame_||frame-pendingFrame_>128){resetEvidence(d);return;}
+        if(frame<pendingFrame_||frame-pendingFrame_>128){resetEvidence(d);batch_.invalidate();return;}
         if(!spatial::mortonSnapshotFenceReady(pendingFence_,d.gpuCompletedFence()))return;
         for(const auto& item:pending_->items)if(!item.selected||!item.bytesReady)return;
         auto& router=d.gpuScopeTimingRouter();router.poll(d);
