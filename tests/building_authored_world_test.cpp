@@ -142,6 +142,12 @@ int main(int argc,char** argv){
         CHECK(shapes&&shapes->size()>1);
         BuildingLiftRenderState renderState;
         const auto initial=*rt.authoredLiftFrame(1);
+        auto diagnostics=sim.openDiagnosticSource("building.modules");
+        CHECK(bool(diagnostics));
+        const auto initialDiagnostic=diagnostics(1)["authoredLift"];
+        CHECK(initialDiagnostic.getBool("available")&&initialDiagnostic.getStr("phase")=="open");
+        CHECK(initialDiagnostic["nodes"].size()==initial.nodes.size());
+        CHECK(initialDiagnostic.getInt("currentFloor")==0&&initialDiagnostic.getInt("passengerCount")==0);
         CHECK(renderState.publishAuthored(initial));
         CHECK(!renderState.initializeAuthored({}));
         BuildingLiftRenderState::AuthoredModels models;
@@ -205,10 +211,16 @@ int main(int argc,char** argv){
         CHECK(!renderState.publishAuthored(initial));
         renderState.clear();
         CHECK(renderState.publishAuthored(initial));
+        const auto movingDiagnostic=diagnostics(1)["authoredLift"];
+        CHECK(movingDiagnostic.getBool("available")&&movingDiagnostic.getStr("phase")=="traveling");
+        CHECK(movingDiagnostic.getInt("passengerCount")==1&&movingDiagnostic.getInt("queuedTrips")==1);
         const auto moving=sim.serialize();CHECK(!moving.empty());
         for(int i=0;i<7;++i)sim.step();
         CHECK(rt.ready());const auto expected=game->checkpoint(sim);
         CHECK(sim.deserialize(moving));CHECK(!rt.ready());
+        const auto recoveringDiagnostic=diagnostics(1)["authoredLift"];
+        CHECK(recoveringDiagnostic.isObject()&&!recoveringDiagnostic.getBool("available")&&
+              !recoveringDiagnostic.has("nodes"));
         game->rebuildActor(sim,42);
         CHECK(rt.reconcile()&&rt.ready());
         CHECK(rt.authoredTripCount(1)==0); // transient requests are intentionally discarded
@@ -288,7 +300,7 @@ int main(int argc,char** argv){
         sim.world().get<Transform>(game->actor).pos={-50_fx,0_fx,-50_fx};
         game->rebuildActor(sim,44);
         CHECK(rt.unload(1)&&game->namespaces.activeCount()==0&&!game->navigation.built());
-        CHECK(rt.shutdown());game->spatial.remove(44);
+        CHECK(rt.shutdown());CHECK(diagnostics(1).isNull());game->spatial.remove(44);
         CHECK(game->spatial.colliders().empty());
         std::cout<<"PASS authored world occupied save, restore, deterministic resume, unload\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
