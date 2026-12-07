@@ -1010,7 +1010,7 @@ public:
     bool strataSpatialDiagnosticPass(const gfx::Device& device,
         GpuIndexedPass pass,float errorPixels,uint32_t capacity,
         strata::GpuPassConfig& out) const;
-    // Experimental single-item native Metal PBR route. The caller retains
+    // Experimental bounded per-item native Metal PBR route. The caller retains
     // the staged source, selector and probe through the last GPU fence.
     // Queue after drawModel and before render; the renderer packs its own
     // exact instance/material state. Acceptance gates are independent.
@@ -2664,7 +2664,8 @@ private:
                                 bool instancePalette = false);
     bool prepareStrataMetalIcbProbe();
     bool submitStrataMetalIcbProbe(uint32_t item,int phase);
-    bool strataMetalIcbItemEligible(uint32_t item)const;
+    bool strataMetalIcbItemEligible(uint32_t item,const strata::StrataMetalRendererRequest& request)const;
+    strata::StrataMetalRendererRequest* findStrataMetalIcbRequest(uint32_t item)const;
     void prepareGpuModelDraws();
     void renderModels(int phase);   // 0 shadow, 1 opaque, 2 blended, 3 outlines, 4 depth of transparent objects
     // Stage16.4c: compute for auxiliary cameras ONLY outside the active
@@ -3094,7 +3095,7 @@ private:
     std::string materialScheme_ = "default";
     MaterialQuality matQuality_ = MaterialQuality::High;
     std::vector<ModelItem> modelItems_;
-    std::shared_ptr<strata::StrataMetalRendererRequest> strataMetalIcbRequest_;
+    std::vector<std::shared_ptr<strata::StrataMetalRendererRequest>> strataMetalIcbRequests_;
     StrataPreviewStats strataPreviewStats_{};
     // Immutable rigid packet templates; views / shadows / depth are replayed
     // for the current camera. Stored items own no GPU or Model resources.

@@ -92,3 +92,7 @@ The owner-backed STRATA snapshot, three independent completed-fence slots, exact
 ## Stage 29D — Metal PBR acceptance status (in progress)
 
 The explicit single-item Renderer3D ICB probe remains experimental. The strict PBR fixture must pair pixel parity with actual GPU argument status for the selected and overflow-to-original capture frames. Readback is a post-pass diagnostic only; it cannot grant production admission or trigger a second draw. Native physical Metal execution and calibrated cost remain required before widening routing. See `docs/agent-handoffs/spatium-stage29d-metal-pbr-status.md`.
+
+## Stage 30A — bounded Metal multi-item diagnostic routing
+
+Queue independent per-item requests after the full original draw roster. Multi-item admission requires explicit disabled ordinary instancing, multidraw and generic GPU-authored draws. Ambiguous coincident source/transform matches, duplicate probe/item/token, roster changes and special passes fail closed. No default production change or performance claim.
