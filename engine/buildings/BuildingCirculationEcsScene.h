@@ -12,6 +12,8 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <set>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -119,6 +121,45 @@ public:
                 }
                 return policy(actor,body,feature,floor);
             },std::move(exitPolicy));
+    }
+    // The existing body owner supplies its current collider lease, never
+    // an inferred collider id from Entity::packed(). A missing lease fails
+    // closed; this adapter is for one registered box per rider.
+    struct AuthoredPhysicsLease {uint32_t id=0;uint64_t generation=0;};
+    using AuthoredPhysicsLookup=std::function<std::optional<AuthoredPhysicsLease>(Entity,const Body&)>;
+    using AuthoredPhysicsRefresh=std::function<void(uint32_t,uint64_t)>;
+    bool configureAuthoredPhysicsAdapter(AuthoredPhysicsLookup lookup,
+                                         AuthoredPhysicsRefresh refresh){
+        if(!ecs_||!lookup||!refresh)return false;
+        return scene_.configureAuthoredPassengerPhysics(
+            [this,lookup=std::move(lookup)](const world::SpatialWorld& spatial,
+                const std::map<uint64_t,uint32_t>& riders,int64_t delta,
+                std::vector<world::BoxUpdate>& updates){
+                std::set<uint32_t> seen;
+                for(const auto& [key,feature]:riders){
+                    const auto actor=Entity::fromPacked(key);
+                    if(!ecs_->alive(actor))return false;
+                    const auto* body=ecs_->tryGet<Body>(actor);
+                    const auto* marker=ecs_->tryGet<BuildingLiftPassenger>(actor);
+                    if(!body||!marker||!marker->attached||marker->sceneId!=sceneId_||
+                       marker->liftFeature!=feature)return false;
+                    const auto lease=lookup(actor,*body);
+                    if(!lease||!lease->id||!lease->generation||
+                       !seen.insert(lease->id).second||!spatial.isBoxCollider(lease->id)||
+                       spatial.colliderGeneration(lease->id)!=lease->generation)return false;
+                    if(!delta)continue;
+                    auto box=spatial.colliders().at(lease->id).bounds;
+                    const auto dy=buildingFixedMm(delta);
+                    box.min.y+=dy;box.max.y+=dy;
+                    updates.push_back({lease->id,lease->generation,box});
+                }
+                return true;
+            },
+            [refresh=std::move(refresh)](const world::SpatialWorld& spatial,
+                const std::vector<world::BoxUpdate>& updates){
+                for(const auto& update:updates)
+                    refresh(update.id,spatial.colliderGeneration(update.id));
+            });
     }
     bool boardAuthored(Entity actor,uint32_t feature){
         if(!ecs_||!authoredBoard_||!scene_.authoredFrame())return false;
