@@ -13,7 +13,7 @@
 namespace aiverse::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
-    struct GpuSelectionReadback; class GpuClusterCulling;
+    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive;
     class PortableSource;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
@@ -384,6 +384,18 @@ public:
                                const strata::GpuPassConfig& pass,
                                uint64_t frameSerial,
                                strata::GpuSelectionSubmission& out);
+    // Separate opt-in diagnostic route using scene-owned staged metadata and
+    // original instance ordinals. Invoke after beginScene/outside encoders.
+    // Timing identity must describe comparable workloads, including the view.
+    // Parity is an independent host acceptance gate, not inferred from bounds.
+    // No indirect draw commands are exposed and ordinary draw() is unchanged.
+    bool dispatchStrataSpatialDiagnostic(gfx::Device& device,
+        const std::string& sourceKey,const strata::GpuPassConfig& pass,
+        uint64_t sceneEpoch,uint64_t sourceEpoch,uint64_t workloadClass,uint64_t workloadEpoch,
+        bool parityCertified,bool allowTrials,strata::GpuSelectionSubmission& out);
+    bool requestStrataSpatialReadback(gfx::Device& device,
+        const strata::GpuSelectionSubmission& submission,
+        std::function<void(strata::GpuSelectionReadback)> callback);
     // Explicit diagnostic readback; callback runs on the device owner thread
     // in a later frame. Do not let test observers mutate scene lifetime here.
     bool requestStrataGpuReadback(gfx::Device& device,
@@ -503,6 +515,7 @@ private:
     bool strataJsonPaging_=false;
     std::shared_ptr<strata::GpuMetadataScene> strataGpuMetadata_;
     std::shared_ptr<strata::GpuClusterCulling> strataGpuCulling_;
+    std::shared_ptr<strata::StrataSpatialAdaptive> strataSpatialAdaptive_;
     // Sources live until scene shutdown; aliases live until the following
     // draw epoch, after Renderer3D has consumed all ModelDraw pointers.
     std::map<const Model*, std::shared_ptr<strata::PortableSource>> strataPortableSources_;
