@@ -57,6 +57,14 @@ kernel void cs_main(device const Selected* ranges [[buffer(0)]],
            s.localFirst>p.stagedCount||s.count>p.stagedCount-s.localFirst||
            s.first!=p.stagedFirst+s.localFirst)failed=true;
     }
+    // The staged frontier must not contain duplicate node records or
+    // overlapping index spans. Reject rather than issue repeated geometry.
+    for(uint i=0u;!failed&&i<produced;++i)
+        for(uint j=0u;j<i;++j){
+            Selected a=ranges[i],b=ranges[j];
+            if(a.node==b.node||(a.localFirst<b.localFirst+b.count&&
+                b.localFirst<a.localFirst+a.count)){failed=true;break;}
+        }
     for(uint i=0u;i<p.commandCapacity;++i){
         Command c={0u,0u,0u,0,0u};
         if(failed&&i==0u)c={p.fallbackCount,1u,p.fallbackFirst,int(p.baseVertex),0u};
