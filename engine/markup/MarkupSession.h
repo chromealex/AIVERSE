@@ -213,6 +213,28 @@ private:
     std::optional<Stroke> active_;
     std::string comment_;
 };
+// Bounding rectangle for conservative geometry and mask diagnostics.
+// Ellipses and closed pen paths use their bounds, not a shape rasterization.
+inline std::optional<Bounds> diagnosticMarkBounds(FrameKey frame,const Stroke& stroke) {
+    if(!frame.valid()||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
+       (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
+    switch(stroke.tool) {
+    case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
+    default:return {};
+    }
+    auto b=bounds(stroke);
+    if(!b)return {};
+    if(stroke.tool==Tool::Arrow) {
+        const auto tip=stroke.points.back();
+        b=Bounds{float(tip.x-5./frame.width),float(tip.y-5./frame.height),
+                 float(tip.x+5./frame.width),float(tip.y+5./frame.height)};
+    } else if(stroke.tool==Tool::Pen) {
+        b->left-=2.f/frame.width;b->right+=2.f/frame.width;
+        b->top-=2.f/frame.height;b->bottom+=2.f/frame.height;
+    }
+    return b;
+}
+
 // Portable clipboard text; screenshot data travels as a separate attachment.
 // Context is supplied by the native capture owner, never guessed by the UI.
 // Read-only presentation snapshot. Projected entity origins are candidates,
