@@ -25,7 +25,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15b.2 planned: optional explicit two-space door association from physical internal space boundaries attached directly to door or opening; no inferred wall adjacency.",
+      "note": "H15b.2 extracts explicit internal physical door/opening space associations; real IFC parser verification remains pending.",
       "evidence": []
     },
     "architecture": {
@@ -97,17 +97,19 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "H15b.2 focused boundary association tests pending; actual IFC parser gate remains open.",
+      "note": "5 focused Python tests passed: rectangle geometry and direct space-boundary association. Actual IfcOpenShell integration not run.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
-        "tools/importers/bim/test_ifc_integration.py"
+        "tools/importers/bim/test_ifc_integration.py",
+        "tools/importers/bim/test_ifc_boundaries.py"
       ]
     },
     "handoff": {
       "status": "not_run",
       "note": "Stage 1 handoff records focused tests and blockers; no main readiness.",
       "evidence": [
-        "docs/agent-handoffs/bim-ifc-stage1.md"
+        "docs/agent-handoffs/bim-ifc-stage1.md",
+        "docs/agent-handoffs/bim-ifc-stage2.md"
       ]
     },
     "documentation": {
