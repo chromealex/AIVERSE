@@ -28,6 +28,7 @@
 #include "engine/view/game/GameGroundFx.h"
 #include "engine/view/game/GameOverlays.h"
 #include "engine/view/game/GameTerrainRender.h"
+#include "engine/view/game/GameTerrainSamplerBudget.h"
 using namespace aiverse::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
 #include "UnitTestsAudio.h"
@@ -1556,14 +1557,36 @@ TEST(road_view_weather_upload_failure_keeps_previous_generation) {
     renderer.shutdown();
 }
 
+namespace {
+roads::RoadNetwork oneAsphaltRoad(const roads::RoadView& roads) {
+    int asphalt=0;
+    for(size_t i=0;i<roads.types().size();++i)
+        if(roads.types()[i].surface==roads::RoadSurface::Asphalt &&
+           roads.types()[i].drivable()) {asphalt=int(i);break;}
+    roads::RoadNetwork network;
+    roads::RoadNode a,b;
+    a.id=1;b.id=2;
+    a.p={Fixed::fromInt(4),Fixed::fromInt(6)};
+    b.p={Fixed::fromInt(40),Fixed::fromInt(6)};
+    network.nodes={a,b};
+    roads::RoadEdge edge;
+    edge.id=1;edge.a=1;edge.b=2;
+    edge.typeIndex=asphalt;edge.type=roads.types()[size_t(asphalt)].id;
+    network.edges.push_back(edge);
+    return network;
+}
+} // namespace
+
 TEST(road_view_partial_gpu_kit_retains_ownership_until_idle_recovery) {
     fogfaulttest::Device dev;
     roads::RoadView roads;
+    roads.init(dev,Json(),{});
+    roads.setNetwork(oneAsphaltRoad(roads));
     // The first successful generated kit texture must remain owned when
     // the following GPU texture allocation fails.
-    dev.failTexture=2;
+    dev.failTexture=dev.textureAttempts+2;
     bool failed=false;
-    try {roads.init(dev,Json(),{});}
+    try {(void)roads.prepareRebuild(dev,[](float,float){return 0.0f;});}
     catch(const std::runtime_error&){failed=true;}
     CHECK(failed);
     CHECK(roads.ownsGpuResources());
@@ -1584,9 +1607,13 @@ TEST(road_view_partial_gpu_kit_retains_ownership_until_idle_recovery) {
 TEST(shore_view_partial_gpu_kit_retains_ownership_until_idle_recovery) {
     fogfaulttest::Device dev;
     game::GameShoreView shores;
-    dev.failTexture=2;
+    shores.init(dev,Json(),{});
+    shores.setMap(Json::parse(R"JSON({"waterNetwork":{"bodies":[{
+        "id":1,"kind":"sea","side":"south","shore":[[4,12],[92,12]],
+        "shores":[{"side":1,"from":0,"to":1000,"type":"embankment"}]}]}})JSON"));
+    dev.failTexture=dev.textureAttempts+2;
     bool failed=false;
-    try {shores.init(dev,Json(),{});}
+    try {(void)shores.prepareRebuild(dev,[](float,float){return 0.0f;},0.0f,100,48);}
     catch(const std::runtime_error&){failed=true;}
     CHECK(failed);
     CHECK(shores.ownsGpuResources());
@@ -1602,6 +1629,83 @@ TEST(shore_view_partial_gpu_kit_retains_ownership_until_idle_recovery) {
     shores.shutdown(dev);
     CHECK(!shores.ownsGpuResources());
     CHECK(dev.destroyedTextures>=1);
+}
+
+TEST(road_and_shore_kits_are_generated_only_for_a_network) {
+    fogfaulttest::Device dev;
+    const render::FileReader missing=[](const std::string&,std::string&){return false;};
+    const auto flat=[](float,float){return 0.0f;};
+    roads::RoadView roads;
+    game::GameShoreView shores;
+    const size_t before=dev.textureAttempts;
+    roads.init(dev,Json(),missing);
+    shores.init(dev,Json(),missing);
+    // A map without roadNetwork / waterNetwork through the frame prepare path.
+    const Json bare=Json::parse(R"({"name":"bare"})");
+    roads.setMap(bare);
+    shores.setMap(bare);
+    roads.commitRebuild(roads.prepareRebuild(dev,flat,true));
+    shores.commitRebuild(shores.prepareRebuild(dev,flat,0.0f,100,48,true));
+    CHECK(dev.textureAttempts==before);
+    CHECK(roads.ownedGpuMemoryStats().textures==0);
+    CHECK(shores.ownedGpuMemoryStats().textures==0);
+
+    // A road network: the kit exists before its first candidate is drawn.
+    roads.setNetwork(oneAsphaltRoad(roads));
+    auto road=roads.prepareRebuild(dev,flat);
+    CHECK(road!=nullptr);
+    const size_t afterRoads=dev.textureAttempts;
+    CHECK(afterRoads>before);
+    CHECK(roads.ownedGpuMemoryStats().textures>0);
+    roads.commitRebuild(std::move(road));
+    CHECK(roads.batchStats().uploadedChunks>0);
+    // A later rebuild reuses the kit.
+    roads.invalidateGround();
+    roads.commitRebuild(roads.prepareRebuild(dev,flat));
+    const size_t roadKitTextures=roads.ownedGpuMemoryStats().textures;
+    CHECK(shores.ownedGpuMemoryStats().textures==0);
+
+    // A water network: same for the shore kit.
+    shores.setMap(Json::parse(R"JSON({"waterNetwork":{"bodies":[{
+        "id":1,"kind":"sea","side":"south","shore":[[4,12],[92,12]],
+        "shores":[{"side":1,"from":0,"to":1000,"type":"embankment"}]}]}})JSON"));
+    CHECK(shores.active());
+    auto shore=shores.prepareRebuild(dev,flat,0.0f,100,48);
+    CHECK(shore!=nullptr);
+    CHECK(dev.textureAttempts>afterRoads);
+    CHECK(shores.ownedGpuMemoryStats().textures>0);
+    shores.commitRebuild(std::move(shore));
+    CHECK(roads.ownedGpuMemoryStats().textures==roadKitTextures);
+
+    const size_t destroyedBefore=dev.destroyedTextures;
+    roads.shutdown(dev);
+    shores.shutdown(dev);
+    CHECK(dev.destroyedTextures>destroyedBefore);
+    CHECK(roads.pendingGpuRetirements()==0);
+    CHECK(shores.pendingGpuRetirements()==0);
+}
+
+TEST(road_kit_is_generated_for_a_ghost_without_a_network) {
+    // The road tool's ghost (RoadView::Ghost) draws with the kit on a map
+    // that has no roadNetwork yet: the frame prepare path must build it.
+    fogfaulttest::Device dev;
+    const render::FileReader missing=[](const std::string&,std::string&){return false;};
+    const auto flat=[](float,float){return 0.0f;};
+    roads::RoadView roads;
+    roads.init(dev,Json(),missing);
+    roads.setMap(Json::parse(R"({"name":"bare"})"));
+    roads.commitRebuild(roads.prepareRebuild(dev,flat,true));
+    CHECK(roads.ownedGpuMemoryStats().textures==0);
+    roads::RoadView::Ghost ghost;
+    ghost.on=true;
+    ghost.net=oneAsphaltRoad(roads);
+    roads.setGhost(ghost);
+    auto candidate=roads.prepareRebuild(dev,flat);
+    CHECK(candidate!=nullptr);
+    CHECK(roads.ownedGpuMemoryStats().textures>0);
+    roads.commitRebuild(std::move(candidate));
+    roads.shutdown(dev);
+    CHECK(roads.pendingGpuRetirements()==0);
 }
 
 TEST(road_and_shore_staged_reload_preserves_cpu_runtime_settings) {
@@ -3591,6 +3695,64 @@ TEST(lens_stage47b3b_primary_pipeline_is_staged_before_draw) {
     CHECK(dev.pipelineAttempts==pipelinesAtDraw);
     renderer.render(gfx::PassDesc{});
     terrain.shutdown(dev);renderer.shutdown();
+}
+
+// GLES3 rejects the higher staged terrain tiers. A compile log means the source is wrong for this device:
+// the tier is not rebuilt every frame. An empty log (lost context, allocation) stays retryable.
+TEST(terrain_gles_sampler_budget) {
+    using game::terrainGlesSamplerTier;
+    CHECK(terrainGlesSamplerTier(2,16,false)==1);
+    CHECK(terrainGlesSamplerTier(2,16,true)==1);
+    CHECK(terrainGlesSamplerTier(2,25,false)==2);
+    CHECK(terrainGlesSamplerTier(2,25,true)==1);
+    CHECK(terrainGlesSamplerTier(2,32,true)==2);
+    CHECK(terrainGlesSamplerTier(1,16,true)==1);
+    CHECK(terrainGlesSamplerTier(0,16,false)==0);
+    CHECK(terrainGlesSamplerTier(2,0,false)==2);
+}
+
+TEST(terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame) {
+    struct Device : fogfaulttest::Device {
+        std::string error;
+        size_t rejected=0;
+        gfx::ShaderHandle createShader(const gfx::ShaderDesc& d) override {
+            const std::string label=d.label?d.label:"";
+            if(label=="terrain staged pipeline" &&
+               std::string(d.glslFragment).find("#define TERRAIN_TIER 0\n")==std::string::npos) {
+                ++rejected;
+                return {};
+            }
+            return fogfaulttest::Device::createShader(d);
+        }
+        const std::string& lastError() const override {return error;}
+    };
+    for(const bool withLog:{true,false}) {
+        Device dev;
+        dev.error=withLog?"fragment shader: ERROR: 0:1: 'patch' : Illegal use of reserved word":
+                          "fragment shader: ";
+        CHECK(dev.info().backend==gfx::Backend::GLES3);
+        game::Rules rules=skirmishRules();
+        const render::FileReader missing=[](const std::string&,std::string&){return false;};
+        game::TerrainRenderer terrain;
+        terrain.init(dev,rules,missing,"");
+        game::MapGrid grid;grid.init(4,4);
+        for(auto& f:grid.flags)f=game::kCellGround;
+        CHECK(terrain.build(dev,grid,false));
+        render::Renderer3D renderer;CHECK(renderer.init(dev));
+        render::Camera camera;
+        camera.target={2,0,2};camera.distance=25;camera.pitch=1.0f;
+        renderer.beginScene(camera,640,480);
+        auto first=terrain.prepareFrameVisible(renderer,grid,nullptr,nullptr);
+        CHECK(first!=nullptr);
+        CHECK(dev.rejected>0); // the test needs a higher tier than 0
+        terrain.commitFrame(std::move(first));
+        const size_t afterFirst=dev.rejected;
+        auto second=terrain.prepareFrameVisible(renderer,grid,nullptr,nullptr);
+        CHECK(second!=nullptr);
+        terrain.commitFrame(std::move(second));
+        CHECK(withLog?dev.rejected==afterFirst:dev.rejected>afterFirst);
+        terrain.shutdown(dev);renderer.shutdown();
+    }
 }
 
 TEST(lens_stage47b3a_detail_lod_candidate_rollback_and_submission_only_draw) {

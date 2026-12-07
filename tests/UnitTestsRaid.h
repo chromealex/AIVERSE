@@ -32,7 +32,7 @@ inline int runBots(Simulation& sim, int seconds) {
 inline game::RaidStore& raidStore(Simulation& sim) { return *sim.world().resource<game::RaidStore>(); }
 
 // a small synthetic raid: two raiders, one point, a crate
-const char* kRaidRules = R"J({
+const char* const kRaidRules = R"J({
   "resources": {"coins": {"start": 0}},
   "items": {"gem": {"cost": {"coins": 30}}, "rock": {}},
   "types": {

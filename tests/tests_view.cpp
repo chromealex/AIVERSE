@@ -1405,6 +1405,20 @@ TEST(gl_pending_program_bind) {
     static_assert(!bindMaySkipPendingProgram(PendingProgramBindState{}), "default state never skips");
 }
 
+TEST(gl_pending_program_delete) {
+    using gfx::PendingProgramDeleteState;
+    using gfx::programDeleteMustWait;
+    // A released program waits only with background builds while some shader still links.
+    const PendingProgramDeleteState wait{true, true, false, 1};
+    CHECK(programDeleteMustWait(wait));
+    PendingProgramDeleteState s = wait; s.linkingShaders = 3;     CHECK(programDeleteMustWait(s));
+    s = wait; s.linkingShaders = 0;                               CHECK(!programDeleteMustWait(s)); // flush point
+    s = wait; s.deferredBuild = false;                            CHECK(!programDeleteMustWait(s)); // today's delete
+    s = wait; s.parallelCompile = false;                          CHECK(!programDeleteMustWait(s)); // no KHR_parallel_shader_compile
+    s = wait; s.contextLost = true;                               CHECK(!programDeleteMustWait(s)); // never held forever
+    static_assert(!programDeleteMustWait(PendingProgramDeleteState{}), "default state deletes at once");
+}
+
 TEST(lighting_quality_governor) {
     using render::QualityGovernor;
     auto feed = [](QualityGovernor& g, double ms, double seconds) {
@@ -1460,6 +1474,53 @@ TEST(lighting_quality_governor) {
     CHECK(rec.shadows() + rec.lights() == afterDrop + 1);
     feed(rec, 16.7, 60);
     CHECK(rec.shadows() + rec.lights() == std::min(afterDrop + 2, 4));
+}
+
+// #319: relative-only quality loss without benefit, and a failed recovery on a borderline device.
+TEST(lighting_quality_governor_no_gain_and_recovery_hysteresis) {
+    using render::QualityGovernor;
+    auto run = [](QualityGovernor& g, double seconds, auto frameMs) {
+        int changes = 0;
+        for (double t = 0; t < seconds;) {
+            const double ms = frameMs(g);
+            changes += g.update(ms / 1000.0) ? 1 : 0;
+            t += ms / 1000.0;
+        }
+        return changes;
+    };
+    auto constant = [](double ms) { return [ms](const QualityGovernor&) { return ms; }; };
+    QualityGovernor nord;
+    nord.reset(2, 2, 1);
+    run(nord, 3, constant(12));
+    run(nord, 160, constant(27));
+    CHECK(nord.shadows()==2 && nord.lights()==2 && nord.materials()==1);
+    CHECK(nord.netStepsDown()==0 && nord.stepsDown()==3 && nord.stepsUp()==3);
+    CHECK(run(nord, 120, constant(27))==0);
+    run(nord, 40, constant(45));
+    CHECK(nord.netStepsDown()==3); // minimum FPS overrides the relative hold
+
+    QualityGovernor ipad;
+    ipad.reset(2, 2, 1);
+    run(ipad, 3, constant(12));
+    auto borderline=[](const QualityGovernor& g) { return g.shadows()==2 ? 18.6 : 16.7; };
+    run(ipad, 180, borderline);
+    CHECK(ipad.shadows()==1 && ipad.stepsDown()==2 && ipad.stepsUp()==1);
+    CHECK(run(ipad, 200, borderline)==0); // no repeated shadow flicker
+    run(ipad, 200, constant(12));
+    CHECK(ipad.shadows()==2); // genuinely lighter scene permits recovery
+
+    QualityGovernor delayed;
+    delayed.reset(2,2,1);
+    run(delayed,3,constant(12));
+    run(delayed,65,constant(27));
+    CHECK(delayed.netStepsDown()>0); // do not judge before delayed gains can arrive
+    run(delayed,100,constant(22));
+    CHECK(delayed.netStepsDown()>0); // sustained real gain: no no-gain rollback
+
+    QualityGovernor weak;
+    weak.reset(2,2,1);
+    run(weak,180,constant(68));
+    CHECK(weak.netStepsDown()==3); // preserve the absolute FPS ladder
 }
 
 // #312: an absolute slow-frame bound (minimum 30 fps by default: a device slow from its first frame) and the

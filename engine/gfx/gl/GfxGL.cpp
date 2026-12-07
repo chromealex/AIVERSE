@@ -210,6 +210,7 @@ public:
     explicit GLDevice(Backend flavor) {
         info_.backend = flavor;
         info_.clipDepthZeroToOne = false;
+        glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &fragmentSamplerLimit_);
         const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
 #if defined(__EMSCRIPTEN__)
         // Browsers mask GL_RENDERER ("WebKit WebGL"). The name GpuTier.h matches needs this extension;
@@ -381,6 +382,7 @@ public:
             if(sync)glDeleteSync(sync);
         }
         retirementFences_.clear();
+        deletePendingPrograms();
 #if defined(__APPLE__) || defined(_WIN32)
         if (queryActive_ || scopeActive_) glEndQuery(GL_TIME_ELAPSED);
         for (const auto& t:timedQueries_) glDeleteQueries(1,&t.query);
@@ -402,6 +404,7 @@ public:
     }
 
     const DeviceInfo& info() const override { return info_; }
+    int hardwareFragmentSamplerLimit() const override { return fragmentSamplerLimit_; }
     std::vector<TextureResourceInfo> textureResources() const override {
         std::vector<TextureResourceInfo> result;
         textures_.each([&](uint32_t id, const GLTexture& tex) {
@@ -1323,6 +1326,27 @@ public:
         return true;
 #endif
     }
+    // Every program delete goes through here. Measured on desktop Chrome: deleting a program while other
+    // programs still link is followed by glGetProgramiv errors the engine did not cause, which later fail a
+    // guarded upload. So with background builds the name is kept until beginFrame sees no program linking.
+    std::vector<GLuint> pendingProgramDeletes_;
+    unsigned linkingShaderCount() const {
+        unsigned n = 0;
+        shaders_.each([&](uint32_t, const GLShader& s) { if (s.state == GLShaderState::Linking) ++n; });
+        return n;
+    }
+    void deleteProgram(GLuint program) {
+        if (!shaderContextAvailable()) return;
+        if (programDeleteMustWait({deferredBuild_, parallelCompile_, !shaderContextAvailable(), linkingShaderCount()}))
+            pendingProgramDeletes_.push_back(program);
+        else
+            glDeleteProgram(program);
+    }
+    void deletePendingPrograms() {
+        if (shaderContextAvailable())
+            for (GLuint p : pendingProgramDeletes_) glDeleteProgram(p);
+        pendingProgramDeletes_.clear();
+    }
     GLuint compileStart(GLenum type, const std::string& prelude, const std::string& body) {
         if (!shaderContextAvailable()) { error_ = "GL: context unavailable during shader allocation"; return 0; }
         std::string src = info_.backend == Backend::GL33 ? "#version 330 core\n" : "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -1348,7 +1372,7 @@ public:
     void startBuild(GLShader& s) {
         auto fail = [&]() {
             releaseShaderObjects(s);
-            if (s.program) glDeleteProgram(s.program);
+            if (s.program) deleteProgram(s.program);
             s.program = 0;
             s.state = GLShaderState::Failed;
         };
@@ -1415,7 +1439,7 @@ public:
                 error_ = "link: " + std::string(log, size_t(n));
             }
             releaseShaderObjects(s);
-            glDeleteProgram(s.program); s.program = 0;
+            deleteProgram(s.program); s.program = 0;
             s.state = GLShaderState::Failed;
             logBuildFailure(s);
             return false;
@@ -1473,7 +1497,7 @@ public:
         activateWindow();
         if (auto* s = shaders_.get(h.id)) {
             releaseShaderObjects(*s);
-            if (s->program) glDeleteProgram(s->program);
+            if (s->program) deleteProgram(s->program);
             if (gl_.program == s->program) gl_.program = 0;
             shaders_.remove(h.id); gl_.raster = false;
         }
@@ -1787,6 +1811,9 @@ public:
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         deliverComputeReads();
 #endif
+        if (!pendingProgramDeletes_.empty() &&
+            !programDeleteMustWait({deferredBuild_, parallelCompile_, !shaderContextAvailable(), linkingShaderCount()}))
+            deletePendingPrograms();
         frameActive_ = true;
         fbW_ = w; fbH_ = h;
         deliverTextureReads();
@@ -2957,6 +2984,7 @@ private:
     bool hdr_ = false;
     bool hdrPass_ = false;
     DeviceInfo info_;
+    GLint fragmentSamplerLimit_ = 0;
     std::string error_;
     bool loggedStaleGlError_ = false;
     GLuint vao_ = 0, ubo_ = 0, currentProgram_ = 0;

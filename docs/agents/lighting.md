@@ -253,9 +253,11 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   exact reverse, never above the start tier. Materials join only when the host passes a tier to `reset()` (the client
   does; `-1` keeps the old 4-step ladder). The material tier also picks the terrain shader tier, which is why it is
   placed before low shadows / lights (fill-rate bound phones), and after the top shadow / light tiers.
-- **No rollback by measurement**: a step that brought nothing stays; the next slow window takes the next step. Frame time
-  is the only signal on web and cannot attribute cost to a pass. `lastStepGainPct()` / `windowMeanMs()` are diagnostics
-  only (the client prints `[quality] down|up: ...` on every change). Steps come back only after the existing fast stretch.
+- **Whole-ladder no-gain recovery (#319)**: an individual ineffective step never stops further reductions. If the minimum
+  FPS is met and the exhausted ladder produces less than 5% overall gain for 70 seconds, restore one rung per
+  notification and hold relative-only reductions until the mean changes by 15% or the minimum FPS is missed.
+  A failed regular recovery is held at that rung until the lower-tier cost improves by at least 10%.
+  `lastStepGainPct()` / `windowMeanMs()` remain diagnostics; frame time does not identify which pass is costly.
 - **Client**: `apps/client/GameClient.cpp` applies the material tier with `Renderer3D::setMaterialQuality` and syncs the
   pause menu; a manual material choice now locks the governor like a manual shadow choice; PRISMA follows the applied
   (net) steps. Handoff: `docs/agent-handoffs/quality-governor-absolute-materials-initial.md`.

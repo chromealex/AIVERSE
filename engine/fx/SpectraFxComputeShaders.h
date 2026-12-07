@@ -5,6 +5,9 @@
 #pragma once
 namespace aiverse::fx {
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpectraFxComputeMetal = "";
+#else
 inline constexpr const char* kSpectraFxComputeMetal=R"GPU(
 #include <metal_stdlib>
 using namespace metal;
@@ -40,6 +43,7 @@ kernel void cs_main(uint2 tid [[thread_position_in_grid]],
     positionTexture.write(float4(a.xyz,remaining),uint2(i%positionTexture.get_width(),i/positionTexture.get_width()));
 }
 )GPU";
+#endif
 
 inline constexpr const char* kSpectraFxComputeGLSL=R"GPU(
 layout(local_size_x=64,local_size_y=1) in;

@@ -16,6 +16,15 @@ namespace aiverse::render::strata {
 namespace {
 // GPU selection is diagnostic until it is proven equivalent to CPU planView.
 // Metal-only first path: other RHI implementations must return false safely.
+#if defined(__EMSCRIPTEN__)
+// Web does not consume native Metal shader sources. Keep all SPATIUM
+// diagnostic variants as empty stubs rather than constructing MSL.
+const char* metalCullingShader(){return "";}
+const char* metalSpatialCullingShader(){return "";}
+const char* metalSpatialVerifiedCullingShader(){return "";}
+constexpr const char* kMetalTemporalReset="";
+constexpr const char* kMetalTemporalSafety="";
+#else
 const char* metalCullingShader(){
     static const std::string source=std::string(R"MSL(
 #include <metal_stdlib>
@@ -301,6 +310,7 @@ kernel void cs_main(device const atomic_uint* counters [[buffer(0)]],
         next[id]=p.hasPrevious!=0u?previous[id]:0u;
 }
 )MSL";
+#endif // !__EMSCRIPTEN__
 } // namespace
 
 GpuSceneInstance makeGpuSceneInstance(const mat4& objectToWorld,

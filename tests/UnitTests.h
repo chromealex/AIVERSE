@@ -101,7 +101,7 @@ static inline std::string flatMap(int w, int h, const std::string& extra, const 
     for (int y = 0; y < h; ++y) rows += std::string(y ? "," : "") + "\"" + std::string(size_t(w), '.') + "\"";
     return "{\"size\":[" + std::to_string(w) + "," + std::to_string(h) + "],\"players\":" + players + ",\"terrain\":{\"rows\":[" + rows + "]}" + extra + "}";
 }
-static const char* kDungeonRules = R"({
+static const char* const kDungeonRules = R"({
   "resources": {"gold": {"start": 1000}, "food": {"start": 0}, "research": {"start": 0}},
   "diggable": {"D": {"hardness": 2}, "G": {"hardness": 2, "yields": {"gold": 150}}},
   "territory": {"startRadius": 2, "buildOnlyOwned": true},
@@ -144,7 +144,7 @@ static inline Command rectCmd(uint8_t player, uint16_t type, int x, int y, int w
     c.param = game::rectParam(w, h, extra);
     return c;
 }
-static const char* kFxRules = R"({
+static const char* const kFxRules = R"({
   "victory": "noUnits",
   "statuses": {
     "poison": {"tags": ["debuff", "magic"], "tick": {"damage": 5, "interval": 1}, "stacking": "stack", "maxStacks": 3},
@@ -256,7 +256,7 @@ static inline void cast(Simulation& sim, uint8_t player, const char* id, Vec3 p,
 static inline std::unique_ptr<Simulation> fx2(const std::string& ents, uint64_t seed = 1) {
     return makeSimJson(kFxRules2, flatMap(40, 20, ",\"entities\":[" + ents.substr(1) + "]"), seed);
 }
-static const char* kBwRules = R"({
+static const char* const kBwRules = R"({
   "victory": "noEntities",
   "lanes": {"left": 1, "right": 1, "spacing": 0.4},
   "resources": {"mana": {"start": 100, "regen": 2, "capped": true, "storage": 200}, "morale": {"start": 50}},

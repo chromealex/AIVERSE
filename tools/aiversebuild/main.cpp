@@ -216,6 +216,7 @@ void info(const std::string& s) { std::cout << "    " << s << std::endl; }
 [[noreturn]] void die(const std::string& s) { std::cout << "ОШИБКА: " << s << std::endl; std::exit(1); }
 
 using aiverse::build::quote;
+using aiverse::build::removeTree;
 
 int run(const std::string& cmd) {
     std::cout << "    $ " << cmd << std::endl;
@@ -1124,7 +1125,7 @@ void buildAndroid(const Game& g, Options& o) {
     // intermediate (hidden), and Builds/android gets only the APK
     fs::path out = o.out / "android", proj = o.generateOnly ? out / g.exe : tempDir(o) / "build" / "android" / g.exe;
     step("Android: генерация Gradle-проекта");
-    fs::remove_all(proj);
+    removeTree(proj);
     fs::path tpl = o.engine / "platform" / "android" / "template";
     fs::path sdk = androidSdk();
     std::string ndkLine, cmakeLine;
@@ -1213,10 +1214,10 @@ void buildAndroid(const Game& g, Options& o) {
     // no APK possible here: the Gradle project is then the result, so it moves into Builds/android
     auto keepProject = [&] {
         std::error_code ec;
-        fs::remove_all(out / g.exe, ec);
+        removeTree(out / g.exe, ec);
         fs::create_directories(out, ec);
         fs::rename(proj, out / g.exe, ec);
-        if (ec) { copyDir(proj, out / g.exe); fs::remove_all(proj, ec); }
+        if (ec) { copyDir(proj, out / g.exe); removeTree(proj, ec); }
         info("Проект: " + (out / g.exe).string() + "  (можно открыть в Android Studio)");
     };
     if (sdk.empty()) { info("APK не собран: нет Android SDK"); keepProject(); return; }
@@ -1518,7 +1519,7 @@ int main(int argc, char** argv) {
     {   // intermediates moved to <out>/.temp: drop the old visible ones (caches written by earlier aiversebuild)
         std::error_code ec;
         for (const char* old : {"_build", "_pack", "_audio", "_estimate"})
-            if (fs::is_directory(o.out / old, ec)) { fs::remove_all(o.out / old, ec); std::cout << "  убран старый промежуточный каталог " << (o.out / old).string() << std::endl; }
+            if (fs::is_directory(o.out / old, ec)) { removeTree(o.out / old, ec); std::cout << "  убран старый промежуточный каталог " << (o.out / old).string() << std::endl; }
         fs::create_directories(tempDir(o), ec);
 #if defined(_WIN32)
         SetFileAttributesW(tempDir(o).wstring().c_str(), GetFileAttributesW(tempDir(o).wstring().c_str()) | FILE_ATTRIBUTE_HIDDEN);   // dot folders aren't hidden by Explorer

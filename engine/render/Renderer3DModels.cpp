@@ -834,7 +834,15 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
         std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
             (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
-        std::string msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
+        // WebGL does not consume MSL. Keep it only for the existing paired
+        // source-injection contracts until those are split into backend stages.
+#if defined(__EMSCRIPTEN__)
+        constexpr bool buildMsl = false;
+#else
+        constexpr bool buildMsl = true;
+#endif
+        std::string msl;
+        if (buildMsl) msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
         if(dynamicGi && (vtSampling||macroGi)) {
             // Resolve names before the Vulkan source binding translator sees them.
             auto rename=[](std::string& text,const std::string& from,const std::string& to) {
@@ -846,7 +854,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             rename(fs,"tex13","tex"+std::to_string(dynamicGiTextureSlot));
         }
         // Before the graph: its subsurface outputs assign the variables this injection declares.
-        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || !subsurface::injectMsl(msl))) {
+        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || (buildMsl && !subsurface::injectMsl(msl)))) {
             modelError_ = "subsurface model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -962,30 +970,36 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                     code+="}\n";replace(source,"// SG_VERTEX",code);
                 }
             };
-            inject(vs,false,true);inject(fs,false,false);inject(msl,true,false);
-            for(int slot=16;slot<graphTextureSlot+int(graph->textures.size());++slot) {
-                const auto at=msl.find("using namespace metal;");
-                if(at!=std::string::npos)msl.insert(at+22,"\nconstexpr sampler s"+std::to_string(slot)+"(coord::normalized, address::repeat, filter::linear, mip_filter::linear);");
+            inject(vs,false,true);inject(fs,false,false);
+            if (buildMsl) {
+                inject(msl,true,false);
+                for(int slot=16;slot<graphTextureSlot+int(graph->textures.size());++slot) {
+                    const auto at=msl.find("using namespace metal;");
+                    if(at!=std::string::npos)msl.insert(at+22,"\nconstexpr sampler s"+std::to_string(slot)+"(coord::normalized, address::repeat, filter::linear, mip_filter::linear);");
+                }
             }
         }
-        if (vtSampling && !injectModelVirtualTextureSampling(
-                fs,msl,virtualAtlasSlot,virtualTableSlot,
-                dev_->info().backend == gfx::Backend::Metal &&
-                dev_->maxFragmentTextureSlots() > 16,vtTrilinear)) {
+        const bool extendedVtSlots = dev_->info().backend == gfx::Backend::Metal &&
+                                     dev_->maxFragmentTextureSlots() > 16;
+        if (vtSampling && !(buildMsl ?
+            injectModelVirtualTextureSampling(fs,msl,virtualAtlasSlot,virtualTableSlot,
+                                              extendedVtSlots,vtTrilinear) :
+            injectModelVirtualTextureGlsl(fs,virtualAtlasSlot,virtualTableSlot,
+                                          extendedVtSlots,vtTrilinear))) {
             modelError_ = "model virtual-texture shader insertion failed";
             return {};
         }
         // Inject before MRT rewriting; the existing surface G-buffer still
         // receives the ordinary PBR normal/roughness and the refined colour.
         const bool displacedReceiver=materialCapture&&macroAppearance>=2;
-        if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay):
-           ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance))||
-           (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl))||
-           (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
-           (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
-           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl))))||
-           (sediment&&!macro::injectSedimentSampling(fs,msl))||
-           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl)))){
+        if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay,buildMsl):
+           ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance,buildMsl))||
+           (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl,buildMsl))||
+           (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl,buildMsl))||
+           (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl,buildMsl))||
+           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl,buildMsl))))||
+           (sediment&&!macro::injectSedimentSampling(fs,msl,buildMsl))||
+           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl,buildMsl)))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});
             modelPipes_.push_back({pkey,{}});
@@ -994,12 +1008,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
         const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
-        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
-                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
+        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || (buildMsl && !gbuffer::injectModelMsl(msl)) ||
+                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || (buildMsl && !gbuffer::injectSpecularMsl(msl)))) ||
                             (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
-                                                !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))) ||
-                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||!gbuffer::injectAoMotionIdentityMsl(msl))) ||
-                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||!gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation))))) {
+                                                (buildMsl && !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse)))) ||
+                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||(buildMsl && !gbuffer::injectAoMotionIdentityMsl(msl)))) ||
+                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||(buildMsl && !gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation)))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -1007,14 +1021,14 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelPipes_.push_back({pkey, {}});
             return {};
         }
-        if(tileReplay&&!macro::injectTileModelShaders(vs,fs,msl,tilePhase,macroAppearance)){
+        if(tileReplay&&!macro::injectTileModelShaders(vs,fs,msl,tilePhase,macroAppearance,buildMsl)){
             modelError_="MACRO tile model shader injection failed";
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});
             modelPipes_.push_back({pkey,{}});
             return {};
         }
-        if(particleSide&&!macro::injectParticleMix(vs,fs,msl,particleSide,macroAppearance,particleOwnerMode,nativeLayout,ownerLayout)){
+        if(particleSide&&!macro::injectParticleMix(vs,fs,msl,particleSide,macroAppearance,particleOwnerMode,nativeLayout,ownerLayout,buildMsl)){
             modelError_="particle material shader interface mismatch";
             return {};
         }

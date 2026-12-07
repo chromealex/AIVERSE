@@ -949,6 +949,9 @@ public:
     // portable Vulkan default to 16. Backends with larger binding tables
     // override this (Metal textures 0..31, samplers only 0..15).
     virtual int maxFragmentTextureSlots() const { return 16; }
+    // Raw hardware fragment sampler limit, when known. Distinct from the
+    // engine's addressable binding table; zero means not reported.
+    virtual int hardwareFragmentSamplerLimit() const { return 0; }
 
     // Resources
     virtual BufferHandle createBuffer(const BufferDesc& d) = 0;

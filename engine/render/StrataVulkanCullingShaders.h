@@ -6,6 +6,17 @@
 // This kernel only produces candidate ranges/counters; NO draw submission.
 // No CPU readback is used during rendering. Async readback is diagnostics only.
 namespace aiverse::render::strata {
+#if defined(__EMSCRIPTEN__)
+// WebGL cannot use the Vulkan selection or temporal/indirect kernels.
+inline const char* vulkanGpuCullingShader(){return "";}
+inline constexpr const char* kVulkanGpuCulling="";
+inline const char* vulkanSpatialCullingShader(){return "";}
+inline const char* vulkanSpatialVerifiedCullingShader(){return "";}
+inline const char* vulkanCompleteCasterCullingShader(){return "";}
+inline constexpr const char* kVulkanTemporalReset="";
+inline constexpr const char* kVulkanIndirectClear="";
+inline constexpr const char* kVulkanIndirectSafety="";
+#else
 inline const char* vulkanGpuCullingShader(){
     static const std::string source=std::string(R"GLSL(#version 450
 layout(local_size_x=64, local_size_y=1, local_size_z=1) in;
@@ -389,5 +400,7 @@ void main(){
     }
 }
 )GLSL";
+
+#endif // !__EMSCRIPTEN__
 
 } // namespace aiverse::render::strata

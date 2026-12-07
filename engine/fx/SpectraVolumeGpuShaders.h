@@ -102,6 +102,9 @@ KERNEL_BEGIN
     }
 }
 )VOL";
+#if defined(__EMSCRIPTEN__)
+inline const std::string kMetalSource{};
+#else
 inline const std::string kMetalSource=std::string(R"MSL(#include <metal_stdlib>
 using namespace metal;
 struct Cell {float4 velocity;float4 fields;};
@@ -118,6 +121,7 @@ struct Uniforms {uint4 meta;float4 originCell,decay,reaction,buoyancy,wind,up;So
 
 #define MAKE_CELL(a,b) Cell{a,b}
 )MSL")+kBody;
+#endif
 inline const std::string kGLSLSource=std::string(R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 #define float3 vec3

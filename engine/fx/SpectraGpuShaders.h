@@ -7,6 +7,9 @@ namespace aiverse::spectra::shaders {
 // Dedicated migration kernel: old allocator is read-only, candidate is
 // unpublished. A completed occupancy proof and unchanged birth epoch
 // guarantee the current alive count cannot exceed candidate capacity.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kCompactAllocationMetal = "";
+#else
 inline constexpr const char* kCompactAllocationMetal=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -46,7 +49,11 @@ kernel void cs_main(uint id [[thread_position_in_grid]],
     }
 }
 )MSL";
+#endif
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kMetal = "";
+#else
 inline constexpr const char* kMetal = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -802,9 +809,13 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
     }
 }
 )MSL";
+#endif
 
 // Metal indexed-instanced billboard expansion. Buffer 0 is the compact
 // compute-written record stream, not a vertex descriptor attribute stream.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kProceduralBillboardMetal = "";
+#else
 inline constexpr const char* kProceduralBillboardMetal=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -840,6 +851,7 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     return half4(c);
 }
 )MSL";
+#endif
 
 // Vulkan GLSL mirror of the bounded Metal ABI and dispatch modes.
 // Explicit storage/uniform layout; never sent to legacy GL backends.

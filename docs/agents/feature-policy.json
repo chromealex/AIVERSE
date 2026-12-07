@@ -1908,6 +1908,110 @@
         "engine/platform/input/VoiceInput.h",
         "engine/platform/input/InputFlowCore.h"
       ]
+    },
+    "macro-slab-shader-scope": {
+      "requires": [],
+      "roadmap": {
+        "system": "render",
+        "id": "macro-slab-shader-scope"
+      },
+      "api_paths": []
+    },
+    "strata-editor-test-symlink": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "strata-editor-test-symlink"
+      },
+      "api_paths": []
+    },
+    "client-fx-off-physis": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "client-fx-off-physis"
+      },
+      "api_paths": []
+    },
+    "mingw-find-root-path": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "mingw-find-root-path"
+      },
+      "api_paths": []
+    },
+    "macos-markup-to-chars": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "macos-markup-to-chars"
+      },
+      "api_paths": []
+    },
+    "werror-missing-initializers": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "werror-missing-initializers"
+      },
+      "api_paths": []
+    },
+    "battle-load-bot-member-order": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "battle-load-bot-member-order"
+      },
+      "api_paths": []
+    },
+    "terrain-staged-shader-error-log": {
+      "requires": [],
+      "roadmap": {
+        "system": "prisma",
+        "id": "terrain-staged-shader-error-log"
+      },
+      "api_paths": []
+    },
+    "aiversebuild-long-paths": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "aiversebuild-long-paths"
+      },
+      "api_paths": []
+    },
+    "gamepad-off-client-link": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "gamepad-off-client-link"
+      },
+      "api_paths": []
+    },
+    "gl-program-delete-during-builds": {
+      "requires": [],
+      "roadmap": {
+        "system": "render",
+        "id": "gl-program-delete-during-builds"
+      },
+      "api_paths": []
+    },
+    "lazy-road-shore-kits": {
+      "requires": [],
+      "roadmap": {
+        "system": "world",
+        "id": "lazy-road-shore-kits"
+      },
+      "api_paths": []
+    },
+    "livepatch-hot-test-windows": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "livepatch-hot-test-windows"
+      },
+      "api_paths": []
     }
   },
   "claims": []

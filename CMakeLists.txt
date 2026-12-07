@@ -86,6 +86,10 @@ message(STATUS "AIVERSE platform: ${AIVERSE_PLATFORM}")
 # any target so engine, third-party and client objects share the LTO format. OFF restores -O3 without LTO.
 if(EMSCRIPTEN)
     option(AIVERSE_WEB_OPTIMIZE_SIZE "Web Release: -Oz and LTO" ON)
+    option(AIVERSE_WEB_KEEP_SHADER_COMMENTS "Keep original audited Web shader source literals" OFF)
+    if(AIVERSE_WEB_KEEP_SHADER_COMMENTS)
+        add_compile_definitions(AIVERSE_WEB_KEEP_SHADER_COMMENTS=1)
+    endif()
     if(AIVERSE_WEB_OPTIMIZE_SIZE)
         add_compile_options("$<$<CONFIG:Release,MinSizeRel>:-Oz>" "$<$<CONFIG:Release,MinSizeRel>:-flto>")
         add_link_options("$<$<CONFIG:Release,MinSizeRel>:-Oz>" "$<$<CONFIG:Release,MinSizeRel>:-flto>")
@@ -2078,7 +2082,7 @@ function(aiverse_package_app target)
     endif()
 endfunction()
 
-# AIVERSE_SCENE_CLIENT=ON (aiversebuild: game.json "module": "scene" or no "module"): the packaged
+# AIVERSE_SCENE_CLIENT=ON (aiversebuild: explicit game.json "module": "scene" only): the packaged
 # client is apps/client/SceneMain.cpp on the platform runtime only - no simulation, renderer, UI,
 # scripting or audio. AIVERSE_GAME_CLIENT_TARGETS lists the targets that receive the GameClient
 # sources and libraries below; it is empty for the scene client.
@@ -4737,7 +4741,7 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS} aiverse_hosted_client)
             target_sources(${t} PRIVATE apps/client/ClientSpineDisabled.cpp)
             target_compile_definitions(${t} PRIVATE AIVERSE_CLIENT_NO_SPINE=1)
         endif()
-        target_sources(${t} PRIVATE apps/client/ClientServices.cpp)
+        target_sources(${t} PRIVATE apps/client/ClientServices.cpp apps/client/ClientGamepadKeys.cpp)   # key names: keyboard hotkeys, with or without gamepad
         if(NOT t STREQUAL "aiverse_hosted_client")
             target_sources(${t} PRIVATE apps/client/ClientGameActionsLua.cpp)
         endif()
@@ -4772,7 +4776,7 @@ if(TARGET aiverse_runtime)
     endif()
 endif()
 if(TARGET aiverse_tests)
-    target_sources(aiverse_tests PRIVATE engine/platform/gamepad/GamepadCommon.cpp engine/platform/gamepad/GamepadNone.cpp apps/client/ClientGamepad.cpp)
+    target_sources(aiverse_tests PRIVATE engine/platform/gamepad/GamepadCommon.cpp engine/platform/gamepad/GamepadNone.cpp apps/client/ClientGamepad.cpp apps/client/ClientGamepadKeys.cpp)
 endif()
 # Haptic feedback (engine/platform/Haptics.h): shared system + one backend per platform (presentation only).
 if(TARGET aiverse_runtime)
@@ -7586,7 +7590,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).
-if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+# Not on Windows: a DLL cannot leave engine symbols to be resolved from the host at load time, as the module
+# does on Linux and macOS (-undefined dynamic_lookup), so pulse.dll does not link with MSVC or MinGW.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT WIN32)
     aiverse_native_hot_library(TARGET aiverse_livepatch_pulse_v2 ID pulse
         OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/livepatch-test-modules" SOURCES tests/livepatch/generated/v2/PulseModule.cpp)
     add_executable(aiverse_livepatch_hot_tests tests/livepatch/native_hot.cpp tests/livepatch/generated/PulseModule.cpp)

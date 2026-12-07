@@ -1718,7 +1718,7 @@ void Renderer3D::renderCurrentFrameReactiveMask(
                                           motion_shaders::kDeformedMSL;
         const std::string glsl = reactive_shaders::animatedVertexGlsl(vertex,baked);
         const std::string msl = reactive_shaders::animatedMsl(vertexMsl,baked);
-        if (glsl.empty() || msl.empty()) return; // avoid stale/unbound varyings
+        if (glsl.empty() || (dev_->info().backend==gfx::Backend::Metal && msl.empty())) return; // validate active backend
         gfx::ShaderDesc shader;
         shader.glslVertex = glsl.c_str();
         shader.glslFragment = reactive_shaders::kAnimatedFS;

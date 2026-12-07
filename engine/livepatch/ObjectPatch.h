@@ -129,7 +129,7 @@ struct ObjectPatchHost {
     std::function<bool()> editable;   // local, not playback, not hosted; paused at the owner barrier
     // Optional: authoritative checksum the paused-refresh check must now see at this tick (post-edit after
     // publication, pre-edit after rollback); also the cue to re-extract the presented scene.
-    std::function<void(uint64_t tick, uint64_t checksum)> changed;
+    std::function<void(uint64_t tick, uint64_t checksum)> changed{};
 };
 
 class PreparedObjectPatch final : public PreparedPatch {

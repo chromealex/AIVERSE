@@ -993,6 +993,19 @@ void main() {
 // (clang -Woverlength-strings under -Wpedantic). It is written as three literals, each below that limit (and each raw
 // piece below the MSVC 16380-byte limit, tools/msvc/check_string_limits.py), joined once at first use: kModelMSL is
 // exactly the former single literal (same text, same const char* interface).
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Preserve non-null source interfaces without
+// retaining the colour and shadow shader payload or initializing it at startup.
+inline constexpr const char* kModelMSLPart0 = "";
+inline constexpr const char* kModelMSLPart1 = "";
+inline constexpr const char* kModelMSLPart2 = "";
+inline const std::string& modelMslText() {
+    static const std::string text;
+    return text;
+}
+inline constexpr const char* kModelMSL = "";
+inline constexpr const char* kModelShadowMSL = "";
+#else
 inline const char* kModelMSLPart0 =
     "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_TRACE AIVERSE_MSL_SSR AIVERSE_MSL_MODEL_VERTEX AIVERSE_MSL_DYNAMIC_GI
     "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n";
@@ -1885,5 +1898,7 @@ fragment void fs_main(VOut in [[stage_in]], constant MU2& m [[buffer(3)]], const
 }
 #endif
 )";
+
+#endif
 
 } // namespace aiverse::render::shaders

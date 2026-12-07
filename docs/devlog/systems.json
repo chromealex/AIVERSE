@@ -68,7 +68,13 @@
           "text": "На Mac с Metal вблизи видны прожилки листьев и трещины коры. В WebGL 2 такой микрорельеф пока недоступен.",
           "textEn": "Metal on Mac shows leaf veins and bark fissures up close. WebGL 2 does not yet support this detail."
         },
-        {"id": "renderbench-terra-landscape", "status": "done", "title": "Ландшафт вокруг музея", "titleEn": "Landscape around the museum", "date": "2026-12-02"},
+        {
+          "id": "renderbench-terra-landscape",
+          "status": "done",
+          "title": "Ландшафт вокруг музея",
+          "titleEn": "Landscape around the museum",
+          "date": "2026-12-02"
+        },
         {
           "id": "museum-macro",
           "status": "in-progress",
@@ -77,7 +83,14 @@
           "text": "Профильная листва и кора на всех десяти деревьях музея, рельеф земли в кадках; на Metal отрисованы все три класса поверхностей. Остаётся проверить сцену музея целиком и опубликовать.",
           "textEn": "Profile-specific foliage and bark on all ten museum tree presets and soil relief in the planters; Metal rendered all three surface classes. The full museum scene check and publication remain."
         },
-        {"id": "museum-oak-moss", "status": "in-progress", "title": "Три формы мха на дубе в атриуме", "titleEn": "Three moss forms on the atrium oak", "text": "Оливковые подушки, стелющийся мох и молодая дернина меняют детализацию при приближении.", "textEn": "Olive cushions, creeping moss and young turf change detail as the camera approaches."},
+        {
+          "id": "museum-oak-moss",
+          "status": "in-progress",
+          "title": "Три формы мха на дубе в атриуме",
+          "titleEn": "Three moss forms on the atrium oak",
+          "text": "Оливковые подушки, стелющийся мох и молодая дернина меняют детализацию при приближении.",
+          "textEn": "Olive cushions, creeping moss and young turf change detail as the camera approaches."
+        },
         {
           "id": "arbor-bark-specimens",
           "status": "done",
@@ -998,7 +1011,13 @@
         "Делить экран между игроками или камерами, у каждой — свои постэффекты и видимые слои."
       ],
       "roadmap": [
-        {"id": "medical-synthetic", "status": "done", "title": "Синхронные кадры и разметка для исследований", "titleEn": "Synchronized research frames and annotations", "date": "2026-12-03"},
+        {
+          "id": "medical-synthetic",
+          "status": "done",
+          "title": "Синхронные кадры и разметка для исследований",
+          "titleEn": "Synchronized research frames and annotations",
+          "date": "2026-12-03"
+        },
         {
           "status": "done",
           "date": "2026-11-24",
@@ -1191,23 +1210,125 @@
         "Брать готовых персонажей MetaHuman и сразу настраивать их внешность в Studio."
       ],
       "roadmap": [
-        {"id": "pulse", "status": "done", "title": "Связанные показатели", "titleEn": "Pulse variables", "date": "2026-12-03"},
-        {"id": "neuron", "status": "done", "title": "Сигналы в атласе", "titleEn": "Atlas signals", "date": "2026-12-03"},
-        {"id": "virtual-patient", "status": "done", "title": "Виртуальный пациент", "titleEn": "Virtual patient", "date": "2026-12-03"},
-        {"id": "clinical-scenarios", "status": "done", "title": "Учебные случаи", "titleEn": "Clinical scenarios", "date": "2026-12-03"},
-        {"id": "motion-compare", "status": "done", "title": "Сравнение движений", "titleEn": "Motion comparison", "date": "2026-12-03"},
-        {"id": "range-balance", "status": "done", "title": "Диапазон движений и равновесие", "titleEn": "Range and balance", "date": "2026-12-03"},
-        {"id": "adaptive-exercises", "status": "done", "title": "Конструктор упражнений", "titleEn": "Adaptive exercise editor", "date": "2026-12-03"},
-        {"id": "progress-replay", "status": "done", "title": "История и синхронный повтор", "titleEn": "Progress replay", "date": "2026-12-03"},
-        {"id": "sensor", "status": "in-progress", "title": "Запись данных датчиков", "titleEn": "Sensor recording", "target": null},
-        {"id": "body-tracking", "status": "done", "title": "Отслеживание суставов и калибровка", "titleEn": "Joint tracking and calibration", "date": "2026-12-03"},
-        {"id": "kinetica", "status": "done", "title": "Анализ сегментов и опоры", "titleEn": "Body segments and contact analysis", "date": "2026-12-03"},
-        {"id": "body-mirror", "status": "done", "title": "Зеркало движений", "titleEn": "Body mirror", "date": "2026-12-03"},
-        {"id": "multi-sensor", "status": "done", "title": "Синхронизация датчиков", "titleEn": "Sensor synchronization", "date": "2026-12-03"},
-        {"id": "anima", "status": "done", "title": "Анатомические слои и измерения", "titleEn": "Anatomical layers and measurements", "date": "2026-12-03"},
-        {"id": "anima-rig", "status": "done", "title": "Привязка внутренних слоёв к скелету", "titleEn": "Skeletal binding for internal layers", "date": "2026-12-03"},
-        {"id": "vital", "status": "done", "title": "Воспроизводимые реакции человека", "titleEn": "Replayable human responses", "date": "2026-12-03"},
-        {"id": "atlas", "status": "in-progress", "title": "Уроки анатомии, экзамен и XR", "titleEn": "Anatomy lessons, exam and XR", "target": null},
+        {
+          "id": "pulse",
+          "status": "done",
+          "title": "Связанные показатели",
+          "titleEn": "Pulse variables",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "neuron",
+          "status": "done",
+          "title": "Сигналы в атласе",
+          "titleEn": "Atlas signals",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "virtual-patient",
+          "status": "done",
+          "title": "Виртуальный пациент",
+          "titleEn": "Virtual patient",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "clinical-scenarios",
+          "status": "done",
+          "title": "Учебные случаи",
+          "titleEn": "Clinical scenarios",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "motion-compare",
+          "status": "done",
+          "title": "Сравнение движений",
+          "titleEn": "Motion comparison",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "range-balance",
+          "status": "done",
+          "title": "Диапазон движений и равновесие",
+          "titleEn": "Range and balance",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "adaptive-exercises",
+          "status": "done",
+          "title": "Конструктор упражнений",
+          "titleEn": "Adaptive exercise editor",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "progress-replay",
+          "status": "done",
+          "title": "История и синхронный повтор",
+          "titleEn": "Progress replay",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "sensor",
+          "status": "in-progress",
+          "title": "Запись данных датчиков",
+          "titleEn": "Sensor recording",
+          "target": null
+        },
+        {
+          "id": "body-tracking",
+          "status": "done",
+          "title": "Отслеживание суставов и калибровка",
+          "titleEn": "Joint tracking and calibration",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "kinetica",
+          "status": "done",
+          "title": "Анализ сегментов и опоры",
+          "titleEn": "Body segments and contact analysis",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "body-mirror",
+          "status": "done",
+          "title": "Зеркало движений",
+          "titleEn": "Body mirror",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "multi-sensor",
+          "status": "done",
+          "title": "Синхронизация датчиков",
+          "titleEn": "Sensor synchronization",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "anima",
+          "status": "done",
+          "title": "Анатомические слои и измерения",
+          "titleEn": "Anatomical layers and measurements",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "anima-rig",
+          "status": "done",
+          "title": "Привязка внутренних слоёв к скелету",
+          "titleEn": "Skeletal binding for internal layers",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "vital",
+          "status": "done",
+          "title": "Воспроизводимые реакции человека",
+          "titleEn": "Replayable human responses",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "atlas",
+          "status": "in-progress",
+          "title": "Уроки анатомии, экзамен и XR",
+          "titleEn": "Anatomy lessons, exam and XR",
+          "target": null
+        },
         {
           "id": "museum-vivid-shading",
           "status": "in-progress",
@@ -1278,32 +1399,47 @@
           "date": "2026-11-21"
         },
         {
-          "id": "vivid-face-motion", "status": "done", "date": "2026-12-04",
-          "title": "Артикуляция и мимика VIVID", "titleEn": "VIVID speech and expression",
+          "id": "vivid-face-motion",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Артикуляция и мимика VIVID",
+          "titleEn": "VIVID speech and expression",
           "text": "Сравнить портреты в Studio и добавить актёрам движения губ, челюсти, бровей, щёк и нижних век с плавной сменой эмоций и мимическими складками. Проверять движения по последовательным кадрам Studio. Разделить настройку эмали и влажности языка. Затемнять полость рта по движению губ.",
           "textEn": "Compare portraits, blend expressions during playback and add cheek and eyelid folds. Review motion in consecutive Studio frames. Separate enamel and tongue controls. Shade the mouth from animated lip separation."
         },
         {
-          "id": "vivid-portrait-realism", "status": "done", "date": "2026-12-04",
-          "title": "Детали портретов VIVID", "titleEn": "VIVID portrait refinements",
+          "id": "vivid-portrait-realism",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Детали портретов VIVID",
+          "titleEn": "VIVID portrait refinements",
           "text": "Сгладить силуэт головы, сделать пряди тоньше, смягчить блики глаз и тень верхнего века. Разделить волоски бровей и ресницы. Уточнить освещение склеры и добавить объёмный край века, следующий за мимикой. Скорректировать раскрытие век в покое и ход моргания. Создать индивидуальные рисунки бровей для всех 14 лиц. Уточнить цвет кожи, поры и складки лба. Защитить заголовок Character Creator от перекрытия кнопками окна macOS. Центрировать вид лица по глазам персонажа. Смягчить переход от кожи к волосам у висков. Сгладить завитки и разделить широкие пряди. Разделить отражения на роговице и склере, смягчить край нижнего века. Добавить волокна радужки и неоднородный оттенок белка. Смягчить переход от белка к коже нижнего века. Уточнить рельеф щёк и носогубной области.",
           "textEn": "Refine the head silhouette, narrow hair layers, soften eye highlights and lid shading and separate brow and lash fibres. Refine sclera light and fit a curved eyelid margin to each facial pose. Tune resting aperture and blink travel. Fit individual eyebrow textures to all 14 portraits. Refine regional complexion, pores and forehead folds. Keep Character Creator clear of macOS window controls. Frame portraits by the eye joints. Feather the hairline at the temples. Smooth curls and separate wide locks. Differentiate corneal and scleral reflections and soften lower lid contact. Add layered iris fibres and local scleral tint. Soften the transition to lower eyelid skin. Refine cheek texture and nasolabial relief."
         },
         {
-          "id": "vivid-creator-finish", "status": "done", "date": "2026-12-04",
-          "title": "Глаза и перенос внешности VIVID", "titleEn": "VIVID eyes and appearance transfer",
+          "id": "vivid-creator-finish",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Глаза и перенос внешности VIVID",
+          "titleEn": "VIVID eyes and appearance transfer",
           "text": "Настроить радужку, зрачок, влажность, отражения роговицы и движение глаз. Сохранять черты лица при переносе персонажа.",
           "textEn": "Tune iris, pupil, wetness, corneal reflections and eye motion. Preserve facial identity across creator and patient previews."
         },
         {
-          "id": "vivid-skin-detail", "status": "done", "date": "2026-12-04",
-          "title": "Микрорельеф кожи VIVID", "titleEn": "VIVID skin microdetail",
+          "id": "vivid-skin-detail",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Микрорельеф кожи VIVID",
+          "titleEn": "VIVID skin microdetail",
           "text": "Создать индивидуальные карты пор, складок и шероховатости для 14 портретов. Сохранить фактуру при уменьшении.",
           "textEn": "Generate individual pore, crease and roughness maps for 14 portraits and preserve detail at reduced scale."
         },
         {
-          "id": "vivid-hair-motion", "status": "done", "date": "2026-12-04",
-          "title": "Движение и освещение волос VIVID", "titleEn": "VIVID hair motion and lighting",
+          "id": "vivid-hair-motion",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Движение и освещение волос VIVID",
+          "titleEn": "VIVID hair motion and lighting",
           "text": "Смягчить линию роста волос, направить блики вдоль прядей и учитывать плечи при движении.",
           "textEn": "Feather the hairline, orient highlights along locks and account for shoulder contact."
         },
@@ -1317,14 +1453,20 @@
           "textEn": "Fit strands to the head shape, add fine hairs on the forehead and temples, separate the silhouettes of five hairstyles and soften thin strands at a distance by their projected width."
         },
         {
-          "id": "vivid-portrait-detail", "status": "done", "date": "2026-12-04",
-          "title": "Детализация портретов VIVID", "titleEn": "VIVID portrait detail",
+          "id": "vivid-portrait-detail",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Детализация портретов VIVID",
+          "titleEn": "VIVID portrait detail",
           "text": "Сохранить структуру прядей, настроить кожу и радужку и сократить паузы при первой загрузке.",
           "textEn": "Retain hair texture, tune skin and iris optics and reduce cold load stalls."
         },
         {
-          "id": "vivid-actors", "status": "done", "date": "2026-12-04",
-          "title": "Персонажи VIVID в полный рост", "titleEn": "Full-body VIVID characters",
+          "id": "vivid-actors",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Персонажи VIVID в полный рост",
+          "titleEn": "Full-body VIVID characters",
           "text": "Соединить портреты с анимированным телом, одеждой и материалами глаз, кожи и волос.",
           "textEn": "Fit portrait shapes to a clothed animated body and tune eyes, skin and hair."
         },
@@ -1621,6 +1763,15 @@
           "titleEn": "Remove the tile-period response of sediment PBR maps",
           "text": "Общий стохастический тайлинг для повторяющихся карт земли: решётка мельче одной плитки, поворот и сдвиг на каждом узле, смешивание с сохранением контраста. Включается на слоях земли (game.json, MCP terrain_layer_tiling, панель «Рельеф» в Studio) и на слотах палитры TerraWeave. На кадре Metal сходство изображения через одну плитку упало с 0,86–0,91 у прежнего детайла до 0,07 и ниже, контраст почти не изменился. Впереди: проверка на Vulkan, GL, WebGL и Android и замер времени на GPU.",
           "textEn": "Shared stochastic tiling for repeating ground maps: a lattice finer than one tile, a rotation and shift per site, and a contrast-preserving blend. It is enabled per ground layer (game.json, MCP terrain_layer_tiling, the Studio Terrain panel) and per TerraWeave palette slot. In a Metal frame the similarity one tile away dropped from 0.86–0.91 with the old detile to 0.07 or less, with contrast nearly unchanged. Still ahead: checks on Vulkan, GL, WebGL and Android and a GPU time measurement."
+        },
+        {
+          "id": "terrain-staged-shader-error-log",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Отклонённый при компиляции шейдер рельефа не пересобирается каждый кадр",
+          "titleEn": "A terrain shader rejected at compile time is not rebuilt every frame",
+          "text": "На GLES3 (WebGL, Android) шейдер рельефа, который драйвер отверг при компиляции с логом, помечается как отвергнутый, как и при ошибке сборки программы. Раньше он компилировался и печатал ошибку заново в каждом кадре.",
+          "textEn": "On GLES3 (WebGL, Android) a terrain shader that the driver rejects at compile time with a log is marked failed, like a link rejection. Before, it was compiled and printed again in every frame."
         },
         {
           "status": "done",
@@ -2207,6 +2358,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "battle-load-bot-member-order",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Battle load: симуляция бота живёт дольше его сетевого клиента",
+          "titleEn": "Battle load: a bot's simulation outlives its network client",
+          "text": "В конце прогона runBattleLoad симуляция бота удалялась раньше его NetClient, и деструктор RollbackSession обращался к уже освобождённой памяти (AddressSanitizer: heap-use-after-free; glibc: corrupted size vs. prev_size). Теперь симуляция объявлена первой, как в GameClient и netbot.",
+          "textEn": "At the end of a runBattleLoad run a bot's simulation was destroyed before its NetClient, and the RollbackSession destructor touched freed memory (AddressSanitizer: heap-use-after-free; glibc: corrupted size vs. prev_size). The simulation is now declared first, as in GameClient and netbot."
+        },
+        {
           "id": "devicelink",
           "status": "in-progress",
           "title": "DeviceLink: подключение любых беспроводных устройств",
@@ -2271,8 +2431,20 @@
     {
       "id": "physics",
       "roadmap": [
-        {"id": "tissue", "status": "done", "title": "Тетраэдральные образцы", "titleEn": "Tetrahedral samples", "date": "2026-12-03"},
-        {"id": "tissue-materials", "status": "done", "title": "Слоистые материалы", "titleEn": "Layered materials", "date": "2026-12-03"},
+        {
+          "id": "tissue",
+          "status": "done",
+          "title": "Тетраэдральные образцы",
+          "titleEn": "Tetrahedral samples",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "tissue-materials",
+          "status": "done",
+          "title": "Слоистые материалы",
+          "titleEn": "Layered materials",
+          "date": "2026-12-03"
+        },
         {
           "id": "haptic",
           "status": "in-progress",
@@ -2282,23 +2454,134 @@
           "text": "Вибрация геймпадов, телефонов и браузера от столкновений, подвески машин, землетрясений, урона и событий игры; эффекты и правила в game.json, сила и отключение в профиле игрока. Тесты библиотеки и MCP проходят на Mac. Сборка клиента и проверка на устройствах впереди.",
           "textEn": "Gamepad, phone and browser vibration from contacts, vehicle suspension, quakes, damage and game events; effects and rules in game.json, strength and off switch in the player profile. Library and MCP tests pass on Mac. The client build and device checks are still ahead."
         },
-        {"id": "physical-units", "status": "done", "title": "Физические единицы", "titleEn": "Physical units", "text": "Преобразование величин с проверкой размерности и диапазона.", "textEn": "Convert quantities with dimension and range checks.", "date": "2026-12-03"},
-        {"id": "coordinate-frames", "status": "done", "title": "Системы координат и калибровка", "titleEn": "Coordinate frames and calibration", "date": "2026-12-03", "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.", "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."},
-        {"id": "time-series", "status": "done", "title": "Временные ряды и синхронизация каналов", "titleEn": "Time series and channel synchronization", "date": "2026-12-03", "text": "Запись каналов с разной частотой, синхронные графики с пропусками, обмен данными в AITS1.", "textEn": "Record channels at different rates, inspect synchronized traces with gaps and exchange AITS1 data."},
-        {"id": "volume", "status": "done", "title": "Объёмные данные", "titleEn": "Volume data", "date": "2026-12-03"},
-        {"id": "volume-renderer", "status": "done", "title": "Срезы и объёмный рендеринг", "titleEn": "Slices and volume rendering", "date": "2026-12-03"},
-        {"id": "medical-import", "status": "done", "title": "Локальный импорт DICOM и NIfTI", "titleEn": "Local DICOM and NIfTI import", "date": "2026-12-03"},
-        {"id": "segment", "status": "done", "title": "Сегментация объёмов", "titleEn": "Volume segmentation", "date": "2026-12-03"},
-        {"id": "fusion", "status": "done", "title": "Совмещение объёмов", "titleEn": "Volume registration", "date": "2026-12-03"},
-        {"id": "chronos", "status": "done", "title": "Динамика исследований", "titleEn": "Longitudinal comparison", "date": "2026-12-03"},
-        {"id": "checkpoint", "status": "done", "date": "2026-12-03", "title": "Контрольные точки симуляции", "titleEn": "Simulation checkpoints", "target": null},
-        {"id": "timebranch", "status": "done", "date": "2026-12-03", "title": "Ветвление записей", "titleEn": "Timeline branches", "target": null},
-        {"id": "debrief", "status": "done", "date": "2026-12-03", "title": "Разбор сценария", "titleEn": "Scenario debrief", "target": null},
-        {"id": "clinical-workspace", "status": "done", "title": "Оформление окон Medical SDK", "titleEn": "Medical SDK workspace", "date": "2026-12-03"},
-        {"id": "measure", "status": "done", "title": "Пространственные измерения", "titleEn": "Spatial measurements", "date": "2026-12-03"},
-        {"id": "section", "status": "done", "title": "Сечения модели", "titleEn": "Model sections", "date": "2026-12-03"},
-        {"id": "xray", "status": "done", "title": "Просмотр вложенных оболочек", "titleEn": "Nested shell inspection", "date": "2026-12-03"},
-        {"id": "annotate", "status": "done", "title": "Привязанные заметки", "titleEn": "Anchored annotations", "date": "2026-12-03"}
+        {
+          "id": "physical-units",
+          "status": "done",
+          "title": "Физические единицы",
+          "titleEn": "Physical units",
+          "text": "Преобразование величин с проверкой размерности и диапазона.",
+          "textEn": "Convert quantities with dimension and range checks.",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "coordinate-frames",
+          "status": "done",
+          "title": "Системы координат и калибровка",
+          "titleEn": "Coordinate frames and calibration",
+          "date": "2026-12-03",
+          "text": "Преобразования точек и смещений между системами, калибровка по четырём точкам и история по тикам.",
+          "textEn": "Point and displacement transforms, four-point calibration and tick-indexed history."
+        },
+        {
+          "id": "time-series",
+          "status": "done",
+          "title": "Временные ряды и синхронизация каналов",
+          "titleEn": "Time series and channel synchronization",
+          "date": "2026-12-03",
+          "text": "Запись каналов с разной частотой, синхронные графики с пропусками, обмен данными в AITS1.",
+          "textEn": "Record channels at different rates, inspect synchronized traces with gaps and exchange AITS1 data."
+        },
+        {
+          "id": "volume",
+          "status": "done",
+          "title": "Объёмные данные",
+          "titleEn": "Volume data",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "volume-renderer",
+          "status": "done",
+          "title": "Срезы и объёмный рендеринг",
+          "titleEn": "Slices and volume rendering",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "medical-import",
+          "status": "done",
+          "title": "Локальный импорт DICOM и NIfTI",
+          "titleEn": "Local DICOM and NIfTI import",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "segment",
+          "status": "done",
+          "title": "Сегментация объёмов",
+          "titleEn": "Volume segmentation",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "fusion",
+          "status": "done",
+          "title": "Совмещение объёмов",
+          "titleEn": "Volume registration",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "chronos",
+          "status": "done",
+          "title": "Динамика исследований",
+          "titleEn": "Longitudinal comparison",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "checkpoint",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Контрольные точки симуляции",
+          "titleEn": "Simulation checkpoints",
+          "target": null
+        },
+        {
+          "id": "timebranch",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Ветвление записей",
+          "titleEn": "Timeline branches",
+          "target": null
+        },
+        {
+          "id": "debrief",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Разбор сценария",
+          "titleEn": "Scenario debrief",
+          "target": null
+        },
+        {
+          "id": "clinical-workspace",
+          "status": "done",
+          "title": "Оформление окон Medical SDK",
+          "titleEn": "Medical SDK workspace",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "measure",
+          "status": "done",
+          "title": "Пространственные измерения",
+          "titleEn": "Spatial measurements",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "section",
+          "status": "done",
+          "title": "Сечения модели",
+          "titleEn": "Model sections",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "xray",
+          "status": "done",
+          "title": "Просмотр вложенных оболочек",
+          "titleEn": "Nested shell inspection",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "annotate",
+          "status": "done",
+          "title": "Привязанные заметки",
+          "titleEn": "Anchored annotations",
+          "date": "2026-12-03"
+        }
       ],
       "name": "Физика и ткань",
       "nameEn": "Physics and cloth",
@@ -2766,9 +3049,27 @@
       "nameEn": "Roads and the city",
       "doc": "docs/city-planner.md",
       "roadmap": [
-        {"id": "simulation-lab", "status": "done", "title": "Сравнение планировок на общих потоках", "titleEn": "Layout comparison with shared arrivals", "date": "2026-12-03"},
-        {"id": "hospital-flow", "status": "done", "title": "Очереди, смены и резервирование ресурсов", "titleEn": "Queues, shifts and resource bookings", "date": "2026-12-03"},
-        {"id": "hospital", "status": "done", "title": "Маршруты и доступность в больнице", "titleEn": "Hospital routes and accessibility", "date": "2026-12-03"},
+        {
+          "id": "simulation-lab",
+          "status": "done",
+          "title": "Сравнение планировок на общих потоках",
+          "titleEn": "Layout comparison with shared arrivals",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "hospital-flow",
+          "status": "done",
+          "title": "Очереди, смены и резервирование ресурсов",
+          "titleEn": "Queues, shifts and resource bookings",
+          "date": "2026-12-03"
+        },
+        {
+          "id": "hospital",
+          "status": "done",
+          "title": "Маршруты и доступность в больнице",
+          "titleEn": "Hospital routes and accessibility",
+          "date": "2026-12-03"
+        },
         {
           "status": "done",
           "title": "Стили построек: здания в сеттинге из файла стиля (первый — sci-fi в духе RTS)",
@@ -3078,6 +3379,15 @@
           "textPtBR": "Quando ninguém está perto de uma região, seus itens e veículos estacionados são salvos e descarregados, e voltam inalterados quando um jogador se aproxima. Colisão e bots são carregados antecipadamente, então atravessar fronteiras nunca pausa o jogo. No Mac, a condução através das fronteiras de região foi verificada com regiões prontas e com regiões carregadas por streaming: após o carregamento inicial nenhum tick foi recusado, e o estado de cada tick coincide com um mundo com todas as regiões carregadas. A configuração está disponível pelo MCP e pelo Studio. Pendente: outras plataformas, medições de desempenho e um exemplo de projeto.",
           "textDe": "Ist niemand in der Nähe einer Region, werden ihre Gegenstände und abgestellten Fahrzeuge gespeichert und entladen; nähert sich ein Spieler, kehren sie unverändert zurück. Kollision und Bots werden vorab geladen, sodass das Überfahren von Grenzen das Spiel nie anhält. Auf dem Mac wurde das Fahren über Regionsgrenzen geprüft, mit bereitstehenden und mit gestreamten Regionen: Nach dem Startladen wurde kein Tick abgewiesen, und der Zustand jedes Ticks stimmt mit einer Welt überein, in der alle Regionen geladen sind. Einstellbar über MCP und Studio. Noch offen: weitere Plattformen, Leistungsmessungen und ein Projektbeispiel.",
           "textFr": "Quand personne n’est près d’une région, ses objets et véhicules garés sont sauvegardés et déchargés, puis reviennent à l’identique quand un joueur approche. La collision et les bots sont chargés à l’avance : traverser les frontières n’interrompt jamais la partie. Sur Mac, la conduite à travers les frontières de région a été vérifiée avec des régions prêtes et avec des régions chargées en streaming : après le chargement initial, aucun tick n’a été refusé, et l’état de chaque tick correspond à un monde où toutes les régions sont chargées. Le réglage est disponible via MCP et Studio. Reste à faire : autres plateformes, mesures de performance et un exemple de projet."
+        },
+        {
+          "id": "lazy-road-shore-kits",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Текстуры дорог и берегов создаются, только когда на карте есть дороги или берега",
+          "titleEn": "Road and shore textures are made only when the map has roads or shores",
+          "text": "Набор текстур дорог (с атласами разметки и обочин) и набор текстур берегов генерируются и загружаются на GPU при первой сборке дорожной сети, призрака дороги в редакторе или водной сети, а не при каждой загрузке карты. Карта без roadNetwork и waterNetwork не создаёт ни одной такой текстуры. Первая дорога или первый берег, появившиеся посреди сессии, один раз дают задержку на генерацию.",
+          "textEn": "The road kit textures (with the marking and verge atlases) and the shore kit textures are generated and uploaded when a road network, an editor road ghost or a water network is first built, not on every map load. A map without roadNetwork and waterNetwork creates none of these textures. The first road or shore that appears mid-session costs a one-time generation hitch."
         }
       ],
       "core": true,
@@ -3325,7 +3635,13 @@
           "textEn": "Spoken commands become ordinary input actions: Russian and English phrases with words and numbers, while contexts, priorities and rebinding work as for keys; risky actions still need confirmation.",
           "date": "2026-12-05"
         },
-        {"id": "museum-walk-controls", "status": "done", "title": "Управление прогулкой в музее", "titleEn": "Museum walk interactions", "date": "2026-12-02"},
+        {
+          "id": "museum-walk-controls",
+          "status": "done",
+          "title": "Управление прогулкой в музее",
+          "titleEn": "Museum walk interactions",
+          "date": "2026-12-02"
+        },
         {
           "id": "museum-ios-quality",
           "status": "done",
@@ -4163,6 +4479,69 @@
       ],
       "roadmap": [
         {
+          "id": "livepatch-hot-test-windows",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Сборка Windows: тестовый hot-reload модуль LivePatch не собирается на Windows",
+          "titleEn": "Windows build: the LivePatch hot-reload test module is not built on Windows",
+          "text": "pulse.dll (aiverse_livepatch_pulse_v2) берёт символы движка из хоста при загрузке, как на Linux и macOS; DLL так не умеет, и сборка MSVC и MinGW останавливалась. Модуль и тест livepatch_hot собираются только вне Windows.",
+          "textEn": "pulse.dll (aiverse_livepatch_pulse_v2) takes engine symbols from the host at load time, as on Linux and macOS; a DLL cannot, and the MSVC and MinGW builds stopped. The module and the livepatch_hot test are built only outside Windows."
+        },
+        {
+          "id": "gamepad-off-client-link",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Клиент без модуля геймпада снова линкуется",
+          "titleEn": "The client links again without the gamepad module",
+          "text": "Имена клавиш клавиатуры для горячих клавиш теперь компилируются всегда, поэтому клиент, собранный без gamepad в packaging.engineModules, снова линкуется.",
+          "textEn": "Keyboard key names for hotkeys are now always compiled, so a client built without gamepad in packaging.engineModules links again."
+        },
+        {
+          "id": "strata-editor-test-symlink",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Тест strata_editor на Windows без прав на символические ссылки",
+          "titleEn": "strata_editor test on Windows without symlink rights",
+          "text": "На Windows без режима разработчика и без прав администратора тест не мог создать символическую ссылку, падал без сообщения (0xc0000409) и оставлял временную папку. Теперь случаи с символическими ссылками в этом окружении пропускаются, как в lens_ops_test.",
+          "textEn": "On Windows without Developer Mode or administrator rights the test could not create a symlink, aborted without a message (0xc0000409) and left its temp folder behind. The symlink cases are now skipped there, as in lens_ops_test."
+        },
+        {
+          "id": "client-fx-off-physis",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Веб-клиент без модуля fx снова линкуется",
+          "titleEn": "The web client without the fx module links again",
+          "text": "PhysisNatureRuntime вызывал SpectraFX и в клиенте, собранном с AIVERSE_CLIENT_WITH_FX=OFF, хотя там нет частиц. Эти вызовы теперь не компилируются без fx. aiversebuild выключает fx для проектов с packaging.engineModules без FX-ресурсов, и такие проекты для веба снова собираются.",
+          "textEn": "PhysisNatureRuntime called SpectraFX also in a client built with AIVERSE_CLIENT_WITH_FX=OFF, which has no particles. Those calls are no longer compiled without fx. aiversebuild turns fx off for projects with packaging.engineModules and no FX resources, so such projects build for web again."
+        },
+        {
+          "id": "mingw-find-root-path",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "MinGW: заголовки и библиотеки только из sysroot MinGW",
+          "titleEn": "MinGW: headers and libraries only from the MinGW sysroot",
+          "text": "Toolchain-файл MinGW задаёт CMAKE_FIND_ROOT_PATH рядом с компилятором. Раньше find_package(SQLite3) находил SQLite хоста Linux, и -isystem /usr/include ломал сборку aiversemcp.",
+          "textEn": "The MinGW toolchain file sets CMAKE_FIND_ROOT_PATH next to the compiler. Before, find_package(SQLite3) found the Linux host SQLite, and -isystem /usr/include broke the aiversemcp build."
+        },
+        {
+          "id": "macos-markup-to-chars",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Сборка macOS в CI: editDecimal без std::to_chars для double",
+          "titleEn": "macOS CI build: editDecimal without std::to_chars for double",
+          "text": "MarkupEdits.h editDecimal форматирует четыре знака после точки через snprintf %.4f и сам ставит точку. std::to_chars для double недоступен до macOS 13.3 / iOS 16.3 и останавливал сборку macOS в CI. Результат тот же.",
+          "textEn": "MarkupEdits.h editDecimal formats the four fractional digits with snprintf %.4f and writes the decimal point itself. std::to_chars for double is unavailable before macOS 13.3 / iOS 16.3 and stopped the macOS CI build. The output is the same."
+        },
+        {
+          "id": "werror-missing-initializers",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "main снова собирается с -Werror в gcc, clang и Emscripten",
+          "titleEn": "main builds with -Werror again on gcc, clang and Emscripten",
+          "text": "Необязательные поля четырёх агрегатов (NativeModules::Entry, ObjectPatchHost, LogicPatchHost, SceneChoice) получили инициализатор {}, а updateAiGroupPlan передаёт std::optional без локальной переменной. CI задачи Linux gcc и clang, Linux arm64, MinGW и веб снова доходят до тестов. Поведение не изменилось.",
+          "textEn": "Optional members of four aggregates (NativeModules::Entry, ObjectPatchHost, LogicPatchHost, SceneChoice) get a {} initializer, and updateAiGroupPlan passes the std::optional without a local. The Linux gcc and clang, Linux arm64, MinGW and web CI jobs reach their tests again. Behavior is unchanged."
+        },
+        {
           "id": "pack-unreferenced-fx-sheets",
           "status": "done",
           "date": "2026-12-05",
@@ -4289,13 +4668,25 @@
           "textEn": "Hospital SDK code, panels and scenarios live in the separate AIVERSE-SDK-Hospital repository and load into Studio as a plugin that depends on Medical SDK. A package with a hospital preview window built on native Studio preview sessions is in preparation; it is not in the plugin catalog yet."
         },
         {
-          "id": "studio-plugin-manager", "status": "done", "title": "Менеджер плагинов Studio и каталог на сайте", "titleEn": "Studio Plugin Manager and website catalog", "date": "2026-12-03"
+          "id": "studio-plugin-manager",
+          "status": "done",
+          "title": "Менеджер плагинов Studio и каталог на сайте",
+          "titleEn": "Studio Plugin Manager and website catalog",
+          "date": "2026-12-03"
         },
         {
-          "id": "medical-sdk-plugin", "status": "done", "title": "Отдельная установка Medical SDK", "titleEn": "Optional Medical SDK installation", "date": "2026-12-03"
+          "id": "medical-sdk-plugin",
+          "status": "done",
+          "title": "Отдельная установка Medical SDK",
+          "titleEn": "Optional Medical SDK installation",
+          "date": "2026-12-03"
         },
         {
-          "id": "engine-release-320", "status": "done", "date": "2026-12-03", "title": "Версия 3.2.0 в системе сборки", "titleEn": "Version 3.2.0 in the build system"
+          "id": "engine-release-320",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Версия 3.2.0 в системе сборки",
+          "titleEn": "Version 3.2.0 in the build system"
         },
         {
           "id": "linux-release-validation",
@@ -4306,7 +4697,22 @@
           "text": "Упакованный MCP находит свои ресурсы и использует настроенные внешние шаблоны. Нативный пример сетевой сессии следует схеме правил актёров. На arm64 программный рендер проверяет запасной путь Vulkan. На Linux x64 остаётся проверка трассировки лучей.",
           "textEn": "Packaged MCP resolves its resources and uses the configured external templates. The native network session example follows the actor rules schema. On arm64 a software renderer tests the Vulkan fallback. Linux x64 keeps the ray tracing coverage."
         },
-        {"id": "renderbench-loading-screen", "status": "done", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup", "date": "2026-12-02"},
+        {
+          "id": "renderbench-loading-screen",
+          "status": "done",
+          "title": "Быстрый вход в музей",
+          "titleEn": "Faster museum startup",
+          "date": "2026-12-02"
+        },
+        {
+          "id": "aiversebuild-long-paths",
+          "status": "done",
+          "date": "2026-12-06",
+          "title": "Повторная Android-сборка в ту же папку на Windows",
+          "titleEn": "Repeated Android build into the same folder on Windows",
+          "text": "Вторая Android-сборка в тот же --out останавливалась с ошибкой remove_all: в старом Gradle-проекте есть пути длиннее 260 символов. Теперь aiversebuild в сборке MSVC удаляет такие папки через длинную форму пути \\\\?\\.",
+          "textEn": "A second Android build into the same --out stopped with a remove_all error: the old Gradle project holds paths over 260 characters. The MSVC build of aiversebuild now removes such folders through the \\\\?\\ long path form."
+        },
         {
           "id": "minimap-background-packaging",
           "status": "done",
@@ -4317,10 +4723,40 @@
           "text": "Загрузка логического изображения восстанавливает его из атласа; фон миникарты сохраняется в пакетах.",
           "textEn": "Logical image loading reconstructs atlas entries, preserving minimap backgrounds in packaged builds."
         },
-        {"id": "engine-brand-splash", "status": "done", "date": "2026-12-03", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
-        {"id": "web-demo-portable", "status": "done", "date": "2026-12-04", "title": "Переносимые веб-демо", "titleEn": "Portable web demos", "text": "Лифт, 3D-модель в интерфейсе и музей загружают ресурсы из своих веб-пакетов. Демо можно разместить в подпапке сайта.", "textEn": "The lift, UI model viewer and museum load assets from their web packages, including when hosted in a subdirectory."},
-        {"id": "aiverse-display-font", "status": "done", "date": "2026-12-05", "title": "Шрифт AIVERSE Display", "titleEn": "AIVERSE Display typeface", "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для AIVERSE.", "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for AIVERSE only."},
-        {"id": "site-brandbook", "status": "done", "text": "Брендбук и шаблоны логотипов для плагинов.", "textEn": "Brand guidelines and plugin logo templates.", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
+        {
+          "id": "engine-brand-splash",
+          "status": "done",
+          "date": "2026-12-03",
+          "title": "Заставка AIVERSE ENGINE при запуске",
+          "titleEn": "AIVERSE ENGINE startup animation"
+        },
+        {
+          "id": "web-demo-portable",
+          "status": "done",
+          "date": "2026-12-04",
+          "title": "Переносимые веб-демо",
+          "titleEn": "Portable web demos",
+          "text": "Лифт, 3D-модель в интерфейсе и музей загружают ресурсы из своих веб-пакетов. Демо можно разместить в подпапке сайта.",
+          "textEn": "The lift, UI model viewer and museum load assets from their web packages, including when hosted in a subdirectory."
+        },
+        {
+          "id": "aiverse-display-font",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Шрифт AIVERSE Display",
+          "titleEn": "AIVERSE Display typeface",
+          "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для AIVERSE.",
+          "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for AIVERSE only."
+        },
+        {
+          "id": "site-brandbook",
+          "status": "done",
+          "text": "Брендбук и шаблоны логотипов для плагинов.",
+          "textEn": "Brand guidelines and plugin logo templates.",
+          "date": "2026-12-03",
+          "title": "Брендбук и логотипы AIVERSE",
+          "titleEn": "AIVERSE brand guide and logos"
+        },
         {
           "id": "site-devlog-roadmap",
           "status": "done",
@@ -4483,6 +4919,25 @@
           "textEn": "With deferred shader builds and KHR_parallel_shader_compile a pipeline bind starts the program build and skips its draws until the driver is done, so the programs first used in one frame build at the same time and the frame does not freeze. One-shot passes (reflection probe baking, the cached sky shaft field) still wait for a linked program."
         },
         {
+          "id": "gl-program-delete-during-builds",
+          "status": "done",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "GL не удаляет программу, пока другие программы ещё собираются",
+          "titleEn": "GL does not delete a program while other programs are still building",
+          "text": "При фоновой сборке шейдеров (KHR_parallel_shader_compile) удалённая программа ждёт первого кадра, в котором ни одна программа не собирается. В настольном Chrome удаление во время сборки давало 12 ошибок glGetProgramiv при каждом запуске, и одна из них могла сорвать загрузку текстуры или высот ландшафта.",
+          "textEn": "With background shader builds (KHR_parallel_shader_compile) a deleted program waits for the first frame in which no program is building. In desktop Chrome a delete during builds gave 12 glGetProgramiv errors on every start, and one of them could fail a texture or terrain height upload."
+        },
+        {
+          "id": "macro-slab-shader-scope",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Шейдер прозрачной пластины MACRO снова компилируется",
+          "titleEn": "The MACRO transparent slab shader compiles again",
+          "text": "Освещённая часть шейдера модели теперь в отдельном блоке, и вставка пластины после тонального шага обращалась к его переменным (V, L, sun, env и другим) вне их области видимости: GLSL не компилировался. Вставка копирует эти значения в конце освещённого блока и читает копии. У неосвещённых подматериалов эффекта пластины нет. GLSL и MSL изменены одинаково.",
+          "textEn": "The lit part of the model shader is now a separate block, and the slab code after the tone step used its variables (V, L, sun, env and others) out of scope, so the GLSL did not compile. The injection now copies these values at the end of the lit block and reads the copies. Unlit sub-materials get no slab effect. GLSL and MSL get the same change."
+        },
+        {
           "id": "strata-debug-view-gcc-warning",
           "status": "done",
           "date": "2026-12-05",
@@ -4611,8 +5066,20 @@
           "text": "Проверять размер буфера деформации до выделения.",
           "textEn": "The vertex byte count uses a wide intermediate on every architecture."
         },
-        {"id": "render-frame-perf", "status": "done", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing", "date": "2026-12-02"},
-        {"id": "model-virtual-texture-streaming", "status": "done", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures", "date": "2026-12-02"},
+        {
+          "id": "render-frame-perf",
+          "status": "done",
+          "title": "Тени и время кадра в музее",
+          "titleEn": "Museum shadows and frame timing",
+          "date": "2026-12-02"
+        },
+        {
+          "id": "model-virtual-texture-streaming",
+          "status": "done",
+          "title": "Стриминг текстур музейных материалов",
+          "titleEn": "Streaming museum material textures",
+          "date": "2026-12-02"
+        },
         {
           "status": "done",
           "date": "2026-12-02",
@@ -4886,7 +5353,6 @@
           "textEn": "The preview and build order use the same cells. The game checks that the site is still free before construction starts.",
           "date": "2026-12-03"
         },
-        
         {
           "status": "done",
           "date": "2026-11-23",
@@ -5046,7 +5512,6 @@
           "text": "Отдельная модель портрета, заданный цвет фона или цвет владельца.",
           "textEn": "Separate portrait model, authored background or owner color."
         },
-        
         {
           "id": "universal-ai",
           "status": "in-progress",

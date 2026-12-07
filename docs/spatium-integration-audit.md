@@ -39,3 +39,7 @@ This is a reviewed-path ledger, not exhaustive inventory. Run `tools/spatial/aud
 6. Only after owner review and all gates, squash the final feature into main according to AGENTS.md. Do not fast-forward or regular-merge feature history.
 
 No tests or merge-tree probe were executed by this connector session.
+
+## Stage 38A — exact tree integration
+
+Complete tree comparison supersedes the earlier capped feature file list. At feature `7d050cb61b95907b838d1fe6edc1f65e9b1c1ccc` and the same main snapshot: 249 feature-only paths, 147 main-only paths, nine distinct overlaps. Main-only paths transferred by exact Git object identity; five textual patches validated against common ancestor and applied by unique complete context. JSON policies and devlog merged structurally. STRATA Web shader payload changes reconciled with SPATIUM's dynamic shader variants by Web-only stubs while retaining native bodies. Candidate lives on a separate integration branch with both parents; original feature and main remain unchanged. No native test or merged-tree quick-gate evidence yet.
