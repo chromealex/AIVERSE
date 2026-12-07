@@ -176,7 +176,8 @@
       "evidence": [
         "docs/evidence/markup/stage12ia-history.log",
         "docs/evidence/markup/stage12ib1-outcome.log",
-        "docs/evidence/markup/stage12ib2-comparison.log"
+        "docs/evidence/markup/stage12ib2-comparison.log",
+        "docs/evidence/markup/stage12ic2a-agent-journal.log"
       ]
     },
     "graphs": {
@@ -238,7 +239,8 @@
         "docs/evidence/markup/stage12ib1-outcome.log",
         "docs/evidence/markup/stage12ib2-comparison.log",
         "docs/evidence/markup/stage12ib3-standalone-history.log",
-        "docs/evidence/markup/stage12ic1-agent-review.log"
+        "docs/evidence/markup/stage12ic1-agent-review.log",
+        "docs/evidence/markup/stage12ic2a-agent-journal.log"
       ]
     },
     "handoff": {
