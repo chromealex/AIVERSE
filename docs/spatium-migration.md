@@ -35,6 +35,10 @@ WaterQueryIndex now uses the shared integer Bvh2D with four entries per leaf and
 
 CaveSnapshotSpatialIndex now uses shared BudgetedPointBvh<3,uint32_t> for both stamps and entrances, retaining separate posting budgets, exact overflow AABB pruning, whole-cell local candidates, source ordinal IDs, immutable snapshot identity/revision and original conservative influence bounds. Integer max/min reduction and separate Carve/Fill passes unchanged; existing indexed SDF consumers inherit the migration. dirtyCaveChunks now shares checked bounded integer range enumeration, preserving half-open region semantics and X-fastest order. Actual standalone field/ray/mesh parity passes GCC/Clang and sanitizers. Full native planet/streaming/nav/editor/GPU acceptance pending. Terrain foliage exclusion, terrain streaming and other TerraWeave-specific indices remain candidate migration work.
 
+## Stage 17 — TerraWeave building exclusion, scatter and residency
+
+Rectangular building exclusion uses BudgetedPointBuckets<2> with short-circuit anyCandidate; 64 m cells, 256 postings per building, new 4,000,000 total posting cap with conservative global fallback. Exact half-open contains, road and polygon predicates unchanged. Road/polygon indexing is deliberately deferred because existing degenerate polygon edges can accept points outside their geometric AABB; changing their behavior is a separate owner-reviewed fix. TerraWeave scatter, terrain planner and synchronous/asynchronous forest residency plus recruited presentation share checked integer range traversal. Existing deterministic seed/order, terrain tile scoring, hysteresis, grass snap, worker scheduling and owner boundaries unchanged. Standalone actual mask/scatter/streaming parity fixture passes. ForestScene RHI compilation and native integration remain unverified. Other forest selection indices, specialized terrain queries and planetary owner integration remain candidate work.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
