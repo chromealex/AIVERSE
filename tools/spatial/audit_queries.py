@@ -2,11 +2,12 @@
 """Inventory first-party spatial-query candidates; not a semantic completeness proof."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 
-SCOPES = ("engine", "libraries", "apps", "examples", "sdk", "plugins", "tools", "tests")
+SCOPES = ("engine", "libraries", "apps", "examples", "sdk", "plugins", "tools", "tests", "skills")
 SOURCE_SUFFIXES = {".h", ".hpp", ".hh", ".inl", ".inc", ".c", ".cc", ".cpp",
                    ".cxx", ".m", ".mm", ".metal", ".glsl", ".msl", ".vert",
                    ".frag", ".comp", ".py", ".ts", ".tsx", ".rs", ".lua", ".cmake"}
@@ -38,10 +39,11 @@ def scan(root, pattern):
             continue
         file = Path(path)
         if file.suffix not in SOURCE_SUFFIXES and file.name != "CMakeLists.txt" and not (
-            path == "libraries/catalog.json"
+            path in ("libraries/catalog.json", "skills/catalog.json")
         ):
             continue
-        rows.append({"path": path, "line": int(number), "text": snippet.strip()[:240]})
+        tokens = sorted({match.group(0) for match in re.finditer(pattern, snippet)})
+        rows.append({"path": path, "line": int(number), "tokens": tokens})
     return rows
 
 
@@ -64,7 +66,7 @@ def main():
     else:
         for kind, rows in (("legacy", legacy), ("candidate", candidates)):
             for row in rows:
-                print(f"{kind}: {row['path']}:{row['line']}: {row['text']}")
+                print(f"{kind}: {row['path']}:{row['line']}: {\", \".join(row['tokens'])}")
         print(f"SPATIUM audit: {len(legacy)} legacy references, {len(candidates)} candidate matches")
     return int(args.check_legacy_includes and bool(legacy))
 
