@@ -1430,6 +1430,12 @@ void Renderer3D::renderSunVsmCasterPages() {
     // replay. A rejected lease simply leaves conventional receivers active.
     if(sunVsmBorrowRequested_){if(localVsmCasterPages_)localVsmCasterPages_->suspend();return;}
     if(!sunVsmCasterPages_)return;
+    if(sunVsmSecondaryFeedbackPrepared_&&!sunVsmCasterRequested_&&!localVsmCasterRequested_&&
+       dev_&&sunVsmCasterPages_->sameFenceOwner(*dev_)){
+        if(localVsmCasterPages_)localVsmCasterPages_->suspend();
+        sunVsmLightingStats_.secondaryFeedbackPreservedPrimary=true;
+        return;
+    }
     const bool common=sunVsmCasterRequested_&&geometryMainView_&&!auxiliaryModelPass_&&
         !sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&sunVsmAudience_.layers==visibilityMask_&&
         quality_==ShadowQuality::High;

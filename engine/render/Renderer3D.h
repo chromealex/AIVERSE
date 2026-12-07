@@ -891,7 +891,7 @@ public:
         uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
         uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
         uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
-        bool borrowedPages=false;
+        bool borrowedPages=false,secondaryFeedbackPreservedPrimary=false;
         size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
         size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
     };

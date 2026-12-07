@@ -489,6 +489,11 @@ public:
     SunVsmCasterRoster& roster(){return roster_;}
     const SunVsmCasterRoster& roster()const{return roster_;}
     const SunVsmCasterPageStats& stats()const{return stats_;}
+    // Only the same-fence primary owner may survive an explicit receiver-only
+    // replay. Do not retain history across arbitrary unrequested frames.
+    bool sameFenceOwner(const gfx::Device& d)const noexcept{
+        return atlasDevice_==&d&&lastFence_&&lastFence_==d.gpuSubmissionFence();
+    }
     bool update(gfx::Device& d,const SunVsmProjection& p,const SunVsmFrame& f,
                 const SunVsmWorldBounds& envelope,std::span<const SunVsmRequest> requests,
                 bool complete,const Draw& draw,bool split=false,int pageJobs=kSunVsmMaxPageJobs,

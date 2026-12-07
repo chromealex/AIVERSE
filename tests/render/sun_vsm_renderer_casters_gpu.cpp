@@ -332,6 +332,7 @@ struct Fixture {
                 renderer.drawModel(fixed);
                 renderer.render(output,&prisma);
                 AIVERSE_TEST_CHECK(!renderer.sunVsmLightingStats().requested);
+                if(ready)AIVERSE_TEST_CHECK(renderer.sunVsmLightingStats().secondaryFeedbackPreservedPrimary);
                 renderer.resolvePrisma();gpu.endPass();
                 AIVERSE_TEST_CHECK(gpu.gpuHealthy());
             }

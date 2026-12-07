@@ -202,12 +202,15 @@ public:
     // again. The host must disable automatic renderer LOD and GPU selection
     // and prove resource lifetime and completeness of all other caster owners.
     // Not a certificate, and not a replacement for default colour replay.
-    bool submitFinalizedModels(Renderer3D& renderer)const {
-        const auto policy=renderer.modelRenderPolicyOverrides();
+    bool canSubmitFinalizedModels(const Renderer3D::ModelRenderPolicyOverrides& policy)const {
         if(dropped_||policy.lod||policy.multiDraw||policy.gpuAuthored)return false;
         // Explicit GPU view selections are never portable to another camera.
         for(const auto& e:entries_)if(e.draw.gpuIndexed.valid()||
             !e.draw.gpuIndexedPrimitives.empty()||!e.draw.gpuShadowPrimitives.empty())return false;
+        return true;
+    }
+    bool submitFinalizedModels(Renderer3D& renderer)const {
+        if(!canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides()))return false;
         forEach([&](const ModelDraw& d){renderer.drawModel(d);});return true;
     }
     void submitGeometry(Renderer3D& renderer)const {
