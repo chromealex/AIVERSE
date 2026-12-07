@@ -290,6 +290,7 @@ export interface StudioMarkupHistoryResult {
   captureId?:string;recheckReviewId?:string;recheckImage?:string;recheckText?:string;recheckProvenance?:StudioMarkupRecheckProvenance;
 }
 export interface StudioMarkupResult {
+  drawingEvents?:StudioPanelInputEvent[];drawingFocused?:false;
   active:boolean;ready:boolean;error?:string;lease?:string;epoch?:string;serial?:string;tick?:string;revision?:string;
   width?:number;height?:number;image?:string;previewId?:string;text?:string;message?:string;
   history?:StudioMarkupHistoryEntry[];historyId?:string;historySurface?:'game'|'scene';
@@ -736,6 +737,7 @@ export interface StudioParams {
     {action:'historyRecheckSave';historyId:string;agentRunId:string;captureId:string;recheckReviewId:string;verdict:StudioMarkupVisualVerdict});
   'studio.gameMarkup': {action:'start';expectedProject:string;expectedEpoch:string}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
+    | (StudioMarkupScope & {action:'drawingInput';frameEpoch:string;serial:string;samples:StudioPanelInputSample[]})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})
     | (StudioMarkupScope & {action:'historyList'})
     | (StudioMarkupScope & {action:'historyOpen'|'historyDelete';historyId:string})
@@ -750,6 +752,7 @@ export interface StudioParams {
     | (StudioMarkupScope & {action:'historySaveOutcome';mode:'metadata'|'comparison';outcomeReviewId?:string});
   'studio.sceneMarkup': {action:'start';expectedProject:string;expectedEpoch:string;document:StudioGraphDocumentScope}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
+    | (StudioMarkupScope & {action:'drawingInput';frameEpoch:string;serial:string;samples:StudioPanelInputSample[]})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})
     | (StudioMarkupScope & {action:'historyList'})
     | (StudioMarkupScope & {action:'historyOpen'|'historyDelete';historyId:string})

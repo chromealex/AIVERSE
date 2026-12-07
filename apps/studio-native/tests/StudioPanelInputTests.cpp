@@ -110,5 +110,38 @@ int main(){
         AIVERSE_TEST_CHECK(host.size()==StudioPanelInputOwners::maxOwners);
         host.closeSender(3);AIVERSE_TEST_CHECK(host.size()<StudioPanelInputOwners::maxOwners);
     }
-    std::cout<<"studio panel input: select, drag, cancel, pan, zoom, hover, keys, focus, rebinding, host owners\n";
+    {   // Precise drawing mode is independent of normal selection threshold.
+        I in;
+        auto events=in.apply({at(1,1,1),at(1.5,1.5,1),at(2,2)},true);
+        AIVERSE_TEST_CHECK((kinds(events)==V{"dragStart","drag","dragEnd"}));
+        AIVERSE_TEST_CHECK(events[0].x==1&&events[1].x==1.5&&events[2].x==2);
+        I::Sample noPoint;noPoint.buttons=1;
+        AIVERSE_TEST_CHECK(in.apply({noPoint,at(2,2)},true).empty());
+    }
+    {   // Native MARKUP scope, neutral handshake, stale frame and focus refusal.
+        StudioMarkupPanelInput input;
+        const aiverse::markup::FrameKey a{1,2,640,480},b{1,3,640,480};
+        input.start(7,"lease",{});
+        auto request=[](int serial,const char* samples){
+            return aiverse::Json::parse(std::string(R"({"frameEpoch":"1","serial":")")+std::to_string(serial)+R"(","samples":)"+samples+"}");
+        };
+        auto press=request(2,R"([{"cancel":false,"x":2,"y":2,"buttons":1}])");
+        auto blocked=input.handle(7,true,"lease",a,press);
+        AIVERSE_TEST_CHECK(blocked["drawingEvents"].size()==1&&blocked["drawingEvents"][0].getStr("kind")=="dragCancel");
+        auto begin=input.handle(7,true,"lease",a,request(2,R"([{"cancel":true},{"cancel":false,"x":2,"y":2,"buttons":1}])"));
+        AIVERSE_TEST_CHECK(begin["drawingEvents"].size()==1&&begin["drawingEvents"][0].getStr("kind")=="dragStart");
+        bool rejected=false;try{input.handle(8,true,"lease",a,press);}catch(const std::runtime_error&){rejected=true;}AIVERSE_TEST_CHECK(rejected);
+        rejected=false;try{input.handle(7,true,"wrong",a,press);}catch(const std::runtime_error&){rejected=true;}AIVERSE_TEST_CHECK(rejected);
+        rejected=false;try{input.handle(7,true,"lease",b,press);}catch(const std::runtime_error&){rejected=true;}AIVERSE_TEST_CHECK(rejected);
+        auto blurred=input.handle(7,false,"lease",a,press);
+        AIVERSE_TEST_CHECK(!blurred.getBool("drawingFocused",true)&&blurred["drawingEvents"].size()==0);
+        auto held=input.handle(7,true,"lease",a,press);
+        AIVERSE_TEST_CHECK(held["drawingEvents"].size()==1&&held["drawingEvents"][0].getStr("kind")=="dragCancel");
+        auto next=input.handle(7,true,"lease",b,request(3,R"([{"cancel":true},{"cancel":false,"x":4,"y":5,"buttons":1},{"cancel":false,"x":5,"y":6,"buttons":0}])"));
+        AIVERSE_TEST_CHECK(next["drawingEvents"].size()==3&&next["drawingEvents"][0].getStr("kind")=="dragCancel"&&
+            next["drawingEvents"][1].getStr("kind")=="dragStart"&&next["drawingEvents"][2].getStr("kind")=="dragEnd");
+        input.retire(7);
+        rejected=false;try{input.handle(7,true,"lease",b,request(3,"[]"));}catch(const std::runtime_error&){rejected=true;}AIVERSE_TEST_CHECK(rejected);
+    }
+    std::cout<<"studio panel input: select, drag, cancel, pan, zoom, hover, keys, focus, rebinding, host owners, MARKUP scope\n";
 }

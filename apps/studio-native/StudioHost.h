@@ -418,6 +418,7 @@ private:
     StudioPreviewWebOwners previewWebOwners_;
     StudioPreviewPackageScopes previewPackageScopes_;
     StudioPanelInputOwners panelInputOwners_; // 2D Studio Web panels, one InputFlow per viewport
+    StudioMarkupPanelInput gameMarkupDrawing_,sceneMarkupDrawing_;
     bool panelInputProfileLoaded_=false;
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;

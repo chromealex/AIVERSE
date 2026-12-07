@@ -42,13 +42,13 @@ tests=(session ui_coverage alpha_stats reactive_stats post_execution studio_capt
        agent_journal fresh_recheck shortcut_input drawing_input agent_review history frame_delivery native_identity
        reviewed_draft object_authority object_outcome object_transaction refresh scene_capture
        edits redact clip repro)
-targets=(aiverse_studio aiversemcp aiverse_markup_opaque_metal aiverse_studio_scene_capture_generation_tests)
+targets=(aiverse_studio aiversemcp aiverse_markup_opaque_metal aiverse_studio_scene_capture_generation_tests aiverse_studio_panel_input_tests)
 for test in "${tests[@]}"; do targets+=("aiverse_markup_${test}_tests"); done
 cmake --build "$build" --config Debug --parallel "$jobs" --target "${targets[@]}"
 # Use a unique report so stale successful JUnit output cannot mask a failed run.
 report_dir="$(mktemp -d "$root/acceptance.XXXXXX")"
 ctest --test-dir "$build" -C Debug --output-on-failure --no-tests=error \
-    --output-junit "$report_dir/markup.xml" -R '^(markup_.*|studio_scene_capture_generation)$' \
+    --output-junit "$report_dir/markup.xml" -R '^(markup_.*|studio_scene_capture_generation|studio_panel_input)$' \
     -E '^markup_opaque_vulkan$'
 # CTest can succeed with skipped GPU cases. Require each expected case actually passed.
 python3 - "$report_dir/markup.xml" "${tests[@]}" <<'PY'
@@ -56,7 +56,7 @@ import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 cases = {case.attrib['name']: case for case in root.iter('testcase')}
-required = {'markup_' + name for name in sys.argv[2:]} | {'markup_opaque_metal', 'studio_scene_capture_generation'}
+required = {'markup_' + name for name in sys.argv[2:]} | {'markup_opaque_metal', 'studio_scene_capture_generation', 'studio_panel_input'}
 failed = sorted(name for name in required if name not in cases or
                 cases[name].get('status') in ('notrun', 'disabled', 'skipped') or
                 any(cases[name].find(tag) is not None for tag in ('failure', 'error', 'skipped')))

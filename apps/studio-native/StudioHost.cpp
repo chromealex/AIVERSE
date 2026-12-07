@@ -1082,6 +1082,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
     }
     sceneNavigation_.cancelMotion();scenePadIndex_=-1;scenePadTime_=0;
     markupFreshRecheck_.clear();markupFreshArmReview_.clear();markupRecheckReview_.clear();markupRetentionReview_.clear();
+    gameMarkupDrawing_.clear();sceneMarkupDrawing_.clear();
     projectLoading_ = true;
     ++packageProjectEpoch_;
     cancelSpectraCapture(); // invalidate old project callbacks before opening
@@ -1156,6 +1157,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     buildingGraphOverlayScene_=0;rebuildOverlay();
     session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});
     clearPlayReviews();
+    gameMarkupDrawing_.clear();
     markupFreshRecheck_.cancelCapture("game");
     gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
@@ -1176,6 +1178,7 @@ void StudioHost::startGame(const StudioGameLaunch& plan) {
     gameFrameTime_ = 0;
 }
 void StudioHost::stopGame() {
+    gameMarkupDrawing_.clear();
     markupFreshRecheck_.cancelCapture("game");
     gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
@@ -1235,6 +1238,7 @@ void StudioHost::restartGame() {
         throw std::runtime_error("Select a player on the current map before restarting");
     auto plan=studioGameLaunch(session_->workspace(),old.map.has_value(),old.localSeat);
     plan.camera=old.camera;
+    gameMarkupDrawing_.clear();
     markupFreshRecheck_.cancelCapture("game");
     gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
@@ -1298,7 +1302,7 @@ void StudioHost::tickGame() {
     gameFrameTime_ = now;
     if (!game_) {gameMarkupPreview_.reset();session_->setBuildingGraphReader({});session_->setBuildingModuleReader({});return;}
     game_->pollMarkupCapture();
-    if(!game_->markupActive())markupFreshRecheck_.cancelCapture("game");
+    if(!game_->markupActive()){gameMarkupDrawing_.clear();markupFreshRecheck_.cancelCapture("game");}
 #if !defined(NDEBUG)
     if(!game_->markupActive()||(gameMarkupScope_&&gameMarkupScope_->runtimeEpoch!=game_->runtimeEpoch()))
         gameMarkupScope_.reset();
@@ -5366,6 +5370,7 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
 
 // Methods the host answers itself (windows, native views, game, dialogs). False: StudioSession's.
 void StudioHost::closeSceneMarkup() {
+    sceneMarkupDrawing_.clear();
     markupFreshRecheck_.cancelCapture("scene");
     if(!sceneMarkup_)return;
     const auto pending=sceneMarkup_->readback;
@@ -5463,6 +5468,11 @@ Json StudioHost::sceneMarkupCommand(const Json& params,StudioPreviewWebOwners::V
         const double now=platform_.now();
         sceneMarkup_=SceneMarkupSession{document,std::to_string(++sceneMarkupSerial_),now+5,now+15,pending,{},{},std::move(selection)};
         sceneMarkupError_.clear();
+        if(!panelInputProfileLoaded_){
+            panelInputProfileLoaded_=true;
+            if(!loadPanelInputProfile(panelInputOwners_))platform_.log("Invalid Studio panel input profile; using defaults");
+        }
+        sceneMarkupDrawing_.start(sender,sceneMarkup_->lease,panelInputOwners_.profile());
         (void)markupFreshRecheck_.begin(sender,senderFocused,session_->workspace().project.dir,"scene",sceneMarkup_->lease,now);
     } else {
         const auto lease=params.getStr("lease");
@@ -5479,7 +5489,11 @@ Json StudioHost::sceneMarkupCommand(const Json& params,StudioPreviewWebOwners::V
             if(!sceneMarkup_->frame)throw std::runtime_error("Scene MARKUP frame not ready");
             const auto& frame=*sceneMarkup_->frame;
             auto& cache=sceneMarkup_->preview;
-            if(action=="frame"||action=="preview") {
+            if(action=="drawingInput"){
+                if(params.getStr("expectedProject")!=session_->workspace().project.dir)
+                    throw std::runtime_error("MARKUP drawing project changed");
+                result=sceneMarkupDrawing_.handle(sender,senderFocused,lease,frame.image.key,params);
+            }else if(action=="frame"||action=="preview") {
                 std::vector<markup::Stroke> strokes;
                 std::optional<StudioMarkupDraft> draft;
                 if(action=="preview") {
@@ -5637,6 +5651,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         }
         const auto profile=StudioPanelInput::keyboardProfile(selected);
         if(!panelInputOwners_.applyProfile(profile))throw std::invalid_argument("Panel keys must be distinct");
+        gameMarkupDrawing_.setProfile(profile);sceneMarkupDrawing_.setProfile(profile);
         panelInputProfileLoaded_=true;
         if(!platform::enhanced_config::saveProfileFile(panelInputProfilePath(),profile))
             throw std::runtime_error("Could not save Studio panel input profile");
@@ -6672,6 +6687,11 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             if(!game_->beginMarkupCapture())
                 throw std::runtime_error(game_->markupCaptureError().empty()?"MARKUP is already active. Close it or wait for its lease to expire.":game_->markupCaptureError());
             gameMarkupPreview_.reset();
+            if(!panelInputProfileLoaded_){
+            panelInputProfileLoaded_=true;
+            if(!loadPanelInputProfile(panelInputOwners_))platform_.log("Invalid Studio panel input profile; using defaults");
+        }
+            gameMarkupDrawing_.start(sender,game_->markupLease(),panelInputOwners_.profile());
             (void)markupFreshRecheck_.begin(sender,senderFocused,session_->workspace().project.dir,"game",game_->markupLease(),platform_.now());
 #if !defined(NDEBUG)
             gameMarkupScope_.reset();
@@ -6699,6 +6719,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 throw std::runtime_error("MARKUP lease expired or changed");
             }
             if(action=="close") {
+                gameMarkupDrawing_.clear();
                 markupFreshRecheck_.cancelCapture("game");
                 gameMarkupPreview_.reset();
 #if !defined(NDEBUG)
@@ -6859,7 +6880,9 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 if(action!="status") {
                     const auto* frame=game_->markupFrame();
                     if(!frame)throw std::runtime_error("MARKUP frame is not ready");
-                    if(action=="refresh") {
+                    if(action=="drawingInput"){
+                        result=gameMarkupDrawing_.handle(sender,senderFocused,lease,frame->key,params);
+                    }else if(action=="refresh") {
                         if(!params["serial"].isString()||!params["tick"].isString()||
                            !game_->refreshMarkupCapture(params.getStr("serial"),params.getStr("tick")))
                             throw std::runtime_error("Same-tick refresh unavailable or frame changed");
@@ -7476,6 +7499,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
     previewPackageScopes_.forgetDestroyed(sender);
 }
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
+    gameMarkupDrawing_.retire(sender);sceneMarkupDrawing_.retire(sender);
     markupAgentReview_.retire(sender);
     markupRecheckReview_.retire(sender);
     markupFreshArmReview_.retire(sender);markupFreshRecheck_.retire(sender);markupRetentionReview_.retire(sender);
