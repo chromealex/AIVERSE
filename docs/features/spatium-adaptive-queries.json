@@ -92,7 +92,12 @@
     "tests/libraries/spatium_budgeted_buckets.cpp",
     "tests/physis_spatial_index_test.cpp",
     "skills/world/aiverse-physis/SKILL.md",
-    "docs/agent-handoffs/spatium-stage14-physis.md"
+    "docs/agent-handoffs/spatium-stage14-physis.md",
+    "engine/world/nereid/NereidQueryIndex.h",
+    "tests/ecs_nereid_query_index_test.cpp",
+    "tests/libraries/spatium_water_bvh.cpp",
+    "skills/gameplay/aiverse-nereid-water/SKILL.md",
+    "docs/agent-handoffs/spatium-stage15-nereid.md"
   ],
   "traits": {
     "editable": false,
@@ -112,7 +117,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending. Stage 11: engine-owned integer primitives, EVOLVE deterministic adapter and shared legacy-compatible View frustum predicates; audit remaining first-party consumers. Stage 12: canonical ordered dense bucket backend with GameCore planar/spherical adapter and crowd candidate-window reuse. Ordered dense backend and GameCore/MechCrowd source migration implemented. Other consumer migration and complete checkout audit pending. Stage 13: reuse shared ordered sparse cell backend for SpatialWorld fixed-point collision queries; preserve triangle/box narrow phase and generation protocol. Stage 13 shared ordered sparse cell policy and actual SpatialWorld source migration implemented; narrow phase and vendor physics remain existing owners. Stage 14: migrate PHYSIS typed field candidate bins to shared budgeted ordinal bucket backend; preserve ECS snapshot and exact force policies. Stage 14 shared budgeted ordinal point candidates and PHYSIS typed field index source migration implemented. Exact PHYSIS policies and owner snapshots remain unchanged.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending. Stage 11: engine-owned integer primitives, EVOLVE deterministic adapter and shared legacy-compatible View frustum predicates; audit remaining first-party consumers. Stage 12: canonical ordered dense bucket backend with GameCore planar/spherical adapter and crowd candidate-window reuse. Ordered dense backend and GameCore/MechCrowd source migration implemented. Other consumer migration and complete checkout audit pending. Stage 13: reuse shared ordered sparse cell backend for SpatialWorld fixed-point collision queries; preserve triangle/box narrow phase and generation protocol. Stage 13 shared ordered sparse cell policy and actual SpatialWorld source migration implemented; narrow phase and vendor physics remain existing owners. Stage 14: migrate PHYSIS typed field candidate bins to shared budgeted ordinal bucket backend; preserve ECS snapshot and exact force policies. Stage 14 shared budgeted ordinal point candidates and PHYSIS typed field index source migration implemented. Exact PHYSIS policies and owner snapshots remain unchanged. Stage 15: shared integer BVH visitor and NEREID finite-water broadphase migration; preserve exact candidate reduction and read-phase lifetime.",
       "evidence": []
     },
     "architecture": {
