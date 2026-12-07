@@ -2028,13 +2028,16 @@ struct TerrainRenderer::SunVsmTerrainReceipt {
     const Renderer3D* renderer=nullptr;
     const gfx::Device* device=nullptr;
     uint64_t revision=0,fence=0;
-    bool beforeFrame=false;
+    uint64_t expectedRevision=0;
+    bool stagedCandidate=false;
     std::vector<SunVsmCasterDraw> draws;
 };
 
 std::shared_ptr<const TerrainRenderer::SunVsmTerrainReceipt>
-TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid& g,bool beforeFrame)const{
-    if((!frameFieldsPrepared_&&!beforeFrame)||(beforeFrame&&!sunVsmDryResidentTerrain())||!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
+TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid& g,
+        bool beforeFrame,const PreparedFrame* candidate)const{
+    if((!frameFieldsPrepared_&&!beforeFrame)||(beforeFrame&&!sunVsmDryResidentTerrain())||
+       (beforeFrame&&!candidate&&detailOn_)||!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
        (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
        !r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
        !mapMatches(g.w,g.h)||mapW_<=0||mapH_<=0||lodLevels_<=0||
@@ -2049,7 +2052,21 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
     if(!fence)return {};
     auto receipt=std::make_shared<SunVsmTerrainReceipt>();
     receipt->renderer=&r;receipt->device=dev_;receipt->revision=publicationRevision_;receipt->fence=fence;
-    receipt->beforeFrame=beforeFrame;
+    if(beforeFrame&&publicationRevision_==std::numeric_limits<uint64_t>::max())return {};
+    receipt->expectedRevision=publicationRevision_+uint64_t(beforeFrame);
+    receipt->stagedCandidate=candidate!=nullptr;
+    if(candidate){
+        if(candidate->owner_!=this||candidate->device_!=dev_||candidate->committed_||
+           candidate->revision_!=publicationRevision_||candidate->lods_.size()>16)return {};
+        for(size_t i=0;i<candidate->lods_.size();++i){
+            const auto& item=candidate->lods_[i];
+            if(item.chunk>=chunks_.size()||item.level>=chunks_[item.chunk].lods.size()||
+               chunks_[item.chunk].lods[item.level].indexCount||!item.mesh.indexCount||
+               !item.mesh.sunVsmMorphBounds||!item.mesh.sunVsmUploadGeneration)return {};
+            for(size_t j=0;j<i;++j)if(candidate->lods_[j].chunk==item.chunk&&
+                candidate->lods_[j].level==item.level)return {};
+        }
+    }
     receipt->draws.reserve(chunks_.size()+1);
     const auto add=[&](const Lod& lod,const SunVsmTerrainMorphState& morph,uint64_t instance){
         if(!lod.sunVsmMorphBounds||!lod.sunVsmUploadGeneration||!lod.vertexCount||!lod.indexCount||
@@ -2077,11 +2094,16 @@ TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid&
            !sunVsmFinitePoint(chunk.bmin)||!sunVsmFinitePoint(chunk.bmax)||
            chunk.bmin.x>chunk.bmax.x||chunk.bmin.y>chunk.bmax.y||chunk.bmin.z>chunk.bmax.z)return {};
         const auto choice=sunVsmTerrainLodChoice(eye,chunk.bmin,chunk.bmax,lodLevels_,range);
+        const auto meshAt=[&](int level)->const Lod&{
+            if(candidate)for(const auto& item:candidate->lods_)
+                if(item.chunk==i&&item.level==size_t(level))return item.mesh;
+            return chunk.lods[size_t(level)];
+        };
         const int k=sunVsmTerrainResidentLevel(choice.level,lodLevels_,[&](int level){
-            return chunk.lods[size_t(level)].indexCount!=0;
+            return meshAt(level).indexCount!=0;
         });
         if(k<0||(!detailOn_&&k!=choice.level)||
-           !add(chunk.lods[size_t(k)],choice.morph,uint64_t(i)+1))return {};
+           !add(meshAt(k),choice.morph,uint64_t(i)+1))return {};
     }
     return receipt;
 }
@@ -2098,7 +2120,7 @@ bool TerrainRenderer::appendSunVsmPreparedTerrainBounds(
 }
 
 bool TerrainRenderer::sunVsmDryResidentTerrain()const noexcept{
-    return built_&&look_.render&&mapSurfaceEnabled_&&!detailOn_&&!hasWater_&&
+    return built_&&look_.render&&mapSurfaceEnabled_&&!hasWater_&&
         !water_.indexCount&&!nereidWater_&&!authoredWater_;
 }
 bool TerrainRenderer::appendSunVsmNextTerrainBounds(
@@ -2112,18 +2134,52 @@ bool TerrainRenderer::appendSunVsmNextTerrainBounds(
     }catch(...){return envelope.reject();}
 }
 
+bool TerrainRenderer::appendSunVsmCandidateBoundsImpl(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g,
+        const TerrainRenderer& source,const PreparedFrame& frame,uint64_t commitCount)const{
+    sunVsmTerrainReceipt_.reset();
+    try{
+        if(!dev_||source.dev_!=dev_||!commitCount||
+           publicationRevision_>std::numeric_limits<uint64_t>::max()-commitCount)return envelope.reject();
+        auto captured=source.captureSunVsmPreparedTerrain(r,g,true,&frame);
+        if(!captured||!source.appendSunVsmResidentTerrainBounds(envelope,r))return envelope.reject();
+        // Include newly staged fine meshes in the stable source envelope.
+        for(const auto& item:frame.lods_)
+            if(!item.mesh.sunVsmMorphBounds||!envelope.append(*item.mesh.sunVsmMorphBounds))
+                return envelope.reject();
+        auto receipt=std::make_shared<SunVsmTerrainReceipt>(*captured);
+        receipt->revision=publicationRevision_;
+        receipt->expectedRevision=publicationRevision_+commitCount;
+        sunVsmTerrainReceipt_=std::move(receipt);
+        return true;
+    }catch(...){return envelope.reject();}
+}
+bool TerrainRenderer::appendSunVsmFrameCandidateBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g,
+        const std::shared_ptr<PreparedFrame>& candidate)const{
+    sunVsmTerrainReceipt_.reset();
+    if(!candidate)return envelope.reject();
+    return appendSunVsmCandidateBoundsImpl(envelope,r,g,*this,*candidate,1);
+}
+bool TerrainRenderer::appendSunVsmMapCandidateBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g,
+        const std::shared_ptr<PreparedMap>& candidate)const{
+    sunVsmTerrainReceipt_.reset();
+    if(!candidate||candidate->owner_!=this||candidate->device_!=dev_||candidate->committed_||
+       candidate->revision_!=publicationRevision_||!candidate->staged_||!candidate->frame_)
+        return envelope.reject();
+    return appendSunVsmCandidateBoundsImpl(envelope,r,g,*candidate->staged_,*candidate->frame_,2);
+}
+
 bool TerrainRenderer::submitSunVsmPreparedTerrainSources(Renderer3D& r,const MapGrid& g)const{
     const auto receipt=std::exchange(sunVsmTerrainReceipt_,{});
     if(!r.wantsSunVsmCasterSources())return false;
     const auto reject=[&](){r.rejectSunVsmCasterSource();return false;};
     if(!receipt||receipt->renderer!=&r||receipt->device!=dev_||!dev_||
        receipt->fence!=dev_->gpuSubmissionFence())return reject();
-    if(receipt->beforeFrame){
-        // Exactly one ordinary frame commit may publish dynamic/vision
-        // textures. No topology or detail admission via this bridge.
-        if(!sunVsmDryResidentTerrain()||receipt->revision==std::numeric_limits<uint64_t>::max()||
-           publicationRevision_!=receipt->revision+1)return reject();
-    }else if(receipt->revision!=publicationRevision_)return reject();
+    if(publicationRevision_!=receipt->expectedRevision||
+       ((receipt->stagedCandidate||receipt->revision!=receipt->expectedRevision)&&
+        !sunVsmDryResidentTerrain()))return reject();
     try {
         const auto current=captureSunVsmPreparedTerrain(r,g);
         if(!current||current->draws.size()!=receipt->draws.size())return reject();

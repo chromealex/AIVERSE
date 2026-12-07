@@ -130,6 +130,7 @@ public:
     void setTopologyPreparationBudgetBytes(size_t bytes) {topologyBudget_.setLimit(bytes);}
     size_t topologyPreparationBytes() const noexcept {return topologyBudget_.used();}
     class PreparedMap;
+    class PreparedFrame;
     std::shared_ptr<PreparedMap> prepareMap(
         gfx::Device& dev,const MapGrid& grid,bool flatDig);
     bool commitMap(std::shared_ptr<PreparedMap> candidate) noexcept;
@@ -151,11 +152,17 @@ public:
     bool appendSunVsmPreparedTerrainBounds(render::SunVsmEnvelopeBuilder&,
         const render::Renderer3D&,const MapGrid&)const;
     bool submitSunVsmPreparedTerrainSources(render::Renderer3D&,const MapGrid&)const;
-    // Fully resident dry non-detail terrain only. Preflight before the next
+    // Fully resident dry non-detail terrain only for the unstaged path. Preflight before the next
     // ordinary owner frame transaction; exact draw identity must survive it.
     bool appendSunVsmNextTerrainBounds(render::SunVsmEnvelopeBuilder&,
         const render::Renderer3D&,const MapGrid&)const;
     bool sunVsmDryResidentTerrain()const noexcept;
+    // Inspect the exact unpublished candidate LODs without installing them
+    // or extending their lifetime beyond the existing owner transaction.
+    bool appendSunVsmFrameCandidateBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&,const std::shared_ptr<PreparedFrame>&)const;
+    bool appendSunVsmMapCandidateBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&,const std::shared_ptr<PreparedMap>&)const;
     bool canPrepareMap() const noexcept {
         return dev_ && built_ && texturesLoaded_;
     }
@@ -163,7 +170,6 @@ public:
     // textures. Prepare mutates no published bytes/handles; a late owner
     // preparation failure discards all new textures. Returned handles are
     // private to a PreparedFrame until the shared owner cohort commits.
-    class PreparedFrame;
     std::shared_ptr<PreparedFrame> prepareFrame(
         const MapGrid& grid,const std::vector<uint8_t>* vision,
         const std::vector<uint8_t>* filteredVisibility=nullptr);
@@ -277,7 +283,11 @@ private:
     struct SunVsmTerrainReceipt;
     mutable std::shared_ptr<const SunVsmTerrainReceipt> sunVsmTerrainReceipt_;
     std::shared_ptr<const SunVsmTerrainReceipt> captureSunVsmPreparedTerrain(
-        const render::Renderer3D&,const MapGrid&,bool beforeFrame=false)const;
+        const render::Renderer3D&,const MapGrid&,bool beforeFrame=false,
+        const PreparedFrame* candidate=nullptr)const;
+    bool appendSunVsmCandidateBoundsImpl(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&,const TerrainRenderer&,
+        const PreparedFrame&,uint64_t commitCount)const;
     void commitMapVisible(PreparedMap& candidate) noexcept;
     bool buildInternal(gfx::Device& dev,const MapGrid& g,bool flatDig);
     void loadTextures(gfx::Device& dev);

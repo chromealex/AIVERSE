@@ -38,6 +38,9 @@ static_assert(std::is_same_v<decltype(&game::TerrainRenderer::appendSunVsmReside
     bool(game::TerrainRenderer::*)(render::SunVsmEnvelopeBuilder&,const render::Renderer3D&)const>);
 static_assert(std::is_same_v<decltype(&game::TerrainRenderer::appendSunVsmNextTerrainBounds),
     bool(game::TerrainRenderer::*)(render::SunVsmEnvelopeBuilder&,const render::Renderer3D&,const game::MapGrid&)const>);
+static_assert(std::is_same_v<decltype(&game::TerrainRenderer::appendSunVsmFrameCandidateBounds),
+    bool(game::TerrainRenderer::*)(render::SunVsmEnvelopeBuilder&,const render::Renderer3D&,
+        const game::MapGrid&,const std::shared_ptr<game::TerrainRenderer::PreparedFrame>&)const>);
 int main(){
     struct Vertex {render::float3 pos; float morph[2];};
     std::array<Vertex,3> v{{{{0,2,0},{-4,0}},{{2,-1,0},{7,0}},{{0,0,3},{0,0}}}};

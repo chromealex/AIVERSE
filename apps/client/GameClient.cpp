@@ -1589,7 +1589,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 render::SunVsmEnvelopeBuilder proof;
                 render::SunVsmWorldBounds envelope;
                 if((!worldScene_||worldScene_->appendSunVsmResidentBounds(proof,{},1))&&
-                   (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid):
+                   (geometryTerrain?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_):
                     view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
                    proof.finish(envelope)){
                     const auto viewRevision=view_->sunVsmGeometryRevision();
