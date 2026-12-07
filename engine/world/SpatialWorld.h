@@ -53,6 +53,10 @@ public:
     bool blocked(Bounds bounds)const;
     Hit cast(Vec3 start, Vec3 delta, Vec3 halfExtent={}) const;
     const std::map<uint32_t,Collider>& colliders() const { return colliders_; }
+    // A triangle's indexed AABB is not a solid support surface.
+    bool isBoxCollider(uint32_t id)const{
+        return colliders_.contains(id)&&!triangles_.contains(id);
+    }
     Cell cell(Vec3 point) const;
 private:
     std::vector<Cell> cells(Bounds bounds) const;
