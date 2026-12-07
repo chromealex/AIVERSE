@@ -76,7 +76,10 @@
     "docs/agent-handoffs/bim-ifc-stage6a.md",
     "tools/importers/bim/lift_cabin.py",
     "tools/importers/bim/test_lift_cabin.py",
-    "docs/agent-handoffs/bim-ifc-stage6b.md"
+    "docs/agent-handoffs/bim-ifc-stage6b.md",
+    "tools/importers/bim/lift_doors.py",
+    "tools/importers/bim/test_lift_doors.py",
+    "docs/agent-handoffs/bim-ifc-stage6c.md"
   ],
   "traits": {
     "editable": false,
@@ -87,7 +90,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4b synthetic cabin shell and exact aperture alignment; separate moving panel descriptors, no native motion.",
+      "note": "H15c.4c in progress: explicit synthetic sliding door leaf geometry, swept-volume preflight and synchronized stop poses.",
       "evidence": []
     },
     "architecture": {
