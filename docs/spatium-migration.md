@@ -1,0 +1,45 @@
+# SPATIUM migration ledger
+
+Issue #341. Stage 11. The goal is to migrate first-party spatial-query implementations to the engine-owned SPATIUM contracts, removing redundant implementations once equivalent behavior is proven. Specialized acceleration structures may remain as certified backends, not independent competing authorities. This is a candidate ledger, not proof of exhaustive repository coverage.
+
+## Canonical API
+
+`engine/spatial/{Spatial,Bvh,SpatialTree,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `AIVERSE::lib_spatial` and namespace `aiverse::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
+
+## First consumers
+
+| Consumer | Contract | Stage 11 status |
+|---|---|---|
+| `libraries/include/aiverselib/world/EvolveSpatialIndex.h` | Half-open integer bounds; inclusive conversion; stable snapshot ordinals; rebuild at tick barrier | Source migrated to AdaptiveSpatial2D pinned to BVH2. Isolated equivalence fixture passes; full EVOLVE/replay unverified. |
+| `engine/view/Frustum.h` | Four side planes; exact legacy comparisons; sphere radius validation | Source migrated to shared predicates. Isolated exact-formula tests pass; expanded native View test not yet run. |
+| `engine/spatial/GpuQueryTypes.h` | Conservative presentation AABB/frustum oracle | Shared conservative CPU predicate; shader code unchanged. Isolated formula parity passes. |
+| `engine/view/game/GameTerrainRender.cpp`, `GamePlanetRender.cpp`, `GameView.cpp` | Existing View visibility callers | Consume shared predicates via the existing Frustum interface; scene-level parity unverified. |
+
+## Next migration batches (discovered candidates)
+
+| Area | Candidate paths | Required preservation before replacing |
+|---|---|---|
+| GameCore dense grid | `engine/game/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
+| Spherical world | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
+| World collision | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
+| PHYSIS | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
+| Terrain / caverns / water | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
+| Rendering | `engine/render/Geometry.cpp` (geometryBoxVisible), StrataView and shader callers | Six homogeneous clip planes are not the View four-side-plane predicate; preserve transform, depth convention and renderer ownership. |
+| GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h`, `engine/bake/Bvh.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
+| VFX | `engine/fx/SpectraFunctionalSpatialIndex.h` | Preserve packed 4x4x4 candidate masks and shader ABI. |
+| AI, navigation, network interest, streaming, picking | Full source inventory pending | Classify query semantics, deterministic authority, output order and caller lifetime. |
+
+Candidate paths are starting points from connector search and inspection, not confirmed exhaustive migration targets. Hardware RT BLAS/TLAS, physics narrow-phase solvers and navigation graph/pathfinding algorithms are not interchangeable with spatial broad-phase queries. Keep specialized implementations behind shared contracts when appropriate; record and review any exclusion.
+
+## Audit and acceptance
+
+Run in a complete checkout:
+
+```sh
+python3 tools/spatial/audit_queries.py --json
+python3 tools/spatial/audit_queries.py --check-legacy-includes
+```
+
+The audit searches tracked first-party files for candidate tokens and obsolete include paths. It is lexical and may miss indirect calls, generated code or differently named algorithms. Classify each hit, add missing call sites and retain explicit reviewed exclusions. The obsolete-include check is a standalone gate, not yet wired into CI. Full checkout audit was blocked by DNS during stage 11; synthetic repository audit passed.
+
+Each migrated consumer requires old/new ordered-result parity (not merely equal sets if order matters), boundary/invalid-input and lifecycle tests, native integration tests and a deterministic replay or visual/GPU acceptance test as appropriate. Physical GPU routes additionally require real device parity, fence-safe publication and measured admission. Remove duplicate code only after parity; do not enable GPU simulation authority. Full merged-tree gates remain required before main.
