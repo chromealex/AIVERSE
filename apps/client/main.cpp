@@ -146,6 +146,7 @@ int aiverseMain(int argc, char** argv) {
         }
 #endif
         ,[] { return g_client->takeMarkupUiCoverage(); }
+        ,[] { return g_client->takeMarkupReactiveCoverage(); }
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
