@@ -1240,7 +1240,7 @@ void StudioHost::tickAgentScreenshot() {
             fail("Start a play-test and show the Game viewport to capture its frame.");
             return;
         }
-        if(game_->markupActive()) {fail("Close MARKUP before requesting an agent Game screenshot.");return;}
+        if(game_->markupActive()&&!agentShot_) {fail("Close MARKUP before requesting an agent Game screenshot.");return;}
         const auto& device=session_->agentScreenshotDevice();
         if (!gameShotDeadline_) {
             gameShotEpoch_=game_->runtimeEpoch();
