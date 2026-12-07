@@ -144,6 +144,11 @@ public:
         return authoredPassengerLanding(feature,floor)&&
             authored_->admitsPassenger(host_.lifts().at(feature),body,feetTolerance);
     }
+    bool fitsAuthoredLandingPassage(uint32_t feature,uint32_t floor,
+                                    const world::Bounds& from,const world::Bounds& to)const{
+        return authoredPassengerLanding(feature,floor)&&
+            authored_->fitsLandingPassage(host_.lifts().at(feature),floor,from,to);
+    }
     bool requestAuthoredDestination(uint32_t feature,uint32_t floor){
         if(!authoredPassengers_||!authoredFrame()||feature!=authoredFeature_)return false;
         const auto& lift=host_.lifts().at(feature);
