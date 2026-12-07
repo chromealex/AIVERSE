@@ -286,6 +286,11 @@ public:
     void setStrataSpatialBatchMeasuredRouting(bool enabled){
         strataSpatialBatchMeasuredRouting_=enabled;
     }
+    // Experimental cost-class reuse across camera/rigid transform motion.
+    // Does not relax source, parity or current-frame mask ownership.
+    void setStrataSpatialBatchDynamicWorkloads(bool enabled){
+        strataSpatialBatchDynamicWorkloads_=enabled;
+    }
     // Explicit isolated calibration frame; do not invoke inside a render
     // pass or live draw traversal. Repeated calls alternate whole groups.
     bool stepStrataSpatialBatchCalibration(gfx::Device& device,
@@ -601,6 +606,7 @@ private:
     bool strataSpatialBatchEnabled_=false,strataSpatialBatchSelectionVerified_=false;
     bool strataSpatialBatchRasterVerified_=false,strataSpatialBatchCostVerified_=false;
     bool strataSpatialBatchMeasuredRouting_=true;
+    bool strataSpatialBatchDynamicWorkloads_=false;
     bool strataVulkanGpuSelectionParityVerified_=false;
     bool strataVulkanGpuRasterParityVerified_=false;
     bool strataGpuTemporalParityVerified_=false;
