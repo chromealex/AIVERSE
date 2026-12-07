@@ -6,7 +6,7 @@ the project's git working copy:
   1. checks the bundle with the bridge rules (repo-relative paths, no binaries, no gameplay Lua outside ui/);
   2. refuses when the project has uncommitted changes;
   3. creates branch livepatch/<patch id> from HEAD and applies the diff (git apply --check first);
-  4. verifies every manifest file's sha256 and size;
+  4. verifies every staged Git blob's exact sha256 and size; permits only Git's LF-to-CRLF checkout representation;
   5. commits (reviewable branch; never pushes, never touches main);
   6. optionally runs the build/test command (--build-cmd, argv form, run in the project folder) and reports
      carried_over with a build id only when it exits 0; otherwise the patch stays applied.
@@ -61,6 +61,20 @@ def check_bundle(bundle):
     return files, diff
 
 
+def matches_manifest(entry, indexed, working):
+    """The manifest names committed bytes, not platform checkout line endings."""
+    if len(indexed) != entry["bytes"] or hashlib.sha256(indexed).hexdigest() != entry["sha256"]:
+        return False
+    if working is None:
+        return False
+    if working == indexed:
+        return True
+    # Allow exactly one conventional checkout transformation. Never normalize
+    # the manifest/index, strip whitespace, or accept arbitrary clean filters.
+    return (b"\r" not in indexed and b"\0" not in indexed
+            and working == indexed.replace(b"\n", b"\r\n"))
+
+
 def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subprocess.run):
     if not hex_id(patch_id, 32):
         raise CarryError("patch id: 32 lowercase hex digits")
@@ -108,9 +122,11 @@ def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subproce
         path = project / f["path"]
         data = path.read_bytes() if path.is_file() and not path.is_symlink() else None
         indexed = git(root, "show", ":" + prefix + f["path"]).stdout
-        if (data is None or len(data) != f["bytes"] or hashlib.sha256(data).hexdigest() != f["sha256"]
-                or indexed != data):
+        if not matches_manifest(f, indexed, data):
             raise CarryError(f"{f['path']}: result differs from the manifest (branch {branch} left for review)")
+    # Git must also consider the working representation consistent with the index.
+    if git(root, "diff", "--quiet", "--", *sorted(expected), check=False).returncode != 0:
+        raise CarryError(f"working files differ from the index (branch {branch} left for review)")
     git(root, "-c", "user.name=AIVERSE LivePatch", "-c", "user.email=livepatch@localhost", "commit", "-q",
         "-m", f"LivePatch carry-over {patch_id}\n\nAccepted live edit carried into the project (docs/livepatch.md).")
     sha = git(root, "rev-parse", "HEAD").stdout.decode().strip()
