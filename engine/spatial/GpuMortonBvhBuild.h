@@ -1,21 +1,12 @@
 #pragma once
 #include "GpuMortonBvhTypes.h"
+#include "MortonKeyMergeShader.h"
 #include "GpuWideBvhQuery.h"
 
 namespace aiverse::spatial {
 namespace gpu_morton_detail {
 enum class Pass : uint32_t { Keys,Merge,Scatter,Leaves,Roots,Count };
 inline constexpr char kMath[]=R"S(
-uint spreadMorton(uint x){
-    x&=1023u;
-    x=(x|(x<<16u))&0x030000ffu;
-    x=(x|(x<<8u))&0x0300f00fu;
-    x=(x|(x<<4u))&0x030c30c3u;
-    return (x|(x<<2u))&0x09249249u;
-}
-bool lessMorton(uvec2 a,uvec2 b){
-    return a.x<b.x||(a.x==b.x&&a.y<b.y);
-}
 WideNode emptyNode(){
     WideNode n;n.bounds.lo=vec4(0.0f);n.bounds.hi=vec4(0.0f);n.info=uvec4(0u);
     return n;
@@ -48,16 +39,7 @@ R"S(
 R"S(
  if(i>=p.info.x)return;
  uint width=p.info.y;
- uint base=(i/(2u*width))*(2u*width);
- uint mid=min(base+width,p.info.x),end=min(base+2u*width,p.info.x);
- bool left=i<mid;
- uint lo=left?mid:base,hi=left?end:mid,other=lo;
- uvec2 key=inputKeys[i];
- while(lo<hi){
-    uint m=lo+(hi-lo)/2u;
-    if(lessMorton(inputKeys[m],key))lo=m+1u;else hi=m;
- }
- outputKeys[base+i-(left?base:mid)+lo-other]=key;
+ SPATIUM_MORTON_MERGE(i,p.info.x,width,inputKeys,outputKeys,0u,0u)
 )S",
 R"S(
  if(i>=p.info.x)return;
@@ -151,7 +133,7 @@ using namespace metal;
 )S":R"S(#version 450
 layout(local_size_x=64) in;
 )S";
-    s+=kTypes;s+=gpu_query_detail::kPredicate;s+=kMath;
+    s+=kTypes;s+=gpu_query_detail::kPredicate;s+=kMortonKeyMergeShader;s+=kMath;
     if(metal){
         s+="\nkernel void cs_main(";s+=kMslBindings[n];
         s+="constant BuildParams& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n";

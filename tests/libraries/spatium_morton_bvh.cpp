@@ -1,4 +1,6 @@
 #include "engine/spatial/GpuMortonBvhTypes.h"
+#include "engine/spatial/MortonKeyMergeShader.h"
+#include <string_view>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -78,7 +80,34 @@ static void compare(const GpuWidePacket& packet,std::span<const GpuBounds> rows)
         }
     }
 }
+// CPU reference of the shader's relative-index merge, with explicit
+// nonzero storage bases and guard elements. This is not GPU execution.
+static void offsetMergeParity(){
+    const MortonKey guard{0xdeadbeefu,0xfedcba98u};
+    for(uint32_t n:{1u,2u,3u,7u,8u,9u,17u,63u,65u,127u,129u,1025u}){
+        constexpr uint32_t inBase=13,outBase=29;
+        std::vector<MortonKey> input(inBase+n+5,guard),output(outBase+n+7,guard);
+        for(uint32_t i=0;i<n;++i)input[inBase+i]={i%5==0?UINT32_MAX:(i*17u)%11u,i};
+        std::vector<MortonKey> expected(input.begin()+inBase,input.begin()+inBase+n);
+        std::sort(expected.begin(),expected.end(),mortonLess);
+        for(uint32_t width=1;width<n;width*=2){
+            auto in=std::span<const MortonKey>(input).subspan(inBase,n);
+            auto out=std::span<MortonKey>(output).subspan(outBase,n);
+            mergeMortonRound(in,out,width);
+            for(uint32_t i=0;i<outBase;++i)check(output[i].key==guard.key&&output[i].index==guard.index);
+            for(size_t i=outBase+n;i<output.size();++i)check(output[i].key==guard.key&&output[i].index==guard.index);
+            std::copy(out.begin(),out.end(),input.begin()+inBase);
+        }
+        for(uint32_t i=0;i<n;++i)check(input[inBase+i].key==expected[i].key&&input[inBase+i].index==expected[i].index);
+    }
+    const std::string_view source(kMortonKeyMergeShader);
+    check(source.find("0x09249249u")!=std::string_view::npos);
+    check(source.find("SPATIUM_MORTON_MERGE")!=std::string_view::npos);
+    check(source.find("lessMorton(INPUT[(INBASE)+smM],smKey)")!=std::string_view::npos);
+    check(source.find("OUTPUT[(OUTBASE)+smBase+smRank]")!=std::string_view::npos);
+}
 int main(){
+    offsetMergeParity();
     const GpuBounds domain{{-1024,-1024,-1024,0},{1024,1024,1024,0}};
     size_t cases=0,queries=0;
     for(uint32_t n:{0u,1u,7u,8u,9u,63u,64u,65u,71u,72u,73u,127u,128u,129u,

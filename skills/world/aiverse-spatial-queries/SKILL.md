@@ -158,3 +158,6 @@ CTest CPU targets cover snapshot policy, dirty delta, measured route and numeric
 
 ## SPATIUM Stage 33C — ray/AABB slab contracts
 `SpatialPredicates.h` provides `rayAabbDirect`, `rayAabbFlooredInverse`, and `rayAabbReciprocal`. Runtime GI uses its original direct divide/parallel epsilon; the light baker uses its original reciprocal floor and far expansion. Preserve traversal order, owner validation, alpha handling, triangle intersection and packed GPU layouts. Do not substitute one policy for the other. Frozen predicate parity authored in the GI validator fixture; build/native acceptance pending.
+
+## SPATIUM Stage 33D — shared GPU Morton key and merge source
+`MortonKeyMergeShader.h` provides a portable shader fragment for 10-bit axis interleave, lexicographic Morton/ordinal ordering and offset-aware independent merge ranks. Caller supplies sorted runs, unique ordinals, positive power-of-two width, bounded count, disjoint validated buffers and element bases. SPATIUM uses zero bases; LumaWeave AO uses existing regional offsets. Do not replace owner centroid quantization, tree topology, layout or RHI lifetime. CPU reference and source assembly checks authored; shader compile/native parity pending.
