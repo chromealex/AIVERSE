@@ -662,6 +662,7 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
     strataSpatialBatchCostVerified_=o.strataSpatialBatchCostVerified_;
     strataSpatialBatchMeasuredRouting_=o.strataSpatialBatchMeasuredRouting_;
     strataSpatialBatchDynamicWorkloads_=o.strataSpatialBatchDynamicWorkloads_;
+    strataSpatialBatchAutoCalibration_=o.strataSpatialBatchAutoCalibration_;
     strataVulkanGpuSelectionParityVerified_=o.strataVulkanGpuSelectionParityVerified_;
     strataVulkanGpuRasterParityVerified_=o.strataVulkanGpuRasterParityVerified_;
     strataGpuTemporalParityVerified_=o.strataGpuTemporalParityVerified_;
@@ -1895,7 +1896,8 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
             bool usedBatch=false;
             auto& dev=*strataGpuDevice_;
             if(strataSpatialBatchEnabled_&&strataSpatialBatchSelectionVerified_&&
-               strataSpatialBatchRasterVerified_&&strataSpatialBatchCostVerified_&&
+               strataSpatialBatchRasterVerified_&&
+               (strataSpatialBatchCostVerified_||(strataSpatialBatchMeasuredRouting_&&strataSpatialBatchAutoCalibration_))&&
                dev.info().executionKind==gfx::GpuExecutionKind::Physical&&
                renderer.shadowQuality()==ShadowQuality::Off&&!sunShadow&&
                !renderer.lights.reflectionsWanted()&&
@@ -1930,7 +1932,29 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                                 instances_[j].world*instance.model->bindWorld[0],0,uint32_t(j+1)));
                     // Epoch 1 is local to this scene-owned adapter. Exact
                     // metadata/asset/model revision changes also cold-start.
-                    if(strataSpatialBatchCalibration_)
+                    if(strataSpatialBatchMeasuredRouting_&&strataSpatialBatchAutoCalibration_){
+                        // This executes once at the first eligible group,
+                        // outside graphics encoders. No trial draws; bounded
+                        // logical work and at most one outstanding readback.
+                        if(!strataSpatialBatchCalibration_){
+                            strata::SpatialSnapshotGpuLimits limits{16,8u*1024u*1024u,0,true};
+                            const auto mp=spatial::planMortonBvh(limits.capacity);
+                            const auto maintenance=spatial::planMortonMaintenance(mp,mp.entries);
+                            limits.maxMaintenanceWork=std::max({mp.buildWork+uint64_t(mp.entries),
+                                mp.refitWork,maintenance.work});
+                            strataSpatialBatchCalibration_=std::make_shared<strata::StrataSpatialBatchCalibration>(limits);
+                        }
+                        strataSpatialBatchCalibration_->setDynamicWorkloads(dev,strataSpatialBatchDynamicWorkloads_);
+                        using AutoResult=strata::StrataSpatialBatchCalibration::AutoResult;
+                        switch(strataSpatialBatchCalibration_->automaticTick(dev,*strataGpuMetadata_,
+                            key,*instance.model,*staged,roster,batchView,1,1)){
+                        case AutoResult::Scheduled:++stats_.strataSpatialAutoTrials;break;
+                        case AutoResult::BudgetDenied:++stats_.strataSpatialAutoBudgetDenied;break;
+                        case AutoResult::Waiting:++stats_.strataSpatialAutoWaiting;break;
+                        case AutoResult::Polled:++stats_.strataSpatialAutoPolled;break;
+                        default:++stats_.strataSpatialAutoRefused;break;
+                        }
+                    }else if(strataSpatialBatchCalibration_)
                         strataSpatialBatchCalibration_->setDynamicWorkloads(dev,strataSpatialBatchDynamicWorkloads_);
                     const auto measuredGate=[&](spatial::MortonSnapshotRoute route){
                         return !strataSpatialBatchMeasuredRouting_||
@@ -1938,10 +1962,10 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                                 dev,*strataGpuMetadata_,key,*instance.model,*staged,roster,
                                 batchView,1,1,route));
                     };
-                    if(strataSpatialBatch_->prepare(dev,*strataGpuMetadata_,key,*instance.model,
+                    if(strataSpatialBatchCostVerified_&&strataSpatialBatch_->prepare(dev,*strataGpuMetadata_,key,*instance.model,
                         *staged,roster,batchView,1,1,true,measuredGate))++stats_.strataSpatialBatchBuilds;
                 }
-                if(strataSpatialBatch_){
+                if(strataSpatialBatchCostVerified_&&strataSpatialBatch_){
                     strata::GpuClusterCulling* batchOwner=nullptr;
                     usedBatch=strataSpatialBatch_->dispatchProductionOrdinal(dev,*strataGpuMetadata_,
                         key,*instance.model,*staged,ordinal,gpuInstance,batchView,
