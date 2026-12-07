@@ -1856,9 +1856,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             !worldScene_&&!cavernsVisual_&&!planet();
         fx_->retainVolumeViews(lensCameras_->host().entities());
         std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> checkedLensPolicy;
+        bool checkedLensAttempted=false,checkedLensReplaced=false;
         auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
                 checkedLensPolicy.reset();
+                checkedLensAttempted=checkedLensReplaced=false;
                 if(lensSunVsmBounds&&lensSunVsmFixedTerrain&&camera.visibilityMask==UINT32_MAX)
                     renderer.setSunVsmFixedTerrainBase(true);
                 if(!lensSunVsmPublication.expired()&&lensSunVsmVisualEpoch==visualId.presentationFrame&&
@@ -1872,9 +1874,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         checkedLensPolicy.emplace(renderer,policy);
                         auto audience=lensSunVsmPrimary;audience.view=camera.entity.packed();
                         audience.layers=camera.visibilityMask;
-                        if(!renderer.requestCheckedBorrowedSunVsmLighting(lensSunVsmPublication,
-                               audience,visualId.presentationFrame,lensSunVsmEpoch))
-                            checkedLensPolicy.reset();
+                        checkedLensAttempted=renderer.requestCheckedBorrowedSunVsmLighting(lensSunVsmPublication,
+                               audience,visualId.presentationFrame,lensSunVsmEpoch);
+                        if(!checkedLensAttempted)checkedLensPolicy.reset();
                     }
                 }
                 if(worldScene_ && !planet())
@@ -1900,6 +1902,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     if(snapshot.canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides(),true)&&
                        view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_)){
+                        checkedLensReplaced=true;
                         snapshot.submitGeometry(renderer);
                         // The policy was checked before any scene packets were
                         // replaced. Do not retry the whole snapshot afterwards.
@@ -1908,18 +1911,23 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         });
                     }else{
                         renderer.rejectSunVsmCasterSource();
+                        // No owner packets have been replaced. Restore the
+                        // ordinary per-camera model policy before fallback.
+                        checkedLensPolicy.reset();
                         snapshot.submit(renderer,camera.entity.packed());
                     }
                 }else snapshot.submit(renderer,camera.entity.packed());
             };
         auto afterLens=[&](const render::EcsCameraView& camera,
                      render::Renderer3D& renderer,int width,int height) {
-                if(checkedLensPolicy&&std::getenv("AIVERSE_LENS_LOG")){
+                if(checkedLensAttempted&&std::getenv("AIVERSE_LENS_LOG")){
                     const auto& st=renderer.sunVsmLightingStats();
-                    std::fprintf(stderr,"[lens vsm] view=%llu matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu\n",
-                        static_cast<unsigned long long>(camera.entity.packed()),int(st.borrowCohortMatched),
-                        int(st.admitted),unsigned(st.borrowCohortResult),st.borrowCohortRecords,
-                        st.borrowCohortExclusions,st.borrowCohortCompareUs,st.borrowCohortCpuBytes);
+                    std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu\n",
+                        static_cast<unsigned long long>(camera.entity.packed()),int(checkedLensReplaced),
+                        int(st.borrowCohortMatched),int(st.admitted),unsigned(st.borrowCohortResult),
+                        st.borrowCohortRecords,st.borrowCohortExclusions,st.borrowCohortCompareUs,
+                        st.borrowCohortCpuBytes,
+                        static_cast<unsigned long long>(renderer.profile().cameraModelTriangles));
                 }
                 checkedLensPolicy.reset();
                 // The already updated particle population is reprojected

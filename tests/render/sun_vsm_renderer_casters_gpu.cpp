@@ -1838,7 +1838,12 @@ struct Fixture {
             renderer.beginScene(shifted,W,H);
             AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
             submit();
-            AIVERSE_TEST_CHECK(!residentScene->submitCheckedSunVsmReplay(renderer,1));
+            // A preflight refusal must not emit any owner colour packets.
+            size_t refusedPackets=0;
+            renderer.setModelPacketTap([&](const ModelDraw&){++refusedPackets;});
+            const bool wrongCount=residentScene->submitCheckedSunVsmReplay(renderer,1);
+            renderer.setModelPacketTap({});
+            AIVERSE_TEST_CHECK(!wrongCount&&refusedPackets==0);
             renderer.render(output,&prisma);
             const auto refused=renderer.sunVsmLightingStats();
             AIVERSE_TEST_CHECK(refused.borrowCohortChecked&&!refused.borrowCohortMatched&&!refused.admitted);
@@ -1847,7 +1852,13 @@ struct Fixture {
             renderer.beginScene(shifted,W,H);
             AIVERSE_TEST_CHECK(renderer.requestCheckedBorrowedSunVsmLighting(lease,secondary,82,1));
             submit();
-            AIVERSE_TEST_CHECK(residentScene->submitCheckedSunVsmReplay(renderer,2));
+            size_t acceptedPackets=0,taggedPackets=0;
+            renderer.setModelPacketTap([&](const ModelDraw& d){
+                ++acceptedPackets;if(d.cameraSceneGeometryPacket)++taggedPackets;
+            });
+            const bool replayed=residentScene->submitCheckedSunVsmReplay(renderer,2);
+            renderer.setModelPacketTap({});
+            AIVERSE_TEST_CHECK(replayed&&acceptedPackets==2&&taggedPackets==2);
             renderer.render(output,&prisma);
             const auto accepted=renderer.sunVsmLightingStats();
             AIVERSE_TEST_CHECK(accepted.borrowCohortChecked&&accepted.borrowCohortMatched&&
