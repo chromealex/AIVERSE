@@ -60,7 +60,10 @@
     "docs/agent-handoffs/bim-ifc-stage5a.md",
     "tools/importers/bim/ifc_oriented_box.py",
     "tools/importers/bim/test_ifc_oriented_box.py",
-    "docs/agent-handoffs/bim-ifc-stage5b.md"
+    "docs/agent-handoffs/bim-ifc-stage5b.md",
+    "tools/importers/bim/oriented_box_mesh.py",
+    "tools/importers/bim/test_oriented_box_mesh.py",
+    "docs/agent-handoffs/bim-ifc-stage5c.md"
   ],
   "traits": {
     "editable": false,
@@ -71,7 +74,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.3b exact oriented rectangular rail geometry, explicit flight/post ownership; no assembly or runtime activation.",
+      "note": "H15c.3c planned: reusable oriented rectangular mesh, collision descriptors and explicit pair geometric contact evidence.",
       "evidence": []
     },
     "architecture": {
@@ -143,7 +146,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 7/7 focused tests (4 previous stair parts, 3 new NumPy orientation and ownership); prior native static-box CI 7/7 on 49bf4c5d; full IFC integration not run.",
+      "note": "Native static-box CI 7/7 on 49bf4c5d; oriented part geometry tests pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
