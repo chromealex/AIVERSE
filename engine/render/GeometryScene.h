@@ -13,7 +13,7 @@
 namespace aiverse::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
-    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive;
+    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; struct SpatialParityReport;
     class PortableSource;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
@@ -393,6 +393,12 @@ public:
         const std::string& sourceKey,const strata::GpuPassConfig& pass,
         uint64_t sceneEpoch,uint64_t sourceEpoch,uint64_t workloadClass,uint64_t workloadEpoch,
         bool parityCertified,bool allowTrials,strata::GpuSelectionSubmission& out);
+    // Isolated diagnostic A/B trial; no draw handles are returned. Poll
+    // using the same staged source and epochs after GPU completion.
+    bool beginStrataSpatialParityProbe(gfx::Device& device,const std::string& sourceKey,
+        const strata::GpuPassConfig& pass,uint64_t sceneEpoch,uint64_t sourceEpoch);
+    bool pollStrataSpatialParityProbe(gfx::Device& device,const std::string& sourceKey,
+        uint64_t sceneEpoch,uint64_t sourceEpoch,strata::SpatialParityReport& out);
     bool requestStrataSpatialReadback(gfx::Device& device,
         const strata::GpuSelectionSubmission& submission,
         std::function<void(strata::GpuSelectionReadback)> callback);
