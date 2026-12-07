@@ -91,3 +91,6 @@ Use `Renderer3D::strataSpatialDiagnosticPass` after `beginScene` for exact curre
 
 ## SPATIUM Stage 24C — exact evidence admission
 Ordinary adaptive diagnostics now require both host independent parity acceptance and a matching private A/B observation (device/source/metadata, geometry/material revisions, epochs, ordered transforms, full pass and maintenance route; completed fence and at most 128 frames old). Refusal revokes evidence. This is diagnostic admission, not a transferable production certificate. `validateVulkanIndirectSubmission` explicitly refuses spatial diagnostic receipts. See `docs/agent-handoffs/spatium-stage24c-exact-evidence.md`; new tests authored but not executed.
+
+## SPATIUM Stage 25A — verified-negative mask diagnostic
+Vulkan-only explicit `verifyNegativeMask` in `SpatialDiagnosticInput` / `SpatialSnapshotGpuLimits` selects a separate GPU shader that checks each negative mask against the current exact legacy root rejection and refinement predicates. Uncertain, visible, refining, invalid or >64 roots fall through to ordinary traversal; nonzero mask status retains all instances. No production authorization, no change to default diagnostic path, and no claimed speedup. Strict Vulkan fixture includes injected false-negative and true-negative cases, authored but not executed. See `docs/agent-handoffs/spatium-stage25a-verified-mask.md`.
