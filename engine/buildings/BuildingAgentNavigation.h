@@ -262,6 +262,17 @@ inline void io(Archive& ar,BuildingAuthoredAgentRoute& r){
 // Single live collider lease for the current supported-landing exit API.
 using BuildingAuthoredExitLease=std::function<std::optional<std::pair<uint32_t,uint64_t>>(Simulation&,Entity)>;
 
+// Explicitly release a completed or safely cancelled intent. A threshold
+// crossing or attached rider may never be abandoned by changing its goal.
+inline bool clearAuthoredBuildingAgentGoal(World& ecs,BuildingWorldRuntime& rt,Entity actor){
+    if(!ecs.alive(actor)||!rt.ready())return false;
+    const auto* route=ecs.tryGetConst<BuildingAuthoredAgentRoute>(actor);
+    if(!route||route->crossing||rt.authoredActorRiding(route->sceneId,actor))return false;
+    const auto phase=rt.authoredTripPhase(route->sceneId,actor);
+    if(phase!=BuildingWorldRuntime::AuthoredTripPhase::Unavailable&&
+       !rt.cancelAuthoredTrip(route->sceneId,actor))return false;
+    ecs.remove<BuildingAuthoredAgentRoute>(actor);return true;
+}
 inline bool assignAuthoredBuildingAgentGoal(World& ecs,BuildingWorldRuntime& rt,Entity actor,
         uint64_t scene,uint32_t from,uint32_t to,Vec3 landing,Vec3 cabin,Vec3 exit,Vec3 goal){
     if(!ecs.alive(actor)||ecs.has<BuildingAuthoredAgentRoute>(actor)||
@@ -332,7 +343,13 @@ inline void advanceAuthoredBuildingAgent(Simulation& sim,BuildingWorldRuntime& r
         // Recovery discarded transient reservations. Do not lose a rider.
         // Partial threshold crossing cannot be safely resumed without a
         // motor-specific recovery decision; retain state and fail closed.
-        if(r.crossing){blocked("Restore interrupted threshold traversal; motor reconciliation required");return;}
+        if(r.crossing){
+            // Preserve a reservation if the original source landing is
+            // still open. Never issue another call to resolve a crossing.
+            if(!riding()&&rt.authoredLandingReady(r.sceneId,r.fromFloor))
+                (void)rt.enqueueAuthoredTrip(r.sceneId,actor,r.fromFloor,r.toFloor);
+            blocked("Restore interrupted threshold traversal; motor reconciliation required");return;
+        }
         r.epoch=rt.commandEpoch();r.path.clear();r.waypoint=0;r.navRevision=0;
         if(riding())r.phase=Phase::Ride;
         else if(r.phase==Phase::WalkGoal)r.phase=Phase::WalkGoal;
