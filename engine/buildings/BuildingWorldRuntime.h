@@ -17,6 +17,7 @@
 #include "engine/buildings/BuildingModuleTypes.h"
 #include "engine/scene/SceneCollisionNamespaces.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -304,6 +305,82 @@ public:
         hash.u64(s.contentHash);hash.u32(feature);hash.str(liftResource.dump(0));
         hash.v3(liftEnvelope.min);hash.v3(liftEnvelope.max);
         s.contentHash=hash.value();
+        if(error)error->clear();return true;
+    }
+    // Imported static shell + reviewed moving lift, no procedural generator.
+    // The static list is already in world coordinates and must exclude
+    // geometry owned by the lift resource. Native headless vacant mode only.
+    bool defineAuthored(Definition definition,std::vector<world::Bounds> staticBoxes,
+                        const Json& liftResource,uint32_t feature,world::Bounds liftEnvelope,
+                        BuildingCirculationScene::ObstructionProbe obstruction,
+                        std::string* error=nullptr){
+        if(sim_->setupComplete()||scenes_.size()>=256||lockstep()||
+           !definition.sceneId||definition.sceneId>uint64_t(INT64_MAX)||
+           scenes_.contains(definition.sceneId)||!namespaces_->find(definition.instanceKey)||
+           definition.regionalNavigation||definition.yaw||
+           definition.origin.x!=0_fx||definition.origin.y!=0_fx||definition.origin.z!=0_fx||
+           !definition.stepPermille||definition.stepPermille>250||
+           !definition.authorize||!definition.reachable||!definition.canUnload||
+           !obstruction||!sim_->tickRate()||sim_->tickRate()>1000)
+            return fail(error,"Invalid imported building definition or unsupported mode");
+        for(const auto& [id,other]:scenes_){
+            (void)id;
+            if(other->def.instanceKey==definition.instanceKey)
+                return fail(error,"Shared building scene namespace");
+        }
+        const auto valid=[](const world::Bounds& b){
+            return b.min.x<b.max.x&&b.min.y<b.max.y&&b.min.z<b.max.z;
+        };
+        if(!valid(liftEnvelope)||staticBoxes.size()>65535)
+            return fail(error,"Invalid imported static shape budget or envelope");
+        auto layout=BuildingLiftAuthoredLayout::read(liftResource["motion"],feature,error);
+        auto planned=BuildingLiftAuthoredCollision::planIds(liftResource,feature,1,4096);
+        lib::systems::BuildingLiftController controller;
+        if(!layout||!planned||!layout->initialize(controller,error))
+            return fail(error,"Invalid imported lift resource");
+        size_t count=0;
+        for(const auto& [node,ids]:*planned){(void)node;count+=ids.size();}
+        if(staticBoxes.size()+count>65535)
+            return fail(error,"Imported building exceeds namespace capacity");
+        auto scene=std::make_unique<Scene>();
+        scene->def=std::move(definition);
+        scene->bounds=liftEnvelope;
+        for(const auto& b:staticBoxes){
+            if(!valid(b))return fail(error,"Invalid imported static box");
+            expand(scene->bounds,b);
+        }
+        // Canonical static ordering for stable ID assignment and identity.
+        const auto key=[](const world::Bounds& b){
+            return std::array<int64_t,6>{b.min.x.raw,b.min.y.raw,b.min.z.raw,
+                                         b.max.x.raw,b.max.y.raw,b.max.z.raw};
+        };
+        std::sort(staticBoxes.begin(),staticBoxes.end(),[&](const auto& a,const auto& b){
+            return key(a)<key(b);
+        });
+        if(std::adjacent_find(staticBoxes.begin(),staticBoxes.end(),[&](const auto& a,const auto& b){
+            return key(a)==key(b);
+        })!=staticBoxes.end())return fail(error,"Duplicate imported static box");
+        for(const auto& [domain,consumer]:scene->def.graphOwners){
+            const auto bit=buildingGraphBit(domain);
+            if(!consumer||!bit||(bit&(bit-1))||(bit&~kBuildingGraphAll))
+                return fail(error,"Invalid imported graph owner domain");
+            scene->domains|=bit;
+        }
+        if(scene->def.physicalPublication)scene->domains|=buildingGraphBit(BuildingGraphDomain::Simulation);
+        if(!scene->domains)return fail(error,"At least one real graph consumer is required");
+        scene->importedStatics=std::move(staticBoxes);
+        scene->authoredResource=liftResource;scene->authoredFeature=feature;
+        scene->authoredObstruction=std::move(obstruction);
+        scene->liftLayout.emplace(feature,controller.floorCount());
+        Hasher hash;hash.str("aiverse.building.imported-shell.v1");
+        hash.u64(scene->def.sceneId);hash.str(scene->def.instanceKey);
+        hash.u32(scene->domains);hash.u32(scene->def.stepPermille);hash.u32(feature);
+        hash.str(liftResource.dump(0));hash.v3(liftEnvelope.min);hash.v3(liftEnvelope.max);
+        for(const auto& b:*scene->importedStatics){hash.v3(b.min);hash.v3(b.max);}
+        scene->contentHash=hash.value();
+        const auto id=scene->def.sceneId;
+        scene->router.setTimingEnabled(bool(graphMonitor_));
+        scenes_.emplace(id,std::move(scene));
         if(error)error->clear();return true;
     }
     // Trusted native owner command only, not a network admission path.
@@ -968,6 +1045,7 @@ private:
         bool recovered=false,faulted=false;
         std::map<uint32_t,uint32_t> liftLayout;
         std::optional<Json> authoredResource;
+        std::optional<std::vector<world::Bounds>> importedStatics;
         uint32_t authoredFeature=0;
         BuildingCirculationScene::ObstructionProbe authoredObstruction;
         BuildingLiftAuthoredCollision::Ids authoredIds;
@@ -1043,7 +1121,9 @@ private:
         s.lease=std::move(*lease);
         const auto base=0x80000000ull+uint64_t(s.lease->range().firstSlot)*65536ull;
         uint64_t next=base+1;
-        for(const auto& b:s.generated.building.boxes){
+        if(s.importedStatics){
+            for(const auto& b:*s.importedStatics)s.statics.emplace(uint32_t(next++),b);
+        }else for(const auto& b:s.generated.building.boxes){
             s.statics.emplace(uint32_t(next++),world::Bounds{b.min+s.def.origin,b.max+s.def.origin});
         }
         for(const auto& pose:s.poses){
