@@ -15,6 +15,10 @@ int main(int argc,char** argv){
         for(size_t i=0;i<row["boundsMm"].size();++i)v.push_back(next++);
     }
     World ecs;auto actor=ecs.create();ecs.add<TestBody>(actor,TestBody{});
+    check(actor.valid()&&actor.packed()==0,"fixture must exercise first live ECS entity");
+    check(authoredPassengerRigidGroup(actor)==1&&authoredPassengerRigidGroup(kNullEntity)==0,
+          "live entity zero must not alias independent physics group");
+
     world::SpatialWorld spatial;
     for(uint32_t i=10000;i<20000;++i)
         check(spatial.add({i,{{Fixed::fromInt(i),20_fx,0_fx},{Fixed::fromInt(i+1),21_fx,1_fx}}}),"background");
@@ -100,6 +104,8 @@ int main(int argc,char** argv){
     std::string encoded,reencoded;
     check(Owner::encodeAuthoredCheckpoint(occupied,encoded),"checkpoint encode");
     check(Owner::decodeAuthoredCheckpoint(encoded,decoded),"checkpoint decode");
+    check(decoded.circulation.riders.contains(0)&&decoded.appliedRevisions.contains(0)&&
+          decoded.riderPositions.contains(0),"zero-packed actor preserved in all checkpoint tables");
     check(Owner::encodeAuthoredCheckpoint(decoded,reencoded)&&encoded==reencoded,
           "deterministic checkpoint roundtrip");
     check(Owner::validateAuthoredCheckpoint(ecs,doc,9,decoded),"validate decoded rider state");
