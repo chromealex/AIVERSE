@@ -25,13 +25,15 @@ public:
     gfx::DeviceInfo info_{};
     bool mdi_=false;
     bool healthy_=true, failNextIndex_=false;
-    uint64_t testFrameSerial_=0;
+    uint64_t testFrameSerial_=0,testSubmissionFence_=0,testCompletedFence_=0;
     uint32_t next_=1;
     uint32_t draws=0, allocs=0, releases=0;
     std::map<uint32_t,std::vector<uint8_t>> data_;
     std::string error_;
     const gfx::DeviceInfo& info() const override {return info_;}
     uint64_t frameSerial() const override {return testFrameSerial_;}
+    uint64_t gpuSubmissionFence() const override {return testSubmissionFence_;}
+    uint64_t gpuCompletedFence() const override {return testCompletedFence_;}
     const std::string& lastError() const override {return error_;}
     bool supportsMultiDrawIndirect() const override {return mdi_;}
     bool gpuHealthy() const override {return healthy_;}
@@ -240,6 +242,27 @@ static void testBackend(gfx::Backend backend,bool mdi){
             AIVERSE_TEST_CHECK(staged.debugSelection()[k].primitive==primaryDebug[k].primitive&&
                 staged.debugSelection()[k].node==primaryDebug[k].node);
         AIVERSE_TEST_CHECK(!auxiliary.macroSurfaceRayStrataAliasCatalog);
+        const std::vector<PortablePassView> views{coarse};
+        const auto world=mat4::identity();
+        AIVERSE_TEST_CHECK(!staged.prepareResidentViewPacket(9,world,views,false,&error));
+        dev.testSubmissionFence_=12;dev.testCompletedFence_=11;
+        auto packet=staged.prepareResidentViewPacket(9,world,views,false,&error);
+        AIVERSE_TEST_CHECK(packet&&packet->view()==9&&packet->fence()==12&&
+            packet->matches(dev,9,world,views,false)&&packet->model().ib==auxiliary.ib);
+        AIVERSE_TEST_CHECK(!packet->matches(dev,10,world,views,false)&&
+            !packet->matches(dev,9,world,views,true)&&
+            !packet->matches(dev,9,mat4::translate({1,0,0}),views,false));
+        auto changed=views;changed[0].width++;
+        AIVERSE_TEST_CHECK(!packet->matches(dev,9,world,changed,false));
+        changed=views;changed[0].viewProjection.m[0]=NAN;
+        AIVERSE_TEST_CHECK(!staged.prepareResidentViewPacket(9,world,changed,false,&error));
+        Recorder foreign(backend,mdi);foreign.testSubmissionFence_=12;
+        AIVERSE_TEST_CHECK(!packet->current(foreign));
+        const auto originalVB=original.vb;original.vb={originalVB.id+1000};
+        AIVERSE_TEST_CHECK(!packet->current(dev));original.vb=originalVB;
+        dev.testCompletedFence_=12;AIVERSE_TEST_CHECK(!packet->current(dev));
+        dev.testSubmissionFence_=13;AIVERSE_TEST_CHECK(!packet->current(dev));
+        packet.reset();dev.testSubmissionFence_=dev.testCompletedFence_=0;
         AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{},false,auxiliary,&error));
         AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,original,&error));
         AIVERSE_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1);

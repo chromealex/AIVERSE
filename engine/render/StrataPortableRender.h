@@ -32,6 +32,30 @@ struct PortablePassView {
     bool clipDepthZeroToOne = true;
     float errorThresholdPixels = 1.0f;
 };
+// Immutable auxiliary selection receipt. It owns CPU alias metadata, not
+// the source or its GPU resources. The source owner must retain both through
+// all consumers and the covering fence. A receipt authorizes only this view,
+// transform and submission, never another camera or a VSM caster cohort.
+class ResidentViewPacket final {
+    friend class PortableSource;
+    Model alias_;
+    mat4 world_{};
+    std::vector<PortablePassView> passes_;
+    gfx::BufferHandle sourceVertex_{},sourceIndex_{};
+    uint32_t sourceFirst_=0,sourceBase_=0;
+    uint64_t view_=0,fence_=0;
+    bool forceFinest_=false;
+    ResidentViewPacket()=default;
+public:
+    ResidentViewPacket(const ResidentViewPacket&)=delete;
+    ResidentViewPacket& operator=(const ResidentViewPacket&)=delete;
+    const Model& model()const noexcept{return alias_;}
+    uint64_t view()const noexcept{return view_;}
+    uint64_t fence()const noexcept{return fence_;}
+    bool current(const gfx::Device& device)const noexcept;
+    bool matches(const gfx::Device& device,uint64_t view,const mat4& world,
+                 std::span<const PortablePassView> passes,bool forceFinest)const noexcept;
+};
 // Opt-in temporal history of the SELECTED LOD frontier. Its owner is ONE
 // GeometryScene instance, not the shared source ModelAsset: two instances
 // can have different camera distances without fighting over node state.
@@ -205,6 +229,11 @@ public:
                       const std::vector<PortablePassView>& passes,
                       bool forceFinestForUnspecifiedPass,
                       Model& output, std::string* error = nullptr);
+    // Seal a distinct immutable alias and exact view receipt for one native
+    // GPU submission. No ownership of source GPU resources is transferred.
+    std::unique_ptr<const ResidentViewPacket> prepareResidentViewPacket(
+        uint64_t view,const mat4& world,const std::vector<PortablePassView>& passes,
+        bool forceFinestForUnspecifiedPass,std::string* error=nullptr);
     bool validFor(const Model& source) const;
     SunVsmStrataBinding sunVsmLeafBinding(const Model& source,uint32_t mesh,uint32_t primitive)const;
     // Advisory demand merged by GeometryScene before its existing upload budget.

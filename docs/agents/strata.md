@@ -677,3 +677,5 @@ The opt-in native VSM reference consumes GeometryScene's complete original rigid
 ### VSM auxiliary resident frontier (stage 44.5f10e4o)
 
 `PortableSource::prepareResidentViewAlias` builds a separate CPU alias over a complete immutable resident index sidecar using the shared STRATA selector. It does not publish primary debug/temporal/capture state, allocate or upload GPU buffers, issue draws, or authorize VSM receiver shaders. Reject streaming, compacted-only, partial or stale sources. The host must keep the original and sidecar alive until auxiliary consumers complete and own distinct alias storage. Keep VSM casters on the original full-resolution source. Native receiver admission and lifetime integration remain gated; tests NOT RUN.
+
+Stage 44.5f10e4p seals the independent alias into a non-copyable `ResidentViewPacket`: exact camera ID, pass list, instance transform, source binding/revisions and current uncompleted native submission fence. The packet owns CPU metadata only. It rejects stale, foreign or mismatched use; no render route enabled. Source and sidecar owner lifetime still required.

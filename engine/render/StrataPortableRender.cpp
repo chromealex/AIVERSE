@@ -674,6 +674,55 @@ bool PortableSource::prepareResidentViewAlias(
         output,error,nullptr,0.f,nullptr,nullptr,true);
 }
 
+bool ResidentViewPacket::current(const gfx::Device& device)const noexcept{
+    if(!view_||!fence_||!device.gpuHealthy()||
+       device.gpuSubmissionFence()!=fence_||device.gpuCompletedFence()>=fence_)
+        return false;
+    const auto proof=alias_.portableImageAliasProof.lock();
+    const auto* source=proof?proof->source(&device):nullptr;
+    return source&&source->vb==sourceVertex_&&source->ib==sourceIndex_&&
+        source->gpuFirstIndex==sourceFirst_&&source->gpuBaseVertex==sourceBase_&&
+        alias_.vb==sourceVertex_&&alias_.ib.valid()&&
+        alias_.geometryRevision==source->geometryRevision&&
+        alias_.materialRevision==source->materialRevision;
+}
+
+bool ResidentViewPacket::matches(const gfx::Device& device,uint64_t view,
+        const mat4& world,std::span<const PortablePassView> passes,bool forceFinest)const noexcept{
+    if(view!=view_||forceFinest!=forceFinest_||passes.size()!=passes_.size()||
+       !current(device)||!std::equal(world.m,world.m+16,world_.m))return false;
+    for(size_t i=0;i<passes.size();++i){
+        const auto& a=passes[i];const auto& b=passes_[i];
+        if(a.width!=b.width||a.height!=b.height||
+           a.clipDepthZeroToOne!=b.clipDepthZeroToOne||
+           a.errorThresholdPixels!=b.errorThresholdPixels||
+           !std::equal(a.viewProjection.m,a.viewProjection.m+16,b.viewProjection.m))return false;
+    }
+    return true;
+}
+
+std::unique_ptr<const ResidentViewPacket> PortableSource::prepareResidentViewPacket(
+        uint64_t view,const mat4& world,const std::vector<PortablePassView>& passes,
+        bool forceFinest,std::string* error){
+    if(error)error->clear();
+    if(!view||!device_||!device_->gpuHealthy()||!device_->gpuSubmissionFence()||
+       device_->gpuCompletedFence()>=device_->gpuSubmissionFence()||passes.size()>8){
+        fail(error,"auxiliary Strata packet needs a live view and submission fence");return {};
+    }
+    try{
+        std::unique_ptr<ResidentViewPacket> packet(new ResidentViewPacket);
+        if(!prepareResidentViewAlias(world,passes,forceFinest,packet->alias_,error))return {};
+        packet->world_=world;packet->passes_=passes;packet->view_=view;
+        packet->fence_=device_->gpuSubmissionFence();packet->forceFinest_=forceFinest;
+        packet->sourceVertex_=sourceVertexBuffer_;packet->sourceIndex_=sourceIndexBuffer_;
+        packet->sourceFirst_=sourceFirstIndex_;packet->sourceBase_=baseVertex_;
+        if(!packet->current(*device_)){
+            fail(error,"auxiliary Strata packet source or fence changed");return {};
+        }
+        return packet;
+    }catch(...){fail(error,"auxiliary Strata packet allocation failed");return {};}
+}
+
 bool PortableSource::prepareModelImpl(
         const mat4& instanceWorld,const std::vector<PortablePassView>& passes,
         bool forceFinestForUnspecifiedPass,Model& output,std::string* error,
@@ -702,6 +751,8 @@ bool PortableSource::prepareModelImpl(
             return reject("invalid portable Strata pass");
     for(const float x:instanceWorld.m)
         if(!std::isfinite(x))return reject("invalid instance transform");
+    if(isolated)for(const auto& pass:passes)for(float x:pass.viewProjection.m)
+        if(!std::isfinite(x))return reject("invalid auxiliary Strata view projection");
 
     // Source meshes may be referenced by multiple nodes. The alias carries
     // a single primitive layout; refine to the deepest frontier requested
