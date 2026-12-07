@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "features": {
-    "bim-ifc": {"requires": [], "roadmap": {"system": "import", "id": "bim-ifc"}, "api_paths": ["tools/importers/bim/ifc_extract.py", "tools/importers/bim/orthogonal_mesh.py", "engine/physics/StaticBoxBatch.h", "engine/physics/StaticBoxScene.h", "engine/physics/StaticBoxBindings.h", "engine/physics/StaticBoxEcs.h", "engine/physics/StaticBoxReference.h", "engine/physics/StaticBoxPersistence.h", "engine/physics/StaticBoxRestoreBarrier.h", "engine/physics/StaticBoxSimulation.h"]},
+    "bim-ifc": {"requires": [], "roadmap": {"system": "import", "id": "bim-ifc"}, "api_paths": ["tools/importers/bim/ifc_extract.py", "tools/importers/bim/orthogonal_mesh.py", "engine/physics/StaticBoxBatch.h", "engine/physics/StaticBoxScene.h", "engine/physics/StaticBoxBindings.h", "engine/physics/StaticBoxEcs.h", "engine/physics/StaticBoxReference.h", "engine/physics/StaticBoxPersistence.h", "engine/physics/StaticBoxRestoreBarrier.h", "engine/physics/StaticBoxSimulation.h", "engine/buildings/BuildingLiftAuthoredPose.h", "tools/importers/bim/lift_motion_layout.py"]},
     "haptic-feedback": {"requires": [], "roadmap": {"system": "physics", "id": "haptic"}, "api_paths": ["engine/platform/Haptics.h", "engine/platform/HapticsData.h", "engine/platform/HapticSources.h"]},
     "idle-numbers-prestige": {"requires": [], "roadmap": {"system": "gameplay", "id": "idle-numbers-prestige"}, "api_paths": ["libraries/include/aiverselib/strategy/BigNumber.h", "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h"]},
     "vehicle-suspension-surfaces": {"requires": [], "roadmap": {"system": "gameplay", "id": "vehicle-suspension-surfaces"}, "api_paths": ["engine/mechanics/VehicleControllers.h", "engine/mechanics/VehicleSurfaces.h"]},

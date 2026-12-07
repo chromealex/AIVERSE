@@ -82,10 +82,12 @@
     "docs/agent-handoffs/bim-ifc-stage6c.md",
     "engine/systems/BuildingCirculationRuntime.h",
     "engine/buildings/BuildingLiftAuthoredPose.h",
-    "tests/physics/static_box_lift_authored.cpp",
     "docs/agent-handoffs/bim-ifc-stage6d.md",
     "engine/buildings/BuildingLiftPresentation.h",
-    "docs/building-runtime-circulation.md"
+    "docs/building-runtime-circulation.md",
+    "tests/building_lift_authored.cpp",
+    "tools/importers/bim/lift_motion_layout.py",
+    "tools/importers/bim/test_lift_motion_layout.py"
   ],
   "traits": {
     "editable": false,
@@ -96,7 +98,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4d in progress: explicit imported lift layout and projection using existing BuildingLiftController; no parallel controller.",
+      "note": "H15c.4d explicit authored initialization and read-only node pose projection reusing existing lift controller; no SDK runtime wiring.",
       "evidence": []
     },
     "architecture": {
@@ -168,7 +170,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Actual local Python 15/15 shaft/cabin/door tests PASS (6 new door tests); real IFC and native door motion not run.",
+      "note": "Actual local Python 18/18 lift geometry/motion-layout tests (3 new); native authored controller fixture and regression CI pending.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -195,7 +197,9 @@
         "tools/importers/bim/test_stair_assembly.py",
         "tools/importers/bim/test_lift_shaft.py",
         "tools/importers/bim/test_lift_cabin.py",
-        "tools/importers/bim/test_lift_doors.py"
+        "tools/importers/bim/test_lift_doors.py",
+        "tests/building_lift_authored.cpp",
+        "tools/importers/bim/test_lift_motion_layout.py"
       ]
     },
     "handoff": {

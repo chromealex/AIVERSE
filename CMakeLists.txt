@@ -3768,6 +3768,9 @@ if(AIVERSE_BUILD_TESTS)
     target_compile_features(aiverse_building_structure_graph_tests PRIVATE cxx_std_20)
     target_include_directories(aiverse_building_structure_graph_tests PRIVATE ${PROJECT_SOURCE_DIR})
     add_test(NAME library_building_structure_graph COMMAND aiverse_building_structure_graph_tests)
+    add_executable(aiverse_building_lift_authored_test tests/building_lift_authored.cpp)
+    target_link_libraries(aiverse_building_lift_authored_test PRIVATE aiverse_engine)
+    add_test(NAME building_lift_authored COMMAND aiverse_building_lift_authored_test)
 endif()
 # Genre-neutral native integration executable: actual Simulation, world
 # collision, native navigation and admitted generic Replica loopback.
