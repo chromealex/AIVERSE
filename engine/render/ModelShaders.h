@@ -217,7 +217,17 @@ void main() {
 }
 )");
 
-inline const char* kModelFS =
+// These are source ABI, not removable documentation. Shader Graph and
+// Subsurface use SG_*, MACRO particle mix uses Actor aperture, and MACRO
+// slab transmission / GBuffer indirect diffuse use the inline lit marker.
+inline constexpr std::array<std::string_view,4> kModelFragmentCommentAnchors{
+    "// SG_COLOR",
+    "// SG_SURFACE",
+    "// Actor aperture: dissolve only fragments strictly closer than the actor.",
+    "// lit material"
+};
+
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelFS, kModelFragmentCommentAnchors,
     "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS_AT("U5", "tex9") AIVERSE_GLSL_TRACE_AT("tex10") AIVERSE_GLSL_SSR_AT("tex11", "tex12") AIVERSE_GLSL_DYNAMIC_GI
     R"(
 uniform mediump sampler2D tex1;
@@ -840,7 +850,7 @@ void main() {
     o_color = vec4(AIVERSE_HDR != 0 ? col : (u_groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * v_tint.a);
 #endif
 }
-)";
+)");
 
 AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowVS, "// SG_VERTEX",
     AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
@@ -862,7 +872,7 @@ void main() {
 }
 )");
 
-inline const char* kModelShadowFS =
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowFS, "// SG_COLOR",
     AIVERSE_GLSL_MODEL_BLOCKS
     R"(
 uniform mediump sampler2D tex1;
@@ -888,7 +898,7 @@ void main() {
     if (base.a < m_misc.x) discard;
 #endif
 }
-)";
+)");
 
 // ---------------------------------------------------------------- MSL
 

@@ -1,5 +1,5 @@
 // Compile-time comment compaction for audited shader literals only.
-// Anchor-bearing shaders require an explicit audited comment exception.
+// Anchor-bearing shaders require explicit audited comment exceptions.
 // Keep arbitrary authored source on the original path.
 #pragma once
 #include <array>
@@ -8,9 +8,21 @@
 
 namespace aiverse::render::web_shader {
 
-template<std::size_t N, class Emit>
+constexpr bool keepComment(std::string_view comment, std::string_view anchor) {
+    return comment==anchor;
+}
+
+template<std::size_t M>
+constexpr bool keepComment(std::string_view comment,
+                           const std::array<std::string_view,M>& anchors) {
+    for (const auto anchor:anchors)
+        if (comment==anchor) return true;
+    return false;
+}
+
+template<std::size_t N, class Emit, class Anchors = std::string_view>
 constexpr void visit(const char (&source)[N], Emit emit,
-                     std::string_view keepLineComment = {}) {
+                     const Anchors& keepLineComments = {}) {
     // Translation-phase line splicing can extend a // comment across a
     // newline. Conservatively keep any source containing a backslash.
     for (std::size_t i=0;i+1<N;++i) {
@@ -34,7 +46,7 @@ constexpr void visit(const char (&source)[N], Emit emit,
             i+=2;
             while (i+1<N && source[i]!='\n' && source[i]!='\r') ++i;
             // Only the exact opted-in comment is an executable injection anchor.
-            if (std::string_view(source+start,i-start)==keepLineComment)
+            if (keepComment(std::string_view(source+start,i-start),keepLineComments))
                 for (std::size_t k=start;k<i;++k) emit(source[k]);
             // Keep the original line ending; don't join preprocessor lines.
         } else if (c=='/' && i+2<N && source[i+1]=='*') {
@@ -61,20 +73,20 @@ constexpr void visit(const char (&source)[N], Emit emit,
     emit('\0');
 }
 
-template<std::size_t N>
+template<std::size_t N, class Anchors = std::string_view>
 consteval std::size_t compactSize(const char (&source)[N],
-                                 std::string_view keepLineComment = {}) {
+                                 const Anchors& keepLineComments = {}) {
     std::size_t count=0;
-    visit(source,[&](char){++count;},keepLineComment);
+    visit(source,[&](char){++count;},keepLineComments);
     return count;
 }
 
-template<std::size_t Size,std::size_t N>
+template<std::size_t Size,std::size_t N, class Anchors = std::string_view>
 consteval auto compact(const char (&source)[N],
-                       std::string_view keepLineComment = {}) {
+                       const Anchors& keepLineComments = {}) {
     std::array<char,Size> result{};
     std::size_t i=0;
-    visit(source,[&](char c){result[i++]=c;},keepLineComment);
+    visit(source,[&](char c){result[i++]=c;},keepLineComments);
     return result;
 }
 } // namespace aiverse::render::web_shader
