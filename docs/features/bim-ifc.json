@@ -14,7 +14,9 @@
     "skills/visuals/aiverse-assets-import/SKILL.md",
     "tools/importers/bim/test_ifc_integration.py",
     "tools/importers/bim/test_ifc_boundaries.py",
-    "docs/agent-handoffs/bim-ifc-stage2.md"
+    "docs/agent-handoffs/bim-ifc-stage2.md",
+    "tools/importers/bim/test_ifc_vertical.py",
+    "docs/agent-handoffs/bim-ifc-stage3.md"
   ],
   "traits": {
     "editable": false,
@@ -25,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15b.2 extracts explicit internal physical door/opening space associations; real IFC parser verification remains pending.",
+      "note": "H15c.1 planned: explicit stair and elevator association from direct internal physical space boundaries, no inferred topology or geometry.",
       "evidence": []
     },
     "architecture": {
