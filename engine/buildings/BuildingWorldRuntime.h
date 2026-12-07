@@ -454,6 +454,20 @@ public:
            s->physics.pendingGraphs()||!s->circulation.callAuthored(floor))return false;
         return commitAuthoredAction(*s);
     }
+    // Native graph consumer readback during the existing graph ACK barrier.
+    // Includes verified static and moving shapes; it does not certify a
+    // route or expose an unacknowledged scene to gameplay.
+    std::optional<std::map<uint32_t,world::Bounds>> authoredGraphCollision(uint64_t id)const{
+        const auto* s=find(id);
+        if(!s||!s->authoredResource||!s->circulation.scene().attached()||
+           s->status==Status::Removing||!ownsPhysical(*s))return {};
+        const auto dynamic=s->circulation.scene().verifiedAuthoredBounds();
+        if(!dynamic)return {};
+        auto result=s->statics;
+        for(const auto& [key,bounds]:*dynamic)
+            if(!result.emplace(key,bounds).second)return {};
+        return result;
+    }
     std::optional<BuildingLiftAuthoredFrame> authoredLiftFrame(uint64_t id)const{
         const auto* s=find(id);
         if(!s||!ready()||s->status!=Status::Active||s->physics.pendingGraphs())return {};
