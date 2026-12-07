@@ -266,6 +266,59 @@ public:
         return true;
     }
 
+    // Transitional native/headless imported lift in an existing shell.
+    // The recipe MUST omit generated lift and duplicate shaft/cabin shapes.
+    // Authored coordinates are already world metres. Do not apply a second
+    // transform. Occupied world checkpoints, network, GPU and native nav
+    // are intentionally not enabled by this registration.
+    bool defineAuthored(Definition definition,const RuntimeBuildingGenerator& generator,
+                        const std::string& styleId,const FunctionalBuildingRecipe& shellRecipe,
+                        const Json& liftResource,uint32_t feature,world::Bounds liftEnvelope,
+                        BuildingCirculationScene::ObstructionProbe obstruction,
+                        std::string* error=nullptr){
+        if(lockstep()||definition.regionalNavigation||definition.yaw||
+           definition.origin.x!=0_fx||definition.origin.y!=0_fx||definition.origin.z!=0_fx||
+           !obstruction||!sim_->tickRate()||sim_->tickRate()>1000||
+           liftEnvelope.min.x>=liftEnvelope.max.x||liftEnvelope.min.y>=liftEnvelope.max.y||
+           liftEnvelope.min.z>=liftEnvelope.max.z)
+            return fail(error,"Unsupported authored lift registration mode or envelope");
+        auto layout=BuildingLiftAuthoredLayout::read(liftResource["motion"],feature,error);
+        auto planned=BuildingLiftAuthoredCollision::planIds(liftResource,feature,1,4096);
+        lib::systems::BuildingLiftController controller;
+        if(!layout||!planned||!layout->initialize(controller,error))
+            return fail(error,"Invalid authored lift resource");
+        const auto id=definition.sceneId;
+        if(!define(std::move(definition),generator,styleId,shellRecipe,error))return false;
+        auto& s=*scenes_.at(id);
+        size_t count=0;
+        for(const auto& [node,ids]:*planned){(void)node;count+=ids.size();}
+        if(!s.liftLayout.empty()||
+           s.generated.building.boxes.size()+2*s.poses.size()+count>65535){
+            scenes_.erase(id);return fail(error,"Authored shell must omit generated lifts and fit namespace");
+        }
+        s.authoredResource=liftResource;s.authoredFeature=feature;
+        s.authoredObstruction=std::move(obstruction);
+        s.liftLayout.emplace(feature,controller.floorCount());
+        expand(s.bounds,liftEnvelope);
+        Hasher hash;hash.str("aiverse.building.authored-lift.v1");
+        hash.u64(s.contentHash);hash.u32(feature);hash.str(liftResource.dump(0));
+        hash.v3(liftEnvelope.min);hash.v3(liftEnvelope.max);
+        s.contentHash=hash.value();
+        if(error)error->clear();return true;
+    }
+    // Trusted native owner command only, not a network admission path.
+    bool callAuthoredLift(uint64_t id,uint32_t floor){
+        auto* s=find(id);
+        return s&&s->authoredResource&&ready()&&s->status==Status::Active&&
+            !s->physics.pendingGraphs()&&s->circulation.callAuthored(floor);
+    }
+    std::optional<BuildingLiftAuthoredFrame> authoredLiftFrame(uint64_t id)const{
+        const auto* s=find(id);
+        if(!s||!ready()||s->status!=Status::Active||s->physics.pendingGraphs())return {};
+        const auto* frame=s->circulation.scene().authoredFrame();
+        return frame?std::optional<BuildingLiftAuthoredFrame>(*frame):std::nullopt;
+    }
+
     // Automatically invoked after common PHYSIS + ECS setup. Retry at
     // a world barrier if a graph/asset owner was temporarily unavailable.
     bool activateInitial(std::string* error=nullptr){
@@ -551,7 +604,7 @@ public:
               uint32_t floor,Entity actor,uint8_t player,BuildingLiftCommandKind kind)const{
         const auto* s=find(id);
         if(!s||s->status!=Status::Active||!ready()||!actor.valid()||!player||
-           kind>BuildingLiftCommandKind::Exit||!s->liftLayout.contains(feature)||
+           s->authoredResource||kind>BuildingLiftCommandKind::Exit||!s->liftLayout.contains(feature)||
            floor>=s->liftLayout.at(feature))return {};
         Command c;c.type=commandType_;c.player=player;c.units={actor};
         c.param=2+int64_t(kind);
@@ -842,7 +895,7 @@ public:
     bool prepareGraphics(uint64_t id,gfx::Device& device,render::Renderer3D& renderer,
         render::RenderDeviceLifetime::Lease lease,SceneView& view,std::string* error=nullptr){
         auto* s=find(id);
-        if(!s||!ready()||s->status!=Status::Active||!graphicsDetached(*s))
+        if(!s||s->authoredResource||!ready()||s->status!=Status::Active||!graphicsDetached(*s))
             return fail(error,"Building graphics activation unavailable");
         try{
             s->shell=runtimeTexturedBuildingModel(s->generated.building,
@@ -914,6 +967,10 @@ private:
         Status status=Status::Unloaded;
         bool recovered=false,faulted=false;
         std::map<uint32_t,uint32_t> liftLayout;
+        std::optional<Json> authoredResource;
+        uint32_t authoredFeature=0;
+        BuildingCirculationScene::ObstructionProbe authoredObstruction;
+        BuildingLiftAuthoredCollision::Ids authoredIds;
         std::map<uint32_t,uint32_t> platformIds;
         std::map<BuildingLiftDoorKey,BuildingLiftDoorIds> landingIds;
         BuildingCirculationEcsScene<Transform> circulation;
@@ -994,7 +1051,13 @@ private:
             ids.first=uint32_t(next++);ids.second=uint32_t(next++);
             s.leafIds.emplace(pose.socketId,ids);
         }
-        for(const auto& [feature,floors]:s.liftLayout){
+        if(s.authoredResource){
+            auto ids=planAuthoredLiftIds(*s.lease,*s.authoredResource,s.authoredFeature,
+                                        uint32_t(next-base-1),*spatial_);
+            if(!ids){releaseScene(s);return fail(error,"Authored collider namespace unavailable");}
+            for(const auto& [node,values]:*ids){(void)node;next+=values.size();}
+            s.authoredIds=std::move(*ids);
+        }else for(const auto& [feature,floors]:s.liftLayout){
             s.platformIds.emplace(feature,uint32_t(next++));
             for(uint32_t floor=0;floor<floors;++floor){
                 BuildingLiftDoorIds ids{uint32_t(next++),uint32_t(next++)};
@@ -1129,6 +1192,10 @@ private:
     }
     bool attachCirculation(Scene& s,const BuildingCirculationCheckpoint* saved,
                            std::string* error){
+        if(s.authoredResource)
+            return s.circulation.attachAuthored(sim_->world(),*spatial_,nullptr,
+                *s.authoredResource,s.authoredFeature,s.authoredIds,s.def.sceneId,
+                s.authoredObstruction,error,saved);
         if(!s.circulation.attach(sim_->world(),*spatial_,nullptr,s.generated,s.platformIds,
                       s.def.sceneId,s.def.origin,s.def.yaw,error,saved))return false;
         if(s.liftLayout.empty())return true;
@@ -1149,6 +1216,7 @@ private:
         return publishRiders(s,error);
     }
     bool publishLiftPresentation(Scene& s){
+        if(s.authoredResource)return bool(s.circulation.scene().authoredFrame());
         if(s.liftLayout.empty())return true;
         const auto size=s.generated.building.constructionSize;
         return s.liftRender.publish(buildingLiftVisualFrame(s.circulation.scene().host(),
@@ -1185,7 +1253,7 @@ private:
     }
     void releaseScene(Scene& s){
         s.router={};s.router.setTimingEnabled(bool(graphMonitor_));s.statics.clear();s.leafIds.clear();s.platformIds.clear();
-        s.landingIds.clear();s.liftQueue.clear();s.lease.reset();
+        s.landingIds.clear();s.authoredIds.clear();s.liftQueue.clear();s.lease.reset();
         s.runtime.reset();s.shell.reset();s.renderer.reset();s.liftRender.clear();
         s.status=Status::Unloaded;s.removeRevision=0;s.faulted=false;
     }
@@ -1210,7 +1278,7 @@ private:
             return c.args.size()==3||(c.args.size()==4&&c.args[3]>=1&&
                    c.args[3]<=int64_t(kBuildingModuleMaxStep));
         }
-        if(c.args.size()!=4||c.param<2||c.param>5||c.args[2]>UINT32_MAX||
+        if(s->authoredResource||c.args.size()!=4||c.param<2||c.param>5||c.args[2]>UINT32_MAX||
            c.args[3]<0||c.args[3]>UINT32_MAX)return false;
         const auto it=s->liftLayout.find(uint32_t(c.args[2]));
         return it!=s->liftLayout.end()&&uint64_t(c.args[3])<it->second;
@@ -1301,6 +1369,13 @@ private:
             if(previous==before.lifts.end())return false;
             const auto& old=previous->second.state;
             const auto& now=saved.state;
+            if(s.authoredResource){
+                if(old.phase!=now.phase||old.platformYmm!=now.platformYmm||
+                   old.phaseElapsedMs!=now.phaseElapsedMs){
+                    topology=true;include(s.bounds);
+                }
+                continue;
+            }
             if(old.phase==now.phase&&old.platformYmm==now.platformYmm&&
                old.passengerCount==now.passengerCount&&old.currentFloor==now.currentFloor)continue;
             topology=true;
