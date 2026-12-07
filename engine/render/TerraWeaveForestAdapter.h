@@ -703,16 +703,24 @@ public:
         return std::nextafter(float(radius),std::numeric_limits<float>::infinity());
     }
 
-    // Global world-space bound before inverse uniform scale. Spatial
-    // fields need a separately certified maximum and deliberately refuse.
+    // Global world-space bound before inverse uniform scale. Existing
+    // bilerp, border feather and macro blend are convex, apart from integer
+    // truncation: at most four truncations per component (six cm/s in norm).
     std::optional<double> sunVsmFiniteWorldWind(const render::wind::SceneWind& scene) const {
-        if(windField_||!std::isfinite(scene.x)||!std::isfinite(scene.z)||
+        if(!std::isfinite(scene.x)||!std::isfinite(scene.z)||
            !std::isfinite(scene.seconds)||!std::isfinite(scene.gust)||
            !std::isfinite(scene.metresPerMps)||std::abs(scene.x)>1000||
            std::abs(scene.z)>1000||std::abs(scene.metresPerMps)>1)return {};
         double magnitude=std::hypot(double(scene.x),double(scene.z))*std::abs(double(scene.metresPerMps));
-        if(wind_.maxLeanMilliDegrees>0&&(wind_.xCmPerSec||wind_.zCmPerSec)){
-            const double local=std::hypot(double(wind_.xCmPerSec),double(wind_.zCmPerSec))*.01*
+        if(wind_.maxLeanMilliDegrees>0){
+            double speed=std::hypot(double(wind_.xCmPerSec),double(wind_.zCmPerSec));
+            if(windField_){
+                // Field is validated and immutable at setWindField().
+                for(const auto& v:windField_->samples)
+                    speed=std::max(speed,std::hypot(double(v.xCmPerSec),double(v.zCmPerSec)));
+                if(speed>0)speed+=6.;
+            }
+            const double local=speed*.01*
                 double(hierarchicalWindScale_)*(double(wind_.maxLeanMilliDegrees)/1500.)*
                 (.25+.75*double(wind_.branchFlexPermille)*.001);
             magnitude=std::max(magnitude,local);
