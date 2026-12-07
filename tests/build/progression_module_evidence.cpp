@@ -36,5 +36,15 @@ int main(){
         if(directControlModuleUsed(Json::parse(json)))return 10;
     for(const char* json:{"null",R"({"topDown":{}})",R"({"topDown":false})",R"({"topDown":[]})"})
         if(!directControlModuleUsed(Json::parse(json)))return 11;
-    std::cout<<"PASS progression, built-in computer player, actor, voxel and direct-control module evidence\n";
+    using aiverse::game::userScriptsModuleUsed;
+    for(const char* json:{"{}",R"({"scripts":[],"viewScripts":[],"commands":{},"$scriptSources":{}})",R"({"waves":[{"tick":1}],"triggers":[{"actions":[{"type":"win"}]}]})"})
+        if(userScriptsModuleUsed(Json::parse(json)))return 12;
+    for(const char* json:{"null",R"({"scripts":["scripts/main.lua"]})",R"({"scripts":false})",
+                         R"({"viewScripts":["scripts/ui.lua"]})",R"({"$scriptSources":{"scripts/std/victory.lua":"..."}})",
+                         R"({"commands":{"use":{"native":"n"}}})",R"({"nativeModules":["n"]})",
+                         R"({"rules":{"abilities":[{"effects":[{"type":"script"}]}]}})",
+                         R"({"triggers":[{"actions":[{"type":"script","fn":"event"}]}]})",
+                         R"({"raid":{"points":[{"fn":"veto"}]}})"})
+        if(!userScriptsModuleUsed(Json::parse(json)))return 13;
+    std::cout<<"PASS progression, built-in computer player, actor, voxel, direct-control and user-script module evidence\n";
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/data/Json.h"
+#include "engine/game/UserScriptEvidence.h"
 
 namespace aiverse::build {
 // Any non-null block requires the real module, including malformed data:

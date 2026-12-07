@@ -816,6 +816,7 @@ const SimModule kSimModules[] = {
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
     {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
     {"direct-control", "AIVERSE_GAME_WITH_DIRECT_CONTROL", aiverse::build::directControlModuleUsed, nullptr},
+    {"user-scripts", "AIVERSE_GAME_WITH_USER_SCRIPTS", aiverse::game::userScriptsModuleUsed, aiverse::game::userScriptsModuleUsed},
     {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
     {"actor-systems", "AIVERSE_GAME_WITH_ACTOR_SYSTEMS", nullptr, aiverse::build::actorSystemsModuleUsed},
     {"voxel-systems", "AIVERSE_GAME_WITH_VOXEL_SYSTEMS", aiverse::build::voxelSystemsModuleUsed, nullptr},
@@ -840,7 +841,7 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     // policies unused. Never prune those modules on missing evidence.
     auto keepUnknown = [&] {
         keep("computer-player");keep("actor-systems");
-        keep("voxel-systems");keep("progression");keep("direct-control");
+        keep("voxel-systems");keep("progression");keep("direct-control");keep("user-scripts");
     };
     auto checkRules = [&](const Json& r) {
         if(!r.isObject()){keepUnknown();return;}
@@ -858,6 +859,7 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     if(o.gameJson.getStr("module")=="actor")keep("actor-systems");
     if(o.gameJson.getStr("module")=="voxel")keep("voxel-systems");
     if(fs::exists(o.project / "native" / "CMakeLists.txt"))keepUnknown();
+    if(aiverse::game::userScriptsModuleUsed(o.gameJson)||fs::exists(o.project / "scripts"))keep("user-scripts");
     for (const auto& path : maps) {
         try {
             const Json m = Json::parseFile(path.string());
@@ -933,7 +935,7 @@ std::string engineModuleVars(const Options& o) {
         // Preserve older explicit module lists: maps that may require
         // newly selectable host/AI policies keep those policies.
         const std::string name=kSimModules[i].name;
-        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control")&&simUsed[i])sim[i]=true;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control"||name=="user-scripts")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }
