@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Focused MARKUP acceptance. Does not replace interactive Studio or merged-tree QA.
+set -euo pipefail
+[[ "$(uname -s)" == Darwin ]] || { echo 'MARKUP native acceptance requires macOS and Metal.' >&2; exit 2; }
+: "${BUILD_ROOT:?Set BUILD_ROOT to the designated external build directory.}"
+[[ -d "$BUILD_ROOT" ]] || { echo 'External build directory unavailable.' >&2; exit 2; }
+source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$source_dir"
+sha="$(git rev-parse HEAD)"
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo 'Use a clean tracked checkout.' >&2; exit 2; }
+jobs="${AIVERSE_JOBS:-8}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid AIVERSE_JOBS.' >&2; exit 2; }
+node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
+root="$BUILD_ROOT/markup-stage12-$(uname -m)"
+mkdir -p "$root"
+web_root="$(mktemp -d "$root/web.XXXXXX")"
+git archive HEAD apps/studio-web engine/assets/branding/mark.png | tar -xf - -C "$web_root"
+web="$web_root/apps/studio-web"
+export npm_config_cache="$root/npm-cache"
+npm --prefix "$web" install --no-audit --no-fund
+npm --prefix "$web" run typecheck
+npm --prefix "$web" run test:web
+npm --prefix "$web" run build
+build="$root/native"
+cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+    -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=ON \
+    -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF -DAIVERSE_BUILD_TOOLS=ON \
+    -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_MARKUP_LOCAL_OBJECT=ON \
+    -DAIVERSE_STUDIO_WEB_DIST="$web/dist"
+# These are the existing CMake targets; a missing target fails the run.
+tests=(session ui_coverage alpha_stats reactive_stats post_execution studio_capture
+       agent_journal fresh_recheck agent_review history frame_delivery native_identity
+       reviewed_draft object_authority object_outcome object_transaction refresh scene_capture
+       edits redact clip repro)
+targets=(aiverse_studio aiversemcp aiverse_markup_opaque_metal aiverse_studio_scene_capture_generation_tests)
+for test in "${tests[@]}"; do targets+=("aiverse_markup_${test}_tests"); done
+cmake --build "$build" --config Debug --parallel "$jobs" --target "${targets[@]}"
+# Use a unique report so stale successful JUnit output cannot mask a failed run.
+report_dir="$(mktemp -d "$root/acceptance.XXXXXX")"
+ctest --test-dir "$build" -C Debug --output-on-failure --no-tests=error \
+    --output-junit "$report_dir/markup.xml" -R '^(markup_.*|studio_scene_capture_generation)$' \
+    -E '^markup_opaque_vulkan$'
+# CTest can succeed with skipped GPU cases. Require each expected case actually passed.
+python3 - "$report_dir/markup.xml" "${tests[@]}" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+cases = {case.attrib['name']: case for case in root.iter('testcase')}
+required = {'markup_' + name for name in sys.argv[2:]} | {'markup_opaque_metal', 'studio_scene_capture_generation'}
+failed = sorted(name for name in required if name not in cases or
+                cases[name].get('status') in ('notrun', 'disabled', 'skipped') or
+                any(cases[name].find(tag) is not None for tag in ('failure', 'error', 'skipped')))
+if failed:
+    raise SystemExit('Required MARKUP tests missing, skipped or failed: ' + ', '.join(failed))
+print('Required focused CTest cases passed:', len(required))
+PY
+python3 tools/skills/catalog.py check
+[[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=no)" ]] || { echo 'Checkout changed during verification.' >&2; exit 1; }
+echo 'Focused automated MARKUP checks passed; live native capture, agent and retention workflow still require interactive acceptance.'
+python3 tools/agents/check_feature.py docs/features/aiverse-markup.json --ready
