@@ -594,3 +594,17 @@ else()
     target_compile_options(aiverse_spatium_dense_bucket_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME spatium_dense_bucket_parity COMMAND aiverse_spatium_dense_bucket_tests)
+
+# Real fixed-point collision consumer; no renderer, physics SDK or RHI required.
+add_executable(aiverse_spatium_collision_tests spatium_collision.cpp
+    ../../engine/world/SpatialWorld.cpp
+    ../../engine/world/TriangleCollision.cpp
+    ../../engine/core/Fixed.cpp)
+target_compile_features(aiverse_spatium_collision_tests PRIVATE cxx_std_20)
+target_include_directories(aiverse_spatium_collision_tests PRIVATE ../..)
+if(MSVC)
+    target_compile_options(aiverse_spatium_collision_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(aiverse_spatium_collision_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+add_test(NAME spatium_collision_parity COMMAND aiverse_spatium_collision_tests)
