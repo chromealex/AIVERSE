@@ -1640,6 +1640,12 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_->lighting.fogDensity = 0;
         }
         fx_->contributeVolumes(*prisma_);
+#if !defined(NDEBUG)
+        const auto markupPostView=prisma_->viewId();
+        std::uint64_t markupPriorPostSequence=0;
+        if(markupContextRequested)
+            if(const auto* report=prisma_->effectReport(markupPostView))markupPriorPostSequence=report->sequence;
+#endif
         r3d_->render(pass, mainPost);
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
         fx_->render(r3d_->lighting,r3d_.get());
@@ -1660,6 +1666,28 @@ void GameClient::frame(gfx::Device& dev, double dt) {
 #if !defined(NDEBUG)
         // Consume before any secondary camera can reset its own renderer state.
         if(markupContextRequested)markupReactiveCoverage_=r3d_->takeMarkupReactiveCapture();
+        if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0) {
+            const markup::FrameKey frame{markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())};
+            const auto* report=prisma_->effectReport(markupPostView);
+            if(report&&markup::postExecutionMatches(frame,markupPostView,markupPriorPostSequence,
+                    report->viewId,report->sequence,report->frameSerial,report->outputWidth,report->outputHeight)) {
+                markup::PostExecution p;
+                p.frame=frame;p.viewId=report->viewId;p.sequence=report->sequence;
+                p.sourceWidth=std::uint32_t(report->width);p.sourceHeight=std::uint32_t(report->height);
+                p.quality=unsigned(report->quality);p.compositorPasses=unsigned(std::max(0,report->compositorPasses));
+                p.sceneReady=report->sceneReady;p.hdr=report->hdr;p.compositeEncoded=report->compositeEncoded;
+                p.toneMapping=report->toneMappingEncoded;p.manualExposure=report->manualExposureEncoded;
+                p.manualEV=report->manualExposureEV;p.graphFallback=report->shaderGraphFallback;
+                p.reactiveAccepted=report->reactiveInputAccepted;p.velocityAccepted=report->objectVelocityInputAccepted;
+                const auto count=std::min(report->effects.size(),markup::PostExecution::MaxEffects);
+                for(std::size_t i=0;i<count;++i) {
+                    const auto& e=report->effects[i];
+                    p.add({render::prismaType(e.type).id,e.authored,e.requested,e.pipelinePrepared,e.encoded,e.degraded});
+                }
+                p.truncated|=report->effects.size()>count;
+                if(p.matches(frame))markupPostExecution_=std::move(p);
+            }
+        }
 #endif
         finishHybridAo();
         g_stages.lap(5);   // render
