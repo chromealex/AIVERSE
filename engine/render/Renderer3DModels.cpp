@@ -7,6 +7,7 @@
 #include "SurfaceGBuffer.h"
 #include "Renderer3D.h"
 #include "SunShadowCasterPages.h"
+#include "SunShadowBakedSource.h"
 #include "SunShadowSamplingShaders.h"
 #include "VirtualShadowSurfaceShaders.h"
 #include "BspVisibility.h"
@@ -1639,25 +1640,6 @@ static bool sunVsmCertifiedPredeformed(const gfx::Device& dev,const ModelDraw& d
     gfx::BufferInfo vb{};
     return dev.bufferInfo(d.vertexOverride,vb)&&
         uint64_t(d.vertexOverrideCount)*sizeof(ModelVertex)<=vb.logicalBytes;
-}
-// Resolve the same two integer texture rows used by the ordinary model
-// shader. Refuse malformed host clips before the float-to-int conversion.
-static bool sunVsmBakedRows(const Model& model,const BakedSample& b,float4& out){
-    const auto& atlas=model.baked;
-    if(!atlas.tex.valid()||atlas.skin<0||size_t(atlas.skin)>=model.skins.size()||
-       atlas.joints<=0||atlas.joints>682||atlas.rows<=0||atlas.rows>16777216||
-       !std::isfinite(atlas.fps)||atlas.fps<=0||!std::isfinite(b.mix))return false;
-    auto valid=[&](int clip,float time){
-        if(!std::isfinite(time)||time<0||double(time)*atlas.fps>2147483000.)return false;
-        if(clip==-1)return true;
-        if(clip<0||size_t(clip)>=atlas.clips.size())return false;
-        const auto& c=atlas.clips[size_t(clip)];
-        return c.firstRow>=0&&c.frames>0&&uint64_t(c.firstRow)+uint64_t(c.frames)<=uint64_t(atlas.rows);
-    };
-    if(!valid(b.clipA,b.timeA)||!valid(b.clipB,b.timeB))return false;
-    out={float(bakedRow(model,b.clipA,b.timeA,b.loopA)),float(bakedRow(model,b.clipB,b.timeB,b.loopB)),
-         std::clamp(b.mix,0.f,1.f),0};
-    return true;
 }
 static bool sunVsmCertifiedShaderAnimation(const ModelDraw& d,bool windRig=false,bool combinedStream=false){
     const auto* model=d.model;

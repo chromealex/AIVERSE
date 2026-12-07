@@ -20,6 +20,38 @@ SunVsmCasterDraw record(uint64_t instance,float x,bool stationary=true,uint64_t 
                                              {0,0,0},{.4f,1,.4f}));
     return d;
 }
+void bakedActorBounds(){
+    Model m;m.vb={1};m.ib={2};m.batching.autoLod=false;
+    m.nodes.resize(2);m.nodes[0].mesh=0;m.nodes[0].skin=0;
+    m.order={0,1};m.bindWorld.resize(2);m.skins.resize(1);
+    m.skins[0].joints={1};m.skins[0].inverseBind.resize(1);
+    m.meshes.resize(1);m.meshes[0].deformable=true;m.materials.resize(1);
+    m.materials[0].shading=ShadingModel::Pbr;m.materials[0].alpha=AlphaMode::Opaque;
+    auto& p=m.meshes[0].primitives.emplace_back();
+    p.indexCount=3;p.vertexCount=3;p.jointPalette={0};
+    m.vertices.resize(3);m.indices={0,1,2};
+    for(size_t i=0;i<3;++i){m.vertices[i].pos={float(i),0,0};m.vertices[i].weights[0]=255;}
+    m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
+    AIVERSE_TEST_CHECK(bool(m.sunVsmSkinCatalog));
+    m.vertices.clear();m.indices.clear();
+    auto& b=m.baked;b.tex={3};b.skin=0;b.joints=1;b.rows=3;b.fps=1;b.clips={{1,2}};
+    b.pending={1,0,0,0,0,1,0,0,0,0,1,0,
+               1,0,0,-5,0,1,0,0,0,0,1,0,
+               1,0,0,10,0,1,0,0,0,0,1,0};
+    m.sunVsmBakedCatalog=captureSunVsmBakedCatalog(m);
+    AIVERSE_TEST_CHECK(bool(m.sunVsmBakedCatalog));b.pending.clear();
+    BakedSample sample;sample.clipA=sample.clipB=0;sample.timeA=0;sample.timeB=1;
+    sample.loopA=sample.loopB=false;sample.mix=.5f;
+    ModelDraw d;d.model=&m;d.persistentId=9;d.sunVsmSourceGeneration=1;d.baked=&sample;
+    SunVsmWorldBounds box;float4 rows;
+    AIVERSE_TEST_CHECK(sunVsmBakedRows(m,sample,rows)&&rows.x==1&&rows.y==2);
+    AIVERSE_TEST_CHECK(sunVsmCertifyActorDraw(d,box)&&box.lo.x<=-5&&box.hi.x>=12);
+    sample.loopB=true;
+    AIVERSE_TEST_CHECK(sunVsmBakedRows(m,sample,rows)&&rows.y==1);
+    sample.timeB=-1;AIVERSE_TEST_CHECK(!sunVsmBakedSampleBounds(m,sample,box));
+    sample.timeB=1;b.tex={4};AIVERSE_TEST_CHECK(!sunVsmCertifySkinActorDraw(d,box));
+    b.tex={3};m.markGeometryChanged();AIVERSE_TEST_CHECK(!sunVsmBakedSampleBounds(m,sample,box));
+}
 void morphActorBounds(){
     const SunVsmWorldBounds base{{0,0,0},{1,1,1}};
     const std::array<SunVsmWorldBounds,2> delta{{{{-1,0,0},{2,0,0}},{{0,1,0},{0,3,0}}}};
@@ -823,7 +855,7 @@ void run(){
 }
 }
 int main(){
-    try{morphActorBounds();skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
+    try{bakedActorBounds();morphActorBounds();skinActorBounds();actorCoverage();groundCoverage();rigidSurfaceIdentity();nativeTerrainLodSelection();nativeTerrainIdentity();run();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM caster roster: %s\n",e.what());return 1;}
     std::puts("Sun VSM exact caster roster, old/new invalidation and coverage refusal OK");return 0;
 }
