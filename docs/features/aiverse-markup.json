@@ -205,7 +205,8 @@
         "docs/evidence/markup/stage12hb1-refresh.log",
         "docs/evidence/markup/stage12hb2a-object-transaction.log",
         "docs/evidence/markup/stage12hb2b-object-authority.log",
-        "docs/evidence/markup/stage12hb2c2-native-identity.log"
+        "docs/evidence/markup/stage12hb2c2-native-identity.log",
+        "docs/evidence/markup/stage12hb2c3-frame-delivery.log"
       ]
     },
     "handoff": {
