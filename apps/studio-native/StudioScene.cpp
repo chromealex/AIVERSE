@@ -4598,7 +4598,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // finite static map; do not silently substitute imported assets.
     const bool sunPreviewGeometry=sunVsm.enabled()&&cleanMapOutput()&&!useLighting&&
         !map.worldSpace&&!map.planet()&&!planetaryChart&&!sparseTerrain&&!caveAuthored&&
-        !bakedScene&&showTerrain&&!modelsPending_&&modelInstances_.empty()&&hidden_.empty()&&
+        !bakedScene&&showTerrain&&!modelsPending_&&hidden_.empty()&&
         drag_.id.empty()&&map.roads.empty()&&!(staticScenery_&&staticScenery_->loaded)&&
         !cavernsPreview_.visible()&&mapWater_.configuredSurfaces()==0&&
         nereid_.configuredSurfaces()==0;
@@ -4811,9 +4811,21 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             !spectraSources_.hasVolumes()&&!spectraSources_.hasVolumetricDepth()&&
             !lightingRuntime_.direct&&!lightingRuntime_.indirect&&
             renderer_.windRigDebugView()==render::wind::WindDebugView::Off;
-        SunVsmWorldBounds envelope;
-        if(complete&&localShadowWorldEpoch_&&
-           sunVsmOpaqueRigidPreviewBounds(*lightingModel_,envelope)){
+        SunVsmWorldBounds envelope,part;
+        SunVsmEnvelopeBuilder proof;
+        // Every imported instance must use its actual ordinary rigid draw.
+        // Overrides and graph presentation remain outside this narrow route.
+        bool bounded=complete&&localShadowWorldEpoch_&&modelInstances_.size()<=4096&&
+            sunVsmOpaqueRigidPreviewBounds(*lightingModel_,part)&&proof.append(part);
+        if(bounded)for(const auto& instance:modelInstances_){
+            if(!instance.model||instanceMaterials_.count(instance.id)||
+               instanceTeams_.count(instance.id)||
+               (graphPresentation_&&graphPresentation_->materials(*instance.model,instance.id,nullptr))||
+               !sunVsmOpaqueRigidPreviewBounds(*instance.model,instance.world,part)||!proof.append(part)){
+                bounded=false;break;
+            }
+        }
+        if(bounded&&proof.finish(envelope)){
             if(renderer_.shadowQuality()==ShadowQuality::High&&device_->supportsPersistentDepthAtlas()&&
                (device_->info().backend==gfx::Backend::Metal||device_->info().backend==gfx::Backend::Vulkan)){
                 auto policy=renderer_.modelRenderPolicyOverrides();
@@ -4981,6 +4993,12 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             draw.materials=&custom->second.materials;
         if(graphPresentation_&&instance.model)draw.materials=graphPresentation_->materials(*instance.model,instance.id,draw.materials);
         if(auto team=instanceTeams_.find(instance.id);team!=instanceTeams_.end())draw.team=team->second;
+        if(sunVsmSubmitted){
+            SunVsmWorldBounds actual;
+            if(draw.materials||!draw.model||!sunVsmOpaqueRigidPreviewBounds(*draw.model,draw.world,actual))
+                renderer_.rejectSunVsmCasterSource();
+            else draw.sunVsmStaticCaster=true;
+        }
         if(mapSelectionOutline() && instance.id!=selectedId && selection_.count(instance.id))draw.outline={.25f,.62f,1.0f,.035f};
         else if(!cleanMapOutput() && instance.id!=selectedId && instance.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
         if(instance.id==selectedId) {
