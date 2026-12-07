@@ -342,6 +342,7 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 }
 
 void Renderer3D::shutdown() {
+    strataMetalIcbRequest_.reset();
     macroInspectedTiers_.clear();macroInspectedModel_=nullptr;
     if (!dev_) return;
     checkGpuDevice(*dev_);
@@ -602,6 +603,7 @@ void Renderer3D::setPresentationTime(float seconds) {
 }
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
+    strataMetalIcbRequest_.reset();
     rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
@@ -846,6 +848,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
+    strataMetalIcbRequest_.reset();
     strataDiagnosticViewFrame_=0;
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();
