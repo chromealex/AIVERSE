@@ -125,11 +125,34 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
         markInvalid(counters);
         return;
     }
-#if defined(STRATA_SPATIAL_MASK)
-    if(spatialMask[0]==0u&&spatialMask[tid+1u]==0u)return;
-#endif
     const float4x4 objectToClip = params.viewProjection *
         float4x4(inst.c0, inst.c1, inst.c2, inst.c3);
+#if defined(STRATA_SPATIAL_MASK)
+    if(spatialMask[0]==0u&&spatialMask[tid+1u]==0u){
+#if defined(STRATA_SPATIAL_VERIFY_NEGATIVE)
+        // Match the native legacy refinement-before-frustum contract.
+        // Never skip a root that might refine or cannot be proven outside.
+        bool proven=params.frustumCull!=0u&&params.hysteresisFraction==0.0f&&
+            primitive.rootCount>0u&&primitive.rootCount<=64u;
+        for(uint ri=0u;proven&&ri<primitive.rootCount;++ri){
+            const uint root=roots[primitive.rootBase+ri];
+            if(root<primitive.nodeBase||root>=primitive.nodeBase+primitive.nodeCount){
+                proven=false;break;
+            }
+            const Node n=nodes[root];
+            if(!n.resident||!all(isfinite(n.lo.xyz))||!all(isfinite(n.hi.xyz))||
+               any(n.lo.xyz>n.hi.xyz)||
+               (n.childCount!=0u&&projectError(objectToClip,n,params)>params.thresholdPixels)||
+               !outsideFrustum(objectToClip,n)){
+                proven=false;break;
+            }
+        }
+        if(proven)return;
+#else
+        return;
+#endif
+    }
+#endif
 
     // One thread traverses one material primitive instance. No shared queue
     // or unbounded recursion. Parent fallback occurs when ANY child is absent.
@@ -232,6 +255,10 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
 }
 const char* metalSpatialCullingShader(){
     static const std::string source=std::string("#define STRATA_SPATIAL_MASK 1\n")+metalCullingShader();
+    return source.c_str();
+}
+const char* metalSpatialVerifiedCullingShader(){
+    static const std::string source=std::string("#define STRATA_SPATIAL_VERIFY_NEGATIVE 1\n")+metalSpatialCullingShader();
     return source.c_str();
 }
 // The GPU resets ALL refined bits for the current frame; only traversed
@@ -631,7 +658,8 @@ bool GpuClusterCulling::dispatchSpatialDiagnostic(gfx::Device& dev,gfx::BufferHa
     if(!config.frustumCull||config.hysteresisFraction!=0.f||config.maxRasterIndexCount||
        config.gpuFallbackEnabled||!input.certified||input.frameSerial!=dev.frameSerial()||
        !dev.canUpdateSharedBuffers()||!dev.gpuSubmissionFence()||!dev.gpuHealthy()||
-       (input.verifyNegativeMask&&dev.info().backend!=gfx::Backend::Vulkan)||
+       (input.verifyNegativeMask&&dev.info().backend!=gfx::Backend::Vulkan&&
+        dev.info().backend!=gfx::Backend::Metal)||
        (dev.info().backend==gfx::Backend::Vulkan&&!dev.supportsBufferPushConstantCompute(8)))
         return false;
     return dispatchImpl(dev,metadata,instances,config,input.frameSerial,out,false,&input);
@@ -768,7 +796,7 @@ bool GpuClusterCulling::dispatchImpl(gfx::Device& dev,
     auto& selectionPipeline=filtered?(verifiedMask?spatialVerifiedPipeline_:spatialPipeline_):
         (casterVk?casterVulkanPipeline_:pipeline_);
     if (!selectionPipeline.valid()) {
-        selectionPipeline = dev.createCompute({vulkan ? nullptr : (filtered?metalSpatialCullingShader():metalCullingShader()),
+        selectionPipeline = dev.createCompute({vulkan ? nullptr : (filtered?(verifiedMask?metalSpatialVerifiedCullingShader():metalSpatialCullingShader()):metalCullingShader()),
                                        casterVk?vulkanCompleteCasterCullingShader():vulkan?(filtered?(verifiedMask?vulkanSpatialVerifiedCullingShader():vulkanSpatialCullingShader()):kVulkanGpuCulling):nullptr,
                                        "Strata diagnostic GPU cluster culling",gfx::VulkanComputeLayout::BufferPushConstants});
         if (!selectionPipeline.valid()) return false;
