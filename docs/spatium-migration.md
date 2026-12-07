@@ -172,3 +172,11 @@ Replica dense cell visits use shared last-axis-fastest inclusive iterator, retai
 ## Stage 35B — Chunk streaming traversal
 
 ChunkStreamer uses shared last-axis-fastest inclusive traversal over int32-clipped observer cubes. Chebyshev priority, catalog membership, pins, budgets, retry and load/unload order unchanged. No persistent or authoritative state added. Shared fixture authored; native acceptance pending.
+
+## Stage 36A — Visual and editor ray picking
+
+Model primitive broad phase now uses shared direct ray/AABB predicate at its existing epsilon. Studio rotated-proxy and editor AABB picking share validated interval calculation with explicit divide versus multiply-inverse modes; the original local transform, inside exit versus near-zero selection, strict tie order and no geometry fallback are preserved. Triangle, alpha, terrain and rendered-ID owners unchanged. Shared fixture authored; native acceptance pending.
+
+## Stage 36B — Spatial region selection
+
+MARKUP polygon containment uses shared even-odd predicate with unchanged scalar promotion and strict crossings. Pixel-region inspection uses shared x-fastest inclusive iterator only on nonempty clamped half-open pixel bounds; work budget, sample centers, owner-token validity, ordering, depth and report behavior stay in MARKUP. Not a new GPU picking route. Shared fixture authored; native acceptance pending.

@@ -1,5 +1,7 @@
 #pragma once
 #include "MarkupSession.h"
+#include "engine/spatial/SpatialPredicates.h"
+#include "engine/spatial/IntegerCellRange.h"
 #include <map>
 #include <span>
 
@@ -111,26 +113,22 @@ inline std::optional<RegionPixelReport> inspectPixelRegion(
             const double u=(x-(b->left+b->right)*.5)/rx,v=(y-(b->top+b->bottom)*.5)/ry;
             return u*u+v*v<=1.;
         }
-        if(result.shape==Shape::Polygon) {
-            bool inside=false;
-            for(std::size_t i=0,j=stroke.points.size()-1;i<stroke.points.size();j=i++) {
-                const auto a=stroke.points[i],p=stroke.points[j];
-                if((a.y>y)!=(p.y>y) && x<(p.x-a.x)*(y-a.y)/(p.y-a.y)+a.x)
-                    inside=!inside;
-            }
-            return inside;
-        }
+        if(result.shape==Shape::Polygon)
+            return aiverse::spatial::evenOddContains(stroke.points,x,y);
         return x>=b->left && x<=b->right && y>=b->top && y<=b->bottom;
     };
     std::map<PixelOwner,PixelHit> hits;
-    for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x) {
-        if(!contains((x+.5)/w,(y+.5)/h))continue;
+    if(x0<x1&&y0<y1)aiverse::spatial::visitCellRange(
+        std::array<int64_t,2>{x0,y0},std::array<int64_t,2>{x1-1,y1-1},
+        [&](const auto& cell){
+        const int64_t x=cell[0],y=cell[1];
+        if(!contains((double(x)+.5)/w,(double(y)+.5)/h))return;
         ++result.pixels;
         const auto i=std::size_t(y)*frame.width+std::size_t(x);
         const auto token=pixelToken(map.rgba.data()+i*4);
-        if(token==0){++result.nonEcs;continue;}
-        if(token==UINT32_MAX){++result.unresolved;continue;}
-        if(token>map.owners.size()){++result.unresolved;result.invalidToken=true;continue;}
+        if(token==0){++result.nonEcs;return;}
+        if(token==UINT32_MAX){++result.unresolved;return;}
+        if(token>map.owners.size()){++result.unresolved;result.invalidToken=true;return;}
         const auto owner=map.owners[token-1];
         auto& hit=hits[owner];hit.owner=owner;++hit.pixels;
         if(!map.depth.empty()) {
@@ -140,7 +138,7 @@ inline std::optional<RegionPixelReport> inspectPixelRegion(
                 hit.maxDepth=std::max(hit.maxDepth,d);
             }
         }
-    }
+    });
     if(result.invalidToken){result.hits.clear();return result;}
     for(const auto& item:hits)result.hits.push_back(item.second);
     std::sort(result.hits.begin(),result.hits.end(),[](const auto& a,const auto& b){

@@ -82,4 +82,54 @@ inline bool rayAabbReciprocal(const Bounds& lower,const Bounds& upper,
     return lo<=hi;
 }
 
+
+// Validated presentation picking interval. Preserve caller's original
+// reciprocal versus direct arithmetic and initial near/far clipping.
+// Unlike the broad-phase predicate above this rejects malformed bounds
+// and rays and publishes distances only on success. A zero direction
+// inside a box yields the initial interval; the owner validates ray length.
+enum class RaySlabArithmetic { Divide, MultiplyInverse };
+template<RaySlabArithmetic Arithmetic,class Point>
+inline bool rayAabbPickInterval(const Point& lower,const Point& upper,
+                                const Point& origin,const Point& direction,
+                                float initialNear,float initialFar,float parallelEpsilon,
+                                float& nearOut,float& farOut) noexcept {
+    float nearT=initialNear,farT=initialFar;
+    for(std::size_t k=0;k<3;++k){
+        const float mn=lower[k],mx=upper[k],p=origin[k],d=direction[k];
+        if(!std::isfinite(mn)||!std::isfinite(mx)||mn>mx||
+           !std::isfinite(p)||!std::isfinite(d))return false;
+        if(std::abs(d)<parallelEpsilon){
+            if(p<mn||p>mx)return false;
+            continue;
+        }
+        float a,b;
+        if constexpr(Arithmetic==RaySlabArithmetic::Divide){
+            a=(mn-p)/d;b=(mx-p)/d;
+        }else{
+            const float inv=1.0f/d;
+            a=(mn-p)*inv;b=(mx-p)*inv;
+        }
+        nearT=std::max(nearT,std::min(a,b));
+        farT=std::min(farT,std::max(a,b));
+        if(nearT>farT)return false;
+    }
+    nearOut=nearT;farOut=farT;return true;
+}
+
+// Even-odd polygon coverage for points with .x/.y. Strict crossing
+// convention: do not introduce a boundary epsilon or change coordinate
+// arithmetic (vertex differences retain their original scalar type).
+template<class Points>
+inline bool evenOddContains(const Points& points,double x,double y) noexcept {
+    if(points.size()<3)return false;
+    bool inside=false;
+    for(std::size_t i=0,j=points.size()-1;i<points.size();j=i++){
+        const auto a=points[i],p=points[j];
+        if((a.y>y)!=(p.y>y)&&x<(p.x-a.x)*(y-a.y)/(p.y-a.y)+a.x)
+            inside=!inside;
+    }
+    return inside;
+}
+
 } // namespace aiverse::spatial

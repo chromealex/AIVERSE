@@ -1,6 +1,7 @@
 #include "engine/spatial/AdaptiveSpatial.h"
 #include "engine/spatial/BoundedRanking.h"
 #include "engine/spatial/IntegerCellRange.h"
+#include "engine/spatial/SpatialPredicates.h"
 #include "engine/spatial/GpuGridTypes.h"
 #include <cstdlib>
 #include <iostream>
@@ -172,7 +173,57 @@ static void orderedRangeAndRanking(){
     unique.consider({0,1},before,same);
     check(std::vector<Ranked>(unique.begin(),unique.end())==std::vector<Ranked>{{0,1},{1,3}});
 }
+static void pickingAndRegionParity(){
+    using namespace aiverse::spatial;
+    using P=std::array<float,3>;
+    const float inf=std::numeric_limits<float>::infinity();
+    const P lo{-1,-2,-3},hi{1,2,3};
+    auto legacy=[&](P o,P d,float start,float limit,bool inverse,float& n,float& f){
+        n=start;f=limit;
+        for(std::size_t k=0;k<3;++k){
+            if(std::abs(d[k])<1e-8f){if(o[k]<lo[k]||o[k]>hi[k])return false;continue;}
+            const float a=inverse?(lo[k]-o[k])*(1.f/d[k]):(lo[k]-o[k])/d[k];
+            const float b=inverse?(hi[k]-o[k])*(1.f/d[k]):(hi[k]-o[k])/d[k];
+            n=std::max(n,std::min(a,b));f=std::min(f,std::max(a,b));if(n>f)return false;
+        }
+        return true;
+    };
+    for(float x:{-4.f,-1.f,0.f,1.f,4.f})for(float y:{-3.f,0.f,2.f})
+    for(float z:{-5.f,0.f,3.f,5.f})for(float d:{-2.f,-1e-9f,0.f,1e-9f,2.f}){
+        const P o{x,y,z},v{d,1.f,-d};
+        for(bool inv:{false,true}){
+            const float start=inv?0.f:-inf,limit=inv?8.f:inf;
+            float expectedN=0,expectedF=0,n=37,f=42;
+            const bool expected=legacy(o,v,start,limit,inv,expectedN,expectedF);
+            const bool actual=inv?rayAabbPickInterval<RaySlabArithmetic::MultiplyInverse>(lo,hi,o,v,start,limit,1e-8f,n,f):
+                rayAabbPickInterval<RaySlabArithmetic::Divide>(lo,hi,o,v,start,limit,1e-8f,n,f);
+            check(actual==expected);
+            check(actual?(n==expectedN&&f==expectedF):(n==37&&f==42));
+        }
+    }
+    float n=37,f=42;
+    check(!rayAabbPickInterval<RaySlabArithmetic::Divide>(hi,lo,P{},P{0,1,0},-inf,inf,1e-8f,n,f)&&n==37&&f==42);
+    check(!rayAabbPickInterval<RaySlabArithmetic::Divide>(lo,hi,P{inf,0,0},P{0,1,0},-inf,inf,1e-8f,n,f));
+    struct Point{float x,y;};
+    const std::vector<std::vector<Point>> polygons={
+        {{0,0},{1,0},{1,1},{0,1}},
+        {{0,0},{1,0},{.5f,.5f},{1,1},{0,1}},
+        {{0,0},{1,1},{0,1},{1,0}}};
+    for(const auto& points:polygons)for(int yi=-1;yi<=17;++yi)for(int xi=-1;xi<=17;++xi){
+        const double x=double(xi)/16,y=double(yi)/16;bool expected=false;
+        for(std::size_t i=0,j=points.size()-1;i<points.size();j=i++){
+            const auto a=points[i],p=points[j];
+            if((a.y>y)!=(p.y>y)&&x<(p.x-a.x)*(y-a.y)/(p.y-a.y)+a.x)expected=!expected;
+        }
+        check(evenOddContains(points,x,y)==expected);
+    }
+    std::vector<std::array<int64_t,2>> actual,expected;
+    for(int y=3;y<9;++y)for(int x=2;x<8;++x)expected.push_back({x,y});
+    visitCellRange(std::array<int64_t,2>{2,3},std::array<int64_t,2>{7,8},[&](const auto& p){actual.push_back(p);});
+    check(actual==expected);
+}
 int main() {
+    pickingAndRegionParity();
     orderedRangeAndRanking();
     integerGrid<2>();integerGrid<3>();floatGrid();
     std::cout<<"SPATIUM hierarchical grid CPU/packet parity PASS\n";

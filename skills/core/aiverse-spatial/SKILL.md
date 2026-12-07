@@ -146,3 +146,6 @@ Senses reuses a temporary ordered ordinal CPU BVH for sight, hearing, trails and
 
 ## SPATIUM Stages 34C–35B — bounded rank and ordered range
 `BoundedRanking<T,N>` retains stable caller-defined order, bounded storage and caller-defined duplicate identity; weapon and Senses retain their separate policies. `visitCellRangeLastAxisFirst` preserves z-fastest legacy traversal for Replica dense interest and ChunkStreamer, without changing sparse interest, hysteresis, wire format, residency, budgets or ownership. Caller validates inclusive bounded range. Authored CPU reference tests; compilation, replay/network and streaming acceptance pending.
+
+## SPATIUM Stages 36A–36B — picking and spatial regions
+`SpatialPredicates.h` supplies validated `rayAabbPickInterval` with explicit direct/inverse arithmetic, caller near/far bounds and transactional distance output; model bounds remain broad phase only. `evenOddContains` preserves strict crossing and source precision. MARKUP uses X-fastest integer traversal on nonempty pixel bounds. Keep visual geometry, alpha, deformation, rendered ownership, pixel budget and selection policy with the owners. Native acceptance pending.
