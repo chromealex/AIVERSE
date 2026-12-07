@@ -1,5 +1,6 @@
 #pragma once
 #include "StrataSpatialSnapshot.h"
+#include <functional>
 
 namespace aiverse::render::strata {
 
@@ -58,7 +59,7 @@ public:
             if (!proposeSpatialSnapshotDelta(packet,sameSource?slot.accepted:empty,
                     scene,uint64_t(i)+1,sourceEpoch,proposal)) continue;
             const auto route=spatial::chooseMortonSnapshotRoute(sameSource&&slot.accepted.stamp.valid(),
-                slot.accepted.stamp,input.persistent);
+                slot.accepted.stamp,proposal.update);
             if (route==spatial::MortonSnapshotRoute::Refused||(gate&&!gate(route))) continue;
             if (!slot.handles[0].valid()&&!allocate(d,slot)) continue;
             SpatialDiagnosticInput input{};
