@@ -10,6 +10,7 @@
 #include "StrataGpuScene.h"
 #include "StrataGpuCulling.h"
 #include "StrataSpatialAdaptive.h"
+#include "StrataSpatialBatchMask.h"
 #include "StrataRenderRouting.h"
 #include "StrataPortableRender.h"
 #include "LumaStrataCasterSource.h"
@@ -357,7 +358,7 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
     // require the existing idle barrier before destruction.
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if (!completedSubmission && (!strataPortableSources_.empty() || strataGpuMetadata_ ||
-         strataGpuCulling_ || strataSpatialAdaptive_) && !dev.waitForResourceIdle())
+         strataGpuCulling_ || strataSpatialAdaptive_ || strataSpatialBatch_) && !dev.waitForResourceIdle())
         throw std::runtime_error(
             "geometry scene: STRATA GPU resources require idle before reload");
 #endif
@@ -366,6 +367,9 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
     if(strataSpatialAdaptive_&&!strataSpatialAdaptive_->shutdown(dev))
         throw std::runtime_error("geometry scene: SPATIUM diagnostic fence incomplete");
     strataSpatialAdaptive_.reset();
+    if(strataSpatialBatch_&&!strataSpatialBatch_->shutdown(dev))
+        throw std::runtime_error("geometry scene: SPATIUM batch fence incomplete");
+    strataSpatialBatch_.reset();strataSpatialBatchAttemptFrame_=0;
     // Renderer3D has consumed the previous draw epoch before scene unload.
     // Release alias borrowers BEFORE their index sidecars / source Models.
     strataPortableDrawModels_.clear();
@@ -450,7 +454,7 @@ bool GeometryScene::deferredShutdownEligible()const noexcept {
     return !strataStagingEnabled_ && !strataPortableRenderingEnabled_ &&
            !strataGpuMetadataEnabled_ && !strataGpuCullingEnabled_ &&
            failedStages_.empty() && !strataGpuMetadata_ &&
-           !strataGpuCulling_ && !strataSpatialAdaptive_ && strataPortableSources_.empty() &&
+           !strataGpuCulling_ && !strataSpatialAdaptive_ && !strataSpatialBatch_ && strataPortableSources_.empty() &&
            strataCompactBuffers_.empty() && strataGlobalIndexLeases_.empty();
 }
 bool GeometryScene::beginDeferredShutdown(gfx::Device& dev) {
@@ -468,7 +472,7 @@ bool GeometryScene::beginDeferredShutdownAfterFence(gfx::Device& dev,uint64_t la
     if((strataPortableDevice_&&strataPortableDevice_!=&dev)||
        (strataGpuDevice_&&strataGpuDevice_!=&dev))return false;
     if(deferredShutdownStarted_)return true;
-    if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||strataSpatialAdaptive_||
+    if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||strataSpatialAdaptive_||strataSpatialBatch_||
        strataGpuMetadataEnabled_||strataGpuCullingEnabled_)return false;
     // The owner has detached all draws and aliases before the covering
     // fence. Release sidecars, page reservations and borrowed aliases in
@@ -545,6 +549,9 @@ void GeometryScene::loadTransactional(gfx::Device& dev,const Json& json,const Fi
     strataGpuMetadata_=std::move(staged->strataGpuMetadata_);
     strataGpuCulling_=std::move(staged->strataGpuCulling_);
     strataSpatialAdaptive_=std::move(staged->strataSpatialAdaptive_);
+    strataSpatialBatch_=std::move(staged->strataSpatialBatch_);
+    strataSpatialBatchAttemptFrame_=staged->strataSpatialBatchAttemptFrame_;
+    staged->strataSpatialBatchAttemptFrame_=0;
     strataPortableSources_=std::move(staged->strataPortableSources_);
     strataGlobalIndexLeases_=std::move(staged->strataGlobalIndexLeases_);
     strataPortableDrawModels_=std::move(staged->strataPortableDrawModels_);
@@ -602,6 +609,10 @@ void GeometryScene::copyStrataConfigFrom(const GeometryScene& o) {
     strataDebugGeometryCapture_=o.strataDebugGeometryCapture_;
     strataGpuLodPolicyEpoch_=o.strataGpuLodPolicyEpoch_;
     strataVulkanGpuIndirectEnabled_=o.strataVulkanGpuIndirectEnabled_;
+    strataSpatialBatchEnabled_=o.strataSpatialBatchEnabled_;
+    strataSpatialBatchSelectionVerified_=o.strataSpatialBatchSelectionVerified_;
+    strataSpatialBatchRasterVerified_=o.strataSpatialBatchRasterVerified_;
+    strataSpatialBatchCostVerified_=o.strataSpatialBatchCostVerified_;
     strataVulkanGpuSelectionParityVerified_=o.strataVulkanGpuSelectionParityVerified_;
     strataVulkanGpuRasterParityVerified_=o.strataVulkanGpuRasterParityVerified_;
     strataGpuTemporalParityVerified_=o.strataGpuTemporalParityVerified_;
@@ -1827,12 +1838,65 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
                 selectedWorld,entry.ordinal,instanceToken,true);
             strata::GpuSelectionSubmission submission{};
             ++stats_.strataVulkanGpuCandidates;
-            if(!strataGpuCulling_->dispatch(*strataGpuDevice_,metadata,
-                {gpuInstance},entry.view,strataGpuDevice_->frameSerial(),
-                submission) ||
-               !strata::validateVulkanIndirectSubmission(
-                *strataGpuDevice_,*instance.model,
-                entry.contract,submission,&reason)){
+            // First production tier: one shared main-view batch per scene,
+            // rigid single-primitive source, no temporal/auxiliary/MACRO
+            // raster-cap path. A declined batch leaves the ordinary GPU
+            // selector and its existing fallback contract authoritative.
+            strata::GpuClusterCulling* commandOwner=strataGpuCulling_.get();
+            bool usedBatch=false;
+            auto& dev=*strataGpuDevice_;
+            if(strataSpatialBatchEnabled_&&strataSpatialBatchSelectionVerified_&&
+               strataSpatialBatchRasterVerified_&&strataSpatialBatchCostVerified_&&
+               dev.info().executionKind==gfx::GpuExecutionKind::Physical&&
+               renderer.shadowQuality()==ShadowQuality::Off&&!sunShadow&&
+               !renderer.lights.reflectionsWanted()&&
+               staged->primitives.size()==1&&sourceInstances>=2&&
+               entry.pass==GpuIndexedPass::MainOpaque&&!entry.view.hysteresisFraction&&
+               !entry.view.maxRasterIndexCount&&
+               std::memcmp(draw.world.m,instance.world.m,sizeof(draw.world.m))==0){
+                auto batchView=entry.view;
+                batchView.baseVertex=0;batchView.gpuFallbackEnabled=false;
+                batchView.gpuFallbackFirstIndex=0;batchView.gpuFallbackIndexCount=0;
+                batchView.gpuFallbackBaseVertex=0;
+                uint32_t ordinal=0;
+                for(size_t j=0;j<size_t(instanceToken-1);++j)
+                    if(instances_[j].model==instance.model)++ordinal;
+                if(strataSpatialBatchAttemptFrame_!=dev.frameSerial()){
+                    strataSpatialBatchAttemptFrame_=dev.frameSerial();
+                    if(!strataSpatialBatch_){
+                        // This tier is bounded by the existing 16-instance
+                        // production source limit, with three independent slots.
+                        strata::SpatialSnapshotGpuLimits limits{16,8u*1024u*1024u,0,true};
+                        const auto mp=spatial::planMortonBvh(limits.capacity);
+                        const auto maintenance=spatial::planMortonMaintenance(mp,mp.entries);
+                        limits.maxMaintenanceWork=std::max({mp.buildWork+uint64_t(mp.entries),
+                            mp.refitWork,maintenance.work});
+                        strataSpatialBatch_=std::make_shared<strata::StrataSpatialBatchMask>(limits);
+                    }
+                    std::vector<strata::GpuSceneInstance> roster;
+                    roster.reserve(sourceInstances);
+                    for(size_t j=0;j<instances_.size();++j)
+                        if(instances_[j].model==instance.model)
+                            roster.push_back(strata::makeGpuSceneInstance(
+                                instances_[j].world*instance.model->bindWorld[0],0,uint32_t(j+1)));
+                    // Epoch 1 is local to this scene-owned adapter. Exact
+                    // metadata/asset/model revision changes also cold-start.
+                    strataSpatialBatch_->prepare(dev,*strataGpuMetadata_,key,*instance.model,
+                        *staged,roster,batchView,1,1,true);
+                }
+                if(strataSpatialBatch_){
+                    strata::GpuClusterCulling* batchOwner=nullptr;
+                    usedBatch=strataSpatialBatch_->dispatchProductionOrdinal(dev,*strataGpuMetadata_,
+                        key,*instance.model,*staged,ordinal,gpuInstance,batchView,
+                        strataSpatialBatchSelectionVerified_,strataSpatialBatchRasterVerified_,
+                        strataSpatialBatchCostVerified_,submission,batchOwner);
+                    if(usedBatch)commandOwner=batchOwner;
+                }
+            }
+            if(!usedBatch&&(!strataGpuCulling_->dispatch(dev,metadata,
+                {gpuInstance},entry.view,dev.frameSerial(),submission) ||
+               !strata::validateVulkanIndirectSubmission(dev,*instance.model,
+                entry.contract,submission,&reason))){
                 accepted=false;
                 break;
             }
@@ -1859,16 +1923,17 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
             packet.sourcePrimitive=stagedPrimitive.primitive;
             packet.expectedMaterial=entry.contract.expectedMaterial;
             packet.metadata=metadata;
-            packet.selector=strataGpuCulling_.get();
+            packet.selector=commandOwner;
+            packet.spatialBatch=usedBatch;
             packet.instanceToken=instanceToken;
             packet.errorThresholdPixels=entry.view.errorThresholdPixels;
             packet.lodHysteresisFraction=entry.view.hysteresisFraction;
             packet.temporalNodeCount=entry.view.temporalNodeCount;
             packet.temporalRevision=entry.view.temporalRevision;
             packet.allowSpotShadow=
-                strataVulkanGpuSpotShadowParityVerified_;
+                !usedBatch&&strataVulkanGpuSpotShadowParityVerified_;
             packet.allowReflection=
-                strataVulkanGpuReflectionParityVerified_;
+                !usedBatch&&strataVulkanGpuReflectionParityVerified_;
             packet.exclusive=true;
             if(entry.pass==GpuIndexedPass::SunShadow)
                 shadowPackets.push_back(packet);
