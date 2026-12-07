@@ -4,6 +4,8 @@
 #include "engine/game/Tiles.h"
 #include "engine/game/Script.h"
 #include "engine/game/ComputerPlayer.h"
+#include "engine/game/LocalComputerAdmission.h"
+#include <string_view>
 #include "engine/data/JsonCompose.h"
 #include "engine/sim/Replay.h"
 #include <filesystem>
@@ -38,6 +40,70 @@ std::unique_ptr<Simulation> make(const SimConfig& cfg,const Json& rules,const Js
     for(const auto& seat:sim->players())require(seat.controller==SeatController::Human,"nonhuman seat");
     return sim;
 }
+template<class F> void expectModuleError(const char* module,F&& fn){
+    try{fn();}
+    catch(const std::runtime_error& e){
+        const std::string_view message=e.what();
+        if(message.find(module)==std::string_view::npos||
+           message.find("packaging.engineModules")==std::string_view::npos)
+            throw std::runtime_error(std::string("wrong rejection for ")+module+": "+e.what());
+        std::cout<<"PASS rejected "<<module<<": "<<message<<"\n";
+        return;
+    }
+    throw std::runtime_error(std::string("missing module admitted: ")+module);
+}
+void admissionContracts(){
+    using game::localMatchNeedsBuiltinComputer;
+    std::vector<PlayerInfo> seats(2);
+    seats[0].slot=1;seats[1].slot=2;
+    seats[0].controller=SeatController::Human;seats[1].controller=SeatController::Human;
+    const auto explicitHumans=Json::parse(R"({"players":[{"controller":"human"},{"controller":"human"}]})");
+    const auto implicit=Json::parse(R"({"players":[{},{}]})");
+    auto needed=[&](const Json& map,bool spectate=false,bool restore=false,bool bots=false,bool ff=false){
+        return localMatchNeedsBuiltinComputer(seats,map,1,spectate,restore,bots,ff);
+    };
+    require(!needed(explicitHumans),"explicit humans need no policy");
+    require(!needed(explicitHumans,true),"explicit controllers preserved during spectate");
+    require(needed(implicit),"implicit opponent needs policy");
+    require(needed(implicit,true),"implicit spectate needs policy");
+    require(needed(explicitHumans,false,false,false,true),"fast-forward needs policy");
+    require(needed(explicitHumans,false,true,true),"saved bots need policy");
+    require(!needed(implicit,true,true,false,true),"restored match without bots needs no policy");
+    auto explicitBot=explicitHumans;
+    explicitBot.member("players").at(1).set("controller",Json::string("computer"));
+    seats[1].controller=SeatController::Computer;
+    require(needed(explicitBot),"explicit computer needs policy");
+    auto explicitEmpty=explicitHumans;
+    explicitEmpty.member("players").at(1).set("controller",Json::string("empty"));
+    seats[1].controller=SeatController::Empty;
+    require(!needed(explicitEmpty),"empty seat needs no policy");
+    std::cout<<"PASS local computer admission contracts\n";
+}
+void rejectionContracts(const SimConfig& cfg,const Json& rules,const Json& map){
+    auto setup=[&](const Json& r,const Json& m){
+        Simulation candidate(cfg,std::make_unique<game::GameCore>());
+        candidate.setup(r,m);
+    };
+    for(const auto& [key,module]:std::vector<std::pair<std::string,std::string>>{
+        {"progression","progression"},{"voxelGame","voxel-systems"},{"topDown","direct-control"},
+        {"raid","raid"},{"driving","driving"}}){
+        auto r=rules;r.set(key,Json::object());
+        expectModuleError(module.c_str(),[&]{setup(r,map);});
+    }
+    auto actorMap=map;actorMap.set("colliders",Json::array());actorMap.set("spawns",Json::array());
+    expectModuleError("actor-systems",[&]{setup(rules,actorMap);});
+    auto raidMap=map;raidMap.set("raid",Json::object());
+    expectModuleError("raid",[&]{setup(rules,raidMap);});
+    auto scriptRules=rules;
+    scriptRules.set("scripts",Json::parse(R"(["scripts/module-parity.lua"])"));
+    scriptRules.set("$scriptSources",Json::parse(R"({"scripts/module-parity.lua":"function on_tick(tick) end"})"));
+    expectModuleError("user-scripts",[&]{setup(scriptRules,map);});
+    auto sim=make(cfg,rules,map);
+    auto& core=static_cast<game::GameCore&>(sim->module());
+    require(!core.systems()&&!core.rules().scriptedAI&&!core.aiKind(),"fixture must use the built-in policy");
+    game::ComputerPlayer bot(1,cfg.seed);
+    expectModuleError("computer-player",[&]{bot.update(*sim);});
+}
 }
 int main(int argc,char** argv){
     try{
@@ -63,6 +129,8 @@ int main(int argc,char** argv){
         if(!game::applyTilesToMap(map,reader,&err)||!game::embedScripts(rules,map,reader,&err))
             throw std::runtime_error(err);
         SimConfig cfg;cfg.seed=0x330;cfg.recordCommands=true;
+        admissionContracts();
+        if(mode=="minimal")rejectionContracts(cfg,rules,map);
         auto sim=make(cfg,rules,map);
         Entity unit=kNullEntity;Vec3 origin{};
         sim->world().each<game::Unit,Owner,Transform,game::Mobile>(

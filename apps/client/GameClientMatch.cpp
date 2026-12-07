@@ -1,6 +1,7 @@
 // GameClient match lifecycle: match / replay files, MARKUP repro points, starting a match and fitting
 // the camera. Split from GameClient.cpp (build memory).
 #include <algorithm>
+#include "engine/game/LocalComputerAdmission.h"
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -203,17 +204,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (!playback && !ComputerPlayer::builtinAvailable()) {
             auto* core=dynamic_cast<GameCore*>(&candidate->module());
             if(core && !core->systems() && !core->rules().scriptedAI && !core->aiKind()){
-                bool needsBuiltin=file && !file->bots.empty();
-                if(!file) {
-                    for(const auto& seat:candidate->players()){
-                        const auto& authored=map["players"][size_t(seat.slot-1)];
-                        needsBuiltin |= authored.has("controller")
-                            ? seat.controller==SeatController::Computer
-                            : (seat.slot!=human || setup.getBool("spectator"));
-                    }
-                    needsBuiltin |= std::getenv("AIVERSE_FAST_FORWARD")!=nullptr;
-                }
-                if(needsBuiltin)throw std::runtime_error(
+                if(game::localMatchNeedsBuiltinComputer(candidate->players(), map, human,
+                    setup.getBool("spectator"), file!=nullptr, file&&!file->bots.empty(),
+                    std::getenv("AIVERSE_FAST_FORWARD")!=nullptr))throw std::runtime_error(
                     "Built-in computer player is not in this build; add computer-player to packaging.engineModules");
             }
         }
