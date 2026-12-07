@@ -25,6 +25,7 @@
 #include "engine/render/ImGuiLayer.h"
 #include "engine/platform/Platform.h"
 #include "apps/client/MarkupShortcutInput.h"
+#include "apps/client/MarkupDrawingInput.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
 #include "imgui.h"
 #include <array>
@@ -127,6 +128,11 @@ public:
         if(routed.command==Command::Toggle){if(modal)leave();else enter();return true;}
         if(routed.command==Command::Clip&&!modal){clipOn_=!clipOn_;if(!clipOn_)clip_.clear();return true;}
         if(routed.command==Command::Close&&modal){leave();return true;}
+        // Track the physical levels even outside MARKUP, so a held pointer
+        // cannot become a fresh stroke when the frozen image appears.
+        if(!modal||showPreview_||refreshRequested_||refreshShot_||!key_.valid())
+            applyDrawing(drawing_.clear());
+        if(!routed.consumed)applyDrawing(drawing_.route(e));
         if(routed.consumed)return true;
         if(!modal)return false;
         if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
@@ -271,6 +277,7 @@ public:
 
      void shutdown(gfx::Device& dev) {
         shortcuts_.reset();
+        applyDrawing(drawing_.clear());
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
@@ -310,6 +317,29 @@ private:
             if(!found)return;
         }
         (void)shortcuts_.configure(keys);
+    }
+    void applyDrawing(const std::optional<MarkupDrawingInput::Gesture>& gesture){
+        if(!gesture)return;
+        using Phase=MarkupDrawingInput::Phase;
+        const auto& g=*gesture;
+        if(g.phase==Phase::Cancel){
+            session_.cancelStroke(g.frame);redactStart_.reset();redactEnd_.reset();return;
+        }
+        if(g.frame!=key_||showPreview_||!gate_.blocksGameplayInput()||!session_.matches(g.frame))return;
+        if(g.phase==Phase::Begin){
+            if(redactMode_){redactStart_=g.point;redactEnd_=g.point;}
+            else (void)session_.beginStroke(key_,tool_,g.point);
+        }else if(g.phase==Phase::Move){
+            if(redactStart_)redactEnd_=g.point;
+            else (void)session_.appendPoint(key_,g.point);
+        }else if(g.phase==Phase::End){
+            if(redactStart_){
+                if(!redactions_.addRect({*redactStart_,g.point}))status_="Redaction refused (empty or too many regions).";
+                redactStart_.reset();redactEnd_.reset();
+            }else{
+                (void)session_.appendPoint(key_,g.point);(void)session_.finishStroke(key_);
+            }
+        }
     }
     struct ContextScope {
         ImGuiContext* previous=ImGui::GetCurrentContext();
@@ -367,6 +397,7 @@ private:
             }
         }
         focused_=true;
+        applyDrawing(drawing_.clear());
         authority_.clearInput();
         platform::setPointerLock(false);
         comment_.fill(0);status_.clear();key_={};
@@ -407,6 +438,7 @@ private:
 #endif
         authority_.clearInput();
         if (focused_ && authority_.restoreInput) authority_.restoreInput();
+        applyDrawing(drawing_.clear());
         shot_.reset();session_.invalidate();key_={};cleanupPending_=true;
         std::vector<std::uint8_t>().swap(original_);
         sceneContext_.reset();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();reproPoint_.reset();includeRepro_=false;perf_.reset();
@@ -794,10 +826,11 @@ private:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(patchSession_.phase()!=livepatch::Phase::Idle){status_="Resolve the LivePatch preview first.";return;}
 #endif
-        if(refreshShot_||refreshRequested_||session_.activeStroke())return;
+        if(refreshShot_||refreshRequested_||session_.activeStroke()||redactStart_)return;
         const auto* f=i>=0?clip_.at(std::size_t(i)):nullptr;
         if(i>=0&&!f)return;
         if(!dev.waitForResourceIdle()){status_="GPU retirement unavailable; clip frame not shown.";return;}
+        applyDrawing(drawing_.clear());
         if(clipIndex_<0) { // keep the live paused frame to return to it
             liveKey_=key_;liveOriginal_=original_;liveTick_=tick_;liveTexture_=texture_;texture_={};
         } else if(texture_.valid()) {dev.destroyTexture(texture_);texture_={};}
@@ -1277,28 +1310,16 @@ private:
         ImGui::SetCursorScreenPos(origin);
         auto* dl=ImGui::GetWindowDrawList();
         dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+size.x,origin.y+size.y));
-        ImGui::InvisibleButton("##markup-image",size);
-        const auto mouse=ImGui::GetIO().MousePos;
-        const auto p=markup::imagePoint({origin.x,origin.y,size.x,size.y},mouse.x,mouse.y);
-        if (!showPreview_&&ImGui::IsItemActivated() && p) {
-            if(redactMode_)redactStart_=*p;
-            else session_.beginStroke(key_,tool_,*p);
-        }
-        if(redactStart_&&!ImGui::IsMouseDown(0)) {
-            if(p&&!redactions_.addRect({*redactStart_,*p}))status_="Redaction refused (empty or too many regions).";
-            redactStart_.reset();
-        }
-        if (session_.activeStroke()) {
-            if (p) session_.appendPoint(key_,*p);
-            if (!ImGui::IsMouseDown(0)) session_.finishStroke(key_);
-        }
+        ImGui::Dummy(size);
+        applyDrawing(drawing_.surface(key_,{origin.x,origin.y,size.x,size.y},
+            !showPreview_&&!refreshRequested_&&!refreshShot_&&ImGui::IsItemVisible()));
         // Redacted regions shown exactly as exported (opaque black).
         const auto rectOf=[&](markup::Point a,markup::Point b) {
             dl->AddRectFilled(ImVec2(origin.x+std::min(a.x,b.x)*size.x,origin.y+std::min(a.y,b.y)*size.y),
                               ImVec2(origin.x+std::max(a.x,b.x)*size.x,origin.y+std::max(a.y,b.y)*size.y),IM_COL32(0,0,0,255));
         };
         for(const auto& r:redactions_.rects())rectOf(r.a,r.b);
-        if(redactStart_&&p)rectOf(*redactStart_,*p);
+        if(redactStart_&&redactEnd_)rectOf(*redactStart_,*redactEnd_);
         if(!showPreview_) {
             for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
             if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
@@ -1321,7 +1342,9 @@ private:
             else status_="Paused presentation refresh unavailable in this session.";
         }
         if(previewTexture_.valid()) {
-            ImGui::SameLine();if(ImGui::Button(showPreview_?"Show before":"Show after"))showPreview_=!showPreview_;
+            ImGui::SameLine();if(ImGui::Button(showPreview_?"Show before":"Show after")){
+                applyDrawing(drawing_.clear());showPreview_=!showPreview_;
+            }
         }
         if(showPreview_)ImGui::TextUnformatted("After image (read-only; marks and copy refer to before)");
         const auto toolButton=[&](const char* label,markup::Tool tool) {
@@ -1388,6 +1411,7 @@ private:
     }
     Authority authority_;
     MarkupShortcutInput shortcuts_;
+    MarkupDrawingInput drawing_;
     bool shortcutProfileLoaded_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
@@ -1431,7 +1455,7 @@ private:
     std::chrono::steady_clock::time_point perfWaitStarted_;
     bool gpuTimeline_=false;
     markup::Redactions redactions_;
-    std::optional<markup::Point> redactStart_;
+    std::optional<markup::Point> redactStart_,redactEnd_;
     bool redactMode_=false;
     std::array<char,512> scrubTerms_{};
     bool includeRepro_=false;
