@@ -58,7 +58,23 @@
     "engine/spatial/SpatialPerformanceRouter.h",
     "tests/libraries/spatium_performance_router.cpp",
     "tests/libraries/spatium_performance_bench.cpp",
-    "docs/agent-handoffs/spatium-stage10-router.md"
+    "docs/agent-handoffs/spatium-stage10-router.md",
+    "engine/spatial/Spatial.h",
+    "engine/spatial/Bvh.h",
+    "libraries/include/aiverselib/algorithms/SpatialTree.h",
+    "engine/spatial/SpatialTree.h",
+    "engine/spatial/AdaptiveSpatial.h",
+    "engine/spatial/HierarchicalSpatial.h",
+    "engine/spatial/SpatialPredicates.h",
+    "engine/view/Frustum.h",
+    "tests/view/frustum.cpp",
+    "libraries/include/aiverselib/world/EvolveSpatialIndex.h",
+    "tools/skills/catalog.py",
+    "skills/catalog.json",
+    "tools/spatial/audit_queries.py",
+    "docs/spatium-migration.md",
+    "docs/agent-handoffs/spatium-stage11-migration.md",
+    "tests/libraries/spatium_migration.cpp"
   ],
   "traits": {
     "editable": false,
@@ -78,7 +94,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending.",
+      "note": "CPU facade, sparse updates, multi-resolution hash, BVH2/4/8 and compact float presentation traversal; GPU flat, grid, wide/quantized wide traversal, Morton BVH8 construction, topology-stable and dirty-only refit, native GPU compression and revision-keyed CPU/GPU temporal AABB/frustum cache authored. Stage 10 adds calibrated backend-neutral planning with semantic, parity, resource and measured-cost gates. Native telemetry producer, live route publication, sparse indirect scheduling, adaptive rebuild, radix sort/LBVH, dirty-root compression, moving-camera incremental traversal, occlusion/HZB and engine-wide migration pending. Stage 11: engine-owned integer primitives, EVOLVE deterministic adapter and shared legacy-compatible View frustum predicates; audit remaining first-party consumers.",
       "evidence": []
     },
     "architecture": {
