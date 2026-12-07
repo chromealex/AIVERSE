@@ -77,5 +77,39 @@ int main(int argc,char** argv){
           "350ms travel after 650ms closing");
     sweptOwner.detach(spatial,nullptr);
     check(spatial.colliders().size()==10000&&foreign!=0,"cleanup");
-    std::cout<<"PASS existing ECS authored vacant lift, obstruction, checkpoint and fault\n";
+    BuildingCirculationEcsScene<TestBody> passengerOwner;
+    check(passengerOwner.attachAuthored(ecs,spatial,nullptr,doc,17,ids,9,sensor),"passenger scene");
+    check(!passengerOwner.boardAuthored(actor,17),"admission disabled by default");
+    bool admit=false,leave=false;
+    auto boarding=[&](Entity e,const TestBody&,uint32_t feature,uint32_t floor){
+        return admit&&e==actor&&feature==17&&floor==0;
+    };
+    auto exiting=[&](Entity e,const TestBody&,uint32_t feature,uint32_t floor){
+        return leave&&e==actor&&feature==17&&floor==1;
+    };
+    check(passengerOwner.enableAuthoredPassengers(boarding,exiting),"passenger policy");
+    check(!passengerOwner.boardAuthored(actor,17),"denied boarding");
+    admit=true;
+    check(passengerOwner.boardAuthored(actor,17),"board actor");
+    check(!passengerOwner.boardAuthored(actor,17),"no double boarding");
+    check(!passengerOwner.canUnload(),"occupied scene cannot unload");
+    check(!passengerOwner.captureCheckpoint(saved),"occupied checkpoint not supported");
+    const auto startY=ecs.get<TestBody>(actor).pos.y;
+    const auto startPlatform=passengerOwner.scene().host().lifts().at(17).snapshot().platformYmm;
+    check(passengerOwner.requestAuthoredDestination(actor,17,1),"rider destination");
+    check(!passengerOwner.exitAuthored(actor,17,0),"no exit during closing");
+    for(int i=0;i<100&&!passengerOwner.scene().host().lifts().at(17).readyAt(1);++i)
+        check(passengerOwner.advance(spatial,nullptr,1000).complete,"passenger tick");
+    const auto& arrived=passengerOwner.scene().host().lifts().at(17);
+    check(arrived.readyAt(1),"passenger arrived");
+    check(fxAbs(ecs.get<TestBody>(actor).pos.y-startY-
+        buildingFixedMm(arrived.snapshot().platformYmm-startPlatform))<=buildingFixedMm(1),
+        "actor follows committed platform");
+    check(!passengerOwner.exitAuthored(actor,17,1),"denied exit");
+    leave=true;
+    check(passengerOwner.exitAuthored(actor,17,1),"exit actor");
+    check(!ecs.get<BuildingLiftPassenger>(actor).attached&&passengerOwner.canUnload(),"release");
+    passengerOwner.detach(spatial,nullptr);
+    check(spatial.colliders().size()==10000,"passenger cleanup");
+    std::cout<<"PASS authored ECS lift, obstruction, reversal, passenger transport and fault\n";
 }
