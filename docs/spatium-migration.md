@@ -160,3 +160,15 @@ Senses builds a temporary shared integer BVH of ID-sorted target ordinals only f
 ## Stage 34B — hearing, trails and alert receivers
 
 Senses shares one per-tick ordered ordinal point BVH adapter across sight, hearing (ear positions, noise radius), trails (expired markers removed before indexing, feet position query), and alerts (observer feet positions). Each index is temporary, uses >=32 points and >=2 queries, and is destroyed before the next phase; small rosters scan. Candidate order remains source ordinal order and the exact fixed-point predicates, callback/skip budgets, loudness order, marker tie rules, pending alert capacity and delivery remain authoritative. The one-metre conservative expansion covers rounded Q16 products and floor square roots. No graph/path or authoritative state change. Large-roster regressions authored; no compile or replay run.
+
+## Stage 34C — Shared bounded target ranking
+
+BoundedRanking<T,N> centralizes stable bounded nearest reduction; weapon keeps packed Entity tie and retained-duplicate policy, Senses search uses bounded stable distance rank for valid config and preserves legacy public fallback for invalid oversized maxPoints. Shared fixture authored; native acceptance pending.
+
+## Stage 35A — Replica interest traversal
+
+Replica dense cell visits use shared last-axis-fastest inclusive iterator, retaining 21-bit address bounds, sparse scan branch, exact sphere, ownership/visibility, hysteresis, budgets and visitation order. Shared fixture authored; native acceptance pending.
+
+## Stage 35B — Chunk streaming traversal
+
+ChunkStreamer uses shared last-axis-fastest inclusive traversal over int32-clipped observer cubes. Chebyshev priority, catalog membership, pins, budgets, retry and load/unload order unchanged. No persistent or authoritative state added. Shared fixture authored; native acceptance pending.

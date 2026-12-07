@@ -167,3 +167,6 @@ Senses uses shared CPU `Bvh<3,size_t>` of immutable sorted target ordinals for b
 
 ## SPATIUM Stage 34B — ordered AI perception broad phase
 Senses reuses a temporary ordered ordinal CPU BVH for sight, hearing, trails and alert recipients; select ear versus feet positions per owner semantics. Keep exact fixed-point tests, callback budget order, marker tie breaking and pending-alert event order. Index only immutable per-phase rosters, never serialize derived candidates. Small lists scan. Large-roster regressions authored; native build/replay pending.
+
+## SPATIUM Stages 34C–35B — bounded rank and ordered range
+`BoundedRanking<T,N>` retains stable caller-defined order, bounded storage and caller-defined duplicate identity; weapon and Senses retain their separate policies. `visitCellRangeLastAxisFirst` preserves z-fastest legacy traversal for Replica dense interest and ChunkStreamer, without changing sparse interest, hysteresis, wire format, residency, budgets or ownership. Caller validates inclusive bounded range. Authored CPU reference tests; compilation, replay/network and streaming acceptance pending.

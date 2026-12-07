@@ -32,6 +32,7 @@
         "engine/spatial/SpatialPredicates.h",
         "engine/spatial/DenseBuckets.h",
         "engine/spatial/IntegerCellRange.h",
+        "engine/spatial/BoundedRanking.h",
         "engine/spatial/BudgetedPointBuckets.h",
         "engine/spatial/BudgetedPointBvh.h",
         "engine/spatial/OrderedCellMap.h",

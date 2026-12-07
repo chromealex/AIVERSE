@@ -55,4 +55,23 @@ void visitCellRange(std::array<int64_t,N> lo,const std::array<int64_t,N>& hi,Fn&
     }
 }
 
+
+// Preserve legacy nested loop order (last coordinate advances fastest).
+// As with visitCellRange, caller supplies a valid inclusive bounded range.
+template<size_t N,class Fn>
+void visitCellRangeLastAxisFirst(std::array<int64_t,N> lo,const std::array<int64_t,N>& hi,Fn&& fn){
+    static_assert(N>0);
+    auto p=lo;
+    for(;;){
+        fn(p);
+        size_t a=N;
+        while(a>0){
+            --a;
+            if(p[a]<hi[a]){++p[a];break;}
+            p[a]=lo[a];
+            if(a==0)return;
+        }
+    }
+}
+
 } // namespace aiverse::spatial

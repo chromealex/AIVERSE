@@ -1,4 +1,6 @@
 #include "engine/spatial/AdaptiveSpatial.h"
+#include "engine/spatial/BoundedRanking.h"
+#include "engine/spatial/IntegerCellRange.h"
 #include "engine/spatial/GpuGridTypes.h"
 #include <cstdlib>
 #include <iostream>
@@ -134,7 +136,44 @@ static void floatGrid() {
     auto empty=buildGpuGrid(std::span<const GpuBounds>{});
     check(empty.entries.empty()&&empty.blocks.empty());
 }
+static void orderedRangeAndRanking(){
+    using namespace aiverse::spatial;
+    using Cell=std::array<int64_t,3>;
+    for(int r=0;r<=4;++r){
+        std::vector<Cell> expected,actual;
+        for(int x=-r;x<=r;++x)for(int y=-r;y<=r;++y)for(int z=-r;z<=r;++z)
+            expected.push_back({x,y,z});
+        visitCellRangeLastAxisFirst(Cell{-r,-r,-r},Cell{r,r,r},[&](const Cell& p){actual.push_back(p);});
+        check(actual==expected);
+    }
+    std::vector<Cell> edge;
+    visitCellRangeLastAxisFirst(Cell{INT64_MAX-1,INT64_MIN,INT64_MAX},Cell{INT64_MAX,INT64_MIN+1,INT64_MAX},
+        [&](const Cell& p){edge.push_back(p);});
+    check(edge.size()==4&&edge.front()==Cell{INT64_MAX-1,INT64_MIN,INT64_MAX}&&edge.back()==Cell{INT64_MAX,INT64_MIN+1,INT64_MAX});
+    using Ranked=std::pair<int,int>;
+    for(size_t limit=0;limit<=20;++limit){
+        BoundedRanking<Ranked,16> rank(limit);
+        std::vector<Ranked> expected;
+        for(int i=0;i<257;++i){
+            const Ranked value{(i*17)%11,i};
+            rank.consider(value,[](const Ranked& a,const Ranked& b){return a.first<b.first;},
+                [](const Ranked&,const Ranked&){return false;});
+            expected.push_back(value);
+        }
+        std::stable_sort(expected.begin(),expected.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+        expected.resize(std::min<size_t>(16,limit));
+        check(std::vector<Ranked>(rank.begin(),rank.end())==expected);
+    }
+    BoundedRanking<Ranked,2> unique(2);
+    auto same=[](const Ranked& a,const Ranked& b){return a.second==b.second;};
+    auto before=[](const Ranked& a,const Ranked& b){return a<b;};
+    unique.consider({5,1},before,same);unique.consider({0,1},before,same);
+    unique.consider({3,2},before,same);unique.consider({1,3},before,same);
+    unique.consider({0,1},before,same);
+    check(std::vector<Ranked>(unique.begin(),unique.end())==std::vector<Ranked>{{0,1},{1,3}});
+}
 int main() {
+    orderedRangeAndRanking();
     integerGrid<2>();integerGrid<3>();floatGrid();
     std::cout<<"SPATIUM hierarchical grid CPU/packet parity PASS\n";
 }

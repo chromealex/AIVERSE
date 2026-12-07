@@ -17,6 +17,7 @@
 #include <map>
 #include <unordered_map>
 #include "engine/net/replica/ReplicaWire.h"
+#include "engine/spatial/IntegerCellRange.h"
 
 namespace aiverse::net::replica {
 using namespace wire;
@@ -407,12 +408,14 @@ struct Server::Impl {
                 }
                 continue;
             }
-            for (int32_t x = x0; x <= x1; ++x)
-                for (int32_t y = y0; y <= y1; ++y)
-                    for (int32_t z = z0; z <= z1; ++z) {
-                        auto it = cellIndex.find(cellKey(x, y, z));
-                        if (it != cellIndex.end()) scanCell(p, cells[it->second], v);
-                    }
+            // The signed 21-bit owner bounds and occupied-cell gate bound
+            // this inclusive range. Retain the former z-fastest order.
+            aiverse::spatial::visitCellRangeLastAxisFirst(
+                std::array<int64_t,3>{x0,y0,z0},std::array<int64_t,3>{x1,y1,z1},
+                [&](const auto& cell){
+                    auto it=cellIndex.find(cellKey(int32_t(cell[0]),int32_t(cell[1]),int32_t(cell[2])));
+                    if(it!=cellIndex.end())scanCell(p,cells[it->second],v);
+                });
         }
     }
 

@@ -8,6 +8,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
 #include "engine/spatial/Bvh.h"
+#include "engine/spatial/BoundedRanking.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -251,10 +252,25 @@ inline int64_t disguiseScale(const SenseDefinitions& defs,const SensesState& s,i
 }
 // Search points: the last known position first, then candidates within candidateRadius by (distance, id).
 inline std::vector<SearchPoint> planSearch(const SearchConfig& c,Vec3 lastKnown,const std::vector<SearchCandidate>& sorted){
-    std::vector<SearchPoint> out{{0,0,lastKnown}};std::vector<std::pair<Fixed,const SearchCandidate*>> near;auto r=c.candidateRadius*c.candidateRadius;
-    for(const auto& x:sorted){auto d=(x.position-lastKnown).lengthSq();if(d<=r)near.emplace_back(d,&x);}
-    std::stable_sort(near.begin(),near.end(),[](const auto& a,const auto& b){return a.first<b.first;});
-    for(const auto& [d,x]:near){(void)d;if(out.size()>=c.maxPoints)break;out.push_back({x->id,x->spot,x->position});}
+    std::vector<SearchPoint> out{{0,0,lastKnown}};
+    if(c.maxPoints<=1)return out;
+    using Ranked=std::pair<Fixed,const SearchCandidate*>;
+    const auto r=c.candidateRadius*c.candidateRadius;
+    const auto before=[](const Ranked& a,const Ranked& b){return a.first<b.first;};
+    if(c.maxPoints<=kSensesMaxPoints){
+        aiverse::spatial::BoundedRanking<Ranked,kSensesMaxPoints> near(c.maxPoints-1);
+        for(const auto& x:sorted){
+            const auto d=(x.position-lastKnown).lengthSq();
+            if(d<=r)near.consider({d,&x},before,[](const Ranked&,const Ranked&){return false;});
+        }
+        for(const auto& [d,x]:near){(void)d;out.push_back({x->id,x->spot,x->position});}
+    }else{
+        // Public helper retains historical behavior for unvalidated config.
+        std::vector<Ranked> near;
+        for(const auto& x:sorted){const auto d=(x.position-lastKnown).lengthSq();if(d<=r)near.emplace_back(d,&x);}
+        std::stable_sort(near.begin(),near.end(),before);
+        for(const auto& [d,x]:near){(void)d;if(out.size()>=c.maxPoints)break;out.push_back({x->id,x->spot,x->position});}
+    }
     return out;
 }
 inline std::optional<SearchPoint> searchGoal(const SensesState& s,int64_t observer){
