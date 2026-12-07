@@ -25,11 +25,15 @@ public:
     void submit(gfx::Device& dev, render::Renderer3D& renderer, const ParticleSystem& ps) {
         ps.modelInstances(instances_);
         frames_.resize(instances_.size());
+        size_t certifiedCasters=0;
         for (size_t i=0; i<instances_.size(); ++i) {
             const auto& instance = instances_[i];
             const auto& effect = ps.def(instance.effect)->model;
             const auto* model = assets_.load(dev,effect.source);
-            if (!model) continue;
+            if (!model) {
+                if(effect.castShadow&&renderer.wantsSunVsmCasterSources())renderer.rejectSunVsmCasterSource();
+                continue;
+            }
             auto& frame = frames_[i];
             const float age = effect.loop ? std::fmod(instance.time,effect.duration) : instance.time;
             const float phase = std::clamp(age/effect.duration,0.f,1.f);
@@ -70,7 +74,9 @@ public:
             if(effect.castShadow&&renderer.wantsSunVsmCasterSources()){
                 render::SunVsmWorldBounds actual;
                 try{
-                    if(!render::sunVsmCertifyTransientActorDraw(draw,assets_.resources().generation(),actual))
+                    if(++certifiedCasters>1024||
+                       !render::sunVsmCertifyTransientActorDraw(draw,assets_.resources().generation(),actual)||
+                       !renderer.sunVsmContainsSourceBounds(actual.lo,actual.hi))
                         renderer.rejectSunVsmCasterSource();
                 }catch(...){renderer.rejectSunVsmCasterSource();}
             }

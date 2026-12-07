@@ -302,6 +302,9 @@ void ClientFx::stopMatch() {
 void ClientFx::drawChainBeams(render::Renderer3D& renderer, const render::Camera& camera) const {
     for (const auto& link : bridge_.chainLinks()) {
         if (!link.beam) continue;
+        // Immediate beam triangles have no finite source certificate.
+        // Keep ordinary rendering untouched rather than silently omit them.
+        if(renderer.wantsSunVsmCasterSources())renderer.rejectSunVsmCasterSource();
         const auto delta = link.to - link.from;
         auto side = render::cross(delta, camera.eye() - link.from);
         if (render::length(side) < 1e-5f) { renderer.line(link.from, link.to, link.color); continue; }

@@ -1583,16 +1583,22 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 worldScene_&&worldScene_->sunVsmForestLandscapeReady()?
                     "finite forest landscape ready; composite game not certified":
                     "composite game not certified";
-#if defined(AIVERSE_CLIENT_NO_FX) && !defined(__EMSCRIPTEN__)
-            // Only a native geometry-only benchmark built without FX can
-            // certify this initial whole view. Other gameplay owners are
-            // not inferred absent from camera visibility. Finite forest
-            // uses its owner-certified alpha resources, checked by the renderer.
+#if !defined(__EMSCRIPTEN__)
+            // Native ordinary primary frames may include the existing
+            // animated model FX owner. Unsupported FX refuse at submission.
+            // Other owners still require their own finite certificates.
             const auto* encounters=mod().encounters();
             // Ordinary primary draw, without the geometry-only presentation
-            // overrides. Keep the no-FX and full visibility guard for now.
+            // overrides. Full visibility remains required. Keep benchmark
+            // behavior unchanged on the dedicated no-FX build.
             const bool production=!geometryOnly&&!lensCamerasActive_;
-            if((production||(geometryOnly&&geometryShadows))&&spectator_&&!presentationOnly&&
+#if defined(AIVERSE_CLIENT_NO_FX)
+            const bool benchmark=geometryOnly&&geometryShadows;
+#else
+            const bool benchmark=false;
+#endif
+            if((production||benchmark)&&spectator_&&!presentationOnly&&
+               !nature_->configured()&&
                !planet()&&!cavernsVisual_&&(!lensCamerasActive_||geometryTerrain)&&mode_==Mode::Normal&&
                groundCanvas_.empty()&&pendingPings_.empty()&&pendingOrders_.empty()&&
                (!encounters||!encounters->active())&&

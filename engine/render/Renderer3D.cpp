@@ -1158,6 +1158,11 @@ const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
     return &feedback;
 }
 
+bool Renderer3D::sunVsmContainsSourceBounds(float3 lo,float3 hi)const noexcept {
+    return sunVsmCasterCollecting_&&sunVsmSourceBounds_.set&&
+        sunVsmContainsBounds({sunVsmSourceBounds_.lo,sunVsmSourceBounds_.hi},{lo,hi});
+}
+
 void Renderer3D::rejectSunVsmCasterSource() noexcept {
     if(sunVsmCasterCollecting_&&sunVsmCasterPages_)
         sunVsmCasterPages_->roster().refuse(SunVsmCasterRefusal::Incomplete);

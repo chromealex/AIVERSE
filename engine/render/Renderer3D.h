@@ -841,6 +841,9 @@ public:
     // upstream source cannot be enumerated. Does not change normal draws.
     bool wantsSunVsmCasterSources()const noexcept{return sunVsmCasterCollecting_;}
     void rejectSunVsmCasterSource() noexcept;
+    // Late dynamic presentation owners must fit the already certified
+    // finite envelope; this query never changes the frame projection.
+    bool sunVsmContainsSourceBounds(float3 lo,float3 hi)const noexcept;
     // Explicit current-frame native terrain record; does not certify all chunks
     // or admit custom colour callbacks. Missing coverage must still refuse.
     bool addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record);
