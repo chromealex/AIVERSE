@@ -116,3 +116,7 @@ Main opaque queued original item indices reserve their individual route. Direct 
 ## Stage 31C — reservation acceptance
 
 The CPU reservation contract is exhaustively tested over 16-bit masks. The opt-in native Metal raster family adds a five-original mixed mode with two reserved ICB items and three ordinary items, requiring an actual ordinary instanced draw, exact instance counts, independent GPU statuses and legacy pixel equality. CPU MDI remains guarded in source but a distinct native multi-primitive MDI acceptance is pending. No physical Metal or performance claim.
+
+## Stage 32A — paired Metal frame-cost policy
+
+Whole-frame comparison must keep CPU wall and completed physical GPU durations separate; their sum is not frame latency. Paired observations require exact workload/revision identity, complete route coverage, no host fallback, monotonic nearby frames and five fresh pairs. A diagnostic preference permits at most 2% regression on either clock and requires >15% improvement on at least one, in addition to independent acceptance. No automatic route change.
