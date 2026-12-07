@@ -6229,6 +6229,54 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             if(!current())throw std::runtime_error("MARKUP history project changed during confirmation");
             return markupHistoryRead(project,params);
         });
+        if(action=="historyAgentReview"||action=="historyAgentStart")return answer([&]{
+            if(markupAgentConfirming_)throw std::runtime_error("Wait for the MARKUP agent confirmation");
+            if(action=="historyAgentReview")markupAgentReview_.clear();
+            const auto makePrompt=[&]{
+                const auto record=localMarkupHistory(project).load(id);
+                const auto prompt=markupAgentPrompt(id,record.surface,record.text,!record.finalPng.empty());
+                if(!prompt)throw std::runtime_error("MARKUP feedback exceeds the agent request limit; export the bundle instead");
+                return *prompt;
+            };
+            const auto prompt=makePrompt();
+            Json result=Json::object();
+            if(action=="historyAgentReview"){
+                const auto review=markupAgentReview_.issue(sender,project,id,prompt);
+                if(!review)throw std::runtime_error("Cannot prepare MARKUP agent review");
+                result.set("historyId",Json::string(id));
+                result.set("agentReviewId",Json::string(*review));
+                result.set("agentPrompt",Json::string(prompt));
+                return result;
+            }
+            const auto client=params.getStr("client"),review=params.getStr("agentReviewId");
+            if(!params["client"].isString()||(client!="codex"&&client!="claude-code")||
+               !params["agentReviewId"].isString()||!markupAgentReview_.matches(sender,project,id,review,prompt))
+                throw std::runtime_error("Review the current MARKUP request before starting an agent");
+            struct ConfirmationGuard {
+                bool& busy;explicit ConfirmationGuard(bool& b):busy(b){busy=true;}
+                ~ConfirmationGuard(){busy=false;}
+            } guard(markupAgentConfirming_);
+            if(!platform_.confirmDiscardChanges("Send reviewed MARKUP request?",
+                "Start "+client+" using the reviewed text of record "+id.substr(0,12)+
+                ". Images will not be sent. The existing Studio agent workflow applies.","Start agent")){
+                markupAgentReview_.clear();result.set("cancelled",Json::fromBool(true));return result;
+            }
+            if(!current()||!markupAgentReview_.consume(sender,project,id,review,makePrompt()))
+                throw std::runtime_error("MARKUP agent review changed during confirmation");
+            Json request=Json::object(),start=Json::object();
+            request.set("id",req["id"]);request.set("method",Json::string("studio.agentStart"));
+            start.set("expectedProject",Json::string(project));start.set("client",Json::string(client));
+            start.set("prompt",Json::string(prompt));request.set("params",std::move(start));
+            // Reuse the sole agent runner, CLI validation, MCP and history owner.
+            const auto reply=session_->dispatch(request);
+            if(reply.has("error"))throw std::runtime_error(reply.getStr("error","Agent start refused"));
+            if(!reply["result"].isObject())throw std::runtime_error("Agent runner did not return status");
+            result.set("agentSubmitted",Json::fromBool(true));
+            result.set("historyId",Json::string(id));
+            result.set("message",Json::string("MARKUP request submitted to the Studio agent. Visual verification is still pending."));
+            sendEvent("agent.changed","");
+            return result;
+        });
         if(action=="historyCopyText")return answer([&]{
             const auto record=localMarkupHistory(project).load(id);
             platform::setClipboardText(record.text);
@@ -7130,6 +7178,7 @@ void StudioHost::forgetDestroyedPreviewPackageView(StudioPreviewWebOwners::View 
     previewPackageScopes_.forgetDestroyed(sender);
 }
 void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
+    markupAgentReview_.retire(sender);
 #if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
     if(sender&&gameMarkupOwner_==sender){
         gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();gameMarkupOutcomeArchive_.reset();

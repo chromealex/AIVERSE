@@ -3641,6 +3641,15 @@
           "status": "in-progress"
         },
         {
+          "id": "markup-studio-agent-review",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: постановка задачи агенту",
+          "titleEn": "MARKUP: reviewed agent requests",
+          "text": "Подготовка проверенного запроса из архива, явное подтверждение и существующий исполнитель Studio. Связи с задачами и PR и интеграционная проверка остаются в работе.",
+          "textEn": "Reviewed archive request, explicit confirmation and existing Studio agent runner. Task/PR links and integration validation remain pending."
+        },
+        {
           "id": "markup-studio-standalone-history",
           "status": "in-progress",
           "target": null,

@@ -9,6 +9,7 @@
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioMarkupReviewedDraft.h"
 #include "apps/studio-native/StudioMarkupFrameDelivery.h"
+#include "apps/studio-native/StudioMarkupAgentRequest.h"
 #if !defined(NDEBUG)
 #include "apps/studio-native/StudioMarkupNativeIdentity.h"
 #endif
@@ -457,6 +458,8 @@ private:
     };
     std::optional<GameMarkupPreview> gameMarkupPreview_;
     std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
+    StudioMarkupAgentReview markupAgentReview_;
+    bool markupAgentConfirming_=false;
 #if !defined(NDEBUG)
     std::optional<std::string> gameMarkupLaunchHash_;
     std::string gameMarkupLaunchProject_;

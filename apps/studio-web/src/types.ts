@@ -276,6 +276,7 @@ export interface StudioMarkupHistoryEntry {id:string;surface:'game'|'scene'|'inv
 export interface StudioMarkupHistoryResult {
   history?:StudioMarkupHistoryEntry[];historyId?:string;historySurface?:'game'|'scene';
   text?:string;image?:string;finalImage?:string;message?:string;cancelled?:boolean;
+  agentReviewId?:string;agentPrompt?:string;agentSubmitted?:boolean;
 }
 export interface StudioMarkupResult {
   active:boolean;ready:boolean;error?:string;lease?:string;epoch?:string;serial?:string;tick?:string;revision?:string;
@@ -714,7 +715,8 @@ export interface StudioParams {
   'studio.scriptWatch': {restart?:boolean};
   'studio.gameScriptLog': Record<string,never>;
   'studio.markupHistory': {expectedProject:string} & ({action:'historyList'} |
-    {action:'historyOpen'|'historyDelete'|'historyCopyText'|'historyExport';historyId:string});
+    {action:'historyOpen'|'historyDelete'|'historyCopyText'|'historyExport'|'historyAgentReview';historyId:string} |
+    {action:'historyAgentStart';historyId:string;agentReviewId:string;client:'codex'|'claude-code'});
   'studio.gameMarkup': {action:'start';expectedProject:string;expectedEpoch:string}
     | (StudioMarkupScope & {action:'status'|'frame'|'close'})
     | (StudioMarkupScope & {action:'preview';draft:StudioMarkupDraft})

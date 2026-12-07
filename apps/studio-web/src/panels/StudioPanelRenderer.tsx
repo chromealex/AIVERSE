@@ -257,7 +257,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'history':
         return <HistoryPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'markup_history':
-        return <MarkupHistoryPanel key={snapshot?.project.path??''} project={snapshot?.project.path??''} connected={connected}/>;
+        return <MarkupHistoryPanel key={snapshot?.project.path??''} project={snapshot?.project.path??''} connected={connected} showAgent={()=>ctx.showPanel('agent')}/>;
       case 'build':
         return <BuildPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'rules':
