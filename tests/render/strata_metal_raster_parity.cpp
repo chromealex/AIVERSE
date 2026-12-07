@@ -3,6 +3,8 @@
 // Captures are taken in separate frames (NEVER double-draw the same source).
 #include "engine/render/Renderer3D.h"
 #include "engine/render/StrataRenderRouting.h"
+#include "engine/render/StrataSpatialBatchMask.h"
+#include "engine/render/StrataMetalIcbProbe.h"
 #include "engine/render/GlobalGeometryPool.h"
 #include "engine/platform/Platform.h"
 
@@ -38,6 +40,9 @@ struct Fixture {
     Model source, fine, coarse;
     strata::ModelAsset asset;
     strata::GpuMetadataScene residency;
+    strata::StrataSpatialBatchMask spatialBatch{strata::SpatialSnapshotGpuLimits{4,8u*1024u*1024u,UINT64_MAX,true}};
+    strata::StrataMetalIcbProbe icbProbe;
+    bool requireIcb=false;
     Mesh floor{};
     uint32_t firstIndex = 0;
     int frame = 0;
@@ -113,6 +118,7 @@ struct Fixture {
             a.nodes[i].materialGroup = 0;
             a.bounds[i] = {{-.8f,-.8f,-.02f},{.8f,.8f,.02f}};
         }
+        if(requireIcb){asset.sourceSeamsCertified=true;a.seamCertified=true;}
         asset.primitives.push_back(std::move(primitive));
     }
 
@@ -162,7 +168,8 @@ struct Fixture {
         // and unintentionally capture the following Legacy/Strata mode.
         d.setScreenReadable(true);
         renderer.setProfiling(true); // require actual shadow/opaque draw counters
-        renderer.setShadowQuality(ShadowQuality::High);
+        renderer.setShadowQuality(requireIcb?ShadowQuality::Off:ShadowQuality::High);
+        if(requireIcb&&!d.supportsGpuEncodedIcb()){fail("native Metal ICB unsupported");return false;}
         renderer.setTraceEnabled(false);
         renderer.setModelReflectionsEnabled(false);
         renderer.setModelMultiDrawEnabled(false);
@@ -297,9 +304,8 @@ struct Fixture {
             return;
         }
         const uint32_t shadowBaseline=shadowDraws[size_t(Mode::Legacy)];
-        if (!shadowBaseline || !opaqueDraws[size_t(Mode::Legacy)] ||
-            !shadowDraws[size_t(Mode::Fine)] ||
-            !shadowDraws[size_t(Mode::Coarse)] ||
+        if ((!requireIcb&&(!shadowBaseline || !shadowDraws[size_t(Mode::Fine)] || !shadowDraws[size_t(Mode::Coarse)])) ||
+            !opaqueDraws[size_t(Mode::Legacy)] ||
             !opaqueDraws[size_t(Mode::Fine)] ||
             !opaqueDraws[size_t(Mode::Coarse)]) {
             fail("no verified real main/shadow model submissions");
@@ -311,7 +317,8 @@ struct Fixture {
                 return;
             }
         std::puts("[strata-raster] PASS: real Renderer3D legacy vs fine/coarse source-page pixel parity");
-        std::puts("[strata-raster] PASS: sun shadow and main passes submitted through same renderer");
+        if(requireIcb)std::puts("[strata-raster] PASS: Metal ICB PBR selection/fallback through Renderer3D");
+        else std::puts("[strata-raster] PASS: sun shadow and main passes submitted through same renderer");
         std::puts("[strata-raster] PASS: exclusive one-ModelDraw-per-frame, no second GPU geometry pool");
     }
 
@@ -337,11 +344,11 @@ struct Fixture {
         renderer.beginScene(cam,kWidth,kHeight);
         renderer.drawMesh(floor, {}, {.6f,.6f,.6f,1.f});
 
-        const Model* drawn = mode==Mode::Legacy ? &source :
-                             mode==Mode::Fine ? &fine :
-                             mode==Mode::Coarse ? &coarse : nullptr;
+        const Model* drawn = mode==Mode::Empty?nullptr:
+                             requireIcb||mode==Mode::Legacy?&source:
+                             mode==Mode::Fine?&fine:&coarse;
         if (drawn) {
-            if (mode == Mode::Fine || mode == Mode::Coarse)
+            if (!requireIcb&&(mode == Mode::Fine || mode == Mode::Coarse))
                 if (!checkSelectedRanges(cam,mode==Mode::Fine)) {
                     platform::requestQuit(); return;
                 }
@@ -349,9 +356,35 @@ struct Fixture {
             draw.model = drawn;
             renderer.drawModel(draw);
             modelSubmissions[size_t(mode)] = 1;
+            if(requireIcb&&(mode==Mode::Fine||mode==Mode::Coarse)){
+                strata::GpuPassConfig view;
+                const auto capacity=mode==Mode::Fine?8u:1u;
+                const auto instance=strata::makeGpuSceneInstance(source.bindWorld[0],0,12345);
+                strata::GpuSelectionSubmission selected;
+                if(!renderer.strataSpatialDiagnosticPass(d,GpuIndexedPass::MainOpaque,.01f,capacity,view)||
+                   !spatialBatch.prepare(d,residency,"raster",source,asset,{instance},view,1,1,true)||
+                   !spatialBatch.dispatchOrdinal(d,residency,"raster",source,asset,0,instance,view,selected)){
+                    fail("PBR ICB spatial selection refused");return;
+                }
+                const auto* selector=spatialBatch.verifiedMetalSelector(d,selected,instance,view);
+                // Test-only gates exercise the route; they are not a
+                // measured performance or deployed-build certificate.
+                if(!selector||renderer.queueStrataMetalIcbProbe(icbProbe,*selector,residency,"raster",
+                    source,asset,instance,view,selected,true,true,false)||
+                   !renderer.queueStrataMetalIcbProbe(icbProbe,*selector,residency,"raster",
+                    source,asset,instance,view,selected,true,true,true)){
+                    fail("PBR ICB request gate");return;
+                }
+            }
         }
         gfx::PassDesc pass{};
         renderer.render(pass);
+        if(requireIcb&&(mode==Mode::Fine||mode==Mode::Coarse)){
+            const auto& icb=renderer.modelStats();
+            if(icb.strataMetalIcbPrepared!=1||icb.strataMetalIcbSubmitted!=1||icb.strataMetalIcbFallbacks){
+                fail("PBR ICB did not exclusively submit");return;
+            }
+        }
         auto stats = renderer.profile();
         shadowDraws[size_t(mode)] = stats.draws[0];
         opaqueDraws[size_t(mode)] = stats.draws[1];
@@ -371,6 +404,9 @@ struct Fixture {
         device->destroyBuffer(floor.vb);
         device->destroyBuffer(floor.ib);
         renderer.shutdown();
+        if(!icbProbe.shutdown(*device)||!spatialBatch.shutdown(*device)){
+            fail("PBR ICB fence incomplete");return;
+        }
         device->setScreenReadable(false);
         residency.shutdown(*device); // releases sidecar BEFORE source page
         releaseModelGeometryPool(*device,source);
@@ -385,6 +421,8 @@ int aiverseMain(int,char**) {
     // Existing CPU MDI admission switch only: GPU-authored draws remain OFF.
     if (setenv("AIVERSE_METAL_CPU_MDI","1",1) != 0) return 2;
     Fixture fixture;
+    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_PROBE"))
+        fixture.requireIcb=std::string(flag)=="1";
     platform::AppConfig cfg;
     cfg.title="Strata real Metal Renderer3D raster A/B";
     cfg.width=kWidth; cfg.height=kHeight; cfg.highDpi=false;
