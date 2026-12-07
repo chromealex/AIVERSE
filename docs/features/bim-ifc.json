@@ -39,7 +39,12 @@
     "tests/physics/static_box_batch.cpp",
     "tests/physics/static_box_scene.cpp",
     "CMakeLists.txt",
-    "docs/agent-handoffs/bim-ifc-stage4g.md"
+    "docs/agent-handoffs/bim-ifc-stage4g.md",
+    "engine/physics/StaticBoxBindings.h",
+    "engine/physics/StaticBoxEcs.h",
+    "tests/physics/static_box_bindings.cpp",
+    "tests/physics/static_box_ecs.cpp",
+    "docs/agent-handoffs/bim-ifc-stage4h.md"
   ],
   "traits": {
     "editable": false,
@@ -50,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.2g optional static box Scene adapter and lifecycle preflight, no automatic ECS registration or IFC activation.",
+      "note": "H15c.2h planned: ECS asset reference and transient host-owned static-body reconciliation at structural barriers.",
       "evidence": []
     },
     "architecture": {
@@ -87,7 +92,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Host ECS asset/instance lifetime and persistence not yet wired; transient physics handles must not be serialized.",
+      "note": "Planned immutable asset/revision reference; native save/restore registration pending.",
       "evidence": []
     },
     "graphs": {
