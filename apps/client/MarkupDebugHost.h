@@ -6,14 +6,12 @@
 #include "engine/livepatch/PausedFrame.h"
 #if defined(AIVERSE_BRIDGE_ORIGIN)
 #include "engine/agent_bridge/DeviceClient.h"
-#include "engine/pack/Sha256.h"
-#include <random>
+#include "engine/livepatch/LocalProposal.h"
 #endif
 #include "engine/markup/MarkupImage.h"
 #include "engine/markup/MarkupPixelPicking.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupEdits.h"
-#include "engine/livepatch/LocalProposal.h"
 #include "engine/markup/MarkupRepro.h"
 #include "engine/markup/MarkupRedact.h"
 #include "engine/markup/MarkupPerf.h"
