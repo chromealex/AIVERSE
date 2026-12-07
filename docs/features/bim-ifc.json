@@ -12,7 +12,9 @@
     "docs/bim-ifc.md",
     "docs/agent-handoffs/bim-ifc-stage1.md",
     "skills/visuals/aiverse-assets-import/SKILL.md",
-    "tools/importers/bim/test_ifc_integration.py"
+    "tools/importers/bim/test_ifc_integration.py",
+    "tools/importers/bim/test_ifc_boundaries.py",
+    "docs/agent-handoffs/bim-ifc-stage2.md"
   ],
   "traits": {
     "editable": false,
@@ -23,7 +25,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Offline extractor source implemented; actual IFC parser dependency unavailable and unapproved.",
+      "note": "H15b.2 planned: optional explicit two-space door association from physical internal space boundaries attached directly to door or opening; no inferred wall adjacency.",
       "evidence": []
     },
     "architecture": {
@@ -95,7 +97,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "2 focused rectangle validation tests PASS on exact source blobs reconstructed in Linux. Real IFC roundtrip fixture added but NOT RUN; missing optional dependency.",
+      "note": "H15b.2 focused boundary association tests pending; actual IFC parser gate remains open.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py"
