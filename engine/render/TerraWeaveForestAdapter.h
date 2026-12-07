@@ -668,6 +668,58 @@ public:
         }
     }
 
+    // Rotation-independent bound of all original mesh tiers and the actual
+    // impostor for the declared local wind ceiling; no second wind solver.
+    std::optional<float> sunVsmFiniteSpeciesRadius(const gfx::Device& device,
+            uint32_t species,float maxLocalWind) const {
+        if(!hierarchicalWind_||!retainLumaCasterGeometry_||!hostRigidLod_||
+           treeGeometry()!=ArborTreeGeometry::Merged||!rootStates_.empty()||
+           !std::isfinite(maxLocalWind)||maxLocalWind<0||maxLocalWind>1)return {};
+        const auto* mesh=prototype(species);
+        const auto* card=billboardPrototype(species);
+        const auto rig=sunVsmWindSources_.find(species);
+        const auto imp=sunVsmImpostorSources_.find(species);
+        if(!mesh||!card||rig==sunVsmWindSources_.end()||imp==sunVsmImpostorSources_.end()||
+           !rig->second.current(device,*mesh)||!imp->second.current(device,*card)||
+           rig->second.levels!=3)return {};
+        double radius=0;
+        auto include=[&](const render::SunVsmWorldBounds& box){
+            const auto absMax=[](float x,float y){return std::max(std::abs(double(x)),std::abs(double(y)));};
+            radius=std::max(radius,std::hypot(absMax(box.lo.x,box.hi.x),
+                absMax(box.lo.y,box.hi.y),absMax(box.lo.z,box.hi.z)));
+        };
+        for(int level=0;level<3;++level){
+            render::SunVsmWorldBounds box;
+            if(!rig->second.bounds(level,rig->second.meshes[size_t(level)],
+                    {maxLocalWind,maxLocalWind,0,1},box))return {};
+            include(box);
+        }
+        render::SunVsmWorldBounds box;
+        // .35 is the full canopy amplitude before impostor attenuation.
+        if(!render::sunVsmCanopyBounds(imp->second.local,{.35f,.35f,0,1},box))return {};
+        include(box);
+        radius=radius*1.001+.01;
+        if(!std::isfinite(radius)||radius>=render::kSunVsmFiniteWorldLimit)return {};
+        return std::nextafter(float(radius),std::numeric_limits<float>::infinity());
+    }
+
+    // Global world-space bound before inverse uniform scale. Spatial
+    // fields need a separately certified maximum and deliberately refuse.
+    std::optional<double> sunVsmFiniteWorldWind(const render::wind::SceneWind& scene) const {
+        if(windField_||!std::isfinite(scene.x)||!std::isfinite(scene.z)||
+           !std::isfinite(scene.seconds)||!std::isfinite(scene.gust)||
+           !std::isfinite(scene.metresPerMps)||std::abs(scene.x)>1000||
+           std::abs(scene.z)>1000||std::abs(scene.metresPerMps)>1)return {};
+        double magnitude=std::hypot(double(scene.x),double(scene.z))*std::abs(double(scene.metresPerMps));
+        if(wind_.maxLeanMilliDegrees>0&&(wind_.xCmPerSec||wind_.zCmPerSec)){
+            const double local=std::hypot(double(wind_.xCmPerSec),double(wind_.zCmPerSec))*.01*
+                double(hierarchicalWindScale_)*(double(wind_.maxLeanMilliDegrees)/1500.)*
+                (.25+.75*double(wind_.branchFlexPermille)*.001);
+            magnitude=std::max(magnitude,local);
+        }
+        return magnitude*1.002; // float conversion and inverse-scale slack
+    }
+
     // Explicit finite authored placement owner. The caller guarantees that
     // these authored mesh/impostor batches contain EVERY forest caster in the certified world
     // domain (not buildFloraBatches' camera-thinned streaming snapshot).
