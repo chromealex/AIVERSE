@@ -112,7 +112,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Existing controller explicit initialization and authored pose projection authored; native CI 47801715435 queued, no current native PASS claimed.",
+      "note": "Prior native CI 47801715435 at 04dfd2ff verified 11/11. New SpatialWorld authored collision prototype not yet verified.",
       "evidence": []
     },
     "skill": {
@@ -174,7 +174,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Native fixture and Python collision-layout test authored; actual execution pending.",
+      "note": "Actual prior 11/11 native CTests verified from logs. New native and Python cases queued in run 47803676311 at 770875f5; no new PASS claimed.",
       "evidence": [
         "tools/importers/bim/test_ifc_extract.py",
         "tools/importers/bim/test_ifc_integration.py",
@@ -210,7 +210,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 6d records controller reuse, exact tested offline layout blobs and pending native acceptance.",
+      "note": "Stage 6e records exact implementation SHA, prior 11/11 native CI and pending new authored collision acceptance.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -233,7 +233,8 @@
         "docs/agent-handoffs/bim-ifc-stage6a.md",
         "docs/agent-handoffs/bim-ifc-stage6b.md",
         "docs/agent-handoffs/bim-ifc-stage6c.md",
-        "docs/agent-handoffs/bim-ifc-stage6d.md"
+        "docs/agent-handoffs/bim-ifc-stage6d.md",
+        "docs/agent-handoffs/bim-ifc-stage6e.md"
       ]
     },
     "documentation": {
