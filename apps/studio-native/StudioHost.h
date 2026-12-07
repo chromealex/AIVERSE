@@ -444,6 +444,9 @@ private:
     bool gamePostOverride_=false;
     std::shared_ptr<const Json> gamePostSnapshot_;
     std::unique_ptr<StudioGameSurface> game_;
+    struct GameMarkupPreview {std::string lease,id,text,png;};
+    std::optional<GameMarkupPreview> gameMarkupPreview_;
+    std::uint64_t gameMarkupPreviewSerial_=0;
     Json playReview_;
     Json agentPlayReview_;
     NativeViewportPlacement placement_{}, gamePlacement_{}, fxPlacement_{};
