@@ -13,7 +13,7 @@
 namespace aiverse::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
-    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; struct SpatialParityReport;
+    struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; struct SpatialParityReport;
     class PortableSource;
     struct PortableLodHistory;
     struct RenderCandidate; enum class RenderPass : uint8_t; }
@@ -269,6 +269,16 @@ public:
         strataVulkanGpuSelectionParityVerified_=selectionVerified;
         strataVulkanGpuRasterParityVerified_=rasterVerified;
     }
+    // Separate opt-in for the guarded shared-mask production path.
+    // These are host acceptance gates for the deployed backend/build.
+    // Never set them from successful diagnostic encoding.
+    void setStrataSpatialBatchProductionGates(bool enabled,bool selectionVerified,
+        bool rasterVerified,bool costVerified){
+        strataSpatialBatchEnabled_=enabled;
+        strataSpatialBatchSelectionVerified_=selectionVerified;
+        strataSpatialBatchRasterVerified_=rasterVerified;
+        strataSpatialBatchCostVerified_=costVerified;
+    }
     bool strataVulkanGpuIndirectEnabled() const {
         return strataVulkanGpuIndirectEnabled_;
     }
@@ -522,6 +532,8 @@ private:
     std::shared_ptr<strata::GpuMetadataScene> strataGpuMetadata_;
     std::shared_ptr<strata::GpuClusterCulling> strataGpuCulling_;
     std::shared_ptr<strata::StrataSpatialAdaptive> strataSpatialAdaptive_;
+    std::shared_ptr<strata::StrataSpatialBatchMask> strataSpatialBatch_;
+    uint64_t strataSpatialBatchAttemptFrame_=0;
     // Sources live until scene shutdown; aliases live until the following
     // draw epoch, after Renderer3D has consumed all ModelDraw pointers.
     std::map<const Model*, std::shared_ptr<strata::PortableSource>> strataPortableSources_;
@@ -574,6 +586,8 @@ private:
     float strataLodHysteresisFraction_=0.f;
     uint64_t strataGpuLodPolicyEpoch_=1;
     bool strataVulkanGpuIndirectEnabled_=false;
+    bool strataSpatialBatchEnabled_=false,strataSpatialBatchSelectionVerified_=false;
+    bool strataSpatialBatchRasterVerified_=false,strataSpatialBatchCostVerified_=false;
     bool strataVulkanGpuSelectionParityVerified_=false;
     bool strataVulkanGpuRasterParityVerified_=false;
     bool strataGpuTemporalParityVerified_=false;
