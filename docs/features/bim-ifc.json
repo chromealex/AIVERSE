@@ -147,7 +147,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 4g handoff records exact implementation SHA, actual isolated tests and native blockers.",
+      "note": "Stage 4h handoff records exact implementation SHA, actual isolated tests and native blockers.",
       "evidence": [
         "docs/agent-handoffs/bim-ifc-stage1.md",
         "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -158,7 +158,8 @@
         "docs/agent-handoffs/bim-ifc-stage4d.md",
         "docs/agent-handoffs/bim-ifc-stage4e.md",
         "docs/agent-handoffs/bim-ifc-stage4f.md",
-        "docs/agent-handoffs/bim-ifc-stage4g.md"
+        "docs/agent-handoffs/bim-ifc-stage4g.md",
+        "docs/agent-handoffs/bim-ifc-stage4h.md"
       ]
     },
     "documentation": {
