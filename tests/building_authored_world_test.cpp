@@ -1,4 +1,5 @@
 #include "engine/buildings/BuildingAgentNavigation.h"
+#include "engine/core/FixedMath.h"
 #include <iostream>
 #include <fstream>
 #include <iterator>
