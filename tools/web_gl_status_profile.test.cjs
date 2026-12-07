@@ -1,7 +1,7 @@
 // No browser or npm dependency required for this diagnostic contract.
 const assert=require("node:assert/strict");
 const {installWebGLStatusProfile}=require("./web_gl_status_profile.cjs");
-const {median,summarizeComparison}=require("./web_gl_status_compare.cjs");
+const {median,summarizeComparison,retryableTransport,runPairs}=require("./web_gl_status_compare.cjs");
 let time=0;
 class FakeGL{
     getError(){time+=2;return 0;}
@@ -41,4 +41,28 @@ const summary=summarizeComparison([sample("baseline",10,20),sample("candidate",8
 assert.deepEqual(summary.counts,{baseline:2,candidate:2});
 assert.deepEqual(summary.metrics["frame.getError.calls"],{baseline:11,candidate:7,delta:-4});
 assert.deepEqual(summary.metrics["ready.elapsedMs"],{baseline:21,candidate:16,delta:-5});
-console.log("PASS WebGL status profile and A/B aggregation contracts");
+const transient={failure:"request failed",errors:[],httpErrors:[],
+    requestFailures:[{url:"http://localhost/index.data",method:"GET",errorText:"net::ERR_ABORTED"}]};
+assert.equal(retryableTransport(transient),true);
+assert.equal(retryableTransport({...transient,errors:["runtime error"]}),false);
+assert.equal(retryableTransport({...transient,httpErrors:[{status:404}]}),false);
+assert.equal(retryableTransport({...transient,requestFailures:[{url:"http://localhost/index.data",method:"GET",errorText:"unknown"}]}),false);
+(async()=>{
+    let calls=0;
+    const run=await runPairs(2,async variant=>{
+        ++calls;
+        return calls===1?transient:sample(variant,variant==="baseline"?10:8,20);
+    });
+    assert.equal(run.attempts.length,6);
+    assert.equal(run.samples.length,4);
+    assert.equal(run.attempts[0].failure,"request failed");
+    assert.deepEqual(run.samples.map(s=>[s.trial,s.attempt,s.variant]),[
+        [1,2,"baseline"],[1,2,"candidate"],[2,1,"candidate"],[2,1,"baseline"]]);
+    assert.deepEqual(summarizeComparison(run.samples).counts,{baseline:2,candidate:2});
+    const repeated=await runPairs(1,async()=>transient);
+    assert.equal(repeated.attempts.length,4);
+    assert.equal(repeated.samples.every(s=>s.failure),true);
+    const runtime=await runPairs(1,async()=>({...transient,errors:["runtime error"]}));
+    assert.equal(runtime.attempts.length,2);
+    console.log("PASS WebGL status profile, A/B aggregation and transport replacement contracts");
+})().catch(error=>{console.error(error);process.exitCode=1;});

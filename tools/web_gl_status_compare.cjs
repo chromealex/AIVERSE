@@ -14,12 +14,23 @@ async function serve(directory){
         try{
             const relative=decodeURIComponent(new URL(req.url,"http://localhost").pathname).replace(/^\/+/, "");
             const file=fs.realpathSync(path.resolve(root,relative));
-            if(!file.startsWith(root+path.sep)||!fs.statSync(file).isFile()){
+            const stat=fs.statSync(file);
+            if(!file.startsWith(root+path.sep)||!stat.isFile()){
                 res.writeHead(404);res.end();return;
             }
-            res.writeHead(200,{"Content-Type":MIME[path.extname(file)]??"application/octet-stream","Cache-Control":"no-store"});
-            fs.createReadStream(file).on("error",()=>res.destroy()).pipe(res);
-        }catch{res.writeHead(404);res.end();}
+            // Explicit body framing avoids relying on chunked transfer for large
+            // Emscripten packages. Both builds use the identical HTTP server.
+            res.writeHead(200,{"Content-Type":MIME[path.extname(file)]??"application/octet-stream",
+                "Content-Length":stat.size,"Cache-Control":"no-store"});
+            if(req.method==="HEAD"){res.end();return;}
+            const stream=fs.createReadStream(file);
+            stream.on("error",error=>{console.error("serve read error",relative,String(error));res.destroy(error);});
+            res.on("close",()=>stream.destroy());
+            stream.pipe(res);
+        }catch(error){
+            console.error("serve error",req.url,String(error));
+            if(!res.headersSent){res.writeHead(404);res.end();}else res.destroy(error);
+        }
     });
     await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
     return {url:"http://127.0.0.1:"+server.address().port+"/index.html?map=0&spectate",
@@ -59,34 +70,60 @@ function summarizeComparison(samples){
     }
     return result;
 }
+// Only isolated browser transport failures may trigger a replacement pair.
+// Do not retry application exceptions, HTTP failures, absent observations
+// without a transport error, or unrecognized failures.
+function retryableTransport(sample){
+    const failures=sample.requestFailures??[];
+    return !!sample.failure&&!(sample.errors??[]).length&&!(sample.httpErrors??[]).length&&failures.length>0&&
+        failures.every(f=>f.method==="GET"&&/\/index\.(?:data|wasm|js)(?:\?|$)/.test(f.url)&&
+            /^(?:net::ERR_ABORTED|net::ERR_CONNECTION_RESET|net::ERR_CONNECTION_CLOSED|net::ERR_CONTENT_LENGTH_MISMATCH|NS_BINDING_ABORTED)$/.test(f.errorText));
+}
+async function runPairs(repeat,runTrial,report=()=>{}){
+    const samples=[],attempts=[];
+    for(let i=0;i<repeat;++i){
+        const order=i%2?["candidate","baseline"]:["baseline","candidate"];
+        for(let attempt=1;attempt<=2;++attempt){
+            const pair=[];
+            for(const variant of order){
+                const result=await runTrial(variant);
+                const sample={variant,trial:i+1,attempt,...result};
+                pair.push(sample);attempts.push(sample);report(sample);
+            }
+            const failures=pair.filter(s=>s.failure);
+            if(attempt===1&&failures.length&&failures.every(retryableTransport)){
+                // Discard both measurements from this pair, not just one side.
+                // Keep all attempts in evidence; allow only one replacement.
+                continue;
+            }
+            samples.push(...pair);break;
+        }
+    }
+    return {samples,attempts};
+}
 async function main(){
     const [baselineDir,candidateDir,engine="chromium",repeatArg="3",timeoutArg="180000"]=process.argv.slice(2);
     const repeat=Number(repeatArg),timeout=Number(timeoutArg);
     if(!baselineDir||!candidateDir||!ENGINES.includes(engine)||!Number.isInteger(repeat)||repeat<1||repeat>20||!Number.isFinite(timeout)||timeout<=0)
         throw new Error("Usage: node tools/web_gl_status_compare.cjs BASELINE_DIR CANDIDATE_DIR [browser] [repeats] [timeout-ms]");
-    const servers={},samples=[];
+    const servers={};
     let browser;
     try{
         servers.baseline=await serve(baselineDir);
         servers.candidate=await serve(candidateDir);
         browser=await require("playwright")[engine].launch(launchOptions(engine));
-        for(let i=0;i<repeat;++i){
-            const order=i%2?["candidate","baseline"]:["baseline","candidate"];
-            for(const variant of order){
-                const result=await profilePage(browser,servers[variant].url,timeout);
-                samples.push({variant,trial:i+1,...result});
-                console.error("trial "+(i+1)+" "+variant+": "+(result.failure??"PASS"));
-            }
-        }
+        const {samples,attempts}=await runPairs(repeat,
+            variant=>profilePage(browser,servers[variant].url,timeout),
+            s=>console.error("trial "+s.trial+" attempt "+s.attempt+" "+s.variant+": "+(s.failure??"PASS")));
         const summary=summarizeComparison(samples);
         console.log(JSON.stringify({engine,browserVersion:browser.version(),repeats:repeat,
             note:"Instrumented startup; shared browser process and software/driver caches. No speed threshold.",
-            samples,summary},null,2));
+            samples,attempts,transportRetries:(attempts.length-samples.length)/2,summary},null,2));
         if(samples.some(s=>s.failure)||summary.counts.baseline!==repeat||summary.counts.candidate!==repeat)process.exitCode=1;
     }finally{
         if(browser)await browser.close();
         await Promise.all(Object.values(servers).map(s=>s.close()));
     }
 }
-module.exports={median,summarizeComparison};
+module.exports={median,summarizeComparison,retryableTransport,runPairs};
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1;});

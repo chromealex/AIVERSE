@@ -50,10 +50,15 @@ async function profilePage(browser,url,timeout) {
     const context=await browser.newContext({viewport:{width:1280,height:760}});
     try {
         const page=await context.newPage();
-        const errors=[];
+        const errors=[],requestFailures=[],httpErrors=[];
         page.on("pageerror",error=>errors.push(String(error)));
         page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
-        page.on("requestfailed",request=>errors.push("request failed: "+request.url()));
+        page.on("requestfailed",request=>requestFailures.push({
+            url:request.url(),method:request.method(),errorText:request.failure()?.errorText??"unknown"
+        }));
+        page.on("response",response=>{
+            if(response.status()>=400)httpErrors.push({url:response.url(),status:response.status()});
+        });
         await page.addInitScript(installWebGLStatusProfile);
         let failure=null;
         try {
@@ -68,10 +73,12 @@ async function profilePage(browser,url,timeout) {
             });
         } catch(error) {failure=failure??String(error);}
         if(!failure&&errors.length)failure=errors.join("\n");
+        if(!failure&&httpErrors.length)failure="HTTP errors: "+JSON.stringify(httpErrors);
+        if(!failure&&requestFailures.length)failure="request failures: "+JSON.stringify(requestFailures);
         if(!failure&&(!data?.milestones["map assets ready"]||!data?.milestones["first map frame"]||
             !data.milestones["first map frame"].queries.getError?.calls))
             failure="missing loading milestone or getError observations";
-        return {url,browserVersion:browser.version(),failure,errors,profile:data};
+        return {url,browserVersion:browser.version(),failure,errors,requestFailures,httpErrors,profile:data};
     } finally {await context.close();}
 }
 async function main() {
