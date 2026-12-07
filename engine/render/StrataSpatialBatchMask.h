@@ -144,6 +144,43 @@ public:
             pass.width,pass.height)){out={};return false;}
         commandOwner=&selector_;return true;
     }
+    // Same guarded compute/strict source contract as production, but no
+    // cost claim, no command publication and no Renderer3D draw authority.
+    bool dispatchGuardedProbeOrdinal(gfx::Device& d,const GpuMetadataScene& owner,const std::string& key,
+        const Model& model,const ModelAsset& asset,uint32_t ordinal,
+        const GpuSceneInstance& instance,const GpuPassConfig& pass,
+        GpuPassConfig& guardedView,GpuSelectionSubmission& out){
+        out={};
+        if(!asset.sourceSeamsCertified||asset.primitives.size()!=1||
+           !asset.primitives[0].geometry.seamCertified||
+           device_!=&d||active_>=kSlots||!d.gpuHealthy()||
+           packet_.frameSerial!=d.frameSerial()||ordinal>=packet_.instances.size()||
+           packet_.owner!=&owner||packet_.model!=&model||packet_.asset!=&asset||
+           packet_.sourceKey!=key||packet_.sourceRevision!=model.geometryRevision||
+           packet_.metadata!=owner.findCasterMetadata(key,model,asset)||
+           !sameSpatialParityPass(pass_,pass))return false;
+        const auto& expected=packet_.instances[ordinal];
+        if(expected.instanceToken!=instance.instanceToken||expected.primitiveIndex!=instance.primitiveIndex||
+           expected.enabled!=instance.enabled||expected.reserved!=instance.reserved||
+           std::memcmp(expected.objectToWorld,instance.objectToWorld,sizeof(instance.objectToWorld)))return false;
+        GpuMetadataScene::IndexBinding binding;
+        VulkanIndirectContract contract;GpuPassConfig guarded{};
+        if(!owner.indexBinding(key,model,binding)||
+           !prepareVulkanIndirectContract(d,model,asset,binding,pass,false,contract,guarded)||
+           guarded.maxRasterIndexCount)return false;
+        const auto& slot=slots_[active_];
+        if(slot.fence!=d.gpuSubmissionFence())return false;
+        const GpuClusterCulling::BatchMaskSlice slice{slot.handles[8],packet_.metadata,
+            uint32_t(packet_.instances.size()),ordinal,packet_.frameSerial,slot.fence,slot.route};
+        if(!selector_.dispatchBatchMaskDiagnostic(d,packet_.metadata,instance,guarded,slice,out,false,true))
+            return false;
+        guardedView=guarded;return true;
+    }
+    bool requestGuardedProbeBytes(gfx::Device& d,const GpuSelectionSubmission& s,
+        std::function<void(std::vector<uint8_t>)> callback){
+        if(device_!=&d){if(callback)callback({});return false;}
+        return selector_.requestVerifiedSpatialIndirectReadback(d,s,std::move(callback));
+    }
     bool requestReadback(gfx::Device& d,const GpuSelectionSubmission& s,GpuSelectionReadbackFn callback){
         if(device_!=&d){if(callback)callback({});return false;}
         return selector_.requestReadback(d,s,std::move(callback));
