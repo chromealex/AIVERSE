@@ -73,7 +73,10 @@
     "docs/agent-handoffs/bim-ifc-stage5e.md",
     "tools/importers/bim/lift_shaft.py",
     "tools/importers/bim/test_lift_shaft.py",
-    "docs/agent-handoffs/bim-ifc-stage6a.md"
+    "docs/agent-handoffs/bim-ifc-stage6a.md",
+    "tools/importers/bim/lift_cabin.py",
+    "tools/importers/bim/test_lift_cabin.py",
+    "docs/agent-handoffs/bim-ifc-stage6b.md"
   ],
   "traits": {
     "editable": false,
@@ -84,7 +87,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "H15c.4a synthetic shaft side-wall meshes and collision descriptions, explicit stop apertures and optional geometric cabin floor range; actual IFC/runtime not activated.",
+      "note": "H15c.4b in progress: explicit synthetic cabin shell with threshold apertures and shaft alignment.",
       "evidence": []
     },
     "architecture": {
