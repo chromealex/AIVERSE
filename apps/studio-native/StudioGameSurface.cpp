@@ -30,6 +30,11 @@
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/world/SimulationLod.h"
 #include "apps/studio-native/StudioRuntimeEdit.h"
+#if !defined(NDEBUG)
+#include "apps/studio-native/StudioMarkupObjectDraft.h"
+#include "engine/livepatch/ObjectPatch.h"
+#include "engine/markup/MarkupEdits.h"
+#endif
 #include "apps/editor/core/PhysisDiagnosticFrame.h"
 #include "engine/world/PhysisNaturePresentation.h"
 #include <algorithm>
@@ -346,6 +351,47 @@ StudioMarkupInspectorGate StudioGameSurface::markupInspectorCandidates(const mar
 #endif
     return gate;
 }
+#if !defined(NDEBUG)
+namespace {
+std::optional<markup::FieldKind> markupFieldKind(const std::string& kind) {
+    if(kind=="integer")return markup::FieldKind::Integer;
+    if(kind=="number")return markup::FieldKind::Number;
+    if(kind=="vec3")return markup::FieldKind::Vec3;
+    return {};
+}
+std::optional<std::array<double,3>> markupObjectValue(const Json& value,markup::FieldKind kind,bool proposed) {
+    const auto size=markup::fieldArity(kind);
+    std::array<double,3> numbers{};
+    if(size==3&&(!value.isArray()||value.size()!=size))return {};
+    for(std::size_t i=0;i<size;++i) {
+        const auto& item=size==1?value:value[i];
+        if(!item.isNumber()||(proposed&&!studioMarkupObjectDecimal(item.numberLiteral())))return {};
+        numbers[i]=item.toDouble();
+    }
+    return markup::checkedFieldValue(kind,std::span<const double>(numbers.data(),size));
+}
+Json markupObjectFields(const Simulation& sim,Entity entity) {
+    const auto schema=livepatch::objectPatchSchema(sim);
+    const auto values=livepatch::objectFieldValues(sim,entity);
+    Json fields=Json::array();
+    for(const auto& row:schema["fields"].items()) {
+        if(fields.size()>=kStudioMarkupObjectMaxFields)break;
+        const auto component=row.getStr("component"),field=row.getStr("field"),kindName=row.getStr("kind");
+        const auto kind=markupFieldKind(kindName);
+        if(!row.getBool("readable")||!kind||!markup::editName(component)||!markup::editName(field))continue;
+        const auto& value=values[component][field];
+        if(!markupObjectValue(value,*kind,false))continue;
+        const auto current=value.dump(-1);
+        if(current.empty()||current.size()>kStudioMarkupObjectMaxValueBytes)continue;
+        Json entry=Json::object();
+        entry.set("component",Json::string(component));entry.set("field",Json::string(field));
+        entry.set("kind",Json::string(kindName));entry.set("current",Json::string(current));
+        fields.push(std::move(entry));
+    }
+    return fields;
+}
+}
+#endif
 Json StudioGameSurface::markupInspect(const StudioMarkupInspectorGate& gate,const std::string& ref) {
 #if !defined(NDEBUG)
     auto* sim=liveSimulation();
@@ -361,7 +407,9 @@ Json StudioGameSurface::markupInspect(const StudioMarkupInspectorGate& gate,cons
             if(out.has(field))result.set(field,out[field]);
         // Read the existing domain values directly; canStep() intentionally
         // rejects writes during MARKUP. No edit adapter is invoked here.
-        result.set("runtimeFields",StudioRuntimeEdit::describe(*sim,editor::worldEntity(std::stoull(ref))));
+        const auto entity=editor::worldEntity(std::stoull(ref));
+        result.set("runtimeFields",StudioRuntimeEdit::describe(*sim,entity));
+        result.set("livePatchFields",markupObjectFields(*sim,entity));
         result.set("runtimeEditAvailable",Json::fromBool(false));
         return result;
     }
@@ -369,6 +417,60 @@ Json StudioGameSurface::markupInspect(const StudioMarkupInspectorGate& gate,cons
     (void)gate;(void)ref;
 #endif
     throw std::runtime_error("MARKUP inspector candidate is unavailable or stale");
+}
+Json StudioGameSurface::markupObjectDraft(const StudioMarkupInspectorGate& gate,const Json& params) {
+#if !defined(NDEBUG)
+    // Inspection revalidates the reviewed frame, paused authority and all generations.
+    if(!params["ref"].isString()||!params["component"].isString()||!params["field"].isString()||
+       !params["expectedCurrent"].isString()||!params["proposed"].isString())
+        throw std::runtime_error("Invalid MARKUP Object draft fields");
+    const auto ref=params.getStr("ref"),component=params.getStr("component"),field=params.getStr("field");
+    const auto expected=params.getStr("expectedCurrent"),proposed=params.getStr("proposed");
+    if(ref.size()>20||!markup::editName(component)||!markup::editName(field)||
+       proposed.empty()||proposed.size()>kStudioMarkupObjectMaxValueBytes||
+       expected.empty()||expected.size()>kStudioMarkupObjectMaxValueBytes)
+        throw std::runtime_error("Invalid MARKUP Object draft value");
+    const auto detail=markupInspect(gate,ref);
+    auto* sim=liveSimulation();
+    if(!sim||!markupFrame_)throw std::runtime_error("MARKUP capture changed");
+    for(const auto& row:detail["livePatchFields"].items()) {
+        if(row.getStr("component")!=component||row.getStr("field")!=field)continue;
+        const auto current=row.getStr("current");
+        if(!studioMarkupObjectCurrentMatches(expected,current))
+            throw std::runtime_error("LiveEdit field changed; inspect it again");
+        const auto kind=markupFieldKind(row.getStr("kind"));
+        if(!kind)break;
+        const auto numbers=markupObjectValue(Json::parse(proposed),*kind,true);
+        const auto before=markupObjectValue(Json::parse(current),*kind,false);
+        const auto target=markup::entityTarget(std::stoull(ref));
+        if(!numbers||!before||!target)throw std::runtime_error("Use a scalar or vec3 of bounded plain decimals (up to 4 fractional digits)");
+        markup::EditSchema schema;
+        schema.fields.push_back({component,field,field,*kind,*before});
+        markup::ObjectEditBuilder builder(schema,*target);
+        if(!builder.set(component,field,std::span<const double>(numbers->data(),markup::fieldArity(*kind))))
+            throw std::runtime_error("Object draft value refused");
+        const auto payload=builder.payload();
+        if(!payload)throw std::runtime_error("Object draft payload refused");
+        // Pure parse only: this is not prepare, authorization, publish or owner value acceptance.
+        const auto bytes=std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(payload->data()),payload->size());
+        if(!livepatch::parseObjectPatch(*sim,*target,bytes))
+            throw std::runtime_error("Registered Object patch parser refused the draft");
+        const auto canonical=Json::parse(*payload);
+        Json result=Json::object();
+        result.set("state",Json::string("draft_only"));
+        result.set("target",Json::string(*target));result.set("payload",Json::string(*payload));
+        result.set("before",Json::string(current));
+        result.set("proposed",Json::string(canonical["ops"][std::size_t(0)]["value"].dump(-1)));
+        result.set("epoch",Json::string(std::to_string(markupFrame_->key.epoch)));
+        result.set("serial",Json::string(std::to_string(markupFrame_->key.serial)));
+        result.set("tick",Json::string(std::to_string(markupFrame_->tick)));
+        return result;
+    }
+    throw std::runtime_error("Field is not a readable registered LiveEdit field for this entity");
+#else
+    (void)gate;(void)params;
+    throw std::runtime_error("Object drafts require a Debug Studio host");
+#endif
 }
 void StudioGameSurface::scheduleMarkupCapture(int w,int h) {
     if(markupGate_.phase()!=markup::PauseGate::Phase::AwaitFrame||markupReadback_)return;

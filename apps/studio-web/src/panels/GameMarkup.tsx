@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '../bridge';
-import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool } from '../types';
-import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea } from '../ui';
+import type { StudioMarkupPoint, StudioMarkupResult, StudioMarkupScope, StudioMarkupStroke, StudioMarkupTool, StudioMarkupObjectField, StudioMarkupObjectDraft } from '../types';
+import { StudioAlert, StudioButton, StudioField, StudioInput, StudioTextarea, StudioSelect } from '../ui';
 import { gameMarkupPoint } from './gameMarkupGeometry';
 import './GameMarkup.css';
 
@@ -39,7 +39,10 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   const [comment,setComment]=useState(''),[terms,setTerms]=useState('');
   const [active,setActive]=useState<DraftStroke|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
-  const [inspection,setInspection]=useState<{ref:string;text:string}|null>(null);
+  const [inspection,setInspection]=useState<{ref:string;text:string;fields:StudioMarkupObjectField[]}|null>(null);
+  const [fieldIndex,setFieldIndex]=useState(''),[proposed,setProposed]=useState('');
+  const [objectDraft,setObjectDraft]=useState<StudioMarkupObjectDraft|null>(null);
+  const clearDraft=()=>{setFieldIndex('');setProposed('');setObjectDraft(null);};
   const [error,setError]=useState(''),[message,setMessage]=useState(''),[working,setWorking]=useState(false);
   const drag=useRef<{pointer:number;stroke:DraftStroke}|null>(null);
   const live=useRef(false),work=useRef(false);
@@ -56,7 +59,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
         if(stopped)return;
         if(!result.active){if(result.error)callbacks.current.onError(result.error);callbacks.current.onClosed();return;}
         if(result.error)callbacks.current.onError(result.error);
-        if(!result.ready&&loaded){loaded=false;setFrame(null);setPreview(null);setInspection(null);callbacks.current.onReady(false);}
+        if(!result.ready&&loaded){loaded=false;setFrame(null);setPreview(null);setInspection(null);clearDraft();callbacks.current.onReady(false);}
         if(result.ready&&!loaded){
           const value=frameFrom(await invoke(method,{...scope,action:'frame'}),surface);
           if(stopped)return;
@@ -68,7 +71,7 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
     void poll();const timer=window.setInterval(()=>void poll(),600);
     return ()=>{stopped=true;live.current=false;window.clearInterval(timer);};
   },[scope,method,surface]);
-  const invalidate=()=>{setPreview(null);setInspection(null);setMessage('');setError('');};
+  const invalidate=()=>{setPreview(null);setInspection(null);clearDraft();setMessage('');setError('');};
   const pointerDown=(e:ReactPointerEvent<SVGSVGElement>)=>{
     if(!frame||work.current||drag.current||e.button!==0||
       (tool==='redact'?redactions.length>=32:strokes.length>=128))return;
@@ -122,11 +125,26 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
   };
   const inspect=async(ref:string)=>{
     if(surface!=='game'||!preview||work.current||!preview.inspectCandidates.includes(ref))return;
-    work.current=true;setWorking(true);setError('');setInspection(null);
+    work.current=true;setWorking(true);setError('');setInspection(null);clearDraft();
     try{
       const r=await invoke('studio.gameMarkup',{...scope,action:'inspect',previewId:preview.previewId,ref});
       if(typeof r.inspection!=='string')throw Error('Native MARKUP inspection unavailable');
-      if(live.current)setInspection({ref,text:r.inspection});
+      const fields=Array.isArray(r.livePatchFields)?r.livePatchFields.slice(0,128):[];
+      if(live.current)setInspection({ref,text:r.inspection,fields});
+    }catch(e){if(live.current)setError(String(e));}
+    finally{work.current=false;if(live.current)setWorking(false);}
+  };
+  const chosen=fieldIndex!==''?inspection?.fields[Number(fieldIndex)]:undefined;
+  const reviewObjectDraft=async()=>{
+    if(surface!=='game'||!preview||!inspection||!frame||!chosen||!proposed.trim()||work.current)return;
+    work.current=true;setWorking(true);setError('');setObjectDraft(null);
+    try{
+      const r=await invoke('studio.gameMarkup',{...scope,action:'objectDraft',previewId:preview.previewId,
+        ref:inspection.ref,component:chosen.component,field:chosen.field,expectedCurrent:chosen.current,proposed});
+      const draft=r.objectDraft;
+      if(!draft||draft.state!=='draft_only'||draft.epoch!==frame.epoch||draft.serial!==frame.serial||draft.tick!==frame.tick)
+        throw Error('Native Object draft unavailable or stale');
+      if(live.current)setObjectDraft(draft);
     }catch(e){if(live.current)setError(String(e));}
     finally{work.current=false;if(live.current)setWorking(false);}
   };
@@ -177,9 +195,37 @@ export default function GameMarkup({scope,surface='game',onReady,onClosed,onErro
           {preview.inspectCandidates.length?<div className="au-row">
             {preview.inspectCandidates.map(ref=><StudioButton key={ref} size="sm" disabled={working} aria-pressed={inspection?.ref===ref} onClick={()=>void inspect(ref)}>Inspect {ref}</StudioButton>)}
           </div>:<span>No eligible candidates. Review again if GPU evidence is still pending.</span>}
-          {inspection&&<StudioField label={'Entity '+inspection.ref} htmlFor={id+'-inspection'}>
-            <StudioTextarea id={id+'-inspection'} readOnly value={inspection.text} rows={10}/>
-          </StudioField>}
+          {inspection&&<>
+            <StudioField label={'Entity '+inspection.ref} htmlFor={id+'-inspection'}>
+              <StudioTextarea id={id+'-inspection'} readOnly value={inspection.text} rows={10}/>
+            </StudioField>
+            <strong>LivePatch Object · draft only</strong>
+            <StudioAlert>Hosted Game publication is not allowed by the current LivePatch owner contract. Review a proposed value locally; nothing is applied, signed or sent.</StudioAlert>
+            {inspection.fields.length?<StudioField label="Registered field" htmlFor={id+'-live-field'}>
+              <StudioSelect id={id+'-live-field'} value={fieldIndex} disabled={working} onChange={e=>{
+                const next=e.target.value;setFieldIndex(next);setObjectDraft(null);setError('');
+                setProposed(next===''?'':inspection.fields[Number(next)]?.current??'');
+              }}>
+                <option value="">Choose field</option>
+                {inspection.fields.map((field,i)=><option key={i} value={String(i)}>{field.component}.{field.field} ({field.kind})</option>)}
+              </StudioSelect>
+            </StudioField>:<span>No readable registered LiveEdit fields for this object.</span>}
+            {chosen&&<>
+              <span>Current: {chosen.current}</span>
+              <StudioField label={chosen.kind==='vec3'?'Proposed [x,y,z]':'Proposed value'} htmlFor={id+'-live-value'}>
+                <StudioInput id={id+'-live-value'} value={proposed} maxLength={128} disabled={working}
+                  onChange={e=>{setProposed(e.target.value);setObjectDraft(null);setError('');}}/>
+              </StudioField>
+              <StudioButton disabled={working||!proposed.trim()} onClick={()=>void reviewObjectDraft()}>Review Object draft</StudioButton>
+            </>}
+            {objectDraft&&<>
+              <StudioAlert>Parsed by the Object patch reader. Owner value acceptance and publication have not been tested or performed.</StudioAlert>
+              <span>{objectDraft.target} · {objectDraft.before} → {objectDraft.proposed}</span>
+              <StudioField label="Unsigned Object payload (local)" htmlFor={id+'-live-payload'}>
+                <StudioTextarea id={id+'-live-payload'} readOnly value={objectDraft.payload} rows={4}/>
+              </StudioField>
+            </>}
+          </>}
         </div>}
         <StudioField label="Agent task" htmlFor={id+'-export'}>
           <StudioTextarea id={id+'-export'} readOnly value={preview.text} rows={5}/>

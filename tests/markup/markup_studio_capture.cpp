@@ -1,5 +1,6 @@
 #include "apps/studio-native/StudioMarkupCapture.h"
 #include "apps/studio-native/StudioMarkupInspectorGate.h"
+#include "apps/studio-native/StudioMarkupObjectDraft.h"
 #include <cstdlib>
 #include <iostream>
 using namespace aiverse::studio;
@@ -82,5 +83,13 @@ int main() {
         if(!inspector.offer(i,1,false,true))std::abort();
     check(inspector.refs().size()==StudioMarkupInspectorGate::MaxCandidates);
     check(!inspector.offer(100,1,false,true));
+    check(studioMarkupObjectCurrentMatches("[1,2,3]","[1,2,3]"));
+    check(!studioMarkupObjectCurrentMatches("1","2"));
+    check(!studioMarkupObjectCurrentMatches("",""));
+    check(!studioMarkupObjectCurrentMatches(std::string(129,'1'),std::string(129,'1')));
+    for(const auto* number:{"0","-0","-1.25","1000000000","0.0001","12.3456"})
+        check(studioMarkupObjectDecimal(number));
+    for(const auto* number:{"","-","+1","01","1e3","1.00001",".1","1.","1..2","NaN"," 1","12345678901"})
+        check(!studioMarkupObjectDecimal(number));
     std::cout<<"Studio MARKUP capture: "<<count<<" checks passed\n";
 }

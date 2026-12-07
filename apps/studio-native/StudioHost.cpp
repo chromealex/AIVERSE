@@ -6189,6 +6189,12 @@ bool StudioHost::handleHostMethod(const Json& req) {
                         auto inspection=detail.dump(2);
                         if(inspection.size()>256u*1024u)throw std::runtime_error("MARKUP inspector result exceeds the local display limit");
                         result.set("inspection",Json::string(std::move(inspection)));
+                        result.set("livePatchFields",detail["livePatchFields"]);
+                    } else if(action=="objectDraft") {
+                        if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
+                           gameMarkupPreview_->id!=params.getStr("previewId"))
+                            throw std::runtime_error("Review a current MARKUP preview before drafting");
+                        result.set("objectDraft",game_->markupObjectDraft(gameMarkupPreview_->inspectGate,params));
                     } else if(action=="copyText"||action=="copyImage") {
                         if(!gameMarkupPreview_||gameMarkupPreview_->lease!=lease||
                            gameMarkupPreview_->id!=params.getStr("previewId"))

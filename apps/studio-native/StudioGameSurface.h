@@ -74,6 +74,7 @@ public:
     std::optional<std::string> markupOwnershipReport(const markup::Annotation& annotation) const;
     StudioMarkupInspectorGate markupInspectorCandidates(const markup::Annotation& annotation) const;
     Json markupInspect(const StudioMarkupInspectorGate& gate,const std::string& ref);
+    Json markupObjectDraft(const StudioMarkupInspectorGate& gate,const Json& params);
     const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
     std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
     bool renewMarkupLease(const std::string& lease);
