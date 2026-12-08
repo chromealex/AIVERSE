@@ -18,6 +18,9 @@
 #include "CameraFrameRecorder.h"
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <cmath>
+#include <chrono>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -52,6 +55,34 @@ public:
     }
     CameraRenderTargetPool& targets() { return targets_; }
     const CameraRenderTargetPool& targets() const { return targets_; }
+    struct ViewTiming {
+        uint64_t view=0,frame=0,fence=0,tag=0;
+        int width=0,height=0;
+        uint32_t mode=0;
+        double cpuMs=0,gpuMs=0;
+        bool gpuValid=false;
+    };
+    void setViewTimingEnabled(bool enabled){
+        timingEnabled_=enabled;
+        if(!enabled)clearViewTimings();
+    }
+    void setCurrentViewTimingMode(uint32_t mode) noexcept {timingMode_=mode;}
+    std::vector<ViewTiming> takeViewTimings(){
+        auto& router=device_.gpuScopeTimingRouter();
+        router.poll(device_);
+        std::vector<ViewTiming> out;
+        const auto completed=device_.gpuCompletedFence();
+        for(auto it=timings_.begin();it!=timings_.end();){
+            auto& timing=it->second;
+            auto sample=router.take(it->first);
+            if(sample){
+                timing.gpuValid=sample->valid&&std::isfinite(sample->milliseconds)&&sample->milliseconds>0;
+                if(timing.gpuValid)timing.gpuMs=sample->milliseconds;
+            }else if(!(completed>timing.fence&&completed-timing.fence>240)){++it;continue;}
+            out.push_back(timing);router.cancel(it->first);it=timings_.erase(it);
+        }
+        return out;
+    }
     // Once at the host frame boundary, never from a camera draw callback.
     void collectRetiredTargets() {
         targets_.collectCompleted();
@@ -59,6 +90,7 @@ public:
     }
     // Requires a host-confirmed GPU idle point (or final device teardown).
     void shutdownAfterGpuIdle() {
+        clearViewTimings();
         hdrResolve_.shutdownAfterGpuIdle();panorama_.shutdownAfterGpuIdle();compositor_.shutdownAfterGpuIdle();screenTargets_.shutdownAfterGpuIdle();
         targets_.shutdownAfterGpuIdle(); scheduler_.reset();
     }
@@ -178,6 +210,16 @@ public:
             }
             // This renderer revision has no adaptive CPU-MDI policy owner.
             // Camera LOD state remains scoped by the prepared-frame adapter.
+            timingMode_=0;
+            const auto timingStart=std::chrono::steady_clock::now();
+            uint64_t timingTag=0;
+            if(timingEnabled_&&timings_.size()<64)
+                timingTag=device_.gpuScopeTimingRouter().begin(device_);
+            // Close even if a host callback throws; abandon that sample.
+            struct TimingGuard {
+                gfx::Device& device;uint64_t tag;
+                ~TimingGuard(){if(tag){device.endGpuScope();device.gpuScopeTimingRouter().cancel(tag);}}
+            } timingGuard{device_,timingTag};
             renderer_.beginScene(view.camera,width,height);
             renderer_.setVisibilityMask(view.visibilityMask);
             if(managedAo)post=managedAo->beginHybridAo(view,renderer_,post,width,height,frame,aoCoverageReady);
@@ -190,6 +232,19 @@ public:
             renderer_.resolvePostFx(); // no-op without an active post chain
             if(managedAo)managedAo->finishHybridAo(view.entity,renderer_);
             device_.endPass();
+            if(timingTag){
+                device_.endGpuScope();timingGuard.tag=0;
+                if(device_.gpuHealthy()){
+                    ViewTiming timing;
+                    timing.view=view.entity.packed();timing.frame=frame;
+                    timing.fence=device_.gpuSubmissionFence();timing.tag=timingTag;
+                    timing.width=width;timing.height=height;timing.mode=timingMode_;
+                    timing.cpuMs=std::chrono::duration<double,std::milli>(
+                        std::chrono::steady_clock::now()-timingStart).count();
+                    try{timings_.emplace(timingTag,timing);}
+                    catch(...){device_.gpuScopeTimingRouter().cancel(timingTag);}
+                }else device_.gpuScopeTimingRouter().cancel(timingTag);
+            }
             if(completedView)completedView(view,renderer_);
             if (!device_.gpuHealthy()) {
                 ++result.skipped;
@@ -347,6 +402,13 @@ public:
         return encoded;
     }
 private:
+    bool timingEnabled_=false;
+    uint32_t timingMode_=0;
+    std::map<uint64_t,ViewTiming> timings_;
+    void clearViewTimings(){
+        for(const auto& entry:timings_)device_.gpuScopeTimingRouter().cancel(entry.first);
+        timings_.clear();
+    }
     gfx::Device& device_;
     Renderer3D& renderer_;
     CameraRenderScheduler& scheduler_;

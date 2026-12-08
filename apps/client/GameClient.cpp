@@ -1876,6 +1876,17 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             env("AIVERSE_VSM_CHECKED_LENS")=="1",residentReplay,
             env("AIVERSE_VSM_CHECKED_LENS_COARSE_EXPERIMENT")=="1",
             env("AIVERSE_VSM_CHECKED_LENS_COARSE"),env("AIVERSE_VSM_CHECKED_LENS_COARSE_PIXELS"));
+        auto* timingPipeline=lensCameras_->host().pipeline();
+        const bool timingEnabled=env("AIVERSE_VSM_CHECKED_LENS_TIMING")=="1"&&
+            env("AIVERSE_VSM_CHECKED_LENS")=="1";
+        if(timingPipeline){
+            timingPipeline->setViewTimingEnabled(timingEnabled);
+            if(timingEnabled)for(const auto& timing:timingPipeline->takeViewTimings())
+                std::fprintf(stderr,"[lens vsm timing] view=%llu frame=%llu fence=%llu mode=%u width=%d height=%d cpu_ms=%.4f gpu_valid=%d gpu_ms=%.4f\n",
+                    static_cast<unsigned long long>(timing.view),static_cast<unsigned long long>(timing.frame),
+                    static_cast<unsigned long long>(timing.fence),unsigned(timing.mode),timing.width,timing.height,
+                    timing.cpuMs,int(timing.gpuValid),timing.gpuMs);
+        }
         bool residentReplaySubmitted=false;
         double residentSubmitUs=0;
         auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
@@ -1991,6 +2002,24 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                             int(owner!=nullptr),owner?size_t(owner->stats().depth.pagesRendered):size_t(0),
                             owner?size_t(owner->stats().dynamicDepth.pagesRendered):size_t(0));
                     }
+                }
+                if(timingEnabled&&timingPipeline){
+                    const auto& st=renderer.sunVsmLightingStats();
+                    // 0 ordinary/unmatched, 1 checked original, 2 exact,
+                    // 3 coarse conventional, 4 coarse directional, 5 mixed.
+                    uint32_t mode=0;
+                    if(checkedLensReplaced&&st.admitted&&st.borrowCohortMatched){
+                        mode=1;
+                        if(residentReplaySubmitted){
+                            const auto choice=view_->geometryScene().sunVsmResidentReplayStats();
+                            const auto kinds=unsigned(choice.coarsePackets>0)+unsigned(choice.exactPackets>0)+unsigned(choice.originalFallbacks>0);
+                            if(kinds>1||(st.coarseResidentVirtualDraws&&st.coarseResidentConventionalDraws))mode=5;
+                            else if(st.coarseResidentVirtualDraws)mode=4;
+                            else if(st.coarseResidentConventionalDraws)mode=3;
+                            else if(st.residentStrataModelDraws)mode=2;
+                        }
+                    }
+                    timingPipeline->setCurrentViewTimingMode(mode);
                 }
                 checkedLensPolicy.reset();
                 // The already updated particle population is reprojected
