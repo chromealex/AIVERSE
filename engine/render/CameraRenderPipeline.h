@@ -74,7 +74,7 @@ public:
         std::array<uint32_t,16> viewProjectionBits{};
         uint32_t visibilityMask=0;
         uint64_t targetAssetKey=0;
-        bool hdr=false,depth=false,ownerDetached=false;
+        bool hdr=false,depth=false,ownerDetached=false,memoryObserved=false;
         uint64_t view=0,frame=0,fence=0,tag=0;
         int width=0,height=0;
         uint32_t mode=0;
@@ -272,12 +272,16 @@ public:
                     std::chrono::steady_clock::now()-timingStart).count();
                 // Snapshot after the timed interval: resource accounting
                 // itself is not part of the measured CPU submission time.
-                if(device_.gpuHealthy())timing.rendererMemory=renderer_.residentMemoryStats();
+                if(device_.gpuHealthy())try{
+                    timing.rendererMemory=renderer_.residentMemoryStats();
+                    timing.memoryObserved=true;
+                }catch(...){/* diagnostics must not abort the view */}
             }
             if(completedView)completedView(view,renderer_);
             if(timingTag&&device_.gpuHealthy()){
                 timing.context=timingContext_;timing.mode=timingContext_.mode;
                 timing.ownerDetached=timingOwnerDetached_;
+                if(!timing.memoryObserved)timing.context.clean=false;
                 try{
                     if(timings_.emplace(timingTag,timing).second)timingGuard.tag=0;
                 }catch(...){/* guard cancels unretained tag */}

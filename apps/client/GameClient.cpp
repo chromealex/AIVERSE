@@ -1883,7 +1883,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             timingPipeline->setViewTimingEnabled(timingEnabled);
             if(timingEnabled)for(const auto& timing:timingPipeline->takeViewTimings()){
                 const auto& ctx=timing.context;const auto& mem=timing.rendererMemory;
-                std::fprintf(stderr,"[lens vsm timing] view=%llu frame=%llu fence=%llu mode=%u width=%d height=%d cpu_ms=%.4f gpu_valid=%d gpu_ms=%.4f geometry_revision=%llu world_epoch=%llu visual_epoch=%llu target=%llu mask=%u hdr=%d depth=%d error_px=%.1f matched=%d admitted=%d clean=%d detached=%d camera_tri=%llu shadow_tri=%llu retained_packets=%zu retained_records=%zu page_writes=%zu dynamic_page_writes=%zu renderer_texture_known_bytes=%llu renderer_buffer_known_bytes=%llu pending_motion_known_bytes=%llu unknown_textures=%zu unknown_buffers=%zu multi_version_buffers=%zu vp_bits=",
+                std::fprintf(stderr,"[lens vsm timing] view=%llu frame=%llu fence=%llu mode=%u width=%d height=%d cpu_ms=%.4f gpu_valid=%d gpu_ms=%.4f geometry_revision=%llu world_epoch=%llu visual_epoch=%llu target=%llu mask=%u hdr=%d depth=%d error_px=%.1f matched=%d admitted=%d clean=%d detached=%d camera_tri=%llu shadow_tri=%llu retained_packets=%zu retained_records=%zu page_writes=%zu dynamic_page_writes=%zu memory_observed=%d renderer_texture_known_bytes=%llu renderer_buffer_known_bytes=%llu pending_motion_known_bytes=%llu unknown_textures=%zu unknown_buffers=%zu multi_version_buffers=%zu vp_bits=",
                     static_cast<unsigned long long>(timing.view),static_cast<unsigned long long>(timing.frame),
                     static_cast<unsigned long long>(timing.fence),unsigned(timing.mode),timing.width,timing.height,
                     timing.cpuMs,int(timing.gpuValid),timing.gpuMs,
@@ -1894,7 +1894,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     int(ctx.matched),int(ctx.admitted),int(ctx.clean),int(timing.ownerDetached),
                     static_cast<unsigned long long>(ctx.cameraTriangles),static_cast<unsigned long long>(ctx.shadowTriangles),
                     ctx.retainedPackets,ctx.retainedRecords,ctx.pageWrites,ctx.dynamicPageWrites,
-                    static_cast<unsigned long long>(mem.liveTextureKnownBytes),static_cast<unsigned long long>(mem.liveBufferKnownBytes),
+                    int(timing.memoryObserved),static_cast<unsigned long long>(mem.liveTextureKnownBytes),static_cast<unsigned long long>(mem.liveBufferKnownBytes),
                     static_cast<unsigned long long>(mem.pendingMotionKnownBytes),
                     mem.unknownTextures,mem.unknownBuffers,mem.multiVersionBuffers);
                 for(const auto bits:timing.viewProjectionBits)std::fprintf(stderr,"%08x",unsigned(bits));
