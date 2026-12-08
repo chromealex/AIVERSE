@@ -1881,11 +1881,25 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             env("AIVERSE_VSM_CHECKED_LENS")=="1";
         if(timingPipeline){
             timingPipeline->setViewTimingEnabled(timingEnabled);
-            if(timingEnabled)for(const auto& timing:timingPipeline->takeViewTimings())
-                std::fprintf(stderr,"[lens vsm timing] view=%llu frame=%llu fence=%llu mode=%u width=%d height=%d cpu_ms=%.4f gpu_valid=%d gpu_ms=%.4f\n",
+            if(timingEnabled)for(const auto& timing:timingPipeline->takeViewTimings()){
+                const auto& ctx=timing.context;const auto& mem=timing.rendererMemory;
+                std::fprintf(stderr,"[lens vsm timing] view=%llu frame=%llu fence=%llu mode=%u width=%d height=%d cpu_ms=%.4f gpu_valid=%d gpu_ms=%.4f geometry_revision=%llu world_epoch=%llu visual_epoch=%llu target=%llu mask=%u hdr=%d depth=%d error_px=%.1f matched=%d admitted=%d clean=%d detached=%d camera_tri=%llu shadow_tri=%llu retained_packets=%zu retained_records=%zu page_writes=%zu dynamic_page_writes=%zu renderer_texture_known_bytes=%llu renderer_buffer_known_bytes=%llu pending_motion_known_bytes=%llu unknown_textures=%zu unknown_buffers=%zu multi_version_buffers=%zu vp_bits=",
                     static_cast<unsigned long long>(timing.view),static_cast<unsigned long long>(timing.frame),
                     static_cast<unsigned long long>(timing.fence),unsigned(timing.mode),timing.width,timing.height,
-                    timing.cpuMs,int(timing.gpuValid),timing.gpuMs);
+                    timing.cpuMs,int(timing.gpuValid),timing.gpuMs,
+                    static_cast<unsigned long long>(ctx.geometryRevision),
+                    static_cast<unsigned long long>(ctx.worldEpoch),static_cast<unsigned long long>(ctx.visualEpoch),
+                    static_cast<unsigned long long>(timing.targetAssetKey),unsigned(timing.visibilityMask),
+                    int(timing.hdr),int(timing.depth),double(ctx.requestedErrorPixels),
+                    int(ctx.matched),int(ctx.admitted),int(ctx.clean),int(timing.ownerDetached),
+                    static_cast<unsigned long long>(ctx.cameraTriangles),static_cast<unsigned long long>(ctx.shadowTriangles),
+                    ctx.retainedPackets,ctx.retainedRecords,ctx.pageWrites,ctx.dynamicPageWrites,
+                    static_cast<unsigned long long>(mem.liveTextureKnownBytes),static_cast<unsigned long long>(mem.liveBufferKnownBytes),
+                    static_cast<unsigned long long>(mem.pendingMotionKnownBytes),
+                    mem.unknownTextures,mem.unknownBuffers,mem.multiVersionBuffers);
+                for(const auto bits:timing.viewProjectionBits)std::fprintf(stderr,"%08x",unsigned(bits));
+                std::fputc('\n',stderr);
+            }
         }
         bool residentReplaySubmitted=false;
         double residentSubmitUs=0;
@@ -2019,7 +2033,26 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                             else if(st.residentStrataModelDraws)mode=2;
                         }
                     }
-                    timingPipeline->setCurrentViewTimingMode(mode);
+                    render::CameraRenderPipeline::ViewTimingContext context;
+                    context.geometryRevision=sunVsmViewRevision_;context.worldEpoch=lensSunVsmEpoch;
+                    context.visualEpoch=visualId.presentationFrame;
+                    context.mode=mode;context.requestedErrorPixels=residentBenchmark.errorPixels;
+                    context.matched=st.borrowCohortMatched;context.admitted=st.admitted;
+                    context.cameraTriangles=renderer.profile().cameraModelTriangles;
+                    context.shadowTriangles=renderer.profile().triangles[0];
+                    const auto& sceneGeometry=view_->geometryScene();
+                    context.retainedPackets=sceneGeometry.pendingCheckedSunVsmResidentPackets();
+                    context.retainedRecords=sceneGeometry.pendingCheckedSunVsmResidentRecords();
+                    const auto* owner=renderer.sunVsmCasterPages();
+                    if(owner){
+                        context.pageWrites=owner->stats().depth.pagesRendered;
+                        context.dynamicPageWrites=owner->stats().dynamicDepth.pagesRendered;
+                    }
+                    const auto& raster=renderer.modelStats().sunVsmResidentRaster;
+                    context.clean=mode>=1&&mode<=4&&context.matched&&context.admitted&&owner&&
+                        !context.pageWrites&&!context.dynamicPageWrites&&!st.pipelineFallbacks&&
+                        !raster.checkedDrawFailures&&!raster.unexpectedPasses;
+                    timingPipeline->setCurrentViewTimingContext(context);
                 }
                 checkedLensPolicy.reset();
                 // The already updated particle population is reprojected
@@ -2037,6 +2070,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         const render::CameraCompletedView completedLens=[&](const render::EcsCameraView& camera,
                 render::Renderer3D& renderer){
             if(!view_->finishSunVsmCheckedResidentReplay(renderer)){
+                if(timingEnabled&&timingPipeline)timingPipeline->invalidateCurrentViewTiming();
                 residentReplay=false;
                 std::fprintf(stderr,"[lens vsm] view=%llu resident packet detachment refused; retaining ownership\n",
                     static_cast<unsigned long long>(camera.entity.packed()));
