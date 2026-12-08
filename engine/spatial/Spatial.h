@@ -67,9 +67,9 @@ public:
     }
     void upsert(Id id,Bounds b){
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
-        Point lo{},hi{};const bool small=range(b,lo,hi);
+        Point lo{},hi{};const bool fitsCellBudget=range(b,lo,hi);
         erase(id);objects_.emplace(id,b);
-        if(small)visit(lo,hi,[&](const Point&p){append(cells_[p],id);});else append(large_,id);
+        if(fitsCellBudget)visit(lo,hi,[&](const Point&p){append(cells_[p],id);});else append(large_,id);
     }
     bool contains(Id id)const{return objects_.contains(id);}
     // Keep bucket memberships intact when an object moves within the same
