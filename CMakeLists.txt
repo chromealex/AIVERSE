@@ -5374,6 +5374,15 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_spectrafx_functional_volume_test tests/spectrafx_functional_volume_test.cpp)
     target_include_directories(aiverse_spectrafx_functional_volume_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_spectrafx_functional_volume_test PRIVATE aiverse_fx)
+    # #340: ARM64 GCC Release aborts even on pre-SPATIUM main with FP
+    # contraction enabled. Keep the full oracle and -O3, but use separate
+    # floating-point operations for this test translation unit only.
+    # This is a targeted toolchain workaround, not a proven root-cause fix.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+        target_compile_options(aiverse_spectrafx_functional_volume_test PRIVATE
+            "$<$<CONFIG:Release>:-ffp-contract=off>")
+    endif()
     add_test(NAME spectrafx_functional_volume COMMAND aiverse_spectrafx_functional_volume_test)
     set_tests_properties(spectrafx_functional_volume PROPERTIES LABELS "SpectraFX")
 endif()
