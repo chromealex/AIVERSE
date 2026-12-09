@@ -47,15 +47,30 @@ kernel void cs_main(device const Bounds* bounds [[buffer(0)]],
                     device uint* indices [[buffer(1)]],
                     device atomic_uint* counters [[buffer(2)]],
                     constant Params& p [[buffer(8)]],
-                    uint i [[thread_position_in_grid]]) {
-    if(i>=p.info.x)return;
-    const Bounds b=bounds[i];
-    if(!validBounds(b))
-        atomic_fetch_add_explicit(counters+1,1u,memory_order_relaxed);
-    else if(!queryVisible(b,p))return;
-    uint at=atomic_fetch_add_explicit(counters,1u,memory_order_relaxed);
+                    uint i [[thread_position_in_grid]],
+                    uint li [[thread_position_in_threadgroup]]) {
+    // Workgroup-aggregated compaction: one global atomic per 64 threads.
+    threadgroup atomic_uint localCount;
+    threadgroup uint localBase;
+    if(li==0u)atomic_store_explicit(&localCount,0u,memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    bool emit=false;
+    if(i<p.info.x){
+        const Bounds b=bounds[i];
+        if(!validBounds(b)){
+            atomic_fetch_add_explicit(counters+1,1u,memory_order_relaxed);emit=true;
+        }else emit=queryVisible(b,p);
+    }
+    uint slot=0u;
+    if(emit)slot=atomic_fetch_add_explicit(&localCount,1u,memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if(li==0u){
+        const uint n=atomic_load_explicit(&localCount,memory_order_relaxed);
+        localBase=n?atomic_fetch_add_explicit(counters,n,memory_order_relaxed):0u;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
     // Capacity is guaranteed >= input count by checked host binding.
-    if(at<p.info.x)indices[at]=i;
+    if(emit&&localBase+slot<p.info.x)indices[localBase+slot]=i;
 }
 )S";
 }
@@ -70,14 +85,27 @@ layout(std430,binding=1) writeonly buffer OutputIndices { uint indices[]; };
 layout(std430,binding=2) buffer Counters { uint counters[]; };
 layout(std140,binding=8) uniform QueryParams { Params p; };
 )S")+kPredicate+R"S(
+shared uint localCount;
+shared uint localBase;
 void main() {
+    // Workgroup-aggregated compaction: one global atomic per 64 threads.
+    // Every invocation reaches every barrier (no early return).
     uint i=gl_GlobalInvocationID.x;
-    if(i>=p.info.x)return;
-    Bounds b=bounds[i];
-    if(!validBounds(b))atomicAdd(counters[1],1u);
-    else if(!queryVisible(b,p))return;
-    uint at=atomicAdd(counters[0],1u);
-    if(at<p.info.x)indices[at]=i;
+    uint li=gl_LocalInvocationID.x;
+    if(li==0u)localCount=0u;
+    memoryBarrierShared();barrier();
+    bool emit=false;
+    if(i<p.info.x){
+        Bounds b=bounds[i];
+        if(!validBounds(b)){atomicAdd(counters[1],1u);emit=true;}
+        else emit=queryVisible(b,p);
+    }
+    uint slot=0u;
+    if(emit)slot=atomicAdd(localCount,1u);
+    memoryBarrierShared();barrier();
+    if(li==0u)localBase=localCount>0u?atomicAdd(counters[0],localCount):0u;
+    memoryBarrierShared();barrier();
+    if(emit&&localBase+slot<p.info.x)indices[localBase+slot]=i;
 }
 )S";
 }
