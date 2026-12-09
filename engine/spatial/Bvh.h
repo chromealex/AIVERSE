@@ -13,6 +13,7 @@ public:
     using Bounds=typename Grid::Bounds;
     using Point=typename Grid::Point;
     using Entry=BvhEntry<N,Id>;
+    using Distance=typename Grid::Distance;
 private:
     struct Node {
         Bounds bounds;
@@ -71,6 +72,55 @@ private:
             for(size_t j=n.begin;j<n.end;++j)
                 if(overlap(entries_[j].bounds,b))visitor(entries_[j].id);
         }else for(size_t c=0;c<n.childCount;++c)visitNode(n.children[c],b,visitor);
+    }
+    void nearestNode(size_t i,const Point& p,size_t k,std::vector<std::pair<Distance,Id>>& top)const{
+        const auto& n=nodes_[i];
+        if(!n.childCount){
+            for(size_t j=n.begin;j<n.end;++j){
+                const std::pair<Distance,Id> item{Grid::distanceSquared(p,entries_[j].bounds),entries_[j].id};
+                if(top.size()==k&&!(item<top.back()))continue;
+                top.insert(std::upper_bound(top.begin(),top.end(),item),item);
+                if(top.size()>k)top.pop_back();
+            }
+            return;
+        }
+        std::array<std::pair<Distance,size_t>,Width> order{};
+        for(size_t c=0;c<n.childCount;++c)order[c]={Grid::distanceSquared(p,nodes_[n.children[c]].bounds),n.children[c]};
+        std::sort(order.begin(),order.begin()+std::ptrdiff_t(n.childCount));
+        for(size_t c=0;c<n.childCount;++c){
+            // Equal distance is not pruned: it may still hold a smaller ID.
+            if(top.size()==k&&top.back().first<order[c].first)break;
+            nearestNode(order[c].second,p,k,top);
+        }
+    }
+    template<class Visitor>
+    void pairNodes(size_t a,const Bvh& other,size_t b,Visitor& visitor)const{
+        const auto& na=nodes_[a];const auto& nb=other.nodes_[b];
+        if(!overlap(na.bounds,nb.bounds))return;
+        if(!na.childCount&&!nb.childCount){
+            for(size_t i=na.begin;i<na.end;++i)
+                for(size_t j=nb.begin;j<nb.end;++j)
+                    if(overlap(entries_[i].bounds,other.entries_[j].bounds))visitor(entries_[i].id,other.entries_[j].id);
+            return;
+        }
+        if(!nb.childCount||(na.childCount&&na.end-na.begin>=nb.end-nb.begin)){
+            for(size_t c=0;c<na.childCount;++c)pairNodes(na.children[c],other,b,visitor);
+        }else{
+            for(size_t c=0;c<nb.childCount;++c)pairNodes(a,other,nb.children[c],visitor);
+        }
+    }
+    template<class Visitor>
+    void selfNode(size_t a,Visitor& visitor)const{
+        const auto& n=nodes_[a];
+        if(!n.childCount){
+            for(size_t i=n.begin;i<n.end;++i)
+                for(size_t j=i+1;j<n.end;++j)
+                    if(overlap(entries_[i].bounds,entries_[j].bounds))visitor(entries_[i].id,entries_[j].id);
+            return;
+        }
+        for(size_t c=0;c<n.childCount;++c)selfNode(n.children[c],visitor);
+        for(size_t c=0;c<n.childCount;++c)
+            for(size_t d=c+1;d<n.childCount;++d)pairNodes(n.children[c],*this,n.children[d],visitor);
     }
     void refreshNode(size_t i){
         auto& n=nodes_[i];
@@ -156,6 +206,39 @@ public:
         for(auto it=dirty.rbegin();it!=dirty.rend();++it)refreshNode(*it);
         stats.visitedNodes=dirty.size();
         return stats;
+    }
+    // Exact k nearest by (squared distance, ID): branch-and-bound over node
+    // bounds with exact integer lower bounds. Same result as an exhaustive
+    // ranking; ties broken by ID.
+    void nearest(const Point& p,size_t k,std::vector<Id>& out)const{
+        out.clear();if(!k||nodes_.empty())return;
+        std::vector<std::pair<Distance,Id>> top;
+        nearestNode(0,p,k,top);
+        for(const auto& t:top)out.push_back(t.second);
+    }
+    // Every overlapping (this entry, other entry) pair, by simultaneous
+    // traversal. Visitor order is tree-dependent; pairs() sorts.
+    template<class Visitor>
+    void visitOverlappingPairs(const Bvh& other,Visitor&& visitor)const{
+        if(!nodes_.empty()&&!other.nodes_.empty())pairNodes(0,other,0,visitor);
+    }
+    void overlappingPairs(const Bvh& other,std::vector<std::pair<Id,Id>>& out)const{
+        out.clear();
+        visitOverlappingPairs(other,[&](Id a,Id b){out.emplace_back(a,b);});
+        std::sort(out.begin(),out.end());
+    }
+    // Every overlapping unordered pair within this tree, reported once as
+    // (smaller ID, larger ID).
+    template<class Visitor>
+    void visitSelfPairs(Visitor&& visitor)const{
+        if(nodes_.empty())return;
+        auto ordered=[&](Id a,Id b){if(b<a)std::swap(a,b);visitor(a,b);};
+        selfNode(0,ordered);
+    }
+    void selfPairs(std::vector<std::pair<Id,Id>>& out)const{
+        out.clear();
+        visitSelfPairs([&](Id a,Id b){out.emplace_back(a,b);});
+        std::sort(out.begin(),out.end());
     }
     size_t size()const{return entries_.size();}
     size_t nodeCount()const{return nodes_.size();}
