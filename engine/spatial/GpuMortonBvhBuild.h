@@ -2,6 +2,7 @@
 #include "GpuMortonBvhTypes.h"
 #include "MortonKeyMergeShader.h"
 #include "GpuWideBvhQuery.h"
+#include "GpuRadixSort.h"
 
 namespace aiverse::spatial {
 namespace gpu_morton_detail {
@@ -155,6 +156,10 @@ static_assert(sizeof(BuildParams)==48);
 // and preserve the sorted key buffer for topology-stable refits.
 struct GpuMortonBuffers {
     gfx::BufferHandle source{},keysA{},keysB{},leaves{},entries{},nodes{};
+    // Optional: gpuRadixScratchBytes(count) bytes. When set, keys are sorted
+    // by the stable GPU radix sort (8 linear passes) instead of the
+    // log2(n)-pass merge sort. Same (key, ordinal) order either way.
+    gfx::BufferHandle radixScratch{};
 };
 struct GpuMortonPermutation {
     const gfx::Device* device=nullptr;
@@ -168,6 +173,8 @@ class GpuMortonBvhBuilder {
     using Pass=gpu_morton_detail::Pass;
     std::array<gfx::ComputeHandle,size_t(Pass::Count)> kernels_{};
     gfx::Device* owner_=nullptr;
+    GpuRadixSort radix_;
+    bool radixReady_=false;
     bool encode(gfx::Device& d,Pass pass,gfx::BufferHandle a,gfx::BufferHandle b,
                 gfx::BufferHandle c,const gpu_morton_detail::BuildParams& p,uint32_t threads){
         if(!d.beginCompute(kernels_[size_t(pass)]))return false;
@@ -213,8 +220,10 @@ public:
                 "SPATIUM Morton BVH build",pass==Pass::Scatter?7u:3u);
             if(!kernels_[i].valid()){shutdown(d);return false;}
         }
+        radixReady_=radix_.initialize(d);
         return true;
     }
+    bool radixReady()const noexcept{return radixReady_;}
     // Domain affects sorting quality only. Exact leaf bounds determine hits.
     // False means no publication: partial encoding may already have occurred.
     // Budget is logical estimated work, not GPU cycles.
@@ -228,7 +237,12 @@ public:
         p.domain=domain;p.info={count,0,0,0};
         if(!encode(d,Pass::Keys,b.source,b.keysA,{},p,count))return false;
         auto input=b.keysA,output=b.keysB;
-        for(uint32_t width=1;width<count;width*=2){
+        if(b.radixScratch.valid()){
+            for(auto h:{b.source,b.keysA,b.keysB,b.leaves,b.entries,b.nodes})if(h==b.radixScratch)return false;
+            gfx::BufferHandle sorted{};
+            if(!radixReady_||!radix_.sort(d,b.keysA,b.keysB,b.radixScratch,count,32,sorted))return false;
+            input=sorted;
+        }else for(uint32_t width=1;width<count;width*=2){
             p.info[1]=width;
             if(!encode(d,Pass::Merge,input,output,{},p,count))return false;
             std::swap(input,output);
@@ -250,6 +264,7 @@ public:
     void shutdown(gfx::Device& d){
         if(owner_!=&d)return;
         for(auto& kernel:kernels_){if(kernel.valid())d.destroyCompute(kernel);kernel={};}
+        radix_.shutdown(d);radixReady_=false;
         owner_=nullptr;
     }
 };

@@ -41,30 +41,61 @@ struct Bounds { float4 lo,hi; };
 struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
 )S")+gpu_query_detail::kPredicate+kBlockPredicate+R"S(
 struct GridParams { Params query; uint4 grid; };
+// One threadgroup per block, one thread per entry (coalesced 48-byte rows),
+// 2-D threadgroup grid so the block count is not limited to 65535.
 kernel void cs_main(device const GridBlock* blocks [[buffer(0)]],
                     device const GridEntry* entries [[buffer(1)]],
                     device uint* indices [[buffer(2)]],
                     device atomic_uint* counters [[buffer(3)]],
                     constant GridParams& args [[buffer(8)]],
-                    uint i [[thread_position_in_grid]]) {
-    if(i>=args.grid.x)return;
+                    uint2 group [[threadgroup_position_in_grid]],
+                    uint2 groups [[threadgroups_per_grid]],
+                    uint li [[thread_index_in_threadgroup]]) {
+    threadgroup uint visible;
+    threadgroup atomic_uint localCount;
+    threadgroup uint localBase;
     const Params p=args.query;
-    const GridBlock b=blocks[i];
-    if(!validRange(b,p.info.x)){
-        atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);return;
-    }
-    if(!blockVisible(b,p))return;
-    atomic_fetch_add_explicit(counters+3,b.info.y,memory_order_relaxed);
-    for(uint j=0u;j<b.info.y;++j) {
-        const GridEntry e=entries[b.info.x+j];
-        if(e.info.x>=p.info.x){
-            atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);continue;
+    const uint block=group.y*groups.x+group.x;
+    const bool liveBlock=block<args.grid.x;
+    if(li==0u){
+        visible=0u;
+        atomic_store_explicit(&localCount,0u,memory_order_relaxed);
+        if(liveBlock){
+            const GridBlock b=blocks[block];
+            if(!validRange(b,p.info.x))
+                atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);
+            else if(blockVisible(b,p)){
+                visible=1u;
+                atomic_fetch_add_explicit(counters+3,b.info.y,memory_order_relaxed);
+            }
         }
-        if(!validBounds(e.bounds))
-            atomic_fetch_add_explicit(counters+1,1u,memory_order_relaxed);
-        else if(!queryVisible(e.bounds,p))continue;
-        uint at=atomic_fetch_add_explicit(counters,1u,memory_order_relaxed);
-        if(at<p.info.x)indices[at]=e.info.x;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    bool emit=false;uint index=0u;
+    if(liveBlock&&visible!=0u){
+        const GridBlock b=blocks[block];
+        if(li<b.info.y){
+            const GridEntry e=entries[b.info.x+li];
+            if(e.info.x>=p.info.x)
+                atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);
+            else{
+                index=e.info.x;
+                if(!validBounds(e.bounds)){
+                    atomic_fetch_add_explicit(counters+1,1u,memory_order_relaxed);emit=true;
+                }else emit=queryVisible(e.bounds,p);
+            }
+        }
+    }
+    uint slot=0u;
+    if(emit)slot=atomic_fetch_add_explicit(&localCount,1u,memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if(li==0u){
+        const uint n=atomic_load_explicit(&localCount,memory_order_relaxed);
+        localBase=n?atomic_fetch_add_explicit(counters,n,memory_order_relaxed):0u;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if(emit){
+        if(localBase+slot<p.info.x)indices[localBase+slot]=index;
         else atomic_fetch_or_explicit(counters+2,1u,memory_order_relaxed);
     }
 }
@@ -82,20 +113,45 @@ layout(std430,binding=1) readonly buffer Entries { GridEntry entries[]; };
 layout(std430,binding=2) writeonly buffer Indices { uint indices[]; };
 layout(std430,binding=3) buffer Counters { uint counters[]; };
 layout(std140,binding=8) uniform GridParams { Params p; uvec4 grid; };
+shared uint visible;
+shared uint localCount;
+shared uint localBase;
+// One workgroup per block, one invocation per entry (coalesced rows); the
+// 2-D workgroup grid lifts the 65535 block limit. No early returns: every
+// invocation reaches every barrier.
 void main() {
-    uint i=gl_GlobalInvocationID.x;
-    if(i>=grid.x)return;
-    GridBlock b=blocks[i];
-    if(!validRange(b,p.info.x)){atomicOr(counters[2],1u);return;}
-    if(!blockVisible(b,p))return;
-    atomicAdd(counters[3],b.info.y);
-    for(uint j=0u;j<b.info.y;++j) {
-        GridEntry e=entries[b.info.x+j];
-        if(e.info.x>=p.info.x){atomicOr(counters[2],1u);continue;}
-        if(!validBounds(e.bounds))atomicAdd(counters[1],1u);
-        else if(!queryVisible(e.bounds,p))continue;
-        uint at=atomicAdd(counters[0],1u);
-        if(at<p.info.x)indices[at]=e.info.x;
+    uint block=gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x;
+    uint li=gl_LocalInvocationID.x;
+    bool liveBlock=block<grid.x;
+    if(li==0u){
+        visible=0u;localCount=0u;
+        if(liveBlock){
+            GridBlock b=blocks[block];
+            if(!validRange(b,p.info.x))atomicOr(counters[2],1u);
+            else if(blockVisible(b,p)){visible=1u;atomicAdd(counters[3],b.info.y);}
+        }
+    }
+    memoryBarrierShared();barrier();
+    bool emit=false;uint index=0u;
+    if(liveBlock&&visible!=0u){
+        GridBlock b=blocks[block];
+        if(li<b.info.y){
+            GridEntry e=entries[b.info.x+li];
+            if(e.info.x>=p.info.x)atomicOr(counters[2],1u);
+            else{
+                index=e.info.x;
+                if(!validBounds(e.bounds)){atomicAdd(counters[1],1u);emit=true;}
+                else emit=queryVisible(e.bounds,p);
+            }
+        }
+    }
+    uint slot=0u;
+    if(emit)slot=atomicAdd(localCount,1u);
+    memoryBarrierShared();barrier();
+    if(li==0u)localBase=localCount>0u?atomicAdd(counters[0],localCount):0u;
+    memoryBarrierShared();barrier();
+    if(emit){
+        if(localBase+slot<p.info.x)indices[localBase+slot]=index;
         else atomicOr(counters[2],1u);
     }
 }
@@ -162,7 +218,10 @@ public:
         d.setComputeBuffer(2,b.indices);
         d.setComputeBuffer(3,b.counters);
         d.setComputeUniforms(&p,sizeof p);
-        const bool ok=d.dispatchChecked(p.grid[0]);
+        // 64 invocations per block; spill block rows into Y beyond 65535.
+        const uint32_t groupsX=std::min<uint32_t>(p.grid[0],65535u);
+        const uint32_t groupsY=(p.grid[0]+groupsX-1)/groupsX;
+        const bool ok=d.dispatchChecked(groupsX*64u,groupsY);
         d.endCompute();
         return ok;
     }
