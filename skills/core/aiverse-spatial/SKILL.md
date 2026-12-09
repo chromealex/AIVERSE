@@ -156,3 +156,15 @@ Senses reuses a temporary ordered ordinal CPU BVH for sight, hearing, trails and
 
 ## SPATIUM exact metric and dispatch cap (stage 39)
 CPU `SpatialGrid::radius/nearest/segment` no longer use `long double` (80-bit on x86 GCC/Clang, 64-bit on MSVC and Apple arm64, so results differed per platform). They use `ExactIntegerMetric.h`; use the same helpers for any new integer distance ranking. `upsert` of an existing ID with an unchanged cell range is now as cheap as `updateExisting`. GPU flat/temporal/candidate-mask entry cap `kMaxGpuQueryEntries` is `65535*64-1`: Vulkan/GLES only guarantee 65535 X workgroups and the RHI refuses larger 1-D dispatches. The host quantized-BVH cook (one guard bin, double) and the GPU Morton compress pass (two guard bins, float32) are both conservative but not bit-identical; compare query results, not packed codes. Regression: `spatium_exact_metric`.
+
+## SPATIUM stage 40 — long casts, pairs, kNN, SAH, neighbour lists, GPU radix sort
+Reuse these before writing a new broad phase or neighbour search:
+- Long segments: `GridSegment.h` `visitSegmentCells` (exact integer DDA, half-open cells, budgeted). `SpatialWorld::cast` walks it for long sweeps and falls back to the box query by a cost model.
+- Static snapshots: `SortedCellGrid.h` (CSR cells, stamp dedup, batch queries).
+- Pairs: `SweepAndPrune.h` (persistent insertion-sorted SAP), `Bvh::overlappingPairs/selfPairs` (dual-tree). Churning dynamic sets: `DynamicAabbTree.h` (fat AABBs, rotations).
+- kNN: `SpatialGrid::nearest` uses exact Chebyshev shell expansion; `Bvh::nearest(p,k,out)` is branch-and-bound. Both are exact with stable-ID ties.
+- `Bvh::build(entries,leaf,BvhBuildPolicy::Sah)` (integer binned SAH) and `rebuildIfDegraded(percent)`; `AdaptiveSpatial::Config::{bvhPolicy,rebuildPercent}`.
+- `SpatialTree<...,Loose=true>` = `LooseQuadtree/LooseOctree`; `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
+- Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`, `IncrementalVisibility.h`. Bump the tree revision after any refit/rebuild.
+- GPU: `GpuRadixSort.h` (stable 4-bit LSD, portable, no subgroups); Morton build uses it when `GpuMortonBuffers::radixScratch` is set. `GpuNeighborGrid.h` gives exact integer fixed-radius neighbour rows with `gpuNeighborReference` as CPU fallback. Flat query compaction aggregates per workgroup; grid query runs one workgroup per block.
+- HZB occlusion is owned by STRATA (`engine/render/GpuTwoPassOcclusion.h`); do not add a SPATIUM copy.
