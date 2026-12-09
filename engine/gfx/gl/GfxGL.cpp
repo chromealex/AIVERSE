@@ -1128,7 +1128,15 @@ public:
             }
         }
         if (t->mips && u.mipLevel == 0) glGenerateMipmap(t->target);
+        // GL error flags are sticky until queried. On Web, checking once
+        // after both upload and restoration preserves fail-closed publication
+        // while avoiding a synchronous GPU-process round trip in the middle.
+        // Keep the earlier state-inspection check and the final check.
+#if defined(__EMSCRIPTEN__)
+        const GLenum uploadError = GL_NO_ERROR;
+#else
         const GLenum uploadError = checked ? glGetError() : GL_NO_ERROR;
+#endif
         glPixelStorei(GL_UNPACK_ALIGNMENT, previousUnpackAlignment);
         glPixelStorei(kRowLength,previousRowLength);
         glPixelStorei(kImageHeight,previousImageHeight);
