@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -30,8 +31,8 @@ private:
             return size_t(h);
         }
     };
-    // OrderedBuckets preserves bounded unique candidate accumulation for
-    // dense overlapping collider sets and logarithmic membership removal.
+    // OrderedBuckets keeps logarithmic membership removal for dense
+    // overlapping collider sets.
     using Bucket=std::conditional_t<OrderedBuckets,std::set<Id>,std::vector<Id>>;
     using Cells=std::conditional_t<Hashed,std::unordered_map<Point,Bucket,PointHash>,std::map<Point,Bucket>>;
     Cells cells_;
@@ -98,18 +99,12 @@ public:
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
         out.clear();Point lo{},hi{};
         if(range(b,lo,hi)){
-            if constexpr(OrderedBuckets){
-                auto candidates=large_;
-                visit(lo,hi,[&](const Point&p){
-                    auto it=cells_.find(p);
-                    if(it!=cells_.end())candidates.insert(it->second.begin(),it->second.end());
-                });
-                for(auto id:candidates)if(intersects(objects_.at(id),b))out.push_back(id);
-            }else{
-                out=large_;visit(lo,hi,[&](const Point&p){auto it=cells_.find(p);if(it!=cells_.end())out.insert(out.end(),it->second.begin(),it->second.end());});
-                std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
-                out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return !intersects(objects_.at(id),b);}),out.end());
-            }
+            // Flat accumulation then sort/unique: much cheaper than inserting
+            // every membership into a node-based set, for both bucket kinds.
+            out.assign(large_.begin(),large_.end());
+            visit(lo,hi,[&](const Point&p){auto it=cells_.find(p);if(it!=cells_.end())out.insert(out.end(),it->second.begin(),it->second.end());});
+            std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
+            out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return !intersects(objects_.at(id),b);}),out.end());
         }else for(const auto& [id,a]:objects_)if(intersects(a,b))out.push_back(id);
     }
     // Exact squared distance to the nearest point of an inclusive AABB.
@@ -133,14 +128,64 @@ public:
         const auto rr=Distance::square(uint64_t(r));
         out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return distanceSquared(p,objects_.at(id))>rr;}),out.end());
     }
-    // Exact exhaustive nearest search; bounded output, stable ID tie break.
+    // Exact k nearest by (squared distance, ID). Expands Chebyshev shells of
+    // cells around p and stops once no unseen object can rank inside the
+    // top k; falls back to the exhaustive scan when the shell walk would
+    // cost more than scanning (sparse grids, extreme coordinates).
     void nearest(const Point& p,size_t k,std::vector<Id>& out)const{
+        out.clear();if(!k||objects_.empty())return;
+        constexpr int64_t limit=int64_t(1)<<61;
+        bool local=objects_.size()>k+32;
+        for(size_t i=0;i<N&&local;++i)local=p[i]>-limit&&p[i]<limit&&cellSize_<limit;
+        if(!local){nearestExhaustive(p,k,out);return;}
+        std::vector<std::pair<Distance,Id>> top;   // sorted, at most k
+        std::unordered_set<Id> seen;               // membership only, never iterated
+        auto consider=[&](Id id){
+            if(!seen.insert(id).second)return;
+            const std::pair<Distance,Id> item{distanceSquared(p,objects_.at(id)),id};
+            if(top.size()==k&&!(item<top.back()))return;
+            top.insert(std::upper_bound(top.begin(),top.end(),item),item);
+            if(top.size()>k)top.pop_back();
+        };
+        for(Id id:large_)consider(id);
+        const Point c=cellOf(p);
+        const size_t budget=4*objects_.size()+64;
+        size_t visited=0;
+        for(int64_t r=0;;++r){
+            if(r>=limit/cellSize_-2){nearestExhaustive(p,k,out);return;}
+            Point lo{},hi{};
+            for(size_t i=0;i<N;++i){lo[i]=c[i]-r;hi[i]=c[i]+r;}
+            uint64_t shell=1;
+            for(size_t i=0;i<N;++i)shell=std::min<uint64_t>(shell*uint64_t(2*r+1),uint64_t(budget)+1);
+            if(visited+shell>budget){nearestExhaustive(p,k,out);return;}
+            visited+=size_t(shell);
+            visit(lo,hi,[&](const Point& q){
+                bool onShell=false;
+                for(size_t i=0;i<N;++i)onShell|=q[i]==lo[i]||q[i]==hi[i];
+                if(!onShell)return;
+                const auto it=cells_.find(q);
+                if(it!=cells_.end())for(Id id:it->second)consider(id);
+            });
+            if(seen.size()==objects_.size())break;
+            if(top.size()<k)continue;
+            // Unseen objects lie entirely outside the cube of cells [lo,hi].
+            uint64_t bound=std::numeric_limits<uint64_t>::max();
+            for(size_t i=0;i<N;++i){
+                bound=std::min(bound,uint64_t(p[i]-(lo[i]*cellSize_-1)));
+                bound=std::min(bound,uint64_t((hi[i]+1)*cellSize_-p[i]));
+            }
+            if(top.back().first<Distance::square(bound))break;
+        }
+        for(const auto& t:top)out.push_back(t.second);
+    }
+    // Exact exhaustive nearest search; bounded output, stable ID tie break.
+    void nearestExhaustive(const Point& p,size_t k,std::vector<Id>& out)const{
         out.clear();if(!k)return;
         std::vector<std::pair<Distance,Id>> ranked;
         ranked.reserve(objects_.size());
         for(const auto& [id,b]:objects_)ranked.emplace_back(distanceSquared(p,b),id);
         k=std::min(k,ranked.size());
-        std::partial_sort(ranked.begin(),ranked.begin()+k,ranked.end());
+        std::partial_sort(ranked.begin(),ranked.begin()+std::ptrdiff_t(k),ranked.end());
         for(size_t i=0;i<k;++i)out.push_back(ranked[i].second);
     }
     // Segment query via slab clipping. Results sorted by entry parameter then
@@ -174,6 +219,16 @@ public:
         for(const auto& b:queries){query(b,scratch);ids.insert(ids.end(),scratch.begin(),scratch.end());offsets.push_back(ids.size());}
     }
     size_t size()const{return objects_.size();}
+    int64_t cellSize()const noexcept{return cellSize_;}
+    // Raw membership access for owners that enumerate their own cell sets
+    // (e.g. DDA walks). Ids may repeat across cells; callers deduplicate and
+    // apply their exact predicate. visitLarge covers the oversized fallback.
+    template<class F> void visitCell(const Point& cell,F&& f)const{
+        const auto it=cells_.find(cell);
+        if(it!=cells_.end())for(Id id:it->second)f(id);
+    }
+    template<class F> void visitLarge(F&& f)const{for(Id id:large_)f(id);}
+    const Bounds* boundsOf(Id id)const{const auto it=objects_.find(id);return it==objects_.end()?nullptr:&it->second;}
 };
 template<size_t N,class Id=uint64_t> using OrderedSpatialGrid=SpatialGrid<N,Id,false,true>;
 template<size_t N,class Id=uint64_t> using SpatialHash=SpatialGrid<N,Id,true>;

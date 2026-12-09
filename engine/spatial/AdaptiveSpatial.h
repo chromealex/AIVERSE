@@ -22,6 +22,7 @@ public:
     struct UpdateStats {
         std::size_t changedEntries = 0;
         std::size_t visitedBvhNodes = 0;
+        bool rebuilt = false;
     };
     struct Config {
         Backend backend = Backend::Auto;
@@ -34,6 +35,11 @@ public:
         bool preferHierarchicalGrid = false;
         // 2 retains the old Auto policy; 4/8 opt into the wider tree.
         std::size_t preferredBvhWidth = 2;
+        // Tree construction for Bvh/Bvh4/Bvh8 backends.
+        BvhBuildPolicy bvhPolicy = BvhBuildPolicy::Median;
+        // 0 disables. Otherwise update() rebuilds a BVH whose refitted cost
+        // exceeds its build cost by this percentage (e.g. 150).
+        uint32_t rebuildPercent = 0;
     };
 
 private:
@@ -42,6 +48,7 @@ private:
     Storage storage_;
     std::size_t size_ = 0;
     Backend backend_ = Backend::Flat;
+    uint32_t rebuildPercent_ = 0;
 
     static void validate(const Bounds& b) {
         for (std::size_t i = 0; i < N; ++i)
@@ -96,12 +103,13 @@ public:
             config.backend == Backend::Bvh8) {
             Storage next;
             if (config.backend == Backend::Bvh)
-                next.template emplace<Tree>().build(input, config.leafSize);
+                next.template emplace<Tree>().build(input, config.leafSize, config.bvhPolicy);
             else if (config.backend == Backend::Bvh4)
-                next.template emplace<Tree4>().build(input, config.leafSize);
+                next.template emplace<Tree4>().build(input, config.leafSize, config.bvhPolicy);
             else
-                next.template emplace<Tree8>().build(input, config.leafSize);
+                next.template emplace<Tree8>().build(input, config.leafSize, config.bvhPolicy);
             storage_ = std::move(next);
+            rebuildPercent_ = config.rebuildPercent;
             size_ = input.size();
             backend_ = config.backend;
             return;
@@ -142,13 +150,13 @@ public:
             break;
         }
         case Backend::Bvh:
-            next.template emplace<Tree>().build(sorted, config.leafSize);
+            next.template emplace<Tree>().build(sorted, config.leafSize, config.bvhPolicy);
             break;
         case Backend::Bvh4:
-            next.template emplace<Tree4>().build(sorted, config.leafSize);
+            next.template emplace<Tree4>().build(sorted, config.leafSize, config.bvhPolicy);
             break;
         case Backend::Bvh8:
-            next.template emplace<Tree8>().build(sorted, config.leafSize);
+            next.template emplace<Tree8>().build(sorted, config.leafSize, config.bvhPolicy);
             break;
         default:
             throw std::invalid_argument("invalid spatial backend");
@@ -156,6 +164,7 @@ public:
         storage_ = std::move(next);
         size_ = count;
         backend_ = selected;
+        rebuildPercent_ = config.rebuildPercent;
     }
 
     // Update existing IDs at an exclusive publication barrier. Validate the
@@ -165,15 +174,18 @@ public:
     UpdateStats update(std::span<const Entry> changes) {
         if (auto* tree = std::get_if<Tree>(&storage_)) {
             const auto stats = tree->refitChanged(changes);
-            return {stats.changedEntries, stats.visitedNodes};
+            const bool rebuilt = stats.changedEntries && tree->rebuildIfDegraded(rebuildPercent_);
+            return {stats.changedEntries, stats.visitedNodes, rebuilt};
         }
         if (auto* tree = std::get_if<Tree4>(&storage_)) {
             const auto stats = tree->refitChanged(changes);
-            return {stats.changedEntries, stats.visitedNodes};
+            const bool rebuilt = stats.changedEntries && tree->rebuildIfDegraded(rebuildPercent_);
+            return {stats.changedEntries, stats.visitedNodes, rebuilt};
         }
         if (auto* tree = std::get_if<Tree8>(&storage_)) {
             const auto stats = tree->refitChanged(changes);
-            return {stats.changedEntries, stats.visitedNodes};
+            const bool rebuilt = stats.changedEntries && tree->rebuildIfDegraded(rebuildPercent_);
+            return {stats.changedEntries, stats.visitedNodes, rebuilt};
         }
         Flat sorted(changes.begin(), changes.end());
         for (const auto& e : sorted) validate(e.bounds);

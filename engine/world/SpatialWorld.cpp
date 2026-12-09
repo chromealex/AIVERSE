@@ -1,4 +1,5 @@
 #include "SpatialWorld.h"
+#include "engine/spatial/GridSegment.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -106,7 +107,7 @@ void SpatialWorld::remove(uint32_t id) {
     mutationVersion_=nextMutationVersion();
     index_.erase(id);triangles_.erase(id);colliders_.erase(it);
 }
-void SpatialWorld::clear(){mutationVersion_=nextMutationVersion();colliders_.clear();index_.clear();triangles_.clear();}
+void SpatialWorld::clear(){mutationVersion_=nextMutationVersion();colliders_.clear();index_.clear();triangles_.clear();maxTriangleExtentRaw_=0;}
 std::vector<uint32_t> SpatialWorld::query(Bounds b) const {
     std::vector<uint32_t> result;
     // The historical API accepted inverted query intervals and evaluated
@@ -119,11 +120,79 @@ std::vector<uint32_t> SpatialWorld::query(Bounds b) const {
     index_.query(rawBounds(b),result);
     return result;
 }
+// Candidates for a swept cast. Short casts use the swept-box query. A long
+// cast whose swept box spans too many cells makes the grid scan every
+// collider; when the world is large enough for it to pay off, walk the cells
+// of the centre segment (exact integer DDA), widen each by the half extent
+// plus a conservative margin, and gather memberships of those cells once.
+// Candidates are filtered to the swept box and sorted, so they are a subset
+// of the swept-box candidates that still contains every collider the narrow
+// phase can report: cast() results are unchanged.
+std::vector<uint32_t> SpatialWorld::castCandidates(Vec3 p,Vec3 end,Vec3 half,const Bounds& swept) const {
+    constexpr int64_t coordinateLimit=int64_t(1)<<60;
+    const auto raw=rawBounds(swept);
+    const int64_t span=index_.cellSize();
+    std::array<int64_t,3> lo{},hi{};
+    const std::array<int64_t,3> from{p.x.raw,p.y.raw,p.z.raw},to{end.x.raw,end.y.raw,end.z.raw},
+        extent{half.x.raw,half.y.raw,half.z.raw};
+    bool usable=true;
+    for(size_t a=0;a<3;++a)
+        usable=usable&&raw.min[a]<=raw.max[a]&&extent[a]>=0&&extent[a]<coordinateLimit&&
+            from[a]>-coordinateLimit&&from[a]<coordinateLimit&&to[a]>-coordinateLimit&&to[a]<coordinateLimit;
+    if(!usable||spatial::boundedCellRange(raw.min,raw.max,span,4096,lo,hi))return query(swept);
+    // Conservative margin for fixed-point rounding in the narrow phase. Slab
+    // parameters round to 2^-16 of the cast; SAT axes are rounded unit
+    // vectors whose projection error grows with the distance to triangle
+    // vertices (bounded by cast length plus the largest triangle extent).
+    // Use 2^-10 of that (>=16x the estimate) plus 1/16 unit.
+    uint64_t longest=0;
+    for(size_t a=0;a<3;++a)longest=std::max(longest,spatial::exactAbsDiff(to[a],from[a]));
+    if(longest>=uint64_t(coordinateLimit))return query(swept);
+    const int64_t margin=int64_t((longest+uint64_t(maxTriangleExtentRaw_))>>10)+Fixed::kOne/16;
+    std::array<int64_t,3> grow{};
+    uint64_t walk=1,neighbourhood=1;
+    for(size_t a=0;a<3;++a){
+        const uint64_t length=spatial::exactAbsDiff(to[a],from[a]);
+        const int64_t g=extent[a]+margin;
+        if(g>=coordinateLimit)return query(swept);
+        grow[a]=(g+span-1)/span;
+        walk+=length/uint64_t(span)+1;
+        neighbourhood*=uint64_t(2*grow[a]+1);
+        if(neighbourhood>4096)return query(swept);
+    }
+    // Cost model: a cell lookup costs roughly 16 collider overlap tests.
+    if(walk>65536||walk*neighbourhood*16>uint64_t(colliders_.size()))return query(swept);
+    std::vector<std::array<int64_t,3>> cells;
+    const bool complete=spatial::visitSegmentCells(from,to,span,size_t(walk),[&](const std::array<int64_t,3>& c){
+        std::array<int64_t,3> l{},h{};
+        for(size_t a=0;a<3;++a){
+            l[a]=std::max(c[a]-grow[a],spatial::integerCellFloor(raw.min[a],span));
+            h[a]=std::min(c[a]+grow[a],spatial::integerCellFloor(raw.max[a],span));
+            if(l[a]>h[a])return;
+        }
+        spatial::visitCellRange(l,h,[&](const std::array<int64_t,3>& k){cells.push_back(k);});
+    });
+    if(!complete)return query(swept);
+    std::sort(cells.begin(),cells.end());
+    cells.erase(std::unique(cells.begin(),cells.end()),cells.end());
+    std::vector<uint32_t> result;
+    auto consider=[&](uint32_t id){result.push_back(id);};
+    for(const auto& c:cells)index_.visitCell(c,consider);
+    index_.visitLarge(consider);
+    std::sort(result.begin(),result.end());
+    result.erase(std::unique(result.begin(),result.end()),result.end());
+    result.erase(std::remove_if(result.begin(),result.end(),[&](uint32_t id){
+        const auto* b=index_.boundsOf(id);
+        for(size_t a=0;a<3;++a)if(b->max[a]<raw.min[a]||raw.max[a]<b->min[a])return true;
+        return false;
+    }),result.end());
+    return result;
+}
 Hit SpatialWorld::cast(Vec3 p,Vec3 delta,Vec3 half) const {
     auto end=p+delta;Bounds swept{{fxMin(p.x,end.x)-half.x,fxMin(p.y,end.y)-half.y,fxMin(p.z,end.z)-half.z},
                                 {fxMax(p.x,end.x)+half.x,fxMax(p.y,end.y)+half.y,fxMax(p.z,end.z)+half.z}};
     Hit hit;
-    for(auto id:query(swept)) {
+    for(auto id:castCandidates(p,end,half,swept)) {
         auto candidate=castCollider(id,p,delta,half);
         if(candidate.hit&&(!hit.hit||candidate.fraction<hit.fraction))hit=candidate;
     }

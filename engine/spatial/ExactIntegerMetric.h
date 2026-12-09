@@ -18,6 +18,16 @@ inline constexpr ExactU128 exactMul64(uint64_t a,uint64_t b) noexcept {
     const uint64_t mid=(p00>>32)+(p01&0xffffffffu)+(p10&0xffffffffu);
     return {p11+(p01>>32)+(p10>>32)+(mid>>32),(mid<<32)|(p00&0xffffffffu)};
 }
+// Caller guarantees the 128-bit sum does not wrap.
+inline constexpr ExactU128 exactAdd(ExactU128 a,ExactU128 b) noexcept {
+    const uint64_t low=a.low+b.low;
+    return {a.high+b.high+(low<a.low?1u:0u),low};
+}
+// Caller guarantees the 128-bit product does not wrap.
+inline constexpr ExactU128 exactMulSmall(ExactU128 a,uint32_t m) noexcept {
+    const auto low=exactMul64(a.low,m);
+    return {a.high*m+low.high,low.low};
+}
 // Sum of up to 2^64 squares of uint64 magnitudes: 192 bits, never wraps.
 struct ExactSquaredDistance {
     uint64_t carry=0,high=0,low=0;

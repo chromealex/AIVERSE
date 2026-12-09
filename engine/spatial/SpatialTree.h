@@ -2,7 +2,10 @@
 #include "Spatial.h"
 #include <numeric>
 namespace aiverse::lib::algorithms {
-template<size_t N,class Id=uint64_t> class SpatialTree {
+// Loose=true: each node's region is its cell expanded by half the cell size
+// on every side, and objects descend by their centre. Objects straddling a
+// split no longer pile up in ancestors (classic "sticky" root problem).
+template<size_t N,class Id=uint64_t,bool Loose=false> class SpatialTree {
     static_assert(N==2||N==3);
 public:
     using Grid=SpatialGrid<N,Id>;
@@ -19,16 +22,36 @@ private:
     static bool contains(const Bounds&a,const Bounds&b){for(size_t i=0;i<N;++i)if(a.min[i]>b.min[i]||a.max[i]<b.max[i])return false;return true;}
     static bool overlaps(const Bounds&a,const Bounds&b){for(size_t i=0;i<N;++i)if(a.max[i]<b.min[i]||b.max[i]<a.min[i])return false;return true;}
     static void validate(const Bounds&b){for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid tree bounds");}
+    static Bounds region(const Bounds& b){
+        if constexpr(!Loose)return b;
+        else{
+            constexpr auto lo=std::numeric_limits<int64_t>::min(),hi=std::numeric_limits<int64_t>::max();
+            Bounds r=b;
+            for(size_t i=0;i<N;++i){
+                const uint64_t pad=(uint64_t(b.max[i])-uint64_t(b.min[i]))/2+1;
+                r.min[i]=uint64_t(b.min[i]-lo)<pad?lo:int64_t(uint64_t(b.min[i])-pad);
+                r.max[i]=uint64_t(hi-b.max[i])<pad?hi:int64_t(uint64_t(b.max[i])+pad);
+            }
+            return r;
+        }
+    }
     void insert(size_t index,Id id,const Bounds& b,size_t depth){
         const auto parent=nodes_[index].bounds;
         if(depth<depth_){
             Bounds child=parent;size_t slot=0;bool fits=true;
             for(size_t i=0;i<N;++i){
                 const auto mid=std::midpoint(parent.min[i],parent.max[i]);
-                if(b.max[i]<=mid)child.max[i]=mid;
-                else if(b.min[i]>mid){child.min[i]=mid+1;slot|=size_t(1)<<i;}
-                else{fits=false;break;}
+                if constexpr(Loose){
+                    const auto centre=b.min[i]+int64_t((uint64_t(b.max[i])-uint64_t(b.min[i]))/2);
+                    if(centre<=mid)child.max[i]=mid;
+                    else{child.min[i]=mid+1;slot|=size_t(1)<<i;}
+                }else{
+                    if(b.max[i]<=mid)child.max[i]=mid;
+                    else if(b.min[i]>mid){child.min[i]=mid+1;slot|=size_t(1)<<i;}
+                    else{fits=false;break;}
+                }
             }
+            if constexpr(Loose)fits=contains(region(child),b);
             if(fits&&(child.min!=parent.min||child.max!=parent.max)){
                 auto next=nodes_[index].children[slot];
                 if(!next){Node fresh{};fresh.bounds=child;fresh.parent=index;fresh.slot=slot;if(free_.empty()){next=nodes_.size();nodes_.push_back(std::move(fresh));}else{next=free_.back();free_.pop_back();nodes_[next]=std::move(fresh);}nodes_[index].children[slot]=next;}
@@ -38,7 +61,7 @@ private:
         nodes_[index].ids.push_back(id);locations_[id]=index;
     }
     void visit(size_t i,const Bounds& b,std::vector<Id>& out)const{
-        const auto& n=nodes_[i];if(!overlaps(n.bounds,b))return;
+        const auto& n=nodes_[i];if(!overlaps(region(n.bounds),b))return;
         for(auto id:n.ids)if(overlaps(entries_.at(id),b))out.push_back(id);
         for(auto child:n.children)if(child)visit(child,b,out);
     }
@@ -65,7 +88,12 @@ public:
     size_t activeNodeCount()const{return nodes_.size()-free_.size();}
     size_t allocatedNodeCount()const{return nodes_.size();}
     size_t size()const{return entries_.size();}
+    // Objects held directly by the root node (diagnostics).
+    size_t rootCount()const{return nodes_[0].ids.size();}
 };
 template<class Id=uint64_t> using Quadtree=SpatialTree<2,Id>;
 template<class Id=uint64_t> using Octree=SpatialTree<3,Id>;
+template<class Id=uint64_t> using LooseQuadtree=SpatialTree<2,Id,true>;
+template<class Id=uint64_t> using LooseOctree=SpatialTree<3,Id,true>;
+
 }

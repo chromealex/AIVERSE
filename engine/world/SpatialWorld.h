@@ -66,12 +66,15 @@ public:
 private:
     using Index=lib::algorithms::OrderedSpatialGrid<3,uint32_t>;
     static Index::Bounds rawBounds(Bounds bounds);
+    std::vector<uint32_t> castCandidates(Vec3 start,Vec3 end,Vec3 halfExtent,const Bounds& swept) const;
     static uint64_t nextMutationVersion();
     uint64_t mutationVersion_=0;
     int cellSize_;
     std::map<uint32_t,Collider> colliders_;
     Index index_; // derived bounds/memberships; colliders_ remains the owner
     std::map<uint32_t,Triangle> triangles_;
+    // Monotone (never shrinks on remove): bounds SAT rounding for long casts.
+    int64_t maxTriangleExtentRaw_=0;
 };
 // Presentation origin only: subtract in Fixed before converting to float. Simulation never rebases.
 Vec3 relativeTo(Vec3 absolute, Cell origin, int cellSize);
