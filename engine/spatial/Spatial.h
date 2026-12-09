@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactIntegerMetric.h"
 #include "IntegerCellRange.h"
 #include <array>
 #include <map>
@@ -65,10 +66,19 @@ public:
         else discard(large_,id);
         objects_.erase(it);return true;
     }
+    // An existing ID whose cell range (or oversized fallback) is unchanged
+    // only updates its bounds; bucket memberships are kept.
     void upsert(Id id,Bounds b){
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
         Point lo{},hi{};const bool fitsCellBudget=range(b,lo,hi);
-        erase(id);objects_.emplace(id,b);
+        if(auto it=objects_.find(id);it!=objects_.end()){
+            Point oldLo{},oldHi{};const bool oldFits=range(it->second,oldLo,oldHi);
+            if((!oldFits&&!fitsCellBudget)||(oldFits&&fitsCellBudget&&oldLo==lo&&oldHi==hi)){
+                it->second=b;return;
+            }
+            erase(id);
+        }
+        objects_.emplace(id,b);
         if(fitsCellBudget)visit(lo,hi,[&](const Point&p){append(cells_[p],id);});else append(large_,id);
     }
     bool contains(Id id)const{return objects_.contains(id);}
@@ -80,11 +90,7 @@ public:
         if(it==objects_.end())throw std::invalid_argument("unknown spatial id");
         const auto& old=it->second;
         if(old.min==b.min&&old.max==b.max)return false;
-        Point oldLo{},oldHi{},newLo{},newHi{};
-        const bool oldSmall=range(old,oldLo,oldHi),newSmall=range(b,newLo,newHi);
-        if((!oldSmall&&!newSmall)||(oldSmall&&newSmall&&oldLo==newLo&&oldHi==newHi))
-            it->second=b;
-        else upsert(id,b);
+        upsert(id,b);
         return true;
     }
     void upsertPoint(Id id,Point p){upsert(id,{p,p});}
@@ -106,13 +112,14 @@ public:
             }
         }else for(const auto& [id,a]:objects_)if(intersects(a,b))out.push_back(id);
     }
-    // Distance to the nearest point of an inclusive AABB.
-    static long double distanceSquared(const Point& p,const Bounds& b){
-        long double d=0;
+    // Exact squared distance to the nearest point of an inclusive AABB.
+    // Integer-only, so identical on every platform for the full int64 range.
+    using Distance=spatial::ExactSquaredDistance;
+    static Distance distanceSquared(const Point& p,const Bounds& b){
+        Distance d;
         for(size_t i=0;i<N;++i){
-            const long double delta=p[i]<b.min[i]?static_cast<long double>(b.min[i])-p[i]:
-                p[i]>b.max[i]?static_cast<long double>(p[i])-b.max[i]:0;
-            d+=delta*delta;
+            if(p[i]<b.min[i])d.addSquare(spatial::exactAbsDiff(b.min[i],p[i]));
+            else if(p[i]>b.max[i])d.addSquare(spatial::exactAbsDiff(p[i],b.max[i]));
         }return d;
     }
     void radius(const Point& p,int64_t r,std::vector<Id>& out)const{
@@ -123,35 +130,40 @@ public:
             b.max[i]=p[i]>std::numeric_limits<int64_t>::max()-r?std::numeric_limits<int64_t>::max():p[i]+r;
         }
         query(b,out);
-        const long double rr=static_cast<long double>(r)*r;
+        const auto rr=Distance::square(uint64_t(r));
         out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return distanceSquared(p,objects_.at(id))>rr;}),out.end());
     }
     // Exact exhaustive nearest search; bounded output, stable ID tie break.
     void nearest(const Point& p,size_t k,std::vector<Id>& out)const{
         out.clear();if(!k)return;
-        std::vector<std::pair<long double,Id>> ranked;
+        std::vector<std::pair<Distance,Id>> ranked;
         ranked.reserve(objects_.size());
         for(const auto& [id,b]:objects_)ranked.emplace_back(distanceSquared(p,b),id);
         k=std::min(k,ranked.size());
         std::partial_sort(ranked.begin(),ranked.begin()+k,ranked.end());
         for(size_t i=0;i<k;++i)out.push_back(ranked[i].second);
     }
-    // Segment query via slab clipping. Results sorted by entry parameter then ID.
+    // Segment query via slab clipping. Results sorted by entry parameter then
+    // ID. Parameters are exact rationals, so ordering is platform independent.
     void segment(const Point& from,const Point& to,std::vector<Id>& out)const{
+        using Ratio=spatial::ExactRatio;
         Bounds box{};for(size_t i=0;i<N;++i){box.min[i]=std::min(from[i],to[i]);box.max[i]=std::max(from[i],to[i]);}
         query(box,out);
-        std::vector<std::pair<long double,Id>> hits;
+        std::vector<std::pair<Ratio,Id>> hits;
         for(Id id:out){
-            const auto& b=objects_.at(id);long double lo=0,hi=1;
-            for(size_t i=0;i<N&&lo<=hi;++i){
-                const long double d=static_cast<long double>(to[i])-from[i];
-                if(d==0){if(from[i]<b.min[i]||from[i]>b.max[i]){lo=1;hi=0;}continue;}
-                auto a=(static_cast<long double>(b.min[i])-from[i])/d;
-                auto z=(static_cast<long double>(b.max[i])-from[i])/d;
-                if(a>z)std::swap(a,z);
-                lo=std::max(lo,a);hi=std::min(hi,z);
+            const auto& b=objects_.at(id);Ratio lo{false,0,1},hi{false,1,1};bool hit=true;
+            for(size_t i=0;i<N&&hit;++i){
+                if(from[i]==to[i]){if(from[i]<b.min[i]||from[i]>b.max[i])hit=false;continue;}
+                const bool negative=to[i]<from[i];
+                const uint64_t d=spatial::exactAbsDiff(to[i],from[i]);
+                auto a=Ratio::of(b.min[i],from[i],negative,d);
+                auto z=Ratio::of(b.max[i],from[i],negative,d);
+                if(z<a)std::swap(a,z);
+                if(lo<a)lo=a;
+                if(z<hi)hi=z;
+                if(hi<lo)hit=false;
             }
-            if(lo<=hi)hits.emplace_back(lo,id);
+            if(hit)hits.emplace_back(lo,id);
         }
         std::sort(hits.begin(),hits.end());out.clear();for(const auto& h:hits)out.push_back(h.second);
     }

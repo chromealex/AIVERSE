@@ -8,7 +8,8 @@ Link AIVERSE::lib_spatial or AIVERSE::libraries. Include `engine/spatial/Spatial
 - Bvh2D/3D: build from Entry{id,bounds}, refit same IDs, queryPoint/query. Prefer for static large overlapping extents.
 - Quadtree/Octree: fixed root, dynamic upsert/erase, node recycling.
 - Bounds inclusive integer; convert half-open max to max-1 only for nonempty extents.
-- AABB results sorted by ID. Radius/nearest/segment use long double, not cross-platform lockstep guaranteed. Nearest exhaustive.
+- AABB results sorted by ID. Radius/nearest/segment use exact integer arithmetic (`engine/spatial/ExactIntegerMetric.h`: 128/192-bit squared distances, exact rational segment parameters), so results are identical across x86, arm64, MSVC and Apple for the full int64 range. Nearest exhaustive.
+- `upsert` of an existing ID keeps bucket memberships when its cell range (or oversized fallback) is unchanged, same as `updateExisting`.
 - Concurrent const reads only with separate output buffers and no writers. Batch CSR offsets.
 - EVOLVE uses Bvh2D through EvolveSpatialIndex.h; rebuild at tick barrier.
 - No compilation or tests yet. Do not duplicate these algorithms.
@@ -152,3 +153,6 @@ Senses reuses a temporary ordered ordinal CPU BVH for sight, hearing, trails and
 
 ## SPATIUM Stages 37A–37D — native acceptance preparation
 `docs/spatium-integration-audit.md` records divergence, partial known overlaps and reviewed owner boundaries. `tools/spatial/native_acceptance.py` runs exact registered CPU and owner regression tests, optional strict Metal/Vulkan native tests and serial CPU benchmark, with clean source provenance and required-test JUnit skip refusal. Use a dedicated external build directory and prepared Studio bundle. Catalog check is read-only; regenerate and commit stale output before acceptance. Focused tests do not replace the required merged-tree quick gate. No native result or measured speedup yet.
+
+## SPATIUM exact metric and dispatch cap (stage 39)
+CPU `SpatialGrid::radius/nearest/segment` no longer use `long double` (80-bit on x86 GCC/Clang, 64-bit on MSVC and Apple arm64, so results differed per platform). They use `ExactIntegerMetric.h`; use the same helpers for any new integer distance ranking. `upsert` of an existing ID with an unchanged cell range is now as cheap as `updateExisting`. GPU flat/temporal/candidate-mask entry cap `kMaxGpuQueryEntries` is `65535*64-1`: Vulkan/GLES only guarantee 65535 X workgroups and the RHI refuses larger 1-D dispatches. The host quantized-BVH cook (one guard bin, double) and the GPU Morton compress pass (two guard bins, float32) are both conservative but not bit-identical; compare query results, not packed codes. Regression: `spatium_exact_metric`.

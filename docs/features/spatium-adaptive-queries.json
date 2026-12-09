@@ -263,7 +263,10 @@
     "docs/agent-handoffs/spatium-stage37b-merge-preparation.md",
     "docs/agent-handoffs/spatium-stage37c-native-gate.md",
     "docs/agent-handoffs/spatium-stage37d-performance-gate.md",
-    "docs/agent-handoffs/spatium-stage38a-main-integration.md"
+    "docs/agent-handoffs/spatium-stage38a-main-integration.md",
+    "engine/spatial/ExactIntegerMetric.h",
+    "tests/libraries/spatium_exact_metric.cpp",
+    "docs/agent-handoffs/spatium-stage39-exact-metric.md"
   ],
   "traits": {
     "editable": false,
