@@ -170,8 +170,32 @@ DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 (BLP1/BLP2 texture decoding), `city-client` (persistent city server client),
 and the simulation systems that run only when their data asks for them:
 `traffic` (rules `"traffic"`), `bw-ai` (rules `ai.controller: "bw"`),
-`encounters`, `commerce`, `careers`, `arsenal` (rules blocks of those names)
-and `mapgen` (maps or world bodies with a `"generate"` block).
+`encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
+and `mapgen` (maps or world bodies with a `"generate"` block),
+and `computer-player` (built-in local bot strategy, not registered AI controllers).
+The built-in strategy remains enabled for any implicit, computer, generated,
+unknown or unreadable seat configuration, even with an older explicit module
+list. It can be omitted for maps whose authored seats are all explicitly
+human/empty. Dynamic local seat overrides, spectator mode with implicit
+seats, fast-forward and saved built-in bots require the module; an unsupported
+local match is rejected before publication. Recorded-command replays and
+registered AI controllers keep the shared host and archive.
+The optional `actor-systems` module is the world-space simulation host,
+selected by map data (`colliders` and `spawns`), not a genre. The shared
+world, streaming, collision and vehicle libraries remain available.
+Actor project manifests, native project code, generated maps, partial actor
+markers and unknown maps retain this module conservatively. Older explicit
+module lists keep required newly introduced progression and actor modules.
+Direct packaged CMake builds can use `-DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF`;
+an attempt to start a world-space match in that build fails explicitly.
+The optional `voxel-systems` module supplies the authoritative block-world
+match host and its desktop presentation. It is selected by a `voxelGame`
+rules block or the voxel project manifest. Reusable voxel world, light,
+mesh, generation and query libraries are not disabled by the match-host
+gate. `-DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
+Unreadable or unknown rules/maps and native project code conservatively
+retain the newly gated hosts, progression and built-in AI. Existing module
+lists retain those modules whenever evidence requires them.
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the
 composed rules, per-map `rules` overrides and map blocks (every JSON under

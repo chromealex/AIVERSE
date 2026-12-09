@@ -81,6 +81,7 @@
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
 #include "tools/aiversebuild/ToolchainUtil.h"
+#include "tools/aiversebuild/SimModuleEvidence.h"
 #include "tools/aiversebuild/WebExceptions.h"
 #include "tools/models/ModelConvert.h"
 
@@ -814,6 +815,14 @@ const SimModule kSimModules[] = {
     {"commerce", "AIVERSE_GAME_WITH_COMMERCE", [](const Json& r) { return r["commerce"].isObject(); }, nullptr},
     {"careers", "AIVERSE_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
+    {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
+    {"direct-control", "AIVERSE_GAME_WITH_DIRECT_CONTROL", aiverse::build::directControlModuleUsed, nullptr},
+    {"raid", "AIVERSE_GAME_WITH_RAID", aiverse::build::raidModuleUsed, aiverse::build::raidMapModuleUsed},
+    {"driving", "AIVERSE_GAME_WITH_DRIVING", aiverse::build::drivingModuleUsed, aiverse::build::drivingMapModuleUsed},
+    {"user-scripts", "AIVERSE_GAME_WITH_USER_SCRIPTS", aiverse::game::userScriptsModuleUsed, aiverse::game::userScriptsModuleUsed},
+    {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
+    {"actor-systems", "AIVERSE_GAME_WITH_ACTOR_SYSTEMS", nullptr, aiverse::build::actorSystemsModuleUsed},
+    {"voxel-systems", "AIVERSE_GAME_WITH_VOXEL_SYSTEMS", aiverse::build::voxelSystemsModuleUsed, nullptr},
     {"mapgen", "AIVERSE_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
         if (m["generate"].isObject()) return true;
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
@@ -827,23 +836,41 @@ constexpr size_t kSimModuleCount = sizeof(kSimModules) / sizeof(kSimModules[0]);
 // are skipped: they fail later with their own error.
 std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     std::array<bool, kSimModuleCount> used{};
+    auto keep = [&](const char* name) {
+        for(size_t i=0;i<kSimModuleCount;++i)
+            if(std::string(kSimModules[i].name)==name)used[i]=true;
+    };
+    // Incomplete data and native code cannot prove newly gated hosts or
+    // policies unused. Never prune those modules on missing evidence.
+    auto keepUnknown = [&] {
+        keep("computer-player");keep("actor-systems");
+        keep("voxel-systems");keep("progression");keep("direct-control");keep("user-scripts");keep("raid");keep("driving");
+    };
     auto checkRules = [&](const Json& r) {
+        if(!r.isObject()){keepUnknown();return;}
         for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inRules && kSimModules[i].inRules(r)) used[i] = true;
     };
     try {
         checkRules(aiverse::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), aiverse::fileReader()));
-    } catch (const std::exception&) {}
+    } catch (const std::exception&) {keepUnknown();}
     std::vector<fs::path> maps;
     for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.push_back(o.project / m.getStr("file"));
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.push_back(it->path());
+    if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepUnknown();
+    if(o.gameJson.getStr("module")=="actor")keep("actor-systems");
+    if(o.gameJson.getStr("module")=="voxel")keep("voxel-systems");
+    if(fs::exists(o.project / "native" / "CMakeLists.txt"))keepUnknown();
+    if(aiverse::game::userScriptsModuleUsed(o.gameJson)||fs::exists(o.project / "scripts"))keep("user-scripts");
     for (const auto& path : maps) {
         try {
             const Json m = Json::parseFile(path.string());
+            if(!m.isObject())keepUnknown();
             if (m["rules"].isObject()) checkRules(m["rules"]);
+            else if (!m["rules"].isNull()) keepUnknown();
             for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
-        } catch (const std::exception&) {}
+        } catch (const std::exception&) {keepUnknown();}
     }
     return used;
 }
@@ -863,7 +890,12 @@ std::string engineModuleVars(const Options& o) {
     const Json& perTarget = packaging["targets"][o.profile];
     const Json& modules = perTarget.has("engineModules") ? perTarget["engineModules"] : packaging["engineModules"];
     // A build folder reused after "module" changed must not keep the scene client.
-    if (modules.isNull()) return " -DAIVERSE_SCENE_CLIENT=OFF";
+    if (modules.isNull()) {
+        // A reused CMake cache must not retain an explicit previous module selection.
+        std::string flags = " -DAIVERSE_SCENE_CLIENT=OFF";
+        for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=ON";
+        return flags;
+    }
     if (!modules.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
     bool strata = false, autolod = false, vulkan = false, spine = false, gamepad = false, fx = false, fbx = false, legacyModels = false, obj = false, blp = false, city = false;
     std::array<bool, kSimModuleCount> sim{};
@@ -903,6 +935,10 @@ std::string engineModuleVars(const Options& o) {
     const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
     for (size_t i = 0; i < kSimModuleCount; ++i) {
         if (automatic) sim[i] = sim[i] || simUsed[i];
+        // Preserve older explicit module lists: maps that may require
+        // newly selectable host/AI policies keep those policies.
+        const std::string name=kSimModules[i].name;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control"||name=="user-scripts"||name=="raid"||name=="driving")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }

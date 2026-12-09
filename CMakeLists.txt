@@ -450,24 +450,42 @@ add_library(aiverse_game STATIC
     engine/game/Effects.cpp
     engine/game/SkillObjects.cpp
     engine/game/Skills.cpp
-    engine/game/ComputerPlayer.cpp
+    engine/game/ComputerPlayerHost.cpp
     engine/game/OriginalsData.cpp
     engine/game/Originals.cpp
     engine/game/FidelityData.cpp
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
-    engine/game/Modes.cpp
-    engine/game/ComputerPlayerOriginals.cpp
-    engine/game/ComputerPlayerFidelity.cpp
-    engine/game/ComputerPlayerTerrain.cpp
-    engine/game/ComputerPlayerTactics.cpp)
-target_link_libraries(aiverse_game PUBLIC aiverse_fps aiverse_voxelgame)   # actor / voxel systems: engine/actor, engine/voxel CMakeLists
+    engine/game/Modes.cpp)
+# World-space actor host is optional in packaged clients; shared world
+# geometry, streaming and collision remain available independently.
+option(AIVERSE_GAME_WITH_ACTOR_SYSTEMS "Include world-space actor simulation systems" ON)
+target_link_libraries(aiverse_game PUBLIC aiverse_world)
+if(AIVERSE_GAME_WITH_ACTOR_SYSTEMS)
+    target_link_libraries(aiverse_game PUBLIC aiverse_fps)
+else()
+    if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TESTS OR AIVERSE_BUILD_HEADLESS OR AIVERSE_BUILD_SERVER OR AIVERSE_BUILD_STUDIO_HTML5)
+        message(FATAL_ERROR "AIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF is for packaged clients only")
+    endif()
+    target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_ACTOR_SYSTEMS=1)
+endif()
+# The voxel match host is independent of reusable block-world libraries.
+option(AIVERSE_GAME_WITH_VOXEL_SYSTEMS "Include voxel match simulation systems" ON)
+if(AIVERSE_GAME_WITH_VOXEL_SYSTEMS)
+    target_link_libraries(aiverse_game PUBLIC aiverse_voxelgame)
+else()
+    if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TESTS OR AIVERSE_BUILD_HEADLESS OR AIVERSE_BUILD_SERVER OR AIVERSE_BUILD_STUDIO_HTML5)
+        message(FATAL_ERROR "AIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF is for packaged clients only")
+    endif()
+    target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_VOXEL_SYSTEMS=1)
+endif()
 target_link_libraries(aiverse_game PUBLIC aiverse_engine)
 # Shared recurring work policy for data-driven population decisions.
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,
 # the race adapter. The grid-map host (engine/game/Driving.cpp) and the metre-map host (engine/actor/ActorVehicles.cpp)
 # only implement its world queries.
-add_library(aiverse_vehicles STATIC engine/vehicles/Vehicles.cpp engine/vehicles/VehicleRace.cpp)
+add_library(aiverse_vehicles STATIC engine/vehicles/Vehicles.cpp engine/vehicles/VehicleRules.cpp
+    engine/vehicles/VehiclePersistence.cpp engine/vehicles/VehicleStep.cpp engine/vehicles/VehicleRace.cpp)
 add_library(AIVERSE::vehicles ALIAS aiverse_vehicles)
 target_include_directories(aiverse_vehicles PUBLIC "${PROJECT_SOURCE_DIR}")   # engine never includes libraries/ (docs/architecture-layers.md)
 target_link_libraries(aiverse_vehicles PUBLIC aiverse_engine)
@@ -551,6 +569,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (AIVERSE_BUILD_TESTS OR AIVERS
 endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB AIVERSE_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
+list(REMOVE_ITEM AIVERSE_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(aiverse_game PRIVATE ${AIVERSE_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -574,6 +593,17 @@ function(aiverse_game_module var description stub)
         target_sources(aiverse_game PRIVATE ${stub})
     endif()
 endfunction()
+
+# Only the built-in decision policy is optional. The shared controller
+# host, registered controllers, AI presets and save archive remain linked.
+aiverse_game_module(AIVERSE_GAME_WITH_COMPUTER_PLAYER "Include built-in computer-player decision policy"
+    engine/game/disabled/ComputerPlayer.cpp
+    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerOriginals.cpp
+    engine/game/ComputerPlayerFidelity.cpp engine/game/ComputerPlayerTerrain.cpp
+    engine/game/ComputerPlayerTactics.cpp engine/game/MechAI.cpp)
+if(NOT AIVERSE_GAME_WITH_COMPUTER_PLAYER)
+    target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
+endif()
 
 # agent-bw-ai: Bunker Wars computer player (rules ai.controller "bw")
 file(GLOB AIVERSE_BWAI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/BwAI*.cpp)
@@ -1930,7 +1960,7 @@ target_include_directories(aiverse_view_visibility PUBLIC "${PROJECT_SOURCE_DIR}
 target_link_libraries(aiverse_view_visibility PUBLIC aiverse_models)
 
 # Spline roads, shared by every project and client (docs/roads.md): data + geometry (Fixed, no GPU) and the view.
-add_library(aiverse_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadTypes.cpp)
+add_library(aiverse_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
 add_library(AIVERSE::roads ALIAS aiverse_roads)
 target_include_directories(aiverse_roads PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(aiverse_roads PUBLIC aiverse_engine)
@@ -2469,6 +2499,17 @@ if(AIVERSE_BUILD_TOOLS)
     target_compile_definitions(aiverse_i18n_tool PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
+# A narrow acceptance executable may link the packaged archive without
+# enabling the full headless runner or relaxing any OFF-mode admission rule.
+option(AIVERSE_BUILD_GAMECORE_MODULE_PARITY "Build native packaged GameCore acceptance probe" OFF)
+if(AIVERSE_BUILD_GAMECORE_MODULE_PARITY)
+    if(NOT AIVERSE_DESKTOP OR EMSCRIPTEN)
+        message(FATAL_ERROR "GameCore module parity probe requires native desktop")
+    endif()
+    add_executable(aiverse_gamecore_module_parity tests/build/gamecore_module_parity.cpp)
+    target_link_libraries(aiverse_gamecore_module_parity PRIVATE aiverse_game)
+endif()
+
 if(AIVERSE_BUILD_HEADLESS)
     add_executable(aiverse_headless apps/headless/main.cpp)
     target_link_libraries(aiverse_headless PRIVATE aiverse_game)
@@ -2903,6 +2944,15 @@ endif()
 # deterministic (fx numbers, float guard in aiverse_luaconf.h); docs/scripting.md.
 # ---------------------------------------------------------------------------
 include(platform/cmake/AiverseLua.cmake)
+# The stock Lua VM and standard mechanics are always linked. Only project
+# simulation script loading/dispatch can be omitted from packaged clients.
+option(AIVERSE_GAME_WITH_USER_SCRIPTS "Include project simulation Lua script dispatch" ON)
+if(NOT AIVERSE_GAME_WITH_USER_SCRIPTS)
+    if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TESTS OR AIVERSE_BUILD_HEADLESS OR AIVERSE_BUILD_SERVER OR AIVERSE_BUILD_STUDIO_HTML5)
+        message(FATAL_ERROR "AIVERSE_GAME_WITH_USER_SCRIPTS=OFF is for packaged clients only")
+    endif()
+    target_compile_definitions(aiverse_game PRIVATE AIVERSE_GAME_NO_USER_SCRIPTS=1)
+endif()
 target_sources(aiverse_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(aiverse_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
@@ -2915,7 +2965,9 @@ endif()
 # grid fields (G5): data, kernels, Lua `field` table (docs/fields.md)
 target_sources(aiverse_game PRIVATE engine/game/GridFields.cpp engine/game/GridFieldData.cpp engine/game/GridFieldsApi.cpp)
 # extraction raids (agent-extraction): match loop, extraction points, raid inventory, interactables, receipts, bot, Lua `raid`
-target_sources(aiverse_game PRIVATE engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidBot.cpp engine/game/RaidApi.cpp)
+target_sources(aiverse_game PRIVATE engine/game/RaidQueries.cpp)
+aiverse_game_module(AIVERSE_GAME_WITH_RAID "Include extraction match lifecycle (rules \"raid\")"
+    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidBot.cpp engine/game/RaidApi.cpp)
 target_sources(aiverse_game PRIVATE engine/game/DrivingApi.cpp engine/game/ServicesApi.cpp engine/game/Prompts.cpp engine/game/PromptApi.cpp)
 aiverse_game_module(AIVERSE_GAME_WITH_COMMERCE "Include city commerce (rules \"commerce\")"
     engine/game/disabled/Commerce.cpp engine/game/Commerce.cpp engine/game/CommerceApi.cpp)
@@ -2923,9 +2975,13 @@ aiverse_game_module(AIVERSE_GAME_WITH_CAREERS "Include career ladders (rules \"c
     engine/game/disabled/Career.cpp engine/game/Career.cpp engine/game/CareerApi.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Sensors.cpp engine/game/FieldOps.cpp)   # radar / sonar / jammers, field operations
 # top-down heroes (agent-topdown-control): rules "topDown", stick input commands, aim / auto-fire (docs/topdown.md)
-target_sources(aiverse_game PRIVATE engine/game/TopDown.cpp)
+target_sources(aiverse_game PRIVATE engine/game/TopDownInput.cpp)
+aiverse_game_module(AIVERSE_GAME_WITH_DIRECT_CONTROL "Include direct character control (rules \"topDown\")"
+    engine/game/disabled/TopDown.cpp engine/game/TopDown.cpp)
 # in-match progression (agent-df-progression-glue): match-progression package on real units, rules "progression" (docs/progression.md)
-target_sources(aiverse_game PRIVATE engine/game/Progression.cpp engine/game/ProgressionData.cpp engine/game/ProgressionApi.cpp)
+aiverse_game_module(AIVERSE_GAME_WITH_PROGRESSION "Include match progression (rules \"progression\")"
+    engine/game/disabled/Progression.cpp
+    engine/game/Progression.cpp engine/game/ProgressionData.cpp engine/game/ProgressionApi.cpp)
 # boss encounters (agent-df-encounters-glue): rules "encounters" over the boss-encounters library package (docs/encounters.md)
 aiverse_game_module(AIVERSE_GAME_WITH_ENCOUNTERS "Include boss encounters (rules \"encounters\")"
     engine/game/disabled/Encounters.cpp engine/game/Encounters.cpp engine/game/EncountersApi.cpp)
@@ -2940,7 +2996,8 @@ target_sources(aiverse_game PRIVATE engine/game/MapRules.cpp)
 # map environment (weather, wind, zones, trample fields, auto skills on splines, fog options)
 target_sources(aiverse_game PRIVATE engine/game/Environment.cpp engine/game/EnvironmentData.cpp)
 # driving (agent-gta2): the top-down hero drives vehicles of the vehicle-controllers library (docs/driving.md)
-target_sources(aiverse_game PRIVATE engine/game/Driving.cpp)
+aiverse_game_module(AIVERSE_GAME_WITH_DRIVING "Include grid-map vehicle host (rules \"driving\")"
+    engine/game/disabled/Driving.cpp engine/game/Driving.cpp)
 # Bunker Wars routes, groups, multiscreen (docs/game-format.md § Routes)
 target_sources(aiverse_game PRIVATE engine/game/Routes.cpp engine/game/RoutesData.cpp engine/game/ScriptRoutes.cpp)
 aiverse_game_module(AIVERSE_GAME_WITH_ARSENAL "Include hero weapons (rules \"arsenal\")"

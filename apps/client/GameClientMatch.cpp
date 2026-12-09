@@ -1,6 +1,7 @@
 // GameClient match lifecycle: match / replay files, MARKUP repro points, starting a match and fitting
 // the camera. Split from GameClient.cpp (build memory).
 #include <algorithm>
+#include "engine/game/LocalComputerAdmission.h"
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -197,6 +198,18 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
 #endif
         if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
         candidate->setup(rules, map);
+        // Replay consumes recorded commands, not local bot decisions.
+        // Validate the effective seats after authored overrides and before
+        // publishing the new Simulation, including saved bots and spectate.
+        if (!playback && !ComputerPlayer::builtinAvailable()) {
+            auto* core=dynamic_cast<GameCore*>(&candidate->module());
+            if(core && !core->systems() && !core->rules().scriptedAI && !core->aiKind()){
+                if(game::localMatchNeedsBuiltinComputer(candidate->players(), map, human,
+                    setup.getBool("spectator"), file!=nullptr, file&&!file->bots.empty(),
+                    std::getenv("AIVERSE_FAST_FORWARD")!=nullptr))throw std::runtime_error(
+                    "Built-in computer player is not in this build; add computer-player to packaging.engineModules");
+            }
+        }
         std::vector<ComputerPlayer> restoredBots;
         if (file && !playback) {
             if (!candidate->deserialize(file->simulation,&terr)) throw std::runtime_error(terr);

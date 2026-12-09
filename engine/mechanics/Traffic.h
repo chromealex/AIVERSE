@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace aiverse::lib::mechanics {
@@ -286,8 +287,11 @@ inline TrafficNet buildTrafficNet(int w, int h, const std::vector<uint8_t>& road
             p.axis = k == 1 ? TrafficAxis::X : TrafficAxis::Z;
             if (p.axis == TrafficAxis::X) { p.along0 = bx0; p.along1 = bx1; p.across0 = bz0; p.across1 = bz1; }
             else { p.along0 = bz0; p.along1 = bz1; p.across0 = bx0; p.across1 = bx1; }
-            const int perSide = (Fixed::fromInt(p.width()) / 2 / fxMax(cfg.laneWidth, Fixed::fromRatio(1, 8))).floorInt();
-            p.lanes = std::max(0, perSide - std::min(cfg.parkingLanes, std::max(0, perSide - 1))); // Kingston: no parking lane on narrow streets
+            const int64_t perSide = (Fixed::fromInt(p.width()) / 2 / fxMax(cfg.laneWidth, Fixed::fromRatio(1, 8))).floorInt();
+            // Keep the lane calculation wide until the final checked conversion.
+            // No parking lane on narrow streets.
+            const int64_t driving = perSide - std::min<int64_t>(cfg.parkingLanes, std::max<int64_t>(0, perSide - 1));
+            p.lanes = static_cast<int>(std::clamp<int64_t>(driving, 0, std::numeric_limits<int>::max()));
             n.pieces.push_back(p);
         }
     // links: the cell just past each end, at the middle of the band
