@@ -30,8 +30,8 @@ private:
             return size_t(h);
         }
     };
-    // OrderedBuckets preserves bounded unique candidate accumulation for
-    // dense overlapping collider sets and logarithmic membership removal.
+    // OrderedBuckets keeps logarithmic membership removal for dense
+    // overlapping collider sets.
     using Bucket=std::conditional_t<OrderedBuckets,std::set<Id>,std::vector<Id>>;
     using Cells=std::conditional_t<Hashed,std::unordered_map<Point,Bucket,PointHash>,std::map<Point,Bucket>>;
     Cells cells_;
@@ -98,18 +98,12 @@ public:
         for(size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid bounds");
         out.clear();Point lo{},hi{};
         if(range(b,lo,hi)){
-            if constexpr(OrderedBuckets){
-                auto candidates=large_;
-                visit(lo,hi,[&](const Point&p){
-                    auto it=cells_.find(p);
-                    if(it!=cells_.end())candidates.insert(it->second.begin(),it->second.end());
-                });
-                for(auto id:candidates)if(intersects(objects_.at(id),b))out.push_back(id);
-            }else{
-                out=large_;visit(lo,hi,[&](const Point&p){auto it=cells_.find(p);if(it!=cells_.end())out.insert(out.end(),it->second.begin(),it->second.end());});
-                std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
-                out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return !intersects(objects_.at(id),b);}),out.end());
-            }
+            // Flat accumulation then sort/unique: much cheaper than inserting
+            // every membership into a node-based set, for both bucket kinds.
+            out.assign(large_.begin(),large_.end());
+            visit(lo,hi,[&](const Point&p){auto it=cells_.find(p);if(it!=cells_.end())out.insert(out.end(),it->second.begin(),it->second.end());});
+            std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
+            out.erase(std::remove_if(out.begin(),out.end(),[&](Id id){return !intersects(objects_.at(id),b);}),out.end());
         }else for(const auto& [id,a]:objects_)if(intersects(a,b))out.push_back(id);
     }
     // Exact squared distance to the nearest point of an inclusive AABB.
@@ -174,6 +168,16 @@ public:
         for(const auto& b:queries){query(b,scratch);ids.insert(ids.end(),scratch.begin(),scratch.end());offsets.push_back(ids.size());}
     }
     size_t size()const{return objects_.size();}
+    int64_t cellSize()const noexcept{return cellSize_;}
+    // Raw membership access for owners that enumerate their own cell sets
+    // (e.g. DDA walks). Ids may repeat across cells; callers deduplicate and
+    // apply their exact predicate. visitLarge covers the oversized fallback.
+    template<class F> void visitCell(const Point& cell,F&& f)const{
+        const auto it=cells_.find(cell);
+        if(it!=cells_.end())for(Id id:it->second)f(id);
+    }
+    template<class F> void visitLarge(F&& f)const{for(Id id:large_)f(id);}
+    const Bounds* boundsOf(Id id)const{const auto it=objects_.find(id);return it==objects_.end()?nullptr:&it->second;}
 };
 template<size_t N,class Id=uint64_t> using OrderedSpatialGrid=SpatialGrid<N,Id,false,true>;
 template<size_t N,class Id=uint64_t> using SpatialHash=SpatialGrid<N,Id,true>;
