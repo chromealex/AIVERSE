@@ -47,6 +47,7 @@ namespace kingston { struct CabinResidentDraw; }
 #include <vector>
 #include "../../render/Animation.h"
 #include "../../render/Renderer3D.h"
+#include "../../render/SunShadowActorSource.h"
 #include "../../sim/Simulation.h"
 #include "../../game/GameData.h"
 #include "../../game/MapGrid.h"
@@ -64,7 +65,7 @@ namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
 namespace aiverse::render { class CameraModelSnapshot; }
 // Held through Indirect<T> (engine/core/Indirect.h), defined in GameViewParts.h: a unit that only
 // talks to GameView does not compile the terrain / planet / overlay / fog renderers (build memory).
-namespace aiverse::render { class GeometryScene; }
+namespace aiverse::render { class GeometryScene; class SunVsmEnvelopeBuilder; }
 namespace aiverse::game::terrain { struct DetailSurface; }
 namespace aiverse::world { class NereidWaterScene; }
 namespace aiverse::view { struct VisibilityLook; class VisibilityField; }
@@ -698,10 +699,42 @@ public:
     const std::vector<std::string>& warnings() const { return warnings_; }
     // Read-only static geometry scene (HLOD / opt-in STRATA counters).
     const render::GeometryScene& geometryScene() const { return *geometryScene_; }
+    // Independent authored source proof. The declared instance count is
+    // published only on a successful GameView init, not inferred from GPU
+    // residency or a rejected transactional replacement.
+    bool appendSunVsmGeometryBounds(render::SunVsmEnvelopeBuilder&)const;
+    // Restricted fixed-terrain/actor/resident geometry benchmark; no
+    // unproven custom surface owners, filtered audience or stale epoch.
+    bool sunVsmCheckedReplayEligible(const GameScene&,const MapGrid&,double,uint64_t,uint64_t)const;
+    bool submitSunVsmCheckedGeometryReplay(render::Renderer3D&,const GameScene&,
+        const MapGrid&,double,uint64_t,uint64_t)const;
+    bool submitSunVsmCheckedResidentReplay(render::Renderer3D&,const GameScene&,
+        const MapGrid&,double,uint64_t,uint64_t,uint64_t view,
+        render::SunVsmResidentSelection selection=render::SunVsmResidentSelection::ExactOnly,
+        float errorPixels=1.f);
+    bool finishSunVsmCheckedResidentReplay(render::Renderer3D&);
+    uint64_t sunVsmGeometryRevision()const noexcept{return sunVsmGeometryRevision_;}
+    bool sunVsmGeometryPublished()const noexcept{return sunVsmExpectedGeometry_.has_value();}
+    // Narrow complete GameView owner: the existing geometry-only mode
+    // suppresses surface passes, and actor/sprite/event owners must be empty.
+    // Other host owners still require their own independent certificate.
+    bool appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder&,const GameScene&,
+        const std::vector<uint8_t>* vision,const render::Renderer3D&)const;
     // Geometry-only test view (AIVERSE_GEOMETRY_ONLY): draw the static
     // geometry scene and nothing of the map surface (terrain, water, roads,
     // ground effects). Used for clean STRATA/LOD geometry benchmarks.
     void setGeometryOnly(bool on) { geometryOnly_ = on; }
+    // Explicit benchmark extension; all other surface providers remain
+    // suppressed exactly as in geometry-only mode. Not general gameplay.
+    void setGeometryTerrainBenchmark(bool on){geometryTerrainBenchmark_=on;}
+    void setGeometrySurfaceBenchmark(bool on){geometrySurfaceBenchmark_=on;}
+    void setGeometryGroundBenchmark(bool on){geometryGroundBenchmark_=on;}
+    void setGeometryActorBenchmark(bool on){geometryActorBenchmark_=on;}
+    bool geometryActorBenchmark()const noexcept{return geometryOnly_&&geometryTerrainBenchmark_&&geometryActorBenchmark_;}
+    bool geometryGroundBenchmark()const noexcept{return geometryOnly_&&geometryTerrainBenchmark_&&geometryGroundBenchmark_;}
+    bool appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder&,
+        const GameScene&,render::Renderer3D&,const MapGrid&,double time,
+        bool deferredLens=false,bool production=false);
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
     // and frame time. Drawn when AIVERSE_GEOMETRY_ONLY or AIVERSE_STRATA_DEBUG is set.
@@ -860,6 +893,8 @@ private:
         render::mat4 local;
         uint32_t when = 0;             // ProcState bits, 0 = always
         int carry = -2;                // -2 not cargo, -1 any cargo, >= 0 resource index
+        uint64_t modelGeneration=0;
+        bool socketValid=true;
     };
     struct Fx { std::string effect; int node = -1; render::float3 offset; uint32_t when = 0; float hpBelow = 2, intensity = 1; };
     struct AdditiveSpec { int clip = -1; uint32_t when = 0; float weight = 1; };
@@ -883,6 +918,7 @@ private:
         bool staticAnimateEligible = false;      // additionally excludes authored model clips
         int variant = -1;                         // KHR_materials_variants index
         std::vector<Attachment> attach;
+        bool attachmentsComplete=true;
         std::vector<WeaponPose> weaponPoses; int weaponMask=-1;
         std::vector<Fx> fx;
         std::vector<AdditiveSpec> additive;
@@ -1099,6 +1135,27 @@ private:
     render::RenderDeviceLifetime::Lease gpuDeviceLease_;
 
     Indirect<render::GeometryScene> geometryScene_;
+    std::optional<size_t> sunVsmExpectedGeometry_;
+    uint64_t sunVsmGeometryRevision_=0;
+    struct SunVsmViewReceipt {
+        uint64_t revision=0;
+        const GameScene* scene=nullptr;
+        const render::Renderer3D* renderer=nullptr;
+        bool terrainBenchmark=false;
+        const MapGrid* grid=nullptr;
+        uint64_t terrainGeneration=0,gridSignature=0;
+        bool topologyCandidate=false,deferredLens=false;
+        bool surfaces=false,road=false,shore=false,ground=false;
+        std::optional<render::SunVsmActorRoster> actors;
+        bool production=false;
+    };
+    mutable std::optional<SunVsmViewReceipt> sunVsmViewReceipt_;
+    bool sunVsmStaticViewEligible(const GameScene&,const std::vector<uint8_t>*,
+        bool allowDeferredLens=false,bool production=false)const;
+    bool geometryTerrainBenchmark_=false,geometrySurfaceBenchmark_=false,geometryGroundBenchmark_=false;
+    bool geometryActorBenchmark_=false;
+    render::SunVsmActorRoster* sunVsmActorFrame_=nullptr; // synchronous draw scope only
+    bool sunVsmActorIds(const GameScene&,std::vector<uint64_t>&)const;
     bool geometryOnly_ = false, strataDebugInset_ = false, insetFlipY_ = false;
     uint32_t insetTexture_ = 0;
     struct StrataHudFrame { double tris = 0, legacyTris = 0, draws = 0, ms = 0; } strataHud_;

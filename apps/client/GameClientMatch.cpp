@@ -21,6 +21,7 @@
 #include "engine/game/Tiles.h"
 #include "engine/platform/ContentReader.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/SunShadowCascadeSettings.h"
 #include "engine/render/Prisma.h"
 #include "engine/view/game/GameView.h"
 #include "engine/world/WorldScene.h"
@@ -279,6 +280,19 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
                 std::printf("[view%s] t=%u %s\n", e.error ? " error" : "", unsigned(e.tick), e.text.c_str()); std::fflush(stdout); };
         if (viewScripts_.load(*sim_, rules, map, uint8_t(spectator_ ? 0 : human_))) viewScripts_.attach(*sim_);
         view_->lights().configure(manifest_["lighting"], map["lighting"], map["lights"]); // day/night, map lights
+        sunVsmSettings_ = render::parseSunVsmSettings(manifest_["lighting"], map["lighting"]);
+        sunVsmLastStatus_.clear();
+        ++sunVsmWorldEpoch_;sunVsmViewRevision_=sunVsmRigidWorldRevision_=0;
+        const auto cascade = render::parseSunShadowCascadeSettings(manifest_["lighting"], map["lighting"]);
+        // Game view submission includes camera/visibility-cropped and custom
+        // caster sources. Authoring is NOT a completeness certificate.
+        if(sunVsmSettings_.enabled())std::fprintf(stderr,"[lighting] requested VSM %s (%d jobs); checking native source owners\n",
+            render::sunVsmModeName(sunVsmSettings_.mode),sunVsmSettings_.pageJobs);
+        r3d_->setSunShadowCascadeRefresh(cascade.refresh);
+        if (!r3d_->setSunShadowCascade(cascade.radius, cascade.size)) {
+            r3d_->setSunShadowCascade(0.0f, cascade.size);
+            std::fprintf(stderr, "[lighting] sun shadow cascade unavailable; using near shadow map\n");
+        }
         if (auto pe = game::configurePlayerColors(manifest_["playerColors"]); !pe.empty()) std::fprintf(stderr, "%s\n", pe.c_str());
         configurePrisma(map);
         natureStart(map);

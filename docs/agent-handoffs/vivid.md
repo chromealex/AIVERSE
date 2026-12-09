@@ -6728,3 +6728,11 @@ Paths
 Сравнить минимум Iris, Ama и Luca с эталонами MetaHuman в покое, анфас, в три четверти и профиль при сопоставимых масштабе и двух схемах света. Сохранить реальные кадры Studio без ретуши. Проверить индивидуальность лиц после редактирования, сохранения и повторной загрузки. Зафиксировать оставшиеся различия и замеры времени кадра, GPU, памяти и загрузки. Обновить оба пакета, тесты и документацию ветки. Прохождение тестов само по себе не подтверждает визуальный уровень.
 
 Только после подтверждения качества статики вернуться к взгляду, морганию, улыбке и речи. Снять видео в Studio на тех же персонажах, проверить сохранение формы лица в движении и повторить замеры.
+
+### 2026-12-07 — VSM integration stage 44.5e2 (lighting integration branch)
+
+Implementation: 36b5536806c4fea0ce6b964537c6d3ea254e3ef3. The lighting branch now combines VIVID's dedicated GPU morph stream with the existing MotionWeave palette-only shader. Conservative asset-wide active joint slots and current explicit pose interval bounds; current frame/fence and model provenance; no duplicate legacy morph or new GPU resources. Ordinary attach remains on refusal. Source inspection/branch push verified; native build and GPU acceptance NOT RUN. This does not update the separate VIVID feature branch. See [VSM stage handoff](virtual-sun-shadow-maps-stage-44-5e2.md) for precise limitations and next acceptance step.
+
+### 2026-12-07 — VSM stage 44.5e3 (lighting integration branch)
+
+Implementation 0e7146282e62e99f87af6b95e0abe9b610a4e7e7 and a378bdce50080b966f7b86e92e9c83e5d667ef8e. Exact bounded weight snapshot separates unchanged GPU morph contents from current-frame/fence provenance; palette-only exact matrices still invalidate moved casters. Existing native Metal/Vulkan renderer fixtures now link the real actor and compare colour and directional virtual page depths against shader morph+skin. Source changes pushed; native build/test/readbacks NOT RUN. See [handoff](virtual-sun-shadow-maps-stage-44-5e3.md). Separate VIVID feature branch unchanged.

@@ -345,6 +345,21 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         // The renderer itself never depends on RTS types or game rules.
         d.staticPacketRevision = 1;
     }
+    const bool checkVsm=sunVsmActorFrame_&&r.wantsSunVsmCasterSources();
+    const ::aiverse::view::View::FinalModelCheck checkFinal=[&](ModelDraw& finalDraw,bool exactPose){
+        if(!checkVsm)return;
+        if(!finalDraw.vertexOverride.valid()&&!finalDraw.vertexOverrideCount)
+            finalDraw.sunVsmSourceGeneration=show->modelGeneration;
+        SunVsmWorldBounds actual;
+        try{
+            if(!exactPose||tintOverride||placement||st.dead||hasFx||
+               !ch.attachmentsComplete||!show->fx.empty()||
+               !(finalDraw.layers&r.visibilityMask())||
+               !sunVsmCertifyActorDraw(finalDraw,actual,dev_)||
+               !sunVsmActorFrame_->consume(finalDraw.persistentId,actual))
+                r.rejectSunVsmCasterSource();
+        }catch(...){r.rejectSunVsmCasterSource();}
+    };
     if(st.genericViewPose && genericView_ && !tintOverride && !placement &&
        show==&ch) {
         // This is an adapter: the RTS module builds its authored draw packet,
@@ -361,11 +376,13 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         packet.graph=ch.graph;
         if(cameraPreparedCapture_)
             cameraPreparedCapture_->recordPrepared(*genericView_,packet);
-        genericView_->submitOne(r,packet);
+        if(checkVsm)genericView_->submitOneFinal(r,packet,0,&checkFinal);
+        else genericView_->submitOne(r,packet);
     } else {
         // All other model classes (stages, LODs, baked skinning and
         // procedurally posed objects) submit through the SAME generic
         // View path, without running a second AnimationGraph.
+        if(checkVsm)checkFinal(d,true);
         ::aiverse::View::submitModel(r,d);
     }
 
@@ -376,7 +393,8 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         (!ch.attach.empty() || (!tintOverride && !show->fx.empty()))) {
         const bool moving = !st.dead && (o.moving || st.speed > 0.15f);
         const uint32_t state = stateBits(st, o, moving);
-        for (const auto& at : ch.attach) {
+        for (size_t attachmentSlot=0;attachmentSlot<ch.attach.size();++attachmentSlot) {
+            const auto& at=ch.attach[attachmentSlot];
             if(!at.weapon.empty()&&(st.dead||at.weapon!=o.heldWeapon))continue;
             if (at.when && !(state & at.when)) continue;
             if (at.carry != -2 && !(o.carry > 0 && (at.carry == -1 || at.carry == o.carryRes))) continue;
@@ -390,11 +408,30 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
             ModelDraw parentAnchor = d;
             parentAnchor.world = st.drawn; // source model, not this frame's selected visual LOD
             ModelDraw attached;
-            if(ch.model && ::aiverse::view::composeAttachment(
+            const bool composed=ch.model && ::aiverse::view::composeAttachment(
                     parentAnchor,*ch.model,
                     std::span<const mat4>(st.world.data(),st.world.size()),
-                    ad,at.node,at.local,attached))
-                ::aiverse::View::submitModel(r,attached);
+                    ad,at.node,at.local,attached);
+            if(checkVsm){
+                try{
+                    // Validate using the parent identity; the ordinary
+                    // child retains transient persistentId=0.
+                    // GPU caster identity includes the immutable attachment
+                    // generation and exact composed world matrix.
+                    ModelDraw proof=attached;
+                    proof.persistentId=d.persistentId;
+                    proof.sunVsmSourceGeneration=at.modelGeneration;
+                    SunVsmWorldBounds actual;
+                    if(!composed||!at.socketValid||st.genericViewPose||
+                       (at.node>=0&&ch.needsPose&&st.world.size()!=ch.model->nodes.size())||
+                       attachmentSlot>std::numeric_limits<uint32_t>::max()||
+                       !sunVsmRigidActorDrawBounds(proof,actual)||
+                       !sunVsmActorFrame_->consumeAttachment(d.persistentId,uint32_t(attachmentSlot),actual))
+                        r.rejectSunVsmCasterSource();
+                    else attached.sunVsmSourceGeneration=at.modelGeneration;
+                }catch(...){r.rejectSunVsmCasterSource();}
+            }
+            if(composed)::aiverse::View::submitModel(r,attached);
         }
         // ---- effect anchors
         if (!tintOverride)

@@ -684,6 +684,11 @@ struct PipelineDesc {
     // Exact read-only depth replay, currently native Metal/Vulkan only.
     // Callers must gate by supportsExactDepthReplay() and disable depth writes.
     bool depthEqualOnly=false;
+    // Explicit depth-only overwrite (compare ALWAYS, writes enabled). Used
+    // for a scissored depth-atlas tile clear, never by ordinary shadow draws.
+    // Requires depthTest/depthWrite/depthOnly, excludes depthEqualOnly, and
+    // is only available on backends admitting persistent depth atlases.
+    bool depthAlwaysWrite=false;
 };
 
 // Default: render to the screen. With targets: render into textures (both must match in size).
@@ -1373,6 +1378,10 @@ public:
     // Success opens a regular render pass; finish with endPass(). Failure must
     // leave the active pass unchanged and never begin a reduced/silent fallback.
     virtual bool supportsRenderTargetPasses() const { return false; }
+    // Guarantees stored single-sample depth between passes, checked draw
+    // encoding and depthAlwaysWrite support for a persistent 2D depth atlas.
+    // Does not guarantee any particular atlas size or shader permutation.
+    virtual bool supportsPersistentDepthAtlas() const { return false; }
     bool supportsExactDepthReplay() const {return info().backend==Backend::Metal||info().backend==Backend::Vulkan;}
     virtual bool beginRenderTargets(const RenderTargetPassDesc&) { return false; }
     virtual void endPass() = 0;

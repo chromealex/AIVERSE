@@ -3,6 +3,7 @@
 #include "GameSelectionPresentation.h"
 #include "engine/view/View.h"
 #include "engine/view/GeometryBounds.h"
+#include "engine/render/SunShadowProjection.h"
 #include "engine/view/Frustum.h"
 #include "engine/view/SceneLayers.h"
 #include "engine/view/SceneLayerProviders.h"
@@ -411,6 +412,9 @@ float4 GameView::playerColor(int p) { return overlayPlayerColor(p); }   // palet
 bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     if(modelMutationBlocked())
         throw std::logic_error("GameView init: active Model readers or appearance transaction");
+    sunVsmExpectedGeometry_.reset();sunVsmViewReceipt_.reset();
+    ++sunVsmGeometryRevision_;
+    std::optional<size_t> stagedSunVsmExpected;
     pendingSurfaceLease_.reset();
     framePublication_.invalidate();
     // Terrain, fog, roads, shores and overlays also own RHI handles when a
@@ -609,6 +613,14 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     // Final teardown continues to call the blocking shutdown barrier.
     if(!incomingGeometryWarning.empty())warnings_.push_back(incomingGeometryWarning);
     if(incomingGeometryPresent) {
+        // Only the explicit checked fixed-terrain LENS benchmark needs
+        // pre-upload exact leaf proof. No default production activation.
+        const auto enabled=[](const char* key){
+            const char* value=std::getenv(key);return value&&std::string(value)=="1";
+        };
+        geometryScene_->setSunVsmStrataLeafSelectionEnabled(
+            enabled("AIVERSE_VSM_FIXED_TERRAIN")&&enabled("AIVERSE_VSM_CHECKED_LENS")&&
+            enabled("AIVERSE_VSM_CHECKED_LENS_STRATA"));
         // AIVERSE_STRATA_DEBUG: STRATA debug view for acceptance screenshots.
         // "bounds" (cluster boxes), "wire" (cluster triangle edges), "fill"
         // (flat cluster colours); add ",lod" to colour by hierarchy depth.
@@ -637,6 +649,8 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
         }
         try {
             geometryScene_->loadTransactional(dev,incomingGeometry,read_);
+            if(incomingGeometry["instances"].isArray())
+                stagedSunVsmExpected=incomingGeometry["instances"].size();
             resetStrataDiagnostics();
         }
         catch(const std::exception& e) {
@@ -646,6 +660,9 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     } else if(incomingGeometryWarning.empty()) {
         // No descriptor was configured: explicitly remove old geometry.
         geometryScene_->clear(dev);
+        if(incomingGame.isObject()&&(!incomingGame.has("geometryScene")||
+           (incomingGame["geometryScene"].isString()&&incomingGame.getStr("geometryScene").empty())))
+            stagedSunVsmExpected=0;
         resetStrataDiagnostics();
     }
 
@@ -676,6 +693,7 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     groundFx_->init(dev, rules, read_, contentBase_);
     terrain_->init(dev, rules, read_, contentBase_);
     planets_->init(dev, terrain_->look(), read_, contentBase_);
+    sunVsmExpectedGeometry_=stagedSunVsmExpected;
     return true;
 }
 
@@ -710,6 +728,7 @@ void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
         nereidLegacy_->update(*dev_,&observer);
         nereidLegacy_->draw(r,{},1);
     } catch(const std::exception& e) {
+        if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
         std::fprintf(stderr,"[water] NEREID map water: %s\n",e.what());
     }
 }
@@ -747,6 +766,7 @@ void GameView::shutdown(gfx::Device& dev) {
         pendingShoreRecovery_->shutdown(dev);
         pendingShoreRecovery_.reset();
     }
+    sunVsmExpectedGeometry_.reset();sunVsmViewReceipt_.reset();++sunVsmGeometryRevision_;
     geometryScene_->shutdown(dev);
     resetStrataDiagnostics();
     // IMPORTANT: detach borrowed Model, graph, skin pose and material
@@ -854,9 +874,19 @@ void GameView::drawPreparedSprites(Renderer3D& renderer,uint64_t expectedEpoch) 
 void GameView::drawPreparedTerrainFog(Renderer3D& r,const MapGrid& grid,
                                      const std::vector<uint8_t>* vision,
                                      double seconds,uint64_t expectedEpoch) {
-    if(!dev_ || !framePublication_.readyFor(grid.w,grid.h,seconds))return;
-    if(expectedEpoch && framePublication_.published().id!=expectedEpoch)return;
+    if(!dev_ || !framePublication_.readyFor(grid.w,grid.h,seconds)||
+       (expectedEpoch&&framePublication_.published().id!=expectedEpoch)){
+        if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
+        return;
+    }
+    // Ordinary secondary camera chooses its own colour LOD. Only a
+    // checked, explicit fixed-base replay may independently enumerate
+    // terrain, and only with the exact published visual epoch.
     const bool tiles=twoD_ && twoD_->hasTiles();
+    if(r.wantsSunVsmCasterSources()&&
+       (!r.sunVsmCheckedBorrowing()||!r.sunVsmFixedTerrainBase()||
+        !expectedEpoch||tiles||!hasTerrain_||!terrain_->built()||
+        (vision&&!vision->empty())))r.rejectSunVsmCasterSource();
     if(hasTerrain_ && !tiles && terrain_->built())
         terrain_->drawPrepared(r,grid,vision);
     // Terrain water is in the shared simple mesh packet snapshot. In 2D
@@ -1305,7 +1335,191 @@ private:
     render::mat4 viewProj;render::float3 camPos;EntityFxStore* fx;
 };
 
+bool GameView::appendSunVsmGeometryBounds(render::SunVsmEnvelopeBuilder& envelope)const{
+    if(!sunVsmExpectedGeometry_||!sunVsmGeometryRevision_||!dev_||
+       (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
+       strataDebugInset_||geometryScene_->strataDebugView().enabled)
+        return envelope.reject();
+    return geometryScene_->appendSunVsmResidentBounds(envelope,*sunVsmExpectedGeometry_);
+}
+
+bool GameView::sunVsmActorIds(const GameScene& scene,std::vector<uint64_t>& ids)const{
+    ids.clear();
+    if(scene.viewer!=0||!rules_||scene.objects.size()>4096||
+       (roads_->active()&&!roads_->replaces().empty())||
+       (scene.entityFx&&!scene.entityFx->hierarchy.parents.empty()))return false;
+    ids.reserve(scene.objects.size());
+    for(const auto& o:scene.objects){
+        if(!o.entity.valid()||(o.persistentKey&&o.persistentKey!=o.entity.packed())||
+           !o.visible||o.blip||o.isProjectile||o.body!=-1||o.parented||
+           o.fade!=1.f||!sunVsmFinitePoint(o.pos)||!sunVsmFinitePoint(o.facing)||
+           o.modelType()>=looks_.size()||o.modelType()>=rules_->types.size()||
+           !typeLoaded(o.modelType())||(twoD_&&twoD_->hasSprite(o.modelType())))return false;
+        const auto& look=looks_[o.modelType()];
+        if(look.models.empty()||!look.lods.empty()||look.transparent||look.flyer||
+           look.tracer||!look.shadow.image.empty())return false;
+        ids.push_back(o.entity.packed());
+    }
+    std::sort(ids.begin(),ids.end());
+    if(std::adjacent_find(ids.begin(),ids.end())!=ids.end())return false;
+    // Corpses, stale presentation entities and projectile clocks have
+    // independent lifetime; never infer that they are absent from ECS.
+    for(const auto& [id,state]:anims_)
+        if(state.dead||!std::binary_search(ids.begin(),ids.end(),id))return false;
+    return true;
+}
+
+bool GameView::sunVsmStaticViewEligible(const GameScene& scene,const std::vector<uint8_t>* vision,
+        bool allowDeferredLens,bool production)const{
+    // Geometry-only suppresses the custom terrain/ground/road/shore
+    // passes but does NOT suppress the actor/corpse/sprite loops below.
+    // Require those owners to be empty, including persistent view state.
+    std::vector<uint64_t> ids;
+    bool actorsEmpty=scene.objects.empty()&&anims_.empty();
+    if(geometryActorBenchmark()||production)try{actorsEmpty=sunVsmActorIds(scene,ids);}catch(...){return false;}
+    if(production&&(geometryOnly_||allowDeferredLens))return false;
+    // Never use a complete-world certificate with a player-filtered scene,
+    // even when the filtered list happens to contain no actors.
+    if(!sunVsmFullAudience(scene.viewer,vision&&!vision->empty(),UINT32_MAX))return false;
+    return (geometryOnly_||production)&&!planets_->active()&&(!cameraPreparedCapture_||allowDeferredLens)&&
+        !nativeGraphCallbackActive_&&!strictAppearanceReload_&&
+        actorsEmpty&&scene.events.empty()&&scene.fields.empty()&&
+        scene.roads.empty()&&scene.entityFrames.empty()&&scene.moveMarkers.empty()&&
+        (!vision||vision->empty())&&tracers_.empty()&&
+        (!twoD_||twoD_->sunVsmEmptySource());
+}
+
+bool GameView::sunVsmCheckedReplayEligible(const GameScene& scene,const MapGrid& grid,
+        double seconds,uint64_t epoch,uint64_t geometryRevision)const{
+    if(!epoch||!geometryRevision||geometryRevision!=sunVsmGeometryRevision_||
+       !framePublication_.readyFor(grid.w,grid.h,seconds)||framePublication_.published().id!=epoch||
+       !geometryOnly_||!geometryTerrainBenchmark_||geometrySurfaceBenchmark_||geometryGroundBenchmark()||
+       !hasTerrain_||!sunVsmExpectedGeometry_||
+       geometryScene_->instanceCount()!=*sunVsmExpectedGeometry_||
+       !terrain_->built()||terrain_->detailActive())return false;
+    render::SunVsmEnvelopeBuilder proof;
+    return sunVsmStaticViewEligible(scene,nullptr,true,false)&&appendSunVsmGeometryBounds(proof);
+}
+
+bool GameView::submitSunVsmCheckedGeometryReplay(Renderer3D& r,const GameScene& scene,
+        const MapGrid& grid,double seconds,uint64_t epoch,uint64_t geometryRevision)const{
+    if(!sunVsmCheckedReplayEligible(scene,grid,seconds,epoch,geometryRevision)){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    return geometryScene_->submitCheckedSunVsmReplay(r,*sunVsmExpectedGeometry_);
+}
+
+bool GameView::submitSunVsmCheckedResidentReplay(Renderer3D& r,const GameScene& scene,
+        const MapGrid& grid,double seconds,uint64_t epoch,uint64_t geometryRevision,uint64_t view,
+        render::SunVsmResidentSelection selection,float errorPixels){
+    if(!sunVsmCheckedReplayEligible(scene,grid,seconds,epoch,geometryRevision)){
+        r.rejectSunVsmCasterSource();return false;
+    }
+    return geometryScene_->submitCheckedSunVsmResidentReplay(r,*sunVsmExpectedGeometry_,view,selection,errorPixels);
+}
+bool GameView::finishSunVsmCheckedResidentReplay(Renderer3D& r){
+    return geometryScene_->finishCheckedSunVsmResidentReplay(r);
+}
+
+bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envelope,
+        const GameScene& scene,const std::vector<uint8_t>* vision,const Renderer3D& r)const{
+    sunVsmViewReceipt_.reset();
+    if(geometryTerrainBenchmark_||!dev_||!r.modelPacketDeviceMatches(*dev_)||
+       !sunVsmFullAudience(scene.viewer,vision&&!vision->empty(),r.visibilityMask())||!sunVsmStaticViewEligible(scene,vision)||
+       !appendSunVsmGeometryBounds(envelope))return envelope.reject();
+    sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r};
+    return true;
+}
+
+bool GameView::appendSunVsmTerrainBenchmarkBounds(render::SunVsmEnvelopeBuilder& envelope,
+        const GameScene& scene,Renderer3D& r,const MapGrid& grid,double time,bool deferredLens,bool production){
+    sunVsmViewReceipt_.reset();
+    if((!production&&!geometryTerrainBenchmark_)||!dev_||!hasTerrain_||
+       !sunVsmFullAudience(scene.viewer,false,r.visibilityMask())||
+       !r.modelPacketDeviceMatches(*dev_)||!sunVsmStaticViewEligible(scene,nullptr,deferredLens,production)||
+       !appendSunVsmGeometryBounds(envelope))return envelope.reject();
+    try{
+        // Reuse the same primary owner prewarm, including already prepared
+        // topology. Never stage a competing map or publish solely for VSM.
+        if(!pendingSurfaceLease_||!pendingSurfaceLease_->matches(*this,r,scene,time,nullptr,grid)){
+            if(!prepareMapFrame(r,scene,time,nullptr,grid))return envelope.reject();
+        }
+        const auto* lease=pendingSurfaceLease_.get();
+        if(!lease||!lease->matches(*this,r,scene,time,nullptr,grid)||lease->tiles)return envelope.reject();
+        const bool ok=lease->topology?
+            terrain_->appendSunVsmMapCandidateBounds(envelope,r,grid,lease->topologyCandidate):
+            terrain_->appendSunVsmFrameCandidateBounds(envelope,r,grid,lease->terrainCandidate);
+        if(!ok)return envelope.reject();
+        const bool surfaces=production||geometrySurfaceBenchmark_;
+        const bool road=surfaces&&roads_->active();
+        const bool shore=surfaces&&shores_->active();
+        const bool ground=production||geometryGroundBenchmark();
+        if((ground&&!groundFx_->appendSunVsmBounds(envelope,r,grid,lease->groundCandidate))||
+           (road&&!roads_->appendSunVsmBounds(envelope,r,lease->roadCandidate))||
+           (shore&&!shores_->appendSunVsmBounds(envelope,r,lease->shoreCandidate)))return envelope.reject();
+        std::optional<SunVsmActorRoster> actors;
+        if(geometryActorBenchmark()||production){
+            std::vector<uint64_t> ids;
+            SunVsmWorldBounds domain;
+            if(!sunVsmActorIds(scene,ids)||!envelope.finish(domain))return envelope.reject();
+            // Reserve a stable guard region around the certified surface
+            // domain, NOT a guessed per-actor pose. Each actual draw must
+            // prove its exact bounds fit or the entire view falls back.
+            const float3 margin{64.f,64.f,64.f};
+            const float3 limit{kSunVsmFiniteWorldLimit,kSunVsmFiniteWorldLimit,kSunVsmFiniteWorldLimit};
+            domain.lo=max3(domain.lo-margin,limit*-1.f);
+            domain.hi=min3(domain.hi+margin,limit);
+            actors.emplace();
+            if(!actors->begin(std::move(ids),domain)||!envelope.append(domain))return envelope.reject();
+        }
+        sunVsmViewReceipt_=SunVsmViewReceipt{sunVsmGeometryRevision_,&scene,&r,true,
+            &grid,terrainGeneration_,mapLeaseFingerprint(grid),lease->topology,deferredLens,
+            surfaces,road,shore,ground,std::move(actors),production};
+        return true;
+    }catch(...){return envelope.reject();}
+}
+
 void GameView::draw(Renderer3D& r, const GameScene& input, double time, const std::vector<uint8_t>* vision, const MapGrid& grid) {
+    // Consume an exact one-shot owner receipt. Ordinary terrain, visibility
+    // culled actors and custom providers remain explicitly uncertified.
+    auto receipt=std::exchange(sunVsmViewReceipt_,{});
+    sunVsmActorFrame_=r.wantsSunVsmCasterSources()&&receipt&&receipt->actors?&*receipt->actors:nullptr;
+    struct ResetActorReceipt {
+        SunVsmActorRoster*& ptr;
+        ~ResetActorReceipt(){ptr=nullptr;}
+    } resetActorReceipt{sunVsmActorFrame_};
+    const bool deferredLens=bool(cameraPreparedCapture_);
+    struct SunVsmDeferredFailureGuard {
+        Renderer3D& renderer;
+        bool active=false,finished=false;
+        ~SunVsmDeferredFailureGuard(){
+            if(active&&!finished)renderer.discardSceneSubmission();
+        }
+    } sunVsmDeferredGuard{r,deferredLens&&r.wantsSunVsmCasterSources(),false};
+    const bool allowDeferredLens=receipt&&receipt->terrainBenchmark&&receipt->deferredLens&&deferredLens;
+    const bool production=receipt&&receipt->production;
+    const bool vsmSurfaces=production||geometrySurfaceBenchmark_;
+    const auto receiptMatchesTerrain=[&](bool afterCommit){
+        return receipt&&receipt->terrainBenchmark==(production||geometryTerrainBenchmark_)&&
+            (!receipt->terrainBenchmark||(bool(receipt->actors)==(production||geometryActorBenchmark())&&
+             receipt->ground==(production||geometryGroundBenchmark())&&
+             receipt->surfaces==vsmSurfaces&&
+             receipt->road==(vsmSurfaces&&roads_->active())&&
+             receipt->shore==(vsmSurfaces&&shores_->active())&&
+             receipt->deferredLens==deferredLens&&receipt->grid==&grid&&
+             receipt->terrainGeneration==terrainGeneration_&&
+             receipt->gridSignature==mapLeaseFingerprint(grid)&&hasTerrain_&&
+             (afterCommit?(terrain_->sunVsmResidentTerrainWithLegacyWater()&&
+                 !(pendingSurfaceLease_&&pendingSurfaceLease_->topology)):
+                 (pendingSurfaceLease_&&pendingSurfaceLease_->topology==receipt->topologyCandidate&&
+                  pendingSurfaceLease_->matches(*this,r,input,time,vision,grid)))));
+    };
+    if(r.wantsSunVsmCasterSources()){
+        render::SunVsmEnvelopeBuilder proof;
+        if(!receipt||receipt->revision!=sunVsmGeometryRevision_||receipt->scene!=&input||
+           receipt->renderer!=&r||!sunVsmFullAudience(input.viewer,vision&&!vision->empty(),r.visibilityMask())||!receiptMatchesTerrain(false)||!sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)||
+           !appendSunVsmGeometryBounds(proof))r.rejectSunVsmCasterSource();
+    }
     if(nativeGraphCallbackActive_ || strictAppearanceReload_)
         throw std::logic_error("GameView draw during appearance transaction");
     if(planets_->active()&&!syncSimPlanetTerrain(grid))
@@ -1510,6 +1724,10 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // presentation passes. Every callback executes immediately in its
     // original order on the frame thread; View owns no Rules/Map/Fog types.
     ::aiverse::view::ViewLayerQueue layers;
+    // In this narrow benchmark terrain contributes only queued opaque
+    // draws. Defer that queueing until the actual owner cohort commits;
+    // unlike the normal game path no private candidate draw is needed.
+    bool deferredBenchmarkTerrain=false;
     using LayerPhase=::aiverse::view::LayerPhase;
     layers.append("scene geometry",LayerPhase::Geometry,[&] {
         geometryScene_->draw(r);
@@ -1573,7 +1791,19 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     a,b,.5f,rgba(196,164,112,235),.04f});
     });
     } else {
-        // Geometry-only: the surface owners publish an empty frame.
+        // Explicit geometry+terrain benchmark: use the same committed
+        // primary Terrain draw after the ordinary owner transaction.
+        // Never reinterpret a deferred LENS candidate as committed.
+        if(geometryTerrainBenchmark_&&hasTerrain_&&!tiles&&!surfaceLease){
+            layers.append("benchmark terrain",LayerPhase::Geometry,[&]{
+                terrain_->draw(r,grid,vision,groundFx_->drawsDig());
+                drawNereidLegacyWater(r,hasTerrain_);
+            });
+        }else if(geometryTerrainBenchmark_&&surfaceLease&&!tiles&&
+                  (hasTerrain_||surfaceLease->topology)){
+            deferredBenchmarkTerrain=true;
+        }else if(geometryTerrainBenchmark_&&r.wantsSunVsmCasterSources())
+            r.rejectSunVsmCasterSource();
         publication.mark(Epoch::Terrain);
         publication.mark(Epoch::Ground);
         publication.mark(Epoch::Roads);
@@ -1699,7 +1929,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // AO capture needs the complete current presentation list, not the
     // camera's visible subset. The host bounds the admitted object count.
     const bool viewCull = viewCullSetting && !cameraPreparedCapture_ && !planets_->active() &&
-                          !r.wantsAutomaticOpaqueAoGeometry();
+                          !r.wantsAutomaticOpaqueAoGeometry()&&!sunVsmActorFrame_;
     const auto cullFrustum = ::aiverse::view::SideFrustum::fromViewProjection(viewProj_);
     float3 sunAway{0, 0, 0};
     {
@@ -1849,6 +2079,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             if (traceView) objectShadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - afterDraw).count();
         }
     }
+    if(sunVsmActorFrame_&&!sunVsmActorFrame_->complete())r.rejectSunVsmCasterSource();
     const auto afterObjects = std::chrono::steady_clock::now();
     drawTracers(r, dt, &grid);
     // corpses (entity already removed) play their death and fade; stale states are dropped
@@ -1880,6 +2111,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     }
     if (twoD_) {
         twoD_->endFrame(grid);
+        if(r.wantsSunVsmCasterSources()&&!twoD_->sunVsmEmptySource())r.rejectSunVsmCasterSource();
         twoD_->submit(r, grid, rules_ ? float(rules_->levelHeight.toDouble()) : 1.5f);
     }
     publication.mark(Epoch::Sprites|Epoch::Animation);
@@ -1945,10 +2177,46 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         }
         if(hasTerrain_ && !tiles && terrain_->shaderFog())
             terrain_->setFog(&fog_->field(),fog_->look(),surfaceLease->fogChanged);
+        if(deferredBenchmarkTerrain){
+            // The source is now live. Clear candidate height/road borrows
+            // before queuing the exact committed primary geometry.
+            stagedHeightFn_=nullptr;stagedHeightGrid_=nullptr;stagedRoadFn_=nullptr;
+            if(r.wantsSunVsmCasterSources()&&
+               (!allowDeferredLens||!receiptMatchesTerrain(true)||
+                !sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)))
+                r.rejectSunVsmCasterSource();
+            terrain_->draw(r,grid,vision,groundFx_->drawsDig());
+            drawNereidLegacyWater(r,hasTerrain_);
+        }
+    }
+    // Explicit benchmark only: all surface owners have committed. Draw
+    // original ModelDraw sources exactly once; their one-shot receipts
+    // independently reject any stale geometry or unsupported overlay.
+    if(geometryGroundBenchmark()&&!tiles)
+        groundFx_->drawPrepared(r,s,time,vision,grid,*this);
+    if(geometryOnly_&&geometryTerrainBenchmark_&&geometrySurfaceBenchmark_){
+        if(roads_->active())roads_->drawPrepared(r);
+        if(shores_->active())shores_->drawPrepared(r);
+    }
+    // Late provider callbacks may have produced state after the original
+    // owner preflight. Do not retain admission if any empty-source
+    // assumption or publication revision changed during this view.
+    if(r.wantsSunVsmCasterSources()&&(!receipt||
+       receipt->revision!=sunVsmGeometryRevision_||!sunVsmFullAudience(input.viewer,vision&&!vision->empty(),r.visibilityMask())||!receiptMatchesTerrain(true)||
+       !sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)))r.rejectSunVsmCasterSource();
+    if(sunVsmActorFrame_){
+        try{
+            std::vector<uint64_t> ids;
+            const bool hasShadow=std::any_of(shadowDraws_.begin(),shadowDraws_.end(),
+                [](const auto& b){return !b.verts.empty();});
+            if(!sunVsmActorIds(input,ids)||ids!=sunVsmActorFrame_->expected||
+               !sunVsmActorFrame_->complete()||!effects_.empty()||hasShadow)r.rejectSunVsmCasterSource();
+        }catch(...){r.rejectSunVsmCasterSource();}
     }
     if(!publication.finish())
         throw std::logic_error("GameView: incomplete visual frame publication");
     if(animationLease)animationLease->commit();
+    sunVsmDeferredGuard.finished=true;
     // AIVERSE_STRATA_LOG=1: one "[strata]" line per 300 frames for STRATA on/off
     // acceptance runs (GLES/Vulkan on devices, desktop): static geometry scene
     // routing plus this frame's renderer counters. Diagnostic only.

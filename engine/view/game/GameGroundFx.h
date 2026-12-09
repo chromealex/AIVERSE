@@ -25,6 +25,7 @@
 #include "../../render/TextureCache.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/RenderDeviceLifetime.h"
+#include "../../render/SunShadowGroundSource.h"
 #include "../../game/GameData.h"
 #include "../../game/MapGrid.h"
 
@@ -135,6 +136,10 @@ public:
         return gridW_==w && gridH_==h && !invalid_;
     }
     void commitFrame(std::shared_ptr<PreparedFrame> candidate) noexcept;
+    // Explicit finite full-occupancy proof; unpublished candidate is only
+    // inspected, never drawn or retained by this receipt.
+    bool appendSunVsmBounds(render::SunVsmEnvelopeBuilder&,const render::Renderer3D&,
+        const MapGrid&,const std::shared_ptr<PreparedFrame>& candidate={})const;
     // Draws the current published snapshot; no mesh rebuild or visibility scan.
     void drawCandidate(const std::shared_ptr<PreparedFrame>& frame,
         render::Renderer3D& r,const GameScene& s,double time,
@@ -177,6 +182,7 @@ private:
         render::Mesh fill, border, rock, veins, gems, marks, road, concrete;
         bool dT = true, dD = true, dM = true, dR = true, dC = true;
         float yMin = 0, yMax = 2;
+        uint64_t sunVsmRockGeneration=0;
     };
     // Initialize a never-published staging owner. The outer init() keeps
     // the live GPU kit untouched until staging and device-idle succeed.
@@ -220,6 +226,11 @@ private:
     // currently published Mesh handles are BORROWED, never destroyed/retired.
     std::vector<render::Mesh*>* stagingJournal_ = nullptr;
     uint64_t publicationRevision_ = 1;
+    struct SunVsmGroundReceipt;
+    mutable std::shared_ptr<const SunVsmGroundReceipt> sunVsmReceipt_;
+    std::shared_ptr<SunVsmGroundReceipt> captureSunVsmGround(
+        const render::Renderer3D&,const MapGrid&,uint64_t expectedRevision)const;
+    bool submitSunVsmGround(render::Renderer3D&,const MapGrid&);
     const Rules* rules_ = nullptr;
     std::string base_;
     render::TextureCache textures_;
