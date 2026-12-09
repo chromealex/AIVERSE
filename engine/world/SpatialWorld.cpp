@@ -51,49 +51,43 @@ bool SpatialWorld::publishCopyIfCurrent(SpatialWorld&& candidate,uint64_t expect
     return true;
 }
 bool SpatialWorld::applyBoxBatch(const std::vector<BoxUpdate>& updates) {
-    constexpr size_t kMaxUpdates=4096,kMaxMemberships=262144;
+    constexpr size_t kMaxUpdates=4096,kMaxMemberships=262144,kMaxCellsPerBox=4096;
     constexpr auto limit=Fixed::fromInt(1000000);
     if(updates.size()>kMaxUpdates)return false;
     if(updates.empty())return true;
+    // Cell memberships a box occupies in the shared grid; boxes above the
+    // per-object cell budget live in its bounded oversized list (0 cells).
+    auto memberships=[&](const Bounds& box){
+        const auto lo=cell(box.min),hi=cell(box.max);
+        const int64_t nx=int64_t(hi.x)-lo.x+1,ny=int64_t(hi.y)-lo.y+1,nz=int64_t(hi.z)-lo.z+1;
+        if(nx<=0||ny<=0||nz<=0||nx>int64_t(kMaxCellsPerBox)||ny>int64_t(kMaxCellsPerBox)||nz>int64_t(kMaxCellsPerBox)||
+           nx*ny*nz>int64_t(kMaxCellsPerBox))return size_t(0);
+        return size_t(nx*ny*nz);
+    };
     std::map<uint32_t,Collider> pending;
-    std::map<Cell,std::set<uint32_t>> additions;
-    std::set<uint32_t> large;
-    std::vector<std::pair<uint32_t,std::vector<Cell>>> removals;
-    removals.reserve(updates.size());
-    size_t memberships=0;
+    size_t total=0;
     for(const auto& u:updates){
         const auto& b=u.bounds;
         if(!u.id||pending.contains(u.id)||colliderGeneration(u.id)!=u.expectedGeneration||
            triangles_.contains(u.id)||b.min.x>=b.max.x||b.min.y>=b.max.y||b.min.z>=b.max.z)return false;
         for(auto p:{b.min,b.max})
             if(p.x < -limit||p.x>limit||p.y < -limit||p.y>limit||p.z < -limit||p.z>limit)return false;
-        auto next=cells(b);
-        auto prev=u.expectedGeneration?cells(colliders_.at(u.id).bounds):std::vector<Cell>{};
-        if(next.size()+prev.size()>kMaxMemberships-memberships)return false;
-        memberships+=next.size()+prev.size();
+        const size_t next=memberships(b);
+        const size_t prev=u.expectedGeneration?memberships(colliders_.at(u.id).bounds):0;
+        if(next+prev>kMaxMemberships-total)return false;
+        total+=next+prev;
         pending.emplace(u.id,Collider{u.id,b,0});
-        if(next.empty())large.insert(u.id);
-        else for(auto key:next)additions[key].insert(u.id);
-        if(u.expectedGeneration)removals.emplace_back(u.id,std::move(prev));
     }
     // Allocate and reserve generations before changing the live maps. Global
     // generation gaps on allocation/overflow failure are harmless.
     uint64_t last=mutationVersion_;
     for(auto& [id,box]:pending){(void)id;box.generation=nextMutationVersion();last=box.generation;}
-    // No allocations in the commit phase: move preallocated map/set nodes.
-    // The existing owner exclusion prevents queries observing this phase.
-    for(const auto& [id,oldCells]:removals){
-        for(auto key:oldCells){
-            auto it=index_.find(key);
-            if(it!=index_.end()){it->second.erase(id);if(it->second.empty())index_.erase(it);}
-        }
-        oversized_.erase(id);
-        colliders_.erase(id);
+    // Commit through the shared SPATIUM grid. The existing owner exclusion
+    // prevents queries observing this phase.
+    for(const auto& [id,box]:pending){
+        index_.upsert(id,rawBounds(box.bounds));
+        colliders_.insert_or_assign(id,box);
     }
-    colliders_.merge(pending);
-    index_.merge(additions);
-    for(auto& [key,ids]:additions)index_.at(key).merge(ids);
-    oversized_.merge(large);
     mutationVersion_=last;
     return true;
 }
