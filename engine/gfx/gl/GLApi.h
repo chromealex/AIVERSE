@@ -48,6 +48,7 @@
   #define GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT 0x8A34
   #define GL_INVALID_INDEX 0xFFFFFFFFu
   #define GL_TEXTURE0 0x84C0
+  // Windows system GL/gl.h exposes only OpenGL 1.1 constants.
   #ifndef GL_MAX_TEXTURE_IMAGE_UNITS
   #define GL_MAX_TEXTURE_IMAGE_UNITS 0x8872
   #endif

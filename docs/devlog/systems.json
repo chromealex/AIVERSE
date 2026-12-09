@@ -3961,9 +3961,90 @@
           "id": "aiverse-markup",
           "title": "MARKUP — визуальные задачи агентам",
           "titleEn": "MARKUP — visual feedback for agents",
-          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; запуск в собранном клиенте и на устройствах впереди.",
-          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; runs in a packaged client and on devices are still ahead.",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту. В Debug-сборке с мостом к агенту разработчик теперь может на паузе выбрать отмеченный объект и поменять его поля с предпросмотром, принятием и откатом. Тесты проходят на Mac; далее — текущие значения полей и синхронизация истории с LivePatch, затем проверка в собранном клиенте и на устройствах.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent. In a Debug build with the agent bridge a developer can now pick the marked object while paused and change its fields with preview, accept and rollback. Tests pass on Mac; next are current field values and LivePatch history synchronization, then runs in a packaged client and on devices.",
           "status": "in-progress"
+        },
+        {
+          "id": "markup-studio-agent-run-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: история запусков агента",
+          "titleEn": "MARKUP: agent run history",
+          "text": "Локальный журнал попыток и кодов завершения существующего исполнителя, привязка к ID замечания. Явные ссылки GitHub, вердикты и квитанции нового захвата; в работе — управление хранением с контролем зависимостей.",
+          "textEn": "Local attempt and process-exit journal linked to feedback ID. Explicit GitHub references, archived verdicts and native post-exit capture receipts; dependency-aware retention controls in progress."
+        },
+        {
+          "id": "markup-inputflow-ownership",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: InputFlow и изоляция ввода",
+          "titleEn": "MARKUP: InputFlow and input ownership",
+          "text": "Перенос горячих клавиш и жестов MARKUP на общие контексты InputFlow, переназначение и отмена при потере фокуса.",
+          "textEn": "Standalone shortcuts and frame-bound drawing migrated in source; HTML5 native-owned panel gestures and verification in progress."
+        },
+        {
+          "id": "markup-studio-agent-review",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: постановка задачи агенту",
+          "titleEn": "MARKUP: reviewed agent requests",
+          "text": "Подготовка проверенного запроса из архива, явное подтверждение и существующий исполнитель Studio. Связи с задачами и PR и интеграционная проверка остаются в работе.",
+          "textEn": "Reviewed archive request, explicit confirmation and existing Studio agent runner. Task/PR links and integration validation remain pending."
+        },
+        {
+          "id": "markup-studio-standalone-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: самостоятельная история и экспорт",
+          "titleEn": "MARKUP: standalone history and export",
+          "text": "Отдельная панель без запуска игры, поиск, фильтры, просмотр сравнений и явный локальный экспорт JSON. Нативная проверка и связь с задачами агентов остаются в работе.",
+          "textEn": "Independent panel without running a game, search, filters, comparisons and explicit local JSON export. Native acceptance and agent task linking remain pending."
+        },
+        {
+          "id": "markup-studio-comparison-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: архив сравнительных кадров",
+          "titleEn": "MARKUP: archived comparison frames",
+          "text": "Отдельное маскирование финального кадра и сохранение проверенной пары изображений. Изолированное хранение проверено; нативная интеграция ожидает проверки.",
+          "textEn": "Independent final-frame redaction and reviewed pair persistence. Isolated storage verified; native integration pending."
+        },
+        {
+          "id": "markup-studio-object-outcome-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: подтверждённая история изменений объектов",
+          "titleEn": "MARKUP: verified object outcome history",
+          "text": "Нативная квитанция результата и локальное сохранение с привязкой к замечанию; сравнительные кадры и интеграционная проверка остаются в работе.",
+          "textEn": "Native outcome receipt and local feedback-linked archive; comparison frames and integration validation remain pending."
+        },
+        {
+          "id": "markup-studio-feedback-history",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: постоянная локальная история",
+          "titleEn": "MARKUP: persistent local feedback history",
+          "text": "Сохранение проверенных замечаний Game и Scene, повторное открытие, локальное удаление. История транзакций и экспорт ещё в работе.",
+          "textEn": "Save reviewed Game and Scene feedback, reopen and delete local records. Transaction history and export remain in progress."
+        },
+        {
+          "id": "markup-studio-local-object-review",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: локальный предпросмотр и откат объекта",
+          "titleEn": "MARKUP: local object preview and rollback",
+          "text": "Локальное подтверждение изменений и сравнение кадров. Проверка нативного владельца и GPU ещё впереди.",
+          "textEn": "Native local confirmation and frame comparison. Native owner and GPU acceptance remain pending."
+        },
+        {
+          "id": "markup-studio-native-provenance",
+          "status": "in-progress",
+          "target": null,
+          "title": "MARKUP: локальный контекст транзакции Studio",
+          "titleEn": "MARKUP: local Studio transaction provenance",
+          "text": "Привязка проверенного черновика к сборке, проекту и сеансу. Нативная проверка и интерфейс предпросмотра остаются в работе.",
+          "textEn": "Bind the reviewed draft to build, project and session. Native validation and preview UI remain in progress."
         },
         {
           "id": "markup-repro-bundle",
@@ -3980,8 +4061,8 @@
           "target": null,
           "title": "MARKUP: чей это пиксель — интерфейс, прозрачность, постэффекты",
           "titleEn": "MARKUP pixel ownership for UI, transparency and post effects",
-          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки. Для непрозрачных объектов на Metal владелец каждого пикселя уже определяется точно, а сам кадр при этом не меняется. Впереди интерфейс, прозрачность, постэффекты, Vulkan и проверка на устройствах.",
-          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution. For opaque objects on Metal the owner of every pixel is already found exactly, and the frame itself does not change. UI, transparency, post effects, Vulkan and device checks are still ahead."
+          "text": "Отмеченная область указывает не только на непрозрачные объекты, но и на элементы интерфейса, прозрачные материалы и вклад постобработки. Для непрозрачных объектов на Metal владелец каждого пикселя уже определяется точно, а сам кадр при этом не меняется. В работе — консервативная диагностика перекрытия интерфейсом RmlUi по фактическим командам кадра; добавляется чтение фактической альфы существующего линейного слоя UI; добавляется диагностика существующей reactive mask PRISMA для прозрачных моделей, воды и эффектов. В работе — привязка отчёта выполненных постэффектов PRISMA к кадру основной камеры. Точные ID, полный вклад в цвет и устройства ещё впереди.",
+          "textEn": "A marked region points not only to opaque objects but also to UI elements, transparent materials and the post-processing contribution. For opaque objects on Metal the owner of every pixel is already found exactly, and the frame itself does not change. In progress: conservative RmlUi overlap diagnostics from actual frame submissions; adding readback of actual alpha from the existing linear UI layer; adding diagnostics from the existing PRISMA reactive mask for translucent models, water and effects. In progress: binding the PRISMA encoded-effect report to the primary camera frame. Exact IDs, full colour contribution and device checks remain pending."
         },
         {
           "id": "markup-performance-frame",
@@ -4007,8 +4088,8 @@
           "target": null,
           "title": "MARKUP в Studio",
           "titleEn": "MARKUP in Studio",
-          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте.",
-          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client."
+          "text": "Разметка кадров в окнах Game и Scene редактора Studio, а не только в собранном Debug-клиенте. В работе — безопасный захват кадра Game с подтверждённой паузой и общей очередью захватов; добавляется HTML-разметка с нативным предпросмотром и локальным копированием; добавляется Scene с привязкой к ревизии документа и камере. В работе — безопасный контекст выбранных объектов документа, отдельно от определения владельца пикселей. Добавляется существующий GPU ID/depth проход Game с проверкой поколения ECS. В работе — отдельные идентификаторы объектов Scene в общем непрозрачном GPU проходе. Добавляется локальный инспектор отмеченных ECS-объектов Game с проверкой перекрытия RmlUi. В работе — проверяемый черновик Object LivePatch по схеме владельца; применение в HostedClient запрещено текущим контрактом. В работе — повторный захват Game на том же тике через проверяемый режим paused presentation. В работе — общая проверка локального предложения и барьер подтверждения Object Preview. В работе — явное право локального владельца Studio на Object-транзакцию и блокировка обычных кадров/возобновления.",
+          "textEn": "Frame annotation in the Studio Game and Scene windows, not only in a packaged Debug client. In progress: Game capture after acknowledged pause with a shared capture slot; adding HTML annotation with native redacted preview and local copy; adding Scene capture bound to document revision and rendered camera. In progress: bounded authored selection context, distinct from pixel ownership. Adding the existing Game GPU ID/depth pass with ECS generation validation. In progress: separate authored Scene identities in the shared opaque GPU pass. Adding a local read-only inspector for marked Game ECS objects with RmlUi overlap guards. In progress: reviewed Object LivePatch draft using registered owner schema; publication in HostedClient is excluded by the current contract. In progress: same-tick Game refresh through verified paused presentation. In progress: shared local proposal verification and Object Preview acceptance barrier. In progress: explicit local Studio owner capability for Object transactions and normal-frame/resume exclusion."
         },
         {
           "id": "markup-history-issues",

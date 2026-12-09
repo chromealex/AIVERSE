@@ -177,18 +177,47 @@ void GameClient::livePatchRelaunchStep() {
     writeReport(report);
 }
 
+bool GameClient::canAcquireStudioObjectPatch() const {
+    // Only the native HostedClient friend can explicitly request this
+    // local Studio capability. A hosted target or network/replay is not authority.
+    return platform::hostedView()&&hostCanDebug()&&hostCanStep()&&
+        canRenderPausedPresentation()&&!runtimeTextureTask_&&!livePatchAppearanceActive_;
+}
+bool GameClient::studioObjectPatchBarrier() const {
+    return sim_&&studioObjectAuthority_.permits(sim_.get(),sim_->tick(),
+        platform::hostedView()&&hostCanDebug()&&hostPaused_&&screen_==Screen::Playing&&
+        !topDownPaused()&&canRenderPausedPresentation()&&!runtimeTextureTask_&&!livePatchAppearanceActive_);
+}
+std::unique_ptr<livepatch::Adapter> GameClient::acquireStudioObjectPatch() {
+    if(!canAcquireStudioObjectPatch())return {};
+    auto adapter=makeObjectPatchAdapter(true);
+    if(!adapter||!studioObjectAuthority_.acquire(sim_.get(),sim_->tick(),true))return {};
+    return adapter;
+}
+bool GameClient::releaseStudioObjectPatch() {
+    return studioObjectPatchBarrier()&&studioObjectAuthority_.release(sim_.get(),sim_->tick(),true);
+}
+std::unique_ptr<livepatch::Adapter> GameClient::makeObjectPatchAdapter(bool studioLocal) {
+    auto* const owner=sim_.get();
+    if(!owner||!hostCanDebug())return {};
+    return std::make_unique<livepatch::ObjectPatchAdapter>(livepatch::ObjectPatchHost{owner,
+        [this,owner,studioLocal]{
+            if(sim_.get()!=owner)return false;
+            if(studioLocal)return studioObjectPatchBarrier();
+            return !platform::hostedView()&&!studioObjectAuthority_.locked()&&hostCanDebug()&&
+                hostPaused()&&pendingHostSteps_==0&&!pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();
+        },
+        [this](std::uint64_t tick,std::uint64_t checksum){
+            livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
+        }});
+}
 std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(livepatch::Kind kind) {
-    if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_)return {};
+    if(!canRenderPausedPresentation()||runtimeTextureTask_||livePatchAppearanceActive_||studioObjectAuthority_.locked())return {};
     if(kind==livepatch::Kind::Object) {
-        // Authoritative edit at the paused barrier (Stage 31): local, not playback, not hosted, same Simulation.
-        auto* const owner=sim_.get();
-        if(!hostCanDebug())return {};
-        return std::make_unique<livepatch::ObjectPatchAdapter>(livepatch::ObjectPatchHost{owner,
-            [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&
-                                !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
-            [this](std::uint64_t tick,std::uint64_t checksum){
-                livePatchObjectExpected_.emplace(tick,checksum);livePatchObjectSceneDirty_=true;
-            }});
+        // Existing Stage 31 entry remains standalone-only. Studio has a
+        // separate explicit native owner lease, never an ambient permission.
+        if(platform::hostedView())return {};
+        return makeObjectPatchAdapter(false);
     }
     if(kind==livepatch::Kind::Logic) {
         // Stage 33: live data reload (rules tuning, native module config) at the paused barrier, same host rules

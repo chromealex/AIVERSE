@@ -2,6 +2,9 @@
 #include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupReactiveReadback.h"
+#endif
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
@@ -799,6 +802,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
 #if !defined(NDEBUG)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
+    markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -873,6 +877,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
 #if !defined(NDEBUG)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
+    markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
@@ -1522,6 +1527,9 @@ void Renderer3D::renderCurrentFrameReactiveMask(
     PostProcess& post, ObjectMotionHistory& history,
     gfx::TextureHandle sceneDepth, int w, int h) {
     if (!dev_ || !sceneDepth.valid()) return;
+#if !defined(NDEBUG)
+    std::uint32_t markupWaterDraws=0;
+#endif
     struct MotionU { float current[16], previous[16], params[4]; };
     // Conservative translucent coverage: surfaces whose true motion
     // cannot be reconstructed suppress blur locally via a reactive mask.
@@ -1905,6 +1913,9 @@ void Renderer3D::renderCurrentFrameReactiveMask(
                 dev_->drawIndexed(ranged?item.waterIndexCount:item.mesh->indexCount,
                                   ranged?item.waterFirstIndex:0);
                 ++objectMotionStats_.reactiveMeshDraws;
+#if !defined(NDEBUG)
+                if(markupReactiveRequest_.valid()&&(item.flags&kDrawWaterSurface))++markupWaterDraws;
+#endif
             }
         }
         // Animated translucent current-pose silhouettes. We intentionally
@@ -2033,6 +2044,15 @@ void Renderer3D::renderCurrentFrameReactiveMask(
             ++objectMotionStats_.reactiveCallbacks;
         }
         dev_->endPass();
+#if !defined(NDEBUG)
+        if(markupReactiveRequest_.valid()&&w>0&&h>0&&
+           markupReactiveRequest_.width==std::uint32_t(w)&&markupReactiveRequest_.height==std::uint32_t(h)) {
+            const markup::ReactiveDrawCounts counts{
+                objectMotionStats_.reactiveDraws,objectMotionStats_.reactiveAnimatedDraws,
+                objectMotionStats_.reactiveMeshDraws,markupWaterDraws,objectMotionStats_.reactiveCallbacks};
+            markupReactiveResult_=markup::scheduleReactiveReadback(*dev_,markupReactiveRequest_,history.reactive,counts);
+        }
+#endif
         post.acceptMotionReactiveMask(MotionTextureInput::declared(
             history.reactive,w,h,gfx::PixelFormat::RGBA8));
         objectMotionStats_.reactiveSubmitted = true;
@@ -2598,6 +2618,9 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
 void Renderer3D::resolvePrisma() {
     if(dev_)checkGpuDevice(*dev_);
     if (!post_) {
+#if !defined(NDEBUG)
+        markupReactiveRequest_={};
+#endif
         sceneDepthConsumer_={};resolvedDepthSource_={};
         objectMotionStats_ = {};
         objectMotionStats_.reactiveCallbacksDropped =
@@ -2629,6 +2652,9 @@ void Renderer3D::resolvePrisma() {
         !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
     checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     renderObjectMotionVectors(*post);
+#if !defined(NDEBUG)
+    markupReactiveRequest_={};
+#endif
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
                 sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight(),
@@ -3348,6 +3374,13 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
     std::vector<markup::PixelOwner> owners;
     std::vector<std::uint32_t> draws;
     std::map<std::uint64_t,std::uint32_t> tokens;
+    const auto identity=[&](const auto& item)->std::optional<std::uint64_t>{
+        if(request.domain==markup::PixelOwnerDomain::AuthoredScene) {
+            if(item.markupAuthoredToken&&*item.markupAuthoredToken)return std::uint64_t(*item.markupAuthoredToken);
+            return {};
+        }
+        return item.markupEntity;
+    };
     bool meshes=false;
     for(const auto& command:commands) {
         if(command.kind==macro::SelectedOpaqueKind::Mesh) {
@@ -3358,12 +3391,13 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
         // publish hidden model owners when a custom/deformed draw is absent.
         if(command.macroMode>=2||command.surfaceRay||!canBindMacroTileModel(command))return;
         const auto& item=modelItems_[command.sourceSlot];
-        if(!item.markupEntity)continue;
-        if(std::uint32_t(*item.markupEntity)==UINT32_MAX)return;
-        if(auto t=tokens.find(*item.markupEntity);t!=tokens.end()){++draws[t->second-1];continue;}
+        const auto id=identity(item);
+        if(!id)continue;
+        if(std::uint32_t(*id)==UINT32_MAX)return;
+        if(auto t=tokens.find(*id);t!=tokens.end()){++draws[t->second-1];continue;}
         if(owners.size()>=markup::PixelOwnership::MaxOwners)return;
-        owners.push_back({request.world,*item.markupEntity});draws.push_back(1);
-        tokens.emplace(*item.markupEntity,std::uint32_t(owners.size()));
+        owners.push_back({request.world,*id});draws.push_back(1);
+        tokens.emplace(*id,std::uint32_t(owners.size()));
     }
     if(owners.empty())return;
     gfx::TextureInfo depth{};
@@ -3419,13 +3453,14 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
                     currentPipe_={};lastItem_=nullptr;return ok&&dev_->gpuHealthy();
                 }
                 const auto& item=modelItems_[command.sourceSlot];
-                const auto token=item.markupEntity?tokens.find(*item.markupEntity):tokens.end();
+                const auto id=identity(item);
+                const auto token=id?tokens.find(*id):tokens.end();
                 return bindMarkupOpaqueModel(command,token==tokens.end()?UINT32_MAX:token->second);
             });
     }
     if(encoded)markupOpaqueResult_=markup::OpaqueMetadataReadback::schedule(*dev_,
         {request.epoch,serial,std::uint32_t(w),std::uint32_t(h)},std::move(owners),meta,mainPass.depthTarget,
-        std::move(draws));
+        std::move(draws),request.domain);
 }
 #endif
 
@@ -3699,7 +3734,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         !tileInventory&&!rigidInventory&&!receiverInventory&&!macroOpaqueTilePass_&&
         !macroTemporalTracking_&&!macroSurfaceRayEnabled_&&!capture&&
-        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        !drawCallDebug_&&studioDebugMode_==0&&
+        // Scene's separate selection mask is composited after opaque replay.
+        // Authored evidence covers only main opaque depth, never that overlay.
+        (!sceneSelectionOutline_||markupOpaqueRequest_.domain==markup::PixelOwnerDomain::AuthoredScene)&&
         !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
         (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
         (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
