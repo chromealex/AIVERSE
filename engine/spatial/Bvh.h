@@ -9,6 +9,11 @@ struct BvhEntry {Id id;typename SpatialGrid<N,Id>::Bounds bounds;};
 // heuristic over centroids with an integer area proxy (deterministic, no
 // floating point); better trees for clustered or mixed-size content.
 enum class BvhBuildPolicy {Median,Sah};
+// Region classification for hierarchical culling. A classifier must be sound:
+// Outside(node) implies Outside for every box inside it, Inside(node) implies
+// non-Outside for every box inside it. An entry is visible iff its own class
+// is not Outside.
+enum class RegionClass {Outside,Partial,Inside};
 
 template<std::size_t N,class Id=uint64_t,std::size_t Width=2> class Bvh {
     static_assert(N>0&&(Width==2||Width==4||Width==8));
@@ -199,6 +204,35 @@ private:
             nearestNode(order[c].second,p,k,top);
         }
     }
+    template<class Classifier,class Visitor>
+    void visibleNode(size_t i,const Classifier& classify,Visitor& visitor)const{
+        const Node& n=nodes_[i];
+        const RegionClass c=classify(n.bounds);
+        if(c==RegionClass::Outside)return;
+        if(c==RegionClass::Inside){for(size_t j=n.begin;j<n.end;++j)visitor(entries_[j].id);return;}
+        if(!n.childCount){
+            for(size_t j=n.begin;j<n.end;++j)if(classify(entries_[j].bounds)!=RegionClass::Outside)visitor(entries_[j].id);
+            return;
+        }
+        for(size_t k=0;k<n.childCount;++k)visibleNode(n.children[k],classify,visitor);
+    }
+    template<class OldClassifier,class NewClassifier,class Visitor>
+    void deltaNode(size_t i,const OldClassifier& before,const NewClassifier& after,Visitor& visitor)const{
+        const Node& n=nodes_[i];
+        const RegionClass a=before(n.bounds),b=after(n.bounds);
+        if(a==b&&a!=RegionClass::Partial)return;
+        if(a==RegionClass::Outside&&b==RegionClass::Inside){for(size_t j=n.begin;j<n.end;++j)visitor(entries_[j].id,true);return;}
+        if(a==RegionClass::Inside&&b==RegionClass::Outside){for(size_t j=n.begin;j<n.end;++j)visitor(entries_[j].id,false);return;}
+        if(!n.childCount){
+            for(size_t j=n.begin;j<n.end;++j){
+                const bool wasVisible=a==RegionClass::Inside||(a==RegionClass::Partial&&before(entries_[j].bounds)!=RegionClass::Outside);
+                const bool isVisible=b==RegionClass::Inside||(b==RegionClass::Partial&&after(entries_[j].bounds)!=RegionClass::Outside);
+                if(wasVisible!=isVisible)visitor(entries_[j].id,isVisible);
+            }
+            return;
+        }
+        for(size_t k=0;k<n.childCount;++k)deltaNode(n.children[k],before,after,visitor);
+    }
     template<class Visitor>
     void pairNodes(size_t a,const Bvh& other,size_t b,Visitor& visitor)const{
         const auto& na=nodes_[a];const auto& nb=other.nodes_[b];
@@ -353,6 +387,21 @@ public:
         out.clear();
         visitSelfPairs([&](Id a,Id b){out.emplace_back(a,b);});
         std::sort(out.begin(),out.end());
+    }
+    // Visible entries (class != Outside); Inside subtrees are emitted without
+    // per-entry tests. Tree-dependent order.
+    template<class Classifier,class Visitor>
+    void visitVisible(const Classifier& classify,Visitor&& visitor)const{
+        if(!nodes_.empty())visibleNode(0,classify,visitor);
+    }
+    // Visibility delta between two regions over an UNCHANGED tree: calls
+    // visitor(id,true) for entries that became visible and (id,false) for
+    // entries that stopped being visible. Subtrees with the same definite
+    // class in both regions are skipped; Outside<->Inside flips emit whole
+    // ranges. Tree-dependent order.
+    template<class OldClassifier,class NewClassifier,class Visitor>
+    void visitVisibilityDelta(const OldClassifier& before,const NewClassifier& after,Visitor&& visitor)const{
+        if(!nodes_.empty())deltaNode(0,before,after,visitor);
     }
     // Integer SAH-style cost of the current (possibly refitted) tree, using
     // the area scale fixed at build. Refits that inflate nodes raise it.
