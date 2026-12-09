@@ -592,7 +592,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
     albedoS = mix(albedoS, u.rock.rgb * (0.85 + 0.3 * dn.a), rockW);
     albedoS *= (1.0 + macroV) * cavity;
 #endif
-#if TERRAIN_TIER >= 1
+)" R"(#if TERRAIN_TIER >= 1
     if (u.mode.y > 0.5) {
 #if TERRAIN_DETAIL
         float4 w = tex17.sample(s16, in.wpos.xz * u.detail.xy + u.detail.zw, bias(outB));
