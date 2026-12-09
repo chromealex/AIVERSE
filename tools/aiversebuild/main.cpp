@@ -81,6 +81,7 @@
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
 #include "tools/aiversebuild/ToolchainUtil.h"
+#include "tools/aiversebuild/WebExceptions.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -1258,6 +1259,11 @@ fs::path findEmcmake() {
 }
 
 void buildWeb(const Game& g, Options& o) {
+    // Resolve before touching generated output; always reset the cached mode.
+    std::string exceptionVars;
+    try { exceptionVars=aiverse::build::webExceptionCmakeVars(o.gameJson); }
+    catch (const std::exception& e) { die(e.what()); }
+    info("Web C++ exceptions: "+exceptionVars.substr(exceptionVars.find('=')+1));
     fs::path emcmake = findEmcmake();
     fs::path out = o.out / "web", bdir = tempDir(o) / "build" / "web";
     step("Web: иконки, PWA manifest, заставка");
@@ -1267,7 +1273,7 @@ void buildWeb(const Game& g, Options& o) {
     std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
     aiverse::build::PluginSet plugins = pluginsFor(o, "web");
     std::string pvar = " -DAIVERSE_PLUGINS_FILE=" + quote(aiverse::build::writePluginsCMake(plugins, bdir / "gen"));
-    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + packVar(o) + pvar);
+    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + packVar(o) + pvar);
     step("Web: сборка");
     mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
     fs::create_directories(out);

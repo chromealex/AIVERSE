@@ -29,10 +29,15 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
     endif()
 endif()
 project(AIVERSE VERSION 3.2.0 LANGUAGES C CXX)
+include(platform/cmake/WebExceptions.cmake)
 if(EMSCRIPTEN AND AIVERSE_BUILD_RENDERBENCH)
     # Museum model preparation, streaming and shadow baking use native background jobs.
-    add_compile_options(-pthread -fexceptions)
-    add_link_options(-pthread -fexceptions)
+    add_compile_options(-pthread)
+    add_link_options(-pthread)
+    if(NOT AIVERSE_WEB_EXCEPTIONS STREQUAL "wasm")
+        add_compile_options(-fexceptions)
+        add_link_options(-fexceptions)
+    endif()
 endif()
 # Apple ld: the same static library listed twice in a link line is harmless (CMake repeats them for dependencies)
 if(APPLE)
@@ -2894,27 +2899,7 @@ endif()
 # package / debug libraries (same build on web, iOS, Android, desktop). Simulation scripts are
 # deterministic (fx numbers, float guard in aiverse_luaconf.h); docs/scripting.md.
 # ---------------------------------------------------------------------------
-set(AIVERSE_LUA_SRC lapi.c lauxlib.c lbaselib.c lcode.c lcorolib.c lctype.c ldebug.c ldo.c ldump.c lfunc.c lgc.c
-    llex.c lmathlib.c lmem.c lobject.c lopcodes.c lparser.c lstate.c lstring.c lstrlib.c ltable.c ltablib.c
-    ltm.c lundump.c lutf8lib.c lvm.c lzio.c aiverse_lua.c)
-list(TRANSFORM AIVERSE_LUA_SRC PREPEND third_party/lua/)
-add_library(aiverse_lua STATIC ${AIVERSE_LUA_SRC})
-target_include_directories(aiverse_lua PUBLIC third_party/lua)
-set_target_properties(aiverse_lua PROPERTIES LINKER_LANGUAGE C)
-if(MSVC)
-    target_compile_options(aiverse_lua PRIVATE /W0)
-else()
-    target_compile_options(aiverse_lua PRIVATE -w)
-endif()
-# os library for the UI / meta-screen Lua (engine/ui/UiLua.cpp: clocks and dates only, the dangerous
-# functions are removed there); simulation states never open it
-target_sources(aiverse_lua PRIVATE third_party/lua/loslib.c)
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    target_compile_definitions(aiverse_lua PRIVATE LUA_USE_IOS)   # no system() on iOS
-endif()
-if(UNIX)
-    target_compile_definitions(aiverse_lua PRIVATE LUA_USE_POSIX)  # os.tmpname via mkstemp (the linker warns about tmpnam)
-endif()
+include(platform/cmake/AiverseLua.cmake)
 target_sources(aiverse_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(aiverse_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
@@ -7003,8 +6988,11 @@ if(AIVERSE_BUILD_TESTS)
         if(_aiverse_target MATCHES "^aiverse_physis_.*_tests?$")
             list(APPEND _aiverse_physis_test_targets ${_aiverse_target})
             if(EMSCRIPTEN)   # the tests catch exceptions (off by default in wasm); big grids need a growable heap
-                target_compile_options(${_aiverse_target} PRIVATE -fexceptions)
-                target_link_options(${_aiverse_target} PRIVATE -fexceptions -sALLOW_MEMORY_GROWTH=1)
+                if(NOT AIVERSE_WEB_EXCEPTIONS STREQUAL "wasm")
+                    target_compile_options(${_aiverse_target} PRIVATE -fexceptions)
+                    target_link_options(${_aiverse_target} PRIVATE -fexceptions)
+                endif()
+                target_link_options(${_aiverse_target} PRIVATE -sALLOW_MEMORY_GROWTH=1)
             endif()
         endif()
     endforeach()
