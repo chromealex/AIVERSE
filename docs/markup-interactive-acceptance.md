@@ -7,13 +7,13 @@ This is an operator procedure, not a passed result. Use the clean Debug Studio a
 From the engine checkout, select an existing external scratch directory:
 
 ```bash
-python3 -B tools/markup-prepare-acceptance.py --root /Volumes/KINGSTON/AIVERSE-builds
+python3 -B tools/markup-prepare-acceptance.py --root $BUILD_VOLUME/AIVERSE-builds
 ```
 
 Open the printed project directory in Studio. On macOS, if using the existing runner build:
 
 ```bash
-open -na /Volumes/KINGSTON/AIVERSE-builds/markup-stage12-arm64/native/apps/studio-native/AiverseStudioHTML5.app --args --project "$PROJECT"
+open -na $BUILD_VOLUME/AIVERSE-builds/markup-stage12-arm64/native/apps/studio-native/AiverseStudioHTML5.app --args --project "$PROJECT"
 ```
 
 Set PROJECT to the printed directory first. The exact application path can differ with the CMake generator. Open the Controls map and start a locally controlled game. The fixture derives from the existing client-command-controls demo, with one friendly scout at [8,8], a friendly tower at [14,8], and another tower at [21,12]. F6 selects/focuses the scout in the stock game. The deliberate authored discrepancy is scout [8,8] instead of intended [10,8]. No engine or original demo files are modified by preparation.

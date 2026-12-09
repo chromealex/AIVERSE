@@ -2614,7 +2614,7 @@ dist/assets/index-BtNDJMGk.js        2,101.72 kB │ gzip: 629.32 kB
 -- AIVERSE platform: macos
 -- Configuring done (13.8s)
 -- Generating done (5.1s)
--- Build files have been written to: /Volumes/KINGSTON/AIVERSE-test/markup-stage12-arm64/native
+-- Build files have been written to: $BUILD_VOLUME/AIVERSE-test/markup-stage12-arm64/native
 [  0%] Built target aiverse_meshoptimizer_lod
 [  0%] Built target aiverse_zstd
 [  0%] Built target aiverse_ufbx
@@ -2794,8 +2794,8 @@ Built target aiverse_markup_clip_tests
 [ 44%] Built target aiverse_voxelgame
 [100%] Built target aiverse_game
 [100%] Built target aiverse_markup_repro_tests
-Internal ctest changing into directory: /Volumes/KINGSTON/AIVERSE-test/markup-stage12-arm64/native
-Test project /Volumes/KINGSTON/AIVERSE-test/markup-stage12-arm64/native
+Internal ctest changing into directory: $BUILD_VOLUME/AIVERSE-test/markup-stage12-arm64/native
+Test project $BUILD_VOLUME/AIVERSE-test/markup-stage12-arm64/native
       Start 627: markup_session
  1/24 Test #627: markup_session ....................   Passed    0.01 sec
       Start 628: markup_ui_coverage

@@ -29,7 +29,7 @@ Owner confirmed tested revision 3774b98fb6330e5733fc7a677b70421e5fbd3b23 and foc
 
 From a clean checkout after pulling the C5E revision, reuse the existing external CMake build directory and record one current focused automated run:
 ```sh
-export BUILD_ROOT="/Volumes/KINGSTON/AIVERSE-test"
+export BUILD_ROOT="$BUILD_VOLUME/AIVERSE-test"
 python3 tools/agents/evidence.py --id markup-stage12ic5e-mac -- bash tools/markup-stage12-mac.sh --automated-only
 ```
 The repository recorder stores stdout, exit code, current SHA and SHA256 in docs/evidence/markup-stage12ic5e-mac.log.txt and docs/evidence/markup-stage12ic5e-mac.json. Inspect both, including private paths and secrets, before publishing. The runner must exit 0; a failed report must not be added as passing evidence. Reuse the native build cache, not stale binaries. The recorder requires a clean checkout, so commit reviewed evidence before rerunning strict readiness.

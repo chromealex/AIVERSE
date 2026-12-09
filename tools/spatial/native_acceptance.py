@@ -89,9 +89,12 @@ def main():
         parser.error("this Vulkan/GLES gate requires Linux")
     build = args.build_dir.expanduser().resolve()
     if platform.system() == "Darwin":
-        volume = Path(os.environ.get("BUILD_VOLUME", "/Volumes/KINGSTON")).resolve()
+        volume_env = os.environ.get("BUILD_VOLUME")
+        if not volume_env:
+            parser.error("set BUILD_VOLUME to the mounted Mac build volume")
+        volume = Path(volume_env).resolve()
         if not volume.is_dir() or not volume.is_mount() or volume not in build.parents:
-            parser.error("Mac build directory must be on the mounted BUILD_VOLUME (default /Volumes/KINGSTON)")
+            parser.error("Mac build directory must be on the mounted BUILD_VOLUME ")
     head = git("rev-parse", "HEAD")
     if args.require_sha and head != git("rev-parse", args.require_sha):
         parser.error("HEAD differs from required SHA")
