@@ -1,10 +1,12 @@
 #pragma once
+#include "WebShaderSource.h"
 // Continuous authored/normal-derived height on the existing analytic PBR permutation.
 #include "MacroAnalyticShaders.h"
 #include "MacroReliefGpu.h"
 
 namespace aiverse::render::macro {
-inline constexpr const char* kHeightReliefGlsl=R"GLSL(
+AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kHeightReliefGlsl, "// The full-resolution linear red channel represents signed metres:",
+    R"GLSL(
 uniform highp sampler2D tex13;
 float macroHeightTexel(highp sampler2D heightTex,ivec2 cell,ivec2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
@@ -193,7 +195,11 @@ MacroRayHit macroTraceHeight(vec3 position,vec3 normal,vec2 uv,
     result.visibility=fade;
     return result;
 }
-)GLSL";
+)GLSL");
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kHeightReliefMsl="";
+#else
 inline constexpr const char* kHeightReliefMsl=R"MSL(
 float macroHeightTexel(texture2d<float> heightTex,int2 cell,int2 size,float bound,float encoding) {
     // Traversal starts in [-1,size) and advances at most 64 cells;
@@ -383,8 +389,12 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
     return result;
 }
 )MSL";
+#endif
 
 inline bool injectHeightReliefShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectAnalyticShaders(g,m,buildMsl))return false;

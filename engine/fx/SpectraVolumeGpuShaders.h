@@ -2,6 +2,11 @@
 #pragma once
 #include <string>
 namespace aiverse::spectra::volume::shaders {
+// WebGL has no compute backend; do not materialize GPU-only sources.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kBody="";
+inline const std::string kMetalSource{},kGLSLSource{};
+#else
 inline constexpr const char* kBody=R"VOL(uint indexOf(int3 p,int n){return uint((p.z*n+p.y)*n+p.x);}
 bool fluid(int3 p,int n MASK_ARG){
     if(p.x<0||p.y<0||p.z<0||p.x>=n||p.y>=n||p.z>=n)return false;
@@ -148,6 +153,7 @@ layout(std140,set=0,binding=8) uniform Params {uint4 meta;float4 originCell,deca
 
 #define MAKE_CELL(a,b) Cell(a,b)
 )GLSL")+kBody;
+#endif
 inline const char* const kMetal=kMetalSource.c_str();
 inline const char* const kGLSL=kGLSLSource.c_str();
 }

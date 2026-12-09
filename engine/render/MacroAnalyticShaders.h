@@ -1,11 +1,13 @@
 #pragma once
+#include "WebShaderSource.h"
 #include "MacroAnalytic.h"
 #include "MacroCrystalShaders.h"
 #include "MacroAppearanceShaders.h"
 #include "SurfaceGBuffer.h"
 
 namespace aiverse::render::macro {
-inline const std::string kAnalyticGlsl=std::string(R"GLSL(
+AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kAnalyticGlslPrefix,
+    R"GLSL(
 struct MacroRayHit {
     vec3 position;
     vec3 normal, supportTangent;
@@ -82,7 +84,9 @@ vec3 macroFacetNormal(uint plane){
     if(plane==3u)return vec3(0.0,-0.8,0.6);
     return vec3(0.0,0.0,1.0);
 }
-)GLSL")+kCrystalGlsl+R"GLSL(
+)GLSL");
+AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kAnalyticGlslCrystal,
+    R"GLSL(
 bool macroCrystalHit(uint grainLayout,vec3 q,vec3 d,float minRay,float maxRay,uint seed,ivec2 cell,bool last,out MacroCrystalInterval best){
     return macroCrystalShapeHit(grainLayout,q,d,minRay,maxRay,
         0.82+0.10*macroRandom(seed,cell,12u),0.24+0.12*macroRandom(seed,cell,13u),last,best);
@@ -301,7 +305,9 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     }
     return 1.0-strength*angle*occlusion;
 }
-)GLSL" R"GLSL(MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
+)GLSL");
+AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the existing normal-map result from the source normal's frame",
+    R"GLSL(MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
     vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength,highp sampler2D supportTex,vec2 normalOptions
@@ -570,7 +576,13 @@ vec3 macroGrainAlbedo(vec3 base,MacroRayHit hit,vec2 du,vec2 dv,
     vec3 grainTint=base+min(base,vec3(1.0)-base)*tint*detail.x;
     return mix(chart,mix(grainField,grainTint,pigment.y),pigment.x*hit.visibility);
 }
-)GLSL";
+)GLSL");
+inline const std::string kAnalyticGlsl=std::string(kAnalyticGlslPrefix)+kCrystalGlsl+
+    kAnalyticGlslCrystal+kAnalyticGlslTrace;
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline const std::string kAnalyticMsl;
+#else
 inline const std::string kAnalyticMsl=std::string(R"MSL(
 struct MacroRayHit {
     float3 position;
@@ -1137,6 +1149,7 @@ float3 macroGrainAlbedo(float3 base,MacroRayHit hit,float2 du,float2 dv,
     return mix(chart,mix(grainField,grainTint,pigment.y),pigment.x*hit.visibility);
 }
 )MSL";
+#endif
 
 inline void replaceAnalyticTail(std::string& text,size_t from,std::string_view old,
                                 std::string_view next) {
@@ -1192,6 +1205,9 @@ inline bool analyticMslDepthOutput(std::string& m) {
 }
 
 inline bool injectAnalyticShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     if(fs.find("macroTraceGrains")!=std::string::npos||(buildMsl && msl.find("macroTraceGrains")!=std::string::npos))return false;
     std::string g=fs,m;
     if(buildMsl)m=msl;

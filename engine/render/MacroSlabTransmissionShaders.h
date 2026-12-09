@@ -65,6 +65,10 @@ bool macroSlabTransmission(mat4 vp,vec3 depthConvention,vec3 position,vec3 norma
     return (!any(isnan(transmitted))&&!any(isinf(transmitted)));
 }
 )GLSL";
+// The slab Metal text is not an input to GLSL generation.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSlabMsl="";
+#else
 inline constexpr const char* kSlabMsl=R"MSL(
 struct MacroSlabU {float4 layer,absorption;};
 float macroSlabFresnel(float ior,float cosine){
@@ -127,8 +131,12 @@ bool macroSlabTransmission(texture2d<float> sceneColor,sampler colorSampler,dept
     return all(isfinite(transmitted));
 }
 )MSL";
+#endif
 
 inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl,bool buildMsl){
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Fail closed without modifying either source.
+#endif
     if(fs.find("macroSlabTransmission")!=std::string::npos||(buildMsl&&msl.find("macroSlabTransmission")!=std::string::npos))return false;
     std::string g=fs,m;
     if(buildMsl)m=msl;

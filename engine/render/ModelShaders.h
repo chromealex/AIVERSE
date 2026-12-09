@@ -42,6 +42,7 @@
 #include "GiDynamicShaders.h"
 #include "ReflectionProbeShaders.h"
 #include "ModelEnvironmentShaders.h"
+#include "WebShaderSource.h"
 
 #include <string>
 
@@ -140,7 +141,7 @@ namespace aiverse::render::shaders {
 
 // ---------------------------------------------------------------- GLSL
 
-inline const char* kModelVS =
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelVS, "// SG_VERTEX",
     AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
     "#if defined(PROBES)\n" AIVERSE_GLSL_PROBES "#endif\n"
     R"(
@@ -214,9 +215,19 @@ void main() {
 #endif
     gl_Position = u_viewProj * wp;
 }
-)";
+)");
 
-inline const char* kModelFS =
+// These are source ABI, not removable documentation. Shader Graph and
+// Subsurface use SG_*, MACRO particle mix uses Actor aperture, and MACRO
+// slab transmission / GBuffer indirect diffuse use the inline lit marker.
+inline constexpr std::array<std::string_view,4> kModelFragmentCommentAnchors{
+    "// SG_COLOR",
+    "// SG_SURFACE",
+    "// Actor aperture: dissolve only fragments strictly closer than the actor.",
+    "// lit material"
+};
+
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelFS, kModelFragmentCommentAnchors,
     "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS_AT("U5", "tex9") AIVERSE_GLSL_TRACE_AT("tex10") AIVERSE_GLSL_SSR_AT("tex11", "tex12") AIVERSE_GLSL_DYNAMIC_GI
     R"(
 uniform mediump sampler2D tex1;
@@ -839,9 +850,9 @@ void main() {
     o_color = vec4(AIVERSE_HDR != 0 ? col : (u_groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * v_tint.a);
 #endif
 }
-)";
+)");
 
-inline const char* kModelShadowVS =
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowVS, "// SG_VERTEX",
     AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
     R"(
 out vec2 v_uv;
@@ -859,9 +870,9 @@ void main() {
     v_nrm=mat3(cross(c1,c2),cross(c2,c0),cross(c0,c1))*n*(dot(c0,cross(c1,c2))<0.0?-1.0:1.0);
     gl_Position = u_lightViewProj * (I.model * p);
 }
-)";
+)");
 
-inline const char* kModelShadowFS =
+AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowFS, "// SG_COLOR",
     AIVERSE_GLSL_MODEL_BLOCKS
     R"(
 uniform mediump sampler2D tex1;
@@ -887,7 +898,7 @@ void main() {
     if (base.a < m_misc.x) discard;
 #endif
 }
-)";
+)");
 
 // ---------------------------------------------------------------- MSL
 

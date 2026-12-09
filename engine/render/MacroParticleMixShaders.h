@@ -50,6 +50,9 @@ float particleCoverage(MIX_F2 uv, MIX_F4 params, float vertexAlpha, float grainA
 // Reuse native grain intersection, including the composite height substrate. A second
 // namespace is needed only if the two native shader permutations have incompatible ABIs.
 inline std::string particleOwnerKernel(bool metal,bool composite){
+#if defined(__EMSCRIPTEN__)
+    if(metal)return {}; // No Metal source on Web.
+#endif
     std::string common=metal?kAppearanceMsl:kAppearanceGlsl;
     common=common.substr(common.find("bool macroFinite2"),common.find("float macroNoise")-common.find("bool macroFinite2"));
     const auto& analytic=metal?kAnalyticMsl:kAnalyticGlsl;
@@ -70,6 +73,9 @@ inline std::string particleOwnerKernel(bool metal,bool composite){
 inline bool injectParticleMix(std::string& vertex,std::string& fragmentGlsl,std::string& metalSource,
                               unsigned side,unsigned nativeMode,unsigned ownerMode,
                               unsigned nativeLayout,unsigned ownerLayout,bool buildMsl){
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false;
+#endif
     std::string vs=vertex,fs=fragmentGlsl,msl;
     if(buildMsl)msl=metalSource;
     const auto replace=[](std::string& s,const char* old,const std::string& value){

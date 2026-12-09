@@ -1,9 +1,11 @@
 #pragma once
+#include "WebShaderSource.h"
 // Shared positive-ray union of the existing continuous height and grain kernels.
 #include "MacroReliefShaders.h"
 
 namespace aiverse::render::macro {
-inline constexpr const char* kCompositeGlsl=R"GLSL(
+AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kCompositeGlsl,
+    R"GLSL(
 bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height) {
     float encoding=bound<0.0?0.0:1.0;bound=abs(bound);
     vec2 lattice=uv*vec2(size);
@@ -32,7 +34,11 @@ MacroRayHit macroTraceComposite(vec3 position,vec3 normal,vec2 uv,
     return macroTraceGrains(position,normal,uv,dx,dy,ux,uy,eye,front,baseDepth,
         viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,supportTex,normalOptions,heightTex,substrate,heightRange);
 }
-)GLSL";
+)GLSL");
+// WebGL has no Metal backend; keep the source interface without its payload.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kCompositeMsl="";
+#else
 inline constexpr const char* kCompositeMsl=R"MSL(
 bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height) {
     float encoding=bound<0.0f?0.0f:1.0f;bound=abs(bound);
@@ -65,6 +71,7 @@ MacroRayHit macroTraceComposite(float3 position,float3 normal,float2 uv,
         viewProj,metric,keys,grain,shape,view,sunDirection,shadowStrength,supportTex,supportSampler,normalOptions,heightTex,substrate,heightRange);
 }
 )MSL";
+#endif
 
 // Reuse the calibrated pigment and tangent slopes below a chart texel.
 // Integer rotations keep both bands periodic across repeated charts. The
@@ -123,6 +130,9 @@ inline std::string sedimentFacetSource(bool metal) {
 }
 
 inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool buildMsl) {
+#if defined(__EMSCRIPTEN__)
+    if(buildMsl)return false; // Unsupported backend; do not mutate sources.
+#endif
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectAnalyticShaders(g,m,buildMsl))return false;
