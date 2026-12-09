@@ -5,6 +5,7 @@
 // changed geometry on publication. It removes per-ray O(all triangles) scans.
 #pragma once
 #include "GiChunkedGeometry.h"
+#include "../spatial/SpatialPredicates.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -184,21 +185,12 @@ private:
         return max3(xyz(t.a),max3(xyz(t.b),xyz(t.c)));
     }
     static bool box(const GiGpuBvhNode& node,float3 origin,float3 direction,float maxDist) {
-        float lo=0, hi=maxDist;
-        for(int k=0;k<3;++k) {
-            const float p=axis(origin,k),d=axis(direction,k);
-            const float mn=axis(xyz(node.lo),k),mx=axis(xyz(node.hi),k);
-            if(std::abs(d)<1e-10f) {
-                if(p<mn || p>mx)return false;
-                continue;
-            }
-            float t0=(mn-p)/d, t1=(mx-p)/d;
-            if(t0>t1)std::swap(t0,t1);
-            lo=std::max(lo,t0);
-            hi=std::min(hi,t1);
-            if(lo>hi)return false;
-        }
-        return true;
+        return aiverse::spatial::rayAabbDirect(
+            std::array<float,3>{node.lo.x,node.lo.y,node.lo.z},
+            std::array<float,3>{node.hi.x,node.hi.y,node.hi.z},
+            std::array<float,3>{origin.x,origin.y,origin.z},
+            std::array<float,3>{direction.x,direction.y,direction.z},
+            maxDist,1e-10f);
     }
     uint32_t makeNode(uint32_t first,uint32_t count,uint32_t depth,
                       std::vector<uint32_t>* sourceOrder=nullptr) {

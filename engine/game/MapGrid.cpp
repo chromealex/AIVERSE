@@ -500,32 +500,18 @@ std::vector<uint16_t> RoadGraph::path(World& w, int from, int to) const {
 
 void SpatialHash::reset(int worldW, int worldH, int cellSize) {
     if (surf) {
-        const size_t n = size_t(surf->bucketCount());
-        if (buckets.size() != n) { buckets.assign(n, {}); used.clear(); }
-        for (int32_t i : used) buckets[size_t(i)].clear();
-        used.clear();
+        resetBuckets(size_t(surf->bucketCount()));
         return;
     }
-    cell = cellSize;
-    w = (worldW + cell - 1) / cell + 1;
-    h = (worldH + cell - 1) / cell + 1;
-    if (buckets.size() != size_t(w * h)) { buckets.assign(size_t(w * h), {}); used.clear(); }
-    for (int32_t i : used) buckets[size_t(i)].clear();
-    used.clear();
+    resetPlanar(worldW, worldH, cellSize);
 }
 
 void SpatialHash::insert(Entity e, Vec3 p) {
     if (surf) {
-        const int i = surf->bucketOf(p);
-        auto& b = buckets[size_t(i)];
-        if (b.empty()) used.push_back(i);
-        b.push_back(e);
+        insertBucket(size_t(surf->bucketOf(p)), e);
         return;
     }
-    int x = std::clamp(int(p.x.floorInt()) / cell, 0, w - 1), y = std::clamp(int(p.z.floorInt()) / cell, 0, h - 1);
-    auto& b = buckets[size_t(y * w + x)];
-    if (b.empty()) used.push_back(y * w + x);
-    b.push_back(e);
+    insertPlanar(e, p.x.floorInt(), p.z.floorInt());
 }
 
 } // namespace aiverse::game

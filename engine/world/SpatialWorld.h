@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/core/Fixed.h"
+#include "engine/spatial/Spatial.h"
 #include <map>
 #include <set>
 #include <vector>
@@ -21,7 +22,7 @@ struct Hit { bool hit=false; uint32_t id=0; Fixed fraction=1_fx; Vec3 normal{}; 
 // Sparse cells; very large colliders use a bounded overflow list instead of filling millions of cells.
 class SpatialWorld {
 public:
-    explicit SpatialWorld(int cellSize=32): cellSize_(cellSize>0?cellSize:32) {}
+    explicit SpatialWorld(int cellSize=32): cellSize_(cellSize>0?cellSize:32), index_(int64_t(cellSize_)*Fixed::kOne) {}
     bool add(Collider collider);
     bool addTriangle(uint32_t id,Triangle triangle);
     // True when addTriangle(nonzero id, triangle) would accept it.
@@ -48,13 +49,13 @@ public:
     const std::map<uint32_t,Collider>& colliders() const { return colliders_; }
     Cell cell(Vec3 point) const;
 private:
-    std::vector<Cell> cells(Bounds bounds) const;
+    using Index=lib::algorithms::OrderedSpatialGrid<3,uint32_t>;
+    static Index::Bounds rawBounds(Bounds bounds);
     static uint64_t nextMutationVersion();
     uint64_t mutationVersion_=0;
     int cellSize_;
     std::map<uint32_t,Collider> colliders_;
-    std::map<Cell,std::set<uint32_t>> index_;
-    std::set<uint32_t> oversized_;
+    Index index_; // derived bounds/memberships; colliders_ remains the owner
     std::map<uint32_t,Triangle> triangles_;
 };
 // Presentation origin only: subtract in Fixed before converting to float. Simulation never rebases.

@@ -6496,7 +6496,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/algorithms/Spatial.h",
+      "source": "engine/spatial/Spatial.h",
       "keywords": [
         "spatial",
         "grid",
@@ -6525,7 +6525,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/algorithms/Spatial.h",
+      "source": "engine/spatial/Spatial.h",
       "keywords": [],
       "contentPackages": []
     },

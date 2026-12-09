@@ -31,7 +31,7 @@ private:
             }
             if(fits&&(child.min!=parent.min||child.max!=parent.max)){
                 auto next=nodes_[index].children[slot];
-                if(!next){Node fresh{child};fresh.parent=index;fresh.slot=slot;if(free_.empty()){next=nodes_.size();nodes_.push_back(std::move(fresh));}else{next=free_.back();free_.pop_back();nodes_[next]=std::move(fresh);}nodes_[index].children[slot]=next;}
+                if(!next){Node fresh{};fresh.bounds=child;fresh.parent=index;fresh.slot=slot;if(free_.empty()){next=nodes_.size();nodes_.push_back(std::move(fresh));}else{next=free_.back();free_.pop_back();nodes_[next]=std::move(fresh);}nodes_[index].children[slot]=next;}
                 insert(next,id,b,depth+1);return;
             }
         }
@@ -43,7 +43,7 @@ private:
         for(auto child:n.children)if(child)visit(child,b,out);
     }
 public:
-    explicit SpatialTree(Bounds root,size_t depth=16):depth_(depth){validate(root);if(depth>64)throw std::invalid_argument("tree depth");nodes_.push_back(Node{root});}
+    explicit SpatialTree(Bounds root,size_t depth=16):depth_(depth){validate(root);if(depth>64)throw std::invalid_argument("tree depth");Node fresh{};fresh.bounds=root;nodes_.push_back(std::move(fresh));}
     void upsert(Id id,Bounds b){
         validate(b);if(!contains(nodes_[0].bounds,b))throw std::invalid_argument("outside tree root");
         erase(id);entries_.emplace(id,b);insert(0,id,b,0);
@@ -61,7 +61,7 @@ public:
         return true;
     }
     void query(Bounds b,std::vector<Id>& out)const{validate(b);out.clear();visit(0,b,out);std::sort(out.begin(),out.end());}
-    void clear(){auto root=nodes_[0].bounds;nodes_.clear();entries_.clear();locations_.clear();free_.clear();nodes_.push_back(Node{root});}
+    void clear(){auto root=nodes_[0].bounds;nodes_.clear();entries_.clear();locations_.clear();free_.clear();Node fresh{};fresh.bounds=root;nodes_.push_back(std::move(fresh));}
     size_t activeNodeCount()const{return nodes_.size()-free_.size();}
     size_t allocatedNodeCount()const{return nodes_.size();}
     size_t size()const{return entries_.size();}

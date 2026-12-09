@@ -4412,12 +4412,26 @@ if(AIVERSE_BUILD_STRATA)
             add_executable(aiverse_strata_vulkan_kernel_tests
                 tests/render/strata_vulkan_kernel.cpp)
             target_link_libraries(aiverse_strata_vulkan_kernel_tests PRIVATE
-                aiverse_strata_gpu_culling aiverse_gfx_vulkan aiverse_zstd_dec)
+                aiverse_strata_render_routing aiverse_strata_gpu_culling aiverse_gfx_vulkan aiverse_zstd_dec)
             add_test(NAME strata_vulkan_compile
                 COMMAND aiverse_strata_vulkan_kernel_tests --compile-only)
             add_test(NAME strata_vulkan_kernel
                 COMMAND aiverse_strata_vulkan_kernel_tests)
             set_tests_properties(strata_vulkan_kernel PROPERTIES SKIP_RETURN_CODE 77)
+            option(AIVERSE_SPATIUM_VULKAN_OWNER_TESTS "Require native Vulkan SPATIUM owner acceptance" OFF)
+            if(AIVERSE_SPATIUM_VULKAN_OWNER_TESTS)
+                add_test(NAME strata_vulkan_spatium_owner
+                    COMMAND aiverse_strata_vulkan_kernel_tests --require-spatium)
+                set_tests_properties(strata_vulkan_spatium_owner PROPERTIES
+                    LABELS "STRATA;SPATIUM;GPU;Vulkan" TIMEOUT 180 RUN_SERIAL TRUE)
+            endif()
+            option(AIVERSE_SPATIUM_VULKAN_CALIBRATION_TESTS "Require physical Vulkan complete-batch calibration acceptance" OFF)
+            if(AIVERSE_SPATIUM_VULKAN_CALIBRATION_TESTS)
+                add_test(NAME strata_vulkan_spatium_calibration
+                    COMMAND aiverse_strata_vulkan_kernel_tests --require-spatium-calibration)
+                set_tests_properties(strata_vulkan_spatium_calibration PROPERTIES
+                    LABELS "STRATA;SPATIUM;GPU;Vulkan;Performance" TIMEOUT 300 RUN_SERIAL TRUE)
+            endif()
         endif()
         add_executable(aiverse_strata_render_routing_tests
             tests/render/strata_render_routing.cpp)
@@ -4477,7 +4491,17 @@ if(AIVERSE_BUILD_STRATA)
             tests/render/strata_metal_parity.cpp
             $<TARGET_OBJECTS:aiverse_runtime>)
         target_link_libraries(aiverse_strata_metal_parity PRIVATE
-            aiverse_runtime aiverse_strata_gpu_culling aiverse_strata_gpu_scene)
+            aiverse_runtime aiverse_strata_render_routing aiverse_strata_gpu_culling aiverse_strata_gpu_scene)
+        add_test(NAME strata_metal_spatium_parity COMMAND aiverse_strata_metal_parity)
+        set_tests_properties(strata_metal_spatium_parity PROPERTIES
+            LABELS "STRATA;SPATIUM;GPU;METAL" TIMEOUT 180 RUN_SERIAL TRUE)
+        option(AIVERSE_SPATIUM_METAL_ICB_PROBE_TESTS "Require native Metal SPATIUM ICB raster probe" OFF)
+        if(AIVERSE_SPATIUM_METAL_ICB_PROBE_TESTS)
+            add_test(NAME strata_metal_spatium_icb_probe COMMAND aiverse_strata_metal_parity)
+            set_tests_properties(strata_metal_spatium_icb_probe PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_ICB_PROBE=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB" TIMEOUT 240 RUN_SERIAL TRUE)
+        endif()
         # Stage 17.4: opt-in native Metal GPU per-node temporal mask parity.
         # Three consecutive frames, asynchronously checked against CPU LOD.
         add_executable(aiverse_strata_metal_temporal
@@ -4492,7 +4516,33 @@ if(AIVERSE_BUILD_STRATA)
             $<TARGET_OBJECTS:aiverse_runtime>)
         target_link_libraries(aiverse_strata_metal_raster_parity PRIVATE
             aiverse_runtime aiverse_strata_render_routing
-            aiverse_strata_gpu_scene)
+            aiverse_strata_gpu_scene aiverse_strata_gpu_culling)
+        option(AIVERSE_SPATIUM_METAL_PBR_PROBE_TESTS "Require native Renderer3D Metal SPATIUM PBR ICB parity" OFF)
+        if(AIVERSE_SPATIUM_METAL_PBR_PROBE_TESTS)
+            add_test(NAME strata_metal_spatium_pbr_probe COMMAND aiverse_strata_metal_raster_parity)
+            set_tests_properties(strata_metal_spatium_pbr_probe PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+            add_test(NAME strata_metal_spatium_pbr_multi COMMAND aiverse_strata_metal_raster_parity)
+            set_tests_properties(strata_metal_spatium_pbr_multi PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_MULTI=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-multi"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+            add_test(NAME strata_metal_spatium_pbr_batched COMMAND aiverse_strata_metal_raster_parity)
+            set_tests_properties(strata_metal_spatium_pbr_batched PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_BATCHED=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-batched"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+            add_test(NAME strata_metal_spatium_pbr_mixed_generic COMMAND aiverse_strata_metal_raster_parity)
+            set_tests_properties(strata_metal_spatium_pbr_mixed_generic PROPERTIES
+                ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_BATCHED=1;AIVERSE_SPATIUM_METAL_MIXED_GENERIC=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_GPU_AUTHORED_DRAWS=1;AIVERSE_GPU_ICB_RIGID=0;AIVERSE_GPU_ICB_LOD=off;AIVERSE_GPU_TWO_PASS_HIZ=off;AIVERSE_GPU_ICB_MIN_COMMANDS=2;AIVERSE_BATCH_AUTO=0;AIVERSE_GPU_ICB_ADAPTIVE=0;AIVERSE_ADAPTIVE_DRAW_GROUPS=0;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-mixed-generic"
+                LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR" TIMEOUT 240 RUN_SERIAL TRUE)
+            option(AIVERSE_SPATIUM_METAL_PBR_COST_TESTS "Collect paired native Metal whole-frame timing after strict PBR parity" OFF)
+            if(AIVERSE_SPATIUM_METAL_PBR_COST_TESTS)
+                add_test(NAME strata_metal_spatium_pbr_cost COMMAND aiverse_strata_metal_raster_parity)
+                set_tests_properties(strata_metal_spatium_pbr_cost PROPERTIES
+                    ENVIRONMENT "AIVERSE_SPATIUM_METAL_PBR_PROBE=1;AIVERSE_SPATIUM_METAL_PBR_BATCHED=1;AIVERSE_SPATIUM_METAL_PBR_COST=1;AIVERSE_EXPERIMENTAL_METAL_ICB=1;AIVERSE_GPU_ENCODED_ICB=1;AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=strata-raster-cost"
+                    LABELS "STRATA;SPATIUM;GPU;METAL;ICB;PBR;PERF" TIMEOUT 240 RUN_SERIAL TRUE)
+            endif()
+        endif()
         # Stage 12: actual Renderer3D 2-view pixel and shadow Depth32Float
         # parity, using the SAME GlobalGeometryPool and no extra draw owner.
         add_executable(aiverse_strata_metal_depth_multiview_parity
@@ -5312,6 +5362,15 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_spectrafx_functional_volume_test tests/spectrafx_functional_volume_test.cpp)
     target_include_directories(aiverse_spectrafx_functional_volume_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_spectrafx_functional_volume_test PRIVATE aiverse_fx)
+    # #340: ARM64 GCC Release aborts even on pre-SPATIUM main with FP
+    # contraction enabled. Keep the full oracle and -O3, but use separate
+    # floating-point operations for this test translation unit only.
+    # This is a targeted toolchain workaround, not a proven root-cause fix.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+        target_compile_options(aiverse_spectrafx_functional_volume_test PRIVATE
+            "$<$<CONFIG:Release>:-ffp-contract=off>")
+    endif()
     add_test(NAME spectrafx_functional_volume COMMAND aiverse_spectrafx_functional_volume_test)
     set_tests_properties(spectrafx_functional_volume PROPERTIES LABELS "SpectraFX")
 endif()
@@ -6641,6 +6700,79 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CA
         LABELS "NEREID;LENS;PRISMA;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
         ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
+endif()
+
+# SPATIUM flat GPU query: native RHI acceptance against CPU oracle.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    # Register historical standalone regressions as ordinary native CTests.
+    # This also makes the unified root runner discover them.
+    add_executable(aiverse_spatium_base_tests tests/libraries/spatium.cpp)
+    target_include_directories(aiverse_spatium_base_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_base_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_base COMMAND aiverse_spatium_base_tests)
+    set_tests_properties(spatium_base PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
+    if(TARGET aiverse_world)
+        add_executable(aiverse_spatium_collision_tests tests/libraries/spatium_collision.cpp)
+        target_include_directories(aiverse_spatium_collision_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_spatium_collision_tests PRIVATE aiverse_world)
+        target_compile_features(aiverse_spatium_collision_tests PRIVATE cxx_std_20)
+        add_test(NAME spatium_collision COMMAND aiverse_spatium_collision_tests)
+        set_tests_properties(spatium_collision PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
+    endif()
+    foreach(_spatium_fixture IN ITEMS
+        budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
+        morton_maintenance performance_router quantized_bvh temporal_visibility terrain_selection terraweave water_bvh wide_bvh
+        morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
+        morton_batch_workload morton_batch_trial_budget device_background_budget
+        metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
+        presentation_work_budget ddgi_cell_range)
+        add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
+        target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
+        set(_spatium_test_name spatium_${_spatium_fixture})
+        if(_spatium_fixture STREQUAL "morton_snapshot")
+            set(_spatium_test_name spatium_morton_snapshot_policy)
+        endif()
+        add_test(NAME ${_spatium_test_name} COMMAND aiverse_spatium_${_spatium_fixture}_tests)
+        set_tests_properties(${_spatium_test_name} PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
+    endforeach()
+    # Timings are diagnostic measurements, not fixed speedup thresholds.
+    add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
+    target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_performance_bench PRIVATE cxx_std_20)
+    add_test(NAME spatium_performance_bench COMMAND aiverse_spatium_performance_bench)
+    set_tests_properties(spatium_performance_bench PROPERTIES LABELS "SPATIUM;Performance" TIMEOUT 180 RUN_SERIAL TRUE)
+    add_executable(aiverse_spatium_gpu_contract tests/libraries/spatium_gpu_contract.cpp)
+    target_include_directories(aiverse_spatium_gpu_contract PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_gpu_contract PRIVATE cxx_std_20)
+    add_test(NAME spatium_gpu_contract COMMAND aiverse_spatium_gpu_contract)
+    set_tests_properties(spatium_gpu_contract PROPERTIES LABELS "SPATIUM")
+    if(AIVERSE_PLATFORM STREQUAL "macos")
+        option(AIVERSE_SPATIUM_METAL_GPU_TESTS "Build native Metal SPATIUM parity runner" OFF)
+        if(AIVERSE_SPATIUM_METAL_GPU_TESTS)
+            add_executable(aiverse_spatium_gpu_metal tests/render/spatium_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            target_include_directories(aiverse_spatium_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+            target_compile_features(aiverse_spatium_gpu_metal PRIVATE cxx_std_20)
+            set_source_files_properties(tests/render/spatium_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+            target_link_libraries(aiverse_spatium_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            add_test(NAME spatium_gpu_metal COMMAND aiverse_spatium_gpu_metal)
+            set_tests_properties(spatium_gpu_metal PROPERTIES LABELS "SPATIUM;GPU;METAL" TIMEOUT 90 SKIP_RETURN_CODE 77)
+        endif()
+    endif()
+    if(AIVERSE_VULKAN AND AIVERSE_PLATFORM STREQUAL "linux")
+        add_executable(aiverse_spatium_gpu_vulkan tests/render/spatium_gpu_vulkan.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+        target_link_libraries(aiverse_spatium_gpu_vulkan PRIVATE aiverse_runtime)
+        add_test(NAME spatium_gpu_vulkan COMMAND aiverse_spatium_gpu_vulkan)
+        set_tests_properties(spatium_gpu_vulkan PROPERTIES LABELS "SPATIUM;GPU;Vulkan" TIMEOUT 90 SKIP_RETURN_CODE 77)
+    endif()
+    if(AIVERSE_PLATFORM STREQUAL "linux")
+        add_executable(aiverse_spatium_gpu_gles tests/render/spatium_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        target_include_directories(aiverse_spatium_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_spatium_gpu_gles PRIVATE aiverse_engine EGL GLESv2)
+        target_compile_features(aiverse_spatium_gpu_gles PRIVATE cxx_std_20)
+        add_test(NAME spatium_gpu_gles COMMAND aiverse_spatium_gpu_gles)
+        set_tests_properties(spatium_gpu_gles PROPERTIES LABELS "SPATIUM;GPU;GLES" TIMEOUT 90 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    endif()
 endif()
 
 # Native EGL production GLDevice compute acceptance. ES3.0/WebGL2 are not

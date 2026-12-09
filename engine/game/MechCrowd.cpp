@@ -19,8 +19,8 @@ void GameCore::mechSeparation(Simulation& sim, const std::vector<Fixed>& weight,
     w.each<Mobile, Unit, Transform>([&](Entity e, Mobile&, Unit& u, Transform& tr) {
         if (u.flags & kUnitOffMap) return;
         const UnitType& t = rules_.types[u.type];
-        const int bx = std::clamp(int(tr.prevPos.x.floorInt()) / hs.cell, 0, hs.w - 1), by = std::clamp(int(tr.prevPos.z.floorInt()) / hs.cell, 0, hs.h - 1);
-        bodies.push_back({e, tr.pos, t.radius, t.layer, bx, by});
+        const auto bucket = hs.planarCell(tr.prevPos.x.floorInt(), tr.prevPos.z.floorInt());
+        bodies.push_back({e, tr.pos, t.radius, t.layer, bucket.x, bucket.y});
     });
     if (bodies.empty()) return;
     Fixed maxR{};
@@ -52,14 +52,12 @@ void GameCore::mechSeparation(Simulation& sim, const std::vector<Fixed>& weight,
         bool any = false;
         const Fixed we = weight[a.e.index];
         const Fixed qr = a.r * 2 + kOne;   // the generic loop's query radius
-        const int hr = int((qr.raw >> Fixed::kFracBits) / hs.cell) + 1;
-        const int hcx = int(a.pos.x.floorInt()) / hs.cell, hcy = int(a.pos.z.floorInt()) / hs.cell;
-        for (int y = y0; y <= y1; ++y)
-            for (int x = x0; x <= x1; ++x)
-                for (int32_t j = head[size_t(y) * size_t(gw) + size_t(x)]; j >= 0; j = next[size_t(j)]) {
+        const auto candidateWindow = hs.planarWindow(a.pos.x.floorInt(), a.pos.z.floorInt(), qr.floorInt());
+        spatial::forEachBucketCell({x0,x1,y0,y1}, gw, [&](size_t cellIndex) {
+                for (int32_t j = head[cellIndex]; j >= 0; j = next[size_t(j)]) {
                     if (size_t(j) == i) continue;
                     const Body& b = bodies[size_t(j)];
-                    if (std::abs(b.bx - hcx) > hr || std::abs(b.by - hcy) > hr) continue;
+                    if (!candidateWindow.contains(b.bx, b.by)) continue;
                     if (!(b.layer & a.layer) && !((b.layer | a.layer) == (kLayerGround | kLayerSandOnly))) continue;
                     Vec3 d = flat(a.pos - b.pos);
                     Fixed len = d.length();
@@ -74,6 +72,7 @@ void GameCore::mechSeparation(Simulation& sim, const std::vector<Fixed>& weight,
                     acc += d * (overlap * share / len);
                     any = true;
                 }
+        });
         if (any) {
             const UnitType& t = rules_.types[w.get<Unit>(a.e).type];
             Fixed len = acc.length();

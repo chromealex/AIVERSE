@@ -66,6 +66,66 @@ TEST(planet_surface_offsets_and_hash_buckets) {
     CHECK(!Surface::onSphere(Vec3{Fixed::fromInt(2048), Fixed{}, Fixed::fromInt(2048)}) && Surface::onSphere(a));
 }
 
+TEST(spatium_gamecore_ordered_bucket_adapters) {
+    using namespace aiverse::game;
+    SpatialHash hash;
+    hash.reset(128,96,4);
+    std::vector<std::vector<Entity>> expected(size_t(hash.w*hash.h));
+    for(uint32_t i=0;i<257;++i){
+        Vec3 p{Fixed::fromRatio(int64_t(i%43)*7-50,3),Fixed{},
+               Fixed::fromRatio(int64_t(i%31)*13-55,2)};
+        Entity e{i%19,1+i/19};
+        hash.insert(e,p);
+        const int x=std::clamp(int(p.x.floorInt())/hash.cell,0,hash.w-1);
+        const int y=std::clamp(int(p.z.floorInt())/hash.cell,0,hash.h-1);
+        expected[size_t(y*hash.w+x)].push_back(e);
+    }
+    CHECK(hash.buckets==expected);
+    for(int q=-20;q<150;++q){
+        const Vec3 p{Fixed::fromRatio(q*3-1,3),Fixed{},Fixed::fromRatio(q-20,2)};
+        for(int radius:{0,1,7,150}){
+            const auto r=Fixed::fromInt(radius);
+            const int rr=int((r.raw>>Fixed::kFracBits)/hash.cell)+1;
+            const int cx=int(p.x.floorInt())/hash.cell,cy=int(p.z.floorInt())/hash.cell;
+            std::vector<Entity> old,actual;
+            for(int y=std::max(0,cy-rr);y<=std::min(hash.h-1,cy+rr);++y)
+                for(int x=std::max(0,cx-rr);x<=std::min(hash.w-1,cx+rr);++x)
+                    for(Entity e:expected[size_t(y*hash.w+x)])old.push_back(e);
+            hash.query(p,r,[&](Entity e){actual.push_back(e);});
+            CHECK(actual==old);
+        }
+    }
+    auto surface=std::make_shared<Surface>();
+    BodyDef b;b.id="p";b.radius=Fixed::fromInt(20);b.faceSize=12;
+    surface->bodies={b};surface->build();
+    hash.surf=surface;
+    hash.reset(128,96,4);
+    expected.assign(size_t(surface->bucketCount()),{});
+    for(int i=0;i<surface->W*surface->H;++i){
+        const Vec3 p=surface->cellCenter(i);
+        const Entity e{uint32_t(i),1};
+        hash.insert(e,p);
+        expected[size_t(surface->bucketOf(p))].push_back(e);
+    }
+    CHECK(hash.buckets==expected);
+    for(int i=0;i<surface->W*surface->H;++i){
+        const Vec3 p=surface->cellCenter(i);
+        for(int radius:{0,3,40}){
+            const auto r=Fixed::fromInt(radius);
+            std::vector<int32_t> near;
+            surface->bucketsAround(p,r,near);
+            std::vector<Entity> old,actual;
+            for(int32_t n:near)for(Entity e:expected[size_t(n)])old.push_back(e);
+            hash.query(p,r,[&](Entity e){actual.push_back(e);});
+            CHECK(actual==old);
+        }
+    }
+    const auto copy=hash;
+    hash.reset(128,96,4);
+    CHECK(copy.buckets==expected&&hash.used.empty());
+    for(const auto& bucket:hash.buckets)CHECK(bucket.empty());
+}
+
 TEST(planet_world_loads_and_paths_cross_seams) {
     auto sim = makeSim(kPlanets, "maps/two_worlds.json", 1);
     auto& m = mod(*sim);
