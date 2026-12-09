@@ -168,9 +168,10 @@ export interface HybridAoSceneSettings {
   radius: number; bias: number; epsilon: number; boundsPadding: number;
   distanceError: number; barycentricGuard: number; parallelGuard: number; strength: number;
 }
-export interface RenderLightingSettings { version: 1; indirect: 'off'|'cpu'|'auto'|'gpu'; direct: 'legacy'|'luma'; quality: 'balanced'|'high'|'ultra'|'exact'; probes: number; layers: number; spacing: number; samples: number; distance: number; cpuBudgetMs: number; hybridAo?: HybridAoSceneSettings }
+export interface LocalShadowSettings { mode:'auto'|'vsm'|'rayTraced'|'hybrid'|'off'; certified:boolean; faceBudget:number; pageJobs:number; diagnostics?:boolean }
+export interface RenderLightingSettings { version: 1; indirect: 'off'|'cpu'|'auto'|'gpu'; direct: 'legacy'|'luma'; quality: 'balanced'|'high'|'ultra'|'exact'; probes: number; layers: number; spacing: number; samples: number; distance: number; cpuBudgetMs: number; hybridAo?: HybridAoSceneSettings; localShadows?: LocalShadowSettings }
 /** The native bridge atomically merges a partial AO block; null explicitly resets it. */
-export type RenderLightingPatch = Partial<Omit<RenderLightingSettings, 'hybridAo'>> & { hybridAo?: Partial<HybridAoSceneSettings> | null };
+export type RenderLightingPatch = Partial<Omit<RenderLightingSettings, 'hybridAo'|'localShadows'>> & { hybridAo?: Partial<HybridAoSceneSettings> | null; localShadows?: Partial<LocalShadowSettings> | null };
 export interface StudioEntityCatalog { types: Array<{id: string; name: string}>; mapEntities: boolean }
 export type ProjectRuleGroup = 'types'|'resources'|'techs'|'factions';
 export interface StudioProjectState { groups?:Record<ProjectRuleGroup,{id:string;name:string}[]>; rulesError?:string; maps: Array<{file: string; title: string}>; currentMap: string; canCreateMap: boolean; maxMapSize: number }
@@ -1014,7 +1015,7 @@ export interface StudioParams {
   'studio.renderLighting': Record<string, never>;
   'studio.renderLightingSet': { patch: RenderLightingPatch };
   'studio.lighting': Record<string, never>;
-  'studio.lightingSet': ({ key: import('./panels/lightingSchema').LightingScalarKey; value: number } | { key:'preset'; value:string } | { key:'remove'; value:true } | { key:'weather'; value:StudioPreviewWeather }) & {expectedDocumentEpoch?:string};
+  'studio.lightingSet': ({ key: import('./panels/lightingSchema').LightingScalarKey; value: number } | { key:'preset'; value:string } | {key:'sunVsmMode';value:import('./panels/lightingSchema').SunVsmMode} | { key:'remove'; value:true } | { key:'weather'; value:StudioPreviewWeather }) & {expectedDocumentEpoch?:string};
   'studio.lightBakeJob': {action:'start'|'cancel'|'status'; expectedDocumentEpoch:string; force?:boolean};
   'studio.lightBakeDisplay': {enabled?:boolean};
   'studio.lightBakeAtlas': { expectedDocumentEpoch:string; hash:string; page:number; channel:'lightmap'|'mask' };

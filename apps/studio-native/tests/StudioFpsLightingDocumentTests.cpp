@@ -47,6 +47,17 @@ int main() {
     AIVERSE_TEST_CHECK(doc["lighting"].getStr("preset")=="cave" && doc["lighting"]["storm"].toDouble()==0.45);
     doc=editFpsLighting(doc,"studio.lightingSet",Json::parse(R"({"key":"preset","value":""})"));
     AIVERSE_TEST_CHECK(!doc["lighting"].has("preset") && doc["lighting"].has("storm"));
+    doc=editFpsLighting(doc,"studio.lightingSet",Json::parse(R"({"key":"sunVsmMode","value":"auto"})"));
+    doc=editFpsLighting(doc,"studio.lightingSet",Json::parse(R"({"key":"sunVsmPageJobs","value":16})"));
+    AIVERSE_TEST_CHECK(doc["lighting"].getStr("sunVsmMode")=="auto"&&
+        doc["lighting"].getInt("sunVsmPageJobs")==16&&doc["lighting"].has("storm"));
+    for(const char* invalid:{R"({"key":"sunVsmMode","value":"unknown"})",
+            R"({"key":"sunVsmPageJobs","value":2.5})",R"({"key":"sunVsmPageJobs","value":33})"}){
+        bool failed=false;const Json old=doc;
+        try{(void)editFpsLighting(doc,"studio.lightingSet",Json::parse(invalid));}
+        catch(const std::exception&){failed=true;}
+        AIVERSE_TEST_CHECK(failed&&doc==old);
+    }
     auto inherited=editFpsLighting(doc,"studio.lightingSet",Json::parse(R"({"key":"remove","value":true})"));
     AIVERSE_TEST_CHECK(!inherited.has("lighting") && inherited["lights"]==doc["lights"]);
     auto weather=editFpsLighting(doc,"studio.lightingSet",Json::parse(R"({"key":"weather","value":{"time":0,"clouds":0.3,"storm":0.2}})"));

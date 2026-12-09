@@ -11,6 +11,7 @@
 #include "ModelComposition.h"
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -398,6 +399,13 @@ public:
     // Camera scope 0 retains legacy behavior; nonzero camera keys isolate LOD hysteresis.
     void submitOne(render::Renderer3D& renderer,const Object& obj,
                    uint64_t cameraScope=0) const {
+        submitOneFinal(renderer,obj,cameraScope,nullptr);
+    }
+    // Synchronous final-packet validation after selecting the already
+    // published pose. No second update and no retained scratch pointers.
+    using FinalModelCheck=std::function<void(render::ModelDraw&,bool)>;
+    void submitOneFinal(render::Renderer3D& renderer,const Object& obj,
+                        uint64_t cameraScope,const FinalModelCheck* check)const{
         if(!obj.visible)return;
         const render::Model* rig=animationSourceModel(obj);
         const lib::animation::AnimationPoseComponent* animatedPose=nullptr;
@@ -576,6 +584,7 @@ public:
         }
         if(draw.model) {
             if(!draw.persistentId)draw.persistentId=obj.id;
+            if(check)(*check)(draw,!obj.graph||(animatedPose&&draw.pose&&draw.nodeWorld&&draw.model==rig));
             submitModel(renderer,draw);
         }
         if(!rig || obj.attachments.empty())return;
