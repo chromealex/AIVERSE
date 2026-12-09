@@ -2012,6 +2012,30 @@
         "id": "livepatch-hot-test-windows"
       },
       "api_paths": []
+    },
+    "bim-ifc": {
+      "requires": [],
+      "roadmap": {
+        "system": "import",
+        "id": "bim-ifc"
+      },
+      "api_paths": [
+        "tools/importers/bim/ifc_extract.py",
+        "tools/importers/bim/orthogonal_mesh.py",
+        "engine/physics/StaticBoxBatch.h",
+        "engine/physics/StaticBoxScene.h",
+        "engine/physics/StaticBoxBindings.h",
+        "engine/physics/StaticBoxEcs.h",
+        "engine/physics/StaticBoxReference.h",
+        "engine/physics/StaticBoxPersistence.h",
+        "engine/physics/StaticBoxRestoreBarrier.h",
+        "engine/physics/StaticBoxSimulation.h",
+        "engine/buildings/BuildingLiftAuthoredPose.h",
+        "tools/importers/bim/lift_motion_layout.py",
+        "engine/world/SpatialWorld.h",
+        "engine/buildings/BuildingLiftAuthoredCollision.h",
+        "engine/buildings/BuildingCirculationEcsScene.h"
+      ]
     }
   },
   "claims": []

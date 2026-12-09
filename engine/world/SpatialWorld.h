@@ -18,12 +18,23 @@ bool overlaps(const Bounds& a, const Bounds& b);
 // Segment slab query, including starting inside; t is a fraction in [0,1].
 bool intersect(Vec3 start, Vec3 delta, const Bounds& box, Fixed& t, Vec3& normal);
 struct Collider { uint32_t id=0; Bounds bounds; uint64_t generation=0; };
+// Expected generation 0 means the ID must be absent. Existing triangles
+// cannot be replaced by this box-only operation.
+struct BoxUpdate { uint32_t id=0; uint64_t expectedGeneration=0; Bounds bounds{};
+    // Optional caller-owned rigid group for relative-motion validation.
+    // SpatialWorld itself does not persist or interpret this metadata.
+    uint64_t rigidGroup=0;
+};
 struct Hit { bool hit=false; uint32_t id=0; Fixed fraction=1_fx; Vec3 normal{}; };
 // Sparse cells; very large colliders use a bounded overflow list instead of filling millions of cells.
 class SpatialWorld {
 public:
     explicit SpatialWorld(int cellSize=32): cellSize_(cellSize>0?cellSize:32), index_(int64_t(cellSize_)*Fixed::kOne) {}
     bool add(Collider collider);
+    // Exclusive owner phase only. Validate and allocate all new box/index
+    // nodes before mutating live state; touch only affected memberships.
+    // False leaves every live collider and mutation version unchanged.
+    bool applyBoxBatch(const std::vector<BoxUpdate>& updates);
     bool addTriangle(uint32_t id,Triangle triangle);
     // True when addTriangle(nonzero id, triangle) would accept it.
     static bool validTriangle(const Triangle& triangle);
@@ -47,6 +58,10 @@ public:
     bool blocked(Bounds bounds)const;
     Hit cast(Vec3 start, Vec3 delta, Vec3 halfExtent={}) const;
     const std::map<uint32_t,Collider>& colliders() const { return colliders_; }
+    // A triangle's indexed AABB is not a solid support surface.
+    bool isBoxCollider(uint32_t id)const{
+        return colliders_.contains(id)&&!triangles_.contains(id);
+    }
     Cell cell(Vec3 point) const;
 private:
     using Index=lib::algorithms::OrderedSpatialGrid<3,uint32_t>;

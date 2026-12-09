@@ -3817,6 +3817,31 @@ if(AIVERSE_BUILD_TESTS)
     target_compile_features(aiverse_building_structure_graph_tests PRIVATE cxx_std_20)
     target_include_directories(aiverse_building_structure_graph_tests PRIVATE ${PROJECT_SOURCE_DIR})
     add_test(NAME library_building_structure_graph COMMAND aiverse_building_structure_graph_tests)
+    add_executable(aiverse_building_lift_authored_test tests/building_lift_authored.cpp)
+    target_link_libraries(aiverse_building_lift_authored_test PRIVATE aiverse_engine)
+    add_test(NAME building_lift_authored COMMAND aiverse_building_lift_authored_test)
+    if(TARGET aiverse_world)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_executable(aiverse_building_lift_authored_collision_test tests/building_lift_authored_collision.cpp)
+            target_link_libraries(aiverse_building_lift_authored_collision_test PRIVATE aiverse_engine aiverse_world)
+            add_test(NAME building_lift_collision_fixture COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tools/importers/bim/test_lift_collision_fixture.py"
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+            set_tests_properties(building_lift_collision_fixture PROPERTIES FIXTURES_SETUP authored_lift_collision)
+            add_test(NAME building_lift_authored_collision COMMAND aiverse_building_lift_authored_collision_test
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+            set_tests_properties(building_lift_authored_collision PROPERTIES FIXTURES_REQUIRED authored_lift_collision LABELS "BIM;PHYSICS")
+            add_executable(aiverse_building_lift_authored_ecs_test tests/building_lift_authored_ecs.cpp)
+            target_link_libraries(aiverse_building_lift_authored_ecs_test PRIVATE aiverse_engine aiverse_world)
+            add_test(NAME building_lift_authored_ecs COMMAND aiverse_building_lift_authored_ecs_test
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json")
+            set_tests_properties(building_lift_authored_ecs PROPERTIES FIXTURES_REQUIRED authored_lift_collision LABELS "BIM;ECS")
+            add_executable(aiverse_spatial_box_batch_test tests/spatial_box_batch.cpp)
+            target_link_libraries(aiverse_spatial_box_batch_test PRIVATE aiverse_engine aiverse_world)
+            add_test(NAME spatial_box_batch COMMAND aiverse_spatial_box_batch_test)
+        endif()
+    endif()
 endif()
 # Genre-neutral native integration executable: actual Simulation, world
 # collision, native navigation and admitted generic Replica loopback.
@@ -3833,6 +3858,16 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
         add_test(NAME building_native_world_lockstep
             COMMAND aiverse_building_world_example ${PROJECT_SOURCE_DIR} --lockstep)
         set_tests_properties(building_native_world_lockstep PROPERTIES LABELS "ECS;NETWORK;PERSISTENCE")
+        if(TARGET aiverse_building_lift_authored_ecs_test)
+            add_executable(aiverse_building_authored_world_test tests/building_authored_world_test.cpp)
+            target_link_libraries(aiverse_building_authored_world_test PRIVATE
+                AIVERSE::lib_building_style aiverse_engine aiverse_world aiverse_models aiverse_zstd_dec aiverse_net_replica)
+            add_test(NAME building_authored_world COMMAND aiverse_building_authored_world_test
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.json"
+                "${PROJECT_BINARY_DIR}/lift-collision-fixture.glb")
+            set_tests_properties(building_authored_world PROPERTIES
+                FIXTURES_REQUIRED authored_lift_collision LABELS "BIM;ECS;PERSISTENCE")
+        endif()
     endif()
     # Runtime functional modules (doors, gates, operable windows, roof):
     # open/close/toggle with speed on the real Simulation + collision + nav.
@@ -3843,6 +3878,15 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
         add_test(NAME building_functional_modules
             COMMAND aiverse_building_modules_test ${PROJECT_SOURCE_DIR})
         set_tests_properties(building_functional_modules PROPERTIES LABELS "ECS;PERSISTENCE")
+    endif()
+    # Authored lift recording: native glTF decoder + animation parity.
+    # Optional CPU thumbnail route reuses the existing headless capture tool.
+    add_executable(aiverse_bim_lift_replay_check tools/buildings/bim_lift_replay_check.cpp)
+    target_link_libraries(aiverse_bim_lift_replay_check PRIVATE
+        aiverse_engine aiverse_models aiverse_zstd_dec)
+    if(TARGET aiverse_headless_model_frame)
+        target_compile_definitions(aiverse_bim_lift_replay_check PRIVATE AIVERSE_BIM_REPLAY_CAPTURE=1)
+        target_link_libraries(aiverse_bim_lift_replay_check PRIVATE aiverse_headless_model_frame)
     endif()
     # Real captures of the authoritative module states (headless Renderer3D).
     if(TARGET aiverse_headless_model_frame)
@@ -4159,6 +4203,42 @@ if(AIVERSE_ENABLE_PHYSICS)
             target_compile_options(aiverse_physics_scene_tests PRIVATE -Wall -Wextra)
         endif()
         add_test(NAME physics_scene COMMAND aiverse_physics_scene_tests ${PROJECT_SOURCE_DIR}/examples/physics/scene.json)
+        add_executable(aiverse_static_box_batch_test tests/physics/static_box_batch.cpp)
+        target_include_directories(aiverse_static_box_batch_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_batch COMMAND aiverse_static_box_batch_test)
+        add_executable(aiverse_static_box_scene_test tests/physics/static_box_scene.cpp)
+        target_link_libraries(aiverse_static_box_scene_test PRIVATE AIVERSE::physics)
+        add_test(NAME static_box_scene COMMAND aiverse_static_box_scene_test)
+        set_tests_properties(static_box_batch static_box_scene PROPERTIES LABELS "PHYSICS;BIM")
+        add_executable(aiverse_static_box_bindings_test tests/physics/static_box_bindings.cpp)
+        target_include_directories(aiverse_static_box_bindings_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_bindings COMMAND aiverse_static_box_bindings_test)
+        add_executable(aiverse_static_box_ecs_test tests/physics/static_box_ecs.cpp)
+        target_link_libraries(aiverse_static_box_ecs_test PRIVATE AIVERSE::physics)
+        add_test(NAME static_box_ecs COMMAND aiverse_static_box_ecs_test)
+        set_tests_properties(static_box_bindings static_box_ecs PROPERTIES LABELS "PHYSICS;BIM;ECS")
+        add_executable(aiverse_static_box_persistence_test tests/physics/static_box_persistence.cpp)
+        target_include_directories(aiverse_static_box_persistence_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_persistence COMMAND aiverse_static_box_persistence_test)
+        add_executable(aiverse_static_box_registry_test tests/physics/static_box_registry.cpp)
+        target_include_directories(aiverse_static_box_registry_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_registry COMMAND aiverse_static_box_registry_test)
+        set_tests_properties(static_box_persistence static_box_registry PROPERTIES LABELS "PHYSICS;BIM;ECS")
+        add_executable(aiverse_static_box_simulation_test tests/physics/static_box_simulation.cpp)
+        target_link_libraries(aiverse_static_box_simulation_test PRIVATE aiverse_engine AIVERSE::physics)
+        add_test(NAME static_box_simulation COMMAND aiverse_static_box_simulation_test)
+        set_tests_properties(static_box_simulation PROPERTIES LABELS "PHYSICS;BIM;ECS")
+        add_executable(aiverse_static_box_orientation_test tests/physics/static_box_orientation.cpp)
+        target_include_directories(aiverse_static_box_orientation_test PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME static_box_orientation COMMAND aiverse_static_box_orientation_test)
+        add_executable(aiverse_static_box_oriented_scene_test tests/physics/static_box_oriented_scene.cpp)
+        target_link_libraries(aiverse_static_box_oriented_scene_test PRIVATE AIVERSE::physics)
+        add_test(NAME static_box_oriented_scene COMMAND aiverse_static_box_oriented_scene_test)
+        set_tests_properties(static_box_orientation static_box_oriented_scene PROPERTIES LABELS "PHYSICS;BIM;ECS")
+
+
+
+
         add_executable(aiverse_world_processes_planet_host_test tests/world_processes_planet_host_test.cpp)
         target_link_libraries(aiverse_world_processes_planet_host_test PRIVATE aiverse_game aiverse_world aiverse_models aiverse_zstd_dec AIVERSE::libraries AIVERSE::physics)
         add_test(NAME world_processes_planet_host_test COMMAND aiverse_world_processes_planet_host_test)
