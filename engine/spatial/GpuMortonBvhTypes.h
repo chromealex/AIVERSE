@@ -4,6 +4,8 @@
 namespace aiverse::spatial {
 
 inline constexpr uint32_t kMortonMaxEntries=4000000;
+// Per-entry passes (and the leaves+1 flag clear) are 1-D dispatches.
+static_assert(kMortonMaxEntries+1<=kMaxGpuDispatchThreads);
 inline constexpr uint32_t kMortonLeafEntries=8;
 inline constexpr uint32_t kMortonRootLeaves=64;
 inline constexpr uint32_t kMortonFullRootNodes=73;

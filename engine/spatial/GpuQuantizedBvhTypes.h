@@ -31,6 +31,10 @@ inline std::array<uint32_t,4> quantizedRootInfo(const GpuQuantizedNode& root) {
 // One guard bin on each side of the mathematically outward-rounded code.
 // Root endpoints are exact floats, so double host arithmetic is sufficient
 // for cooking; decoder also expands to cover float32 arithmetic/FTZ error.
+// This host cook is NOT bit-identical to the GPU Morton compress pass
+// (GpuMortonMaintenance.h packWide), which quantizes in float32 and uses two
+// guard bins plus a containment check. Both are conservative; compare query
+// results across the two paths, never packed node codes.
 inline uint32_t quantizeAxis(float lo,float hi,float rootLo,float rootHi) {
     const double extent=double(rootHi)-double(rootLo);
     if(!(extent>0))return 0;

@@ -25,7 +25,13 @@ struct alignas(16) GpuQueryCounters {
 static_assert(sizeof(GpuBounds)==32 && alignof(GpuBounds)==16);
 static_assert(sizeof(GpuQueryParams)==144 && offsetof(GpuQueryParams,info)==128);
 static_assert(sizeof(GpuQueryCounters)==16);
-inline constexpr uint32_t kMaxGpuQueryEntries=16u*1024u*1024u;
+// One-dimensional dispatches use 64-thread groups. Vulkan and GLES only
+// guarantee 65535 groups on X (Intel ANV and Mali report exactly that), so a
+// larger count is refused at encode time on those devices. Keep the portable
+// cap within that limit, minus one for the candidate-mask clear (count+1).
+inline constexpr uint32_t kGpuQueryThreadsPerGroup=64u;
+inline constexpr uint32_t kMaxGpuDispatchThreads=65535u*kGpuQueryThreadsPerGroup;
+inline constexpr uint32_t kMaxGpuQueryEntries=kMaxGpuDispatchThreads-1u;
 inline constexpr float kGpuCoordinateLimit=1e15f;
 
 inline bool validGpuBounds(const GpuBounds& b) {
