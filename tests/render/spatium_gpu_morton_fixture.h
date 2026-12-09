@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/spatial/GpuMortonBvhBuild.h"
 #include <iostream>
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -9,10 +10,7 @@ namespace aiverse::spatial::test {
 inline void mortonRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
-inline void runMorton(gfx::Device& d) {
-    if(!GpuMortonBvhBuilder::supported(d)||!GpuWideBvhQuery::supported(d)){
-        std::cout<<"OPTIONAL SKIP SPATIUM Morton capability\n";return;
-    }
+inline void runMortonVariant(gfx::Device& d,bool radix) {
     GpuMortonBvhBuilder builder;
     GpuWideBvhQuery query;
     mortonRequire(builder.initialize(d)&&query.initialize(d),"compile Morton build/query kernels",d);
@@ -45,6 +43,10 @@ inline void runMorton(gfx::Device& d) {
         allocate(size_t(plan.leaves)*sizeof(GpuWideNode)),
         allocate(rows.size()*sizeof(GpuGridEntry)),
         allocate(size_t(plan.nodes)*sizeof(GpuWideNode))};
+    if(radix){
+        mortonRequire(builder.radixReady(),"compile radix sort kernels",d);
+        b.radixScratch=allocate(gpuRadixScratchBytes(count));
+    }
     const auto movedSource=allocate(moved.size()*sizeof(GpuBounds),moved.data());
     const auto indices=allocate(rows.size()*sizeof(uint32_t));
     const auto counters=allocate(sizeof(GpuQueryCounters));
@@ -117,6 +119,51 @@ inline void runMorton(gfx::Device& d) {
     query.shutdown(d);builder.shutdown(d);
     for(auto h:{b.source,b.keysA,b.keysB,b.leaves,b.entries,b.nodes,movedSource,indices,counters})
         d.destroyBuffer(h);
-    std::cout<<"SPATIUM native GPU Morton build/refit parity PASS\n";
+    if(b.radixScratch.valid())d.destroyBuffer(b.radixScratch);
+    std::cout<<"SPATIUM native GPU Morton build/refit parity ("<<(radix?"radix":"merge")<<" sort) PASS\n";
+}
+// Stable radix sort against a CPU stable sort: duplicates, sentinel keys,
+// partial last workgroup and a multi-level scan (> 256*256/16 pairs).
+inline void runRadixSort(gfx::Device& d) {
+    GpuRadixSort radix;
+    mortonRequire(radix.initialize(d),"compile radix sort kernels",d);
+    for(uint32_t count:{1u,255u,257u,70001u}){
+        std::vector<MortonKey> input(count);
+        uint64_t state=0x9e3779b97f4a7c15ull^count;
+        for(uint32_t i=0;i<count;++i){
+            state=state*6364136223846793005ull+1442695040888963407ull;
+            uint32_t key=uint32_t(state>>33)&((i%3)?0x3fffffffu:0xffu);
+            if(i%97==0)key=0xffffffffu;
+            input[i]={key,i};
+        }
+        auto expected=input;
+        std::stable_sort(expected.begin(),expected.end(),[](const MortonKey& a,const MortonKey& b){return a.key<b.key;});
+        gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;
+        bd.size=size_t(count)*sizeof(MortonKey);bd.data=input.data();
+        const auto a=d.createBuffer(bd);
+        bd.data=nullptr;const auto b=d.createBuffer(bd);
+        bd.size=gpuRadixScratchBytes(count);const auto scratch=d.createBuffer(bd);
+        mortonRequire(a.valid()&&b.valid()&&scratch.valid(),"allocate radix buffers",d);
+        d.beginFrame(8,8);
+        gfx::BufferHandle sorted{};
+        mortonRequire(radix.sort(d,a,b,scratch,count,32,sorted)&&sorted==a,"encode radix sort",d);
+        d.endFrame();
+        mortonRequire(d.waitForSubmittedGpuWork()&&d.gpuHealthy(),"radix completion",d);
+        std::vector<MortonKey> actual(count);
+        mortonRequire(d.readBuffer(sorted,actual.data(),actual.size()*sizeof(MortonKey)),"radix readback",d);
+        for(uint32_t i=0;i<count;++i)
+            mortonRequire(actual[i].key==expected[i].key&&actual[i].index==expected[i].index,"radix stable order parity",d);
+        for(auto h:{a,b,scratch})d.destroyBuffer(h);
+    }
+    radix.shutdown(d);
+    std::cout<<"SPATIUM native GPU radix sort parity PASS\n";
+}
+inline void runMorton(gfx::Device& d) {
+    if(!GpuMortonBvhBuilder::supported(d)||!GpuWideBvhQuery::supported(d)){
+        std::cout<<"OPTIONAL SKIP SPATIUM Morton capability\n";return;
+    }
+    runRadixSort(d);
+    runMortonVariant(d,false);
+    runMortonVariant(d,true);
 }
 } // namespace aiverse::spatial::test
