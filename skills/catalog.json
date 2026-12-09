@@ -5416,6 +5416,24 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-process-simulation",
+      "package": "process-simulation",
+      "path": "skills/core/aiverse-process-simulation/SKILL.md",
+      "domain": "gameplay",
+      "summary": "Deterministic discrete-event what-if scenarios with FIFO resource contention, multistep jobs and paired seeded comparisons",
+      "side": "simulation",
+      "runtime": "header",
+      "target": "AIVERSE::lib_process_simulation",
+      "dependencies": [
+        "aiverse-random"
+      ],
+      "backendDependencies": [],
+      "requiresOwner": null,
+      "source": "libraries/include/aiverselib/process/ProcessSimulation.h",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-production-networks",
       "package": "production-networks",
       "path": "skills/gameplay/aiverse-production-networks/SKILL.md",

@@ -2695,6 +2695,7 @@
         "Save and load a match at any moment."
       ],
       "roadmap": [
+        {"id":"process-simulation","status":"in-progress","title":"Дискретно-событийная симуляция процессов","titleEn":"Discrete-event process simulation","text":"Изолированные сценарии очередей, ограниченных ресурсов и статистики; первый потребитель — Hospital SDK.","textEn":"Isolated scenarios for queues, constrained resources and statistics; Hospital SDK is the first consumer."},
         {
           "id": "spatium-adaptive-queries",
           "status": "in-progress",

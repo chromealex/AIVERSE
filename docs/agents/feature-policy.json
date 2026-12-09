@@ -2036,6 +2036,16 @@
         "engine/buildings/BuildingLiftAuthoredCollision.h",
         "engine/buildings/BuildingCirculationEcsScene.h"
       ]
+    },
+    "process-simulation": {
+      "requires": [],
+      "roadmap": {
+        "system": "ecs",
+        "id": "process-simulation"
+      },
+      "api_paths": [
+        "libraries/include/aiverselib/process/ProcessSimulation.h"
+      ]
     }
   },
   "claims": []
