@@ -76,7 +76,6 @@ inline std::shared_ptr<const SunVsmBakedCatalog> captureSunVsmBakedCatalog(const
             if(mi>=m.meshes.size())return {};
             const auto& mesh=m.meshes[mi];
             for(size_t pi=0;pi<mesh.primitives.size();++pi){
-                const auto& p=mesh.primitives[pi];
                 const auto* entry=sunVsmDeformPrimitive(m,mi,pi);
                 if(!entry||entry->palette.empty())return {};
                 for(size_t j=0;j<entry->boxes.size();++j){
