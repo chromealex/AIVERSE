@@ -17,11 +17,10 @@ constexpr float kWorkloadChange = 0.15f;
 constexpr float kRecoveryHeadroom = 0.10f;
 } // namespace
 
-void QualityGovernor::reset(int shadows, int lights, int materials, int sunVsmPageJobs) {
+void QualityGovernor::reset(int shadows, int lights, int materials) {
     shadows_ = startShadows_ = shadows;
     lights_ = startLights_ = lights;
     materials_ = startMaterials_ = materials < 0 ? -1 : std::min(materials, 2);
-    sunVsmPageJobs_=startSunVsmPageJobs_=sunVsmPageJobs<0?-1:clampSunVsmPageJobs(sunVsmPageJobs);
     down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = longRun_ = resolution_ = 0;
     windowTime_ = sinceChange_ = fastTime_ = 0;
     bestMs_ = 1e9f;
@@ -59,8 +58,6 @@ bool QualityGovernor::stepDown(float windowMs) {
     // each goes before any goes to low. Materials (normal maps, terrain splat tier, shader graphs) come before low
     // shadows / lights where they are managed: on a fill-rate bound phone they are what the frame waits for.
     if (lights_ == 3) lights_ = 2;
-    else if (shadows_ == 3 && sunVsmPageJobs_>kSunVsmMinAdaptivePageJobs)
-        sunVsmPageJobs_=sunVsmPageJobs_>16?16:kSunVsmMinAdaptivePageJobs;
     else if (shadows_ == 3) shadows_ = 2;
     else if (materials_ == 2) materials_ = 1;
     else if (shadows_ == 2) shadows_ = 1;
@@ -97,8 +94,6 @@ bool QualityGovernor::stepUp(bool measuredNoGain) {
     else if (shadows_ < 2 && startShadows_ >= 2) shadows_ = 2;
     else if (materials_ >= 0 && materials_ < 2 && startMaterials_ >= 2) materials_ = 2;
     else if (shadows_ < 3 && startShadows_ >= 3) shadows_ = 3;
-    else if (shadows_ == 3 && sunVsmPageJobs_<startSunVsmPageJobs_)
-        sunVsmPageJobs_=std::min(startSunVsmPageJobs_,sunVsmPageJobs_<16?16:kSunVsmMaxPageJobs);
     else if (lights_ < 3 && startLights_ >= 3) lights_ = 3;
     else return false;
     ++ups_;

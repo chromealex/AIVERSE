@@ -214,11 +214,9 @@ inline void enableArborImpostorCasters(ArborImpostorAtlas& atlas) {
         throw std::logic_error("TerraWeave impostor caster material layout");
     for(const auto& materials:atlas.viewMaterials)
         if(!valid(materials))throw std::logic_error("TerraWeave impostor caster variant layout");
-    // Bark vertices are white; foliage alpha is a wind weight, never a
-    // coverage multiplier. Use the same alpha-only contract in all passes.
-    for(auto& material:atlas.model->materials){material.castShadow=true;material.vertexColors=false;}
+    for(auto& material:atlas.model->materials)material.castShadow=true;
     for(auto& materials:atlas.viewMaterials)
-        for(auto& material:materials){material.castShadow=true;material.vertexColors=false;}
+        for(auto& material:materials)material.castShadow=true;
     atlas.model->images[0].preserveAlphaCoverage=true;
     atlas.model->images[0].retainAlphaVisibility=true;
     atlas.model->markMaterialChanged();

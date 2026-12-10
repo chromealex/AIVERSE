@@ -1460,16 +1460,14 @@ void GameView::configureExtras(gfx::Device& dev, const UnitType& t, const Json& 
         if (n < 0) warn(t, std::string(what) + ": node '" + j.str() + "' not found in " + m.path);
         return n;
     };
-    if (v.has("attach")) {c.attach.clear();c.attachmentsComplete=true;}
+    if (v.has("attach")) c.attach.clear();
     for (const auto& aj : v["attach"].items()) { // sockets: weapons, shields, carried cargo, banners
         Attachment at;
         at.model = loadModelCached(dev, t, aj.getStr("model"));
-        if (!at.model) {c.attachmentsComplete=false;continue;}
-        at.modelGeneration=view::ModelPublicationEpoch::next();
+        if (!at.model) continue;
         at.materials = at.model->materials;
         for (auto& mt : at.materials) if (lower(mt.name).find("team") != std::string::npos && mt.team == TeamMode::None) mt.team = TeamMode::Tint;
         at.node = node(aj["node"], "attach");
-        at.socketValid=!aj["node"].isString()||aj["node"].str().empty()||at.node>=0;
         at.weapon=aj.getStr("weapon");
         const float3 r = vec3(aj["rotate"], {0, 0, 0}) * kDeg;
         const float sc = num(aj["scale"], 1);

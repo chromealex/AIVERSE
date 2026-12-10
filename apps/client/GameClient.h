@@ -40,7 +40,6 @@
 #include "engine/render/HybridAoScenePolicy.h"
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
-#include "engine/render/SunShadowCascadeSettings.h"
 #if !defined(NDEBUG)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
@@ -604,9 +603,6 @@ private:
     bool lensCamerasActive_=false;
     // streamed static world (map "streamedWorld": {"async": true, ...}, docs/large-worlds.md): chunks around the camera
     std::unique_ptr<world::WorldScene> worldScene_;
-    render::SunVsmSettings sunVsmSettings_;
-    std::string sunVsmLastStatus_;
-    uint64_t sunVsmWorldEpoch_=0,sunVsmViewRevision_=0,sunVsmRigidWorldRevision_=0;
     // Shared native GameClient and Editor Play visual-only cave presentation.
     // No physics or NavMesh authority is claimed by this optional owner.
     std::unique_ptr<terraweave::caverns::CaveClientVisualHost> cavernsVisual_;

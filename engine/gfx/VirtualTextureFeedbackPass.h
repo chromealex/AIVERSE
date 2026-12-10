@@ -288,11 +288,6 @@ public:
         return result;
     }
 
-    bool takeVisibleRegions(std::vector<VirtualTextureVisibleRegion>& out,
-                            VirtualTextureFeedbackStats* stats=nullptr) {
-        return !active() && readback_.takeVisibleRegions(out,stats);
-    }
-
     bool ready() const { return device_ != nullptr && targets_.color(0).valid(); }
     bool active() const { return targets_.active(); }
     bool pending() const { return readback_.pending(); }

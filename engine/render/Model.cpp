@@ -5,7 +5,6 @@
 #include "AlphaCoverageMips.h"
 #include <filesystem>
 #include "Model.h"
-#include "SunShadowSkinSource.h"
 #include "MacroSurfaceRayPlanarModel.h"
 #include "ExrTexture.h"
 #include "DdsTexture.h"
@@ -1265,7 +1264,6 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
                 return false;
         }
     const bool newGraphGeometryUpload=hasCpuVertices&&!m.vb.valid();
-    const bool hadMorphTexture=m.morphTex.valid();
     if (hasCpuVertices && !m.vb.valid()) {
         if (!uploadModelToGeometryPool(dev, m)) {
             gfx::BufferDesc vb; vb.type = gfx::BufferType::Vertex; vb.size = m.vertices.size() * sizeof(ModelVertex); vb.data = m.vertices.data(); vb.label = m.path.c_str();
@@ -1469,11 +1467,6 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
             if(p.morphAliasMesh>=0)
                 p.morphTexel=m.meshes[size_t(p.morphAliasMesh)]
                     .primitives[size_t(p.morphAliasPrimitive)].morphTexel;
-    // The certificate must match the actual newly assigned morph texture
-    // offsets, not a pre-upload layout. A pre-existing morph texture has
-    // no new-content proof here, so do not certify its morph data.
-    if(newGraphGeometryUpload&&!hadMorphTexture)
-        m.sunVsmSkinCatalog=captureSunVsmSkinCatalog(m);
     if (!keepCpu && !keepPickingGeometry) {
         // Never discard morph deltas before a successful GPU morph texture
         // allocation. Failed uploads retain their CPU source for diagnostics

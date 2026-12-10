@@ -6729,10 +6729,28 @@ Paths
 
 Только после подтверждения качества статики вернуться к взгляду, морганию, улыбке и речи. Снять видео в Studio на тех же персонажах, проверить сохранение формы лица в движении и повторить замеры.
 
-### 2026-12-07 — VSM integration stage 44.5e2 (lighting integration branch)
+## SPATIUM migration: garment point grid (2026-12-10)
 
-Implementation: 36b5536806c4fea0ce6b964537c6d3ea254e3ef3. The lighting branch now combines VIVID's dedicated GPU morph stream with the existing MotionWeave palette-only shader. Conservative asset-wide active joint slots and current explicit pose interval bounds; current frame/fence and model provenance; no duplicate legacy morph or new GPU resources. Ordinary attach remains on refusal. Source inspection/branch push verified; native build and GPU acceptance NOT RUN. This does not update the separate VIVID feature branch. See [VSM stage handoff](virtual-sun-shadow-maps-stage-44-5e2.md) for precise limitations and next acceptance step.
+`cullMetaHumanBodyUnderClothing` (`engine/character/vivid/MetaHumanAdapter.cpp`) no longer keeps a
+private `std::map<tuple<int,int,int>,...>` point grid: it uses the SPATIUM point bucket grid
+`spatial::CenterCellClusters<3,float>` (`engine/spatial/CenterCellClusters.h`) with the same cell
+(query radius), same floor keys and the same 3x3x3 neighbourhood. Non-finite garment positions are
+skipped instead of being keyed by an out-of-range float-to-int conversion. Neighbourhood parity:
+`tests/libraries/spatium_migrations.cpp`. `vivid_metahuman_adapter` runs in the SPATIUM stage 42 full
+CTest; see that handoff for the result.
 
-### 2026-12-07 — VSM stage 44.5e3 (lighting integration branch)
+## SPATIUM migration: groom collision cell lists (2026-12-10)
 
-Implementation 0e7146282e62e99f87af6b95e0abe9b610a4e7e7 and a378bdce50080b966f7b86e92e9c83e5d667ef8e. Exact bounded weight snapshot separates unchanged GPU morph contents from current-frame/fence provenance; palette-only exact matrices still invalidate moved casters. Existing native Metal/Vulkan renderer fixtures now link the real actor and compare colour and directional virtual page depths against shader morph+skin. Source changes pushed; native build/test/readbacks NOT RUN. See [handoff](virtual-sun-shadow-maps-stage-44-5e3.md). Separate VIVID feature branch unchanged.
+`GroomSelfCollision` and `GroomSegmentCollision` keep their (cell, id) memberships in the SPATIUM
+`spatial::SortedCellEntries<3,size_t>` (`engine/spatial/SortedCellEntries.h`) instead of private
+`Entry` vectors (`GroomParticleWorkspace::entries`, `GroomSegmentWorkspace::cells`; `Entry` types
+removed). Sort order, cell visiting, run enumeration, budgets, float cell limits (`floatCellCoord`)
+and scratch-capacity reuse are unchanged. Parity: `tests/libraries/spatium_migrations.cpp`;
+`vivid_human_appearance` runs in the SPATIUM stage 42 full CTest.
+
+## SPATIUM migration: garment visibility BVH (2026-12-10)
+
+The private median-split `GarmentBvh` in `MetaHumanAdapter.cpp` is replaced by SPATIUM `spatial::TriangleBvh`
+(binned SAH, any-hit with `tmin`: 1e-4 for garments, 0.01 for skin as before). Any-hit answers are tree
+independent; `tests/libraries/spatium_migrations.cpp` checks 60000 random rays against the verbatim legacy
+BVH (GCC and Clang, all equal).

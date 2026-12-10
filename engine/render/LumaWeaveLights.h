@@ -4,7 +4,6 @@
 // The old LightSystem is deliberately unchanged; adoption is explicit and opt-in.
 #pragma once
 #include "Math3D.h"
-#include "ShadowVisibilityProvider.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -34,8 +33,6 @@ struct LumaLight {
     float importanceBias=1;                // sampling weight ONLY, never brightness
     bool castsShadows=true;
     bool contributesToGi=false;           // ONLY if this light was NOT baked as static
-    ShadowVisibilityMode shadowMode=ShadowVisibilityMode::Auto;
-    uint64_t virtualShadowLifetime=0; // zero keeps the existing ray-only path
 };
 
 struct LumaLightBounds {
@@ -61,15 +58,14 @@ inline bool lumaSameLight(const LumaLight& a,const LumaLight& b) {
            a.cosInner==b.cosInner && a.cosOuter==b.cosOuter &&
            a.sourceRadius==b.sourceRadius && a.halfLength==b.halfLength &&
            a.importanceBias==b.importanceBias &&
-           a.castsShadows==b.castsShadows && a.contributesToGi==b.contributesToGi &&
-           a.shadowMode==b.shadowMode && a.virtualShadowLifetime==b.virtualShadowLifetime;
+           a.castsShadows==b.castsShadows && a.contributesToGi==b.contributesToGi;
 }
 
 inline bool lumaValidLight(const LumaLight& light) {
     const auto finite3=[](float3 v) {
         return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);
     };
-    if(!light.key || !shadowModeValid(light.shadowMode)|| !finite3(light.position)||!finite3(light.color) ||
+    if(!light.key || !finite3(light.position)||!finite3(light.color) ||
        !finite3(light.direction) || light.color.x<0 ||light.color.y<0 ||
        light.color.z<0 ||light.color.x>10000 ||light.color.y>10000 ||
        light.color.z>10000 ||

@@ -2196,15 +2196,3 @@ Textured headRecipe presets use the editable eye graph. Shared VividHead eye UVs
 ### Portrait refinement
 
 VividHead materials Eyes and Brows support eyes.lidShadow and brows.fibreDetail in [0,1], both defaulting to zero. The first attenuates diffuse colour beneath a UV-space lid arch before optical highlights. The second uses coverage and texture brightness together so alpha-only and coloured brow cards both retain detail. Other imports keep their original look. Hair generation staggers roots, varies tip taper and overlaps locks at an off-centre part. Regenerate both libraries together. The existing texture layout and joint semantics remain unchanged.
-
-## VSM integration — Stage 44.5e1 (lighting integration branch)
-
-GpuMorphSharedAsset retains a conservative all-weights position interval derived from the exact immutable sparse CSR upload. GpuActorStream automatically fills the existing VSM vertex-stream certificate for final node-local morph-only output, with unique actor publication generation, matching model geometry revision and current successful submission fence/frame. No GPU readback, second deformation solver or change to ordinary attachment. Pre-skin streams, pooled geometry and unsupported source routes are not certified. Full scene VSM activation and native depth/colour parity remain pending; tests NOT RUN. See [stage handoff](agent-handoffs/virtual-sun-shadow-maps-stage-44-5e1.md).
-
-## VSM integration — Stage 44.5e2 (lighting integration branch)
-
-The immutable packed upload records its maximum nonzero-weight joint slot. A skinned actor certifies both the current morph stream and final model-space palette envelope only with the explicit current nodeWorld source. The whole morph interval is enclosed under each actual joint matrix with origin for zero weights and conservative shader rounding slack. No extra GPU buffer or skeletal evaluation. Ordinary attach survives refusal; unsupported slots, stale provenance, invalid pose or out-of-range bounds withhold the certificate. VSM uses the existing palette-only shader once, with exact stream and joint identity; legacy shader morphs are disabled for the override. Mixed rigid primitives retain their node-local bounds. Native tests NOT RUN; see stage handoff.
-
-## VSM integration — Stage 44.5e3 (lighting integration branch)
-
-Actor publication now retains a content revision for identical successful weights and normalization mode, independent from current frame/fence attachment checks. Exact bounded CPU snapshot (up to 256 KiB, larger assets retain per-dispatch invalidation); palette values remain part of the exact VSM roster. Real native renderer fixture consumes VIVID compute output and checks receiver routing and colour parity with ordinary shader deformation. Tests NOT RUN.

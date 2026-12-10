@@ -373,7 +373,6 @@ public:
 
     void beginPass(const PassDesc& d) override;
     bool supportsRenderTargetPasses() const override { return true; }
-    bool supportsPersistentDepthAtlas() const override { return depthStore_; }
     bool beginRenderTargets(const RenderTargetPassDesc& desc) override;
     void endPass() override;
     void setViewport(const Rect& r) override;

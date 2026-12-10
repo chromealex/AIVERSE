@@ -36,8 +36,6 @@ class MeshBuilder;
 class ModelTextureCache;
 struct GeometryData;
 struct GeometryPoolPage;
-struct SunVsmSkinCatalog;
-struct SunVsmBakedCatalog;
 struct Model;
 namespace strata { class PortableSource; }
 namespace macro { struct SurfaceRayBinding; struct SurfaceRayPlanarCatalog; struct SurfaceRayTrianglePatch; class SurfaceRayStrataAliasCatalog; }
@@ -430,15 +428,11 @@ struct Model {
         return portableImageAliasProof.owner_before(empty)||empty.owner_before(portableImageAliasProof);
     }
     uint64_t geometryRevision = 1;
-    std::shared_ptr<const SunVsmSkinCatalog> sunVsmSkinCatalog;
-    std::shared_ptr<const SunVsmBakedCatalog> sunVsmBakedCatalog;
     // Optional bounded, CPU-only chart certificate for the exact uploaded
     // graph geometry; never retains source vertices/indices or RHI ownership.
     std::shared_ptr<const macro::SurfaceRayPlanarCatalog> macroSurfaceRayPlanarCatalog;
     std::shared_ptr<const macro::SurfaceRayStrataAliasCatalog> macroSurfaceRayStrataAliasCatalog; // selected sidecar proof, CPU only
     void markGeometryChanged() noexcept {
-        sunVsmSkinCatalog.reset();
-        sunVsmBakedCatalog.reset();
         macroSurfaceRayPlanarCatalog.reset();
         macroSurfaceRayStrataAliasCatalog.reset();
         imageAliasEpoch.invalidate();

@@ -55,13 +55,12 @@ public:
     template<class Submit,class AfterScene=std::nullptr_t>
     CameraExecutionResult render(uint64_t frame,double seconds,float dt,
                                  Submit&& submit,Vec3 renderOrigin={},
-                                 AfterScene&& afterScene=nullptr,bool aoCoverageReady=false,
-                                 const CameraCompletedView& completedView={}) {
+                                 AfterScene&& afterScene=nullptr,bool aoCoverageReady=false) {
         if(!pipeline_)return {};
         hierarchy_.update(cameras_);
         return pipeline_->executeManaged(cameras_,frame,seconds,dt,
             std::forward<Submit>(submit),rigs_,post_,renderOrigin,
-            std::forward<AfterScene>(afterScene),aoCoverageReady,completedView);
+            std::forward<AfterScene>(afterScene),aoCoverageReady);
     }
     void collectRetiredTargets() {
         if(pipeline_)pipeline_->collectRetiredTargets();

@@ -1,5 +1,4 @@
 #include "Animation.h"
-#include "SunShadowBakedSource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -287,8 +286,6 @@ bool bakeAnimations(gfx::Device& dev, Model& m, float fps, int maxRows) {
     td.label = "baked animation";
     m.baked.tex = dev.createTexture(td);
     if (!m.baked.tex.valid()) return false;
-    // Capture only the successfully uploaded exact atlas before CPU release.
-    m.sunVsmBakedCatalog=captureSunVsmBakedCatalog(m);
     std::vector<float>().swap(m.baked.pending);
     return true;
 }

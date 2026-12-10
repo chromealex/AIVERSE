@@ -1,6 +1,7 @@
 #pragma once
 #include "GpuRadixSort.h"
 #include <cstdlib>
+#include <map>
 #include <vector>
 
 namespace aiverse::spatial {
@@ -15,8 +16,8 @@ namespace aiverse::spatial {
 // Output row i (stride maxNeighbors+1): [count, n0, n1, ...]. `count` is the
 // full neighbour count; the first maxNeighbors indices follow, unused slots 0.
 struct alignas(16) GpuNeighborParams {
-    std::array<int32_t,4> origin{};       // xyz origin, w unused
-    std::array<uint32_t,4> dims{};        // cell counts xyz, w = total cells
+    std::array<int32_t,4> origin{};       // xyz origin, w = mode (0 clamped grid, 1 hashed unbounded)
+    std::array<uint32_t,4> dims{};        // clamped: cell counts xyz, w = total; hashed: {table,1,1,table}, table = 2^k
     std::array<uint32_t,4> info{};        // count, cellSize, radius, maxNeighbors
 };
 static_assert(sizeof(GpuNeighborParams)==48);
@@ -31,6 +32,8 @@ inline constexpr int32_t kGpuNeighborMaxRadius=32767;
 inline constexpr uint32_t kGpuNeighborMaxCells=kMaxGpuQueryEntries;
 inline constexpr int32_t kGpuNeighborCoordLimit=1<<30;
 inline bool validGpuNeighborParams(const GpuNeighborParams& p){
+    if(p.origin[3]!=0&&p.origin[3]!=1)return false;
+    if(p.origin[3]==1&&(p.dims[1]!=1||p.dims[2]!=1||!p.dims[0]||(p.dims[0]&(p.dims[0]-1))))return false;
     const uint64_t cells=uint64_t(p.dims[0])*p.dims[1]*p.dims[2];
     return p.info[0]&&p.info[0]<=kMaxGpuQueryEntries&&p.info[2]&&p.info[2]<=uint32_t(kGpuNeighborMaxRadius)&&
            p.info[1]>=p.info[2]&&p.info[1]<=uint32_t(kGpuNeighborCoordLimit)&&p.dims[0]&&p.dims[1]&&p.dims[2]&&
@@ -44,12 +47,51 @@ inline uint32_t gpuNeighborKeyBits(const GpuNeighborParams& p){
     return (std::max<uint32_t>(bits,4)+3u)/4u*4u;
 }
 // Points must lie within +-2^30 on every axis.
+// nearest=true: each row keeps the maxNeighbors (<= kGpuNeighborMaxNearest)
+// closest neighbours sorted by (squared distance, index); count stays the
+// full number within the radius.
+inline constexpr uint32_t kGpuNeighborMaxNearest=16;
 inline std::vector<uint32_t> gpuNeighborReference(const std::vector<std::array<int32_t,4>>& points,
-                                                  const GpuNeighborParams& p){
+                                                  const GpuNeighborParams& p,bool nearest=false){
     std::vector<uint32_t> out;
-    if(!validGpuNeighborParams(p)||points.size()!=p.info[0])return out;
+    if(!validGpuNeighborParams(p)||points.size()!=p.info[0]||(nearest&&p.info[3]>kGpuNeighborMaxNearest))return out;
+    std::vector<std::pair<uint32_t,uint32_t>> row;
+    auto d2=[&](uint32_t i,uint32_t j){uint32_t s=0;for(int a=0;a<3;++a){const uint32_t dd=uint32_t(std::abs(points[i][a]-points[j][a]));s+=dd*dd;}return s;};
+    auto flush=[&](uint32_t i){
+        const uint32_t stride=p.info[3]+1;
+        if(nearest)std::sort(row.begin(),row.end());
+        for(uint32_t k=0;k<row.size()&&k<p.info[3];++k)out[size_t(i)*stride+1+k]=row[k].second;
+        out[size_t(i)*stride]=uint32_t(row.size());
+        row.clear();
+    };
     const uint32_t stride=p.info[3]+1;
     out.assign(size_t(p.info[0])*stride,0);
+    const uint32_t r=p.info[2];
+    auto near=[&](uint32_t i,uint32_t j){
+        uint32_t sum=0;
+        for(int a=0;a<3;++a){
+            const uint32_t dd=uint32_t(std::abs(points[i][a]-points[j][a]));
+            if(dd>r)return false;
+            sum+=dd*dd;
+        }
+        return sum<=r*r;
+    };
+    if(p.origin[3]==1){
+        // Unbounded cells; iteration order = neighbour cell (z,y,x) then index.
+        auto fdiv=[&](int32_t v){const int32_t s=int32_t(p.info[1]);return v>=0?v/s:-((-v+s-1)/s);};
+        std::map<std::array<int32_t,3>,std::vector<uint32_t>> cells;
+        for(uint32_t i=0;i<p.info[0];++i)cells[{fdiv(points[i][0]),fdiv(points[i][1]),fdiv(points[i][2])}].push_back(i);
+        for(uint32_t i=0;i<p.info[0];++i){
+            const std::array<int32_t,3> c{fdiv(points[i][0]),fdiv(points[i][1]),fdiv(points[i][2])};
+            for(int z=-1;z<=1;++z)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+                const auto it=cells.find({c[0]+x,c[1]+y,c[2]+z});
+                if(it==cells.end())continue;
+                for(uint32_t j:it->second)if(j!=i&&near(i,j))row.emplace_back(d2(i,j),j);
+            }
+            flush(i);
+        }
+        return out;
+    }
     auto cellOf=[&](const std::array<int32_t,4>& q,int axis){
         const int32_t d=q[axis]-p.origin[axis];
         return d<0?0u:std::min<uint32_t>(uint32_t(d)/p.info[1],p.dims[axis]-1);
@@ -57,42 +99,34 @@ inline std::vector<uint32_t> gpuNeighborReference(const std::vector<std::array<i
     std::vector<std::vector<uint32_t>> cells(p.dims[3]);
     for(uint32_t i=0;i<p.info[0];++i)
         cells[cellOf(points[i],0)+p.dims[0]*(cellOf(points[i],1)+p.dims[1]*cellOf(points[i],2))].push_back(i);
-    const uint32_t r=p.info[2];
     for(uint32_t i=0;i<p.info[0];++i){
-        uint32_t n=0,c[3];
+        uint32_t c[3];
         for(int a=0;a<3;++a)c[a]=cellOf(points[i],a);
         for(uint32_t z=c[2]?c[2]-1:0;z<=std::min(c[2]+1,p.dims[2]-1);++z)
         for(uint32_t y=c[1]?c[1]-1:0;y<=std::min(c[1]+1,p.dims[1]-1);++y)
         for(uint32_t x=c[0]?c[0]-1:0;x<=std::min(c[0]+1,p.dims[0]-1);++x)
-            for(uint32_t j:cells[x+p.dims[0]*(y+p.dims[1]*z)]){
-                if(j==i)continue;
-                uint32_t sum=0;bool near=true;
-                for(int a=0;a<3;++a){
-                    const uint32_t dd=uint32_t(std::abs(points[i][a]-points[j][a]));
-                    if(dd>r){near=false;break;}
-                    sum+=dd*dd;
-                }
-                if(!near||sum>r*r)continue;
-                if(n<p.info[3])out[size_t(i)*stride+1+n]=j;
-                ++n;
-            }
-        out[size_t(i)*stride]=n;
+            for(uint32_t j:cells[x+p.dims[0]*(y+p.dims[1]*z)])if(j!=i&&near(i,j))row.emplace_back(d2(i,j),j);
+        flush(i);
     }
     return out;
 }
 
 namespace gpu_neighbor_detail {
-enum class Pass:uint32_t{Hash,Clear,Ranges,Query,Total};
+enum class Pass:uint32_t{Hash,Clear,Ranges,Query,Nearest,Total};
 inline constexpr char kCell[]=R"S(
 uint axisCell(int v,int o,uint dim){
     int d=v-o;
     return d<0?0u:min(uint(d)/p.info.y,dim-1u);
 }
+int floorCell(int v,uint s){int si=int(s);return v>=0?v/si:-((-v+si-1)/si);}
+uint hashCell(int x,int y,int z,uint mask){return ((uint(x)*73856093u)^(uint(y)*19349663u)^(uint(z)*83492791u))&mask;}
 )S";
 inline constexpr char kHashBody[]=R"S(
     if(i>=p.info.x)return;
     ivec4 q=points[i];
-    uint key=axisCell(q.x,p.origin.x,p.dims.x)+p.dims.x*(axisCell(q.y,p.origin.y,p.dims.y)+p.dims.y*axisCell(q.z,p.origin.z,p.dims.z));
+    uint key;
+    if(p.origin.w!=0)key=hashCell(floorCell(q.x,p.info.y),floorCell(q.y,p.info.y),floorCell(q.z,p.info.y),p.dims.x-1u);
+    else key=axisCell(q.x,p.origin.x,p.dims.x)+p.dims.x*(axisCell(q.y,p.origin.y,p.dims.y)+p.dims.y*axisCell(q.z,p.origin.z,p.dims.z));
     pairs[i]=uvec2(key,i);
 )S";
 inline constexpr char kClearBody[]=R"S(
@@ -105,18 +139,7 @@ inline constexpr char kRangesBody[]=R"S(
     if(i==0u||pairs[i-1u].x!=k)ranges[k].x=i;
     if(i+1u==p.info.x||pairs[i+1u].x!=k)ranges[k].y=i+1u;
 )S";
-inline constexpr char kQueryBody[]=R"S(
-    if(i>=p.info.x)return;
-    ivec4 q=points[i];
-    uint cx=axisCell(q.x,p.origin.x,p.dims.x),cy=axisCell(q.y,p.origin.y,p.dims.y),cz=axisCell(q.z,p.origin.z,p.dims.z);
-    uint r=p.info.z,stride=p.info.w+1u,n=0u;
-    uint z1=min(cz+1u,p.dims.z-1u),y1=min(cy+1u,p.dims.y-1u),x1=min(cx+1u,p.dims.x-1u);
-    for(uint z=cz>0u?cz-1u:0u;z<=z1;++z)
-    for(uint y=cy>0u?cy-1u:0u;y<=y1;++y)
-    for(uint x=cx>0u?cx-1u:0u;x<=x1;++x){
-        uvec2 range=ranges[x+p.dims.x*(y+p.dims.y*z)];
-        for(uint s=range.x;s<range.y;++s){
-            uint j=pairs[s].y;
+inline constexpr char kQueryTest[]=R"S(
             if(j==i)continue;
             ivec4 o=points[j];
             uint dx=uint(abs(q.x-o.x)),dy=uint(abs(q.y-o.y)),dz=uint(abs(q.z-o.z));
@@ -124,13 +147,55 @@ inline constexpr char kQueryBody[]=R"S(
             if(dx*dx+dy*dy+dz*dz>r*r)continue;
             if(n<p.info.w)outRows[i*stride+1u+n]=j;
             n+=1u;
-        }
-    }
-    for(uint k=min(n,p.info.w);k<p.info.w;++k)outRows[i*stride+1u+k]=0u;
-    outRows[i*stride]=n;
 )S";
+inline std::string queryBody(bool nearest=false){
+    std::string test=kQueryTest;
+    if(nearest)test=gpu_radix_detail::replaceAll(test,"            if(n<p.info.w)outRows[i*stride+1u+n]=j;\n            n+=1u;\n",R"S(            uint d2=dx*dx+dy*dy+dz*dz;
+            uint m=min(n,p.info.w);
+            n+=1u;
+            if(m<p.info.w||d2<bestD[m-1u]||(d2==bestD[m-1u]&&j<bestI[m-1u])){
+                uint at=min(m,p.info.w-1u);
+                while(at>0u&&(bestD[at-1u]>d2||(bestD[at-1u]==d2&&bestI[at-1u]>j))){bestD[at]=bestD[at-1u];bestI[at]=bestI[at-1u];--at;}
+                bestD[at]=d2;bestI[at]=j;
+            }
+)S");
+    std::string out=std::string(R"S(
+    if(i>=p.info.x)return;
+    ivec4 q=points[i];
+    uint r=p.info.z,stride=p.info.w+1u,n=0u;
+    uint bestD[16],bestI[16];
+    if(p.origin.w!=0){
+        int hx=floorCell(q.x,p.info.y),hy=floorCell(q.y,p.info.y),hz=floorCell(q.z,p.info.y);
+        for(int z=hz-1;z<=hz+1;++z)
+        for(int y=hy-1;y<=hy+1;++y)
+        for(int x=hx-1;x<=hx+1;++x){
+            uvec2 range=ranges[hashCell(x,y,z,p.dims.x-1u)];
+            for(uint s=range.x;s<range.y;++s){
+                uint j=pairs[s].y;
+                ivec4 c=points[j];
+                if(floorCell(c.x,p.info.y)!=x||floorCell(c.y,p.info.y)!=y||floorCell(c.z,p.info.y)!=z)continue;
+)S")+test+R"S(            }
+        }
+    }else{
+    uint cx=axisCell(q.x,p.origin.x,p.dims.x),cy=axisCell(q.y,p.origin.y,p.dims.y),cz=axisCell(q.z,p.origin.z,p.dims.z);
+    uint z1=min(cz+1u,p.dims.z-1u),y1=min(cy+1u,p.dims.y-1u),x1=min(cx+1u,p.dims.x-1u);
+    for(uint z=cz>0u?cz-1u:0u;z<=z1;++z)
+    for(uint y=cy>0u?cy-1u:0u;y<=y1;++y)
+    for(uint x=cx>0u?cx-1u:0u;x<=x1;++x){
+        uvec2 range=ranges[x+p.dims.x*(y+p.dims.y*z)];
+        for(uint s=range.x;s<range.y;++s){
+            uint j=pairs[s].y;
+)S"+test+R"S(        }
+    }
+    }
+)S";
+    if(nearest)out+="    for(uint k=0u;k<min(n,p.info.w);++k)outRows[i*stride+1u+k]=bestI[k];\n";
+    out+="    for(uint k=min(n,p.info.w);k<p.info.w;++k)outRows[i*stride+1u+k]=0u;\n    outRows[i*stride]=n;\n";
+    return out;
+}
 inline std::string source(Pass pass,bool metal){
-    const char* body=pass==Pass::Hash?kHashBody:pass==Pass::Clear?kClearBody:pass==Pass::Ranges?kRangesBody:kQueryBody;
+    const std::string query=queryBody(pass==Pass::Nearest);
+    const char* body=pass==Pass::Hash?kHashBody:pass==Pass::Clear?kClearBody:pass==Pass::Ranges?kRangesBody:query.c_str();
     std::string s;
     if(metal){
         s=R"S(#include <metal_stdlib>
@@ -210,7 +275,7 @@ public:
         if(owner_==&d&&kernels_.back().valid())return true;
         owner_=&d;
         if(!radix_.initialize(d)){shutdown(d);return false;}
-        constexpr uint32_t masks[]={3u,1u,3u,15u};
+        constexpr uint32_t masks[]={3u,1u,3u,15u,15u};
         for(size_t i=0;i<kernels_.size();++i){
             const auto m=gpu_neighbor_detail::source(Pass(i),true),g=gpu_neighbor_detail::source(Pass(i),false);
             kernels_[i]=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU neighbour grid",masks[i]);
@@ -220,8 +285,10 @@ public:
     }
     // Encodes the whole build + query (no completion). Points must lie within
     // +-2^30 on every axis. False: nothing usable was written.
-    bool build(gfx::Device& d,const GpuNeighborBuffers& b,const GpuNeighborParams& p){
-        if(owner_!=&d||!validGpuNeighborParams(p)||!d.frameSerial())return false;
+    // nearest=true: rows hold the maxNeighbors (<= 16) closest, sorted by
+    // (squared distance, index), as gpuNeighborReference(...,true).
+    bool build(gfx::Device& d,const GpuNeighborBuffers& b,const GpuNeighborParams& p,bool nearest=false){
+        if(owner_!=&d||!validGpuNeighborParams(p)||!d.frameSerial()||(nearest&&(!p.info[3]||p.info[3]>kGpuNeighborMaxNearest)))return false;
         for(auto k:kernels_)if(!k.valid())return false;
         const uint32_t n=p.info[0];
         const gfx::BufferHandle all[]={b.points,b.pairsA,b.pairsB,b.radixScratch,b.ranges,b.neighbors};
@@ -234,7 +301,7 @@ public:
         if(!radix_.sort(d,b.pairsA,b.pairsB,b.radixScratch,n,gpuNeighborKeyBits(p),sorted))return false;
         if(!encode(d,Pass::Clear,{b.ranges},p,p.dims[3]))return false;
         if(!encode(d,Pass::Ranges,{sorted,b.ranges},p,n))return false;
-        return encode(d,Pass::Query,{b.points,sorted,b.ranges,b.neighbors},p,n);
+        return encode(d,nearest?Pass::Nearest:Pass::Query,{b.points,sorted,b.ranges,b.neighbors},p,n);
     }
     void shutdown(gfx::Device& d){
         if(owner_!=&d)return;

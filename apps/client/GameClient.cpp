@@ -23,7 +23,6 @@
 #include <fstream>
 #include "engine/core/Hash.h"
 #include <cstdlib>
-#include <cstring>
 #if defined(__ANDROID__)
 #include <android/log.h>
 #endif
@@ -50,8 +49,6 @@
 #endif
 #include "engine/render/HybridAoSceneHost.h"
 #include "engine/render/RenderLightingSettings.h"
-#include "engine/render/SunShadowProjection.h"
-#include "engine/render/SunShadowCasterPages.h"
 #include "StartPlayers.h"
 #include "engine/view/game/EncounterDecals.h"   // boss encounters: ground marks
 #include "engine/platform/ContentReader.h"
@@ -644,8 +641,6 @@ void GameClient::shutdown() {
     ui_.setDynamicTexture("portrait",{},portraitSize_,portraitSize_);
     selectionPortrait_->shutdown();
     portraitModel_->shutdown(*dev_);
-    if(!view_->finishSunVsmCheckedResidentReplay(*r3d_))
-        throw std::runtime_error("LENS resident packet CPU detachment pending at shutdown");
     view_->shutdown(*dev_);
     if(hybridAoHost_&&!hybridAoHost_->shutdown(*dev_)){
         // Cannot release in-flight resources on a borrowed editor device.
@@ -1142,11 +1137,6 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
 #endif
 
 void GameClient::frame(gfx::Device& dev, double dt) {
-    // Retry an exceptional previous-view CPU detachment before live reload
-    // or a new primary submission. Empty ticket list is a no-op.
-    const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);
-    if(!residentReplayReady)
-        std::fprintf(stderr,"[lens vsm] previous resident packet detachment pending; original replay only\n");
 #if !defined(NDEBUG)
     const bool presentationOnly=pausedPresentation_;
     if(studioObjectAuthority_.locked()&&!presentationOnly)return;
@@ -1312,9 +1302,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                         quality_.materials(), double(quality_.resolutionScale()), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
                         quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
             std::fflush(stdout);
-            // post effects follow non-VSM quality steps (back up with them), but keep the cheap look (low)
+            // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)
             if (!hostPostQuality_ && prismaBase_ != render::PrismaQuality::Off)
-                prisma_->setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netNonVsmStepsDown())));
+                prisma_->setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netStepsDown())));
         }
 
         if (!playback_ && (!hostFrozen || singleStep)) {
@@ -1423,12 +1413,6 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         pass.clearColor[0] = 0.18f; pass.clearColor[1] = 0.19f; pass.clearColor[2] = 0.21f;   // geometry-only benchmark background
     }
     render::LightSystem::PreparedFrame lensLightingSnapshot;
-    std::optional<render::SunVsmWorldBounds> lensSunVsmBounds;
-    uint64_t lensSunVsmEpoch=0;
-    bool lensSunVsmFixedTerrain=false;
-    uint64_t lensSunVsmVisualEpoch=0;
-    std::weak_ptr<const render::SunVsmPagePublication> lensSunVsmPublication;
-    const render::SunVsmAudience lensSunVsmPrimary{1,3,1,UINT32_MAX,0};
     if (sim_) {
         if (planet()) { // orbit camera -> view-world Camera; space is black
             if(!presentationOnly)cam_ = view_->updatePlanetCamera(scene_->seconds, float(dt), fbH());
@@ -1437,10 +1421,6 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // Apply view.set_camera before streaming, culling and drawing so the
         // world and view.to_screen use the same camera in this frame.
         if(!presentationOnly)runViewScripts(screen_ == Screen::Playing ? float(dt) : 0.0f);
-        // Publish PHYSIS wind before the world update uploads its current
-        // overlays, and before any shadow source receipt is prepared.
-        const bool earlyNature=!presentationOnly&&sunVsmSettings_.enabled()&&nature_->configured();
-        if(earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         if (!presentationOnly && worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
             horizonFrameTiming_->begin(dev,worldScene_.get());
             const Vec3 focus{Fixed::fromInt(int64_t(cam_.target.x)), Fixed{}, Fixed::fromInt(int64_t(cam_.target.z))};
@@ -1556,148 +1536,14 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 std::fprintf(stderr,"[caverns] visual streaming: %s\n",e.what());
             }
         }
-        // Resolve existing benchmark mode before source preflight. This
-        // does not change ordinary game mode or suppress any extra draws.
-        // AIVERSE_GEOMETRY_ONLY=1: clean geometry benchmark (STRATA/LOD): only
-        // the static geometry scene on a flat grey background; no terrain,
-        // water, sky gradient, fog, HUD; sun shadows only with
-        // AIVERSE_GEOMETRY_SHADOWS=1.
-        static const bool geometryOnly = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
-        static const bool geometryShadows = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
-        // Deliberate opt-in extension of the existing benchmark. No
-        // ordinary gameplay surface or visibility policy is changed.
-        static const bool geometryTerrain=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_TERRAIN");return e&&*e&&*e!='0';
-        }();
-        static const bool geometrySurfaces=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_SURFACES");return e&&*e&&*e!='0';
-        }();
-        static const bool geometryGround=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_GROUNDFX");return e&&*e&&*e!='0';
-        }();
-        static const bool geometryActors=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_ACTORS");return e&&*e&&*e!='0';
-        }();
-        view_->setGeometryActorBenchmark(geometryOnly&&geometryTerrain&&geometryActors);
-        view_->setGeometryGroundBenchmark(geometryOnly&&geometryTerrain&&geometryGround);
-        view_->setGeometryTerrainBenchmark(geometryOnly&&geometryTerrain);
-        view_->setGeometrySurfaceBenchmark(geometryOnly&&geometryTerrain&&geometrySurfaces);
-        if (geometryOnly) {
-            view_->setGeometryOnly(true);
-            quality_.lock(); // fixed tiers: the adaptive governor would change what is measured
-            r3d_->setProfiling(true); // triangle counters for the corner panel / [strata] log
-            static bool shadowsSet = false;
-            if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
-        }
         r3d_->beginScene(renderCam,renderW,renderH);
-        auto& gs = mod().state(*sim_);
-        bool sunVsmSubmitted=false;
-        bool fixedTerrainRequested=false;
-        std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
-        const auto reportSunVsm=[&](const char* status){
-            if(sunVsmSettings_.enabled()&&sunVsmLastStatus_!=status){
-                sunVsmLastStatus_=status;
-                std::fprintf(stderr,"[lighting] VSM %s: %s\n",
-                    render::sunVsmModeName(sunVsmSettings_.mode),status);
-            }
-        };
-        if(sunVsmSettings_.enabled()){
-            const char* status=!spectator_?"player audience not certified; conventional":
-                planet()?"planetary source not certified":
-                cavernsVisual_?"cavern source not certified":
-                !view_->sunVsmGeometryPublished()?"GameView authored geometry not published":
-                worldScene_&&worldScene_->vegetationOwnershipPublished()?
-                    "joint vegetation ownership published; composite game not certified":
-                worldScene_&&worldScene_->sunVsmForestLandscapeReady()?
-                    "finite forest landscape ready; composite game not certified":
-                    "composite game not certified";
-#if !defined(__EMSCRIPTEN__)
-            // Native ordinary primary frames may include the existing
-            // animated model FX owner. Unsupported FX refuse at submission.
-            // Other owners still require their own finite certificates.
-            const auto* encounters=mod().encounters();
-            // Ordinary primary draw, without the geometry-only presentation
-            // overrides. Full visibility remains required. Keep benchmark
-            // behavior unchanged on the dedicated no-FX build.
-            const bool production=!geometryOnly&&!lensCamerasActive_;
-#if defined(AIVERSE_CLIENT_NO_FX)
-            const bool benchmark=geometryOnly&&geometryShadows;
-#else
-            const bool benchmark=false;
-#endif
-            if((production||benchmark)&&spectator_&&!presentationOnly&&
-               (!nature_->configured()||earlyNature)&&
-               !planet()&&!cavernsVisual_&&(!lensCamerasActive_||geometryTerrain)&&mode_==Mode::Normal&&
-               groundCanvas_.empty()&&pendingPings_.empty()&&pendingOrders_.empty()&&
-               (!encounters||!encounters->active())&&
-               (!hybridAoController_||!hybridAoController_->requested())&&
-               r3d_->shadowQuality()==render::ShadowQuality::High&&
-               dev.supportsPersistentDepthAtlas()&&
-               (dev.info().backend==gfx::Backend::Metal||dev.info().backend==gfx::Backend::Vulkan)
-#if !defined(NDEBUG)
-               &&!markupContextRequested
-#endif
-               ){
-                // Explicit native deferred-terrain benchmark only.
-                // Keep default production LOD and caster admission unchanged.
-                const char* fixedTerrain=std::getenv("AIVERSE_VSM_FIXED_TERRAIN");
-                fixedTerrainRequested=benchmark&&geometryTerrain&&lensCamerasActive_&&
-                    fixedTerrain&&std::strcmp(fixedTerrain,"1")==0&&r3d_->setSunVsmFixedTerrainBase(true);
-                render::SunVsmEnvelopeBuilder proof;
-                render::SunVsmWorldBounds envelope;
-                const bool finiteForest=worldScene_&&worldScene_->sunVsmForestLandscapeReady();
-                const bool jointVegetation=worldScene_&&worldScene_->horizonScene();
-                // A Horizon owner always selects the joint proof, even while
-                // its ownership/region is pending. Never retry a Forest-only
-                // certificate for a world that also submits distant casters.
-                const bool worldCertified=!worldScene_||(jointVegetation?
-                    worldScene_->appendSunVsmForestHorizonBounds(proof,{},1,*r3d_,dev):
-                    (finiteForest?worldScene_->appendSunVsmResidentBounds(proof,{},1,dev,r3d_->sceneWind()):
-                        worldScene_->appendSunVsmResidentBounds(proof,{},1)));
-                if(worldCertified&&
-                   ((geometryTerrain||production)?view_->appendSunVsmTerrainBenchmarkBounds(proof,*scene_,*r3d_,gs.grid,time_,lensCamerasActive_,production):
-                    view_->appendSunVsmStaticViewBounds(proof,*scene_,nullptr,*r3d_))&&
-                   proof.finish(envelope)){
-                    const auto viewRevision=view_->sunVsmGeometryRevision();
-                    const auto worldRevision=worldScene_?worldScene_->lumaAuthoredGeometryRevision():0;
-                    if(viewRevision!=sunVsmViewRevision_||worldRevision!=sunVsmRigidWorldRevision_){
-                        ++sunVsmWorldEpoch_;sunVsmViewRevision_=viewRevision;
-                        sunVsmRigidWorldRevision_=worldRevision;
-                    }
-                    auto policy=r3d_->modelRenderPolicyOverrides();
-                    policy.multiDraw=policy.gpuAuthored=policy.lod=false;
-                    sunVsmPolicy.emplace(*r3d_,policy);
-                    sunVsmSubmitted=sunVsmWorldEpoch_&&
-                        r3d_->setSunVsmAudience({1,3,1,UINT32_MAX,0})&&
-                        r3d_->setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
-                        r3d_->requestSunVsmLighting(sunVsmWorldEpoch_,(finiteForest||jointVegetation)?sunVsmWorldEpoch_:0,
-                            sunVsmSettings_.split(),sunVsmSettings_.pageJobs);
-                    if(!sunVsmSubmitted){sunVsmPolicy.reset();status="renderer refused; conventional";}
-                    else if(lensCamerasActive_){
-                        // Only the already-admitted deferred terrain benchmark
-                        // reaches here. Demand cannot grant caster admission.
-                        render::SunVsmProjectionTracker tracker;
-                        if(tracker.update(r3d_->lighting.sunDir,envelope,sunVsmWorldEpoch_,lensSunVsmPrimary))
-                            r3d_->setSunVsmSecondaryDemand(lensCameras_->collectSunVsmSecondaryDemand(tracker.projection()));
-                        lensSunVsmBounds=envelope;lensSunVsmEpoch=sunVsmWorldEpoch_;
-                        lensSunVsmFixedTerrain=fixedTerrainRequested;
-                    }
-                }else status=production?"ordinary primary source incomplete; conventional":jointVegetation?"joint Forest/Horizon benchmark source incomplete; conventional":
-                    (geometryTerrain?"terrain benchmark source incomplete; conventional":
-                    "static benchmark source incomplete; conventional");
-            }
-#endif
-            if(!sunVsmSubmitted){
-                if(fixedTerrainRequested)r3d_->setSunVsmFixedTerrainBase(false);
-                reportSunVsm(status);
-            }
-        }
         // WorldScene proves either all authored cells or a bounded receiver
         // column and its ray-support halo. Caverns proves a current 3D box.
         // A bounded dry planet may use its own exact six-face source proof.
         auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),true);
         if (worldScene_ && !planet()) worldScene_->draw(*r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(*r3d_);
+        auto& gs = mod().state(*sim_);
         {   // input state for the overlays (placement footprint / build grids, held keys, modes, cursor)
             static const char* kModes[] = {"normal", "attack", "patrol", "place", "rally", "ability", "claim"};
             OverlayContext oc;
@@ -1736,6 +1582,19 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_->setCameraPreparedCapture(lensModelSnapshot_.get());
         }
         g_stages.lap(7);
+        // AIVERSE_GEOMETRY_ONLY=1: clean geometry benchmark (STRATA/LOD): only
+        // the static geometry scene on a flat grey background; no terrain,
+        // water, sky gradient, fog, HUD; sun shadows only with
+        // AIVERSE_GEOMETRY_SHADOWS=1.
+        static const bool geometryOnly = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
+        static const bool geometryShadows = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
+        if (geometryOnly) {
+            view_->setGeometryOnly(true);
+            quality_.lock(); // fixed tiers: the adaptive governor would change what is measured
+            r3d_->setProfiling(true); // triangle counters for the corner panel / [strata] log
+            static bool shadowsSet = false;
+            if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
+        }
 #if !defined(NDEBUG)
         const bool markupOpaqueRequested=markupOpaqueEpoch&&hostPaused()&&sim_;
         if(markupOpaqueRequested)r3d_->requestMarkupOpaqueCapture(markupOpaqueEpoch,1,fbW(),fbH());
@@ -1753,7 +1612,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         g_stages.lap(3);   // view
         if(!presentationOnly) {
         for (auto& fe : view_->fieldView().takeEffects()) fx_->playEffect(fe.name, fe.pos.x, fe.pos.y + 0.2f, fe.pos.z);   // grid field particles
-        if(!earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
+        natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         fx_->update(*sim_, *scene_, shakenCam, r3d_->viewProj(),renderW,renderH,
                    screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         }
@@ -1795,34 +1654,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(markupContextRequested)
             if(const auto* report=prisma_->effectReport(markupPostView))markupPriorPostSequence=report->sequence;
 #endif
-        if(sunVsmSubmitted&&(view_->sunVsmGeometryRevision()!=sunVsmViewRevision_||
-           (worldScene_?worldScene_->lumaAuthoredGeometryRevision():0)!=sunVsmRigidWorldRevision_))
-            r3d_->rejectSunVsmCasterSource();
         r3d_->render(pass, mainPost);
 #if !defined(NDEBUG)
         // Retain the primary result before secondary views can alter renderer state.
         if(markupOpaqueRequested)markupOpaqueCapture_=r3d_->takeMarkupOpaqueCapture();
 #endif
-        if(sunVsmSubmitted)reportSunVsm(r3d_->sunVsmLightingStats().admitted?
-            "binding ready":"pending or fallback");
-        if(lensSunVsmBounds){
-            const auto* owner=r3d_->sunVsmCasterPages();
-            if(!owner||!owner->stats().roster.complete||
-               owner->stats().refusal!=render::SunVsmCasterRefusal::None)
-                lensSunVsmBounds.reset();
-            else if(lensSunVsmFixedTerrain&&!worldScene_&&!cavernsVisual_&&
-                r3d_->sunVsmLightingStats().admitted){
-                const char* checked=std::getenv("AIVERSE_VSM_CHECKED_LENS");
-                const auto epoch=view_->publishedVisualFrame().id;
-                if(checked&&std::strcmp(checked,"1")==0&&
-                   view_->sunVsmCheckedReplayEligible(*scene_,gs.grid,time_,epoch,sunVsmViewRevision_)&&
-                   lensModelSnapshot_->canSubmitFinalizedModels(r3d_->modelRenderPolicyOverrides(),true)){
-                    lensSunVsmPublication=r3d_->publishSunVsmForViews(epoch);
-                    lensSunVsmVisualEpoch=epoch;
-                }
-            }
-        }
-        sunVsmPolicy.reset();
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
         fx_->render(r3d_->lighting,r3d_.get());
         if(presentationOnly)fx_->renderPreparedGraphPool(r3d_->lighting,r3d_.get());
@@ -1916,71 +1752,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             !hybridAoFrame_.rejected&&lensModelSnapshot_->dropped()==0&&
             !worldScene_&&!cavernsVisual_&&!planet();
         fx_->retainVolumeViews(lensCameras_->host().entities());
-        std::optional<render::Renderer3D::ScopedModelRenderPolicyOverride> checkedLensPolicy;
-        bool checkedLensAttempted=false,checkedLensReplaced=false;
-        const auto env=[](const char* key)->std::string_view{
-            const char* value=std::getenv(key);return value?std::string_view(value):std::string_view{};
-        };
-        bool residentReplay=residentReplayReady&&env("AIVERSE_VSM_CHECKED_LENS_STRATA")=="1";
-        // Unverified native diagnostic only, never a production switch.
-        // The extra experiment flag is required even with all existing
-        // checked fixed-terrain benchmark flags set.
-        const auto residentBenchmark=render::sunVsmResidentBenchmarkPolicy(
-            lensSunVsmFixedTerrain&&env("AIVERSE_VSM_FIXED_TERRAIN")=="1",
-            env("AIVERSE_VSM_CHECKED_LENS")=="1",residentReplay,
-            env("AIVERSE_VSM_CHECKED_LENS_COARSE_EXPERIMENT")=="1",
-            env("AIVERSE_VSM_CHECKED_LENS_COARSE"),env("AIVERSE_VSM_CHECKED_LENS_COARSE_PIXELS"));
-        auto* timingPipeline=lensCameras_->host().pipeline();
-        const bool timingEnabled=env("AIVERSE_VSM_CHECKED_LENS_TIMING")=="1"&&
-            env("AIVERSE_VSM_CHECKED_LENS")=="1";
-        if(timingPipeline){
-            timingPipeline->setViewTimingEnabled(timingEnabled);
-            if(timingEnabled)for(const auto& timing:timingPipeline->takeViewTimings()){
-                const auto& ctx=timing.context;const auto& mem=timing.rendererMemory;
-                std::fprintf(stderr,"[lens vsm timing] view=%llu frame=%llu fence=%llu mode=%u width=%d height=%d cpu_ms=%.4f gpu_valid=%d gpu_ms=%.4f geometry_revision=%llu world_epoch=%llu visual_epoch=%llu target=%llu mask=%u hdr=%d depth=%d error_px=%.1f matched=%d admitted=%d clean=%d detached=%d camera_tri=%llu shadow_tri=%llu retained_packets=%zu retained_records=%zu page_writes=%zu dynamic_page_writes=%zu memory_observed=%d renderer_texture_known_bytes=%llu renderer_buffer_known_bytes=%llu pending_motion_known_bytes=%llu unknown_textures=%zu unknown_buffers=%zu multi_version_buffers=%zu vp_bits=",
-                    static_cast<unsigned long long>(timing.view),static_cast<unsigned long long>(timing.frame),
-                    static_cast<unsigned long long>(timing.fence),unsigned(timing.mode),timing.width,timing.height,
-                    timing.cpuMs,int(timing.gpuValid),timing.gpuMs,
-                    static_cast<unsigned long long>(ctx.geometryRevision),
-                    static_cast<unsigned long long>(ctx.worldEpoch),static_cast<unsigned long long>(ctx.visualEpoch),
-                    static_cast<unsigned long long>(timing.targetAssetKey),unsigned(timing.visibilityMask),
-                    int(timing.hdr),int(timing.depth),double(ctx.requestedErrorPixels),
-                    int(ctx.matched),int(ctx.admitted),int(ctx.clean),int(timing.ownerDetached),
-                    static_cast<unsigned long long>(ctx.cameraTriangles),static_cast<unsigned long long>(ctx.shadowTriangles),
-                    ctx.retainedPackets,ctx.retainedRecords,ctx.pageWrites,ctx.dynamicPageWrites,
-                    int(timing.memoryObserved),static_cast<unsigned long long>(mem.liveTextureKnownBytes),static_cast<unsigned long long>(mem.liveBufferKnownBytes),
-                    static_cast<unsigned long long>(mem.pendingMotionKnownBytes),
-                    mem.unknownTextures,mem.unknownBuffers,mem.multiVersionBuffers);
-                for(const auto bits:timing.viewProjectionBits)std::fprintf(stderr,"%08x",unsigned(bits));
-                std::fputc('\n',stderr);
-            }
-        }
-        bool residentReplaySubmitted=false;
-        double residentSubmitUs=0;
-        auto submitLens=[&](const render::CameraModelSnapshot& snapshot,
+        const auto result=lensCameras_->renderPrepared(
+            *lensModelSnapshot_,visualId,float(dt),
+            [&](const render::CameraModelSnapshot& snapshot,
                 const render::EcsCameraView& camera,render::Renderer3D& renderer){
-                checkedLensPolicy.reset();
-                checkedLensAttempted=checkedLensReplaced=false;
-                residentReplaySubmitted=false;residentSubmitUs=0;
-                if(lensSunVsmBounds&&lensSunVsmFixedTerrain&&camera.visibilityMask==UINT32_MAX)
-                    renderer.setSunVsmFixedTerrainBase(true);
-                if(!lensSunVsmPublication.expired()&&lensSunVsmVisualEpoch==visualId.presentationFrame&&
-                   !secondaryAoCoverage&&!camera.camera.obliqueClip&&camera.visibilityMask==UINT32_MAX&&
-                   !worldScene_&&!cavernsVisual_&&spectator_&&
-                   view_->sunVsmCheckedReplayEligible(*scene_,mod().state(*sim_).grid,time_,
-                       visualId.presentationFrame,sunVsmViewRevision_)){
-                    auto policy=renderer.modelRenderPolicyOverrides();
-                    policy.lod=policy.multiDraw=policy.gpuAuthored=false;
-                    if(residentReplay)policy.instancing=false;
-                    if(snapshot.canSubmitFinalizedModels(policy,true)){
-                        checkedLensPolicy.emplace(renderer,policy);
-                        auto audience=lensSunVsmPrimary;audience.view=camera.entity.packed();
-                        audience.layers=camera.visibilityMask;
-                        checkedLensAttempted=renderer.requestCheckedBorrowedSunVsmLighting(lensSunVsmPublication,
-                               audience,visualId.presentationFrame,lensSunVsmEpoch);
-                        if(!checkedLensAttempted)checkedLensPolicy.reset();
-                    }
-                }
                 if(worldScene_ && !planet())
                     worldScene_->draw(renderer,world::Cell{0,0,0},1);
                 if(cavernsVisual_ && !planet())cavernsVisual_->draw(renderer);
@@ -1997,118 +1772,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 renderer.lights.replayPrepared(lensLightingSnapshot);
                 // Re-submit final pose/material/attachment packets directly.
                 // GameView::draw and MotionWeave::update are NOT repeated.
-                if(renderer.sunVsmCheckedBorrowing()){
-                    // Fixed terrain and static scene originals are independently
-                    // enumerated; selected primary STRATA aliases never replay
-                    // in the checked lane. Remaining model packets replay once.
-                    const auto replaceGeometry=[&](){
-                        if(!snapshot.canSubmitFinalizedModels(renderer.modelRenderPolicyOverrides(),true))return false;
-                        if(!residentReplay)return view_->submitSunVsmCheckedGeometryReplay(renderer,*scene_,
-                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_);
-                        const auto start=std::chrono::steady_clock::now();
-                        residentReplaySubmitted=view_->submitSunVsmCheckedResidentReplay(renderer,*scene_,
-                            mod().state(*sim_).grid,time_,visualId.presentationFrame,sunVsmViewRevision_,
-                            camera.entity.packed(),residentBenchmark.selection,residentBenchmark.errorPixels);
-                        residentSubmitUs=std::chrono::duration<double,std::micro>(
-                            std::chrono::steady_clock::now()-start).count();
-                        return residentReplaySubmitted;
-                    };
-                    if(replaceGeometry()){
-                        checkedLensReplaced=true;
-                        snapshot.submitGeometry(renderer);
-                        // The policy was checked before any scene packets were
-                        // replaced. Do not retry the whole snapshot afterwards.
-                        snapshot.forEachFinalizedModel(true,[&](const render::ModelDraw& d){
-                            renderer.drawModel(d);
-                        });
-                    }else{
-                        renderer.rejectSunVsmCasterSource();
-                        // No owner packets have been replaced. Restore the
-                        // ordinary per-camera model policy before fallback.
-                        checkedLensPolicy.reset();
-                        snapshot.submit(renderer,camera.entity.packed());
-                    }
-                }else snapshot.submit(renderer,camera.entity.packed());
-            };
-        auto afterLens=[&](const render::EcsCameraView& camera,
+                snapshot.submit(renderer,camera.entity.packed());
+            },{},[&](const render::EcsCameraView& camera,
                      render::Renderer3D& renderer,int width,int height) {
-                if(checkedLensAttempted&&std::getenv("AIVERSE_LENS_LOG")){
-                    const auto& st=renderer.sunVsmLightingStats();
-                    std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu cached_models=%u resident_strata_draws=%llu\n",
-                        static_cast<unsigned long long>(camera.entity.packed()),int(checkedLensReplaced),
-                        int(st.borrowCohortMatched),int(st.admitted),unsigned(st.borrowCohortResult),
-                        st.borrowCohortRecords,st.borrowCohortExclusions,st.borrowCohortCompareUs,
-                        st.borrowCohortCpuBytes,
-                        static_cast<unsigned long long>(renderer.profile().cameraModelTriangles),
-                        unsigned(renderer.profile().cachedModels),
-                        static_cast<unsigned long long>(st.residentStrataModelDraws));
-                    if(residentReplaySubmitted){
-                        const auto& sceneGeometry=view_->geometryScene();
-                        const auto selection=sceneGeometry.sunVsmResidentReplayStats();
-                        const auto& raster=renderer.modelStats().sunVsmResidentRaster;
-                        using Pass=render::SunVsmResidentRasterPass;
-                        const auto* owner=renderer.sunVsmCasterPages();
-                        // Page-write counts are reported only with an owner.
-                        // CPU submit timing excludes the render/post passes;
-                        // receipt triangles are not encoded GPU triangles.
-                        std::fprintf(stderr,
-                            "[lens vsm resident] view=%llu mode=%s config_refused=%d error_px=%.1f submit_us=%.2f coarse_packets=%zu exact_packets=%zu original_fallbacks=%zu coarse_refusals=%zu pool_full=%zu retained_packets=%zu retained_records=%zu receipt_original_tri=%llu receipt_selected_tri=%llu camera_coarse_tri=%llu shadow_original_tri=%llu coarse_virtual_draws=%llu coarse_conventional_draws=%llu checked_draw_failures=%llu unexpected_passes=%llu atlas_owner=%d page_writes=%zu dynamic_page_writes=%zu\n",
-                            static_cast<unsigned long long>(camera.entity.packed()),
-                            render::sunVsmResidentSelectionName(residentBenchmark.selection),int(residentBenchmark.refused),
-                            double(residentBenchmark.errorPixels),residentSubmitUs,
-                            selection.coarsePackets,selection.exactPackets,selection.originalFallbacks,
-                            selection.coarseRefusals,selection.poolExhaustedInstances,
-                            sceneGeometry.pendingCheckedSunVsmResidentPackets(),sceneGeometry.pendingCheckedSunVsmResidentRecords(),
-                            static_cast<unsigned long long>(selection.coarseOriginalTriangles),
-                            static_cast<unsigned long long>(selection.coarseSelectedTriangles),
-                            static_cast<unsigned long long>(raster.receiverTriangles[size_t(Pass::Camera)]),
-                            static_cast<unsigned long long>(raster.originalTriangles[size_t(Pass::SunNear)]),
-                            static_cast<unsigned long long>(st.coarseResidentVirtualDraws),
-                            static_cast<unsigned long long>(st.coarseResidentConventionalDraws),
-                            static_cast<unsigned long long>(raster.checkedDrawFailures),
-                            static_cast<unsigned long long>(raster.unexpectedPasses),
-                            int(owner!=nullptr),owner?size_t(owner->stats().depth.pagesRendered):size_t(0),
-                            owner?size_t(owner->stats().dynamicDepth.pagesRendered):size_t(0));
-                    }
-                }
-                if(timingEnabled&&timingPipeline){
-                    const auto& st=renderer.sunVsmLightingStats();
-                    // 0 ordinary/unmatched, 1 checked original, 2 exact,
-                    // 3 coarse conventional, 4 coarse directional, 5 mixed.
-                    uint32_t mode=0;
-                    if(checkedLensReplaced&&st.admitted&&st.borrowCohortMatched){
-                        mode=1;
-                        if(residentReplaySubmitted){
-                            const auto choice=view_->geometryScene().sunVsmResidentReplayStats();
-                            const auto kinds=unsigned(choice.coarsePackets>0)+unsigned(choice.exactPackets>0)+unsigned(choice.originalFallbacks>0);
-                            if(kinds>1||(st.coarseResidentVirtualDraws&&st.coarseResidentConventionalDraws))mode=5;
-                            else if(st.coarseResidentVirtualDraws)mode=4;
-                            else if(st.coarseResidentConventionalDraws)mode=3;
-                            else if(st.residentStrataModelDraws)mode=2;
-                        }
-                    }
-                    render::CameraRenderPipeline::ViewTimingContext context;
-                    context.geometryRevision=sunVsmViewRevision_;context.worldEpoch=lensSunVsmEpoch;
-                    context.visualEpoch=visualId.presentationFrame;
-                    context.mode=mode;context.requestedErrorPixels=residentBenchmark.errorPixels;
-                    context.matched=st.borrowCohortMatched;context.admitted=st.admitted;
-                    context.cameraTriangles=renderer.profile().cameraModelTriangles;
-                    context.shadowTriangles=renderer.profile().triangles[0];
-                    const auto& sceneGeometry=view_->geometryScene();
-                    context.retainedPackets=sceneGeometry.pendingCheckedSunVsmResidentPackets();
-                    context.retainedRecords=sceneGeometry.pendingCheckedSunVsmResidentRecords();
-                    const auto* owner=renderer.sunVsmCasterPages();
-                    if(owner){
-                        context.pageWrites=owner->stats().depth.pagesRendered;
-                        context.dynamicPageWrites=owner->stats().dynamicDepth.pagesRendered;
-                    }
-                    const auto& raster=renderer.modelStats().sunVsmResidentRaster;
-                    context.clean=mode>=1&&mode<=4&&context.matched&&context.admitted&&owner&&
-                        !context.pageWrites&&!context.dynamicPageWrites&&!st.pipelineFallbacks&&
-                        !raster.checkedDrawFailures&&!raster.unexpectedPasses;
-                    timingPipeline->setCurrentViewTimingContext(context);
-                }
-                checkedLensPolicy.reset();
                 // The already updated particle population is reprojected
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_->renderPrepared(camera.camera,renderer.viewProj(),
@@ -2118,29 +1784,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 if(camera.visibilityMask==UINT32_MAX)
                     if(auto* post=lensCameras_->host().postFx().prismaForView(camera.entity))
                         fx_->contributeVolumes(*post,camera.entity.packed());
-            };
-        // Only after post resolution, managed AO completion and endPass:
-        // the owner may detach the finished view without revoking the atlas.
-        const render::CameraCompletedView completedLens=[&](const render::EcsCameraView& camera,
-                render::Renderer3D& renderer){
-            if(!view_->finishSunVsmCheckedResidentReplay(renderer)){
-                if(timingEnabled&&timingPipeline)timingPipeline->invalidateCurrentViewTiming();
-                residentReplay=false;
-                std::fprintf(stderr,"[lens vsm] view=%llu resident packet detachment refused; retaining ownership\n",
-                    static_cast<unsigned long long>(camera.entity.packed()));
-            }
-        };
-        // Independent feedback remains active even when the narrow checked
-        // replay is refused. Ordinary production cameras are unchanged.
-        const auto result=lensSunVsmBounds?
-            lensCameras_->renderPreparedWithSunVsmFeedback(*lensModelSnapshot_,visualId,float(dt),
-                lensSunVsmPrimary,*lensSunVsmBounds,lensSunVsmEpoch,submitLens,{},afterLens,secondaryAoCoverage,completedLens):
-            lensCameras_->renderPrepared(*lensModelSnapshot_,visualId,float(dt),
-                submitLens,{},afterLens,secondaryAoCoverage,completedLens);
+            },secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
                 result.submitted,result.skipped,result.diagnostics.size());
-    }else if(lensCamerasActive_)lensCameras_->invalidateSunVsmFeedback();
+    }
     if (!sim_) {
         // Menu-only output: no active camera view; avoid keeping the
         // previous match's private histories and size caches indefinitely.

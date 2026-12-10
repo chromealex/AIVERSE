@@ -130,29 +130,6 @@ inline NativeTerrainPublishResult publishNativeTerraWeaveFrameAuto(
     return status;
 }
 
-// Optional finite sparse terrain render barrier. The host supplies a stable
-// authored scene envelope and certifies every other caster owner separately.
-// Never derive the projection envelope from the resident streaming plan.
-// Call after publication and before any caster submissions.
-inline bool prepareNativeTerrainSunVsm(
-        const TerrainMutationCoordinator& terrain,const SparseTerrainAuthoring& authored,
-        render::Renderer3D& renderer,const render::SunVsmWorldBounds& stableSceneBounds,
-        TerrainMutationCoordinator::SunVsmStreamCertificate& certificate,
-        TerrainPatchRenderOriginCm origin={}){
-    render::SunVsmEnvelopeBuilder proof;
-    render::SunVsmWorldBounds actual;
-    if(!terrain.prepareSunVsmStreamCertificate(authored,proof,certificate,origin)||
-       !proof.finish(actual)||!stableSceneBounds.valid()||
-       actual.lo.x<stableSceneBounds.lo.x||actual.lo.y<stableSceneBounds.lo.y||
-       actual.lo.z<stableSceneBounds.lo.z||actual.hi.x>stableSceneBounds.hi.x||
-       actual.hi.y>stableSceneBounds.hi.y||actual.hi.z>stableSceneBounds.hi.z||
-       !renderer.setSunVsmSourceBounds(stableSceneBounds.lo,stableSceneBounds.hi)){
-        certificate=TerrainMutationCoordinator::SunVsmStreamCertificate{};
-        return false;
-    }
-    return true;
-}
-
 #if __has_include(<box3d/box3d.h>)
 // Alternative native driver path while a cave/terrain rim edit is pending.
 // Reconcile ECS ground and configureRimWorldFromAuthority BEFORE entering

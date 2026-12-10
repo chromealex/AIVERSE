@@ -167,4 +167,16 @@ Reuse these before writing a new broad phase or neighbour search:
 - `SpatialTree<...,Loose=true>` = `LooseQuadtree/LooseOctree`; `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
 - Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`, `IncrementalVisibility.h`. Bump the tree revision after any refit/rebuild.
 - GPU: `GpuRadixSort.h` (stable 4-bit LSD, portable, no subgroups); Morton build uses it when `GpuMortonBuffers::radixScratch` is set. `GpuNeighborGrid.h` gives exact integer fixed-radius neighbour rows with `gpuNeighborReference` as CPU fallback. Flat query compaction aggregates per workgroup; grid query runs one workgroup per block.
-- HZB occlusion is owned by STRATA (`engine/render/GpuTwoPassOcclusion.h`); do not add a SPATIUM copy.
+
+## SPATIUM owns spatial hashing and culling algorithms (stage 41)
+SPATIUM is the single home for space partitioning, hashing, broad phase, neighbour search and visibility/occlusion algorithms. Other subsystems (render, physics, AI, world) are adapters: they bind their resources and call SPATIUM, they do not keep a private copy of the algorithm.
+- HZB occlusion: `HzbOcclusion.h` (`HzbConvention::halving()/metalTiled()`, `buildHzbPyramid`, `hzbBoxHidden`, `hzbHiddenGlsl/Msl`, `hzbReduceTextureGlsl/Msl`) and `GpuHzbOcclusion.h` (storage-buffer build + query, Vulkan/GLES/Metal). The STRATA two-pass renderer path consumes the generated shader code.
+
+## SPATIUM stage 42 — new algorithms and adapters
+Reuse before writing a private grid, BVH or culling loop:
+- GPU: `GpuRayQuery.h` (batched stackless closest-hit rays over the plain wide BVH forest, `gpuRayReference` CPU fallback); `GpuNeighborGrid.h` hashed unbounded mode (no world box) and k-nearest rows.
+- Occlusion/culling: `CpuOcclusionRaster.h` (conservative CPU depth raster feeding `buildHzbPyramid`/`hzbBoxHidden`), `ShadowCasterCulling.h` (`DirectionalShadowCull`), `PortalVisibility.h` (`PortalGraph::visibleCells`, cells + portals with view-plane clipping).
+- Broad phase: `SweptBroadphase.h` (`sweptContacts`, exact rational time of impact for CCD), `PairEvents.h` (`PairEvents<Id>` begin/end from any pair source), `InterestManagement.h` (`InterestManager` network AOI with enter/leave hysteresis).
+- Trees: `Bvh::rebuildDegradedSubtrees(percent)` (treelet repair), `BvhBuildPolicy::Ploc`; curves: `SpaceFillingCurve.h` (`mortonKey/mortonKey3/hilbertKey` and decode).
+- Owner adapters (pick by shape of the data): `SortedCellGrid` (static integer snapshot; `visitPoint`, `visitCellMembers`, `visitOccupiedCells`), `SparseCellBuckets` (persistent per-frame integer buckets), `DenseCellLists` (one-cell bounded map, ascending members), `SortedCellEntries` + `floatCellCoord` (float-keyed solver scratch with capacity reuse), `CenterCellClusters` (loose cluster grid / point buckets with `visitNeighborhood`), `KeyedIntervalIndex` (keyed 1-axis prefix-max sweep), `TriangleBvh` (float triangle BVH, binned SAH, closest/any hit, alpha test).
+- Not migrated on purpose: `systems/voxel/VoxelQuery.h` Fixed DDA (authoritative picking, replay-locked results), `render/StaticLightGrid.h` light bins (baked GPU layout in float precision), GPU triangle BVHs with their own node ABI (GI, LumaWeave, MacroSurface), `SculptPickBvh` (refit), `MeshDistanceQueries` (double closest point). Subgroup traversal waits for an RHI subgroup capability.

@@ -44,8 +44,6 @@
 #include "engine/render/EnvironmentIblGpu.h"
 #include "engine/render/ExrTexture.h"
 #include "apps/studio-native/StudioLightingPreview.h"
-#include "engine/render/SunShadowCascadeSettings.h"
-#include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/GiModelGeometry.h"
 #include "apps/editor/SceneRenderable.h"
 #include "apps/studio-native/StudioVisualPicking.h"
@@ -4042,7 +4040,6 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     static const StudioFacialPreviewBinding kNoFacialBinding{};
     const StudioFacialPreviewBinding& facialBinding=facialBindingIn?*facialBindingIn:kNoFacialBinding;
     const std::string& projectRoot=projectPath;
-    sunVsmPreviewStatus_.clear();
     renderer_.setBakedLighting(nullptr);
     // Project changes invalidate runtime particle buffers and preview input
     // so a previous project's effect can never render in the new Scene.
@@ -4649,22 +4646,6 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     const auto& activeLights=activeLights_;
     const auto& day=weatherEnvironment_?weatherDay_:day_;
     const Json& lightingSource=doc.data.extra["lighting"];
-    SunVsmSettings sunVsm;
-    try{sunVsm=parseSunVsmSettings(lightingSource);}
-    catch(const std::exception&){sunVsmPreviewStatus_="invalid settings; conventional";}
-    // The clean capture already suppresses editor overlays. Reuse its
-    // existing PBR document representation only for an explicitly opted-in
-    // finite static map; do not silently substitute imported assets.
-    const bool sunPreviewGeometry=sunVsm.enabled()&&cleanMapOutput()&&!useLighting&&
-        !map.worldSpace&&!map.planet()&&!planetaryChart&&!sparseTerrain&&!caveAuthored&&
-        !bakedScene&&showTerrain&&!modelsPending_&&hidden_.empty()&&
-        drag_.id.empty()&&map.roads.empty()&&!(staticScenery_&&staticScenery_->loaded)&&
-        !cavernsPreview_.visible()&&mapWater_.configuredSurfaces()==0&&
-        nereid_.configuredSurfaces()==0;
-    if(sunVsmPreviewGeometry_!=sunPreviewGeometry){
-        sunVsmPreviewGeometry_=sunPreviewGeometry;
-        lightingRevision_=std::numeric_limits<uint64_t>::max();
-    }
     Lighting environment=weatherEnvironment_.value_or(studioMapEnvironment(doc,day));
     const bool lightingForced=lightingRevision_==std::numeric_limits<uint64_t>::max();
     const bool lightingDue=lightingForced || continuousRedraw_ || now-lastDocChange_>=std::chrono::milliseconds(200) ||
@@ -4678,9 +4659,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             releaseModel(*device_,*lightingModel_);lightingModel_.reset();
         }
         lightingRevision_=doc.revision;
-        ++localShadowWorldEpoch_; // independent of undo/reopen document revision
         lightingStatus_="Preview geometry · GI: off · Direct: standard";
-        if(!planetaryChart&&(useLighting || fpsProject || sunPreviewGeometry)) {
+        if(!planetaryChart&&(useLighting || fpsProject)) {
             std::set<std::string> modelIds;
             for(const auto& instance:modelInstances_)modelIds.insert(instance.id);
             lightingModel_=studioLightingPreview(doc,fpsProject,levelHeight,modelIds,
@@ -4846,57 +4826,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     if(!planetaryChart&&(!lightingRuntime_.direct || !lightingRuntime_.direct->enabled))
         for(const auto& light:activeLights)renderer_.lights.add(light);
     lightingRuntime_.update(*device_,renderer_,view.target);
-    // Only the single shared preview model is certified here. Imported
-    // instances, drag previews, alternate terrain and FX remain on rays.
-    if(lightingRuntime_.direct&&lightingRuntime_.direct->localShadowRequested()){
-        const bool complete=aoCoverage&&legacyLightingGeometry&&lightingModel_&&
-            modelInstances_.empty()&&drag_.id.empty()&&mapWater_.configuredSurfaces()==0&&
-            nereid_.configuredSurfaces()==0&&!spectraPreview_->active()&&!spectraSources_.animated();
-        SunVsmWorldBounds envelope;
-        SunVsmEnvelopeBuilder proof;
-        const bool bounded=complete&&proof.append({lightingModel_->boundsMin,lightingModel_->boundsMax})&&proof.finish(envelope);
-        lightingRuntime_.requestLocalShadows(renderer_,envelope,localShadowWorldEpoch_,bounded);
-    }
     if(lightingRuntime_.indirect || lightingRuntime_.direct)lightingStatus_=lightingRuntime_.status();
-
-    // Only the exact clean PBR preview draw is admitted. No shadow owner
-    // is inferred from authoring intent, camera visibility or a GI mesh.
-    bool sunVsmSubmitted=false;
-    std::optional<Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
-    if(sunVsm.enabled()){
-        sunVsmPreviewStatus_="uncertified preview; conventional";
-        const bool complete=sunPreviewGeometry&&aoCoverage&&lightingModel_&&
-            !mapSelectionOutline()&&!spectraPreview_->active()&&!spectraSources_.animated()&&
-            !spectraSources_.hasVolumes()&&!spectraSources_.hasVolumetricDepth()&&
-            !lightingRuntime_.direct&&!lightingRuntime_.indirect&&
-            renderer_.windRigDebugView()==render::wind::WindDebugView::Off;
-        SunVsmWorldBounds envelope,part;
-        SunVsmEnvelopeBuilder proof;
-        // Every imported instance must use its actual ordinary rigid draw.
-        // Overrides and graph presentation remain outside this narrow route.
-        bool bounded=complete&&localShadowWorldEpoch_&&modelInstances_.size()<=4096&&
-            sunVsmOpaqueRigidPreviewBounds(*lightingModel_,part)&&proof.append(part);
-        if(bounded)for(const auto& instance:modelInstances_){
-            if(!instance.model||instanceMaterials_.count(instance.id)||
-               instanceTeams_.count(instance.id)||
-               (graphPresentation_&&graphPresentation_->materials(*instance.model,instance.id,nullptr))||
-               !sunVsmOpaqueRigidPreviewBounds(*instance.model,instance.world,part)||!proof.append(part)){
-                bounded=false;break;
-            }
-        }
-        if(bounded&&proof.finish(envelope)){
-            if(renderer_.shadowQuality()==ShadowQuality::High&&device_->supportsPersistentDepthAtlas()&&
-               (device_->info().backend==gfx::Backend::Metal||device_->info().backend==gfx::Backend::Vulkan)){
-                auto policy=renderer_.modelRenderPolicyOverrides();
-                policy.multiDraw=policy.gpuAuthored=policy.lod=false;
-                sunVsmPolicy.emplace(renderer_,policy);
-                sunVsmSubmitted=renderer_.setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
-                    renderer_.requestSunVsmLighting(localShadowWorldEpoch_,0,sunVsm.split(),sunVsm.pageJobs);
-                sunVsmPreviewStatus_=sunVsmSubmitted?"requested":"renderer refused; conventional";
-                if(!sunVsmSubmitted)sunVsmPolicy.reset();
-            }else sunVsmPreviewStatus_="unsupported device or quality; conventional";
-        }
-    }
 
     if(staticScenery_ && staticScenery_->loaded && !cavernsPreview_.isolate() && !planetaryChart)
     {
@@ -4918,9 +4848,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     const float h = float(std::max(map.h, 1));
     if(lightingModel_&&!cavernsPreview_.isolate()) {
         // Shared lit preview geometry (terrain + document proxies) owned by the lighting runtime.
-        ModelDraw draw;draw.model=lightingModel_.get();
-        draw.sunVsmStaticCaster=sunVsmSubmitted;
-        renderer_.drawModel(draw);
+        ModelDraw draw;draw.model=lightingModel_.get();renderer_.drawModel(draw);
     }
     if(showTerrain&&!cavernsPreview_.isolate()){
     if(lightingModel_) {
@@ -5055,12 +4983,6 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             draw.materials=&custom->second.materials;
         if(graphPresentation_&&instance.model)draw.materials=graphPresentation_->materials(*instance.model,instance.id,draw.materials);
         if(auto team=instanceTeams_.find(instance.id);team!=instanceTeams_.end())draw.team=team->second;
-        if(sunVsmSubmitted){
-            SunVsmWorldBounds actual;
-            if(draw.materials||!draw.model||!sunVsmOpaqueRigidPreviewBounds(*draw.model,draw.world,actual))
-                renderer_.rejectSunVsmCasterSource();
-            else draw.sunVsmStaticCaster=true;
-        }
         if(mapSelectionOutline() && instance.id!=selectedId && selection_.count(instance.id))draw.outline={.25f,.62f,1.0f,.035f};
         else if(!cleanMapOutput() && instance.id!=selectedId && instance.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
         if(instance.id==selectedId) {
@@ -5389,10 +5311,6 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     armMarkupAuthoredCapture();
 #endif
     renderer_.render(pass,useLighting?lightingRuntime_.pipeline(post_):static_cast<PostProcess*>(&post_));
-    if(sunVsmSubmitted){
-        const auto& stats=renderer_.sunVsmLightingStats();
-        sunVsmPreviewStatus_=stats.admitted?"binding ready":"pending or fallback";
-    }
     // Renderer3D keeps the HDR scene pass open; GPU/CPU FX draw here,
     // before PRISMA resolves it and before the frame/pass are retired.
     if(spectraPreview_->active())spectraPreview_->draw(&renderer_);
@@ -5406,8 +5324,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     } else prismaReportProject_.clear();
     spectraSources_.finish();
     lightingRuntime_.finishHybridAo(renderer_);
-    if(lightingRuntime_.hybridAo.requested()||
-       (lightingRuntime_.direct&&lightingRuntime_.direct->localShadowRequested()))lightingStatus_=lightingRuntime_.status();
+    if(lightingRuntime_.hybridAo.requested())lightingStatus_=lightingRuntime_.status();
     lightingRuntime_.presented();
 
     if(lodDiagnostics_&&++diagnosticFrames_%120==0){

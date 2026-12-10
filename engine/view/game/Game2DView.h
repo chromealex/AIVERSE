@@ -96,13 +96,6 @@ public:
     // ---- tiles (GameTileView.cpp)
     void setTiles(const Json& tiles);             // map "tiles" block (null: no tile map)
     bool hasTiles() const { return tileset_ != nullptr; }
-    // Geometry-only GameView still executes the sprite owner at frame end.
-    // Neither an empty live actor list nor absence of a tileset is enough:
-    // queued sprites and retained corpse/tile geometry also must be absent.
-    bool sunVsmEmptySource() const {
-        return !hasTiles()&&!tileMesh_.vb.valid()&&seen_.empty()&&corpses_.empty()&&
-            preparedSprites_.empty()&&batch_.size()==0&&batch_.casterCount()==0;
-    }
     render::GpuOwnedMemoryStats ownedGpuMemoryStats(const gfx::Device& dev) const {
         render::GpuOwnedMemoryCounter c(dev);
         c.buffer(tileMesh_.vb);

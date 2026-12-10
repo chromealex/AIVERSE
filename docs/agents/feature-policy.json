@@ -2046,23 +2046,6 @@
       "api_paths": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
-    },
-    "virtual-sun-shadow-maps": {
-      "requires": [],
-      "roadmap": {
-        "system": "render",
-        "id": "virtual-sun-shadow-maps"
-      },
-      "api_paths": [
-        "engine/render/SunShadowClipmap.h",
-        "engine/render/SunShadowCascadeSettings.h",
-        "engine/render/SunShadowDepthAtlas.h",
-        "engine/render/SunShadowProjection.h",
-        "engine/render/SunShadowReceiverFeedback.h",
-        "engine/render/SunShadowCasterPages.h",
-        "engine/render/SunShadowSampling.h",
-        "engine/render/SunShadowSamplingShaders.h"
-      ]
     }
   },
   "claims": []

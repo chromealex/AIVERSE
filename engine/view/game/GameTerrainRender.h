@@ -28,8 +28,6 @@
 #include "../../render/TextureCache.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/RenderDeviceLifetime.h"
-#include "../../render/SunShadowTerrainSource.h"
-#include <cstddef>
 #include "../../game/GameData.h"
 #include "../../game/MapGrid.h"
 #include "GameTerrainDetail.h"
@@ -130,7 +128,6 @@ public:
     void setTopologyPreparationBudgetBytes(size_t bytes) {topologyBudget_.setLimit(bytes);}
     size_t topologyPreparationBytes() const noexcept {return topologyBudget_.used();}
     class PreparedMap;
-    class PreparedFrame;
     std::shared_ptr<PreparedMap> prepareMap(
         gfx::Device& dev,const MapGrid& grid,bool flatDig);
     bool commitMap(std::shared_ptr<PreparedMap> candidate) noexcept;
@@ -142,29 +139,6 @@ public:
         return built_ && mapW_==w && mapH_==h;
     }
     uint64_t stateRevision() const noexcept {return publicationRevision_;}
-    // Resident upload bounds only: NOT a complete caster or receiver proof.
-    // Missing optional detail LODs are not certified by this query.
-    bool appendSunVsmResidentTerrainBounds(render::SunVsmEnvelopeBuilder&,
-        const render::Renderer3D&)const;
-    // One-shot proof for the already committed prepared terrain, including
-    // all off-camera chunks. Only this source is certified, not other GameView
-    // producers. A staged map/frame is not eligible until it is committed.
-    bool appendSunVsmPreparedTerrainBounds(render::SunVsmEnvelopeBuilder&,
-        const render::Renderer3D&,const MapGrid&)const;
-    bool submitSunVsmPreparedTerrainSources(render::Renderer3D&,const MapGrid&)const;
-    // Fully resident dry non-detail terrain only for the unstaged path. Preflight before the next
-    // ordinary owner frame transaction; exact draw identity must survive it.
-    bool appendSunVsmNextTerrainBounds(render::SunVsmEnvelopeBuilder&,
-        const render::Renderer3D&,const MapGrid&)const;
-    // Water is a separate noncasting presentation owner. Legacy mesh and
-    // immutable NEREID manifest publications cannot coexist.
-    bool sunVsmResidentTerrainWithLegacyWater()const noexcept;
-    // Inspect the exact unpublished candidate LODs without installing them
-    // or extending their lifetime beyond the existing owner transaction.
-    bool appendSunVsmFrameCandidateBounds(render::SunVsmEnvelopeBuilder&,
-        const render::Renderer3D&,const MapGrid&,const std::shared_ptr<PreparedFrame>&)const;
-    bool appendSunVsmMapCandidateBounds(render::SunVsmEnvelopeBuilder&,
-        const render::Renderer3D&,const MapGrid&,const std::shared_ptr<PreparedMap>&)const;
     bool canPrepareMap() const noexcept {
         return dev_ && built_ && texturesLoaded_;
     }
@@ -172,6 +146,7 @@ public:
     // textures. Prepare mutates no published bytes/handles; a late owner
     // preparation failure discards all new textures. Returned handles are
     // private to a PreparedFrame until the shared owner cohort commits.
+    class PreparedFrame;
     std::shared_ptr<PreparedFrame> prepareFrame(
         const MapGrid& grid,const std::vector<uint8_t>* vision,
         const std::vector<uint8_t>* filteredVisibility=nullptr);
@@ -265,15 +240,7 @@ public:
 
 private:
     struct TV { render::float3 pos, nrm; uint32_t rgba; float morph[2]; };
-    static_assert(sizeof(TV)==render::kSunVsmTerrainVertexStride &&
-                  offsetof(TV,morph)==render::kSunVsmTerrainMorphOffset);
-    struct Lod {
-        gfx::BufferHandle vb, ib;
-        uint32_t indexCount = 0, vertexCount = 0;
-        // Moves with the exact uploaded handles through staged publication.
-        std::optional<render::SunVsmWorldBounds> sunVsmMorphBounds;
-        uint64_t sunVsmUploadGeneration=0;
-    };
+    struct Lod { gfx::BufferHandle vb, ib; uint32_t indexCount = 0, vertexCount = 0; };
     struct Chunk {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;          // cell range [x0, x1)
         std::vector<Lod> lods;                       // levels mode: one
@@ -282,14 +249,6 @@ private:
         bool valid = false;
         std::vector<uint32_t> lastUse;               // detail mode: frame each LOD was last drawn (LRU)
     };
-    struct SunVsmTerrainReceipt;
-    mutable std::shared_ptr<const SunVsmTerrainReceipt> sunVsmTerrainReceipt_;
-    std::shared_ptr<const SunVsmTerrainReceipt> captureSunVsmPreparedTerrain(
-        const render::Renderer3D&,const MapGrid&,bool beforeFrame=false,
-        const PreparedFrame* candidate=nullptr,bool checkedReplay=false)const;
-    bool appendSunVsmCandidateBoundsImpl(render::SunVsmEnvelopeBuilder&,
-        const render::Renderer3D&,const MapGrid&,const TerrainRenderer&,
-        const PreparedFrame&,uint64_t commitCount)const;
     void commitMapVisible(PreparedMap& candidate) noexcept;
     bool buildInternal(gfx::Device& dev,const MapGrid& g,bool flatDig);
     void loadTextures(gfx::Device& dev);
@@ -349,11 +308,6 @@ private:
     gfx::ShaderHandle shaders_[pipelineCount];
     gfx::PipelineHandle pipes_[pipelineCount];
     bool shaderFailed_[pipelineCount] = {};
-    // Separate native receiver variants, indexed by exact ordinary tier/detail and split.
-    std::array<gfx::ShaderHandle,12> sunVsmTerrainShaders_{};
-    std::array<gfx::PipelineHandle,12> sunVsmTerrainPipes_{};
-    std::array<bool,12> sunVsmTerrainAttempted_{};
-    gfx::PipelineHandle sunVsmTerrainReceiverPipeline(gfx::Device&,int ordinarySlot,bool split);
     // per-cell textures
     gfx::TextureHandle cellTex_, dynTex_, splatTex_, visionTex_, white_, flatN_, gray_;
     std::vector<uint8_t> cellPx_, dynPx_, splatPx_, visionPx_;

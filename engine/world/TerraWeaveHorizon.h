@@ -4,8 +4,6 @@
 #pragma once
 #include "engine/world/TerraWeave.h"
 #include "engine/world/TerraWeavePhenology.h"
-#include "engine/world/VegetationOwnershipCatalog.h"
-#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -103,20 +101,9 @@ struct HorizonSurfaceSources {
     // Optional immutable seasonal appearance. CPU canopy sampling only;
     // ground height, authored biomes, near ownership and physics unchanged.
     CanopyPhenology phenology{};
-    // Optional fixed world ownership, captured by the same immutable worker snapshot.
-    std::shared_ptr<const VegetationOwnershipCatalog> vegetationOwnership;
 };
 
-// Exact CPU evaluation receipt for an ownership-aware bake. A fully
-// visible tile is recorded even if deterministic scatter yields no canopy.
-struct HorizonEvaluatedTile {
-    int64_t x=0,z=0;
-    int32_t sideCm=0;
-    bool middle=false;
-};
 struct HorizonBake {
-    uint64_t ownershipRevision=0;
-    std::vector<HorizonEvaluatedTile> evaluatedOwnershipTiles;
     int64_t originXcm = 0, originZcm = 0; // subtract before casting to float
     int32_t sideCm = 0;
     uint32_t terrainResolution = 0;
@@ -404,8 +391,6 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
             source->biomeAt(x, z) : climateAt(terrain, biomes, x, z).biome;
     };
     const auto canopyAllowed = [&](int64_t x, int64_t z) {
-        if(source&&source->vegetationOwnership&&
-           !source->vegetationOwnership->owns(VegetationOwner::Horizon,x,z))return false;
         return !source || !source->allowsCanopyAt ||
                source->allowsCanopyAt(x, z);
     };
@@ -413,7 +398,6 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
         cameraZcm < -kWorldLimitCm || cameraZcm > kWorldLimitCm)
         throw std::out_of_range("TerraWeave Horizon observer");
     HorizonBake out;
-    if(source&&source->vegetationOwnership)out.ownershipRevision=source->vegetationOwnership->revision();
     out.cameraXcm=cameraXcm;out.cameraZcm=cameraZcm;
     out.terrainResolution=s.terrainResolution;
     out.terrainBeginCm=s.terrainBeginCm;
@@ -470,10 +454,7 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
     const uint32_t atlasSide=horizon_detail::checkedSquareRootCeil(
                                  possible*s.orientationViews)*s.atlasTilePixels;
     out.atlasWidth=atlasSide;out.atlasHeight=atlasSide;
-    // Old bakes have no ownership provenance; conservatively rebuild all
-    // canopy samples whenever an explicit partition is supplied.
     const bool compatible = previous && !edited.empty() &&
-        (!source||!source->vegetationOwnership) &&
         previous->cameraXcm==cameraXcm && previous->cameraZcm==cameraZcm &&
         previous->originXcm==out.originXcm &&
         previous->originZcm==out.originZcm &&
@@ -560,8 +541,6 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
                     x+cell/2>kWorldLimitCm-100 ||
                     z+cell/2>kWorldLimitCm-100)continue;
 
-                if(out.ownershipRevision&&visibility==255)
-                    out.evaluatedOwnershipTiles.push_back({gx*cell,gz*cell,cell,middle});
                 const uint32_t firstSlot=
                     (atlasBase+iz*count+ix)*s.orientationViews;
                 const uint32_t slotsPerRow=atlasSide/s.atlasTilePixels;

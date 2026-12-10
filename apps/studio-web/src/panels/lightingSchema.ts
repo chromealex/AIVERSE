@@ -1,21 +1,19 @@
 // Data-driven descriptions for the editor's HTML5 Lighting Inspector.
 import type { FieldDescriptor } from '../propertyLogic';
-export type LightingScalarKey = 'time' | 'dayLength' | 'nightLevel' | 'clouds' | 'storm' | 'sunVsmPageJobs';
-export type SunVsmMode = 'off' | 'auto' | 'combined' | 'split';
-export const SUN_VSM_MODES: readonly SunVsmMode[] = ['off','auto','combined','split'];
+export type LightingScalarKey = 'time' | 'dayLength' | 'nightLevel' | 'clouds' | 'storm';
 export interface LightEntry {
   entityId?: string; color?: number[]; halo?: number | boolean;
   pattern?: string; rate?: number; flicker?: number;
   angle?: number; pitch?: number; yaw?: number; sweep?: number; sweepSpeed?: number;
   x?: number; z?: number; height?: number; radius?: number; intensity?: number;
-  name?: string; type?: string; nightOnly?: boolean; electric?: boolean; bake?: string; shadowMode?: 'auto'|'vsm'|'rayTraced'|'hybrid'|'off';
+  name?: string; type?: string; nightOnly?: boolean; electric?: boolean; bake?: string;
 }
 export interface LightingState {
-  lighting: (Partial<Record<LightingScalarKey, number>> & {preset?:string; sunVsmMode?:SunVsmMode}) | null;
+  lighting: (Partial<Record<LightingScalarKey, number>> & {preset?:string}) | null;
   lights: LightEntry[];
 }
-export const LIGHTING_KEYS: readonly LightingScalarKey[] = ['time', 'dayLength', 'nightLevel', 'clouds', 'storm', 'sunVsmPageJobs'];
-export const LIGHT_EDITABLE_KEYS = ['name','type','x','z','height','radius','intensity','halo','flicker','pattern','rate','angle','pitch','yaw','sweep','sweepSpeed','nightOnly','electric','bake','shadowMode'] as const;
+export const LIGHTING_KEYS: readonly LightingScalarKey[] = ['time', 'dayLength', 'nightLevel', 'clouds', 'storm'];
+export const LIGHT_EDITABLE_KEYS = ['name','type','x','z','height','radius','intensity','halo','flicker','pattern','rate','angle','pitch','yaw','sweep','sweepSpeed','nightOnly','electric','bake'] as const;
 export type LightEditableKey = typeof LIGHT_EDITABLE_KEYS[number];
 
 export function lightingProperties(state: LightingState): FieldDescriptor[] {
@@ -26,9 +24,7 @@ export function lightingProperties(state: LightingState): FieldDescriptor[] {
     { key: 'dayLength', label: 'Day length (s)', type: 'number', value: values.dayLength ?? 1200, min: 0, max: 100000000, step: 1 },
     { key: 'nightLevel', label: 'Night light', type: 'number', value: values.nightLevel ?? .18, min: 0, max: 1, step: .01 },
     { key: 'clouds', label: 'Clouds', type: 'number', value: values.clouds ?? 0, min: 0, max: 1, step: .01 },
-    { key: 'storm', label: 'Storm', type: 'number', value: values.storm ?? 0, min: 0, max: 1, step: .01 },
-    { key: 'sunVsmPageJobs', label: 'VSM page jobs/frame', type: 'number', value: values.sunVsmPageJobs ?? 32, min: 0, max: 32, step: 1, integer:true,
-      description: 'Requested cap; zero pauses new pages, not invalidation.' }
+    { key: 'storm', label: 'Storm', type: 'number', value: values.storm ?? 0, min: 0, max: 1, step: .01 }
   ];
 }
 export function lightColor(light:LightEntry):number[] {
@@ -40,10 +36,6 @@ export function lightProperties(light: LightEntry): FieldDescriptor[] {
   const pattern = light.pattern ?? 'steady';
   const fields: FieldDescriptor[] = [
     {key:'name',label:'Name',type:'text',value:light.name ?? ''},
-    {key:'shadowMode',label:'Luma shadow mode',type:'text',value:light.shadowMode ?? 'auto',options:[
-      {label:'Scene default',value:'auto'},{label:'Virtual maps + fallback',value:'vsm'},
-      {label:'Hybrid',value:'hybrid'},{label:'Ray traced',value:'rayTraced'},{label:'Off',value:'off'}],
-      description:'Luma only; virtual maps require a certified scene and current pages.'},
     {key:'type',label:'Type',type:'text',value:light.type ?? (spot ? 'spot' : 'point'),options:[{label:'Point',value:'point'},{label:'Spot',value:'spot'}]},
     {key:'x',label:'Position X',type:'number',value:light.x ?? 0,min:-1000000,max:1000000,step:.1},
     {key:'z',label:'Position Z',type:'number',value:light.z ?? 0,min:-1000000,max:1000000,step:.1},
