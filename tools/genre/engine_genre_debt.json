@@ -1,0 +1,1273 @@
+{
+ "engine/actor/ActorBots.cpp": {
+  "ident": 4
+ },
+ "engine/actor/ActorComponents.h": {
+  "word": 1
+ },
+ "engine/actor/ActorModule.cpp": {
+  "ident": 28,
+  "word": 2
+ },
+ "engine/actor/ActorModule.h": {
+  "ident": 18
+ },
+ "engine/actor/ActorProjectiles.cpp": {
+  "word": 1
+ },
+ "engine/actor/ActorRoyale.cpp": {
+  "ident": 33,
+  "word": 1
+ },
+ "engine/actor/ActorSystems.cpp": {
+  "ident": 3
+ },
+ "engine/animation/AnimationActionEdges.h": {
+  "word": 1
+ },
+ "engine/animation/AnimationBudgetPolicy.h": {
+  "word": 1
+ },
+ "engine/animation/FacialControlRig.h": {
+  "word": 1
+ },
+ "engine/animation/LocomotionPresentation.h": {
+  "word": 1
+ },
+ "engine/animation/MotionWeaveSourceBridge.h": {
+  "word": 1
+ },
+ "engine/assets/building-recipes/multiuse-open.json": {
+  "word": 1
+ },
+ "engine/assets/building-recipes/vertical-circulation.json": {
+  "word": 1
+ },
+ "engine/assets/building-styles/alien-civilization.json": {
+  "game": 1
+ },
+ "engine/assets/building-styles/ancient-civilizations.json": {
+  "game": 1
+ },
+ "engine/assets/lang/en.json": {
+  "word": 8
+ },
+ "engine/assets/lang/ru.json": {
+  "word": 6
+ },
+ "engine/bake/MeshDistanceGrid.h": {
+  "word": 1
+ },
+ "engine/bots/Fps.h": {
+  "ident": 2
+ },
+ "engine/bots/NavMesh.h": {
+  "word": 1
+ },
+ "engine/buildings/BridgeWorldIntegration.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingActorLifecycleTick.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingAgentNavigation.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingDualLeafGameSession.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingEcsRuntime.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingGraphChanges.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingGraphOwnerAdapters.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingLiftDoorOwner.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingModuleTypes.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingPhysisSceneBinding.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingRenderer3DScene.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingReplicaBridge.h": {
+  "word": 1
+ },
+ "engine/buildings/BuildingStairMotor.h": {
+  "word": 1
+ },
+ "engine/character/vivid/CMakeLists.txt": {
+  "word": 2
+ },
+ "engine/character/vivid/Face.h": {
+  "word": 1
+ },
+ "engine/character/vivid/GpuActorRetirement.h": {
+  "word": 1
+ },
+ "engine/character/vivid/HumanCreatorSession.h": {
+  "word": 1
+ },
+ "engine/character/vivid/SkinSeamSplit.h": {
+  "word": 1
+ },
+ "engine/character/vivid/SkinWeightAuthoring.h": {
+  "word": 1
+ },
+ "engine/character/vivid/VividRendererQuality.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraBatchWorld.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraCueScheduler.h": {
+  "word": 3
+ },
+ "engine/fx/SpectraDepthCollision.h": {
+  "ident": 2
+ },
+ "engine/fx/SpectraFX.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFunctionAssets.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFxCueBridge.h": {
+  "word": 2
+ },
+ "engine/fx/SpectraFxCueInbox.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFxCuePriority.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFxEntityEffects.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFxGpuSpawnScheduler.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFxGraphRegistry.h": {
+  "word": 2
+ },
+ "engine/fx/SpectraFxSceneHost.h": {
+  "word": 2
+ },
+ "engine/fx/SpectraFxSignificance.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraFxView.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraGpuCueBridge.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraGpuFramePlan.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraGpuParticles.cpp": {
+  "ident": 1
+ },
+ "engine/fx/SpectraGpuPoolWorld.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraGraphRuntime.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraInstanceParameters.h": {
+  "word": 1
+ },
+ "engine/fx/SpectraValueGraph.h": {
+  "word": 1
+ },
+ "engine/fx/VfxGraphAssets.h": {
+  "word": 1
+ },
+ "engine/game/AbilityData.h": {
+  "game": 1
+ },
+ "engine/game/Arsenal.cpp": {
+  "game": 1,
+  "ident": 15
+ },
+ "engine/game/Arsenal.h": {
+  "game": 1
+ },
+ "engine/game/Avoidance.cpp": {
+  "ident": 3
+ },
+ "engine/game/BwAI.cpp": {
+  "game": 1,
+  "ident": 139
+ },
+ "engine/game/BwAI.h": {
+  "game": 3,
+  "ident": 52
+ },
+ "engine/game/BwAIBots.cpp": {
+  "game": 1,
+  "ident": 97
+ },
+ "engine/game/BwAIData.cpp": {
+  "game": 1,
+  "ident": 72
+ },
+ "engine/game/BwAIInternal.h": {
+  "game": 1,
+  "ident": 21
+ },
+ "engine/game/BwAIScript.cpp": {
+  "game": 1,
+  "ident": 19
+ },
+ "engine/game/BwAISkills.cpp": {
+  "game": 1,
+  "ident": 132
+ },
+ "engine/game/BwAIWorld.cpp": {
+  "game": 1,
+  "ident": 65
+ },
+ "engine/game/Combat.cpp": {
+  "game": 2,
+  "word": 1
+ },
+ "engine/game/Commerce.cpp": {
+  "ident": 6
+ },
+ "engine/game/Components.h": {
+  "game": 4,
+  "ident": 4
+ },
+ "engine/game/ComputerPlayer.cpp": {
+  "game": 4,
+  "ident": 3
+ },
+ "engine/game/ComputerPlayer.h": {
+  "game": 1
+ },
+ "engine/game/ComputerPlayerFidelity.cpp": {
+  "game": 1
+ },
+ "engine/game/ComputerPlayerTactics.cpp": {
+  "game": 1
+ },
+ "engine/game/Driving.cpp": {
+  "ident": 8
+ },
+ "engine/game/DrivingApi.cpp": {
+  "ident": 3
+ },
+ "engine/game/Dungeon.cpp": {
+  "game": 1
+ },
+ "engine/game/Economy.cpp": {
+  "game": 8
+ },
+ "engine/game/Effects.cpp": {
+  "game": 1
+ },
+ "engine/game/Encounters.cpp": {
+  "ident": 1
+ },
+ "engine/game/Fidelity.cpp": {
+  "game": 4
+ },
+ "engine/game/FidelityData.cpp": {
+  "game": 4
+ },
+ "engine/game/GameCore.cpp": {
+  "game": 5,
+  "ident": 8
+ },
+ "engine/game/GameCore.h": {
+  "ident": 6
+ },
+ "engine/game/GameData.cpp": {
+  "game": 1
+ },
+ "engine/game/GameData.h": {
+  "game": 46
+ },
+ "engine/game/GameExtensions.cpp": {
+  "ident": 1
+ },
+ "engine/game/GameHost.h": {
+  "ident": 3
+ },
+ "engine/game/GameState.h": {
+  "game": 1
+ },
+ "engine/game/HostSystems.cpp": {
+  "word": 1
+ },
+ "engine/game/Lanes.cpp": {
+  "game": 1
+ },
+ "engine/game/Mech.cpp": {
+  "ident": 5
+ },
+ "engine/game/Mech.h": {
+  "game": 2
+ },
+ "engine/game/MechData.h": {
+  "game": 4
+ },
+ "engine/game/MechLogistics.cpp": {
+  "game": 2
+ },
+ "engine/game/MechTactics.cpp": {
+  "game": 1
+ },
+ "engine/game/Originals.cpp": {
+  "game": 20
+ },
+ "engine/game/OriginalsData.cpp": {
+  "game": 6
+ },
+ "engine/game/Progression.cpp": {
+  "ident": 9
+ },
+ "engine/game/Progression.h": {
+  "ident": 2
+ },
+ "engine/game/RaidBot.cpp": {
+  "ident": 2
+ },
+ "engine/game/Save.cpp": {
+  "game": 3,
+  "ident": 3
+ },
+ "engine/game/ScriptApi.cpp": {
+  "ident": 5
+ },
+ "engine/game/Sensors.cpp": {
+  "ident": 6
+ },
+ "engine/game/Sensors.h": {
+  "ident": 2
+ },
+ "engine/game/ServiceCustody.h": {
+  "ident": 3
+ },
+ "engine/game/ServiceCustody.inc": {
+  "ident": 2
+ },
+ "engine/game/ServicesApi.cpp": {
+  "ident": 3
+ },
+ "engine/game/Settlers.cpp": {
+  "game": 3
+ },
+ "engine/game/SkillObjects.cpp": {
+  "game": 1
+ },
+ "engine/game/Skills.cpp": {
+  "game": 2
+ },
+ "engine/game/Strategic.h": {
+  "game": 1
+ },
+ "engine/game/Tiles.h": {
+  "game": 3
+ },
+ "engine/game/TopDown.cpp": {
+  "ident": 77
+ },
+ "engine/game/TopDown.h": {
+  "ident": 24
+ },
+ "engine/game/TopDownInput.cpp": {
+  "ident": 4
+ },
+ "engine/game/Traffic.cpp": {
+  "game": 1,
+  "ident": 2
+ },
+ "engine/game/TrafficCity.cpp": {
+  "game": 1,
+  "ident": 2
+ },
+ "engine/game/TrafficCommute.cpp": {
+  "game": 2
+ },
+ "engine/game/Units.cpp": {
+  "game": 3,
+  "ident": 3
+ },
+ "engine/game/World.cpp": {
+  "game": 1
+ },
+ "engine/game/disabled/BwAI.cpp": {
+  "game": 1,
+  "ident": 1
+ },
+ "engine/game/disabled/Driving.cpp": {
+  "ident": 1
+ },
+ "engine/game/disabled/TopDown.cpp": {
+  "ident": 27
+ },
+ "engine/game/gen/GenCity.cpp": {
+  "word": 1
+ },
+ "engine/game/gen/GenContent.cpp": {
+  "game": 3,
+  "word": 1
+ },
+ "engine/game/gen/GenInternal.h": {
+  "word": 3
+ },
+ "engine/game/gen/GenTerrain.cpp": {
+  "game": 1
+ },
+ "engine/game/gen/GenWorld.cpp": {
+  "word": 1
+ },
+ "engine/game/gen/MapGen.cpp": {
+  "game": 5,
+  "ident": 14,
+  "word": 21
+ },
+ "engine/game/gen/MapGen.h": {
+  "word": 4
+ },
+ "engine/game/lua/triggers.lua": {
+  "game": 1
+ },
+ "engine/game/lua/waves.lua": {
+  "game": 1
+ },
+ "engine/gameplay/Configuration.h": {
+  "ident": 77,
+  "word": 128
+ },
+ "engine/gfx/RenderTargetSet.h": {
+  "word": 1
+ },
+ "engine/gfx/TextureResidentStreamer.h": {
+  "word": 1
+ },
+ "engine/gfx/VirtualTextureFeedback.h": {
+  "word": 2
+ },
+ "engine/gfx/VirtualTextureFeedbackPass.h": {
+  "word": 2
+ },
+ "engine/gfx/VirtualTextureFeedbackProgram.h": {
+  "word": 1
+ },
+ "engine/gfx/VirtualTextureFeedbackRuntime.h": {
+  "word": 1
+ },
+ "engine/gfx/VirtualTexturePageArchiveWriter.h": {
+  "word": 1
+ },
+ "engine/gfx/VirtualTexturePhysicalMips.h": {
+  "word": 1
+ },
+ "engine/gfx/VirtualTexturePrefetch.h": {
+  "word": 1
+ },
+ "engine/gfx/VirtualTexturePrefetchAdapter.h": {
+  "word": 1
+ },
+ "engine/gfx/gl/GLApi.h": {
+  "word": 1
+ },
+ "engine/gfx/gl/GfxGL.cpp": {
+  "word": 1
+ },
+ "engine/gfx/vulkan/VkCompute.cpp": {
+  "word": 1
+ },
+ "engine/mechanics/Diplomacy.h": {
+  "game": 1
+ },
+ "engine/mechanics/EcsDamageSystems.h": {
+  "word": 1
+ },
+ "engine/mechanics/EcsHitscanResolutionSystems.h": {
+  "ident": 8,
+  "word": 3
+ },
+ "engine/mechanics/EcsHitscanSystems.h": {
+  "word": 1
+ },
+ "engine/mechanics/EcsKinematicProjectileSystems.h": {
+  "word": 1
+ },
+ "engine/mechanics/EcsLocomotionSystems.h": {
+  "word": 1
+ },
+ "engine/mechanics/EcsMechanicSystems.h": {
+  "word": 2
+ },
+ "engine/mechanics/EcsOrderedImpactSystems.h": {
+  "word": 2
+ },
+ "engine/mechanics/EcsProjectileSystems.h": {
+  "word": 1
+ },
+ "engine/mechanics/EcsReactiveTargets.h": {
+  "ident": 13,
+  "word": 1
+ },
+ "engine/mechanics/EcsSweepQuerySystems.h": {
+  "word": 1
+ },
+ "engine/mechanics/EcsTimedMechanics.h": {
+  "word": 2
+ },
+ "engine/mechanics/EcsWeaponLaunchSystems.h": {
+  "word": 2
+ },
+ "engine/mechanics/FixedRegeneration.h": {
+  "word": 1
+ },
+ "engine/mechanics/Namespace.h": {
+  "word": 3
+ },
+ "engine/mechanics/Traffic.h": {
+  "game": 1
+ },
+ "engine/mechanics/VehicleControllers.h": {
+  "game": 1
+ },
+ "engine/mechanics/VehicleDrive.h": {
+  "word": 1
+ },
+ "engine/mechanics/WeaponCadence.h": {
+  "word": 1
+ },
+ "engine/mechanics/royale/BattleRoyale.h": {
+  "word": 1
+ },
+ "engine/mechanics/royale/Bombardment.h": {
+  "ident": 11
+ },
+ "engine/mechanics/royale/Common.h": {
+  "ident": 28,
+  "word": 1
+ },
+ "engine/mechanics/royale/Data.h": {
+  "ident": 18
+ },
+ "engine/mechanics/royale/Insertion.h": {
+  "ident": 16
+ },
+ "engine/mechanics/royale/Lobby.h": {
+  "ident": 35
+ },
+ "engine/mechanics/royale/Persistence.h": {
+  "ident": 33
+ },
+ "engine/mechanics/royale/SafeZone.h": {
+  "ident": 23,
+  "word": 1
+ },
+ "engine/mechanics/royale/Standings.h": {
+  "ident": 71
+ },
+ "engine/mechanics/royale/SupplyDrops.h": {
+  "ident": 9
+ },
+ "engine/nav/CaveEcsRouteFollow.h": {
+  "word": 2
+ },
+ "engine/nav/CavePathQueryCache.h": {
+  "word": 1
+ },
+ "engine/nav/GraphSearch.h": {
+  "word": 1
+ },
+ "engine/nav/NavMesh.h": {
+  "word": 2
+ },
+ "engine/net/authority/Session.cpp": {
+  "ident": 11
+ },
+ "engine/net/authority/Session.h": {
+  "ident": 2
+ },
+ "engine/net/city/CityMirror.cpp": {
+  "ident": 5
+ },
+ "engine/net/city/CityNet.cpp": {
+  "ident": 16
+ },
+ "engine/net/replica/Replica.h": {
+  "word": 1
+ },
+ "engine/physics/PhysisBox3D.h": {
+  "word": 1
+ },
+ "engine/physis/Physis.h": {
+  "word": 3
+ },
+ "engine/physis/PhysisAutoInstall.cpp": {
+  "word": 1
+ },
+ "engine/physis/PhysisClimate.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisDebugPalette.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisDiagnostics.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisDisasters.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisFieldAssets.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisFieldCommands.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisFieldRuntime.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisForces.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisFractureDelivery.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisIntegration.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisJournalPosixIO.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisJournalProcessLock.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisNatureSampling.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisNatureStress.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisPresentation.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisProjectConfig.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisRemoteJournal.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisSceneGeometry.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisSnowContacts.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisSpatialIndex.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisStreaming.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisTornado.h": {
+  "word": 1
+ },
+ "engine/physis/PhysisWind.h": {
+  "word": 1
+ },
+ "engine/platform/EnhancedInputPresets.h": {
+  "word": 1
+ },
+ "engine/platform/EnhancedInputUsers.h": {
+  "word": 1
+ },
+ "engine/platform/input/EnhancedInputCore.h": {
+  "word": 1
+ },
+ "engine/platform/input/InputFlowCore.h": {
+  "word": 1
+ },
+ "engine/render/AsyncModelCpuQueue.h": {
+  "word": 1
+ },
+ "engine/render/AsyncResourceRetirementQueue.h": {
+  "word": 1
+ },
+ "engine/render/CameraCaptureViews.h": {
+  "word": 1
+ },
+ "engine/render/CameraLensPhysics.h": {
+  "word": 1
+ },
+ "engine/render/CameraPostFxPool.h": {
+  "word": 1
+ },
+ "engine/render/CameraRenderScheduler.h": {
+  "word": 1
+ },
+ "engine/render/CameraRuntimeHost.h": {
+  "word": 1
+ },
+ "engine/render/CameraVisualFrame.h": {
+  "word": 1
+ },
+ "engine/render/CanvasGpuRetirement.h": {
+  "word": 1
+ },
+ "engine/render/CheckedSurfaceReceiverFrame.h": {
+  "word": 1
+ },
+ "engine/render/FailedModelUpload.h": {
+  "word": 1
+ },
+ "engine/render/GeometryClipmapCoverage.h": {
+  "word": 1
+ },
+ "engine/render/GeometryPoolEligibility.h": {
+  "word": 1
+ },
+ "engine/render/GiGpuCasterTriangleBudget.h": {
+  "word": 1
+ },
+ "engine/render/GiWorldDirtyAccumulator.h": {
+  "word": 1
+ },
+ "engine/render/GpuProgramRetirement.h": {
+  "word": 1
+ },
+ "engine/render/GpuResourceRetirement.h": {
+  "word": 1
+ },
+ "engine/render/HybridAoScenePolicy.h": {
+  "word": 1
+ },
+ "engine/render/LumaCasterDrawRoute.h": {
+  "word": 1
+ },
+ "engine/render/LumaWeaveLights.h": {
+  "word": 1
+ },
+ "engine/render/Math3D.h": {
+  "game": 2,
+  "word": 1
+ },
+ "engine/render/Model.h": {
+  "word": 1
+ },
+ "engine/render/ModelGltf.cpp": {
+  "word": 1
+ },
+ "engine/render/ModelHostRigidLod.h": {
+  "word": 1
+ },
+ "engine/render/ModelStagingTransaction.h": {
+  "word": 1
+ },
+ "engine/render/ModelStaticEligibility.h": {
+  "word": 1
+ },
+ "engine/render/ModelVertexStreamOverride.h": {
+  "word": 1
+ },
+ "engine/render/ModelVirtualTextureArchiveBinding.h": {
+  "word": 1
+ },
+ "engine/render/ModelVirtualTextureSampling.h": {
+  "word": 1
+ },
+ "engine/render/ModelVirtualTextureStreaming.h": {
+  "word": 1
+ },
+ "engine/render/OwnerPrepareCommit.h": {
+  "word": 1
+ },
+ "engine/render/Prisma.h": {
+  "word": 1
+ },
+ "engine/render/PrismaData.cpp": {
+  "word": 1
+ },
+ "engine/render/PrismaGraphResourcePool.h": {
+  "word": 1
+ },
+ "engine/render/PrismaVolumes.h": {
+  "word": 2
+ },
+ "engine/render/RenderLightingSettings.h": {
+  "word": 1
+ },
+ "engine/render/RenderResourceOwnerGroup.h": {
+  "word": 1
+ },
+ "engine/render/Renderer3D.h": {
+  "word": 3
+ },
+ "engine/render/Renderer3DModels.cpp": {
+  "game": 1
+ },
+ "engine/render/Renderer3DRayTracing.cpp": {
+  "word": 2
+ },
+ "engine/render/Renderer3DReflect.cpp": {
+  "game": 1
+ },
+ "engine/render/ResourceRetirementQueue.h": {
+  "word": 1
+ },
+ "engine/render/RtDeform.h": {
+  "word": 2
+ },
+ "engine/render/RtDenoise.h": {
+  "word": 2
+ },
+ "engine/render/RtReflections.h": {
+  "word": 2
+ },
+ "engine/render/RtScene.h": {
+  "word": 3
+ },
+ "engine/render/StrataIndexResidency.h": {
+  "word": 1
+ },
+ "engine/render/StrataSeamTopology.h": {
+  "word": 1
+ },
+ "engine/render/StrataStreamingCoordinator.h": {
+  "word": 1
+ },
+ "engine/render/TerraWeaveHorizonVertexPatch.h": {
+  "word": 1
+ },
+ "engine/render/TerraWeaveVirtualTextureFeedback.h": {
+  "word": 1
+ },
+ "engine/render/VirtualTextureDeformedFeedback.h": {
+  "word": 1
+ },
+ "engine/render/graph/GraphTelemetry.h": {
+  "word": 1
+ },
+ "engine/roads/RoadBridgeAdapter.h": {
+  "word": 1
+ },
+ "engine/scene/SceneAsset.h": {
+  "word": 2
+ },
+ "engine/sim/CameraComponents.h": {
+  "word": 1
+ },
+ "engine/sim/CameraProjectLoader.h": {
+  "word": 1
+ },
+ "engine/sim/CameraViewportComponents.h": {
+  "word": 1
+ },
+ "engine/sim/PrefabStaticCatalog.h": {
+  "word": 1
+ },
+ "engine/sim/Simulation.h": {
+  "word": 2
+ },
+ "engine/systems/BuildingCirculationRuntime.h": {
+  "word": 1
+ },
+ "engine/systems/BuildingStructureGraph.h": {
+  "word": 1
+ },
+ "engine/systems/BuildingSurfacePattern.h": {
+  "word": 1
+ },
+ "engine/systems/Gear.h": {
+  "word": 1
+ },
+ "engine/systems/RuntimeBuildingGenerator.h": {
+  "word": 3
+ },
+ "engine/vehicles/Vehicles.h": {
+  "word": 2
+ },
+ "engine/view/AnimatedSceneAttachmentSources.h": {
+  "word": 1
+ },
+ "engine/view/AppearanceAssetRegistry.h": {
+  "word": 1
+ },
+ "engine/view/AppearanceAuthoringService.h": {
+  "word": 1
+ },
+ "engine/view/AppearanceChoiceAuthoring.h": {
+  "word": 1
+ },
+ "engine/view/AppearancePacket.h": {
+  "word": 2
+ },
+ "engine/view/AttachmentLayout.h": {
+  "word": 1
+ },
+ "engine/view/EcsAttachmentScene.h": {
+  "word": 2
+ },
+ "engine/view/ImportedAttachmentAuthoring.h": {
+  "word": 1
+ },
+ "engine/view/LiveAppearanceMaterialTarget.h": {
+  "word": 1
+ },
+ "engine/view/ModelComposition.h": {
+  "word": 1
+ },
+ "engine/view/MotionWeaveSceneAssetBuilder.h": {
+  "word": 1
+ },
+ "engine/view/MotionWeaveSceneGameHost.h": {
+  "word": 1
+ },
+ "engine/view/MotionWeaveSceneOwnedHost.h": {
+  "word": 1
+ },
+ "engine/view/MotionWeaveScenePublication.h": {
+  "word": 1
+ },
+ "engine/view/SceneAttachmentHost.h": {
+  "word": 1
+ },
+ "engine/view/SceneLayers.h": {
+  "word": 1
+ },
+ "engine/view/Surface.h": {
+  "word": 1
+ },
+ "engine/view/VehicleBodyPresentation.h": {
+  "word": 1
+ },
+ "engine/view/View.h": {
+  "word": 7
+ },
+ "engine/view/game/GameAnimate.cpp": {
+  "game": 2,
+  "ident": 5
+ },
+ "engine/view/game/GameGroundFx.cpp": {
+  "game": 2
+ },
+ "engine/view/game/GameGroundFx.h": {
+  "game": 2
+ },
+ "engine/view/game/GameLights.cpp": {
+  "ident": 2
+ },
+ "engine/view/game/GameLook.cpp": {
+  "game": 1,
+  "word": 2
+ },
+ "engine/view/game/GameModelPreparationService.h": {
+  "word": 1
+ },
+ "engine/view/game/GameModelSourceDependencies.h": {
+  "word": 1
+ },
+ "engine/view/game/GamePlanetView.cpp": {
+  "ident": 5
+ },
+ "engine/view/game/GameShapes.cpp": {
+  "game": 1
+ },
+ "engine/view/game/GameSprites.cpp": {
+  "game": 1
+ },
+ "engine/view/game/GameStaticPreviewModel.h": {
+  "word": 1
+ },
+ "engine/view/game/GameTerrain.cpp": {
+  "word": 1
+ },
+ "engine/view/game/GameTerrainRender.cpp": {
+  "game": 1
+ },
+ "engine/view/game/GameTileView.cpp": {
+  "game": 1
+ },
+ "engine/view/game/GameView.cpp": {
+  "ident": 10,
+  "word": 1
+ },
+ "engine/view/game/GameView.h": {
+  "game": 1,
+  "ident": 7,
+  "word": 2
+ },
+ "engine/view/game/GameViewDraw.cpp": {
+  "ident": 4
+ },
+ "engine/view/game/NereidLegacyWaterAdapter.h": {
+  "word": 1
+ },
+ "engine/view/game/TopDownControls.cpp": {
+  "ident": 49
+ },
+ "engine/view/game/TopDownControls.h": {
+  "ident": 30
+ },
+ "engine/view/game/TopDownPrediction.h": {
+  "ident": 7
+ },
+ "engine/world/NereidCascadeManifest.h": {
+  "word": 1
+ },
+ "engine/world/NereidEcsPresentation.h": {
+  "word": 1
+ },
+ "engine/world/NereidPhysisWindBridge.h": {
+  "word": 1
+ },
+ "engine/world/NereidRipples.h": {
+  "word": 1
+ },
+ "engine/world/NereidSpectraFxBridge.h": {
+  "word": 1
+ },
+ "engine/world/NereidWaterScene.h": {
+  "word": 1
+ },
+ "engine/world/NereidWindPresentation.h": {
+  "word": 1
+ },
+ "engine/world/PhysisNaturePresentation.h": {
+  "word": 1
+ },
+ "engine/world/PhysisNatureRuntime.h": {
+  "word": 1
+ },
+ "engine/world/PhysisNatureRuntimeConfig.h": {
+  "word": 1
+ },
+ "engine/world/PhysisTerraWeaveFallBridge.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeave.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveArbor.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveArborLife.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCaverns.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsClientVisualHost.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsGameplayEditHost.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsNativeNavMeshCache.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsPlanetRuntimeFrame.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsRuntimeFrame.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsSdfSpatialIndex.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveCavernsVolumeCollision.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveEcsBankBridge.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveExclusions.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveFlora.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveFlowObstructionEcs.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveForestEcologyEcs.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveForestHarvestEcs.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveForestScene.h": {
+  "word": 2
+ },
+ "engine/world/TerraWeaveHorizon.h": {
+  "word": 2
+ },
+ "engine/world/TerraWeaveHorizonPresentationQuality.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveNavMeshBridge.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeavePhenology.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveStreaming.h": {
+  "word": 1
+ },
+ "engine/world/TerraWeaveWindField.h": {
+  "word": 1
+ },
+ "engine/world/TerrainControlMap.h": {
+  "word": 1
+ },
+ "engine/world/WorldScene.h": {
+  "word": 2
+ },
+ "engine/world/nereid/NereidBuoyancySystems.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidCascadeFlow.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidCascades.h": {
+  "word": 2
+ },
+ "engine/world/nereid/NereidConfluenceFlow.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidConfluences.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidCurrentField.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidInteractionPresentation.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidInteractions.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidQueryIndex.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidRasterImport.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidSphereInteractions.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidSphereWater.h": {
+  "word": 2
+ },
+ "engine/world/nereid/NereidVortices.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidWakeDirection.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidWater.h": {
+  "word": 1
+ },
+ "engine/world/nereid/NereidWaterSurfaceMesh.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/BehaviorGameOrders.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/animation/FacialPreviewSession.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/app/Genre.h": {
+  "ident": 64,
+  "word": 55
+ },
+ "libraries/include/aiverselib/bots/GenreBotConfig.h": {
+  "ident": 15,
+  "word": 15
+ },
+ "libraries/include/aiverselib/bots/GenreBotPersistence.h": {
+  "ident": 5,
+  "word": 4
+ },
+ "libraries/include/aiverselib/bots/GenreBots.h": {
+  "word": 4
+ },
+ "libraries/include/aiverselib/bots/GenreCommon.h": {
+  "word": 3
+ },
+ "libraries/include/aiverselib/bots/MeleeBot.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/bots/ObjectivePolicy.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/bots/Rts.h": {
+  "ident": 2
+ },
+ "libraries/include/aiverselib/bots/SensesPerception.h": {
+  "word": 5
+ },
+ "libraries/include/aiverselib/bots/ShooterBot.h": {
+  "ident": 26,
+  "word": 2
+ },
+ "libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/mechanics/EcsVfxPresentation.h": {
+  "word": 2
+ },
+ "libraries/include/aiverselib/mechanics/ItemAffixes.h": {
+  "game": 1
+ },
+ "libraries/include/aiverselib/mechanics/SpectraCueEcsAdapter.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/mechanics/SpectraGpuAttachmentEcsAdapter.h": {
+  "word": 2
+ },
+ "libraries/include/aiverselib/mechanics/SpectraGpuCueEcsAdapter.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/mechanics/SpectraSourceDocument.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/mechanics/WeaponPersistence.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/CircuitDevices.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/EchoEcs.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/ImprintTrails.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/WorldProcessesAuthoring.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/WorldProcessesExtendedAuthoring.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/WorldProcessesMapHydration.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/WorldProcessesNativeModule.h": {
+  "word": 1
+ },
+ "libraries/include/aiverselib/world/WorldProcessesSuite.h": {
+  "word": 1
+ }
+}
