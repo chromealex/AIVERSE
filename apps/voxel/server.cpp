@@ -28,7 +28,7 @@ int main(int argc,char** argv){
         auto previous=net::nowMs();double accumulated=0;const double step=1000.0/cfg.tickRate;
         while(!ticks||server.simulation().tick()<ticks){
             auto now=net::nowMs();accumulated+=double(now-previous);previous=now;
-            auto admit=[&](auto conns){for(auto& c:conns){uint8_t slot=0;for(uint8_t i=1;i<=cfg.maxPlayers;++i)if(!server.occupied(i)){slot=i;break;}if(!slot||!server.attach(slot,std::move(c)))c->close();}};
+            auto admit=[&](auto conns){for(auto& c:conns){uint8_t slot=0;for(uint8_t i=1;i<=cfg.maxPlayers;++i)if(!server.occupied(i)){slot=i;break;}if(slot)server.attach(slot,std::move(c));else c->close();}};
             admit(udp.poll(now));admit(ws.poll(now));server.poll(now);
             int budget=8;while(accumulated>=step&&budget--&&(!ticks||server.simulation().tick()<ticks)){server.step();accumulated-=step;}
             std::this_thread::sleep_for(std::chrono::milliseconds(1));

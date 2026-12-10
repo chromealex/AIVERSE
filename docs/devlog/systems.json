@@ -2205,6 +2205,16 @@
           "date": "2026-11-25",
           "text": "Тест MotionWeave на Mac, 1 000 акторов без IK, 120 кадров в сборке Debug. Среднее время обновления — 2,57 мс последовательно и 0,82 мс при семи рабочих потоках.",
           "textEn": "Mac Debug benchmark with 1,000 actors, no IK and 120 frames. Mean update time was 2.57 ms serially and 0.82 ms with seven workers."
+        },
+        {
+          "id": "motionweave-review-metrics-open",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Инструмент обзора локомоции MotionWeave проверяет открытие metrics.json",
+          "titleEn": "The MotionWeave locomotion review tool checks that metrics.json opened",
+          "text": "aiverse_motionweave_locomotion_review не проверял результат fopen для metrics.json и передавал нулевой FILE* в fprintf и fclose. Теперь инструмент пишет ошибку в stderr и завершается с кодом 1.",
+          "textEn": "aiverse_motionweave_locomotion_review did not check the fopen result for metrics.json and passed a null FILE* to fprintf and fclose. The tool now prints an error to stderr and exits with code 1."
         }
       ],
       "taglineEn": "Character animation",
@@ -2393,6 +2403,25 @@
     {
       "id": "network",
       "roadmap": [
+        {
+          "id": "voxel-admit-null-conn",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Хост voxel не падает, когда отказывает подключающемуся клиенту",
+          "titleEn": "Voxel host no longer crashes when it refuses a joining client",
+          "text": "Лямбда admit в выделенном сервере и в хосте-слушателе вызывала c->close() после того, как Server::attach уже забрал соединение и отказал: разыменование нулевого указателя. Так происходило на карте с числом игроков меньше maxPlayers, когда места карты заняты. Теперь соединение закрывается только когда свободного слота нет, как в apps/fps/server.cpp.",
+          "textEn": "The admit lambda of the dedicated server and of the listen host called c->close() after Server::attach had taken the connection and refused it: a null dereference. It happened on a map with fewer players than maxPlayers once the map's slots were full. The connection is now closed only when no slot is free, as in apps/fps/server.cpp."
+        },
+        {
+          "id": "http-dechunk-overflow",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "HTTP-клиент: огромный размер chunk больше не зацикливает разбор",
+          "titleEn": "HTTP client: a huge chunk size no longer hangs the parser",
+          "text": "Декодер chunked в простом HTTP-клиенте сравнивает размер куска с оставшимися байтами, а не считает pos + n + 2. Размер около SIZE_MAX (например ffffffffffffffec или -1 там, где unsigned long 64-битный: Linux, macOS, Android) больше не переполняет сумму: ответ отклоняется вместо бесконечного цикла или неограниченного роста памяти.",
+          "textEn": "The plain HTTP client's chunked decoder compares a chunk size with the bytes left instead of computing pos + n + 2. A size near SIZE_MAX (for example ffffffffffffffec or -1 where unsigned long is 64 bits: Linux, macOS, Android) no longer wraps the sum: the reply is rejected instead of looping forever or growing memory without bound."
+        },
         {
           "id": "battle-load-bot-member-order",
           "status": "done",
@@ -2733,6 +2762,16 @@
       ],
       "roadmap": [
         {
+          "id": "fixed-parse-range",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Числа вне диапазона Fixed отклоняются",
+          "titleEn": "Numbers outside the Fixed range are rejected",
+          "text": "Fixed::parse переполнял знаковое целое на числах с более чем 19 цифрами или с целой частью от 2^47 (неопределённое поведение, на практике мусорное значение). Теперь такое число отклоняется (ok = false), и загрузчик данных сообщает ошибку; числа в диапазоне читаются бит в бит как раньше.",
+          "textEn": "Fixed::parse overflowed a signed integer for numbers with more than 19 digits or an integer part of 2^47 or more (undefined behavior, a garbage value in practice). Such a number is now rejected (ok = false) and the data loader reports an error; numbers in range parse bit for bit as before."
+        },
+        {
           "id": "process-simulation",
           "status": "done",
           "title": "Дискретно-событийная симуляция процессов",
@@ -2776,6 +2815,16 @@
           "title": "Математика симуляции",
           "titleEn": "Simulation math",
           "date": "2026-11-25"
+        },
+        {
+          "id": "json-unicode-escape",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Ошибка JSON вместо аварийного выхода на плохом \\u",
+          "titleEn": "A JSON error instead of a crash on a bad \\u escape",
+          "text": "Парсер JSON читал escape \\u через std::stoul: строка вроде \"\\u;000\" выбрасывала std::invalid_argument мимо JsonError, и вызывающий код, ловящий только JsonError (например, разбор ответа LLM-провайдера), завершал процесс. Теперь парсер сам проверяет четыре шестнадцатеричные цифры и сообщает JsonError.",
+          "textEn": "The JSON parser read a \\u escape with std::stoul: a string such as \"\\u;000\" threw std::invalid_argument past JsonError, and callers that catch only JsonError (for example, parsing an LLM provider reply) ended the process. The parser now checks the four hex digits itself and reports a JsonError."
         }
       ]
     },
@@ -3793,6 +3842,16 @@
       "essenceEn": "Menus, the HUD, the minimap and pause are RmlUi documents in markup and styles, not code.",
       "includes": [
         {
+          "id": "rmlui-document-destruction",
+          "status": "in-progress",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Закрытие документа интерфейса без неопределённого поведения",
+          "titleEn": "Closing a UI document without undefined behavior",
+          "text": "При уничтожении документа RmlUi деструктор Element вызывал ElementDocument::GetContext у уже разрушенного документа; UBSan сообщал об ошибке vptr в тестах viewport. Перенесено исправление из RmlUi (b744eb855b): документ отсоединяет потомков до выхода из своего деструктора.",
+          "textEn": "When an RmlUi document was destroyed, ~Element called ElementDocument::GetContext on the already destroyed document; UBSan reported a vptr error in the viewport tests. Backported the RmlUi fix (b744eb855b): the document detaches its descendants before its own destructor returns."
+        },
+        {
           "name": "HTML и CSS",
           "text": "Разметка .rml и стили .rcss; игра заменяет любой файл своим.",
           "nameEn": "HTML and CSS",
@@ -3943,6 +4002,16 @@
         "Проверить вёрстку на экранах разных телефонов."
       ],
       "roadmap": [
+        {
+          "id": "ui-font-weight-range",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "UI не падает при font-weight вне диапазона в RCSS",
+          "titleEn": "UI no longer crashes on an out-of-range font-weight in RCSS",
+          "text": "RmlUi не проверяет диапазон font-weight, поэтому при font-weight: 9000 (или -1, то есть 65535) все оценки шрифтов были отрицательными, лучший шрифт не выбирался, и обращение к нему падало. Теперь первый шрифт всегда становится кандидатом.",
+          "textEn": "RmlUi does not range-check font-weight, so with font-weight: 9000 (or -1, read as 65535) every font score was negative, no face was picked and the access to it crashed. The first face is now always a candidate."
+        },
         {
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
@@ -4424,6 +4493,14 @@
           "text": "Построение поверхности объекта из примитивов, текстур плотности и шума.",
           "textEn": "Build an object surface from primitives, density textures and noise.",
           "id": "modeling-volume-csg"
+        },
+        {
+          "status": "in-progress",
+          "title": "Импорт моделей Forma",
+          "titleEn": "Forma model import",
+          "text": "Перенос деталей и материалов из Forma в редактируемый документ модели.",
+          "textEn": "Import Forma parts and materials into an editable model document.",
+          "id": "forma-modeling"
         }
       ],
       "enablesEn": [
@@ -4680,6 +4757,56 @@
       ],
       "roadmap": [
         {
+          "id": "msvc-interest-iterator",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "MSVC: SPATIUM InterestManagement.h снова собирается",
+          "titleEn": "MSVC: SPATIUM InterestManagement.h builds again",
+          "text": "Заголовок использовал std::back_inserter без #include <iterator>. GCC и Clang получали его через другие заголовки, MSVC нет, поэтому Windows MSVC в CI падал на aiverse_spatium_interest_tests.",
+          "textEn": "The header used std::back_inserter without #include <iterator>. GCC and Clang got it through other headers, MSVC did not, so the Windows MSVC CI job failed on aiverse_spatium_interest_tests."
+        },
+        {
+          "id": "msvc-pcg32-c4146",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "MSVC: сборка с предупреждениями как ошибками снова проходит (Pcg32)",
+          "titleEn": "MSVC: targets with warnings as errors build again (Pcg32)",
+          "text": "Pcg32::next в общем Random.h применял унарный минус к беззнаковому числу (C4146). Три теста process-библиотек собираются с /WX, поэтому Windows MSVC в CI падал. Выражение заменено эквивалентным, последовательность чисел не меняется.",
+          "textEn": "Pcg32::next in the shared Random.h applied unary minus to an unsigned value (C4146). Three process library tests build with /WX, so the Windows MSVC CI job failed. The expression is replaced by an equivalent one; the number sequence is unchanged."
+        },
+        {
+          "id": "web-exceptions-test-err-aborted",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Тест исключений web: ложное ERR_ABORTED на index.data больше не валит CI",
+          "titleEn": "Web exception test: a spurious ERR_ABORTED on index.data no longer fails CI",
+          "text": "Chromium иногда помечает уже прочитанный index.data как net::ERR_ABORTED, хотя игра загружает из него карту. Тест browser-client считал это ошибкой и падал. Теперь это событие пишется в лог, остальные ошибки запросов остаются фатальными.",
+          "textEn": "Chromium sometimes reports an index.data fetch the page has already read as net::ERR_ABORTED while the game loads the map from it. The browser-client test treated it as fatal. It is now logged; every other request failure stays fatal."
+        },
+        {
+          "id": "windows-parallel-build",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: параллельная компиляция в Visual Studio",
+          "titleEn": "Windows build: parallel compilation with Visual Studio",
+          "text": "aiversebuild собирал игру под Windows по одному файлу (один cl.exe). Теперь MultiToolTask, -j и предел cl.exe по объёму памяти; рабочие процессы MSBuild после сборки не остаются. То же в build.bat.",
+          "textEn": "aiversebuild built a Windows game one file at a time (one cl.exe). Now MultiToolTask, -j and a memory-based cl.exe cap; no MSBuild worker nodes stay after the build. The same in build.bat."
+        },
+        {
+          "id": "windows-output-runtime-only",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: в папку игры только то, с чем она запускается",
+          "titleEn": "Windows build: only runtime files in the game folder",
+          "text": "Сборка Visual Studio копировала в Builds/windows/<игра> всю папку build/<Config>: около 260 МБ .lib движка и exe прежних имён игры. Теперь, как в MinGW и Linux: exe, рантайм плагинов, THIRD_PARTY_NOTICES.txt и content.",
+          "textEn": "The Visual Studio build copied the whole build/<Config> folder into Builds/windows/<game>: about 260 MB of engine .lib files and the exes of earlier game names. Now, as in the MinGW and Linux paths: the exe, plugin runtime files, THIRD_PARTY_NOTICES.txt and content."
+        },
+        {
           "id": "web-payload-startup",
           "status": "done",
           "target": null,
@@ -4688,6 +4815,95 @@
           "text": "Из wasm убраны исходники Metal-шейдеров, шейдеры для браузера собираются без комментариев: сборка стала меньше на 377 КБ (2,7 %). Необязательные системы GameCore отключаются по данным проекта, исключения C++ в веб-сборке можно выключить. Без расширения параллельной компиляции шейдеров прогрев идёт по одной программе за кадр, чтобы экран загрузки не замирал.",
           "textEn": "Metal shader sources are gone from the wasm and browser shaders are built without comments: the build is 377 KB (2.7 %) smaller. Optional GameCore systems are left out according to project data, and C++ exceptions can be turned off in web builds. Without the parallel shader compile extension the warm-up links one program per frame so the loading screen keeps responding.",
           "date": "2026-12-10"
+        },
+        {
+          "id": "msvc-test-asserts",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Тесты TerraWeave и fps_animation_actions проверяют assert в Release на всех компиляторах",
+          "titleEn": "TerraWeave and fps_animation_actions tests keep their asserts in Release on every compiler",
+          "text": "Восемь тестов TerraWeave снимали NDEBUG только для gcc и clang, поэтому в Release на MSVC их assert были пустыми, и тесты проходили без проверок. aiverse_fps_animation_actions_tests не снимал NDEBUG нигде. Все девять целей теперь вызывают aiverse_keep_test_asserts.",
+          "textEn": "Eight TerraWeave tests undefined NDEBUG only for gcc and clang, so in a Release MSVC build their asserts were empty and the tests passed without checking anything. aiverse_fps_animation_actions_tests did not undefine NDEBUG on any compiler. All nine targets now call aiverse_keep_test_asserts."
+        },
+        {
+          "id": "pack-large-files-windows",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Паки больше 2 ГиБ читаются на Windows",
+          "titleEn": "Pack files over 2 GiB are read on Windows",
+          "text": "FileSource в engine/pack/Pack.cpp брал размер и позицию через fseek/ftell с long. На Windows (MSVC и MinGW) long 32-битный, поэтому пак от 2 ГиБ получал размер 0 и любое чтение падало. Теперь на Windows используются _fseeki64/_ftelli64.",
+          "textEn": "FileSource in engine/pack/Pack.cpp took size and position through fseek/ftell with long. On Windows (MSVC and MinGW) long is 32-bit, so a pack of 2 GiB or more got size 0 and every read failed. Windows now uses _fseeki64/_ftelli64."
+        },
+        {
+          "id": "build-msvc-shared-pch",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Сборка MSVC: общие предкомпилированные стандартные заголовки",
+          "titleEn": "MSVC build: shared precompiled standard headers",
+          "text": "Цель aiverse_pch один раз компилирует 48 стандартных заголовков; все C++-цели репозитория с совпадающими флагами переиспользуют её (REUSE_FROM). Только MSVC (генераторы Visual Studio и Ninja); GCC, Clang, Xcode, web и Android собираются как раньше. Компиляция Debug всех 1913 объектов: 600-626 с -> 504-512 с (около -17%). Отключается опцией AIVERSE_PCH=OFF.",
+          "textEn": "The aiverse_pch target compiles 48 standard headers once; every in-repository C++ target with matching flags reuses it (REUSE_FROM). MSVC only (Visual Studio and Ninja generators); GCC, Clang, Xcode, web and Android build as before. Debug compile of all 1913 objects: 600-626 s -> 504-512 s (about -17%). AIVERSE_PCH=OFF turns it off."
+        },
+        {
+          "id": "http-resume-large-files-windows",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Докачка файлов от 2 ГиБ по HTTP на Windows",
+          "titleEn": "HTTP resume of files over 2 GiB on Windows",
+          "text": "Загрузчик чанков в engine/pack/http/HttpWin.cpp брал размер недокачанного файла через fseek/ftell с long. На Windows long 32-битный, поэтому для файла от 2 ГиБ ftell возвращал -1, запрос уходил с Range: bytes=18446744073709551615-, сервер отвечал 416, и это считалось завершённой загрузкой. Теперь используются _fseeki64/_ftelli64, а ошибка означает загрузку с нуля.",
+          "textEn": "The chunk fetcher in engine/pack/http/HttpWin.cpp took the size of a partial file through fseek/ftell with long. On Windows long is 32-bit, so for a file of 2 GiB or more ftell returned -1, the request went out with Range: bytes=18446744073709551615-, the server answered 416 and that counted as a finished download. It now uses _fseeki64/_ftelli64, and a failure means a download from the start."
+        },
+        {
+          "id": "livepatch-test-dangling-schema",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Тест livepatch_object не читает освобождённую память",
+          "titleEn": "The livepatch_object test no longer reads freed memory",
+          "text": "Цикл range-for в tests/livepatch/object_patch.cpp обходил поля временного Json, который уничтожался до начала цикла. TSan сообщал heap-use-after-free. Схема теперь хранится в локальной переменной.",
+          "textEn": "A range-for loop in tests/livepatch/object_patch.cpp walked the fields of a temporary Json that was destroyed before the loop started. TSan reported heap-use-after-free. The schema is now kept in a local variable."
+        },
+        {
+          "id": "unity-vfx-tests-windows",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Тесты импорта Unity VFX выполняются на Windows",
+          "titleEn": "Unity VFX importer tests run on Windows",
+          "text": "Проверка python3 в двух тестах импорта Unity VFX перенаправляла вывод в /dev/null; под cmd.exe такого пути нет, проверка не проходила, и оба теста пропускались на Windows. Новая функция havePython38() в tests/UnitTestsFiles.h использует NUL на Windows и /dev/null на других системах.",
+          "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
+        },
+        {
+          "id": "tests-golden-values",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Две проверки стабильного хэша и шума сравнивают с эталонными значениями",
+          "titleEn": "Two stable hash and noise checks compare with golden values",
+          "text": "terrain_control_map_test и spectrafx_functional_volume_test сравнивали вызов чистой функции с ним же, и такая проверка не могла упасть. Теперь terrainControlDetileHash(-1,2,17) сравнивается с 0xe9cbfc67, а sheetNoise(-1.25,2.7,3.8) с 0.649325 (допуск 1e-4).",
+          "textEn": "terrain_control_map_test and spectrafx_functional_volume_test compared a pure function call with itself, so the check could not fail. terrainControlDetileHash(-1,2,17) is now compared with 0xe9cbfc67 and sheetNoise(-1.25,2.7,3.8) with 0.649325 (tolerance 1e-4)."
+        },
+        {
+          "id": "unpack-path-traversal",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "assetpipe extract не пишет файлы за пределы папки",
+          "titleEn": "assetpipe extract no longer writes outside the output folder",
+          "text": "Распаковка .rpak (UnpackerRegistry::extract, assetpipe extract) отклоняет запись, путь которой содержит '..', корень или диск, и завершается ошибкой. Раньше такая запись в чужом паке попадала за пределы выходной папки (path traversal).",
+          "textEn": "Extracting a .rpak (UnpackerRegistry::extract, assetpipe extract) refuses an entry whose path has a '..' segment, a root or a drive, and fails. Before, such an entry in a third-party pack was written outside the output folder (path traversal)."
+        },
+        {
+          "id": "emscripten-6-ci-release",
+          "status": "done",
+          "date": "2026-12-07",
+          "target": null,
+          "title": "CI и релиз: веб собирается Emscripten 6.0.13 вместо 3.1.74",
+          "titleEn": "CI and release: the web target builds with Emscripten 6.0.13 instead of 3.1.74",
+          "text": "CI и релиз: веб собирается Emscripten 6.0.13 вместо 3.1.74.",
+          "textEn": "The CI, PHYSIS and release workflows install Emscripten 6.0.13, the version aiversebuild installs for new users; 3.1.74 builds of the same source run slower on weak Android browsers and are larger."
         },
         {
           "id": "livepatch-hot-test-windows",
@@ -4742,6 +4958,24 @@
           "titleEn": "macOS CI build: editDecimal without std::to_chars for double",
           "text": "MarkupEdits.h editDecimal форматирует четыре знака после точки через snprintf %.4f и сам ставит точку. std::to_chars для double недоступен до macOS 13.3 / iOS 16.3 и останавливал сборку macOS в CI. Результат тот же.",
           "textEn": "MarkupEdits.h editDecimal formats the four fractional digits with snprintf %.4f and writes the decimal point itself. std::to_chars for double is unavailable before macOS 13.3 / iOS 16.3 and stopped the macOS CI build. The output is the same."
+        },
+        {
+          "id": "pack-untrusted-sizes",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "Pack: размеры из заголовка .rpak проверяются до выделения памяти",
+          "titleEn": "Pack: .rpak header sizes are checked before allocating",
+          "text": "Pack::open сверяет заявленные размеры zstd-TOC и zstd-записей с тем, во что могут распаковаться их сжатые байты, до выделения памяти. Раньше пак в 400 байт заставлял выделить 1,5 ГиБ под TOC или до 1 ТиБ при чтении записи. Такие паки теперь не открываются с ошибкой размера.",
+          "textEn": "Pack::open checks the declared sizes of the zstd TOC and of zstd entries against what their compressed bytes can decode to, before allocating. Before, a 400-byte pack could force a 1.5 GiB TOC allocation or up to 1 TiB when reading an entry. Such packs now fail to open with a size error."
+        },
+        {
+          "id": "pack-v2-toc-bounds",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "Pack: смещение таблицы чанков v2 не переполняет проверку границ",
+          "titleEn": "Pack: a v2 chunk table offset cannot wrap the bounds check",
+          "text": "Pack::open проверяет смещение таблицы чанков без сложения, которое переполнялось при смещении около 2^64. Раньше число чанков читалось из 1-4 байт перед буфером TOC. Такие паки теперь не открываются с ошибкой corrupt chunk table.",
+          "textEn": "Pack::open checks the chunk table offset without a sum that wrapped for offsets near 2^64. Before, the chunk count was read from 1-4 bytes before the TOC buffer. Such packs now fail to open with \"corrupt chunk table\"."
         },
         {
           "id": "werror-missing-initializers",
@@ -5543,6 +5777,36 @@
         "Save and replay matches bit for bit: everything runs on fixed point and ticks."
       ],
       "roadmap": [
+        {
+          "id": "core-ratio-zero-denominator",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "core.ratio с нулевым знаменателем даёт ошибку Lua, а не падение процесса",
+          "titleEn": "core.ratio with a zero denominator raises a Lua error instead of crashing the process",
+          "text": "core.ratio(x, 0) делил целое на ноль в Fixed::fromRatio; это аппаратное исключение, pcall его не ловит, и процесс падал. Теперь функция вызывает luaL_argerror для нулевого знаменателя.",
+          "textEn": "core.ratio(x, 0) divided an integer by zero in Fixed::fromRatio; that is a hardware exception, pcall cannot catch it, and the process died. The function now raises luaL_argerror for a zero denominator."
+        },
+        {
+          "id": "game-death-unit-use-after-free",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Обработка смерти юнита больше не читает освобождённую память",
+          "titleEn": "Unit death handling no longer reads freed memory",
+          "text": "GameCore::sysDeath держал ссылку на Unit во время обработчиков смерти; mechOnDeath может создать юнита, пул Unit перераспределяется, и цикл читал тип, последнего атакующего и последний удар из освобождённой памяти (неверные счётчики, зачёт убийства или событие смерти, либо падение). Теперь эти поля читаются из мира в тех же местах, что и раньше.",
+          "textEn": "GameCore::sysDeath held a Unit reference across the death handlers; mechOnDeath can spawn a unit, the Unit pool reallocates, and the loop read the type, last attacker and last hit from freed memory (wrong unit counts, kill credit or death event, or a crash). These fields are now read from the world at the same points as before."
+        },
+        {
+          "id": "field-view-colors-bounds",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Цвета вида поля не читаются перед таблицей цветов",
+          "titleEn": "Field view colors are not read before the color table",
+          "text": "Если view.colors поля — непустой список без пригодных записей (например [5]), parseLook копировал L.color[-1], и вместо цветов пресета получался мусор. Теперь дополнение идёт только когда заполнена хотя бы одна запись, иначе остаётся пресет.",
+          "textEn": "When a field's view.colors is a non-empty list with no usable entry (for example [5]), parseLook copied L.color[-1] and the preset colors became garbage. Padding now runs only when at least one entry was filled; otherwise the preset stays."
+        },
         {
           "status": "done",
           "title": "Точная перезарядка оружия",

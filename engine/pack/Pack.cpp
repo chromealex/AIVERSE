@@ -13,19 +13,28 @@ namespace {
 uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 uint64_t rd64(const uint8_t* p) { return uint64_t(rd32(p)) | uint64_t(rd32(p + 4)) << 32; }
 
+// 64-bit file offsets: long is 32-bit on Windows (MSVC and MinGW), so plain fseek/ftell stop at 2 GiB.
+// Other 32-bit hosts (long 32-bit) remain limited to 2 GiB packs.
+#ifdef _WIN32
+int seekFile(std::FILE* f, int64_t off, int whence) { return _fseeki64(f, off, whence); }
+int64_t tellFile(std::FILE* f) { return _ftelli64(f); }
+#else
+int seekFile(std::FILE* f, int64_t off, int whence) { return std::fseek(f, long(off), whence); }
+int64_t tellFile(std::FILE* f) { return std::ftell(f); }
+#endif
+
 class FileSource final : public Source {
 public:
     explicit FileSource(std::FILE* f) : f_(f) {
-        std::fseek(f_, 0, SEEK_END);
-        long n = std::ftell(f_);
+        seekFile(f_, 0, SEEK_END);
+        const int64_t n = tellFile(f_);
         size_ = n > 0 ? uint64_t(n) : 0;
     }
     ~FileSource() override { std::fclose(f_); }
     uint64_t size() const override { return size_; }
     bool read(uint64_t off, void* dst, size_t n) override {
         if (off > size_ || n > size_ - off) return false;
-        // fseek takes long; packs > 2 GB on 32-bit hosts are out of scope.
-        if (std::fseek(f_, long(off), SEEK_SET) != 0) return false;
+        if (seekFile(f_, int64_t(off), SEEK_SET) != 0) return false;
         return std::fread(dst, 1, n, f_) == n;
     }
 
@@ -50,6 +59,10 @@ private:
 };
 
 bool fail(std::string* err, const std::string& msg) { if (err) *err = msg; return false; }
+
+// A zstd block decodes to at most ZSTD_BLOCKSIZE_MAX bytes and takes at least 3 bytes, so `stored`
+// zstd bytes can never decode to more than this. Checked before allocating a size read from the pack.
+bool zstdCanHold(uint64_t raw, uint64_t stored) { return raw / ZSTD_BLOCKSIZE_MAX <= stored / 3; }
 
 } // namespace
 
@@ -104,7 +117,9 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
     uint64_t tocOff = rd64(h + 16), tocStored = rd64(h + 24), tocRaw = rd64(h + 32), tocHash = rd64(h + 40);
     const uint64_t total = src->size();
     if (tocOff > total || tocStored > total - tocOff) { fail(error, "truncated pack (TOC out of range)"); return nullptr; }
-    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31)) { fail(error, "corrupt TOC size"); return nullptr; }
+    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31) || ((flags & kFlagTocZstd) && !zstdCanHold(tocRaw, tocStored))) {
+        fail(error, "corrupt TOC size"); return nullptr;
+    }
 
     std::unique_ptr<Pack> p(new Pack());
     std::string stored(size_t(tocStored), '\0');
@@ -133,7 +148,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
         if (po > strSize || pl > strSize - po) { fail(error, "corrupt TOC (path out of range)"); return nullptr; }
         if (e.chunk == 0 && (e.offset > total || e.storedSize > total - e.offset)) { fail(error, "truncated pack (entry data out of range)"); return nullptr; }
         if (e.codec != Codec::Stored && e.codec != Codec::Zstd) { fail(error, "unknown codec " + std::to_string(int(e.codec))); return nullptr; }
-        if (e.codec == Codec::Stored && e.storedSize != e.rawSize) { fail(error, "corrupt entry size"); return nullptr; }
+        if (e.codec == Codec::Stored ? e.storedSize != e.rawSize : !zstdCanHold(e.rawSize, e.storedSize)) { fail(error, "corrupt entry size"); return nullptr; }
         e.path = std::string_view(p->toc_.data() + strBase + po, pl);
         if (!p->entries_.empty() && !(p->entries_.back().path < e.path)) { fail(error, "corrupt TOC (paths not sorted)"); return nullptr; }
         p->entries_.push_back(e);
@@ -141,7 +156,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
     // v2: chunk table at the end of the raw TOC.
     if (uint64_t ct = version >= kPackVersionSplit ? rd64(h + 56) : 0; ct) {
         const size_t n = p->toc_.size();
-        if (ct + 4 > n) { fail(error, "corrupt chunk table"); return nullptr; }
+        if (ct > n || n - ct < 4) { fail(error, "corrupt chunk table"); return nullptr; }   // ct + 4 could wrap
         uint32_t cn = rd32(t + ct);
         size_t q = size_t(ct) + 4;
         for (uint32_t i = 0; i < cn; ++i) {

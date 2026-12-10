@@ -754,6 +754,23 @@ TEST(pack_split_budgets) {
     CHECK(!w3.writeSplit(base, chunks, WriteOptions{}, total, nullptr, nullptr, &err) && err.find("whole content") != std::string::npos);
 }
 
+// A file source over 2 GiB reports its full size and reads past 2 GiB (Windows long is 32-bit).
+TEST(pack_file_source_over_2gib) {
+    tfs::path p = testDir("pack_large") / "big.bin";
+    { std::ofstream f(p, std::ios::binary); }
+    const uint64_t size = (uint64_t(1) << 31) + 4096;
+    std::error_code ec;
+    tfs::resize_file(p, size, ec);   // extends without writing data (sparse on most file systems)
+    if (ec) { std::printf("  (skipped: cannot create a %llu-byte file)\n", (unsigned long long)size); return; }
+    {
+        auto src = aiverse::pack::openFileSource(p.string());
+        CHECK(src && src->size() == size);
+        uint8_t buf[16] = {1};
+        CHECK(src && src->read(size - sizeof buf, buf, sizeof buf) && buf[0] == 0);
+    }
+    tfs::remove_all(p.parent_path(), ec);
+}
+
 TEST(pack_chunk_manager_sources_cache_and_tampering) {
     using namespace aiverse::pack;
     tfs::path d = testDir("chunks");

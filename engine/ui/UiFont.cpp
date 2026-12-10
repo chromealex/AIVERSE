@@ -158,7 +158,8 @@ Rml::FontFaceHandle UiFontEngine::GetFontFaceHandle(const Rml::String& family, R
     int bestScore = -1;
     for (auto& f : files_) {
         int score = (f->family == fam ? 4000 : 0) + (f->style == style ? 2000 : 0) + 1000 - std::abs(int(f->weight) - want);
-        if (score > bestScore) { bestScore = score; best = f.get(); }
+        // !best: RCSS does not range-check font-weight, so every score can be negative (font-weight: 9000)
+        if (!best || score > bestScore) { bestScore = score; best = f.get(); }
     }
     const bool fakeBold = want >= 600 && int(best->weight) < 600;
     for (auto& fc : faces_)
