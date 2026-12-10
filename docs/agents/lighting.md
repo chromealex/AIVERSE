@@ -280,3 +280,14 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 `engine/bake/Bvh.cpp` removed from `aiverse_bake`). Build (binned SAH), traversal and hit rules are the former
 baker code verbatim; `intersect`/`occluded` gained an optional `tmin` (default 0 = old behaviour). VIVID garment
 visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTest (see that handoff).
+
+## GI / LumaWeave / shadow BVH builders via SPATIUM (2026-12-10, stage 43)
+
+`GiGpuBvh` (BLAS and `fromPackedTrianglesWithSourceOrder`), the `GiGpuChunkBvhCache` TLAS, `GiChunkedGeometry`,
+`StaticShadowGeometry` (`StaticPointShadows.h`), LumaWeave `SdfBvh`, hybrid `SdfBvh` and `SdfCsgIndex` build their
+hierarchies with `spatial::buildMedianSplitHierarchy` (`engine/spatial/MedianSplitHierarchy.h`). Node layouts, GPU
+ABIs, leaf sizes, split axes, keys and tie-breaks stay with the owner; nodes, triangle order and GPU packets are
+byte-identical (`spatium_migrations_render`). `StaticLightGrid` light bins use `spatial::binSpheresInDenseGrid`
+(same float arithmetic). `GpuSceneCulling` Metal source is generated from `HomogeneousClipShader.h`; non-finite clip
+results now stay visible (conservative). Metal was not compiled or run here. Traversal shaders stay with lighting.
+See `docs/agent-handoffs/spatium-stage43-migrations.md`.
