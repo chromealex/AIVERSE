@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T23:11:22+00:00",
+ "generated": "2026-12-10T23:19:58+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,29 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-10-navigation-nav-scheduler",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: path request queue with priorities and a cache",
+   "summary": "When many agents ask for paths at once, the scheduler spreads the search over ticks within a budget, answers urgent requests first and serves repeats from a cache.",
+   "body": [
+    "A request has a priority; waiting requests rise gradually so they do not get stuck. A tick spends at most the given number of A* steps; an unfinished search continues next tick where it stopped.",
+    "The path cache keeps recent answers. In exact mode any map or link change clears it and a cached answer equals a fresh search bit for bit; in cost mode it keeps paths the change cannot improve.",
+    "On the GPU, requests go out in batches in the same order and run in the A* kernel, one thread per request."
+   ],
+   "status": "done",
+   "verified": "Linux: aiverse_nav_scheduler_tests: 240 requests with map edits on the fly, every answer equals a fresh search; budget per tick, priorities, aging, cancel, cache modes, determinism. GPU (lavapipe Vulkan and llvmpipe GLES): 240 requests in 18 batches, 36 cache hits, answers equal the CPU scheduler.",
+   "limits": "Metal and Android not checked. The scheduler works on NavGrid; the engine's map grid still searches directly.",
+   "commit": "2ed4d0d8",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-10-navigation-nav-offmesh-links",
    "date": "2026-12-10",
