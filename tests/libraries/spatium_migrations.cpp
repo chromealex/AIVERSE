@@ -2,6 +2,7 @@
 // implementations (kept here verbatim as references).
 #include "engine/world/TerraWeaveFallenNavigation.h"
 #include "tests/libraries/spatium_migrations_legacy.h"
+#include "engine/spatial/CenterCellClusters.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -128,7 +129,35 @@ static void shoreCover(){
         check(covered>1000,"shore scene is covered");
     }
 }
+// Former SpectraFX functional scheduler world cells (pre stage 42).
+static void centerClusters(){
+    std::mt19937_64 rng(5);
+    std::uniform_real_distribution<float> pos(-3000.f,3000.f),ext(0.f,90.f);
+    struct LegacyCell{std::array<float,3> lo,hi;std::vector<size_t> members;};
+    std::map<std::array<int,3>,LegacyCell> legacy;
+    aiverse::spatial::CenterCellClusters<3,float> now(32.);
+    for(size_t i=0;i<20000;++i){
+        std::array<float,3> lo{},hi{},c{};
+        for(int a=0;a<3;++a){lo[a]=i%97==0?float(int(pos(rng))/32*32):pos(rng);hi[a]=lo[a]+(i%5?ext(rng):0.f);c[a]=(lo[a]+hi[a])*.5f;}
+        const std::array<int,3> key{int(std::floor(c[0]/32)),int(std::floor(c[1]/32)),int(std::floor(c[2]/32))};
+        auto& cell=legacy[key];
+        if(cell.members.empty()){cell.lo=lo;cell.hi=hi;}
+        else for(int a=0;a<3;++a){cell.lo[a]=std::min(cell.lo[a],lo[a]);cell.hi[a]=std::max(cell.hi[a],hi[a]);}
+        cell.members.push_back(i);
+        check(now.insert(lo,hi,i),"cluster insert");
+    }
+    check(now.size()==legacy.size(),"cluster count parity");
+    auto it=legacy.begin();
+    for(const auto& [key,cluster]:now.clusters()){
+        check(key[0]==it->first[0]&&key[1]==it->first[1]&&key[2]==it->first[2],"cluster key order parity");
+        check(cluster.lo==it->second.lo&&cluster.hi==it->second.hi&&cluster.members==it->second.members,"cluster bounds parity");
+        ++it;
+    }
+    const float inf=std::numeric_limits<float>::infinity();
+    check(!now.insert({0,0,0},{inf,0,0},1)&&!now.insert({1e30f,0,0},{1e30f,0,0},1),"cluster refuses unrepresentable cells");
+}
 int main(){
+    centerClusters();
     fallenNavigation();
     forestCanopy();
     shoreCover();
