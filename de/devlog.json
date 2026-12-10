@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T20:48:56+00:00",
+ "generated": "2026-12-10T21:07:16+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -185,6 +185,29 @@
    "status": "done",
    "verified": "Linux: column heights checked against brute force on 885 triangles; a scene with a building, ramp, platform, bridge and low ceiling gives the expected walkable places and paths; 24 random obstacle changes and a geometry edit equal a full rebuild. The GPU twin equals the CPU word for word on Vulkan (lavapipe) and OpenGL ES (llvmpipe): three agent radii and four partial rebuilds.",
    "limits": "Metal and Android not checked yet. Rectangle merging runs on the CPU. The hollow inside of a closed box is walkable but unreachable (as in Recast).",
+   "commit": "7ef205e8",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-navigation-nav-corridor",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: agents follow corridors, avoid each other and cut corners",
+   "summary": "An agent follows a navigation-mesh corridor, fixes it itself when pushed or when it cuts a corner, takes jumps and ladders on the way, steers smoothly and keeps apart from neighbours. All of it runs on the GPU too.",
+   "body": [
+    "A corridor is the chain of mesh pieces from the agent to the goal. The agent takes the nearest turns, moves along the surface and slides along walls; pushed aside, the corridor adapts without a new path search. When it can see further ahead, the corridor gets shorter.",
+    "Off-mesh links work here too: the agent walks to the jump or ladder, crosses the link over a few ticks and continues from the landing.",
+    "Steering follows Detour: turn toward the next corner, slow down at the goal, keep apart from neighbours and limit acceleration. Smoothing cuts path corners only where the cut stays on the mesh."
+   ],
+   "status": "done",
+   "verified": "Linux: corridor corners equal the path search, the agent reaches its goal, after a sideways push the corridor stays connected, the route onto the platform and back uses exactly one link; 2358 rays checked against rectangle coverage. GPU twins of rays, surface moves, smoothing and steering equal the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).",
+   "limits": "Metal and Android not checked yet. Turn anticipation can make agents sway in narrow passages: steer by one corner there.",
    "commit": null,
    "media": [],
    "links": [
