@@ -3,6 +3,8 @@
 #pragma once
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/world/TerraWeaveShoreRecovery.h"
+#include "engine/render/Math3D.h"
+#include <cstdint>
 namespace aiverse::terraweave::legacy_spatium {
 using namespace aiverse::terraweave;
 class LegacyCanopyIndex {
@@ -182,3 +184,68 @@ private:
 };
 
 }
+
+// VIVID MetaHumanAdapter garment any-hit BVH (pre stage 42).
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmisleading-indentation"
+#endif
+namespace aiverse::vivid::legacy_spatium {
+namespace render=aiverse::render;
+struct GarmentBvh {
+    struct Tri{render::float3 a,e1,e2;};
+    struct Node{render::float3 lo,hi;std::uint32_t first=0,count=0,left=0;};
+    std::vector<Tri> tris;std::vector<Node> nodes;
+    static render::float3 mn(render::float3 a,render::float3 b){return {std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};}
+    static render::float3 mx(render::float3 a,render::float3 b){return {std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};}
+    void build(){
+        nodes.clear();if(tris.empty())return;
+        nodes.reserve(tris.size()*2/4+2);
+        std::vector<std::uint32_t> stack{0};nodes.push_back({});nodes[0].first=0;nodes[0].count=std::uint32_t(tris.size());
+        while(!stack.empty()){
+            const auto ni=stack.back();stack.pop_back();
+            Node n=nodes[ni];render::float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f},clo=lo,chi=hi;
+            for(std::uint32_t i=n.first;i<n.first+n.count;++i){const auto& t=tris[i];
+                for(auto q:{t.a,t.a+t.e1,t.a+t.e2}){lo=mn(lo,q);hi=mx(hi,q);}
+                const auto c=t.a+(t.e1+t.e2)*(1.f/3.f);clo=mn(clo,c);chi=mx(chi,c);}
+            n.lo=lo;n.hi=hi;
+            if(n.count>4){
+                const auto ext=chi-clo;const int axis=ext.x>ext.y&&ext.x>ext.z?0:ext.y>ext.z?1:2;
+                const auto key=[&](const Tri& t){const auto c=t.a+(t.e1+t.e2)*(1.f/3.f);return axis==0?c.x:axis==1?c.y:c.z;};
+                const auto mid=tris.begin()+n.first+n.count/2;
+                std::nth_element(tris.begin()+n.first,mid,tris.begin()+n.first+n.count,[&](const Tri& x,const Tri& y){return key(x)<key(y);});
+                const std::uint32_t l=std::uint32_t(nodes.size());
+                Node a2;a2.first=n.first;a2.count=n.count/2;Node b2;b2.first=n.first+n.count/2;b2.count=n.count-n.count/2;
+                nodes.push_back(a2);nodes.push_back(b2);n.left=l;n.count=0;
+                stack.push_back(l);stack.push_back(l+1);
+            }
+            nodes[ni]=n;
+        }
+    }
+    bool occluded(render::float3 o,render::float3 d,float tmax,float tmin=1e-4f) const {
+        if(nodes.empty())return false;
+        const render::float3 inv{1.f/(std::fabs(d.x)>1e-9f?d.x:1e-9f),1.f/(std::fabs(d.y)>1e-9f?d.y:1e-9f),1.f/(std::fabs(d.z)>1e-9f?d.z:1e-9f)};
+        std::uint32_t stack[64];int sp=0;stack[sp++]=0;
+        while(sp){
+            const Node& n=nodes[stack[--sp]];
+            float t0=0,t1=tmax;
+            const float lo[3]={n.lo.x,n.lo.y,n.lo.z},hi[3]={n.hi.x,n.hi.y,n.hi.z},oo[3]={o.x,o.y,o.z},ii[3]={inv.x,inv.y,inv.z};
+            bool miss=false;
+            for(int k=0;k<3&&!miss;++k){float a=(lo[k]-oo[k])*ii[k],b=(hi[k]-oo[k])*ii[k];if(a>b)std::swap(a,b);t0=std::max(t0,a);t1=std::min(t1,b);miss=t0>t1;}
+            if(miss)continue;
+            if(n.count==0){if(sp<62){stack[sp++]=n.left;stack[sp++]=n.left+1;}continue;}
+            for(std::uint32_t i=n.first;i<n.first+n.count;++i){
+                const auto& t=tris[i];const auto pv=render::cross(d,t.e2);const float det=render::dot(t.e1,pv);
+                if(std::fabs(det)<1e-12f)continue;const float id=1.f/det;const auto tv=o-t.a;
+                const float u=render::dot(tv,pv)*id;if(u<0||u>1)continue;
+                const auto qv=render::cross(tv,t.e1);const float v=render::dot(d,qv)*id;if(v<0||u+v>1)continue;
+                const float tt=render::dot(t.e2,qv)*id;if(tt>tmin&&tt<tmax)return true;
+            }
+        }
+        return false;
+    }
+};
+}
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif

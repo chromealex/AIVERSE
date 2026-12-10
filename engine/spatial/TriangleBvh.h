@@ -1,10 +1,47 @@
-#include "Bvh.h"
-#include "../spatial/SpatialPredicates.h"
+// SPATIUM float triangle BVH: binned SAH build (12 bins, leaves <= 4), closest-hit and any-hit
+// ray queries with an optional per-triangle alpha test. World-space triangles, built once, read-only
+// after (safe to share between threads). Former engine/bake/Bvh (light baker); the baker and VIVID
+// garment visibility use it. Hits count only for t in (tmin, tmax).
+#pragma once
+#include "engine/render/Math3D.h"
+#include "SpatialPredicates.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <functional>
+#include <vector>
 
-namespace aiverse::bake {
-namespace {
+namespace aiverse::spatial {
+
+using render::float3;
+
+struct TriangleBvhTri { float3 v0, e1, e2; uint32_t id; };   // id = caller's triangle index
+
+struct TriangleBvhHit { float t = 0, u = 0, v = 0; uint32_t tri = UINT32_MAX; bool backface = false; };
+
+class TriangleBvh {
+public:
+    // `alphaTest(id, u, v)` returns true when the surface is present there (alpha-tested materials);
+    // `masked[id]` says which triangles need it.
+    void build(std::vector<TriangleBvhTri> tris);
+    void setAlphaTest(std::vector<uint8_t> masked, std::function<bool(uint32_t, float, float)> test) {
+        masked_ = std::move(masked); alphaTest_ = std::move(test);
+    }
+    bool intersect(float3 org, float3 dir, float tmax, TriangleBvhHit& hit, float tmin = 0) const;   // closest
+    bool occluded(float3 org, float3 dir, float tmax, float tmin = 0) const;                         // any
+    size_t triangles() const { return tris_.size(); }
+    size_t nodes() const { return nodes_.size(); }
+
+private:
+    struct Node { float bmin[3], bmax[3]; uint32_t first = 0, count = 0; };   // count 0: inner, first = left child (right = left + 1)
+    template <bool Any> bool trace(float3 org, float3 dir, float tmin, float tmax, TriangleBvhHit* hit) const;
+    std::vector<Node> nodes_;
+    std::vector<TriangleBvhTri> tris_;
+    std::vector<uint8_t> masked_;
+    std::function<bool(uint32_t, float, float)> alphaTest_;
+};
+
+namespace triangle_bvh_detail {
 struct Box {
     float3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
     void add(float3 p) { mn = render::min3(mn, p); mx = render::max3(mx, p); }
@@ -15,12 +52,13 @@ struct Box {
         return 2.0f * (d.x * d.y + d.y * d.z + d.z * d.x);
     }
 };
-float axis(float3 v, int a) { return a == 0 ? v.x : a == 1 ? v.y : v.z; }
+inline float axis(float3 v, int a) { return a == 0 ? v.x : a == 1 ? v.y : v.z; }
 struct Ref { Box box; float3 c; uint32_t tri; };
 constexpr int kBins = 12, kLeaf = 4;
-} // namespace
+} // namespace triangle_bvh_detail
 
-void Bvh::build(std::vector<BvhTri> tris) {
+inline void TriangleBvh::build(std::vector<TriangleBvhTri> tris) {
+    using namespace triangle_bvh_detail;
     tris_ = std::move(tris);
     nodes_.clear();
     if (tris_.empty()) return;
@@ -91,14 +129,14 @@ void Bvh::build(std::vector<BvhTri> tris) {
         stack.push_back({left, task.begin, mid});
     }
     // leaves index tris_ directly: reorder the triangles by reference order
-    std::vector<BvhTri> ordered(tris_.size());
+    std::vector<TriangleBvhTri> ordered(tris_.size());
     for (size_t i = 0; i < refs.size(); ++i) ordered[i] = tris_[refs[i].tri];
     tris_ = std::move(ordered);
 }
 
-template <bool Any> bool Bvh::trace(float3 org, float3 dir, float tmax, BvhHit* hit) const {
+template <bool Any> bool TriangleBvh::trace(float3 org, float3 dir, float tmin, float tmax, TriangleBvhHit* hit) const {
     if (nodes_.empty()) return false;
-    const auto inv = aiverse::spatial::rayAabbFlooredInverse(
+    const auto inv = rayAabbFlooredInverse(
         std::array<float,3>{dir.x,dir.y,dir.z},1e-12f);
     const std::array<float,3> o{org.x,org.y,org.z};
     uint32_t stack[64]; int sp = 0;
@@ -106,13 +144,13 @@ template <bool Any> bool Bvh::trace(float3 org, float3 dir, float tmax, BvhHit* 
     bool found = false;
     float best = tmax;
     auto slab = [&](const Node& n, float& tn) {
-        return aiverse::spatial::rayAabbReciprocal(n.bmin,n.bmax,o,inv,best,1.0000004f,tn);
+        return rayAabbReciprocal(n.bmin,n.bmax,o,inv,best,1.0000004f,tn);
     };
     while (sp > 0) {
         const Node& n = nodes_[stack[--sp]];
         if (n.count) {
             for (uint32_t i = n.first; i < n.first + n.count; ++i) {
-                const BvhTri& t = tris_[i];
+                const TriangleBvhTri& t = tris_[i];
                 const float3 p = render::cross(dir, t.e2);
                 const float det = render::dot(t.e1, p);
                 if (std::fabs(det) < 1e-12f) continue;
@@ -124,7 +162,7 @@ template <bool Any> bool Bvh::trace(float3 org, float3 dir, float tmax, BvhHit* 
                 const float v = render::dot(dir, q) * id;
                 if (v < 0 || u + v > 1) continue;
                 const float tt = render::dot(t.e2, q) * id;
-                if (tt <= 0 || tt >= best) continue;
+                if (tt <= tmin || tt >= best) continue;
                 if (!masked_.empty() && t.id < masked_.size() && masked_[t.id] && alphaTest_ && !alphaTest_(t.id, u, v)) continue;
                 if constexpr (Any) return true;
                 best = tt; found = true;
@@ -144,7 +182,7 @@ template <bool Any> bool Bvh::trace(float3 org, float3 dir, float tmax, BvhHit* 
     return found;
 }
 
-bool Bvh::intersect(float3 org, float3 dir, float tmax, BvhHit& hit) const { return trace<false>(org, dir, tmax, &hit); }
-bool Bvh::occluded(float3 org, float3 dir, float tmax) const { return trace<true>(org, dir, tmax, nullptr); }
+inline bool TriangleBvh::intersect(float3 org, float3 dir, float tmax, TriangleBvhHit& hit, float tmin) const { return trace<false>(org, dir, tmin, tmax, &hit); }
+inline bool TriangleBvh::occluded(float3 org, float3 dir, float tmax, float tmin) const { return trace<true>(org, dir, tmin, tmax, nullptr); }
 
-} // namespace aiverse::bake
+} // namespace aiverse::spatial

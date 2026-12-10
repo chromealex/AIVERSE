@@ -6747,3 +6747,10 @@ CTest; see that handoff for the result.
 removed). Sort order, cell visiting, run enumeration, budgets, float cell limits (`floatCellCoord`)
 and scratch-capacity reuse are unchanged. Parity: `tests/libraries/spatium_migrations.cpp`;
 `vivid_human_appearance` runs in the SPATIUM stage 42 full CTest.
+
+## SPATIUM migration: garment visibility BVH (2026-12-10)
+
+The private median-split `GarmentBvh` in `MetaHumanAdapter.cpp` is replaced by SPATIUM `spatial::TriangleBvh`
+(binned SAH, any-hit with `tmin`: 1e-4 for garments, 0.01 for skin as before). Any-hit answers are tree
+independent; `tests/libraries/spatium_migrations.cpp` checks 60000 random rays against the verbatim legacy
+BVH (GCC and Clang, all equal).
