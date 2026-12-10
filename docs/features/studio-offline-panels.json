@@ -11,7 +11,10 @@
     "docs/features/studio-offline-panels.json",
     "docs/handoff/studio-html5/offline-panels.md",
     "tests/studio_offline_panels.py",
-    "tools/medical-sdk/manager.py"
+    "tools/medical-sdk/manager.py",
+    "docs/evidence/studio-offline-panels.json",
+    "docs/evidence/studio-offline-panels.log.txt",
+    "apps/studio-native/mac/Main.mm"
   ],
   "traits": {
     "editable": false,
@@ -47,7 +50,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "External panel discovery, isolated rendering and package replacement without rebuilding the host.",
+      "note": "Allow sandboxed inline subframes and user-selected files in macOS WebKit. Only the trusted main frame can use native commands.",
       "evidence": []
     },
     "inspector": {
@@ -91,14 +94,19 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "CLI passed locally. Report will reference the implementation commit.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified local panel lifecycle, integrity checks and isolation from malformed neighbors.",
+      "evidence": [
+        "tests/studio_offline_panels.py",
+        "docs/evidence/studio-offline-panels.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending exact revision and native verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Source commit and checks recorded.",
+      "evidence": [
+        "docs/handoff/studio-html5/offline-panels.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -117,5 +125,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-offline-panels.json"
+  ]
 }

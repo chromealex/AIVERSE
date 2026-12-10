@@ -845,7 +845,10 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 - (studio::StudioHost*)core { return core_.get(); }
 - (void)webView:(WKWebView*)webView runOpenPanelWithParameters:(WKOpenPanelParameters*)parameters
  initiatedByFrame:(WKFrameInfo*)frame completionHandler:(void (^)(NSArray<NSURL*>*))completionHandler {
-    if (!frame.mainFrame || ![self trusted:frame.request.URL] || !webView.window) {
+    // Inline panels can ask the OS for a user-selected file, never a path supplied by script.
+    const BOOL inlineFileRequest = !frame.mainFrame && [self trusted:webView.URL] &&
+        [frame.request.URL.absoluteString isEqualToString:@"about:srcdoc"];
+    if (!webView.window || (!inlineFileRequest && (!frame.mainFrame || ![self trusted:frame.request.URL]))) {
         completionHandler(nil);
         return;
     }
@@ -1447,8 +1450,11 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     if (view==web_) { mainWebReady_=YES; core_->webReady(); }
 }
 - (void)webView:(WKWebView*)view decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))done {
-    (void)view;
-    done([self trusted:action.request.URL] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+    // Permit only an inline subdocument below the trusted shell. Never mark it trusted:
+    // script messages still require the main frame and the shell URL.
+    const BOOL child = action.targetFrame && !action.targetFrame.mainFrame && [self trusted:view.URL];
+    const BOOL inlinePanel = child && [action.request.URL.absoluteString isEqualToString:@"about:srcdoc"];
+    done((inlinePanel || [self trusted:action.request.URL]) ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {
     (void)controller;

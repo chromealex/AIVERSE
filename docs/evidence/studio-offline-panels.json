@@ -1,0 +1,11 @@
+{
+  "sha": "39b41c2af845aeaa015983014e8ba1d2a7d8658b",
+  "argv": [
+    "python3",
+    "-B",
+    "tests/studio_offline_panels.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/studio-offline-panels.log.txt",
+  "sha256": "5a7733942d0435a1303c59b958d0cfb569fdea27b794d5195ffc8c7df66bfc49"
+}
