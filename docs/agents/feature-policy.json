@@ -2086,6 +2086,14 @@
         "id": "core-ratio-zero-denominator"
       },
       "api_paths": []
+    },
+    "ui-font-weight-range": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "ui-font-weight-range"
+      },
+      "api_paths": []
     }
   },
   "claims": []

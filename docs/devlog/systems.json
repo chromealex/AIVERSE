@@ -3943,6 +3943,16 @@
       ],
       "roadmap": [
         {
+          "id": "ui-font-weight-range",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "UI не падает при font-weight вне диапазона в RCSS",
+          "titleEn": "UI no longer crashes on an out-of-range font-weight in RCSS",
+          "text": "RmlUi не проверяет диапазон font-weight, поэтому при font-weight: 9000 (или -1, то есть 65535) все оценки шрифтов были отрицательными, лучший шрифт не выбирался, и обращение к нему падало. Теперь первый шрифт всегда становится кандидатом.",
+          "textEn": "RmlUi does not range-check font-weight, so with font-weight: 9000 (or -1, read as 65535) every font score was negative, no face was picked and the access to it crashed. The first face is now always a candidate."
+        },
+        {
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
           "titleEn": "Agent Bridge — connect Debug builds to AI agents",
