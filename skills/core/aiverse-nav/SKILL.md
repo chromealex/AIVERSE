@@ -1,12 +1,12 @@
 ---
 name: aiverse-nav
-description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
+description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
 ---
 # NAV — pathfinding and navigation
 
 NAV is the engine's one pathfinding and navigation library: `engine/nav`, namespace `aiverse::nav`. It builds on
 SPATIUM (`engine/spatial`, spatial structures and queries only) and is deterministic integer / Q47.16 fixed-point code.
-Read `docs/pathfinding.md` and `docs/navmesh.md` for how the game uses it; the `aiverse-pathfinding` skill covers
+Read `docs/nav.md` (stage 2 capabilities), `docs/pathfinding.md` and `docs/navmesh.md` for how the game uses it; the `aiverse-pathfinding` skill covers
 game rules (`movement.pathfinding`).
 
 ## Rules
@@ -38,10 +38,17 @@ game rules (`movement.pathfinding`).
 - Replanning: `IncrementalPath.h` (`GridLpaStar`, `GridDStarLite`; repair after edge changes, same cost as A*).
 - Local avoidance: `Orca.h` (fixed-point ORCA lines and linear programs 1-3, used by `engine/game/Avoidance.cpp`);
   GPU `GpuOrca.h`.
+- Off-mesh links (`GridLinks.h`): `GridLinks` (directed edges, on/off), `LinkHeuristic` (admissible bound with
+  teleports), `withLinks(graph, links)` for graph searches. Every grid search takes `const GridLinks*` (A*,
+  `GridAStarQuery`, flow fields + `gridFlowDirectionsLinked`, `GridHpa::build`, Theta*, JPS, bidirectional A*,
+  LPA*/D* Lite + `setLinkEnabled`); paths report `viaLink`. Mesh: `Mesh::setLinks`, `Mesh::findRoute` (walk and link
+  legs), `Query::areaMask`. Point-to-point planner and tick traversal: `OffMeshLinks.h` (moved from nav-links).
+- Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
 - GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
   one thread per query, bit-identical expansions).
 
 ## Verify
+- `aiverse_nav_links_tests` (links in every search vs brute-force Dijkstra; moved nav-links planner vs legacy copy).
 - `aiverse_nav_search_tests` (CPU algorithms vs legacy and A*), `aiverse_nav_path_migration_tests` (header searches
   equal the pre-migration code), `aiverse_tests nav_path_search_migration_golden` (game searches, golden hashes).
 - GPU: `aiverse_nav_gpu_vulkan`, `aiverse_nav_gpu_gles` (`EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1` on

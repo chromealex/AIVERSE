@@ -25,8 +25,23 @@ struct BidirectionalPath {
     uint32_t cost=kGridInfinity;
     uint32_t expanded=0;           // both sides
     uint32_t meet=kGridInfinity;
+    std::vector<uint32_t> viaLink; // grid form with links: per node, link index + 1 when entered over a link
     bool found()const{return cost!=kGridInfinity;}
 };
+
+// Per node of a cell path: link index + 1 when the step into it is an enabled
+// link strictly cheaper than the grid step between the two cells (cheapest,
+// lowest edge on ties), else 0.
+inline std::vector<uint32_t> gridStepLinks(const NavGrid& g,const GridLinks& L,const std::vector<uint32_t>& cells){
+    std::vector<uint32_t> via(cells.size(),0);
+    for(size_t i=1;i<cells.size();++i){
+        uint32_t grid=kGridInfinity;
+        for(int k=0;k<8;++k){uint32_t c=0;if(g.step(cells[i-1],k,c)==int32_t(cells[i]))grid=c;}
+        const uint32_t e=L.edgeBetween(cells[i-1],cells[i],[&](uint32_t x){return L.enabled(x)&&g.cost[L.edge(x).to];});
+        if(e!=kLinkInfinity&&L.edge(e).cost<grid)via[i]=L.edge(e).link+1;
+    }
+    return via;
+}
 
 template<class Forward,class Backward,class HF,class HB>
 BidirectionalPath bidirectionalAStar(uint32_t nodes,uint32_t start,uint32_t goal,Forward&& forward,Backward&& backward,
@@ -79,8 +94,31 @@ BidirectionalPath bidirectionalAStar(uint32_t nodes,uint32_t start,uint32_t goal
 
 // Grid form with NavGrid's step rule (step into v costs 10 / 14 x cost[v]) and
 // the octile heuristic on both sides; its cost equals gridAStar's.
-inline BidirectionalPath gridBidirectionalAStar(const NavGrid& g,uint32_t start,uint32_t goal,uint32_t maxExpanded=0){
+// Off-mesh links: forward expands the enabled link edges leaving a cell after
+// the 8 steps, backward the ones entering it; the bounds are LinkHeuristic
+// target (to the goal) and source (from the start) over octile. A step uses a
+// link when the link is strictly cheaper than the grid step between the same
+// cells (both sides relax in that order).
+inline BidirectionalPath gridBidirectionalAStar(const NavGrid& g,uint32_t start,uint32_t goal,uint32_t maxExpanded=0,const GridLinks* links=nullptr){
     if(start>=g.cells()||goal>=g.cells()||!g.cost[start]||!g.cost[goal])return {};
+    if(links&&!links->empty()){
+        const GridLinks& L=*links;
+        auto oct=[&](uint32_t a,uint32_t b){return gridOctile(g,a,b);};
+        LinkHeuristic hf,hb;hf.target(&L,goal,oct);hb.source(&L,start,oct);
+        auto out=bidirectionalAStar(g.cells(),start,goal,
+            [&](uint32_t u,auto&& visit){
+                for(int k=0;k<8;++k){uint32_t c=0;const int32_t v=g.step(u,k,c);if(v>=0)visit(uint32_t(v),c);}
+                L.forOut(u,[&](uint32_t e){const auto& l=L.edge(e);if(L.enabled(e)&&g.cost[l.to])visit(l.to,l.cost);});
+            },
+            [&](uint32_t v,auto&& visit){
+                for(int k=0;k<8;++k){uint32_t c=0;const int32_t u=g.step(v,k,c);if(u>=0)visit(uint32_t(u),(k>=4?14u:10u)*g.cost[v]);}
+                L.forIn(v,[&](uint32_t e){const auto& l=L.edge(e);if(L.enabled(e)&&g.cost[l.from])visit(l.from,l.cost);});
+            },
+            [&](uint32_t v){return hf(v,oct);},
+            [&](uint32_t v){return hb(v,oct);},maxExpanded);
+        if(out.found())out.viaLink=gridStepLinks(g,L,out.nodes);
+        return out;
+    }
     return bidirectionalAStar(g.cells(),start,goal,
         [&](uint32_t u,auto&& visit){for(int k=0;k<8;++k){uint32_t c=0;const int32_t v=g.step(u,k,c);if(v>=0)visit(uint32_t(v),c);}},
         [&](uint32_t v,auto&& visit){for(int k=0;k<8;++k){uint32_t c=0;const int32_t u=g.step(v,k,c);if(u>=0)visit(uint32_t(u),(k>=4?14u:10u)*g.cost[v]);}},

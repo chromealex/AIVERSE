@@ -55,8 +55,8 @@ links to them change); `refresh(source)` rebuilds the dirty tiles and the portal
 
 - Fixed math, fixed iteration order, ties by ids; results are a pure function of the source (refresh == build).
   Meshes are derived data: never hash or save them, rebuild from the same source.
-- Rectangular cells only: no slopes inside a span, no triangle-collision import, no off-mesh links (jumps, ladders),
-  no streaming between separately built regions. Corner clearance is a margin, not an erosion of the walkable area:
+- Rectangular cells only: no slopes inside a span, no triangle-collision import, no streaming between separately built
+  regions. Off-mesh links (jumps, ladders, doors, teleports): `Mesh::setLinks` + `Mesh::findRoute` ([nav.md](nav.md)). Corner clearance is a margin, not an erosion of the walkable area:
   narrow passages stay open and a path may graze a wall corner it does not turn at.
 - `maxSpans` (default 2^24) fails a build explicitly instead of truncating it.
 - Measured on a VM with random obstacles: 256x256 build 4 ms, 1024x1024 build 86 ms, refresh after a 3x3 change 0.3 ms,
@@ -87,7 +87,8 @@ Tests: `navmesh_core_*`, `navmesh_rts_*` in `tests/tests_navmesh.inc`; FPS: `aiv
 
 ## Building vertical circulation adapter (Stage 14)
 
-The existing nav::Mesh has no integrated off-mesh portals. Instead,
+nav::Mesh now has integrated off-mesh links (`Mesh::setLinks`, `Mesh::findRoute`, NAV stage 2,
+[nav.md](nav.md)); the building bridge keeps its own room-graph policy (lifts, stair movers) on top of findPath:
 engine/buildings/BuildingNavMeshBridge.h resolves building StructureGraph
 stairs/lift edges onto actual current nav polygon IDs and uses native
 findPath for horizontal room legs. Stair actions include physical step

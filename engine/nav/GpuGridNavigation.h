@@ -27,10 +27,15 @@ namespace gpu_radix_detail = spatial::gpu_radix_detail;
 //    per source entrance (forward costs, cells outside the cluster are walls);
 //    gpuHpaTables() reads the node-to-node tables that GridHpa::setIntraTable
 //    accepts, equal to the CPU GridHpa::intraTable.
+//  - Off-mesh links (GridLinks.h, NAV stage 2): GridLinks::gpuSection()
+//    appended to the cost buffer at extra.y with extra.z = 1. Sweeps also
+//    take value[to] + cost over the enabled links leaving a cell; directions
+//    are then the codes of gridFlowDirectionsLinked (k, 8 + edge, 0xffffffff).
+//    HPA* tables need no change: link ends are ordinary sources.
 // Cost grid: one uint per cell (0 blocked, 1..255).
 struct alignas(16) GpuNavParams {
     std::array<uint32_t,4> info{};  // width, height, cells, goals | sources
-    std::array<uint32_t,4> extra{}; // cluster size (HPA), 0..
+    std::array<uint32_t,4> extra{}; // cluster size (HPA), link section offset, links present, 0
 };
 struct GpuNavBuffers {
     gfx::BufferHandle cost;      // uint per cell
@@ -52,6 +57,11 @@ int stepTo(uint w,uint h,uint u,int k,OUT(uint) c,COSTPARAM){
     if(k>=4&&(cost[uint(y)*w+uint(nx)]==0u||cost[uint(ny)*w+uint(x)]==0u))return -1;
     c=(k>=4?14u:10u)*cost[v];
     return int(v);
+}
+uint linkFirst(uint lb,uint u,COSTPARAM){
+    uint n=cost[lb],lo=0u,hi=n;
+    while(lo<hi){uint m=(lo+hi)/2u;if(cost[lb+1u+4u*m]<u)lo=m+1u;else hi=m;}
+    return lo;
 }
 )S";
 inline constexpr char kClear[]=R"S(
@@ -78,11 +88,25 @@ inline constexpr char kSweep[]=R"S(
         uint t=vn+c;
         if(t<best)best=t;
     }
+    if(p.extra.z!=0u){
+        uint lb=p.extra.y,n=cost[lb];
+        for(uint j=linkFirst(lb,i,COSTARG);j<n;++j){
+            uint b=lb+1u+4u*j;
+            if(cost[b]!=i)break;
+            uint to=cost[b+1u];
+            if((cost[b+3u]&0x80000000u)!=0u||cost[to]==0u)continue;
+            uint vn=ATOMIC_LOAD(values,to);
+            if(vn==0xffffffffu)continue;
+            uint t=vn+cost[b+2u];
+            if(t<best)best=t;
+        }
+    }
     if(best<old){ATOMIC_MIN(values,i,best);ATOMIC_ADD(counter,0u,1u);}
 )S";
 inline constexpr char kDirs[]=R"S(
     if(i>=p.info.z)return;
-    uint d=0xffu;
+    bool lk=p.extra.z!=0u;
+    uint d=lk?0xffffffffu:0xffu;
     uint vx=values[i];
     if(cost[i]!=0u&&vx!=0u&&vx!=0xffffffffu){
         uint best=0xffffffffu;
@@ -91,6 +115,17 @@ inline constexpr char kDirs[]=R"S(
             if(n<0||values[uint(n)]==0xffffffffu)continue;
             uint t=values[uint(n)]+c;
             if(t<best){best=t;d=uint(k);}
+        }
+        if(lk){
+            uint lb=p.extra.y,n=cost[lb];
+            for(uint j=linkFirst(lb,i,COSTARG);j<n;++j){
+                uint b=lb+1u+4u*j;
+                if(cost[b]!=i)break;
+                uint to=cost[b+1u];
+                if((cost[b+3u]&0x80000000u)!=0u||cost[to]==0u||values[to]==0xffffffffu)continue;
+                uint t=values[to]+cost[b+2u];
+                if(t<best){best=t;d=8u+(cost[b+3u]&0x7fffffffu);}
+            }
         }
     }
     dirs[i]=d;

@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "id": "nav-stage2",
+  "owner": "ecs",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/nav-stage2.md",
+    "docs/devlog/entries/2026-12-10-navigation-nav-offmesh-links.json",
+    "docs/devlog/systems.json",
+    "docs/features/nav-stage2.json",
+    "docs/nav.md",
+    "docs/navmesh.md",
+    "docs/pathfinding.md",
+    "engine/nav/BidirectionalSearch.h",
+    "engine/nav/GpuGridNavigation.h",
+    "engine/nav/GpuGridPathQueries.h",
+    "engine/nav/GridAnyAngle.h",
+    "engine/nav/GridJumpPoint.h",
+    "engine/nav/GridLinks.h",
+    "engine/nav/GridPathfinding.h",
+    "engine/nav/IncrementalPath.h",
+    "engine/nav/NavMesh.h",
+    "engine/nav/OffMeshLinks.h",
+    "libraries/include/aiverselib/bots/NavLinks.h",
+    "skills/ai/aiverse-nav-links/SKILL.md",
+    "skills/catalog.json",
+    "skills/core/aiverse-nav/SKILL.md",
+    "tests/libraries/nav_links.cpp",
+    "tests/libraries/nav_links_legacy.h",
+    "tests/render/nav_gpu_fixture.h",
+    "tests/render/nav_gpu_links_fixture.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Stage 2a: off-mesh links in every NAV search (grid A* + sliced A*, flow fields, HPA*, Theta*, JPS, bidirectional A*, LPA*/D* Lite, graphs, navigation mesh routes), nav-links planner moved into NAV. Later stages (generation, corridor, crowds, scheduler) extend this manifest.",
+      "evidence": [
+        "engine/nav/GridLinks.h",
+        "engine/nav/OffMeshLinks.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Engine layer in engine/nav on SPATIUM; the nav-links library header forwards to the moved code. Layer check OK.",
+      "evidence": [
+        "docs/agent-handoffs/nav-stage2.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "aiverse::nav headers; optional const GridLinks* parameters keep every old call and result unchanged.",
+      "evidence": [
+        "docs/nav.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-nav and aiverse-nav-links updated.",
+      "evidence": [
+        "skills/core/aiverse-nav/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Engine algorithms; no editor operation.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector change.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Stateless searches; LinkTraversal keeps its record kind 201 (moved verbatim). Results without links unchanged.",
+      "evidence": [
+        "tests/libraries/nav_links.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph editor.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No timing claims.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64 GCC, lavapipe and llvmpipe verified; Metal, Mac gate and Android pending (Mac thread).",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "docs/agent-handoffs/nav-stage2.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Game searches covered by aiverse_tests golden.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Tests show the API; no sample game change.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Linux evidence in the handoff; Metal and Mac gate pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff written.",
+      "evidence": [
+        "docs/agent-handoffs/nav-stage2.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/nav.md, pathfinding.md, navmesh.md, devlog entry and roadmap.",
+      "evidence": [
+        "docs/nav.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Not visible.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-nav",
+      "aiverse-nav-links"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -20,6 +20,13 @@ namespace aiverse::nav {
 // the cell is open and the entry key equals the cell's stored key; keys are
 // (k1, k2, cell) so ties are deterministic. All integer; the GPU twin
 // (GpuGridPathQueries.h) keeps one planner per thread with the same steps.
+//
+// Off-mesh links (GridLinks.h, copied into the planner): link edges join the
+// 8 steps in every rhs, every neighbour update and the path walk (after the
+// steps, in edge order); setLinkEnabled switches one at runtime and repairs
+// like a cell change. The bound is LinkHeuristic over octile (LPA*: target =
+// goal; D* Lite: source = the robot's cell; km grows by the relaxed distance
+// old -> new start), admissible for every on/off state of the links.
 class GridIncrementalPlanner {
 public:
     struct Stats {uint32_t expanded=0,updated=0;};
@@ -32,8 +39,33 @@ private:
     std::vector<uint8_t> inOpen_;
     SearchFrontier<QE> open_;
     Stats stats_;
+    GridLinks links_;
+    bool hasLinks_=false;
+    LinkHeuristic lh_;
+    mutable std::vector<uint32_t> via_;
     static uint32_t sat(uint64_t v){return v>=kGridInfinity?kGridInfinity:uint32_t(v);}
-    uint32_t h(uint32_t s)const{return gridOctile(*g_,s,target_);}
+    uint32_t oct(uint32_t a,uint32_t b)const{return gridOctile(*g_,a,b);}
+    uint32_t h(uint32_t s)const{
+        if(!hasLinks_)return gridOctile(*g_,s,target_);
+        return lh_(s,[&](uint32_t a,uint32_t b){return oct(a,b);});
+    }
+    void solveBound(){
+        if(!hasLinks_)return;
+        auto base=[&](uint32_t a,uint32_t b){return oct(a,b);};
+        if(forward_)lh_.target(&links_,target_,base);else lh_.source(&links_,target_,base);
+    }
+    // Link edges into s (forward: predecessors) or out of s (backward: successors): f(edge, other end).
+    template<class F> void linkRhs(uint32_t s,F&& f)const{
+        if(!hasLinks_)return;
+        if(forward_)links_.forIn(s,[&](uint32_t e){const auto& l=links_.edge(e);if(links_.enabled(e)&&g_->cost[l.from])f(e,l.from);});
+        else links_.forOut(s,[&](uint32_t e){const auto& l=links_.edge(e);if(links_.enabled(e)&&g_->cost[l.to])f(e,l.to);});
+    }
+    // Vertices whose rhs reads g(s) through a link (forward: link targets of s; backward: link sources).
+    template<class F> void linkDependents(uint32_t s,F&& f)const{
+        if(!hasLinks_)return;
+        if(forward_)links_.forOut(s,[&](uint32_t e){f(links_.edge(e).to);});
+        else links_.forIn(s,[&](uint32_t e){f(links_.edge(e).from);});
+    }
     std::pair<uint32_t,uint32_t> key(uint32_t s)const{
         const uint32_t m=std::min(gv_[s],rhs_[s]);
         if(m==kGridInfinity)return {kGridInfinity,kGridInfinity};
@@ -53,6 +85,9 @@ private:
                 const uint32_t w=forward_?(k>=4?14u:10u)*g_->cost[s]:c;
                 best=std::min(best,sat(uint64_t(gv_[size_t(n)])+w));
             }
+            if(g_->cost[s])linkRhs(s,[&](uint32_t e,uint32_t n){
+                if(gv_[n]!=kGridInfinity)best=std::min(best,sat(uint64_t(gv_[n])+links_.edge(e).cost));
+            });
             rhs_[s]=best;
         }
         if(gv_[s]!=rhs_[s])setOpen(s);else inOpen_[s]=0;
@@ -69,10 +104,12 @@ private:
         }
     }
 public:
-    // grid is referenced (not copied); change cells through setCell.
-    void reset(NavGrid& grid,uint32_t start,uint32_t goal,bool lpa){
+    // grid is referenced (not copied); change cells through setCell. links are copied.
+    void reset(NavGrid& grid,uint32_t start,uint32_t goal,bool lpa,const GridLinks* links=nullptr){
         if(start>=grid.cells()||goal>=grid.cells())throw std::invalid_argument("incremental planner endpoints");
         g_=&grid;forward_=lpa;root_=lpa?start:goal;target_=lpa?goal:start;km_=0;
+        hasLinks_=links&&!links->empty();links_=hasLinks_?*links:GridLinks{};via_.clear();
+        solveBound();
         const uint32_t n=grid.cells();
         gv_.assign(n,kGridInfinity);rhs_.assign(n,kGridInfinity);k1_.assign(n,0);k2_.assign(n,0);inOpen_.assign(n,0);
         open_.clear();stats_={};
@@ -99,10 +136,12 @@ public:
             if(gv_[u]>rhs_[u]){
                 gv_[u]=rhs_[u];inOpen_[u]=0;
                 for(int i=0;i<n;++i)updateVertex(nb[i]);
+                linkDependents(u,[&](uint32_t d){updateVertex(d);});
             }else{
                 gv_[u]=kGridInfinity;
                 updateVertex(u);
                 for(int i=0;i<n;++i)updateVertex(nb[i]);
+                linkDependents(u,[&](uint32_t d){updateVertex(d);});
             }
         }
         return gv_[target_]==rhs_[target_]?gv_[target_]:kGridInfinity;
@@ -117,22 +156,37 @@ public:
         uint32_t nb[8];int n=0;neighbours(cell,nb,n);
         updateVertex(cell);
         for(int i=0;i<n;++i)updateVertex(nb[i]);
+        if(hasLinks_){   // links through the cell open or close with it
+            links_.forOut(cell,[&](uint32_t e){updateVertex(links_.edge(e).to);});
+            links_.forIn(cell,[&](uint32_t e){updateVertex(links_.edge(e).from);});
+        }
     }
+    // Switches off-mesh link `link` (index in the GridLinks given to reset) and repairs its ends.
+    void setLinkEnabled(uint32_t link,bool on){
+        if(!hasLinks_||link>=links_.linkCount()||links_.link(link).enabled==on)return;
+        links_.setEnabled(link,on);
+        for(uint32_t e=0;e<links_.edgeCount();++e)if(links_.edge(e).link==link){updateVertex(links_.edge(e).from);updateVertex(links_.edge(e).to);}
+    }
+    const GridLinks* links()const{return hasLinks_?&links_:nullptr;}
     // D* Lite only: the robot moved to `start` (the heuristic origin).
     void moveStart(uint32_t start){
         if(forward_||start>=g_->cells())throw std::invalid_argument("moveStart is for D* Lite");
-        km_=sat(uint64_t(km_)+gridOctile(*g_,target_,start));
+        km_=sat(uint64_t(km_)+(hasLinks_?h(start):gridOctile(*g_,target_,start)));   // relaxed distance old -> new start
         target_=start;
+        solveBound();
     }
     // Path root .. target for D* Lite (start .. goal by following the lowest
     // c + g, lowest neighbour index k on ties), or reconstructed backwards
     // from the goal for LPA*. Empty when the target is unreachable.
+    // With links, pathViaLink() then holds per path cell the link index + 1 it was entered over (else 0).
     std::vector<uint32_t> path()const{
         std::vector<uint32_t> out;
+        via_.clear();
         if(gv_[target_]==kGridInfinity||gv_[target_]!=rhs_[target_])return out;
         uint32_t s=target_;out.push_back(s);
+        std::vector<uint32_t> via{0};
         while(s!=root_&&out.size()<=g_->cells()){
-            uint32_t best=kGridInfinity,next=kGridInfinity;
+            uint32_t best=kGridInfinity,next=kGridInfinity,link=0;
             for(int k=0;k<8;++k){
                 uint32_t c=0;const int32_t n=g_->step(s,k,c);
                 if(n<0||gv_[size_t(n)]==kGridInfinity)continue;
@@ -140,12 +194,21 @@ public:
                 const uint32_t t=sat(uint64_t(gv_[size_t(n)])+w);
                 if(t<best){best=t;next=uint32_t(n);}
             }
+            if(g_->cost[s])linkRhs(s,[&](uint32_t e,uint32_t n){
+                if(gv_[n]==kGridInfinity)return;
+                const uint32_t t=sat(uint64_t(gv_[n])+links_.edge(e).cost);
+                if(t<best){best=t;next=n;link=links_.edge(e).link+1;}
+            });
             if(next==kGridInfinity)return {};
+            if(forward_)via.back()=link;   // forward: s was entered over the link from next
             s=next;out.push_back(s);
+            via.push_back(forward_?0:link);
         }
-        if(forward_)std::reverse(out.begin(),out.end());
+        if(forward_){std::reverse(out.begin(),out.end());std::reverse(via.begin(),via.end());}
+        if(hasLinks_)via_=via;
         return out;
     }
+    const std::vector<uint32_t>& pathViaLink()const{return via_;}
     uint32_t g(uint32_t s)const{return gv_[s];}
     uint32_t rhs(uint32_t s)const{return rhs_[s];}
     uint32_t km()const{return km_;}
@@ -158,11 +221,11 @@ public:
 
 class GridLpaStar : public GridIncrementalPlanner {
 public:
-    void reset(NavGrid& grid,uint32_t start,uint32_t goal){GridIncrementalPlanner::reset(grid,start,goal,true);}
+    void reset(NavGrid& grid,uint32_t start,uint32_t goal,const GridLinks* links=nullptr){GridIncrementalPlanner::reset(grid,start,goal,true,links);}
 };
 class GridDStarLite : public GridIncrementalPlanner {
 public:
-    void reset(NavGrid& grid,uint32_t start,uint32_t goal){GridIncrementalPlanner::reset(grid,start,goal,false);}
+    void reset(NavGrid& grid,uint32_t start,uint32_t goal,const GridLinks* links=nullptr){GridIncrementalPlanner::reset(grid,start,goal,false,links);}
 };
 
 } // namespace aiverse::nav

@@ -2397,6 +2397,51 @@
           "titleEn": "NAV: a separate pathfinding library",
           "text": "Весь поиск пути и навигация собраны в одной библиотеке NAV поверх SPATIUM: общий цикл поиска, графы, навигационная сетка с воронкой, A*, HPA* и поля потоков, а также новые JPS, Theta*, двунаправленный A*, LPA* и D* Lite и перенесённое уклонение ORCA. У каждого алгоритма есть двойник на GPU, совпадающий с CPU бит в бит. Пути и повторы матчей не изменились. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
           "textEn": "All path search and navigation now live in one NAV library on top of SPATIUM: the shared search loop, graphs, the navigation mesh and its funnel, A*, HPA* and flow fields, plus new JPS, Theta*, bidirectional A*, LPA* and D* Lite, and the moved ORCA avoidance. Every algorithm has a GPU twin that matches the CPU bit for bit. Paths and match replays are unchanged. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-offmesh-links",
+          "status": "done",
+          "date": "2026-12-10",
+          "title": "Оффмеш-связи во всех поисках",
+          "titleEn": "Off-mesh links in every search",
+          "text": "Прыжки, лестницы, двери и телепорты понимают A*, HPA*, JPS, Theta*, двунаправленный A*, LPA* и D* Lite, поля потоков, графы и навигационная сетка, с двойниками на GPU. Без связей пути не изменились.",
+          "textEn": "Jumps, ladders, doors and teleports are understood by A*, HPA*, JPS, Theta*, bidirectional A*, LPA* and D* Lite, flow fields, graphs and the navigation mesh, with GPU twins. Without links paths are unchanged."
+        },
+        {
+          "id": "nav-generation",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "title": "Генерация навигационной сетки из геометрии",
+          "titleEn": "Navigation mesh generation from geometry",
+          "text": "Вокселизация треугольников уровня, фильтры, клиренс по размеру агента, регионы и контуры; тайлы перестраиваются при динамических препятствиях.",
+          "textEn": "Voxelising level triangles, filters, clearance per agent size, regions and contours; tiles rebuild around dynamic obstacles."
+        },
+        {
+          "id": "nav-corridor",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "title": "Следование по пути",
+          "titleEn": "Path following",
+          "text": "Коридор пути с локальной коррекцией, рулёжка и сглаживание.",
+          "textEn": "A path corridor with local correction, steering and smoothing."
+        },
+        {
+          "id": "nav-crowds",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "title": "Строй, стаи и кооперативный поиск",
+          "titleEn": "Formations, flocking and cooperative search",
+          "text": "Движение строем, flocking и поиск путей для многих агентов без столкновений (кооперативный A*, CBS).",
+          "textEn": "Formation movement, flocking and collision-free paths for many agents (cooperative A*, CBS)."
+        },
+        {
+          "id": "nav-scheduler",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "title": "Асинхронные запросы путей",
+          "titleEn": "Asynchronous path requests",
+          "text": "Очередь запросов с приоритетами, бюджет поиска на кадр и кэш путей.",
+          "textEn": "A request queue with priorities, a search budget per frame and a path cache."
         }
       ]
     },

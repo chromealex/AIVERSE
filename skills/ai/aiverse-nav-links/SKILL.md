@@ -5,7 +5,7 @@ description: Off-mesh navigation links (jump, drop, ladder, climb, door, telepor
 
 # Off-mesh navigation links and cover generation
 
-Header: `<aiverselib/bots/NavLinks.h>`. Library catalog id `nav-links`, CMake target `AIVERSE::lib_nav_links`.
+Header: `<aiverselib/bots/NavLinks.h>` (the planner and traversal live in the NAV library, `engine/nav/OffMeshLinks.h`; names unchanged). For links inside searches (grid A*, HPA*, JPS, Theta*, flow fields, LPA*/D* Lite, graphs, navigation mesh) use `engine/nav/GridLinks.h` and `Mesh::findRoute` (skill aiverse-nav, docs/nav.md). Library catalog id `nav-links`, CMake target `AIVERSE::lib_nav_links`.
 Capability area F2 in `docs/capability-status.json`. Tests: `tests/libraries/policy_mechanics_tests.cpp`.
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.

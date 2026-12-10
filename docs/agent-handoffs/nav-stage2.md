@@ -1,0 +1,47 @@
+# Handoff — NAV stage 2 (off-mesh links, generation, following, crowds, scheduling)
+
+User request (2026-12-10): implement all five groups proposed for NAV (tiled navmesh generation from geometry with
+dynamic tile rebuild; off-mesh links, area costs, agent sizes; path corridor, steering, smoothing; formations,
+flocking, multi-agent search; asynchronous requests with a per-frame budget, cache and priorities). Follow-up: off-mesh
+links must work in ALL NAV algorithms, including their GPU twins. Rules: move existing engine code into NAV with
+bit-identical results; every algorithm gets a GPU twin checked bit for bit; NAV builds on SPATIUM, SPATIUM stays
+spatial-only. Stages land in main one at a time (squash), tests then run on main.
+
+## Stage 2a — off-mesh links in every search (this landing)
+
+- `engine/nav/GridLinks.h`: `GridLink`, `GridLinks` (directed edges, sorted out/in lists, on/off, GPU section),
+  `LinkHeuristic` (exact relaxed distance "free movement + all links": admissible and consistent for every on/off
+  state), `GraphWithLinks` / `withLinks` for the graph contract.
+- Grid searches take `const GridLinks*` (default none = old code path, results unchanged): `gridAStar` and the new
+  resumable `GridAStarQuery` (same pops as gridAStar; budget = live pops), `gridIntegrationField`,
+  `gridFlowDirectionsLinked`, `GridHpa::build` (link ends become abstract nodes), `gridThetaStar`,
+  `gridJumpPointSearch` (link starts are jump points), `gridBidirectionalAStar`, `GridLpaStar` / `GridDStarLite`
+  (`setLinkEnabled`). Paths carry `viaLink`.
+- `engine/nav/NavMesh.h`: `MeshLink`, `Mesh::setLinks`, `Mesh::findRoute` (walk legs funnelled, link legs),
+  `Query::areaMask`. `findPath` unchanged apart from the mask (default: all areas).
+- Moved: `planWithLinks`, `beginLink`, `stepLinkTraversal`, `LinkTraversal` io from
+  `libraries/include/aiverselib/bots/NavLinks.h` to `engine/nav/OffMeshLinks.h` (verbatim; the library header
+  forwards; cover generation stays in the library). Oracle: `tests/libraries/nav_links_legacy.h`.
+- GPU: `GpuGridPathQueries.h` (new `AStar` kernel; Theta*, JPS, bidirectional, planners with links; planner stride now
+  `gpuPlannerStride(N, links, edges)` = 8 + 5N + 2 + L + 2E), `GpuGridNavigation.h` (sweeps and directions with links;
+  HPA* tables unchanged). Fixture `tests/render/nav_gpu_links_fixture.h`.
+- Not moved: `engine/buildings/BuildingNavMeshBridge.h` keeps its room-graph policy (lifts, stair movers); it can use
+  `Mesh::findRoute` later.
+
+### Evidence (Linux x64, GCC Release, this container)
+- `aiverse_nav_links_tests`: PASS — 288 grid queries (A*, sliced A*, bidirectional, JPS, Theta*, graph, HPA*, flow)
+  equal a brute-force Dijkstra, 147 link steps; LPA*/D* Lite 120 checks with cell changes and link switches; mesh routes;
+  moved planner = legacy on 200 cases.
+- `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_library_policy_mechanics_tests`,
+  `aiverse_library_navmesh_tests`: PASS (no-link behaviour unchanged).
+- `aiverse_nav_gpu_vulkan` (lavapipe) and `aiverse_nav_gpu_gles` (llvmpipe): all fixtures PASS, including
+  "off-mesh link queries" (A* 288, Theta* 144, JPS 144, bidirectional 144; 125437 expansions), "off-mesh link
+  LPA*/D* Lite" (24 planners, 32 link switches, 8668 pops), "off-mesh link fields" (15063 cells, 117 HPA* tables),
+  "off-mesh link graph" (11700 nodes).
+
+### Not run
+- Metal (`aiverse_nav_gpu_metal`), Mac quick gate, Android: Mac thread (ask the coordinator).
+
+## Next stages
+- 2b generation (Recast-like voxelisation, filters, clearance, regions, contours, tiles, dynamic obstacles, agent classes).
+- 2c corridor following, steering, smoothing. 2d formations, flocking, CA*/CBS. 2e scheduler, cache, priorities.

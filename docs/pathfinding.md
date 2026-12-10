@@ -10,7 +10,7 @@ face seams and cube corners (7 neighbours) are ordinary steps.
 Every search loop below runs on the NAV library's shared `engine/nav/BestFirstSearch.h` (namespace `aiverse::nav`): the owners keep
 their cost models, heuristics and labels; the open set and the settle/expand loop are NAV's, with the exact pop order
 of the former priority queues, so paths and replays are unchanged (golden test `nav_path_search_migration_golden`).
-NAV (`engine/nav`, namespace `aiverse::nav`) is the engine's one pathfinding and navigation library. It sits on top
+NAV (`engine/nav`, namespace `aiverse::nav`) is the engine's one pathfinding and navigation library (stage 2 capabilities such as off-mesh links in every search: [nav.md](nav.md)). It sits on top
 of SPATIUM (`engine/spatial`, spatial structures and queries only) and holds: best-first search, graph search /
 hierarchy / region cache, the navigation mesh and its funnel, grid pathfinding (`GridPathfinding.h`: integer Dijkstra,
 flow fields, A*, HPA*), JPS (`GridJumpPoint.h`), Theta* and grid line of sight (`GridAnyAngle.h`,

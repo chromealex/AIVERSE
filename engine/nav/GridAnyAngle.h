@@ -46,9 +46,10 @@ inline bool gridLineOfSight(const NavGrid& g,uint32_t a,uint32_t b){
 }
 
 struct GridAnyPath {
-    std::vector<uint32_t> vertices;   // start .. goal, each consecutive pair in line of sight
-    uint32_t cost=kGridInfinity;      // sum of gridEuclid over the segments
+    std::vector<uint32_t> vertices;   // start .. goal, each consecutive pair in line of sight (or an off-mesh link)
+    uint32_t cost=kGridInfinity;      // sum of gridEuclid over the segments (+ link costs)
     uint32_t expanded=0;
+    std::vector<uint32_t> viaLink;    // with links: per vertex, link index + 1 when reached over a link
     bool found()const{return cost!=kGridInfinity;}
 };
 inline uint32_t gridAnyPathLength(const NavGrid& g,const std::vector<uint32_t>& v){
@@ -60,17 +61,27 @@ inline uint32_t gridAnyPathLength(const NavGrid& g,const std::vector<uint32_t>& 
 // Basic Theta*: A* over the 8-connected grid where a successor may take its
 // parent's parent when the two see each other. maxExpanded bounds the work
 // (0 = unbounded); a budget hit returns not found.
-inline GridAnyPath gridThetaStar(const NavGrid& g,uint32_t start,uint32_t goal,uint32_t maxExpanded=0){
+// Off-mesh links (GridLinks.h): enabled link edges are expanded after the 8
+// steps with their own cost; a vertex reached over a link is a fixed vertex
+// (its successors never shortcut back across the link), and the bound is the
+// LinkHeuristic over gridEuclid.
+inline GridAnyPath gridThetaStar(const NavGrid& g,uint32_t start,uint32_t goal,uint32_t maxExpanded=0,const GridLinks* links=nullptr){
+    const GridLinks* L=links&&!links->empty()?links:nullptr;
     GridAnyPath out;
     if(g.width>kGridAnyAngleMaxSide||g.height>kGridAnyAngleMaxSide)throw std::invalid_argument("Theta* grid too large");
     if(start>=g.cells()||goal>=g.cells()||!g.cost[start]||!g.cost[goal])return out;
     const uint32_t n=g.cells();
     std::vector<uint32_t> gs(n,kGridInfinity),parent(n,kGridInfinity);
     std::vector<uint8_t> closed(n,0);
+    std::vector<uint32_t> plink(L?n:0,0);
+    LinkHeuristic lh;
+    auto euclid=[&](uint32_t a,uint32_t b){return gridEuclid(g,a,b);};
+    lh.target(L,goal,euclid);
+    auto hOf=[&](uint32_t v){return L?lh(v,euclid):gridEuclid(g,v,goal);};
     using QE=std::tuple<uint32_t,uint32_t,uint32_t>;   // f, h, cell
     SearchFrontier<QE> open;
     gs[start]=0;parent[start]=start;
-    open.push({gridEuclid(g,start,goal),gridEuclid(g,start,goal),start});
+    open.push({hOf(start),hOf(start),start});
     bool reached=false;
     runBestFirstSearch(open,maxExpanded?size_t(maxExpanded):~size_t(0),
         [&](const QE& e){
@@ -88,19 +99,31 @@ inline GridAnyPath gridThetaStar(const NavGrid& g,uint32_t start,uint32_t goal,u
                 const uint32_t v=uint32_t(sv);
                 if(closed[v])continue;
                 uint32_t nd,np;
-                if(gridLineOfSight(g,p,v)){nd=gs[p]+gridEuclid(g,p,v);np=p;}
+                if((!L||!plink[u])&&gridLineOfSight(g,p,v)){nd=gs[p]+gridEuclid(g,p,v);np=p;}
                 else{nd=gs[u]+gridEuclid(g,u,v);np=u;}
                 if(nd<gs[v]){
                     gs[v]=nd;parent[v]=np;
-                    const uint32_t h=gridEuclid(g,v,goal);
+                    if(L)plink[v]=0;
+                    const uint32_t h=hOf(v);
                     q.push({nd+h,h,v});
                 }
             }
+            if(L)L->forOut(u,[&](uint32_t e){
+                const auto& l=L->edge(e);
+                if(!L->enabled(e)||!g.cost[l.to]||closed[l.to])return;
+                const uint32_t nd=linkSatAdd(gs[u],l.cost);
+                if(nd<gs[l.to]){gs[l.to]=nd;parent[l.to]=u;plink[l.to]=e+1;const uint32_t h=hOf(l.to);q.push({linkSatAdd(nd,h),h,l.to});}
+            });
         });
     if(!reached)return out;
     out.cost=gs[goal];
-    for(uint32_t c=goal;;c=parent[c]){out.vertices.push_back(c);if(c==start)break;}
+    for(uint32_t c=goal;;c=parent[c]){
+        out.vertices.push_back(c);
+        if(L)out.viaLink.push_back(plink[c]?L->edge(plink[c]-1).link+1:0);
+        if(c==start)break;
+    }
     std::reverse(out.vertices.begin(),out.vertices.end());
+    std::reverse(out.viaLink.begin(),out.viaLink.end());
     return out;
 }
 

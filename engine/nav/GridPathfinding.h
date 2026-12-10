@@ -1,5 +1,6 @@
 #pragma once
 #include "BestFirstSearch.h"
+#include "GridLinks.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -53,7 +54,9 @@ struct NavGrid {
 // Integration field: value[x] = cost of the cheapest path from x into any
 // goal (goal cells 0, unreachable kGridInfinity). Reverse Dijkstra: entering
 // u from v costs step(v->u).
-inline std::vector<uint32_t> gridIntegrationField(const NavGrid& g,const std::vector<uint32_t>& goals){
+// Off-mesh links (GridLinks.h): an enabled link x -> u between open cells
+// offers value[x] = value[u] + link cost too.
+inline std::vector<uint32_t> gridIntegrationField(const NavGrid& g,const std::vector<uint32_t>& goals,const GridLinks* links=nullptr){
     std::vector<uint32_t> value(g.cells(),kGridInfinity);
     std::vector<std::pair<uint32_t,uint32_t>> seeds;
     for(uint32_t s:goals)if(s<g.cells()&&g.cost[s])seeds.push_back({s,0});
@@ -64,6 +67,10 @@ inline std::vector<uint32_t> gridIntegrationField(const NavGrid& g,const std::ve
             uint32_t c=0;const int32_t v=g.step(u,k,c);
             if(v>=0)visit(uint32_t(v),(k>=4?14u:10u)*g.cost[u]);
         }
+        if(links)links->forIn(u,[&](uint32_t e){
+            const auto& x=links->edge(e);
+            if(links->enabled(e)&&g.cost[x.from])visit(x.from,x.cost);
+        });
     });
     return value;
 }
@@ -83,15 +90,113 @@ inline std::vector<int8_t> gridFlowDirections(const NavGrid& g,const std::vector
     }
     return dir;
 }
+// Flow directions with off-mesh links: k (0..7) as above, kGridFlowLink + e
+// when the enabled link edge e (GridLinks edge index) is strictly cheaper than
+// every step (edges in out-list order), kGridFlowNone for goals, blocked and
+// unreachable cells. The GPU twin writes the same codes.
+inline constexpr uint32_t kGridFlowLink=8,kGridFlowNone=0xffffffffu;
+inline std::vector<uint32_t> gridFlowDirectionsLinked(const NavGrid& g,const std::vector<uint32_t>& value,const GridLinks& links){
+    std::vector<uint32_t> dir(g.cells(),kGridFlowNone);
+    for(uint32_t x=0;x<g.cells();++x){
+        if(!g.cost[x]||value[x]==0||value[x]==kGridInfinity)continue;
+        uint64_t best=~0ull;
+        for(int k=0;k<8;++k){
+            uint32_t c=0;const int32_t n=g.step(x,k,c);
+            if(n<0||value[size_t(n)]==kGridInfinity)continue;
+            const uint64_t t=uint64_t(value[size_t(n)])+c;
+            if(t<best){best=t;dir[x]=uint32_t(k);}
+        }
+        links.forOut(x,[&](uint32_t e){
+            const auto& l=links.edge(e);
+            if(!links.enabled(e)||!g.cost[l.to]||value[l.to]==kGridInfinity)return;
+            const uint64_t t=uint64_t(value[l.to])+l.cost;
+            if(t<best){best=t;dir[x]=kGridFlowLink+e;}
+        });
+    }
+    return dir;
+}
 inline uint32_t gridOctile(const NavGrid& g,uint32_t a,uint32_t b){
     const uint32_t dx=uint32_t(std::abs(int(a%g.width)-int(b%g.width))),dy=uint32_t(std::abs(int(a/g.width)-int(b/g.width)));
     return 10*std::max(dx,dy)+4*std::min(dx,dy);
 }
-struct GridPath {std::vector<uint32_t> cells;uint32_t cost=kGridInfinity;bool found()const{return cost!=kGridInfinity;}};
+// viaLink (only with links): per cell of the path, link index + 1 when the
+// step into that cell crossed an off-mesh link, else 0.
+struct GridPath {std::vector<uint32_t> cells;uint32_t cost=kGridInfinity;std::vector<uint32_t> viaLink;bool found()const{return cost!=kGridInfinity;}};
+
+// Resumable grid A* (NAV stage 2): the search of gridAStar - same keys
+// (f, ~g, cell), same pops, same path - that runs `budget` expansions per
+// call, so a scheduler can spread queries over frames (PathScheduler.h). With
+// off-mesh links it adds the enabled link edges after the 8 steps and uses
+// the LinkHeuristic bound (octile without links). An expansion is one live
+// pop (the goal's included). The GPU twin is the AStar kernel of
+// GpuGridPathQueries.h.
+class GridAStarQuery {
+    using QE=std::tuple<uint32_t,uint32_t,uint32_t>;   // f, ~g, cell
+    const NavGrid* g_=nullptr;
+    const GridLinks* links_=nullptr;
+    std::function<bool(uint32_t)> allowed_;
+    uint32_t start_=0,goal_=0,expanded_=0;
+    bool done_=true;
+    std::vector<uint32_t> gs_,parent_,plink_;
+    std::priority_queue<QE,std::vector<QE>,std::greater<QE>> q_;
+    LinkHeuristic h_;
+    GridPath result_;
+    uint32_t h(uint32_t v)const{return h_(v,[&](uint32_t a,uint32_t b){return gridOctile(*g_,a,b);});}
+    void finish(){
+        done_=true;
+        if(gs_.empty()||gs_[goal_]==kGridInfinity)return;
+        result_.cost=gs_[goal_];
+        for(uint32_t c=goal_;c!=kGridInfinity;c=parent_[c]){
+            result_.cells.push_back(c);
+            if(links_)result_.viaLink.push_back(plink_[c]?links_->edge(plink_[c]-1).link+1:0);
+        }
+        std::reverse(result_.cells.begin(),result_.cells.end());
+        std::reverse(result_.viaLink.begin(),result_.viaLink.end());
+    }
+public:
+    void begin(const NavGrid& g,uint32_t start,uint32_t goal,const GridLinks* links=nullptr,std::function<bool(uint32_t)> allowed={}){
+        g_=&g;links_=links&&!links->empty()?links:nullptr;allowed_=std::move(allowed);start_=start;goal_=goal;
+        expanded_=0;done_=false;result_=GridPath{};q_=decltype(q_){};gs_.clear();parent_.clear();plink_.clear();
+        if(start>=g.cells()||goal>=g.cells()||!g.cost[start]||!g.cost[goal]||(allowed_&&(!allowed_(start)||!allowed_(goal)))){done_=true;return;}
+        h_.target(links_,goal,[&](uint32_t a,uint32_t b){return gridOctile(g,a,b);});
+        gs_.assign(g.cells(),kGridInfinity);parent_.assign(g.cells(),kGridInfinity);
+        if(links_)plink_.assign(g.cells(),0);
+        gs_[start]=0;q_.push({h(start),~0u,start});
+    }
+    // Runs up to `budget` expansions (decremented); true once finished.
+    bool step(uint32_t& budget){
+        while(!done_&&budget){
+            if(q_.empty()){finish();break;}
+            const auto [f,ng,u]=q_.top();q_.pop();
+            if(~ng!=gs_[u])continue;
+            --budget;++expanded_;
+            if(u==goal_){finish();break;}
+            for(int k=0;k<8;++k){
+                uint32_t c=0;const int32_t v=g_->step(u,k,c);
+                if(v<0||(allowed_&&!allowed_(uint32_t(v))))continue;
+                const uint32_t nd=gs_[u]+c;
+                if(nd<gs_[size_t(v)]){gs_[size_t(v)]=nd;parent_[size_t(v)]=u;if(links_)plink_[size_t(v)]=0;q_.push({nd+h(uint32_t(v)),~nd,uint32_t(v)});}
+            }
+            if(links_)links_->forOut(u,[&](uint32_t e){
+                const auto& l=links_->edge(e);
+                if(!links_->enabled(e)||!g_->cost[l.to]||(allowed_&&!allowed_(l.to)))return;
+                const uint32_t nd=linkSatAdd(gs_[u],l.cost);
+                if(nd<gs_[l.to]){gs_[l.to]=nd;parent_[l.to]=u;plink_[l.to]=e+1;q_.push({linkSatAdd(nd,h(l.to)),~nd,l.to});}
+            });
+        }
+        if(!done_&&q_.empty())finish();
+        return done_;
+    }
+    GridPath run(){uint32_t budget=~0u;step(budget);return result_;}
+    bool done()const{return done_;}
+    uint32_t expanded()const{return expanded_;}
+    const GridPath& result()const{return result_;}
+};
 // A* with the octile heuristic (admissible: every cell costs >= 1), optional
 // region filter (cells outside are walls). Ties: lowest f, then lowest g
 // reversed (deeper first), then cell index.
-inline GridPath gridAStar(const NavGrid& g,uint32_t start,uint32_t goal,const std::function<bool(uint32_t)>& allowed={}){
+inline GridPath gridAStar(const NavGrid& g,uint32_t start,uint32_t goal,const std::function<bool(uint32_t)>& allowed={},const GridLinks* links=nullptr){
+    if(links&&!links->empty()){GridAStarQuery q;q.begin(g,start,goal,links,allowed);return q.run();}
     GridPath out;
     if(start>=g.cells()||goal>=g.cells()||!g.cost[start]||!g.cost[goal])return out;
     if(allowed&&(!allowed(start)||!allowed(goal)))return out;
@@ -128,6 +233,24 @@ inline uint32_t gridPathCost(const NavGrid& g,const std::vector<uint32_t>& cells
     return uint32_t(std::min<uint64_t>(sum,kGridInfinity-1));
 }
 
+// Cost of a cell path whose steps may cross off-mesh links (viaLink as in GridPath).
+inline uint32_t gridPathCostLinked(const NavGrid& g,const std::vector<uint32_t>& cells,const std::vector<uint32_t>& viaLink,const GridLinks& links){
+    if(cells.empty()||viaLink.size()!=cells.size())return kGridInfinity;
+    uint64_t sum=0;
+    for(size_t i=1;i<cells.size();++i){
+        if(viaLink[i]){
+            const GridLink& l=links.link(viaLink[i]-1);
+            const bool fwd=l.from==cells[i-1]&&l.to==cells[i],back=l.bidirectional&&l.to==cells[i-1]&&l.from==cells[i];
+            if(!l.enabled||!(fwd||back)||!g.cost[cells[i]])return kGridInfinity;
+            sum+=l.cost;continue;
+        }
+        bool ok=false;
+        for(int k=0;k<8&&!ok;++k){uint32_t c=0;if(g.step(cells[i-1],k,c)==int32_t(cells[i])){sum+=c;ok=true;}}
+        if(!ok)return kGridInfinity;
+    }
+    return uint32_t(std::min<uint64_t>(sum,kGridInfinity-1));
+}
+
 // Hierarchical A* (HPA*, Botea et al.). Clusters are K x K tiles. Along each
 // cluster border, every maximal run of cell pairs that are passable on both
 // sides yields one entrance (the middle pair; runs of >= 6 yield both ends),
@@ -140,9 +263,10 @@ inline uint32_t gridPathCost(const NavGrid& g,const std::vector<uint32_t>& cells
 class GridHpa {
 public:
     struct Node {uint32_t cell=0,cluster=0;};
-    struct Edge {uint32_t to=0,cost=0;bool inter=false;};
+    struct Edge {uint32_t to=0,cost=0;bool inter=false;uint32_t link=0;};   // link: off-mesh edge + 1
 private:
     const NavGrid* g_=nullptr;
+    const GridLinks* links_=nullptr;
     uint32_t k_=16,cx_=0,cy_=0;
     std::vector<Node> nodes_;
     std::vector<std::vector<uint32_t>> clusterNodes_;
@@ -177,9 +301,12 @@ public:
     const std::vector<std::vector<uint32_t>>& clusterNodes()const{return clusterNodes_;}
     const std::vector<std::vector<Edge>>& edges()const{return edges_;}
 
-    void build(const NavGrid& g,uint32_t clusterSize=16,bool intraEdges=true){
+    // Off-mesh links: both ends of every enabled link between open cells become
+    // abstract nodes of their clusters (with intra-cluster edges like any
+    // entrance) joined by the link edge. Rebuild after switching links.
+    void build(const NavGrid& g,uint32_t clusterSize=16,bool intraEdges=true,const GridLinks* links=nullptr){
         if(clusterSize<2)throw std::invalid_argument("HPA cluster size");
-        g_=&g;k_=clusterSize;cx_=(g.width+k_-1)/k_;cy_=(g.height+k_-1)/k_;
+        g_=&g;k_=clusterSize;links_=links&&!links->empty()?links:nullptr;cx_=(g.width+k_-1)/k_;cy_=(g.height+k_-1)/k_;
         nodes_.clear();edges_.clear();clusterNodes_.assign(size_t(cx_)*cy_,{});
         auto open=[&](uint32_t x,uint32_t y){return g.cost[size_t(y)*g.width+x]!=0;};
         auto entrance=[&](uint32_t a,uint32_t b){   // a, b adjacent across a border
@@ -205,6 +332,12 @@ public:
             if(y1<g.height){  // south border
                 runs([&](uint32_t i){const uint32_t x=x0+i;return std::pair<bool,std::array<uint32_t,2>>{open(x,y1-1)&&open(x,y1),{(y1-1)*g.width+x,y1*g.width+x}};},x1-x0);
             }
+        }
+        if(links_)for(uint32_t e=0;e<links_->edgeCount();++e){
+            const auto& l=links_->edge(e);
+            if(!links_->enabled(e)||!g.cost[l.from]||!g.cost[l.to])continue;
+            const uint32_t na=addNode(l.from),nb=addNode(l.to);
+            edges_[na].push_back({nb,l.cost,true,e+1});
         }
         for(auto& list:clusterNodes_)std::sort(list.begin(),list.end(),[&](uint32_t a,uint32_t b){return nodes_[a].cell<nodes_[b].cell;});
         if(!intraEdges)return;
@@ -241,28 +374,33 @@ public:
         if(!g_||start>=g_->cells()||goal>=g_->cells()||!g_->cost[start]||!g_->cost[goal])return out;
         const uint32_t cs=clusterOf(start),cg=clusterOf(goal);
         auto inCluster=[&](uint32_t c){return [this,c](uint32_t cell){return clusterOf(cell)==c;};};
-        if(cs==cg){auto p=gridAStar(*g_,start,goal,inCluster(cs));if(p.found())return p;}
+        if(cs==cg&&!links_){auto p=gridAStar(*g_,start,goal,inCluster(cs));if(p.found())return p;}
         // Abstract Dijkstra/A* over nodes plus the two temporary endpoints.
         const uint32_t N=uint32_t(nodes_.size()),S=N,G=N+1;
         std::vector<std::vector<Edge>> extra(N+2);
         const auto fs=clusterField(start);
+        // with links a route through a link may beat the in-cluster path: both compete
+        if(cs==cg&&links_&&fs[goal]!=kGridInfinity)extra[S].push_back({G,fs[goal],false});
+        LinkHeuristic lh;
+        lh.target(links_,goal,[&](uint32_t a,uint32_t b){return gridOctile(*g_,a,b);});
+        auto hh=[&](uint32_t cell){return lh(cell,[&](uint32_t a,uint32_t b){return gridOctile(*g_,a,b);});};
         for(uint32_t n:clusterNodes_[cs])if(fs[nodes_[n].cell]!=kGridInfinity)extra[S].push_back({n,fs[nodes_[n].cell],false});
         if(nodes_.size())for(uint32_t n:clusterNodes_[cg]){
             const auto fn=clusterField(nodes_[n].cell);
             if(fn[goal]!=kGridInfinity)extra[n].push_back({G,fn[goal],false});
         }
         auto cellOf=[&](uint32_t n){return n==S?start:n==G?goal:nodes_[n].cell;};
-        std::vector<uint32_t> dist(N+2,kGridInfinity),parent(N+2,kGridInfinity);
+        std::vector<uint32_t> dist(N+2,kGridInfinity),parent(N+2,kGridInfinity),plink(N+2,0);
         using QE=std::tuple<uint32_t,uint32_t,uint32_t>;
         std::priority_queue<QE,std::vector<QE>,std::greater<QE>> q;
-        dist[S]=0;q.push({gridOctile(*g_,start,goal),0,S});
+        dist[S]=0;q.push({hh(start),0,S});
         while(!q.empty()){
             const auto [f,d,u]=q.top();q.pop();
             if(d!=dist[u])continue;
             if(u==G)break;
             auto relax=[&](const Edge& e){
                 const uint32_t nd=d+e.cost;
-                if(nd<dist[e.to]){dist[e.to]=nd;parent[e.to]=u;q.push({nd+gridOctile(*g_,cellOf(e.to),goal),nd,e.to});}
+                if(nd<dist[e.to]){dist[e.to]=nd;parent[e.to]=u;plink[e.to]=e.link;q.push({nd+hh(cellOf(e.to)),nd,e.to});}
             };
             if(u<N)for(const auto& e:edges_[u])relax(e);
             for(const auto& e:extra[u])relax(e);
@@ -272,14 +410,17 @@ public:
         for(uint32_t n=G;n!=kGridInfinity;n=parent[n])chain.push_back(n);
         std::reverse(chain.begin(),chain.end());
         out.cells.push_back(start);
+        if(links_)out.viaLink.push_back(0);
         for(size_t i=1;i<chain.size();++i){
             const uint32_t a=cellOf(chain[i-1]),b=cellOf(chain[i]);
+            if(plink[chain[i]]){out.cells.push_back(b);out.viaLink.push_back(links_->edge(plink[chain[i]]-1).link+1);continue;}
             if(a==b)continue;
             const auto seg=clusterOf(a)==clusterOf(b)?gridAStar(*g_,a,b,inCluster(clusterOf(a))):gridAStar(*g_,a,b,[&](uint32_t c){return c==a||c==b;});
             if(!seg.found())return GridPath{};
             out.cells.insert(out.cells.end(),seg.cells.begin()+1,seg.cells.end());
+            if(links_)out.viaLink.insert(out.viaLink.end(),seg.cells.size()-1,0u);
         }
-        out.cost=gridPathCost(*g_,out.cells);
+        out.cost=links_?gridPathCostLinked(*g_,out.cells,out.viaLink,*links_):gridPathCost(*g_,out.cells);
         return out;
     }
 };
