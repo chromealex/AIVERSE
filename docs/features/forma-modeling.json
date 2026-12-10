@@ -10,6 +10,8 @@
     "docs/devlog/media/2026-12-04-studio-forma/stand.png",
     "docs/devlog/systems.json",
     "docs/evidence/forma-inspector.png",
+    "docs/evidence/forma-main-sync-1210.json",
+    "docs/evidence/forma-main-sync-1210.log.txt",
     "docs/evidence/forma-modeling-fresh-1204.json",
     "docs/evidence/forma-modeling-fresh-1204.log.txt",
     "docs/evidence/forma-modeling-live-1204.json",
@@ -35,7 +37,7 @@
       "note": "External strict scene evaluation followed by native source and GLB output.",
       "evidence": [
         "tools/models/forma.py",
-        "docs/evidence/forma-modeling-fresh-1204.log.txt"
+        "docs/evidence/forma-main-sync-1210.log.txt"
       ]
     },
     "architecture": {
@@ -50,7 +52,7 @@
       "note": "Native modeling_create, modeling_edit and modeling_export called via aiverse_modeling.",
       "evidence": [
         "tools/models/forma.py",
-        "docs/evidence/forma-modeling-fresh-1204.log.txt"
+        "docs/evidence/forma-main-sync-1210.log.txt"
       ]
     },
     "skill": {
@@ -66,7 +68,7 @@
       "note": "Fresh registry lists all six tools. MCP reopened the imported source, undid a replacement and exported the original bytes.",
       "evidence": [
         "docs/agent-handoffs/forma-modeling-initial.md",
-        "docs/evidence/forma-modeling-fresh-1204.log.txt"
+        "docs/evidence/forma-main-sync-1210.log.txt"
       ]
     },
     "studio": {
@@ -89,7 +91,7 @@
       "status": "pass",
       "note": "Native versioned model source, stale edit refusal and byte-identical GLB after undo.",
       "evidence": [
-        "docs/evidence/forma-modeling-fresh-1204.log.txt"
+        "docs/evidence/forma-main-sync-1210.log.txt"
       ]
     },
     "graphs": {
@@ -123,7 +125,7 @@
       "status": "pass",
       "note": "Both fixture and live import ran without a display.",
       "evidence": [
-        "docs/evidence/forma-modeling-fresh-1204.log.txt",
+        "docs/evidence/forma-main-sync-1210.log.txt",
         "docs/agent-handoffs/forma-modeling-initial.md"
       ]
     },
@@ -132,14 +134,14 @@
       "note": "Two-part millimetre example exercised via real Forma CLI.",
       "evidence": [
         "examples/modeling/stand.forma",
-        "docs/evidence/forma-modeling-fresh-1204.log.txt"
+        "docs/evidence/forma-main-sync-1210.log.txt"
       ]
     },
     "tests": {
       "status": "pass",
       "note": "Live Pipe regeneration, invalid input, stale revisions, MCP undo and offline CTest.",
       "evidence": [
-        "docs/evidence/forma-modeling-fresh-1204.log.txt",
+        "docs/evidence/forma-main-sync-1210.log.txt",
         "tests/modeling/forma_import.py"
       ]
     },
@@ -186,7 +188,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/forma-modeling-live-1204.json",
-    "docs/evidence/forma-modeling-fresh-1204.json"
+    "docs/evidence/forma-main-sync-1210.json"
   ]
 }
