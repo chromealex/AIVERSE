@@ -7983,3 +7983,106 @@ if(TARGET aiversemcp AND AIVERSE_DESKTOP AND AIVERSE_MCP_ASSET_HISTORY)
         message(WARNING "Standalone MCP Asset History unavailable: install SQLite development files or use native Studio for tracked AI assets")
     endif()
 endif()
+
+# ---------------------------------------------------------------------------
+# Precompiled standard headers
+# ---------------------------------------------------------------------------
+# One precompiled header of the common standard headers, built once in aiverse_pch and reused by every
+# in-repository C++ target whose flags match it. Most compile time of a clean build is spent in
+# standard headers, and about half of it in single-file test executables, which a per-target PCH cannot
+# help. Targets with other flags, C/Objective-C sources or third-party sources keep compiling without it.
+# MSVC only (Visual Studio and Ninja generators): Clang rejects a reused PCH when targets differ in
+# language options such as -pthread from Threads::Threads; GCC/Clang CI builds use ccache, which does not
+# cache PCH compiles; Xcode builds a PCH per target instead of reusing one. Other compilers are unchanged.
+option(AIVERSE_PCH "Precompile common standard headers once and reuse them in engine, app and test targets (MSVC only)" ON)
+if(AIVERSE_PCH AND CMAKE_GENERATOR MATCHES "Ninja|Visual Studio" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set(_aiverse_pch_headers
+        algorithm array atomic charconv chrono cmath compare concepts condition_variable cstddef cstdint cstdio
+        cstdlib cstring deque exception filesystem format forward_list fstream functional iomanip iosfwd istream
+        iterator limits list locale map memory mutex new optional set span sstream stdexcept string string_view
+        system_error thread tuple type_traits unordered_map unordered_set utility variant vector)
+    list(TRANSFORM _aiverse_pch_headers PREPEND "<")
+    list(TRANSFORM _aiverse_pch_headers APPEND ">")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aiverse_pch.cpp" CONTENT "// Builds the shared precompiled header.\n")
+    add_library(aiverse_pch STATIC "${CMAKE_CURRENT_BINARY_DIR}/aiverse_pch.cpp")
+    target_precompile_headers(aiverse_pch PRIVATE ${_aiverse_pch_headers})
+
+    # Flags that change what a header means must match; warning flags may differ.
+    function(_aiverse_pch_flags target out)
+        get_target_property(_opts ${target} COMPILE_OPTIONS)
+        if(NOT _opts)
+            set(_opts "")
+        endif()
+        list(FILTER _opts EXCLUDE REGEX "^[-/][Ww]|^/bigobj$")
+        set(_key "${_opts}")
+        foreach(_prop CXX_STANDARD CXX_EXTENSIONS POSITION_INDEPENDENT_CODE MSVC_RUNTIME_LIBRARY)
+            get_target_property(_v ${target} ${_prop})
+            string(APPEND _key "|${_v}")
+        endforeach()
+        set(${out} "${_key}" PARENT_SCOPE)
+    endfunction()
+
+    function(_aiverse_pch_targets dir out)
+        get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+        foreach(_sub IN LISTS _subdirs)
+            _aiverse_pch_targets("${_sub}" _more)
+            list(APPEND _targets ${_more})
+        endforeach()
+        set(${out} ${_targets} PARENT_SCOPE)
+    endfunction()
+
+    _aiverse_pch_flags(aiverse_pch _aiverse_pch_key)
+    get_property(_aiverse_pch_defs DIRECTORY PROPERTY COMPILE_DEFINITIONS)
+    _aiverse_pch_targets("${CMAKE_CURRENT_SOURCE_DIR}" _aiverse_pch_all)
+    set(_aiverse_pch_tp "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+    set(_aiverse_pch_count 0)
+    foreach(_t IN LISTS _aiverse_pch_all)
+        get_target_property(_type ${_t} TYPE)
+        get_target_property(_dir ${_t} SOURCE_DIR)
+        get_target_property(_own ${_t} PRECOMPILE_HEADERS)
+        get_target_property(_reuse ${_t} PRECOMPILE_HEADERS_REUSE_FROM)
+        cmake_path(IS_PREFIX _aiverse_pch_tp "${_dir}" _tp)
+        if(_t STREQUAL "aiverse_pch" OR NOT _type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|OBJECT_LIBRARY)$"
+           OR _tp OR _own OR _reuse)
+            continue()
+        endif()
+        _aiverse_pch_flags(${_t} _key)
+        if(NOT _key STREQUAL _aiverse_pch_key)
+            continue()
+        endif()
+        # A define of the PCH must be set the same way in the target (MSVC warns C4651 otherwise).
+        get_property(_defs DIRECTORY "${_dir}" PROPERTY COMPILE_DEFINITIONS)
+        set(_ok TRUE)
+        foreach(_d IN LISTS _aiverse_pch_defs)
+            if(NOT _d IN_LIST _defs)
+                set(_ok FALSE)
+            endif()
+        endforeach()
+        get_target_property(_srcs ${_t} SOURCES)
+        set(_cxx 0)
+        foreach(_s IN LISTS _srcs)
+            if(_s MATCHES "^\$<")
+                continue()   # generator expressions (object libraries) bring no sources of their own
+            endif()
+            cmake_path(ABSOLUTE_PATH _s BASE_DIRECTORY "${_dir}" OUTPUT_VARIABLE _abs)
+            cmake_path(IS_PREFIX _aiverse_pch_tp "${_abs}" _tp)
+            if(_s MATCHES "\.(c|m|mm)$" OR (_s MATCHES "\.(cpp|cc|cxx)$" AND _tp))
+                # third-party and non-C++ sources of a target compile as before
+                set_source_files_properties("${_abs}" TARGET_DIRECTORY ${_t} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+            elseif(_s MATCHES "\.(cpp|cc|cxx)$")
+                math(EXPR _cxx "${_cxx} + 1")
+                get_source_file_property(_sopts "${_abs}" TARGET_DIRECTORY ${_t} COMPILE_OPTIONS)
+                get_source_file_property(_sflags "${_abs}" TARGET_DIRECTORY ${_t} COMPILE_FLAGS)
+                if(_sopts OR _sflags)
+                    set_source_files_properties("${_abs}" TARGET_DIRECTORY ${_t} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+                endif()
+            endif()
+        endforeach()
+        if(_ok AND _cxx GREATER 0)
+            target_precompile_headers(${_t} REUSE_FROM aiverse_pch)
+            math(EXPR _aiverse_pch_count "${_aiverse_pch_count} + 1")
+        endif()
+    endforeach()
+    message(STATUS "Precompiled standard headers: reused by ${_aiverse_pch_count} targets")
+endif()

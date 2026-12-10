@@ -4749,6 +4749,16 @@
           "textEn": "FileSource in engine/pack/Pack.cpp took size and position through fseek/ftell with long. On Windows (MSVC and MinGW) long is 32-bit, so a pack of 2 GiB or more got size 0 and every read failed. Windows now uses _fseeki64/_ftelli64."
         },
         {
+          "id": "build-msvc-shared-pch",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Сборка MSVC: общие предкомпилированные стандартные заголовки",
+          "titleEn": "MSVC build: shared precompiled standard headers",
+          "text": "Цель aiverse_pch один раз компилирует 48 стандартных заголовков; все C++-цели репозитория с совпадающими флагами переиспользуют её (REUSE_FROM). Только MSVC (генераторы Visual Studio и Ninja); GCC, Clang, Xcode, web и Android собираются как раньше. Компиляция Debug всех 1913 объектов: 600-626 с -> 504-512 с (около -17%). Отключается опцией AIVERSE_PCH=OFF.",
+          "textEn": "The aiverse_pch target compiles 48 standard headers once; every in-repository C++ target with matching flags reuses it (REUSE_FROM). MSVC only (Visual Studio and Ninja generators); GCC, Clang, Xcode, web and Android build as before. Debug compile of all 1913 objects: 600-626 s -> 504-512 s (about -17%). AIVERSE_PCH=OFF turns it off."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

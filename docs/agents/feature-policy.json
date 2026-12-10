@@ -2118,6 +2118,14 @@
         "id": "game-death-unit-use-after-free"
       },
       "api_paths": []
+    },
+    "build-msvc-shared-pch": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "build-msvc-shared-pch"
+      },
+      "api_paths": []
     }
   },
   "claims": []
