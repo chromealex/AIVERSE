@@ -2205,6 +2205,16 @@
           "date": "2026-11-25",
           "text": "Тест MotionWeave на Mac, 1 000 акторов без IK, 120 кадров в сборке Debug. Среднее время обновления — 2,57 мс последовательно и 0,82 мс при семи рабочих потоках.",
           "textEn": "Mac Debug benchmark with 1,000 actors, no IK and 120 frames. Mean update time was 2.57 ms serially and 0.82 ms with seven workers."
+        },
+        {
+          "id": "motionweave-review-metrics-open",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Инструмент обзора локомоции MotionWeave проверяет открытие metrics.json",
+          "titleEn": "The MotionWeave locomotion review tool checks that metrics.json opened",
+          "text": "aiverse_motionweave_locomotion_review не проверял результат fopen для metrics.json и передавал нулевой FILE* в fprintf и fclose. Теперь инструмент пишет ошибку в stderr и завершается с кодом 1.",
+          "textEn": "aiverse_motionweave_locomotion_review did not check the fopen result for metrics.json and passed a null FILE* to fprintf and fclose. The tool now prints an error to stderr and exits with code 1."
         }
       ],
       "taglineEn": "Character animation",

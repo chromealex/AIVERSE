@@ -2166,6 +2166,14 @@
         "id": "tests-golden-values"
       },
       "api_paths": []
+    },
+    "motionweave-review-metrics-open": {
+      "requires": [],
+      "roadmap": {
+        "system": "motionweave",
+        "id": "motionweave-review-metrics-open"
+      },
+      "api_paths": []
     }
   },
   "claims": []
