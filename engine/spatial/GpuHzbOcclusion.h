@@ -45,9 +45,11 @@ inline constexpr char kGlslHeader[]=R"S(#version 450
 layout(local_size_x=64) in;
 struct Params { mat4 vp; uvec4 info,pass; uvec4 offs[4],widths[4],heights[4]; };
 layout(std140,binding=8) uniform HzbUniforms { Params p; };
-#define OFF(l) p.offs[(l)>>2u][(l)&3u]
-#define WID(l) p.widths[(l)>>2u][(l)&3u]
-#define HEI(l) p.heights[(l)>>2u][(l)&3u]
+// Adreno (Galaxy A05s) reads garbage for a dynamic component index into a uvec4 of a uniform block: select it explicitly.
+uint hzbPick(uvec4 v,uint i){return i==0u?v.x:(i==1u?v.y:(i==2u?v.z:v.w));}
+#define OFF(l) hzbPick(p.offs[(l)>>2u],(l)&3u)
+#define WID(l) hzbPick(p.widths[(l)>>2u],(l)&3u)
+#define HEI(l) hzbPick(p.heights[(l)>>2u],(l)&3u)
 )S";
 inline constexpr char kMslHeader[]=R"S(#include <metal_stdlib>
 using namespace metal;
