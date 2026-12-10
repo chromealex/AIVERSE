@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include "engine/spatial/OrientedBox.h"
 
 namespace aiverse::physics {
 using StaticBoxAxes=std::array<std::array<double,3>,3>;
@@ -9,17 +10,10 @@ inline constexpr StaticBoxAxes kStaticBoxIdentity{{{1,0,0},{0,1,0},{0,0,1}}};
 
 namespace static_box_detail {
 using V=std::array<double,3>;
-inline double dot(const V& a,const V& b) {
-    return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-}
-inline V cross(const V& a,const V& b) {
-    return {a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};
-}
+// Frame validation and the OBB SAT are SPATIUM's (engine/spatial/OrientedBox.h);
+// these adapters keep the physics tolerances (1e-8 frame, 1 nm SAT).
 inline bool validAxes(const StaticBoxAxes& a) {
-    for(const auto& u:a)for(double v:u)if(!std::isfinite(v))return false;
-    for(int i=0;i<3;++i)for(int j=0;j<3;++j)
-        if(std::abs(dot(a[i],a[j])-(i==j?1.:0.))>1e-8)return false;
-    return std::abs(dot(cross(a[0],a[1]),a[2])-1.)<=1e-8;
+    return spatial::obbAxesOrthonormal<double>(a,1e-8);
 }
 // Axes are columns of the local-to-world rotation. Quaternion order x,y,z,w.
 inline bool rotation(const StaticBoxAxes& a,std::array<float,4>& out,StaticBoxAxes& reconstructed) {
@@ -55,28 +49,13 @@ inline bool rotation(const StaticBoxAxes& a,std::array<float,4>& out,StaticBoxAx
     return true;
 }
 inline double projectedRadius(const StaticBoxAxes& a,const V& h,const V& n) {
-    return h[0]*std::abs(dot(a[0],n))+h[1]*std::abs(dot(a[1],n))+h[2]*std::abs(dot(a[2],n));
+    return spatial::obbProjectedRadius<double>(a,h,n);
 }
 // Source OBB SAT, with the original 1 nm shared-face tolerance. No contact
 // margin or solver claim. Fast world-axis rejection precedes the 15 axes.
 inline bool interiorsOverlap(const V& c,const StaticBoxAxes& a,const V& h,
                              const V& d,const StaticBoxAxes& b,const V& k) {
-    const V delta{d[0]-c[0],d[1]-c[1],d[2]-c[2]};
-    if(a==kStaticBoxIdentity&&b==kStaticBoxIdentity) {
-        for(int i=0;i<3;++i)
-            if(std::min(c[i]+h[i],d[i]+k[i])-std::max(c[i]-h[i],d[i]-k[i])<=1e-9)return false;
-        return true;
-    }
-    const auto separated=[&](const V& axis) {
-        const double len=std::sqrt(dot(axis,axis));
-        if(len<=1e-12)return false;
-        const V n{axis[0]/len,axis[1]/len,axis[2]/len};
-        return projectedRadius(a,h,n)+projectedRadius(b,k,n)-std::abs(dot(delta,n))<=1e-9;
-    };
-    for(const auto& n:a)if(separated(n))return false;
-    for(const auto& n:b)if(separated(n))return false;
-    for(const auto& u:a)for(const auto& v:b)if(separated(cross(u,v)))return false;
-    return true;
+    return spatial::obbInteriorsOverlap<double>({c,a,h},{d,b,k},1e-9,1e-12);
 }
 } // namespace static_box_detail
 } // namespace aiverse::physics

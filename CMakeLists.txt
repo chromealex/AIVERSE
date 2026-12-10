@@ -6893,7 +6893,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
         presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb
-        cpu_occlusion swept_events treelet curves shadow_casters portals interest)
+        cpu_occlusion swept_events treelet curves shadow_casters portals interest
+        structures44 queries44 lights_jfa44 gpu_builds44_cpu)
         add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -6920,6 +6921,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_spatium_migrations_voxel_tests PRIVATE cxx_std_20)
     add_test(NAME spatium_migrations_voxel COMMAND aiverse_spatium_migrations_voxel_tests)
     set_tests_properties(spatium_migrations_voxel PROPERTIES LABELS "SPATIUM")
+    add_executable(aiverse_spatium_lod_obb44_tests tests/libraries/spatium_lod_obb44.cpp engine/render/LocalFog.cpp)
+    target_include_directories(aiverse_spatium_lod_obb44_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_spatium_lod_obb44_tests PRIVATE aiverse_macro aiverse_engine)
+    target_compile_features(aiverse_spatium_lod_obb44_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_lod_obb44 COMMAND aiverse_spatium_lod_obb44_tests)
+    set_tests_properties(spatium_lod_obb44 PROPERTIES LABELS "SPATIUM" TIMEOUT 120)
     # Timings are diagnostic measurements, not fixed speedup thresholds.
     add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
     target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
