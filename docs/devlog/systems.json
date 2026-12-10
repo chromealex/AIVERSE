@@ -2377,7 +2377,18 @@
         "caption": "Поле потоков: волна обходит озеро с двух сторон и сходится за ним",
         "captionEn": "Flow field: a wave splits around a lake and joins again behind it",
         "approved": false
-      }
+      },
+      "roadmap": [
+        {
+          "id": "nav-library",
+          "status": "done",
+          "date": "2026-12-10",
+          "title": "NAV: отдельная библиотека поиска пути",
+          "titleEn": "NAV: a separate pathfinding library",
+          "text": "Весь поиск пути и навигация собраны в одной библиотеке NAV поверх SPATIUM: общий цикл поиска, графы, навигационная сетка с воронкой, A*, HPA* и поля потоков, а также новые JPS, Theta*, двунаправленный A*, LPA* и D* Lite и перенесённое уклонение ORCA. У каждого алгоритма есть двойник на GPU, совпадающий с CPU бит в бит. Пути и повторы матчей не изменились. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "All path search and navigation now live in one NAV library on top of SPATIUM: the shared search loop, graphs, the navigation mesh and its funnel, A*, HPA* and flow fields, plus new JPS, Theta*, bidirectional A*, LPA* and D* Lite, and the moved ORCA avoidance. Every algorithm has a GPU twin that matches the CPU bit for bit. Paths and match replays are unchanged. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        }
+      ]
     },
     {
       "id": "network",
@@ -2736,8 +2747,8 @@
           "date": "2026-12-10",
           "title": "SPATIUM: новые пространственные алгоритмы",
           "titleEn": "SPATIUM: new spatial algorithms",
-          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы; затем kNN, заметание формой, GJK/EPA, растеризатор окклюдеров, порталы, каскадные тени, HPA* и поля потоков, SDF из меша, SVO, BVH над SDF, повороты BVH, выпуклая оболочка и декомпозиция, Делоне и Вороной — у каждого есть двойник на GPU. GPU-запросы оставляют результаты в видеопамяти. Совпадение с CPU-эталоном проверено на Linux, Vulkan и OpenGL ES; проверка на Metal и Android впереди.",
-          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres; then kNN, shape casts, GJK/EPA, an occluder rasterizer, portals, cascaded shadow culling, HPA* and flow fields, mesh SDFs, an SVO, a BVH over SDFs, BVH rotations, convex hulls and decomposition, Delaunay and Voronoi, each with a GPU twin. GPU queries keep their results in video memory. Parity with the CPU reference is verified on Linux, Vulkan and OpenGL ES; Metal and Android checks are still ahead."
+          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы; затем kNN, заметание формой, GJK/EPA, растеризатор окклюдеров, порталы, каскадные тени, SDF из меша, SVO, BVH над SDF, повороты BVH, выпуклая оболочка и декомпозиция, Делоне и Вороной — у каждого есть двойник на GPU. GPU-запросы оставляют результаты в видеопамяти. Совпадение с CPU-эталоном проверено на Linux, Vulkan и OpenGL ES; проверка на Metal и Android впереди.",
+          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres; then kNN, shape casts, GJK/EPA, an occluder rasterizer, portals, cascaded shadow culling, mesh SDFs, an SVO, a BVH over SDFs, BVH rotations, convex hulls and decomposition, Delaunay and Voronoi, each with a GPU twin. GPU queries keep their results in video memory. Parity with the CPU reference is verified on Linux, Vulkan and OpenGL ES; Metal and Android checks are still ahead."
         },
         {
           "id": "spatium-private-copies",

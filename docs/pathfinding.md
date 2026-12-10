@@ -7,19 +7,25 @@ half a cell pay a clearance penalty in tight cells (A* only). Flat maps and plan
 grid, `Surface.h`) share the same rules: on planets the 8 neighbours come from the surface's neighbour table, so
 face seams and cube corners (7 neighbours) are ordinary steps.
 
-Every search loop below runs on SPATIUM's shared engine `engine/nav/BestFirstSearch.h` (stage 45): the owners keep
-their cost models, heuristics and labels; the open set and the settle/expand loop are SPATIUM's, with the exact pop order
-of the former priority queues, so paths and replays are unchanged (golden test `spatium_path_search_migration_golden`).
-Graph searches (`GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h`) and the navigation mesh moved from
-`engine/nav` to `engine/spatial`; the `engine/nav` headers forward. GPU twins: `GpuGridNavigation.h` (grid fields,
-HPA* tables), `GpuGraphSearch.h` (graph distance and flow fields).
+Every search loop below runs on the NAV library's shared `engine/nav/BestFirstSearch.h` (namespace `aiverse::nav`): the owners keep
+their cost models, heuristics and labels; the open set and the settle/expand loop are NAV's, with the exact pop order
+of the former priority queues, so paths and replays are unchanged (golden test `nav_path_search_migration_golden`).
+NAV (`engine/nav`, namespace `aiverse::nav`) is the engine's one pathfinding and navigation library. It sits on top
+of SPATIUM (`engine/spatial`, spatial structures and queries only) and holds: best-first search, graph search /
+hierarchy / region cache, the navigation mesh and its funnel, grid pathfinding (`GridPathfinding.h`: integer Dijkstra,
+flow fields, A*, HPA*), JPS (`GridJumpPoint.h`), Theta* and grid line of sight (`GridAnyAngle.h`,
+`GridLineOfSight.h`), bidirectional A* (`BidirectionalSearch.h`), LPA* / D* Lite (`IncrementalPath.h`) and ORCA
+(`Orca.h`, used by `engine/game/Avoidance.cpp`). Every algorithm has a GPU twin checked bit for bit against the CPU
+in `aiverse_nav_gpu_vulkan` / `aiverse_nav_gpu_gles` / `aiverse_nav_gpu_metal`: `GpuGridNavigation.h`,
+`GpuGraphSearch.h`, `GpuGridPathQueries.h` (JPS, Theta*, bidirectional, string pulling, LPA*/D* Lite planners),
+`GpuOrca.h`, `GpuNavFunnel.h`.
 
 | what | where | used for |
 |---|---|---|
 | A* | `MapGrid::astarCells` (flat), `astarSphere` (planets) | every short path; long paths on small maps; refinement of HPA* routes |
 | HPA* | `MapHpa.cpp` (flat, maps >= 256x256), `MapHpaSphere.cpp` (planet bodies >= 65,536 cells) | one unit's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
 | flow fields | `FlowField.cpp` | many units to one goal: group orders >= `movement.flowField.minGroup`, map / lane waves with `waves: true` |
-| navigation mesh | `engine/nav/NavMesh.h` (SPATIUM, genre-independent; `engine/nav/NavMesh.h` forwards), `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one unit's path on flat maps, any angle (docs/navmesh.md) |
+| navigation mesh | `engine/nav/NavMesh.h` (NAV, genre-independent), `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one unit's path on flat maps, any angle (docs/navmesh.md) |
 | hybrid | `MapGrid::hybridPath` (HPA* graph + navmesh / grid per cluster) | opt-in `movement.pathfinding: "hybrid"`: big or mixed flat maps; flow fields on the same cluster graph |
 
 `MapGrid::findPath` picks A* or HPA* (string pulling on top). Flow fields are opt-in per game or map

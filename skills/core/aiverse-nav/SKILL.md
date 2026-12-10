@@ -1,0 +1,49 @@
+---
+name: aiverse-nav
+description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
+---
+# NAV — pathfinding and navigation
+
+NAV is the engine's one pathfinding and navigation library: `engine/nav`, namespace `aiverse::nav`. It builds on
+SPATIUM (`engine/spatial`, spatial structures and queries only) and is deterministic integer / Q47.16 fixed-point code.
+Read `docs/pathfinding.md` and `docs/navmesh.md` for how the game uses it; the `aiverse-pathfinding` skill covers
+game rules (`movement.pathfinding`).
+
+## Rules
+- Never write a private priority-queue search loop, flow field, funnel or avoidance solver. Keep your cost model,
+  heuristic and labels and call NAV. If an operation is missing, add it here with a GPU twin.
+- Every algorithm has a CPU reference and a GPU twin (Vulkan, GLES and Metal from one shader body via
+  `engine/spatial/GpuComputeKernel.h`), checked bit for bit in `aiverse_nav_gpu_vulkan` / `aiverse_nav_gpu_gles` /
+  `aiverse_nav_gpu_metal`.
+- Moving code into NAV keeps results bit-identical: prove it with a legacy comparison or golden hash.
+- Pop order is part of the contract: `SearchFrontier` keeps std::priority_queue order; GPU heaps use a strict total
+  order (key, then cell) so the order does not depend on the heap implementation.
+- Do not draw two RNG values inside one call's arguments in tests or goldens (argument order differs between
+  GCC and Clang).
+
+## API
+- Search core: `BestFirstSearch.h` (`SearchFrontier`, `runBestFirstSearch`, `runBestFirstSearchWhile` with
+  Skip/Expand/Stop visits, `integerDijkstra`). Used by MapGrid A*/HPA* (flat and planet), flow fields, AI terrain
+  routes, road graphs, map generator repairs, Lua `game.grid_path`, `core/Graphs.h`, traffic, tactics, volume and voxel
+  navigation.
+- Graphs: `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h`; GPU `GpuGraphSearch.h` (distance + next, equal
+  to `buildGraphFlow`).
+- Navigation mesh: `NavMesh.h` (`nav::Mesh`, funnel via `funnelCorners(gates, corners)`); GPU `GpuNavFunnel.h`.
+- Grids: `GridPathfinding.h` (`NavGrid`, `gridAStar`, `gridIntegrationField`, `gridFlowDirections`, `GridHpa`);
+  GPU `GpuGridNavigation.h` (fields, flow directions, HPA* intra-cluster tables).
+- Any-angle and fast grid search: `GridLineOfSight.h` (`gridLineWalk`, `stringPullIndices`, used by MapGrid string
+  pulling), `GridAnyAngle.h` (`gridLineOfSight`, `gridThetaStar`, `gridStringPull`), `GridJumpPoint.h`
+  (`gridJumpPointSearch`, uniform costs, same cost as A*), `BidirectionalSearch.h` (`bidirectionalAStar`,
+  `gridBidirectionalAStar`).
+- Replanning: `IncrementalPath.h` (`GridLpaStar`, `GridDStarLite`; repair after edge changes, same cost as A*).
+- Local avoidance: `Orca.h` (fixed-point ORCA lines and linear programs 1-3, used by `engine/game/Avoidance.cpp`);
+  GPU `GpuOrca.h`.
+- GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
+  one thread per query, bit-identical expansions).
+
+## Verify
+- `aiverse_nav_search_tests` (CPU algorithms vs legacy and A*), `aiverse_nav_path_migration_tests` (header searches
+  equal the pre-migration code), `aiverse_tests nav_path_search_migration_golden` (game searches, golden hashes).
+- GPU: `aiverse_nav_gpu_vulkan`, `aiverse_nav_gpu_gles` (`EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1` on
+  software Mesa), `aiverse_nav_gpu_metal` on Mac.
+- `python3 tools/layers/check_layers.py`: engine never includes libraries.

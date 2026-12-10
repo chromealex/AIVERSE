@@ -1,6 +1,6 @@
 # Navigation mesh (`engine/nav`)
 
-A genre-independent navigation mesh: one header, `engine/nav/NavMesh.h` (SPATIUM since stage 45; `engine/nav/NavMesh.h` forwards), Fixed / integer math only, no RTS, FPS or
+A genre-independent navigation mesh: one header, `engine/nav/NavMesh.h` (NAV library, namespace `aiverse::nav`), Fixed / integer math only, no RTS, FPS or
 other gameplay types. Modules describe walkability; the mesh does the rest.
 
 | user | source of walkability | entry point |
