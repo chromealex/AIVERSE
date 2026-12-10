@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T13:08:06+00:00",
+ "generated": "2026-12-10T13:36:40+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -160,8 +160,8 @@
     "CityNet and ReplicaServer broadcast, fallen-tree navigation, canopy light and shore recovery in TerraWeave, the SpectraFX functional effect scheduler, VIVID body-under-clothing culling and hair collision, strategy unit separation, the NEREID ripple index, the light-baking BVH and STRATA cluster order now use shared SPATIUM structures. Results match the former implementations."
    ],
    "status": "done",
-   "verified": "On Linux each migrated system was compared with its former implementation on random scenes (GCC and Clang) and the whole engine test suite passes; HZB, rays and neighbour search on the GPU match the CPU reference on Vulkan and OpenGL ES.",
-   "limits": "The new GPU paths are not yet checked on Metal. Dedicated GPU BVHs for global illumination, voxel rays and the baked light grid stay with their systems for now.",
+   "verified": "On Linux each migrated system was compared with its former implementation on random scenes (GCC and Clang) and the whole engine test suite passes; HZB, rays and neighbour search on the GPU match the CPU reference on Vulkan, OpenGL ES and Metal (Apple M3 Ultra).",
+   "limits": "Dedicated GPU BVHs for global illumination, voxel rays and the baked light grid stay with their systems for now.",
    "commit": null,
    "media": [],
    "links": [
