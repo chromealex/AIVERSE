@@ -1003,6 +1003,46 @@ TEST(pack_rejects_corruption) {
     CHECK(p && !p->read("data.json", out));                         // zstd checksum catches it
 }
 
+// Sizes from the header and TOC are checked against what the zstd bytes can decode to before
+// anything is allocated (fuzzing found 1.5 GiB and 1 TiB allocations from 400-byte packs).
+TEST(pack_rejects_sizes_its_data_cannot_hold) {
+    using namespace aiverse::pack;
+    auto put64 = [](std::string& s, size_t at, uint64_t v) { for (int i = 0; i < 8; ++i) s[at + i] = char(uint8_t(v >> (8 * i))); };
+    auto get64 = [](const std::string& s, size_t at) { uint64_t v = 0; for (int i = 7; i >= 0; --i) v = v << 8 | uint8_t(s[at + i]); return v; };
+    std::string err;
+
+    // Header claims a 1.5 GiB raw TOC for a zstd TOC of a few hundred bytes.
+    PackWriter many;
+    for (int i = 0; i < 20; ++i) many.addData("units/unit" + std::to_string(i) + ".json", std::string(100, char('a' + i)));
+    std::string toc;
+    CHECK(many.writeToString(toc, WriteOptions{}));
+    CHECK(uint8_t(toc[8]) & kFlagTocZstd);
+    put64(toc, 32, 0x5e0000c7);
+    CHECK(!openPackBytes(toc, &err) && err == "corrupt TOC size");
+
+    // A zstd entry claims a 1 TiB raw size; the TOC hash is fixed up so only the size is wrong.
+    PackWriter one;
+    one.addData("data.json", std::string(20000, 'x'));
+    std::string entry;
+    CHECK(one.writeToString(entry, WriteOptions{}));
+    CHECK(!(uint8_t(entry[8]) & kFlagTocZstd));
+    const size_t tocOff = size_t(get64(entry, 16)), tocRaw = size_t(get64(entry, 32));
+    CHECK(uint8_t(entry[tocOff + 38]) == uint8_t(Codec::Zstd));
+    put64(entry, tocOff + 16, uint64_t(1) << 40);
+    put64(entry, 40, hashBytes(entry.data() + tocOff, tocRaw));
+    CHECK(!openPackBytes(entry, &err) && err == "corrupt entry size");
+
+    // Real data near zstd's best ratio still opens and reads.
+    PackWriter zeros;
+    const std::string big(size_t(16) << 20, '\0');
+    zeros.addData("zeros.bin", big);
+    std::string good;
+    CHECK(zeros.writeToString(good, WriteOptions{}));
+    auto p = openPackBytes(good, &err);
+    std::string out;
+    CHECK(p && p->find("zeros.bin")->codec == Codec::Zstd && p->read("zeros.bin", out, true) && out == big);
+}
+
 TEST(pack_paths_and_ignore_rules) {
     using namespace aiverse::pack;
     CHECK(normalizePath("./maps//a.json") == "maps/a.json");

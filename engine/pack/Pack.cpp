@@ -60,6 +60,10 @@ private:
 
 bool fail(std::string* err, const std::string& msg) { if (err) *err = msg; return false; }
 
+// A zstd block decodes to at most ZSTD_BLOCKSIZE_MAX bytes and takes at least 3 bytes, so `stored`
+// zstd bytes can never decode to more than this. Checked before allocating a size read from the pack.
+bool zstdCanHold(uint64_t raw, uint64_t stored) { return raw / ZSTD_BLOCKSIZE_MAX <= stored / 3; }
+
 } // namespace
 
 std::unique_ptr<Source> openFileSource(const std::string& path) {
@@ -113,7 +117,9 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
     uint64_t tocOff = rd64(h + 16), tocStored = rd64(h + 24), tocRaw = rd64(h + 32), tocHash = rd64(h + 40);
     const uint64_t total = src->size();
     if (tocOff > total || tocStored > total - tocOff) { fail(error, "truncated pack (TOC out of range)"); return nullptr; }
-    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31)) { fail(error, "corrupt TOC size"); return nullptr; }
+    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31) || ((flags & kFlagTocZstd) && !zstdCanHold(tocRaw, tocStored))) {
+        fail(error, "corrupt TOC size"); return nullptr;
+    }
 
     std::unique_ptr<Pack> p(new Pack());
     std::string stored(size_t(tocStored), '\0');
@@ -142,7 +148,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
         if (po > strSize || pl > strSize - po) { fail(error, "corrupt TOC (path out of range)"); return nullptr; }
         if (e.chunk == 0 && (e.offset > total || e.storedSize > total - e.offset)) { fail(error, "truncated pack (entry data out of range)"); return nullptr; }
         if (e.codec != Codec::Stored && e.codec != Codec::Zstd) { fail(error, "unknown codec " + std::to_string(int(e.codec))); return nullptr; }
-        if (e.codec == Codec::Stored && e.storedSize != e.rawSize) { fail(error, "corrupt entry size"); return nullptr; }
+        if (e.codec == Codec::Stored ? e.storedSize != e.rawSize : !zstdCanHold(e.rawSize, e.storedSize)) { fail(error, "corrupt entry size"); return nullptr; }
         e.path = std::string_view(p->toc_.data() + strBase + po, pl);
         if (!p->entries_.empty() && !(p->entries_.back().path < e.path)) { fail(error, "corrupt TOC (paths not sorted)"); return nullptr; }
         p->entries_.push_back(e);

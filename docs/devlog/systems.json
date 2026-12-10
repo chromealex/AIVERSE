@@ -4911,6 +4911,15 @@
           "textEn": "MarkupEdits.h editDecimal formats the four fractional digits with snprintf %.4f and writes the decimal point itself. std::to_chars for double is unavailable before macOS 13.3 / iOS 16.3 and stopped the macOS CI build. The output is the same."
         },
         {
+          "id": "pack-untrusted-sizes",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "Pack: размеры из заголовка .rpak проверяются до выделения памяти",
+          "titleEn": "Pack: .rpak header sizes are checked before allocating",
+          "text": "Pack::open сверяет заявленные размеры zstd-TOC и zstd-записей с тем, во что могут распаковаться их сжатые байты, до выделения памяти. Раньше пак в 400 байт заставлял выделить 1,5 ГиБ под TOC или до 1 ТиБ при чтении записи. Такие паки теперь не открываются с ошибкой размера.",
+          "textEn": "Pack::open checks the declared sizes of the zstd TOC and of zstd entries against what their compressed bytes can decode to, before allocating. Before, a 400-byte pack could force a 1.5 GiB TOC allocation or up to 1 TiB when reading an entry. Such packs now fail to open with a size error."
+        },
+        {
           "id": "werror-missing-initializers",
           "status": "done",
           "date": "2026-12-05",
