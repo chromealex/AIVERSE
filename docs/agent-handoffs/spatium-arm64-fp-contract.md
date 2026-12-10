@@ -6,3 +6,4 @@
 - Evidence (x86-64 GCC, -O3): with -mfma the two tests fail (10 and 19 FAIL lines, same lines as arm64 CI); with -mfma -ffp-contract=off both pass. Default build after the change: both pass. spatium_migrations, spatium_migrations_voxel and spatium_path_migration45 pass under -mfma too.
 - Not run: real arm64 runner (pending PR CI), Mac quick gate.
 - Next: confirm Linux arm64 gcc job on the PR, then squash into main.
+- Follow-up 1b3ce948: the PR's "Layer dependencies" job failed on an existing main edge, engine/spatial/GpuConvexQuery.h -> aiverselib GeometryEPA.h (stage 45). gpuConvexReference moved to libraries/include/aiverselib/algorithms/GpuConvexReference.h; GpuConvexQuery.h now includes GpuRadixSort.h directly. Evidence: check_layers.py OK; header-alone compile OK; convex GJK/EPA parity PASS on lavapipe and llvmpipe (18/18 stage-45 PASS lines each).
