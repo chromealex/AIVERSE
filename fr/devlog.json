@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T21:07:16+00:00",
+ "generated": "2026-12-10T21:20:57+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -208,7 +208,30 @@
    "status": "done",
    "verified": "Linux: corridor corners equal the path search, the agent reaches its goal, after a sideways push the corridor stays connected, the route onto the platform and back uses exactly one link; 2358 rays checked against rectangle coverage. GPU twins of rays, surface moves, smoothing and steering equal the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).",
    "limits": "Metal and Android not checked yet. Turn anticipation can make agents sway in narrow passages: steer by one corner there.",
-   "commit": null,
+   "commit": "f1b495fc",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-navigation-nav-circles",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: circles algorithm, shortest paths among round obstacles",
+   "summary": "A new algorithm finds the exact shortest path among circular obstacles at any angle: straight tangent runs and arcs around circles, with the agent radius and off-mesh links. The graph tables are built on the GPU too.",
+   "body": [
+    "Obstacles are circles grown by the agent radius. The path is made of straight tangent segments and arcs that hug the circles, so it is shorter than any grid path.",
+    "Jumps and teleports work as in the other NAV algorithms: one-way or two-way, and they can be switched at runtime.",
+    "Tangents, circle crossings and arcs are computed in fixed point with the same result on CPU and GPU."
+   ],
+   "status": "done",
+   "verified": "Linux: with no obstacles the path is straight, with one circle its length equals the tangent + arc formula; on 40 random scenes A* equals Dijkstra and every segment and arc is clear; teleport through a wall of circles, disabled and one-way links. GPU tables (nodes, angles, segments, arcs) equal the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe), and routes over them and the GPU search give the same cost.",
+   "limits": "Metal and Android not checked yet. Up to 256 circles and 31 links per query; the graph is rebuilt per query.",
+   "commit": "bf5793bc",
    "media": [],
    "links": [
     {
