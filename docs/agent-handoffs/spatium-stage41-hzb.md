@@ -15,7 +15,7 @@ Tests (Linux x64 container, gcc, warnings as errors):
 - `spatium_hzb` (CPU reference properties, both conventions): PASS.
 - `spatium_gpu_vulkan` (lavapipe) and `spatium_gpu_gles` (llvmpipe): GPU pyramid equals CPU bit for bit, box classification equals CPU for 4003 boxes, both conventions: PASS.
 - `vulkan_two_pass_hiz`, `vulkan_lod_fade` (renderer path on lavapipe): PASS.
-- Full CTest: see the squash commit / final report.
+- Full build of `f1ec8abe79` (ninja, 533 steps): OK. Full CTest `-LE '^(GPU|METAL|Metal|MetalGPU)$'` under xvfb: 765/766 passed; only `aiverse_net_tests` failed (container has no IPv6, fails the same on main).
 
 Not run: Metal compile and `strata_metal_two_pass_hiz` (no Mac), Mac quick gate, `tools/strata/metal-hiz-scene.py` image parity.
 Next step: run `strata_metal_two_pass_hiz` and the Metal HZB A/B/A scene on a Mac; then audit other subsystems for private spatial hashing copies and move them under SPATIUM the same way.
