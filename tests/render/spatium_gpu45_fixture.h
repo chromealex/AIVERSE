@@ -8,6 +8,7 @@
 #include "spatium_gpu_nav45_fixture.h"
 #include "spatium_gpu_fields45_fixture.h"
 #include "spatium_gpu_dyn45_fixture.h"
+#include "spatium_gpu_geom45_fixture.h"
 
 namespace aiverse::spatial::test45 {
 inline void runStage45(gfx::Device& d){
@@ -23,5 +24,8 @@ inline void runStage45(gfx::Device& d){
     runSdfBvh(d);
     runLooseOctree(d);
     runBvhRotations(d);
+    runConvexHull(d);
+    runVoxelizer(d);
+    runDelaunay(d);
 }
 } // namespace aiverse::spatial::test45
