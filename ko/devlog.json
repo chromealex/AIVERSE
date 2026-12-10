@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T13:36:40+00:00",
+ "generated": "2026-12-10T13:37:48+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,30 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-10-ecs-spatium-new-algorithms",
+   "date": "2026-12-10",
+   "system": "ecs",
+   "title": "SPATIUM: fourteen new spatial algorithms",
+   "summary": "SPATIUM gained BVH building directly on the GPU, a compressed 8-wide BVH, clustered lighting, Jump Flooding, sparse voxels, probe tetrahedralization, PVS, a kd-tree and six more algorithms. Planets, MACRO, physics and fog already use some of them.",
+   "body": [
+    "The GPU now builds a BVH itself with PLOC and refits its bounds for animated objects. The result matches the CPU reference bit for bit, and GPU rays and queries run on it directly. The new compressed BVH stores eight children with 8-bit bounds and is also traced on the GPU.",
+    "Lighting gained clustered binning of lights over the camera frustum (spheres and spots, thousands of lights per frame) and Delaunay tetrahedralization for smooth probe blending. Jump Flooding builds distance fields and Voronoi diagrams on the GPU.",
+    "New structures: a sparse voxel volume of 8×8×8 bricks with fast empty-space skipping, a kd-tree for point search, a minimal bounding sphere, a motion BVH over the frame, coherent ray packets and an incremental broad phase that costs almost nothing when objects move little. Static levels get precomputed visibility between cells.",
+    "Quadtree LOD selection and oriented boxes also moved into SPATIUM: planets, MACRO, physics static boxes and local fog now use them with unchanged results."
+   ],
+   "status": "done",
+   "verified": "On Linux every algorithm was checked against brute force or a reference on random scenes (GCC and Clang, plus memory checks); GPU PLOC, the compressed BVH, clustered lights and Jump Flooding match the CPU reference on Vulkan and OpenGL ES; the whole engine test suite passes.",
+   "limits": "The new GPU paths are not yet checked on Metal or Android. GPU PLOC quality is still 17% below the CPU build because of a coarser Morton key.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "SPATIUM",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spatium-migration.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-10-ecs-spatium-everything-moved",
    "date": "2026-12-10",
