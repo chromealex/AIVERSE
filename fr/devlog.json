@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T21:20:57+00:00",
+ "generated": "2026-12-10T21:30:51+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -167,7 +167,7 @@
    "links": [
     {
      "title": "Pathfinding",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/pathfinding.md"
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
     }
    ]
   },
