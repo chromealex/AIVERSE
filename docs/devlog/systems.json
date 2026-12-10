@@ -4759,6 +4759,16 @@
           "textEn": "The aiverse_pch target compiles 48 standard headers once; every in-repository C++ target with matching flags reuses it (REUSE_FROM). MSVC only (Visual Studio and Ninja generators); GCC, Clang, Xcode, web and Android build as before. Debug compile of all 1913 objects: 600-626 s -> 504-512 s (about -17%). AIVERSE_PCH=OFF turns it off."
         },
         {
+          "id": "http-resume-large-files-windows",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Докачка файлов от 2 ГиБ по HTTP на Windows",
+          "titleEn": "HTTP resume of files over 2 GiB on Windows",
+          "text": "Загрузчик чанков в engine/pack/http/HttpWin.cpp брал размер недокачанного файла через fseek/ftell с long. На Windows long 32-битный, поэтому для файла от 2 ГиБ ftell возвращал -1, запрос уходил с Range: bytes=18446744073709551615-, сервер отвечал 416, и это считалось завершённой загрузкой. Теперь используются _fseeki64/_ftelli64, а ошибка означает загрузку с нуля.",
+          "textEn": "The chunk fetcher in engine/pack/http/HttpWin.cpp took the size of a partial file through fseek/ftell with long. On Windows long is 32-bit, so for a file of 2 GiB or more ftell returned -1, the request went out with Range: bytes=18446744073709551615-, the server answered 416 and that counted as a finished download. It now uses _fseeki64/_ftelli64, and a failure means a download from the start."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

@@ -2126,6 +2126,14 @@
         "id": "build-msvc-shared-pch"
       },
       "api_paths": []
+    },
+    "http-resume-large-files-windows": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "http-resume-large-files-windows"
+      },
+      "api_paths": []
     }
   },
   "claims": []
