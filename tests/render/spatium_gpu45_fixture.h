@@ -1,0 +1,12 @@
+#pragma once
+// SPATIUM stage 45 GPU twins: every fixture checks the GPU result against the
+// CPU reference named in its header.
+#include "spatium_gpu_knn45_fixture.h"
+#include "spatium_gpu_shape45_fixture.h"
+
+namespace aiverse::spatial::test45 {
+inline void runStage45(gfx::Device& d){
+    runKnn(d);
+    runShapeCast(d);
+}
+} // namespace aiverse::spatial::test45
