@@ -2062,6 +2062,14 @@
         "id": "msvc-pcg32-c4146"
       },
       "api_paths": []
+    },
+    "web-exceptions-test-err-aborted": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-exceptions-test-err-aborted"
+      },
+      "api_paths": []
     }
   },
   "claims": []

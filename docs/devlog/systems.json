@@ -4689,6 +4689,16 @@
           "textEn": "Pcg32::next in the shared Random.h applied unary minus to an unsigned value (C4146). Three process library tests build with /WX, so the Windows MSVC CI job failed. The expression is replaced by an equivalent one; the number sequence is unchanged."
         },
         {
+          "id": "web-exceptions-test-err-aborted",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Тест исключений web: ложное ERR_ABORTED на index.data больше не валит CI",
+          "titleEn": "Web exception test: a spurious ERR_ABORTED on index.data no longer fails CI",
+          "text": "Chromium иногда помечает уже прочитанный index.data как net::ERR_ABORTED, хотя игра загружает из него карту. Тест browser-client считал это ошибкой и падал. Теперь это событие пишется в лог, остальные ошибки запросов остаются фатальными.",
+          "textEn": "Chromium sometimes reports an index.data fetch the page has already read as net::ERR_ABORTED while the game loads the map from it. The browser-client test treated it as fatal. It is now logged; every other request failure stays fatal."
+        },
+        {
           "id": "web-payload-startup",
           "status": "done",
           "target": null,
