@@ -2742,6 +2742,16 @@
       ],
       "roadmap": [
         {
+          "id": "fixed-parse-range",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Числа вне диапазона Fixed отклоняются",
+          "titleEn": "Numbers outside the Fixed range are rejected",
+          "text": "Fixed::parse переполнял знаковое целое на числах с более чем 19 цифрами или с целой частью от 2^47 (неопределённое поведение, на практике мусорное значение). Теперь такое число отклоняется (ok = false), и загрузчик данных сообщает ошибку; числа в диапазоне читаются бит в бит как раньше.",
+          "textEn": "Fixed::parse overflowed a signed integer for numbers with more than 19 digits or an integer part of 2^47 or more (undefined behavior, a garbage value in practice). Such a number is now rejected (ok = false) and the data loader reports an error; numbers in range parse bit for bit as before."
+        },
+        {
           "id": "process-simulation",
           "status": "done",
           "title": "Дискретно-событийная симуляция процессов",

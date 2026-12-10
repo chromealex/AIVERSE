@@ -1989,6 +1989,14 @@
       },
       "api_paths": []
     },
+    "fixed-parse-range": {
+      "requires": [],
+      "roadmap": {
+        "system": "ecs",
+        "id": "fixed-parse-range"
+      },
+      "api_paths": []
+    },
     "gamepad-off-client-link": {
       "requires": [],
       "roadmap": {

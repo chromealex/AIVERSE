@@ -38,7 +38,10 @@ Fixed Fixed::parse(const std::string& s, bool* ok) {
     bool neg = false, good = false;
     if (i < s.size() && (s[i] == '-' || s[i] == '+')) { neg = s[i] == '-'; ++i; }
     int64_t ip = 0;
-    while (i < s.size() && s[i] >= '0' && s[i] <= '9') { ip = ip * 10 + (s[i] - '0'); ++i; good = true; }
+    while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
+        if (ip <= (INT64_MAX >> kFracBits)) ip = ip * 10 + (s[i] - '0'); // past the Fixed range: rejected below
+        ++i; good = true;
+    }
     int64_t frac = 0, scale = 1;
     if (i < s.size() && s[i] == '.') {
         ++i;
@@ -49,7 +52,12 @@ Fixed Fixed::parse(const std::string& s, bool* ok) {
     }
     if (i != s.size()) good = false; // exponents etc. are not supported in gameplay data
     if (ok) *ok = good;
-    int64_t raw = ip * kOne + (frac * kOne + scale / 2) / scale; // round to nearest
+    const int64_t fracRaw = (frac * kOne + scale / 2) / scale; // round to nearest
+    if (ip > ((INT64_MAX - fracRaw) >> kFracBits)) { // raw would overflow int64
+        if (ok) *ok = false;
+        return fromRaw(neg ? -INT64_MAX : INT64_MAX);
+    }
+    int64_t raw = ip * kOne + fracRaw;
     return fromRaw(neg ? -raw : raw);
 }
 

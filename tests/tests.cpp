@@ -106,6 +106,30 @@ TEST(fixed_parse_is_float_free) {
     Fixed::parse("1e5", &ok); CHECK(!ok);
 }
 
+TEST(fixed_parse_range) {
+    // The integer part has 47 bits: the largest values still parse exactly.
+    bool ok = false;
+    CHECK(Fixed::parse("140737488355327", &ok).raw == (INT64_MAX >> 16) << 16 && ok);
+    CHECK(Fixed::parse("-140737488355327", &ok).raw == -((INT64_MAX >> 16) << 16) && ok);
+    CHECK(Fixed::parse("140737488355327.99999", &ok).raw == INT64_MAX && ok);
+    CHECK(Fixed::parse("0.0000001", &ok).raw == 0 && ok);
+    CHECK(Fixed::parse("1.99999999999", &ok).raw == 2 * Fixed::kOne && ok);
+    CHECK(Fixed::parse("-3.0000076", &ok).raw == -(3 * Fixed::kOne) && ok);
+    // Out of range: rejected (callers turn !ok into their own error), never wrapped.
+    for (const char* big : {"12345678901234567890", "140737488355328", "140737488355328.", "-140737488355328",
+                            "140737488355327.9999924", "99999999999999999999999999999.5"}) {
+        ok = true;
+        const Fixed f = Fixed::parse(big, &ok);
+        CHECK(!ok && (f.raw == INT64_MAX || f.raw == -INT64_MAX));
+    }
+    bool threw = false;
+    try { (void)Json::parse("[12345678901234567890]")[0].integer(); } catch (const JsonError&) { threw = true; }
+    CHECK(threw);
+    threw = false;
+    try { (void)Json::parse(R"({"": 140737488355328})")[""].fx(); } catch (const JsonError&) { threw = true; }
+    CHECK(threw);
+}
+
 TEST(fixed_sqrt) {
     CHECK(fxSqrt(Fixed::fromInt(16)) == Fixed::fromInt(4));
     CHECK(fxSqrt(Fixed::fromInt(2)).raw == 92681); // floor(sqrt(2) * 65536)
