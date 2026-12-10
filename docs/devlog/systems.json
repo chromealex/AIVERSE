@@ -4724,6 +4724,14 @@
           "textEn": "Static models with glass and transparent materials open in the Studio scene, with the glass drawn over the opaque parts; checked on Mac with Metal. Windows, Linux, the browser and performance are still ahead."
         },
         {
+          "id": "studio-offline-panels",
+          "status": "in-progress",
+          "title": "Независимые панели в менеджере плагинов",
+          "titleEn": "Independent panels in Plugin Manager",
+          "text": "Studio открывает установленные пользователем панели в изоляции. Интерфейс и описание поставляются в каждом пакете.",
+          "textEn": "Studio discovers user-installed sandboxed panels. Each package ships its own interface and description."
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",

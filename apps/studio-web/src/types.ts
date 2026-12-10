@@ -915,7 +915,7 @@ export interface StudioParams {
   'studio.wizardArt': Record<string, never>;
   'studio.wizardCreate': WizardPlanInput;
   'studio.wizardOptions': Record<string, never>;
-  'studio.pluginManager': { action: 'status' | 'refresh' | 'download' | 'install' | 'update' | 'remove' | 'removeDependent' };
+  'studio.pluginManager': { action: 'status' | 'refresh' | 'download' | 'install' | 'update' | 'remove' | 'removeDependent' | `openPanel:${string}` };
   'studio.wizardPlan': WizardPlanInput;
   'studio.hubForget': { dir: string };
   'studio.projectPort': {action:'scan'|'import';path:string;out?:string;mode?:string;scale?:number};
@@ -1233,6 +1233,8 @@ export interface StudioResult {
   'studio.wizardCreate': { snapshot?: StudioSnapshot; cancelled?: boolean };
   'studio.wizardOptions': { agentClients?: ('codex'|'claude-code')[]; templates: { id: string; name: string }[]; features: { id: string; description: string }[]; tutorialModes: string[]; mapPresets: string[]; mapSizes: string[]; languages: string[]; platforms: string[]; stores: string[]; defaults: WizardPlanInput };
   'studio.pluginManager': {
+    panels?: {id:string;title:string;description:string;version:string}[];
+    panel?: {title:string;html:string};
     dependent?: {id:string;name:string;requires:string;active:string;reason:string};
     active: string; installed: string; latest: string; target: string; warning: string;
     cached: boolean; update: boolean; source: string; size: number;

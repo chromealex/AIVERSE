@@ -8,12 +8,13 @@ import './PluginManagerPanel.css';
 
 type Action = StudioParams['studio.pluginManager']['action'];
 type Status = StudioResult['studio.pluginManager'];
-const progress: Record<Action,string> = {
+const progress: Partial<Record<Action,string>> = {
   status:'Reading plugins…', refresh:'Checking releases…', download:'Downloading and verifying…',
   install:'Installing…', update:'Updating…', remove:'Removing…', removeDependent:'Removing dependent package…'
 };
 
 export default function PluginManagerPanel({projectPath=''}:{projectPath?:string}={}) {
+  const [panel,setPanel]=useState<Status["panel"]>();
   const [plugin,setPlugin]=useState<Awaited<ReturnType<typeof discover>>>();
   const [state,setState] = useState<Status>();
   const [busy,setBusy] = useState<Action>();
@@ -29,6 +30,7 @@ export default function PluginManagerPanel({projectPath=''}:{projectPath?:string
     try {
       const next = await invoke('studio.pluginManager',{action});
       setState(next);
+      setPanel(next.panel);
       if (action === 'refresh' && !next.update && next.latest) setMessage('No newer release found.');
       if (action === 'removeDependent') setMessage('Hospital SDK removed. Restart Studio and MCP. Projects and Medical SDK are unchanged.');
       if (action === 'remove') setMessage('Medical SDK removed. Project files are unchanged.');
@@ -40,6 +42,11 @@ export default function PluginManagerPanel({projectPath=''}:{projectPath?:string
   const s = state;
   const restart = s && s.installed !== (s.active || '');
   const item=s?.dependent;
+  if(panel) return <div className="offline-panel" style={{height:'100%',display:'grid',gridTemplateRows:'auto minmax(0,1fr)'}}>
+    <div><StudioButton size="sm" onClick={()=>{setPanel(undefined);void run('status')}}>‹ Plugin Manager</StudioButton> {panel.title}</div>
+    <iframe title={panel.title} style={{width:'100%',height:'100%',border:0}} sandbox="allow-scripts allow-downloads"
+      referrerPolicy="no-referrer" srcDoc={panel.html}/>
+  </div>;
   if(plugin) return <div style={{height:'100%',display:'grid',gridTemplateRows:'auto minmax(0,1fr)'}}>
     <StudioButton size="sm" onClick={()=>setPlugin(undefined)}>‹ Plugin Manager</StudioButton>
     <StudioExtension plugin={plugin} slot="package" projectPath={projectPath}/>
@@ -50,9 +57,15 @@ export default function PluginManagerPanel({projectPath=''}:{projectPath?:string
       {!nativeConnected() ? <StudioAlert title="Desktop Studio required">Open this panel in the desktop app to manage native plugins.</StudioAlert> :
         <div className="pm-row">
           <StudioButton disabled={!!busy} onClick={()=>run(s?'refresh':'status')}><RefreshCw size={14}/>{s?'Check for updates':'Reload'}</StudioButton>
-          <span role="status">{busy ? progress[busy] : message}</span>
+          {s && <StudioButton disabled={!!busy} onClick={()=>run('status')}>Reload installed</StudioButton>}
+          <span role="status">{busy ? (progress[busy] ?? "Opening panel…") : message}</span>
         </div>}
       {error && <StudioAlert tone="danger" title="Plugin operation failed">{error}</StudioAlert>}
+      {s?.panels?.map(p=><StudioSection key={p.id} title={p.title}>
+        <div className="pm-stack"><StudioBadge>{p.version}</StudioBadge><p>{p.description}</p>
+          <StudioButton disabled={!!busy} onClick={()=>run(`openPanel:${p.id}`)}>Open {p.title}</StudioButton>
+        </div>
+      </StudioSection>)}
       {item && <StudioSection title={item.name}>
         <div className="pm-stack"><span>{item.active} · Requires {item.requires}</span>
           {item.active ? <StudioButton variant="primary" disabled={!projectPath}

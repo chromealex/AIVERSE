@@ -163,7 +163,9 @@ void registerStudioPlugins(Workspace& ws) {
 }
 Json manageStudioPlugins(const std::string& engineDir, const std::string& action) {
     static const std::set<std::string> actions{"status","refresh","download","install","update","remove","removeDependent"};
-    if (!actions.count(action)) throw std::runtime_error("Unknown plugin action");
+    const bool panel = action.rfind("openPanel:",0)==0 && action.size()>10 && action.size()<=74 &&
+        action.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-",10)==std::string::npos;
+    if (!panel && !actions.count(action)) throw std::runtime_error("Unknown plugin action");
     const std::string tool="tools/medical-sdk/manager.py";
     fs::path root(engineDir), bundled;
 #ifdef __APPLE__

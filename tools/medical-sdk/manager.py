@@ -183,6 +183,53 @@ def manage(action):
                 size=item["size"] if item else 0, cached=cached, update=update, warning=warning)
 
 
+def read_panel(folder, open_entry=False):
+    if folder.is_symlink() or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", folder.name):
+        raise ValueError("Invalid panel folder")
+
+    def read(name, limit):
+        path = folder / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
+            raise ValueError("Invalid panel file")
+        with path.open("rb") as stream:
+            data = stream.read(limit + 1)
+        if not data or len(data) > limit:
+            raise ValueError("Invalid panel size")
+        return data
+
+    info = json.loads(read("panel.json", 16384))
+    if not isinstance(info, dict) or info.get("abi") != "aiverse-panel-1" or info.get("id") != folder.name:
+        raise ValueError("Invalid panel manifest")
+    result = {"id": folder.name}
+    for key, limit in (("title", 80), ("version", 40), ("description", 1200)):
+        field = info.get(key)
+        if not isinstance(field, str) or not field.strip() or len(field) > limit:
+            raise ValueError("Invalid panel metadata")
+        field.encode("utf-8")
+        result[key] = field
+    if open_entry:
+        data = read("panel.html", 1 << 20)
+        if sdk.digest(data) != info.get("sha256"):
+            raise ValueError("Panel integrity check failed")
+        result["html"] = data.decode("utf-8")
+    return result
+
+
+def panels(home):
+    result = []
+    try:
+        for folder in home.iterdir():
+            try:
+                result.append(read_panel(folder))
+            except (OSError, ValueError, RecursionError):
+                continue
+            if len(result) == 64:
+                break
+    except OSError:
+        pass
+    return sorted(result, key=lambda x: x["id"])
+
+
 if __name__ == "__main__":
     try:
         # Python.org macOS builds may have no CA bundle until Install Certificates runs.
@@ -190,11 +237,15 @@ if __name__ == "__main__":
                 and Path("/etc/ssl/cert.pem").is_file()):
             os.environ.setdefault("SSL_CERT_FILE", "/etc/ssl/cert.pem")
         _, flag, action = sys.argv
-        if flag != "--json" or action not in ("status", "refresh", "download", "install", "update", "remove", "removeDependent"):
+        panel_id = action[10:] if re.fullmatch(r"openPanel:[a-z0-9][a-z0-9-]{0,63}", action) else ""
+        if flag != "--json" or not panel_id and action not in ("status", "refresh", "download", "install", "update", "remove", "removeDependent"):
             raise ValueError("Invalid plugin operation")
-        lock = contextlib.nullcontext() if action == "status" else exclusive(sdk.home())
+        lock = contextlib.nullcontext() if panel_id or action == "status" else exclusive(sdk.home())
         with lock, contextlib.redirect_stdout(io.StringIO()):
-            result = manage(action)
+            result = manage("status" if panel_id else action)
+            result["panels"] = panels(sdk.home())
+            if panel_id:
+                result["panel"] = read_panel(sdk.home() / panel_id, True)
         print(json.dumps({"result": result}))
     except Exception as error:
         print(json.dumps({"error": str(error)}))
