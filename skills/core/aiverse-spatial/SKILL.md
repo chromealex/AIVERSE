@@ -187,3 +187,13 @@ Reuse before writing a private grid, BVH or culling loop:
 - `SphereCellBins.h`: `binSpheresInDenseGrid` (sphere-vs-cell closest-point binning into a dense grid). `StaticLightGrid` light bins use it, same float arithmetic.
 - `GpuSceneCulling` Metal shader is generated from `HomogeneousClipShader.h` (`spatiumClipOutside`), like STRATA culling. Non-finite clip results now stay visible.
 - Stays with owners: GPU traversal shaders that read an owner's node ABI and the exact narrow phases (triangle distance, winding, ray/triangle). The hierarchy build and the spatial walk are SPATIUM's. GPU PLOC build is the next SPATIUM step.
+
+## SPATIUM stage 44 — new algorithms
+Reuse these before writing a private version:
+- LOD and shapes: `QuadtreeLod.h` (`refineQuadtreeDepthFirst` owner-driven walk used by MACRO `planView` and the planet chunk tree; `selectQuadtreeLod` best-first selection with budget, restricted 2:1 neighbours and morph factor), `OrientedBox.h` (OBB SAT, OBB-AABB, ray, distance, frustum, PCA fit; physics static boxes and local fog use it). Fixed-point combat hitboxes and IK contact generation stay with their owners.
+- Lights and fields: `ClusteredLightGrid.h` + `GpuClusteredLights.h` (view-space froxel clusters, sphere/spot lights, CSR lists; GPU output is the CPU list or a documented conservative superset), `JumpFlood.h` + `GpuJumpFlood.h` (2D/3D JFA nearest seed and distance, 1+JFA/JFA+1/JFA+2, GPU bit-exact with the CPU replay).
+- GPU BVH: `GpuPlocTypes.h` + `GpuPlocBuild.h` (GPU PLOC build and refit, bit-identical to the CPU reference, wide-forest output for `GpuRayQuery`/`GpuWideBvhQuery`), `CompressedWideBvh.h` (8-wide, 8-bit quantized children, CPU and GPU closest-hit/AABB/frustum).
+- Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), `Tetrahedralization.h` (exact predicates, Delaunay, point location with barycentric weights, e.g. light probes), `KdTree.h` (radius, k-nearest, nearest), `BoundingSphere.h` (Welzl minimal sphere, Ritter, merge).
+- Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), `RayPacket.h` (packet traversal over `Bvh`, identical to single rays), `MotionBvh.h` (bounds at t0/t1, exact queries at a time, over an interval, timed rays), `IncrementalSap.h` (persistent sweep-and-prune with insertion-sort updates and begin/end events).
+- Tests: `spatium_structures44`, `spatium_queries44`, `spatium_lights_jfa44`, `spatium_gpu_builds44_cpu`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
+

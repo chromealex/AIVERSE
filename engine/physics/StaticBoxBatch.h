@@ -41,15 +41,15 @@ inline bool prepareStaticBoxes(const std::array<double,3>& translation,
             center[a]=c;
             d.position[a]=static_cast<float>(c); d.size[a]=static_cast<float>(2*h);
         }
-        // The entire world OBB must fit the backend coordinate envelope.
-        // Worst corner error per coordinate (including quaternion conversion).
+        // The entire world OBB must fit the backend coordinate envelope
+        // (SPATIUM world extent). Worst corner error per coordinate
+        // (including quaternion conversion).
+        const auto extent=spatial::obbWorldExtent<double>(b.axes,b.halfExtentsM);
         for(std::size_t a=0;a<3;++a) {
-            double extent=0,error=std::abs(double(d.position[a])-center[a]);
-            for(std::size_t i=0;i<3;++i) {
-                extent+=std::abs(b.axes[i][a])*b.halfExtentsM[i];
+            double error=std::abs(double(d.position[a])-center[a]);
+            for(std::size_t i=0;i<3;++i)
                 error+=std::abs(actual[i][a]*(double(d.size[i])/2)-b.axes[i][a]*b.halfExtentsM[i]);
-            }
-            if(std::abs(center[a])+extent>100000||error>0.001)return false;
+            if(std::abs(center[a])+extent[a]>100000||error>0.001)return false;
         }
         next.push_back(d);
     }
