@@ -9,7 +9,7 @@ struct GpuTestGraph {
     std::vector<uint8_t> pass;
     size_t size()const{return out.size();}
     bool passable(uint32_t n)const{return n<pass.size()&&pass[n];}
-    void neighbors(uint32_t n,std::vector<GraphEdge>& e)const{e=out[n];}
+    void neighbors(uint32_t n,std::vector<GraphEdge>& e)const{if(passable(n))e=out[n];else e.clear();}   // walls have no edges
 };
 inline GpuTestGraph makeGpuTestGraph(uint32_t w,uint32_t h,uint32_t seed,bool diag){
     Rng r(seed);GpuTestGraph g;g.out.resize(size_t(w)*h);g.pass.resize(g.out.size());
@@ -24,7 +24,7 @@ inline GpuTestGraph makeGpuTestGraph(uint32_t w,uint32_t h,uint32_t seed,bool di
             const uint32_t u=uint32_t(ny)*w+uint32_t(nx);
             if(cost[u])g.out[v].push_back({u,cost[u]*(k>=4?14u:10u)});
         }
-        if(r.next()%9==0)g.out[v].push_back({r.next()%uint32_t(g.out.size()),5u+r.next()%400u});   // one-way shortcut
+        if(r.next()%9==0){const uint32_t to=r.next()%uint32_t(g.out.size());if(cost[to])g.out[v].push_back({to,5u+r.next()%400u});}   // one-way shortcut
     }
     return g;
 }
