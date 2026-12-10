@@ -1,0 +1,136 @@
+// Parity of subsystems migrated onto SPATIUM against their former private
+// implementations (kept here verbatim as references).
+#include "engine/world/TerraWeaveFallenNavigation.h"
+#include "tests/libraries/spatium_migrations_legacy.h"
+#include <cstdlib>
+#include <iostream>
+#include <random>
+
+static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM migration failure: "<<what<<"\n";std::exit(1);}}
+namespace tw=aiverse::terraweave;
+
+// Former TerraWeaveFallenNavigation bins (pre stage 42).
+struct LegacyFallenBins {
+    std::map<tw::AnchoredPlantId,tw::RectCm> bounds;
+    std::map<std::pair<int64_t,int64_t>,std::vector<tw::AnchoredPlantId>> bins;
+    explicit LegacyFallenBins(const std::vector<tw::FallenNavigationObstacle>& obstacles){
+        for(const auto& o:obstacles){
+            bounds.emplace(o.id,o.bounds);
+            const auto& r=o.bounds;
+            for(int64_t z=tw::detail::floorDiv(r.minZ,6400);z<=tw::detail::floorDiv(r.maxZ-1,6400);++z)
+                for(int64_t x=tw::detail::floorDiv(r.minX,6400);x<=tw::detail::floorDiv(r.maxX-1,6400);++x)bins[{x,z}].push_back(o.id);
+        }
+    }
+    bool blocked(int64_t x,int64_t z)const{
+        const auto it=bins.find({tw::detail::floorDiv(x,6400),tw::detail::floorDiv(z,6400)});
+        if(it==bins.end())return false;
+        for(const auto& id:it->second)if(bounds.at(id).contains(x,z))return true;
+        return false;
+    }
+};
+static void fallenNavigation(){
+    std::mt19937_64 rng(21);
+    for(int round=0;round<5;++round){
+        std::vector<tw::FallenNavigationObstacle> obs;
+        for(uint32_t i=0;i<600;++i){
+            tw::RectCm r;r.minX=int64_t(rng()%400000)-200000;r.minZ=int64_t(rng()%400000)-200000;
+            r.maxX=r.minX+1+int64_t(rng()%(i%50==0?60000:3000));r.maxZ=r.minZ+1+int64_t(rng()%3000);
+            obs.push_back({{1+i%7,1000+i},r});
+        }
+        tw::FallenNavigationSnapshot snap;snap.build(obs);
+        LegacyFallenBins legacy(obs);
+        for(int q=0;q<20000;++q){
+            int64_t x=int64_t(rng()%400000)-200000,z=int64_t(rng()%400000)-200000;
+            if(q%3==0){const auto& r=obs[rng()%obs.size()].bounds;x=(q%2?r.minX:r.maxX-(q%6==0?0:1));z=(q%4?r.minZ:r.maxZ);}
+            check(snap.blockedAtCm(x,z)==legacy.blocked(x,z),"fallen navigation blockedAtCm parity");
+        }
+    }
+    // Budget contract: more than 128 footprints in one bucket still throws.
+    std::vector<tw::FallenNavigationObstacle> dense;
+    for(uint32_t i=0;i<129;++i)dense.push_back({{1,1+i},{10,10,20,20}});
+    bool threw=false;
+    try{tw::FallenNavigationSnapshot s;s.build(dense);}catch(const std::length_error&){threw=true;}
+    check(threw,"local density budget preserved");
+    dense.pop_back();
+    tw::FallenNavigationSnapshot ok;ok.build(dense);check(ok.size()==128,"128 per bucket allowed");
+}
+static tw::AnchoredPlant plant(uint64_t key,int64_t x,int64_t z,bool tree,uint32_t radius,int32_t height){
+    tw::AnchoredPlant p;
+    p.anchor.plantKey=key;p.anchor.speciesId=1+uint32_t(key%3);
+    p.anchor.xCm=x;p.anchor.zCm=z;
+    p.anchor.roots=tw::defaultRootProfile(tree?tw::PlantHabit::Tree:tw::PlantHabit::Shrub);
+    p.anchor.roots.radiusCm=radius;
+    p.anchor.plantedHeightCm=height;
+    return p;
+}
+static void forestCanopy(){
+    std::mt19937_64 rng(42);
+    for(int round=0;round<3;++round){
+        std::vector<tw::AnchoredPlant> plants;
+        // Sparse forest plus one dense stand that saturates its 32m buckets.
+        for(uint64_t i=0;i<6000;++i)
+            plants.push_back(plant(i+1,int64_t(rng()%300000)-150000,int64_t(rng()%300000)-150000,
+                rng()%3!=0,20+uint32_t(rng()%400),int32_t(rng()%2000)-1000));
+        const int dense=round==0?0:3600;
+        for(int i=0;i<dense;++i)
+            plants.push_back(plant(100000+uint64_t(i),3100+int64_t(rng()%900),-50+int64_t(rng()%900),
+                true,30+uint32_t(rng()%200),0));
+        for(auto& p:plants)if(rng()%40==0)p.fallen=true;
+        std::map<uint32_t,tw::ForestEcologySpecies> traits;
+        for(uint32_t s=1;s<=2;++s){tw::ForestEcologySpecies t;t.speciesId=s;t.crownRadiusFactorPermille=1500+s*1500;traits.emplace(s,t);}
+        std::map<tw::AnchoredPlantId,tw::ForestEcologyPlantState> states;
+        for(size_t i=0;i<plants.size();i+=17){tw::ForestEcologyPlantState st;st.dead=true;states.emplace(tw::AnchoredPlantId{plants[i].anchor.speciesId,plants[i].anchor.plantKey},st);}
+        const tw::ForestEcologyCanopyIndex now(plants,traits,states);
+        const tw::legacy_spatium::LegacyCanopyIndex old(plants,traits,states);
+        size_t saturatedHits=0;
+        for(const auto& p:plants){
+            const uint32_t sun=uint32_t(rng()%1001);
+            check(now.lightAt(p,sun)==old.lightAt(p,sun),"canopy lightAt parity");
+        }
+        for(int q=0;q<40000;++q){
+            const int64_t x=q<20000?int64_t(rng()%300000)-150000:2000+int64_t(rng()%4000);
+            const int64_t z=q<20000?int64_t(rng()%300000)-150000:-1500+int64_t(rng()%4000);
+            const uint32_t spacing=uint32_t(rng()%3000);
+            check(now.saturated(x,z)==old.saturated(x,z),"canopy saturated parity");
+            check(now.occupied(x,z,spacing)==old.occupied(x,z,spacing),"canopy occupied parity");
+            saturatedHits+=now.saturated(x,z);
+        }
+        check(dense==0||saturatedHits>0,"dense stand saturates a bucket");
+    }
+}
+static void shoreCover(){
+    std::mt19937_64 rng(7);
+    for(int round=0;round<4;++round){
+        std::vector<tw::GrassPatch> grass;
+        tw::ShoreRecoveryResource recovery;
+        for(uint64_t k=1;k<=4000;++k){
+            tw::GrassPatch g;g.key=k;
+            g.bounds.minX=int64_t(rng()%200000)-100000;g.bounds.minZ=int64_t(rng()%200000)-100000;
+            g.bounds.maxX=g.bounds.minX+1+int64_t(rng()%6400);g.bounds.maxZ=g.bounds.minZ+1+int64_t(rng()%6400);
+            g.coveragePermille=uint32_t(rng()%1001);g.maximumBlades=100;
+            grass.push_back(g);
+            if(rng()%4){tw::ShoreRecoveryPatchState st;st.key=k;st.soilCoverPermille=uint32_t(rng()%1001);recovery.patches.push_back(st);}
+        }
+        const tw::ShoreRecoveryCoverIndex now(grass,recovery);
+        const tw::legacy_spatium::LegacyShoreCoverIndex old(grass,recovery);
+        size_t covered=0;
+        for(int q=0;q<60000;++q){
+            const int64_t x=int64_t(rng()%210000)-105000,z=int64_t(rng()%210000)-105000;
+            const uint32_t a=now.shieldAt(x,z);
+            check(a==old.shieldAt(x,z),"shore shieldAt parity");
+            covered+=a>0;
+        }
+        // Exact patch edges (half-open bounds).
+        for(const auto& g:grass)for(int64_t dx:{-1,0,1})for(int64_t dz:{-1,0,1}){
+            check(now.shieldAt(g.bounds.minX+dx,g.bounds.minZ+dz)==old.shieldAt(g.bounds.minX+dx,g.bounds.minZ+dz),"shore min edge parity");
+            check(now.shieldAt(g.bounds.maxX+dx,g.bounds.maxZ+dz)==old.shieldAt(g.bounds.maxX+dx,g.bounds.maxZ+dz),"shore max edge parity");
+        }
+        check(covered>1000,"shore scene is covered");
+    }
+}
+int main(){
+    fallenNavigation();
+    forestCanopy();
+    shoreCover();
+    std::cout<<"SPATIUM migrations parity PASS\n";
+}

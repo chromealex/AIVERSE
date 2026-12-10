@@ -21,7 +21,7 @@ public:
     using Bounds=typename SpatialGrid<N,Id>::Bounds;
     using Point=typename SpatialGrid<N,Id>::Point;
     struct Scratch {std::vector<uint32_t> stamps;uint32_t epoch=0;std::vector<uint32_t> hits;};
-    struct Stats {std::size_t cells=0,references=0,large=0;};
+    struct Stats {std::size_t cells=0,references=0,large=0,maxOccupancy=0;};
 
     // maxCellsPerEntry bounds replication; larger entries use a flat list.
     void build(std::span<const Entry> input,int64_t cellSize,std::size_t maxCellsPerEntry=64){
@@ -99,7 +99,44 @@ public:
         for(const auto& q:queries){query(q,one,scratch);ids.insert(ids.end(),one.begin(),one.end());offsets.push_back(ids.size());}
     }
     std::size_t size()const noexcept{return entries_.size();}
-    Stats stats()const noexcept{return {keys_.size(),refs_.size(),large_.size()};}
+    Stats stats()const noexcept{
+        std::size_t most=0;
+        for(std::size_t i=0;i+1<offsets_.size();++i)most=std::max<std::size_t>(most,offsets_[i+1]-offsets_[i]);
+        return {keys_.size(),refs_.size(),large_.size(),most};
+    }
+    // Allocation-free point query: fn(id) for every entry whose inclusive
+    // bounds contain p, cell members in ID order, then large entries in ID
+    // order. A point lies in one cell, so no deduplication is needed.
+    template<class Fn>
+    void visitPoint(const Point& p,Fn&& fn)const{
+        Point cell{};
+        for(std::size_t i=0;i<N;++i)cell[i]=spatial::integerCellFloor(p[i],cellSize_);
+        const auto it=std::lower_bound(keys_.begin(),keys_.end(),cell);
+        if(it!=keys_.end()&&*it==cell){
+            const std::size_t k=std::size_t(it-keys_.begin());
+            for(uint32_t r=offsets_[k];r<offsets_[k+1];++r)
+                if(intersects(entries_[refs_[r]].bounds,{p,p}))fn(entries_[refs_[r]].id);
+        }
+        for(uint32_t i:large_)if(intersects(entries_[i].bounds,{p,p}))fn(entries_[i].id);
+    }
+    // Raw members of one integer cell (cell coordinates, not world units),
+    // in ID order, without a bounds filter; large entries are not included.
+    // Returns the member count. fn returns false to stop early.
+    template<class Fn>
+    std::size_t visitCellMembers(const Point& cell,Fn&& fn)const{
+        const auto it=std::lower_bound(keys_.begin(),keys_.end(),cell);
+        if(it==keys_.end()||*it!=cell)return 0;
+        const std::size_t k=std::size_t(it-keys_.begin());
+        for(uint32_t r=offsets_[k];r<offsets_[k+1];++r)
+            if(!fn(entries_[refs_[r]].id))break;
+        return offsets_[k+1]-offsets_[k];
+    }
+    // Every occupied cell in ascending key order with its member count.
+    template<class Fn>
+    void visitOccupiedCells(Fn&& fn)const{
+        for(std::size_t k=0;k<keys_.size();++k)fn(keys_[k],std::size_t(offsets_[k+1]-offsets_[k]));
+    }
+    std::size_t largeCount()const noexcept{return large_.size();}
     int64_t cellSize()const noexcept{return cellSize_;}
 private:
     static void validate(const Bounds& b){for(std::size_t i=0;i<N;++i)if(b.min[i]>b.max[i])throw std::invalid_argument("invalid sorted cell bounds");}
