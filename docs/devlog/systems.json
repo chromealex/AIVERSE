@@ -5613,6 +5613,16 @@
           "textEn": "core.ratio(x, 0) divided an integer by zero in Fixed::fromRatio; that is a hardware exception, pcall cannot catch it, and the process died. The function now raises luaL_argerror for a zero denominator."
         },
         {
+          "id": "game-death-unit-use-after-free",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Обработка смерти юнита больше не читает освобождённую память",
+          "titleEn": "Unit death handling no longer reads freed memory",
+          "text": "GameCore::sysDeath держал ссылку на Unit во время обработчиков смерти; mechOnDeath может создать юнита, пул Unit перераспределяется, и цикл читал тип, последнего атакующего и последний удар из освобождённой памяти (неверные счётчики, зачёт убийства или событие смерти, либо падение). Теперь эти поля читаются из мира в тех же местах, что и раньше.",
+          "textEn": "GameCore::sysDeath held a Unit reference across the death handlers; mechOnDeath can spawn a unit, the Unit pool reallocates, and the loop read the type, last attacker and last hit from freed memory (wrong unit counts, kill credit or death event, or a crash). These fields are now read from the world at the same points as before."
+        },
+        {
           "status": "done",
           "title": "Точная перезарядка оружия",
           "text": "Между выстрелами сохраняется остаток времени перезарядки. Проверено чтение сохранённого таймера Arsenal прежнего формата.",

@@ -2110,6 +2110,14 @@
         "id": "pack-large-files-windows"
       },
       "api_paths": []
+    },
+    "game-death-unit-use-after-free": {
+      "requires": [],
+      "roadmap": {
+        "system": "gameplay",
+        "id": "game-death-unit-use-after-free"
+      },
+      "api_paths": []
     }
   },
   "claims": []
