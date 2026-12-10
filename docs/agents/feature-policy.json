@@ -2094,6 +2094,14 @@
         "id": "ui-font-weight-range"
       },
       "api_paths": []
+    },
+    "msvc-test-asserts": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-test-asserts"
+      },
+      "api_paths": []
     }
   },
   "claims": []

@@ -4729,6 +4729,16 @@
           "date": "2026-12-10"
         },
         {
+          "id": "msvc-test-asserts",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Тесты TerraWeave и fps_animation_actions проверяют assert в Release на всех компиляторах",
+          "titleEn": "TerraWeave and fps_animation_actions tests keep their asserts in Release on every compiler",
+          "text": "Восемь тестов TerraWeave снимали NDEBUG только для gcc и clang, поэтому в Release на MSVC их assert были пустыми, и тесты проходили без проверок. aiverse_fps_animation_actions_tests не снимал NDEBUG нигде. Все девять целей теперь вызывают aiverse_keep_test_asserts.",
+          "textEn": "Eight TerraWeave tests undefined NDEBUG only for gcc and clang, so in a Release MSVC build their asserts were empty and the tests passed without checking anything. aiverse_fps_animation_actions_tests did not undefine NDEBUG on any compiler. All nine targets now call aiverse_keep_test_asserts."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

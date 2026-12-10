@@ -6325,8 +6325,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/terraweave_sparse_authoring_lod_test.cpp)
     target_link_libraries(aiverse_terraweave_sparse_authoring_lod_test PRIVATE
         aiverse_engine aiverse_models aiverse_world aiverse_zstd_dec Threads::Threads)
-    target_compile_options(aiverse_terraweave_sparse_authoring_lod_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_sparse_authoring_lod_test)
     add_test(NAME terraweave_sparse_authoring_lod
         COMMAND aiverse_terraweave_sparse_authoring_lod_test)
     set_tests_properties(terraweave_sparse_authoring_lod PROPERTIES
@@ -6342,8 +6341,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/terraweave_micro_nutrient_test.cpp)
     target_link_libraries(aiverse_terraweave_micro_nutrient_test PRIVATE
         aiverse_engine Threads::Threads)
-    target_compile_options(aiverse_terraweave_micro_nutrient_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_micro_nutrient_test)
     add_test(NAME terraweave_micro_nutrient
         COMMAND aiverse_terraweave_micro_nutrient_test)
     # Stage70 targeted sustained nutrient conservation / v3 replay. Distinct
@@ -6352,8 +6350,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/terraweave_stage70_sustained_test.cpp)
     target_link_libraries(aiverse_terraweave_stage70_sustained_test PRIVATE
         aiverse_engine Threads::Threads)
-    target_compile_options(aiverse_terraweave_stage70_sustained_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_stage70_sustained_test)
     add_test(NAME terraweave_stage70_sustained
         COMMAND aiverse_terraweave_stage70_sustained_test)
     set_tests_properties(terraweave_stage70_sustained PROPERTIES
@@ -6367,8 +6364,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
                 ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_link_libraries(aiverse_terraweave_native_micro_compile_test PRIVATE
         aiverse_client_runtime aiverse_models aiverse_world aiverse_zstd_dec)   # WorldScene + renderer: runtime archive (only needed objects)
-    target_compile_options(aiverse_terraweave_native_micro_compile_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_native_micro_compile_test)
     add_test(NAME terraweave_native_micro_compile
         COMMAND aiverse_terraweave_native_micro_compile_test)
     # The physics adapter is optional: Box3D include paths are provided
@@ -6384,8 +6380,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             PRIVATE AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS=1)
         target_link_libraries(aiverse_terraweave_native_micro_physics_compile_test
             PRIVATE aiverse_client_runtime aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::physics)
-        target_compile_options(aiverse_terraweave_native_micro_physics_compile_test
-            PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+        aiverse_keep_test_asserts(aiverse_terraweave_native_micro_physics_compile_test)
         add_test(NAME terraweave_native_micro_physics_compile
             COMMAND aiverse_terraweave_native_micro_physics_compile_test)
     endif()
@@ -6474,7 +6469,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME terraweave_preview COMMAND aiverse_terraweave_preview_test)
     add_executable(aiverse_terraweave_erosion_zones_test tests/terraweave_erosion_zones_test.cpp)
     target_link_libraries(aiverse_terraweave_erosion_zones_test PRIVATE aiverse_models aiverse_zstd_dec AIVERSE::lib_nereid_water)
-    target_compile_options(aiverse_terraweave_erosion_zones_test PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_erosion_zones_test)
     add_test(NAME terraweave_erosion_zones COMMAND aiverse_terraweave_erosion_zones_test)
     add_executable(aiverse_terraweave_forest_scene_test tests/terraweave_forest_scene_test.cpp)
     target_link_libraries(aiverse_terraweave_forest_scene_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
@@ -6560,7 +6555,7 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME nereid_flow_map COMMAND aiverse_nereid_flow_map_tests)
     add_executable(aiverse_terraweave_rocks_test tests/terraweave_rocks_test.cpp)
     target_link_libraries(aiverse_terraweave_rocks_test PRIVATE aiverse_models aiverse_zstd_dec)
-    target_compile_options(aiverse_terraweave_rocks_test PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_rocks_test)
     add_test(NAME terraweave_rocks COMMAND aiverse_terraweave_rocks_test)
 endif()
 if(AIVERSE_BUILD_TOOLS AND TARGET aiverse_modeling)
@@ -6579,7 +6574,7 @@ endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_terraweave_landscape_test tests/terraweave_landscape_test.cpp)
     target_link_libraries(aiverse_terraweave_landscape_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::lib_nereid_water)
-    target_compile_options(aiverse_terraweave_landscape_test PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_landscape_test)
     add_test(NAME terraweave_landscape COMMAND aiverse_terraweave_landscape_test)
 endif()
 
