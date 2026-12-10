@@ -2418,7 +2418,7 @@
         },
         {
           "id": "nav-corridor",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-10",
           "title": "Следование по пути",
           "titleEn": "Path following",

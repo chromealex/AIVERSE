@@ -1,6 +1,6 @@
 ---
 name: aiverse-nav
-description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
+description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, path corridor following with steering and smoothing, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
 ---
 # NAV — pathfinding and navigation
 
@@ -46,11 +46,15 @@ game rules (`movement.pathfinding`).
 - Generation (`NavMeshGeneration.h`): `GenConfig` (cell, voxel, agent height/climb/radius, slope, tile),
   `NavMeshBuilder::build(config, triangles, areaBoxes)`, obstacles (`addObstacle`/`moveObstacle`/`removeObstacle`),
   `setTriangles`, `update()` (tiled rebuild), `mesh()`, `contours()`, `digest()`. GPU twin `GpuNavGeneration.h`.
+- Following (`PathCorridor.h`): `PathCorridor::plan/corners/movePosition/optimizeVisibility/linkReady/completeLink`,
+  `MeshLinkTravel`, `smoothPath`; steering `Steering.h` (`steerDesired`, `steerSeparation`, `steerIntegrate`,
+  `steerAgents`). GPU twin `GpuNavCorridor.h`.
 - Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
 - GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
   one thread per query, bit-identical expansions).
 
 ## Verify
+- `aiverse_nav_corridor_tests` (corridor following, links, raycasts, smoothing, steering).
 - `aiverse_nav_generation_tests` (navmesh generation, tiled rebuild == fresh build).
 - `aiverse_nav_links_tests` (links in every search vs brute-force Dijkstra; moved nav-links planner vs legacy copy).
 - `aiverse_nav_search_tests` (CPU algorithms vs legacy and A*), `aiverse_nav_path_migration_tests` (header searches

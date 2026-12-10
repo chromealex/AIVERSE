@@ -72,6 +72,24 @@ GPU twin `GpuNavGeneration.h`: one kernel per stage over the same word layout (`
 `gpuNavGenerate` drives region convergence (counter readback) and leader pointer jumping. The buffer stays on the GPU
 between rebuilds. The final rectangle merge runs on the CPU `nav::Mesh`.
 
+## Corridor following, steering, smoothing
+
+`engine/nav/PathCorridor.h` follows a `Mesh::findRoute` route the way Detour's dtPathCorridor does, on rectangles:
+`plan`, `corners` (funnel of the current walk leg; the last corner is flagged `kCornerEnd` or `kCornerLink`),
+`movePosition` (moveAlongSurface with wall slide + "merge start moved": the corridor always starts at the agent's
+rectangle; when the agent cuts a corner into a rectangle further along, the corridor enters it directly),
+`optimizeVisibility` (raycast shortcut), `linkReady` / `completeLink` with `MeshLinkTravel` for off-mesh links,
+`valid` (false after a mesh refresh: plan again). `smoothPath` cuts corners (Chaikin) only where the cut stays on the
+mesh. `Mesh` gained `raycast`, `moveAlongSurface`, `surfaceY`, `corridorPoints`, `reversePortal` and `findPath(...,
+via)` / `Route::via` (portal used to enter each corridor rectangle; link steps are `kRouteViaLink | link`).
+
+`engine/nav/Steering.h`: Detour crowd steering in fixed point: `steerCornerDirection` (one corner: straight; two:
+turn anticipation), `steerDesired` (arrival inside `slowRadius` of the end corner), `steerSeparation`,
+`steerIntegrate` (acceleration limit), batch `steerAgents` (Jacobi over CSR neighbour lists from SPATIUM queries).
+Turn anticipation swings outward before a corner; on narrow rectangle corridors steer with one corner.
+
+GPU twin `GpuNavCorridor.h`: raycast / move (visited rectangles and portals), smoothing, steering, bit-identical.
+
 ## Verify
 
 - `aiverse_nav_links_tests`: every grid search with links against a brute-force Dijkstra over cells + links, sliced A*
@@ -82,5 +100,8 @@ between rebuilds. The final rectangle merge runs on the CPU `nav::Mesh`.
 - `aiverse_nav_generation_tests`: exact raster bounds against brute force, scene expectations (floors, stacked
   floors, slopes, low ceilings, erosion), paths through the generated mesh, obstacle and geometry updates against fresh
   builds, contours and agent classes; GPU: `tests/render/nav_gpu_generation_fixture.h`.
+- `aiverse_nav_corridor_tests`: corners equal findPath, following with steering to the goal, local correction,
+  wall slide, links on the corridor both ways, raycasts against the rectangle union, smoothing, steering rules; GPU:
+  `tests/render/nav_gpu_corridor_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
   nav_path_search_migration_golden`.

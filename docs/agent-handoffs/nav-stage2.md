@@ -63,3 +63,17 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   parity PASS (3 agent radii + 4 tiled rebuilds, 18681 open spans, 133 contours)". Metal / Android: pending (Mac
   thread). Stage 2a golden `aiverse_tests nav_path_search_migration_golden` PASS on the merged tree.
 - Next: stage 2c (path corridor with links, steering, smoothing).
+
+## Stage 2c — corridor following, steering, smoothing
+
+- `engine/nav/PathCorridor.h` (PathCorridor, MeshLinkTravel, smoothPath), `engine/nav/Steering.h`,
+  `engine/nav/NavMesh.h` additions (raycast, moveAlongSurface, surfaceY, corridorPoints, reversePortal,
+  findPath via, Route::via). No existing generic corridor follower to move: cave route following
+  (`CaveEcsRouteFollow.h`) and MapGrid flow steering are domain-specific and unchanged.
+- GPU twin `engine/nav/GpuNavCorridor.h`; fixture `tests/render/nav_gpu_corridor_fixture.h`.
+- Evidence (Linux x64 GCC): `aiverse_nav_corridor_tests` PASS; `aiverse_nav_gpu_vulkan` and
+  `aiverse_nav_gpu_gles` PASS ("corridor parity PASS (1500 rays/moves, 200 smoothed paths, 256 agents x 8
+  steering ticks)"); ctest `^nav_|navmesh` 7/7 PASS. Metal / Android pending (Mac thread).
+- Adreno note from the Android run: kernels here read only ping-pong or own-slot data (no flags written by other
+  invocations in the same dispatch).
+- Next: circles algorithm (user request, tangent visibility graph), then 2d crowds, 2e scheduler.
