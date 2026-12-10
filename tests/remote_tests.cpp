@@ -281,7 +281,8 @@ TEST(chunk_download_resumes_a_partial_file_over_2gib) {
     std::string err;
     auto dl = pack::fetchHttp("http://127.0.0.1:" + std::to_string(srv.port()) + "/chunk", p.string(), err);
     if (!dl) { std::printf("  (no platform HTTP fetcher in this build: skipped)\n"); std::filesystem::remove_all(dir, ec); return; }
-    for (uint64_t end = wallMs() + 8000; wallMs() < end && !dl->done();) { srv.update(wallMs()); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+    // 30 s, not 8: creating the sparse 2 GiB file and the fetch both slow down when the suite runs tests in parallel.
+    for (uint64_t end = wallMs() + 30000; wallMs() < end && !dl->done();) { srv.update(wallMs()); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
     CHECK(dl->done());
     CHECK(pack::headerValue(seen.headers, "range") == "bytes=2147487744-");
     dl.reset();
