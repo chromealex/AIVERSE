@@ -1,4 +1,5 @@
 #pragma once
+#include "BestFirstSearch.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -25,29 +26,9 @@ inline constexpr uint32_t kGridInfinity=0xffffffffu;
 inline constexpr std::array<int,8> kGridDx{1,-1,0,0,1,-1,1,-1};
 inline constexpr std::array<int,8> kGridDy{0,0,1,-1,1,1,-1,-1};
 
-// Multi-source Dijkstra over any graph with integer edge costs. `relax(u,
-// visit)` calls visit(v, cost) for every edge u->v. Values are unique (true
-// shortest distances), independent of how ties in the queue are popped.
-// Owners with their own neighbourhood (MapGrid flow fields, planet faces)
-// call this with their callbacks.
-template<class Index,class Relax>
-void integerDijkstra(std::vector<uint32_t>& value,const std::vector<std::pair<Index,uint32_t>>& seeds,Relax&& relax){
-    using QE=std::pair<uint32_t,Index>;
-    std::priority_queue<QE,std::vector<QE>,std::greater<QE>> q;
-    for(const auto& [cell,d]:seeds){
-        if(size_t(cell)>=value.size())continue;
-        if(d<value[size_t(cell)]){value[size_t(cell)]=d;q.push({d,cell});}
-    }
-    while(!q.empty()){
-        const auto [d,u]=q.top();q.pop();
-        if(d!=value[size_t(u)])continue;
-        relax(u,[&](Index v,uint32_t cost){
-            if(size_t(v)>=value.size())return;
-            const uint64_t nd=uint64_t(d)+cost;
-            if(nd<value[size_t(v)]){value[size_t(v)]=uint32_t(std::min<uint64_t>(nd,kGridInfinity-1));q.push({value[size_t(v)],v});}
-        });
-    }
-}
+// integerDijkstra (BestFirstSearch.h) runs every field below; owners with
+// their own neighbourhood (MapGrid flow fields, planet faces) call it with
+// their callbacks.
 
 struct NavGrid {
     uint32_t width=0,height=0;

@@ -192,7 +192,7 @@ void MapGrid::flowComputeD(FlowField& f) {
         for (size_t i = 0; i < nodes.size(); ++i) {
             const uint32_t d = val[size_t(flowLocalIndex(c, nodes[i]))];
             const int32_t id = f.base[size_t(c)] + int32_t(i);
-            if (d < f.D[size_t(id)]) { f.D[size_t(id)] = d; f.heap.push_back({d, id}); std::push_heap(f.heap.begin(), f.heap.end(), std::greater<>()); }
+            if (d < f.D[size_t(id)]) { f.D[size_t(id)] = d; f.heap.push({d, id}); }
         }
     }
     f.dInit = true;
@@ -207,15 +207,15 @@ void MapGrid::flowEnsureCluster(FlowField& f, int c) {
     auto relax = [&](int32_t id, uint32_t d) {
         if (d >= f.D[size_t(id)]) return;
         f.D[size_t(id)] = d;
-        f.heap.push_back({d, id});
-        std::push_heap(f.heap.begin(), f.heap.end(), std::greater<>());
+        f.heap.push({d, id});
     };
-    while (pending > 0 && !f.heap.empty()) {
-        std::pop_heap(f.heap.begin(), f.heap.end(), std::greater<>());
-        const auto [d, id] = f.heap.back();
-        f.heap.pop_back();
-        if (f.settled[size_t(id)] || d != f.D[size_t(id)]) continue;
-        f.settled[size_t(id)] = 1;
+    using QE = std::pair<uint32_t, int32_t>;
+    spatial::runBestFirstSearchWhile(f.heap, [&] { return pending > 0; }, [&](const QE& e) {
+        if (f.settled[size_t(e.second)] || e.first != f.D[size_t(e.second)]) return spatial::SearchStep::Skip;
+        f.settled[size_t(e.second)] = 1;
+        return spatial::SearchStep::Expand;
+    }, [&](const QE& e, auto&) {
+        const auto [d, id] = e;
         const int cc = int(std::upper_bound(f.base.begin(), f.base.end(), id) - f.base.begin()) - 1;
         const size_t li = size_t(id - f.base[size_t(cc)]), kk = nodes[size_t(cc)].size();
         if (cc == c) --pending;
@@ -235,7 +235,7 @@ void MapGrid::flowEnsureCluster(FlowField& f, int c) {
             const uint32_t step = (!surf && across % w != cell % w && across / w != cell / w) ? 14u : 10u;
             relax(f.base[size_t(oc)] + int32_t(it - on.begin()), d + step);
         }
-    }
+    });
 }
 
 // Values of cluster c: Dijkstra inside the cluster seeded with its entrances' D and the goal cells it holds.

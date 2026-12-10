@@ -9,6 +9,7 @@
 #include "spatium_gpu_fields45_fixture.h"
 #include "spatium_gpu_dyn45_fixture.h"
 #include "spatium_gpu_geom45_fixture.h"
+#include "spatium_gpu_graph45_fixture.h"
 
 namespace aiverse::spatial::test45 {
 inline void runStage45(gfx::Device& d){
@@ -27,5 +28,6 @@ inline void runStage45(gfx::Device& d){
     runConvexHull(d);
     runVoxelizer(d);
     runDelaunay(d);
+    runGraphSearch(d);
 }
 } // namespace aiverse::spatial::test45
