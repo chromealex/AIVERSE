@@ -29,9 +29,9 @@ int main(){
             auto& s=now[o.id];
             for(const auto& e:ents){
                 if(e.id==o.id)continue;
-                const __int128 dx=e.position[0]-o.position[0],dy=e.position[1]-o.position[1],d=dx*dx+dy*dy;
+                const int64_t dx=e.position[0]-o.position[0],dy=e.position[1]-o.position[1],d=dx*dx+dy*dy; // |coords| < 2^20 in this scene
                 const bool before=prev[o.id].count(e.id);
-                if(d<=__int128(o.enterRadius)*o.enterRadius||(before&&d<=__int128(o.leaveRadius)*o.leaveRadius))s.insert(e.id);
+                if(d<=int64_t(o.enterRadius)*o.enterRadius||(before&&d<=int64_t(o.leaveRadius)*o.leaveRadius))s.insert(e.id);
             }
             check(std::vector<uint32_t>(s.begin(),s.end())==im.relevant(o.id),"relevant set equals brute force with hysteresis");
         }

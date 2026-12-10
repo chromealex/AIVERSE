@@ -12,17 +12,29 @@ static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM swept/ev
 using Box=SpatialGrid<3,uint32_t>::Bounds;
 using Body=SweptBody<3,uint32_t>;
 
-// Independent oracle with __int128: entry/exit times as fractions.
-struct Frac {__int128 n,d;}; // d>0
-static bool lessF(Frac a,Frac b){return a.n*b.d<b.n*a.d;}
+// Independent slab oracle: entry/exit times as signed fractions with a
+// 64-bit magnitude, compared by exact 128-bit cross products (portable, no
+// __int128).
+struct Frac {bool neg=false;uint64_t n=0,d=1;}; // value = (neg?-1:1)*n/d, d>0
+static bool lessF(Frac a,Frac b){
+    if(a.n==0)a.neg=false;
+    if(b.n==0)b.neg=false;
+    if(a.neg!=b.neg)return a.neg;
+    const auto l=sp::exactMul64(a.n,b.d),r=sp::exactMul64(b.n,a.d);
+    const bool magLess=l.high!=r.high?l.high<r.high:l.low<r.low;
+    const bool magEq=l.high==r.high&&l.low==r.low;
+    return a.neg?(!magLess&&!magEq):magLess;
+}
+static Frac frac(int64_t x,int64_t y,int64_t d){ // (x-y)/d
+    Frac f;f.n=sp::exactAbsDiff(x,y);f.d=d<0?uint64_t(0)-uint64_t(d):uint64_t(d);
+    f.neg=f.n!=0&&((x<y)!=(d<0));return f;
+}
 static bool oracle(const Box& a,const std::array<int64_t,3>& d,const Box& b,Frac& enter){
-    Frac lo{0,1},hi{1,1};
+    Frac lo{false,0,1},hi{false,1,1};
     for(int i=0;i<3;++i){
         if(d[i]==0){if(a.min[i]>b.max[i]||a.max[i]<b.min[i])return false;continue;}
-        Frac e{__int128(b.min[i])-a.max[i],d[i]},x{__int128(b.max[i])-a.min[i],d[i]};
-        if(d[i]<0){std::swap(e,x);}
-        if(e.d<0){e.n=-e.n;e.d=-e.d;}
-        if(x.d<0){x.n=-x.n;x.d=-x.d;}
+        Frac e=frac(b.min[i],a.max[i],d[i]),x=frac(b.max[i],a.min[i],d[i]);
+        if(d[i]<0)std::swap(e,x);
         if(lessF(lo,e))lo=e;
         if(lessF(x,hi))hi=x;
         if(lessF(hi,lo))return false;
@@ -30,8 +42,8 @@ static bool oracle(const Box& a,const std::array<int64_t,3>& d,const Box& b,Frac
     enter=lo;return true;
 }
 static bool sameTime(const sp::ExactRatio& r,Frac f){
-    const __int128 n=r.negative?-__int128(r.numerator):__int128(r.numerator);
-    return n*f.d==f.n*__int128(r.denominator);
+    const Frac g{r.negative,r.numerator,r.denominator};
+    return !lessF(g,f)&&!lessF(f,g);
 }
 int main(){
     std::mt19937_64 rng(11);
