@@ -4768,6 +4768,16 @@
           "textEn": "Chromium sometimes reports an index.data fetch the page has already read as net::ERR_ABORTED while the game loads the map from it. The browser-client test treated it as fatal. It is now logged; every other request failure stays fatal."
         },
         {
+          "id": "windows-parallel-build",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: параллельная компиляция в Visual Studio",
+          "titleEn": "Windows build: parallel compilation with Visual Studio",
+          "text": "aiversebuild собирал игру под Windows по одному файлу (один cl.exe). Теперь MultiToolTask, -j и предел cl.exe по объёму памяти; рабочие процессы MSBuild после сборки не остаются. То же в build.bat.",
+          "textEn": "aiversebuild built a Windows game one file at a time (one cl.exe). Now MultiToolTask, -j and a memory-based cl.exe cap; no MSBuild worker nodes stay after the build. The same in build.bat."
+        },
+        {
           "id": "web-payload-startup",
           "status": "done",
           "target": null,

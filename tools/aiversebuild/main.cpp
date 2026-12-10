@@ -128,7 +128,7 @@ struct Options {
     std::string chunkSize, baseSize, totalSize;
     std::string plugins;      // --plugins a,b: native plugins instead of game.json "plugins" (tools/aiversebuild/Plugins.h)
     unsigned jobs = std::max(2u, std::thread::hardware_concurrency());
-    bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android
+    bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android and the MSVC compiler cap
     bool installMissing = false;   // --install-missing: install what the target needs, then build
     bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
 };
@@ -157,6 +157,16 @@ unsigned androidCompileJobs(const Options& o) {
     const double gib = physicalMemoryGiB();
     if (gib <= 0) return o.jobs;
     return std::clamp(unsigned(gib / 5.0), 1u, o.jobs);
+}
+
+// Parallel cl.exe processes for the Visual Studio build (MultiToolTask CL_MPCount, a cap across the whole
+// build with EnforceProcessCountAcrossBuilds). The default is one per core; a Debug engine build with 21 cl.exe
+// peaked at 28.6 GB committed on a 32 GB machine. Without --jobs: about 2 GB of physical memory per cl.exe.
+unsigned msvcCompileJobs(const Options& o) {
+    if (o.jobsGiven) return std::max(1u, o.jobs);
+    const double gib = physicalMemoryGiB();
+    if (gib <= 0) return o.jobs;
+    return std::clamp(unsigned(gib / 2.0), 1u, o.jobs);
 }
 
 // game.json "module": "scene": the project has no game module. It ships the minimal scene client
@@ -1331,9 +1341,14 @@ void buildWindows(const Game& g, Options& o) {
         step("Windows: иконка");
         aiverse::build::brandWindows(branding(g, o), bdir / "gen", info);
         step("Windows: конфигурация (Visual Studio)");
-        mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + " -A x64" + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen"));
+        // MultiToolTask compiles the files of a project in parallel; without it MSBuild runs one cl.exe at a time.
+        mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + " -A x64" + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen") +
+                " \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\"");
         step("Windows: сборка");
-        mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config);
+        // -j leaves MSBuild worker nodes running after the build; "-- /nodeReuse:false" does not stop that, this variable does.
+        aiverse::build::tc::setEnvVar("MSBUILDDISABLENODEREUSE", "1");
+        mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " + std::to_string(o.jobs) +
+                " -- /p:CL_MPCount=" + std::to_string(msvcCompileJobs(o)));
         fs::path dir = bdir / o.config;
         fs::remove_all(out / g.exe);
         copyDir(dir, out / g.exe);
@@ -1377,11 +1392,15 @@ void buildWindows(const Game& g, Options& o) {
     std::string splashBg = aiverse::build::splashBackgroundHex(o.gameJson);
     std::string packArg = o.pack ? " -DAIVERSE_CONTENT_PACK=%~dp0content\\content.rpak" : "";
     writeText(src / "build.bat",
-              "@echo off\r\nrem Requires Visual Studio 2022 (Desktop C++) and CMake.\r\n"
-              "cmake -S . -B build -A x64 -DAIVERSE_CONTENT_DIR=%~dp0content -DAIVERSE_GAME_NAME=\"" + g.name + "\" -DAIVERSE_GAME_ID=" + g.id +
+              "@echo off\r\nsetlocal\r\nrem Requires Visual Studio 2022 (Desktop C++) and CMake.\r\n"
+              "cmake -S . -B build -A x64 \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\" -DAIVERSE_CONTENT_DIR=%~dp0content -DAIVERSE_GAME_NAME=\"" + g.name + "\" -DAIVERSE_GAME_ID=" + g.id +
               " -DAIVERSE_GAME_EXECUTABLE=" + g.exe + packArg + " -DAIVERSE_GEN_DIR=%~dp0gen" +
               (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + bridgeVars(o) + " || exit /b 1\r\n"
-              "cmake --build build --target aiverse_client --config " + o.config + " || exit /b 1\r\n"
+              // The target machine is unknown here: cap parallel cl.exe at half its logical processors.
+              "set MSBUILDDISABLENODEREUSE=1\r\n"
+              "set /a CL_JOBS=%NUMBER_OF_PROCESSORS%/2\r\n"
+              "if %CL_JOBS% LSS 1 set CL_JOBS=1\r\n"
+              "cmake --build build --target aiverse_client --config " + o.config + " -j %NUMBER_OF_PROCESSORS% -- /p:CL_MPCount=%CL_JOBS% || exit /b 1\r\n"
               "echo Done: build\\" + o.config + "\\" + g.exe + ".exe\r\n");
     info("Исходники: " + src.string() + " — на Windows запустите build.bat.");
     info("Или установите кросс-компилятор: brew install mingw-w64");

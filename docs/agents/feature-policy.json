@@ -2230,6 +2230,14 @@
         "id": "pack-v2-toc-bounds"
       },
       "api_paths": []
+    },
+    "windows-parallel-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-parallel-build"
+      },
+      "api_paths": []
     }
   },
   "claims": []

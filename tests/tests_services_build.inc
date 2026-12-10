@@ -78,3 +78,23 @@ TEST(aiversebuild_export_sources_folders_exist) {
     }
     CHECK(dirs >= 4);
 }
+
+// The Visual Studio build of a game compiles in parallel: MultiToolTask with a global cl.exe cap, -j, and no
+// MSBuild worker nodes left behind. Both the native Windows build and the exported build.bat.
+TEST(aiversebuild_windows_build_is_parallel) {
+    const std::string code = readText(std::filesystem::path(AIVERSE_SOURCE_DIR) / "tools" / "aiversebuild" / "main.cpp");
+    const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
+    CHECK(from != std::string::npos && to != std::string::npos && from < to);
+    if (from == std::string::npos || to == std::string::npos || from >= to) return;
+    const std::string body = code.substr(from, to - from);
+    auto count = [&](const std::string& s) {
+        size_t n = 0;
+        for (size_t p = body.find(s); p != std::string::npos; p = body.find(s, p + 1)) ++n;
+        return n;
+    };
+    CHECK(count("CMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true") == 2);
+    CHECK(count("/p:CL_MPCount=") == 2);
+    CHECK(count("MSBUILDDISABLENODEREUSE") == 2);
+    CHECK(body.find("msvcCompileJobs(o)") != std::string::npos);
+    CHECK(body.find("-j %NUMBER_OF_PROCESSORS%") != std::string::npos);
+}
