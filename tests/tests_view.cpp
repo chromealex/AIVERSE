@@ -2150,7 +2150,7 @@ TEST(fx_modules_simulate_bursts_limits_subs_collision_lights) {
 
 TEST(fx_unity_importer_output_is_valid) {
     // Runs tools/importers/unity_vfx on the synthetic Unity project and loads every effect it wrote.
-    if (std::system("python3 -c \"import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)\" > /dev/null 2>&1") != 0) {
+    if (!havePython38()) {
         std::printf("    (skipped: python3 not found)\n");
         return;
     }
@@ -2467,7 +2467,7 @@ TEST(fx_mesh_particles_from_model_files) {
 
 TEST(fx_unity_importer_all_modules_play) {
     // The synthetic project exercising every ParticleSystem module: imported effects parse and play.
-    if (std::system("python3 -c \"import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)\" > /dev/null 2>&1") != 0) {
+    if (!havePython38()) {
         std::printf("    (skipped: python3 not found)\n");
         return;
     }
