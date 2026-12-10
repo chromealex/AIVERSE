@@ -6738,3 +6738,12 @@ private `std::map<tuple<int,int,int>,...>` point grid: it uses the SPATIUM point
 skipped instead of being keyed by an out-of-range float-to-int conversion. Neighbourhood parity:
 `tests/libraries/spatium_migrations.cpp`. `vivid_metahuman_adapter` runs in the SPATIUM stage 42 full
 CTest; see that handoff for the result.
+
+## SPATIUM migration: groom collision cell lists (2026-12-10)
+
+`GroomSelfCollision` and `GroomSegmentCollision` keep their (cell, id) memberships in the SPATIUM
+`spatial::SortedCellEntries<3,size_t>` (`engine/spatial/SortedCellEntries.h`) instead of private
+`Entry` vectors (`GroomParticleWorkspace::entries`, `GroomSegmentWorkspace::cells`; `Entry` types
+removed). Sort order, cell visiting, run enumeration, budgets, float cell limits (`floatCellCoord`)
+and scratch-capacity reuse are unchanged. Parity: `tests/libraries/spatium_migrations.cpp`;
+`vivid_human_appearance` runs in the SPATIUM stage 42 full CTest.

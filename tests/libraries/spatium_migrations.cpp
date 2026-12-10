@@ -4,6 +4,7 @@
 #include "tests/libraries/spatium_migrations_legacy.h"
 #include "engine/spatial/CenterCellClusters.h"
 #include "engine/spatial/DenseCellLists.h"
+#include "engine/spatial/SortedCellEntries.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -214,7 +215,37 @@ static void denseCellLists(){
         }
     }
 }
+// Former VIVID groom sorted (cell, id) entry vectors (pre stage 42).
+static void sortedCellEntries(){
+    std::mt19937_64 rng(11);
+    struct Legacy{std::array<int,3> cell;size_t id;bool operator<(const Legacy& b)const{if(cell<b.cell)return true;if(b.cell<cell)return false;return id<b.id;}};
+    aiverse::spatial::SortedCellEntries<3,size_t> now;
+    for(int round=0;round<4;++round){
+        std::vector<Legacy> legacy;now.clear();
+        for(size_t i=0;i<20000;++i){
+            std::array<int,3> c{int(rng()%30)-15,int(rng()%30)-15,int(rng()%30)-15};
+            if(!aiverse::spatial::floatCellCoord(float(c[0])*.01f+.001f,.01f,1e6f,c[0]))check(false,"float cell coord");
+            legacy.push_back({c,i});now.push(c,i);
+        }
+        std::sort(legacy.begin(),legacy.end());now.sort();
+        check(now.size()==legacy.size(),"entry count");
+        for(size_t i=0;i<legacy.size();++i)check(now[i].cell==legacy[i].cell&&now[i].id==legacy[i].id,"entry order parity");
+        for(int q=0;q<3000;++q){
+            const std::array<int,3> t{int(rng()%34)-17,int(rng()%34)-17,int(rng()%34)-17};
+            std::vector<size_t> want,got;
+            for(auto it=std::lower_bound(legacy.begin(),legacy.end(),Legacy{t,0});it!=legacy.end()&&it->cell==t;++it)want.push_back(it->id);
+            now.visitCell(t,[&](size_t id){got.push_back(id);return true;});
+            check(want==got,"visitCell parity");
+        }
+        size_t runs=0,covered=0;
+        now.visitRuns([&](size_t b,size_t e){++runs;covered+=e-b;for(size_t k=b+1;k<e;++k)check(now[k].cell==now[b].cell,"run cell");if(e<now.size())check(now[e].cell!=now[b].cell,"run end");return true;});
+        check(covered==now.size()&&runs>0,"runs cover entries");
+    }
+    int c=0;
+    check(!aiverse::spatial::floatCellCoord(std::numeric_limits<float>::quiet_NaN(),1.f,1e6f,c)&&!aiverse::spatial::floatCellCoord(5e6f,1.f,1e6f,c),"float cell refusal");
+}
 int main(){
+    sortedCellEntries();
     denseCellLists();
     pointNeighborhood();
     centerClusters();
