@@ -98,17 +98,7 @@ bool MapGrid::lineWalkableSphere(int a, int b, uint8_t layer) const {
 }
 
 bool MapGrid::astarSphere(int start, int goal, uint8_t layer, int maxNodes, std::vector<int>& cells) {
-    bool found = false;
-    const size_t n = size_t(w * h);
-    if (gCost_.size() != n) { gCost_.assign(n, 0); stamp_.assign(n, 0); parent_.assign(n, -1); }
-    ++search_;
-    struct Node { uint32_t f, hh; int32_t idx; };
-    auto cmp = [](const Node& a, const Node& b) {
-        if (a.f != b.f) return a.f > b.f;
-        if (a.hh != b.hh) return a.hh > b.hh;
-        return a.idx > b.idx;
-    };
-    nav::SearchFrontier<Node, decltype(cmp)> open(cmp);   // SPATIUM best-first search (BestFirstSearch.h)
+    // NAV cellAStar (CellGridSearch.h) over the surface's neighbour table.
     // heuristic: chord to the goal in cells, x9 (cells near face corners are ~0.8 of the mean: keeps it
     // close to admissible), integer
     const int body = surf->bodyOfCell(start);
@@ -116,31 +106,17 @@ bool MapGrid::astarSphere(int start, int goal, uint8_t layer, int maxNodes, std:
     const Vec3 gd = surf->cellDir(goal);
     const Fixed hk = Fixed::fromInt(9 * 4 * N) / kFxTwoPi;
     auto heur = [&](int c) { return uint32_t((((surf->cellDir(c) - gd).length()) * hk).floorInt()); };
-    stamp_[size_t(start)] = search_; gCost_[size_t(start)] = 0; parent_[size_t(start)] = -1;
-    open.push({heur(start), heur(start), start});
-    int best = start; uint32_t bestH = heur(start);
-    nav::runBestFirstSearch(open, size_t(std::max(maxNodes, 0)), [&](const Node& cur) {
-        if (cur.f != gCost_[size_t(cur.idx)] + cur.hh) return nav::SearchStep::Skip;
-        if (cur.idx == goal) { best = cur.idx; found = true; return nav::SearchStep::Stop; }
-        if (cur.hh < bestH) { bestH = cur.hh; best = cur.idx; }
-        return nav::SearchStep::Expand;
-    }, [&](const Node& cur, auto&) {
-        const uint32_t g = gCost_[size_t(cur.idx)];
+    auto steps = [&](int cur, auto&& relax) {
         for (int k = 0; k < 8; ++k) {
-            const int ni = surf->neighbor(cur.idx, k);
-            if (ni < 0 || !canMoveDir(cur.idx, k, layer)) continue;
-            uint32_t ng = g + (k >= 4 ? 14u : 10u);
-            if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) ng += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]);
-            if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) ng += 25u;
-            if (stamp_[size_t(ni)] == search_ && gCost_[size_t(ni)] <= ng) continue;
-            stamp_[size_t(ni)] = search_; gCost_[size_t(ni)] = ng; parent_[size_t(ni)] = cur.idx;
-            const uint32_t hh = heur(ni);
-            open.push({ng + hh, hh, ni});
+            const int ni = surf->neighbor(cur, k);
+            if (ni < 0 || !canMoveDir(cur, k, layer)) continue;
+            uint32_t c = k >= 4 ? 14u : 10u;
+            if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) c += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]);
+            if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) c += 25u;
+            relax(ni, c);
         }
-    });
-    for (int c = best; c != -1; c = parent_[size_t(c)]) cells.push_back(c);
-    std::reverse(cells.begin(), cells.end());
-    return found;
+    };
+    return nav::cellAStar(cellSearch_, size_t(w * h), start, goal, maxNodes, heur, steps, cells);
 }
 
 bool MapGrid::findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes, int clear, bool useSoft) {

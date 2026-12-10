@@ -398,55 +398,27 @@ bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out
 }
 
 bool MapGrid::astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, std::vector<int>& cells) {
-    bool found = false;
-    const size_t n = size_t(w * h);
-    if (gCost_.size() != n) { gCost_.assign(n, 0); stamp_.assign(n, 0); parent_.assign(n, -1); }
-    ++search_;
-    struct Node { uint32_t f, hh; int32_t idx; };
-    auto cmp = [](const Node& a, const Node& b) {  // min-heap on (f, h, idx): fully deterministic
-        if (a.f != b.f) return a.f > b.f;
-        if (a.hh != b.hh) return a.hh > b.hh;
-        return a.idx > b.idx;
-    };
-    nav::SearchFrontier<Node, decltype(cmp)> open(cmp);   // SPATIUM best-first search (BestFirstSearch.h)
-    auto heur = [&](int x, int y) {
-        uint32_t dx = uint32_t(std::abs(x - gx)), dy = uint32_t(std::abs(y - gy));
+    // NAV cellAStar (CellGridSearch.h) with this grid's step rules: octile heuristic, no corner cutting, clearance
+    // and soft-cell surcharges.
+    auto heur = [&](int c) {
+        const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
         return 10 * (dx + dy) - 6 * std::min(dx, dy); // octile, 10/14 costs
     };
-    int start = index(sx, sy);
-    stamp_[size_t(start)] = search_; gCost_[size_t(start)] = 0; parent_[size_t(start)] = -1;
-    open.push({heur(sx, sy), heur(sx, sy), start});
-    int best = start; uint32_t bestH = heur(sx, sy);
-    static const int dxs[8] = {1, -1, 0, 0, 1, 1, -1, -1};
-    static const int dys[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-    nav::runBestFirstSearch(open, size_t(std::max(maxNodes, 0)), [&](const Node& cur) {
-        const int cx = cur.idx % w, cy = cur.idx / w;
-        if (cur.f != gCost_[size_t(cur.idx)] + heur(cx, cy)) return nav::SearchStep::Skip; // stale entry
-        if (cx == gx && cy == gy) { best = cur.idx; found = true; return nav::SearchStep::Stop; }
-        if (cur.hh < bestH) { bestH = cur.hh; best = cur.idx; }
-        return nav::SearchStep::Expand;
-    }, [&](const Node& cur, auto&) {
-        const int cx = cur.idx % w, cy = cur.idx / w;
-        const uint32_t g = gCost_[size_t(cur.idx)];
+    auto steps = [&](int cur, auto&& relax) {
+        const int cx = cur % w, cy = cur / w;
         for (int k = 0; k < 8; ++k) {
-            int nx = cx + dxs[k], ny = cy + dys[k];
+            const int nx = cx + nav::kCellDx[k], ny = cy + nav::kCellDy[k];
             if (!canStep(cx, cy, nx, ny, layer)) continue;
             if (k >= 4 && (!canStep(cx, cy, nx, cy, layer) || !canStep(cx, cy, cx, ny, layer) ||
                            !canStep(nx, cy, nx, ny, layer) || !canStep(cx, ny, nx, ny, layer))) continue; // no corner cutting
-            int ni = index(nx, ny);
-            uint32_t ng = g + (k >= 4 ? 14u : 10u);
-            if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) ng += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]); // tight spot for a big body
-            if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) ng += 25u;                                                // walk around standing allies
-            if (stamp_[size_t(ni)] == search_ && gCost_[size_t(ni)] <= ng) continue;
-            stamp_[size_t(ni)] = search_; gCost_[size_t(ni)] = ng; parent_[size_t(ni)] = cur.idx;
-            uint32_t hh = heur(nx, ny);
-            open.push({ng + hh, hh, ni});
+            const int ni = index(nx, ny);
+            uint32_t c = k >= 4 ? 14u : 10u;
+            if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) c += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]); // tight spot for a big body
+            if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) c += 25u;                                                // walk around standing allies
+            relax(ni, c);
         }
-    });
-    // rebuild cells
-    for (int c = best; c != -1; c = parent_[size_t(c)]) cells.push_back(c);
-    std::reverse(cells.begin(), cells.end());
-    return found;
+    };
+    return nav::cellAStar(cellSearch_, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, heur, steps, cells);
 }
 
 int RoadGraph::nodeOf(Entity e) const {

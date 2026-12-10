@@ -60,55 +60,24 @@ void MapGrid::hpaBorder(HpaGraph& G, int c, bool east) {
     }
 }
 
-// Move mask of cluster c: bit n of a cell = the 8-neighbour step n stays inside the cluster and is legal.
-static void clusterMask(const MapGrid& g, int c, int cw, uint8_t layer, std::vector<uint8_t>& mask,
-                        bool (*step)(const MapGrid&, int, int, int, int, uint8_t)) {
+// Move mask of cluster c (NAV cellClusterMask): bit n of a cell = the 8-neighbour step n stays inside the cluster
+// and is legal.
+static void clusterMask(const MapGrid& g, int c, int cw, uint8_t layer, std::vector<uint8_t>& mask) {
     const int k = HpaGraph::kC, x0 = (c % cw) * k, y0 = (c / cw) * k;
-    const int x1 = std::min(g.w, x0 + k), y1 = std::min(g.h, y0 + k), cwid = x1 - x0;
-    static const int dxs[8] = {1, -1, 0, 0, 1, 1, -1, -1};
-    static const int dys[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-    mask.assign(size_t(cwid * (y1 - y0)), 0);
-    for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x) {
-            if (!g.passable(x, y, layer)) continue;
-            uint8_t m = 0;
-            for (int n = 0; n < 8; ++n) {
-                int nx = x + dxs[n], ny = y + dys[n];
-                if (nx >= x0 && ny >= y0 && nx < x1 && ny < y1 && step(g, x, y, nx, ny, layer)) m = uint8_t(m | (1 << n));
-            }
-            mask[size_t((y - y0) * cwid + (x - x0))] = m;
-        }
+    nav::cellClusterMask(x0, y0, std::min(g.w, x0 + k), std::min(g.h, y0 + k), [&](int x, int y) { return g.passable(x, y, layer); },
+                         [&](int x, int y, int nx, int ny) { return g.stepAllowed(x, y, nx, ny, layer); }, mask);
 }
 
 void MapGrid::clusterCosts(int c, int src, uint8_t layer, std::vector<uint32_t>& d) const {
     std::vector<uint8_t> mask;
-    clusterMask(*this, c, (w + HpaGraph::kC - 1) / HpaGraph::kC, layer, mask,
-                [](const MapGrid& g, int x, int y, int nx, int ny, uint8_t l) { return g.stepAllowed(x, y, nx, ny, l); });
+    clusterMask(*this, c, (w + HpaGraph::kC - 1) / HpaGraph::kC, layer, mask);
     clusterCostsMasked(c, src, mask, d);
 }
 
 void MapGrid::clusterCostsMasked(int c, int src, const std::vector<uint8_t>& mask, std::vector<uint32_t>& d) const {
     const int k = HpaGraph::kC, cw = (w + k - 1) / k, x0 = (c % cw) * k, y0 = (c / cw) * k;
     const int x1 = std::min(w, x0 + k), y1 = std::min(h, y0 + k), cwid = x1 - x0;
-    d.assign(size_t(cwid * (y1 - y0)), kInf);
-    using QE = std::pair<uint32_t, int>;
-    nav::SearchFrontier<QE> q;   // SPATIUM best-first search (BestFirstSearch.h)
-    const int s = ((src / w) - y0) * cwid + (src % w - x0);
-    d[size_t(s)] = 0;
-    q.push({0, s});
-    static const int dxs[8] = {1, -1, 0, 0, 1, 1, -1, -1};
-    static const int dys[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-    nav::runBestFirstSearch(q, [&](const QE& e) { return e.first != d[size_t(e.second)] ? nav::SearchStep::Skip : nav::SearchStep::Expand; },
-                                [&](const QE& e, auto&) {
-        const auto [dc, li] = e;
-        const uint8_t m = mask[size_t(li)];
-        for (int n = 0; n < 8; ++n) {
-            if (!(m & (1 << n))) continue;
-            uint32_t nd = dc + (n >= 4 ? 14u : 10u);
-            int ni = li + dys[n] * cwid + dxs[n];
-            if (nd < d[size_t(ni)]) { d[size_t(ni)] = nd; q.push({nd, ni}); }
-        }
-    });
+    nav::cellMaskDijkstra(mask, cwid, y1 - y0, ((src / w) - y0) * cwid + (src % w - x0), d);   // NAV (CellGridSearch.h)
 }
 
 void MapGrid::hpaCluster(HpaGraph& G, int c) {
@@ -132,7 +101,7 @@ void MapGrid::hpaCluster(HpaGraph& G, int c) {
     const int x0 = cx * HpaGraph::kC, y0 = cy * HpaGraph::kC, cwid = std::min(w, x0 + HpaGraph::kC) - x0;
     std::vector<uint32_t> d;
     std::vector<uint8_t> mask;
-    if (k) clusterMask(*this, c, G.cw, G.layer, mask, [](const MapGrid& g, int x, int y, int nx, int ny, uint8_t l) { return g.stepAllowed(x, y, nx, ny, l); });
+    if (k) clusterMask(*this, c, G.cw, G.layer, mask);
     for (size_t i = 0; i < k; ++i) {
         clusterCostsMasked(c, nodes[i], mask, d);
         for (size_t j = 0; j < k; ++j) {

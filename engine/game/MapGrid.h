@@ -14,6 +14,7 @@
 #include "../../engine/core/Fixed.h"
 #include "../../engine/nav/NavMesh.h"
 #include "engine/nav/CompositePlanner.h"
+#include "engine/nav/CellGridSearch.h"
 #include "Surface.h"
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
@@ -392,9 +393,7 @@ private:
     void clusterCosts(int c, int src, uint8_t layer, std::vector<uint32_t>& d) const; // Dijkstra inside cluster c
     void clusterCostsMasked(int c, int src, const std::vector<uint8_t>& mask, std::vector<uint32_t>& d) const;
     std::vector<HpaGraph> hpa_;
-    std::vector<uint32_t> gCost_, stamp_;
-    std::vector<int32_t> parent_;
-    uint32_t search_ = 0;
+    nav::CellSearchScratch cellSearch_;   // NAV cellAStar state, reused across searches
 };
 
 struct RoadGraph {
