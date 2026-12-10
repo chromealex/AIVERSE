@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/nav-stage2.md",
+    "docs/devlog/entries/2026-12-10-navigation-nav-generation.json",
     "docs/devlog/entries/2026-12-10-navigation-nav-offmesh-links.json",
     "docs/devlog/systems.json",
     "docs/features/nav-stage2.json",
@@ -14,20 +15,25 @@
     "engine/nav/BidirectionalSearch.h",
     "engine/nav/GpuGridNavigation.h",
     "engine/nav/GpuGridPathQueries.h",
+    "engine/nav/GpuNavGeneration.h",
     "engine/nav/GridAnyAngle.h",
     "engine/nav/GridJumpPoint.h",
     "engine/nav/GridLinks.h",
     "engine/nav/GridPathfinding.h",
     "engine/nav/IncrementalPath.h",
     "engine/nav/NavMesh.h",
+    "engine/nav/NavMeshGeneration.h",
     "engine/nav/OffMeshLinks.h",
     "libraries/include/aiverselib/bots/NavLinks.h",
     "skills/ai/aiverse-nav-links/SKILL.md",
     "skills/catalog.json",
     "skills/core/aiverse-nav/SKILL.md",
+    "tests/libraries/nav_generation.cpp",
+    "tests/libraries/nav_generation_scenes.h",
     "tests/libraries/nav_links.cpp",
     "tests/libraries/nav_links_legacy.h",
     "tests/render/nav_gpu_fixture.h",
+    "tests/render/nav_gpu_generation_fixture.h",
     "tests/render/nav_gpu_links_fixture.h"
   ],
   "traits": {
@@ -39,10 +45,11 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 2a: off-mesh links in every NAV search (grid A* + sliced A*, flow fields, HPA*, Theta*, JPS, bidirectional A*, LPA*/D* Lite, graphs, navigation mesh routes), nav-links planner moved into NAV. Later stages (generation, corridor, crowds, scheduler) extend this manifest.",
+      "note": "Stage 2a: off-mesh links in every NAV search, nav-links planner moved into NAV. Stage 2b: navigation-mesh generation from triangles (raster, filters, erosion, regions, contours) with tiled rebuild and a GPU twin. Later stages (corridor, crowds, scheduler) extend this manifest.",
       "evidence": [
         "engine/nav/GridLinks.h",
-        "engine/nav/OffMeshLinks.h"
+        "engine/nav/OffMeshLinks.h",
+        "engine/nav/NavMeshGeneration.h"
       ]
     },
     "architecture": {

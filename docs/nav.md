@@ -44,6 +44,34 @@ Dijkstra over cells + links. With no links every search keeps its previous resul
 path cells entered over a link carry bit 31 (`kGpuPathViaLink`). Planners keep per-planner link switches
 (`kGpuPlannerLinkChange | link`). The graph twin takes links through `packGpuGraph(withLinks(graph, links))`.
 
+## Navigation-mesh generation
+
+`engine/nav/NavMeshGeneration.h` builds a `nav::Mesh` from level triangles, Recast-style, on an exact integer
+lattice (CPU and GPU agree bit for bit):
+
+| Stage | What it does |
+|---|---|
+| snap | Triangles to a lattice of `sub` steps per column and `cellHeight` voxels; triangles steeper than `slopeRise/slopeRun` keep only their solid (area 0). |
+| raster | Per column the exact height range of each triangle clipped to the column square (vertices, edge crossings, covered corners), merged into solid spans in triangle order (Recast span merge, area kept within `agentClimb`). |
+| filters | Low hanging obstacles, ledges, low height (Recast rules; filtered areas are computed from the raw ones, so re-filtering is idempotent). |
+| open | Walkable open spans (floor, headroom) and area boxes `GenBox` (area 0 blocks: dynamic obstacles; other values retag). |
+| connect | First neighbour span with `agentHeight` headroom and at most `agentClimb` step. |
+| erosion | Agent radius: chamfer distance (2 orthogonal, 3 diagonal) to the nearest unwalkable or disconnected span; spans closer than `2 * agentRadius` drop out. The unique fixpoint, so Gauss-Seidel (CPU) and Jacobi (GPU) agree. |
+| regions | Walkable spans of one tile and one area connected both ways; id = 1 + smallest span slot. |
+| contours | Boundary edges walked like Recast `walkContour`, each loop led by its smallest edge key, simplified (region changes kept, wall runs Douglas-Peucker with `contourError` quarter columns). |
+| mesh | `nav::Mesh` over the walkable spans (`GenSource`, `flat = false`): rectangles, portals, A*, funnel, off-mesh links and areas as before. |
+
+`NavMeshBuilder` owns geometry, static area boxes and obstacles: `build`, `addObstacle` / `moveObstacle` /
+`removeObstacle`, `setTriangles(tris, changedColumns)`, then `update()` recomputes only the windows a change can reach
+(`genWindows`: raster, filters +1, open, connections +2, erosion + radius + 2, regions and contours in whole tiles) and
+refreshes the mesh tiles there. `digest()` of an updated builder equals a fresh build. Agent classes: one builder per
+`AgentClass` (`withAgent(config, agent)`). Surface voxelization (as Recast): the hollow inside of a closed box is
+walkable but not connected to the outside.
+
+GPU twin `GpuNavGeneration.h`: one kernel per stage over the same word layout (`GenLayout`) and windows;
+`gpuNavGenerate` drives region convergence (counter readback) and leader pointer jumping. The buffer stays on the GPU
+between rebuilds. The final rectangle merge runs on the CPU `nav::Mesh`.
+
 ## Verify
 
 - `aiverse_nav_links_tests`: every grid search with links against a brute-force Dijkstra over cells + links, sliced A*
@@ -51,5 +79,8 @@ path cells entered over a link carry bit 31 (`kGpuPathViaLink`). Planners keep p
   toggles / area filter), and the moved nav-links planner against a verbatim copy of the old code.
 - `aiverse_nav_gpu_vulkan`, `aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`: the link fixtures
   (`tests/render/nav_gpu_links_fixture.h`).
+- `aiverse_nav_generation_tests`: exact raster bounds against brute force, scene expectations (floors, stacked
+  floors, slopes, low ceilings, erosion), paths through the generated mesh, obstacle and geometry updates against fresh
+  builds, contours and agent classes; GPU: `tests/render/nav_gpu_generation_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
   nav_path_search_migration_golden`.

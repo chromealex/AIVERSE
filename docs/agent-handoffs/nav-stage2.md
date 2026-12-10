@@ -45,3 +45,21 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
 ## Next stages
 - 2b generation (Recast-like voxelisation, filters, clearance, regions, contours, tiles, dynamic obstacles, agent classes).
 - 2c corridor following, steering, smoothing. 2d formations, flocking, CA*/CBS. 2e scheduler, cache, priorities.
+
+## Stage 2b — navigation-mesh generation and tiled rebuild
+
+- `engine/nav/NavMeshGeneration.h`: `GenConfig`, `AgentClass`/`withAgent`, `snapGeometry` (exact lattice, integer
+  slope test), `GenField` (raster, filters, open spans + area boxes, connections, erosion, regions, contours over
+  one word vector, layout `GenLayout`), `genWindows` (stage windows for a change), `GenSource` (nav::Source),
+  `NavMeshBuilder` (build, obstacles, `setTriangles`, `update`, `digest`, `contours`, `lastWindows`).
+- No existing triangle-to-navmesh generator in the engine to move: `engine/bots/NavMesh.h` samples AABB colliders
+  (kept, it already feeds nav::Mesh), `engine/spatial/ConvexDecomposition.h` voxelizes solids by parity (different
+  problem). Generation reuses nav::Mesh for rectangles, portals and search.
+- GPU twin `engine/nav/GpuNavGeneration.h` (13 kernels, buffers geo / hf / ctr, `gpuNavGenerate`). Fixture
+  `tests/render/nav_gpu_generation_fixture.h` compares every published word.
+- Evidence (Linux x64 GCC, this container): `aiverse_nav_generation_tests` PASS (raster bounds 885 triangles,
+  courtyard 120 rectangles / 40 contours, 8 fresh comparisons after random obstacle updates, agent classes);
+  `aiverse_nav_gpu_vulkan` (lavapipe) and `aiverse_nav_gpu_gles` (llvmpipe) PASS including "navmesh generation
+  parity PASS (3 agent radii + 4 tiled rebuilds, 18681 open spans, 133 contours)". Metal / Android: pending (Mac
+  thread). Stage 2a golden `aiverse_tests nav_path_search_migration_golden` PASS on the merged tree.
+- Next: stage 2c (path corridor with links, steering, smoothing).
