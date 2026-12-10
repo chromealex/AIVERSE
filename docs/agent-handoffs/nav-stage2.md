@@ -189,3 +189,16 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   closest-cell; 8006 intra-cluster costs; 42 flat routes, 39 seam routes; 13824 flow values, 345 entrance D, 5659
   descents)" on lavapipe and llvmpipe. Metal / Android not run.
 - Next: the map grid on the request scheduler.
+
+## Map grid on the path request queue
+
+- `engine/nav/PathRequestQueue.h`: `PathRequestQueue<Key, Result>`, the GridPathScheduler order (priority with aging,
+  submit tick, id) for searches that run whole: budget in caller work units per tick (the first search always runs),
+  LRU cache valid for one world version, same-key repeats served in the same tick, uncacheable requests.
+- `engine/game/MapGrid.h`: `MapPathKey`, `requestPath`, `servePathRequests` (budget = findPath calls per tick, version =
+  grid stamp), `pathRequests()`; `invalidatePathing` drops the cache. findPath and its callers are unchanged (opt-in).
+- Evidence: `aiverse_tests map_path_requests` 248/0 (every completion equals a direct findPath at that tick on a small
+  and an HPA* map, cache hits, a block mid-stream, priority and aging order); regression hpa 191/0, flow 54/0, sphere
+  55/0, golden 12/0, path 719/0. Metal / Android not run.
+- Open: no GPU batch backend for the map grid queue (findPath mixes A*, HPA*, composite and string pulling;
+  GpuCellSearch covers the searches inside it); gameplay movers still call findPath directly.

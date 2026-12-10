@@ -18,6 +18,7 @@
 #include "engine/nav/CellHpa.h"
 #include "engine/nav/CellClusterHpa.h"
 #include "engine/nav/CellFlowField.h"
+#include "engine/nav/PathRequestQueue.h"
 #include "Surface.h"
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
@@ -81,6 +82,20 @@ struct MapPathTelemetry {
     std::vector<int> recentCellIds,lastHpaClusterIds;
     uint8_t lastHpaLayer=0;
 };
+// A findPath request (exact endpoints and options): the key of the map grid's path request queue.
+struct MapPathKey {
+    int64_t from[3]{}, to[3]{};
+    int32_t maxNodes = 40000;
+    uint8_t layer = 0, clearance = 0, soft = 0;
+    bool operator<(const MapPathKey& o) const {
+        for (int i = 0; i < 3; ++i) { if (from[i] != o.from[i]) return from[i] < o.from[i]; if (to[i] != o.to[i]) return to[i] < o.to[i]; }
+        if (maxNodes != o.maxNodes) return maxNodes < o.maxNodes;
+        if (layer != o.layer) return layer < o.layer;
+        if (clearance != o.clearance) return clearance < o.clearance;
+        return soft < o.soft;
+    }
+};
+
 struct MapGrid {
     int w = 0, h = 0;
     // Planet maps (world block): the cube-sphere faces of every body stacked as rows (Surface.h). Null on flat
@@ -160,12 +175,34 @@ struct MapGrid {
         ++flowStamp_;
         std::fill(flowClusterStamp_.begin(),flowClusterStamp_.end(),flowStamp_);
     }
-    void invalidatePathing() { clearanceDirty = true; for (auto& G : hpa_) { std::fill(G.dirty.begin(), G.dirty.end(), uint8_t(1)); G.anyDirty = true; } for (auto& n : nav_) n.mesh.markAllDirty(); hybrid_.clear(); }   // after loading a save
+    void invalidatePathing() { pathRequests_.clearCache(); clearanceDirty = true; for (auto& G : hpa_) { std::fill(G.dirty.begin(), G.dirty.end(), uint8_t(1)); G.anyDirty = true; } for (auto& n : nav_) n.mesh.markAllDirty(); hybrid_.clear(); }   // after loading a save
     bool areaBuildable(int x0, int y0, int fw, int fh) const;  // ground, no-build-free, unblocked, flat
     // clearance: cells needed around the path for a body of that size (0 = any walkable cell); narrower
     // cells cost more instead of being forbidden. soft: also route around cells marked in `soft`.
     bool findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes = 40000, int clearance = 0, bool soft = false);
     void updateClearance();
+    // Path requests (NAV PathRequestQueue): many callers ask at once, servePathRequests(tick) answers them by
+    // priority (with aging) within a per-tick budget of findPath calls and serves repeats from a cache that is valid
+    // for the grid stamp it was filled at (any block / cellChanged / reload drops it), so a completion equals a direct
+    // findPath on the same tick bit for bit. Soft requests (they read per-tick ally cells) are never cached. The
+    // queue is a runtime service, not simulation state: a loaded save starts with an empty queue.
+    using PathRequests = nav::PathRequestQueue<MapPathKey, std::vector<Vec3>>;
+    uint32_t requestPath(Vec3 from, Vec3 to, uint8_t layer, int32_t priority, uint64_t tick, int maxNodes = 40000, int clearance = 0, bool soft = false) {
+        MapPathKey k;
+        k.from[0] = from.x.raw; k.from[1] = from.y.raw; k.from[2] = from.z.raw;
+        k.to[0] = to.x.raw; k.to[1] = to.y.raw; k.to[2] = to.z.raw;
+        k.maxNodes = maxNodes; k.layer = layer; k.clearance = uint8_t(std::clamp(clearance, 0, 255)); k.soft = soft ? 1 : 0;
+        return pathRequests_.submit(k, priority, tick, !soft);
+    }
+    std::vector<PathRequests::Completion> servePathRequests(uint64_t tick) {
+        return pathRequests_.tick(tick, flowStamp_, [&](const MapPathKey& k, std::vector<Vec3>& out, uint32_t& work) {
+            work = 1;
+            const Vec3 a{Fixed::fromRaw(k.from[0]), Fixed::fromRaw(k.from[1]), Fixed::fromRaw(k.from[2])};
+            const Vec3 b{Fixed::fromRaw(k.to[0]), Fixed::fromRaw(k.to[1]), Fixed::fromRaw(k.to[2])};
+            return findPath(a, b, k.layer, out, k.maxNodes, k.clearance, k.soft != 0);
+        });
+    }
+    PathRequests& pathRequests() { return pathRequests_; }
     bool stepAllowed(int cx, int cy, int nx, int ny, uint8_t layer) const { return stepOk(cx, cy, nx, ny, layer); }
     void prepareHpa(uint8_t layer) { if (bigMap()) hpaRefresh(hpaFor(layer)); } // build at load, not mid-match
     // Big maps (w*h >= hpaMinCells): long paths go through the HPA* graph and are refined with A*.
@@ -328,6 +365,7 @@ private:
     HpaGraph& hpaFor(uint8_t layer);
     void hpaRefresh(HpaGraph& G);
     std::vector<HpaGraph> hpa_;
+    PathRequests pathRequests_;          // requestPath / servePathRequests
     nav::CellSearchScratch cellSearch_;   // NAV cellAStar state, reused across searches
 };
 

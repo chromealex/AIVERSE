@@ -56,6 +56,7 @@
     "engine/nav/NavMeshGeneration.h",
     "engine/nav/OffMeshLinks.h",
     "engine/nav/PathCorridor.h",
+    "engine/nav/PathRequestQueue.h",
     "engine/nav/PathScheduler.h",
     "engine/nav/Steering.h",
     "engine/nav/VolumeNavigation.h",

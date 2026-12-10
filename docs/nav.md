@@ -28,7 +28,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
 | multi-agent paths: cooperative A*, conflict-based search (CBS) | `MultiAgentPaths.h` | `GpuNavGroups.h` (pair conflicts), `GpuGridNavigation.h` (heuristic fields) |
-| path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h` | `GpuGridPathQueries.h` kernel AStar as the batch backend |
+| path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h`, `PathRequestQueue.h` (whole searches of any caller, e.g. the map grid) | `GpuGridPathQueries.h` kernel AStar as the batch backend |
 | volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
@@ -195,6 +195,14 @@ priority, tick)`, `cancel`, `setPriority`) and answers them in `tick(tick)`:
 GPU: `takeBatch(tick, max, hits)` hands the next requests in the same order to a batch backend (the AStar kernel of
 `GpuGridPathQueries.h`, one thread per request) and `finishBatch` records each result; the completions equal the CPU
 scheduler's (`tests/render/nav_gpu_scheduler_fixture.h`). Verify: `aiverse_nav_scheduler_tests`.
+
+Searches that run whole (not resumable) use `PathRequestQueue<Key, Result>` (`PathRequestQueue.h`): the same order
+(priority with aging, submit tick, id), a budget of caller work units per tick (the first search of a tick always
+runs) and a cache valid for the world version it was filled at. The map grid uses it: `MapGrid::requestPath(from, to,
+layer, priority, tick, maxNodes, clearance, soft)` queues a `findPath`, `servePathRequests(tick)` answers by priority
+with `budgetPerTick` findPath calls per tick (`pathRequests().configure(...)`), repeats come from the cache, which the
+grid stamp invalidates on any `block` / `cellChanged` / reload, so every completion equals a direct `findPath` at that
+tick. Soft requests are never cached. Verify: `aiverse_tests map_path_requests`.
 
 ## Navigation mesh (`NavMesh.h`)
 
