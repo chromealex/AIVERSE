@@ -125,7 +125,7 @@ Face order and basis (cubemap convention). A face point is `n + u * s' + v * t'`
     `MapGrid::block` / `cellChanged` mark the touched clusters dirty, the next query rebuilds their borders and the
     clusters on both sides (pure function of the grid, never hashed). Goals inside obstacles are routed to the nearest
     free cell (no node-budget exhaustion on "walk up to a building" queries).
-- **Flow fields** (opt-in, `movement.flowField`; docs/pathfinding.md) work on planets too: full fields on small bodies,
+- **Flow fields** (opt-in, `movement.flowField`; docs/nav.md) work on planets too: full fields on small bodies,
   hierarchical over the planet HPA* graph on big ones; fields never extend to other bodies.
 - **Vision.** `Vision.cpp` (`visionSphereRef` = the definition): cells within sight (offset walk across seams), 3D sight
   line sampled once per cell against the ground radius + blockers → hills and the horizon hide; air/orbit units see

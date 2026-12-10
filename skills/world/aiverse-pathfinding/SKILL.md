@@ -11,9 +11,9 @@ Resolve paths relative to the engine root. Read `libraries/catalog.json`,
 ## Select and integrate
 
 - Layer: **simulation**. Current coverage: Existing pathfinding and flow fields.
-- Read `docs/pathfinding.md` as the current API authority. No Lua implementation is required.
+- Read `docs/nav.md` as the current API authority. No Lua implementation is required.
 - Engine algorithms live in the NAV library (`engine/nav`, `aiverse::nav`); load the `aiverse-nav` skill before adding or changing a search, flow field, funnel or avoidance solver.
-- Any-angle paths: rules or map `movement.pathfinding: "navmesh"` (flat maps) uses the genre-independent `engine/nav` mesh (`docs/navmesh.md`); grid A*/HPA* stay the fallback and the default.
+- Any-angle paths: rules or map `movement.pathfinding: "navmesh"` (flat maps) uses the genre-independent `engine/nav` mesh (`docs/nav.md`); grid A*/HPA* stay the fallback and the default.
 - Big or mixed maps: `movement.pathfinding: "hybrid"` (HPA* cluster graph, navmesh in open clusters, grid A* in maze clusters, flow fields on the same graph). Measure a map with `aiverse_headless --bench-nav N` before choosing.
 - Reuse movement commands; do not move entities from view scripts. Test blocked goals, arrival and planets separately.
 - Use the existing C++ engine API documented in the source above. This reference entry is not a standalone library target.

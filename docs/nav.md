@@ -1,12 +1,33 @@
 # NAV — pathfinding and navigation library (`engine/nav`)
 
 NAV is the engine's one pathfinding and navigation library: `engine/nav`, namespace `aiverse::nav`, built on SPATIUM
-(`engine/spatial`, spatial structures and queries only). It is integer / Q47.16 fixed-point code with fixed iteration
-orders and tie breaks, so every result is the same on every machine of a match. Every algorithm has a GPU twin
-(Vulkan, OpenGL ES and Metal from one shader body) that is checked against the CPU bit for bit.
+(`engine/spatial`, spatial structures and queries only). It knows no game genre: callers describe walkability (cells,
+graphs, spans, circles) and NAV does the rest. It is integer / Q47.16 fixed-point code with fixed iteration orders and
+tie breaks, so every result is the same on every machine of a match. Every algorithm has a GPU twin (Vulkan, OpenGL ES
+and Metal from one shader body) that is checked against the CPU bit for bit (`aiverse_nav_gpu_vulkan`,
+`aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`).
 
-Game rules (`movement.pathfinding`) are in [pathfinding.md](pathfinding.md); the rectangle navigation mesh is in
-[navmesh.md](navmesh.md). This page covers the NAV stage 2 capabilities.
+## Algorithms
+
+| algorithm | header | GPU twin |
+|---|---|---|
+| best-first search loop (shared open set, settle/expand) | `BestFirstSearch.h` | - |
+| graph A* / Dijkstra / flow, hierarchy, region cache | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` | `GpuGraphSearch.h` |
+| grid integer Dijkstra, flow fields, A*, HPA*, sliced A* | `GridPathfinding.h` | `GpuGridNavigation.h` |
+| JPS | `GridJumpPoint.h` | `GpuGridPathQueries.h` |
+| Theta*, grid line of sight, string pulling | `GridAnyAngle.h`, `GridLineOfSight.h` | `GpuGridPathQueries.h` |
+| bidirectional A* | `BidirectionalSearch.h` | `GpuGridPathQueries.h` |
+| LPA* / D* Lite | `IncrementalPath.h` | `GpuGridPathQueries.h` |
+| ORCA avoidance | `Orca.h` | `GpuOrca.h` |
+| navigation mesh + funnel | `NavMesh.h` | `GpuNavFunnel.h` |
+| navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
+| off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
+| corridor following, steering, smoothing | `PathCorridor.h`, `Steering.h` | `GpuNavCorridor.h` |
+| circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
+| cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
+
+Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
+(`libraries/.../bots`), TerraWeave Caverns (3D cave graphs) and building circulation.
 
 ## Off-mesh links in every search
 
@@ -105,6 +126,231 @@ Everything is computed on fixed tables (`CircleTables`, one slot per candidate),
 `GpuCircleNavigation.h` fills the same tables bit for bit (Q47.16, CORDIC atan2 in turns as `fxAtan2Turns`);
 `CircleNavigation::route(tables)` searches tables read back from the GPU, or pack the graph with `withLinks` for the
 GPU graph twin (`GpuGraphSearch.h`).
+
+## Navigation mesh (`NavMesh.h`)
+
+One header, Fixed / integer math only. Walkability comes from a `nav::Source` (columns of walkable spans and the links
+between neighbouring spans): the game map grid feeds passable cells of a path layer, the bots library feeds supported
+floor spans from AABB collision, `NavMeshGeneration.h` builds the mesh from level triangles. Entry points:
+`nav::Mesh::build`, `refresh`, `findPath`, `findRoute` (with off-mesh links).
+
+### Model
+
+- **Columns and spans.** The world is a raster of `width x depth` columns (`Config::cell` world units, corner at
+  `originX/originZ`). `Source::spans(x, z)` lists the walkable surfaces of a column (ascending height, stacked floors
+  allowed, an `area` class each). `Source::link(x0, z0, i, x1, z1, j)` says whether an agent crosses between span `i`
+  and span `j` of an orthogonal neighbour; it must be symmetric.
+- **Rectangles.** Linked spans of one area (and one height with `flat`) merge greedily (+x, then whole rows along +z)
+  into rectangles. Rectangles never cross `tile` borders (default 32), so a change rebuilds only its tiles.
+  Every point of a rectangle is walkable and every straight line inside it is too.
+- **Portals.** For every side of a rectangle: runs of linked crossings to one neighbour rectangle. Each end records
+  whether a wall touches that corner (`solid`) and on which side the wall continues (`pushLo/pushHi`).
+- **Tile classes.** With `Config::maxRectRatio` > 0 a tile whose merge gives more than that many rectangles per span
+  is *coarse* (a maze: rectangles shrink to cells and buy nothing): it keeps no rectangles, `coarseAt(x, z)` reports
+  it and callers route through it with their own solver (the map grid's hybrid: grid A*). The class is a pure function of the
+  tile, so it changes with the tile on refresh. `tileInfo(i)` gives spans / merged rectangles / class per tile.
+- **Ids.** Rectangle ids are dense in tile order and stay valid until a refresh rebuilds tiles; `digest()` hashes the
+  content (tests compare incremental refreshes with fresh builds).
+
+### Queries
+
+`findPath(from, to, Query, out, corridor)` returns `from, corners..., to`:
+
+1. `locate` both points (column, then the span nearest in height within `yTolerance`).
+2. A* over rectangles; the cost to enter a neighbour is the distance to the portal's crossing point (where the straight
+   line to the goal meets the portal, clamped to it), scaled by `areaCost[area]`; heuristic = straight distance.
+   `maxVisits` bounds the rectangles expanded. Ties by rectangle id.
+3. Funnel (string pulling) over the portals of the corridor; portals shrink by `margin` at wall corners (never past
+   their middle). Corners that would run along a portal line over a wall stretch step off it by up to half a cell,
+   checked exactly against the corridor rectangles.
+
+False: a point off the mesh, no connection, or the budget ran out. Callers keep their own fallback (the map grid: grid A*).
+
+`Query::bestCorridor = true` replaces step 2 with A* over portal points (both shrunk ends and the middle of every
+portal): it picks the corridor more reliably (paths a few % shorter than the default search and than string-pulled
+grid paths) at about grid speed in open areas, but it is slow in mazes (many tiny portals), so it is off by default.
+
+### Updates
+
+`markDirty(x0, z0, x1, z1)` marks the columns whose spans or links may have changed (include the ring of columns whose
+links to them change); `refresh(source)` rebuilds the dirty tiles and the portals of their 3x3 tile neighbourhood.
+`locate` / `findPath` refuse a dirty mesh, so callers refresh first (the map grid does it in `MapGrid::navFor`).
+
+### Determinism and limits
+
+- Fixed math, fixed iteration order, ties by ids; results are a pure function of the source (refresh == build).
+  Meshes are derived data: never hash or save them, rebuild from the same source.
+- Rectangular cells only: no slopes inside a span, no triangle-collision import, no streaming between separately built
+  regions. Off-mesh links (jumps, ladders, doors, teleports): `Mesh::setLinks` + `Mesh::findRoute`. Corner clearance is a margin, not an erosion of the walkable area:
+  narrow passages stay open and a path may graze a wall corner it does not turn at.
+- `maxSpans` (default 2^24) fails a build explicitly instead of truncating it.
+- Measured on a VM with random obstacles: 256x256 build 4 ms, 1024x1024 build 86 ms, refresh after a 3x3 change 0.3 ms,
+  query 0.05 ms (256²) / 0.7 ms (1024²). Unreachable goals cost a search of the whole connected region (no component
+  labels: they would make every refresh global).
+
+### Mesh, grid or hybrid on game maps (measured)
+
+`aiverse_headless --project DIR --map maps/X.json --bench-nav N [--bench-clear C] [--bench-ratio R]` runs the same N
+random ground queries with `grid`, `navmesh` and `hybrid` (time for found / unreachable goals, waypoints, length) and,
+per 16x16 tile, times paths inside the tile with grid A* and with the rectangles, bucketed by rectangles per cell.
+VM, 2026-11 (numbers are wall clock, diagnostics only):
+
+| map | grid (A*/HPA* + string pulling) | navmesh | hybrid |
+|---|---|---|---|
+| template maps 48x36..64x48 | 0.006-0.05 ms | 2-4x faster; length -1..+4% | about grid; fewer waypoints |
+| mixed 256² (plain, city, caves, maze) | 0.30 ms | 0.21 ms, -1.7% length | 0.24 ms (-19%) |
+| mixed 1024² | 3.2 ms | 5.7 ms | 3.3 ms |
+| heightfield 1024² (`mapgen.py --big`) | 1.06 ms | 15 ms (slopes cut the map into thousands of rectangles) | 1.22 ms, -1% length, -38% waypoints |
+
+Per tile: rectangles answer 3x faster than grid A* below ~0.10 rectangles per cell; from ~0.20 grid A* is 2-7x
+faster (mazes, caves). Hence `movement.hybrid.mazeRatio` defaults to 0.15. Summary: `navmesh` for small and medium
+open maps; `hybrid` for big or mixed maps (it never falls far behind the grid and keeps the navmesh where it wins);
+`grid` stays the default.
+
+
+
+### Building circulation
+
+nav::Mesh now has integrated off-mesh links (`Mesh::setLinks`, `Mesh::findRoute`, NAV stage 2); the building bridge keeps its own room-graph policy (lifts, stair movers) on top of findPath:
+engine/buildings/BuildingNavMeshBridge.h resolves building StructureGraph
+stairs/lift edges onto actual current nav polygon IDs and uses native
+findPath for horizontal room legs. Stair actions include physical step
+waypoints; lift edges need explicit asynchronous boarding/ride actions.
+Links become stale after NavMesh::refresh, and dynamic platform collider
+changes mark dirty native mesh tiles. See docs/building-runtime-circulation.md.
+
+Tests: `navmesh_core_*` and the map-grid tests `navmesh_rts_*` in `tests/tests_navmesh.inc`; bots library:
+`aiverse_library_navmesh_tests`.
+
+## Game map grid (`engine/game/MapGrid`)
+
+`game::MapGrid` is the engine's shared cell map (flat maps and cube-sphere planets) for every game that moves entities
+on cells; its path queries (`findPath`, flow fields) run on NAV. Configuration keys are in docs/game-format.md
+"Movement and bodies".
+
+### Grid rules
+
+Costs are 10 per straight and 14 per diagonal step; a diagonal is legal only when both orthogonal detours are (no
+corner cutting). Passability is per path layer (an entity type's move layer + slope class on heightfields); bodies
+larger than half a cell pay a clearance penalty in tight cells (A* only). Flat maps and planets (cube-sphere faces
+stacked in one grid, `Surface.h`) share the same rules: on planets the 8 neighbours come from the surface's neighbour
+table, so face seams and cube corners (7 neighbours) are ordinary steps.
+
+Every search loop runs on NAV's shared `engine/nav/BestFirstSearch.h`: the grid keeps its cost model, heuristics and
+labels; the open set and the settle/expand loop are NAV's, with the exact pop order of the former priority queues, so
+paths and replays are unchanged (golden test `nav_path_search_migration_golden`).
+
+| what | where | used for |
+|---|---|---|
+| A* | `MapGrid::astarCells` (flat), `astarSphere` (planets) | every short path; long paths on small maps; refinement of HPA* routes |
+| HPA* | `MapHpa.cpp` (flat, maps >= 256x256), `MapHpaSphere.cpp` (planet bodies >= 65,536 cells) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
+| flow fields | `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
+| navigation mesh | `engine/nav/NavMesh.h`, `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one entity's path on flat maps, any angle ("Navigation mesh" above) |
+| hybrid | `MapGrid::hybridPath` (HPA* graph + navmesh / grid per cluster) | opt-in `movement.pathfinding: "hybrid"`: big or mixed flat maps; flow fields on the same cluster graph |
+
+`MapGrid::findPath` picks A* or HPA* (string pulling on top). Flow fields are opt-in per game or map
+(docs/game-format.md "Movement and bodies"); without `movement.flowField` nothing changes.
+
+The grid's own A*, HPA* and flow-field code in `engine/game` predates NAV and is specialised to the grid's step rules
+(cliff levels, ramps, clearance, planet seams). It is scheduled to move into NAV behind a grid-source interface, as the
+navigation mesh already did.
+
+### Navigation mesh mode (`movement.pathfinding: "navmesh"`)
+
+`MapGrid::findPath` first asks the layer's navigation mesh (flat maps, goal passable, not a surround-allies search):
+
+- **Source.** `GridNavSource` in `MapGrid.cpp`: a cell is a span when `passable(x, y, layer)`; two orthogonal cells link
+  when `canStep` allows both directions (cliff levels, ramps, slope classes). The mesh itself (`engine/nav`) knows no
+  game types; other users feed the same mesh from AABB collision or generated geometry.
+- **Mesh.** Linked cells merge greedily into rectangles inside 32x32 tiles; portals between rectangles mark wall
+  corners. One mesh per path layer, built at match start (`prepareNavMesh`), derived like HPA* (never hashed).
+- **Updates.** `block` / `cellChanged` mark the touched tiles (plus a one-cell ring) dirty; the next query rebuilds only
+  those tiles and the portals around them. The result equals a fresh build (tested), so saves (`invalidatePathing`)
+  and incremental play agree.
+- **Search.** A* over rectangles (crossing point of each portal = where the straight line to the goal meets it,
+  clamped), then a funnel; corners keep `0.5 * (1 + clearance)` from wall corners along portals and step off walls
+  that run along a portal line. `maxNodes` bounds the rectangles expanded.
+- **Fallback.** Start or goal off the mesh, no connection within the budget, `soft` paths: the grid search runs as
+  before, so unreachable goals still end at the closest reachable cell. `MapGrid::navStats` counts answers / fallbacks.
+- **Measured** (`engine/nav` alone, VM, random obstacles): 256x256 build 4 ms, 1024x1024 build 86 ms, rebuild after a
+  3x3 structure 0.3 ms, path query 0.05 ms (256²) / 0.7 ms (1024²); paths ~7% shorter than octile grid paths and about
+  as long as the string-pulled grid paths. Mode comparison: "Mesh, grid or hybrid on game maps" above.
+
+### Hybrid mode (`movement.pathfinding: "hybrid"`)
+
+One graph, a solver per area:
+
+- **Graph.** The HPA* clusters (16x16) with their border entrances and integer intra-cluster costs are the portal graph
+  of the whole map - at any map size, not only from 256x256. Long routes are searched on it with exact grid costs, so
+  costs of different solvers never mix.
+- **Solver per cluster.** The navmesh uses tiles = clusters with `maxRectRatio = movement.hybrid.mazeRatio` (default
+  0.15): open clusters keep rectangles, maze clusters get none and are left to grid A*. Classes are a pure function of
+  the cluster's cells and change with them (structures, digging).
+- **Trips.** Within 2 clusters: the navmesh when both ends are in open clusters, else the grid search. Longer: the HPA*
+  route (`hpaRoute`), each leg refined by its cluster's solver (navmesh corners or A* cells), the joined polyline
+  string-pulled with the grid line test (look-ahead 48). No route on the graph = unreachable: the grid search does not
+  repeat HPA*, it only finds the closest reachable cell.
+- **Flow fields.** `flowHierFor` is true on every hybrid map (`flatHierarchy`): fields use the same cluster graph
+  (hierarchical values, clusters computed lazily) instead of whole-map Dijkstra on small maps.
+- **Keys.** `movement.hybrid.mazeRatio` (rules or map, 0.01..1). `--bench-nav` / `--bench-ratio` measure a map.
+
+### Flow fields
+
+- **Key and sharing.** One `FlowField` per (goal cell, goal-area radius in cells, path layer, clearance class); every entity
+  of the group move follows it. The goal area (all passable cells within the radius: `0.3 + spread * sqrt(entities)` world
+  units) is what spreads a crowd over the target instead of piling it onto one cell.
+- **Integration values** = integer cost from a cell to the goal area under exactly the A* step rules (a backward
+  Dijkstra: step v -> u legal iff A* could take it). Followers take the steepest strictly-decreasing neighbour, so a
+  descent always ends in the goal area and never cuts a corner.
+- **Small maps / bodies:** one Dijkstra over the whole grid (with the A* clearance penalty), lazily cached directions.
+- **HPA* maps / bodies (hierarchical):** a resumable reverse Dijkstra over the HPA* entrance graph (the same graph and
+  intra-cluster costs as HPA*, flat or planet) gives each entrance its cost D to the goal area; a cluster's values are
+  a Dijkstra inside the cluster seeded with its entrances' D (and the goal cells it holds). Only clusters that followers
+  stand in or step into are computed, and the abstract search runs only as far as those need. Values are never below
+  the A* optimum and, snapping to entrances like HPA*, a few % above it on average.
+- **Invalidation.** `MapGrid::block` / `cellChanged` bump a grid stamp and the changed cluster's stamp; a field
+  revalidates on its next use: seeds are recomputed, the abstract D restarts, a cluster block is rebuilt only when its
+  cells changed or its seeds (entrance D) differ. Incremental results equal a full rebuild (tested).
+- **Cache.** Fields are derived data (never hashed: they are pure functions of the grid). Entities following a field
+  reference it each tick; unreferenced fields are evicted LRU beyond `maxFields` / `budgetMB`.
+- **Steering.** Every 10 ticks (staggered by entity index) and when its waypoint is reached, a follower samples the field:
+  the farthest cell of the descent it can see in a straight walkable line (doubling + bisection), or the goal itself
+  when close and visible; ORCA avoidance, separation and the yield rule work as for any path. A follower stuck on a field
+  re-samples it first (crowds clear by themselves) and falls back to its own A* path after repeated stalls; one pushed
+  into a cell that can't reach the goal falls back at once. Planet followers slide along walls on the face axes.
+
+#### Crowds (flow-field groups)
+
+- **Arrival contagion.** A follower settles (stops, `Mobile::flowArrived` = goal cell) when it reaches the goal point,
+  or when it touches an entity that already settled at the same goal while inside the settled disc
+  (1.3 x 0.53 x body diameter x sqrt(settled) + 2). A follower that is stuck or has circled the crowd for 20 s settles
+  wherever it touches it (up to twice the goal area); the first follower hovering 2 s in the goal area settles when the
+  goal point itself is taken. The crowd fills the area around the goal from the inside out instead of jamming.
+- **Pass-through.** Followers of the same field add no velocity obstacles for each other (they move the same way;
+  separation keeps bodies apart) and are dropped from the ORCA candidate list before sorting; settled entities are static
+  obstacles for followers still arriving and never take yield requests (others go around or settle against them).
+- **Cheaper avoidance:** separation and ORCA neighbour candidates come from a one-cell grid over the agents with a
+  partial sort (agent-mech, bit-identical to the spatial hash); flow followers additionally drop their own crowd from
+  the candidates before sorting.
+- **Blocked goals** (`movement.blockedGoals: "nearest"`, rules or map; off by default because it picks different cells
+  than the classic search): a path to a goal inside a structure / obstacle aims at the free cell around it nearest to
+  the start, instead of A* exploring the whole reachable area for the closest cell (chasing a building).
+
+#### Measured (VM, headless `--bench-group N --bench-flow on|off`, one group move across the map; `AIVERSE_BENCH_HIST=1`
+prints where the entities ended up)
+
+See the table in the agent-flowfield report / `docs/planets.md`. On flat 256² / 1024² and a faceSize-128 planet the
+move tick drops from hundreds or thousands of ms (one search per entity) to a few ms; total path time falls by 2-40x;
+the remaining tick cost is local avoidance in the crowd, not pathing.
+
+## Cave navigation (TerraWeave Caverns)
+
+The cave SDF is a geometry source, not another pathfinding algorithm: `CaveNavigationDataProvider`
+(`engine/world/TerraWeaveCavernsNavigationData.h`) samples clearance, support, water and area cost per agent profile;
+`CaveNavigationGridView` exposes a bounded 3D graph for the NAV graph searches (A*, hierarchy, flow, region cache) and
+`CaveSharedNavSource` feeds `nav::Mesh` for ground surfaces. Route following and steering are NAV ECS helpers
+(`CaveEcsRouteFollow.h`, `CaveEcsSteering.h`: motor-neutral, the project's movement system stays the only position
+writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md).
 
 ## Verify
 

@@ -336,7 +336,7 @@ Die Referenzdokumente sind auf Englisch. Die Übersicht, der Spiel-Assistent, de
 | [Genre-Pakete](docs/mechanics-packages.md) · [Bibliotheken](docs/libraries.md) | Mechaniken für jedes Genre |
 | [Assistent Spiel erstellen](docs/de/game-wizard.md) | wie aus Idee und Grafik ein fertiges Projekt wird |
 | [Scripting](docs/scripting.md) · [C++-Module](docs/native-modules.md) | wenn Daten nicht ausreichen |
-| [Terrain](docs/terrain.md) · [Planeten](docs/planets.md) · [Wegfindung](docs/pathfinding.md) | Welt und Bewegung |
+| [Terrain](docs/terrain.md) · [Planeten](docs/planets.md) · [Wegfindung](docs/nav.md) | Welt und Bewegung |
 | [Partikel](docs/particles.md) · [Modelle](docs/models.md) · [Shader Graph](docs/shader-graph.md) | Grafik |
 | [Meta-Spiel](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | Monetarisierung und Stores |
 | [FPS](docs/fps.md) · [Große Welten](docs/large-worlds.md) | FPS-Modul |

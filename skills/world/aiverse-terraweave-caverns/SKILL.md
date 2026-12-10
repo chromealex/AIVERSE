@@ -600,7 +600,7 @@ Read `engine/world/TerraWeaveCavernsNavigationData.h`,
 `engine/world/TerraWeaveCavernsNavigationPublication.h`,
 `engine/world/TerraWeaveCavernsPathRouter.h`,
 `engine/world/TerraWeaveCavernsRuntimeFrame.h`,
-`docs/pathfinding.md`,
+`docs/nav.md`,
 `skills/world/aiverse-pathfinding/SKILL.md`,
 and `docs/agent-handoffs/caverns-stage41-2026-11-24.md`.
 

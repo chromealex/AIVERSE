@@ -107,7 +107,7 @@ and rebuilt mesh in the host save envelope. Do not reuse future state after simu
 ## Automatic navmesh
 
 `buildNavMesh(collision, config)` samples the FPS world's authoritative AABB colliders into walkable floor spans and
-hands them to the genre-independent engine navigation mesh (`engine/nav`, docs/navmesh.md), which merges them into
+hands them to the genre-independent engine navigation mesh (`engine/nav`, docs/nav.md), which merges them into
 rectangular polygons with portals, adjacency and connected components; stacked floors stay separate layers. Floors
 and roofs supply horizontal surface candidates. The configured radius erodes edges and narrow passages; height
 rejects ceilings; stepHeight controls traversal between neighbouring levels. Exact rectangle-union support checks
@@ -136,7 +136,7 @@ silently using stale geometry. Meshes are derived immutable data, so saves rebui
 rather than retaining pointers. Host tools may export polygons with `navMeshJson` for inspection.
 
 This is a conservative raster polygon mesh for **horizontal AABB surfaces**, not a Recast triangle
-importer. The RTS module uses the same engine mesh over map cells (docs/pathfinding.md). Cell size controls accuracy; narrow legal passages may disappear if the resolution is too
+importer. The game map grid (`engine/game/MapGrid`) uses the same engine mesh over map cells (docs/nav.md). Cell size controls accuracy; narrow legal passages may disappear if the resolution is too
 coarse. Boundary strips smaller than one full cell are omitted. Slopes, triangle collision, jumping,
 climbing, off-mesh links and streaming connections between independently baked regions are not yet
 implemented. Do not claim those capabilities based on the word navmesh.

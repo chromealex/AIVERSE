@@ -2327,13 +2327,13 @@
       "id": "navigation",
       "name": "Навигация и толпы",
       "nameEn": "Navigation and crowds",
-      "doc": "docs/pathfinding.md",
+      "doc": "docs/nav.md",
       "core": true,
-      "article": "docs/pathfinding.md",
-      "tagline": "Пути для одного юнита и для армии",
-      "taglineEn": "Paths for one unit and for an army",
-      "essence": "A*, HPA*, навигационная сетка и поля потоков на целых числах: один и тот же результат на каждой машине матча.",
-      "essenceEn": "A*, HPA*, a navigation mesh and flow fields in integer maths: the same result on every machine in a match.",
+      "article": "docs/nav.md",
+      "tagline": "Пути для одного агента и для целой толпы",
+      "taglineEn": "Paths for one agent and for a whole crowd",
+      "essence": "Библиотека NAV: A*, HPA*, JPS, Theta*, навигационная сетка, поля потоков, круги и многое другое на целых числах, без привязки к жанру, с двойниками на GPU: один и тот же результат на каждой машине.",
+      "essenceEn": "The NAV library: A*, HPA*, JPS, Theta*, a navigation mesh, flow fields, circles and more in integer maths, independent of any genre, with GPU twins: the same result on every machine.",
       "includes": [
         {
           "name": "A* и HPA*",
@@ -2343,9 +2343,9 @@
         },
         {
           "name": "Навигационная сетка",
-          "text": "Клетки сливаются в прямоугольники с порталами, путь идёт под любым углом. После постройки здания пересобираются только затронутые тайлы.",
+          "text": "Клетки сливаются в прямоугольники с порталами, путь идёт под любым углом. После изменения мира пересобираются только затронутые тайлы.",
           "nameEn": "Navigation mesh",
-          "textEn": "Cells merge into rectangles with portals, paths run at any angle. A new building rebuilds only the tiles it touches."
+          "textEn": "Cells merge into rectangles with portals, paths run at any angle. A change in the world rebuilds only the tiles it touches."
         },
         {
           "name": "Гибридный режим",
@@ -2355,32 +2355,32 @@
         },
         {
           "name": "Поля потоков",
-          "text": "Одно общее поле на группу: тысяча юнитов идёт к цели без тысячи поисков пути.",
+          "text": "Одно общее поле на группу: тысяча агентов идёт к цели без тысячи поисков пути.",
           "nameEn": "Flow fields",
-          "textEn": "One shared field per group: a thousand units walk to a goal without a thousand path searches."
+          "textEn": "One shared field per group: a thousand agents walk to a goal without a thousand path searches."
         },
         {
           "name": "Толпы",
-          "text": "ORCA-уклонение, расталкивание и правило уступать дорогу; пришедшие юниты стоят, не мешая проходу.",
+          "text": "ORCA-уклонение, расталкивание и правило уступать дорогу; пришедшие агенты стоят, не мешая проходу.",
           "nameEn": "Crowds",
-          "textEn": "ORCA avoidance, separation and a yield rule; units that arrived stand aside instead of blocking the way."
+          "textEn": "ORCA avoidance, separation and a yield rule; agents that arrived stand aside instead of blocking the way."
         },
         {
-          "name": "Боты FPS",
+          "name": "Сетка из коллизий уровня",
           "text": "Та же сетка строится из коллизий уровня: этажи, лестницы, проходы под ростом агента.",
-          "nameEn": "FPS bots",
+          "nameEn": "Mesh from level collision",
           "textEn": "The same mesh is built from level collision: floors, stairs and passages sized to the agent."
         }
       ],
       "enables": [
-        "Водить армии из тысяч юнитов по картам до 2048².",
-        "Выбрать решатель на игру или карту одним ключом movement.pathfinding.",
-        "Строить и копать посреди матча: пути обновляются сами."
+        "Водить тысячи агентов по картам до 2048².",
+        "Выбрать алгоритм на игру или карту одним ключом movement.pathfinding.",
+        "Менять мир на ходу: пути обновляются сами."
       ],
       "enablesEn": [
-        "Move armies of thousands of units over maps up to 2048².",
-        "Pick the solver per game or map with one key, movement.pathfinding.",
-        "Build and dig mid-match: paths update by themselves."
+        "Move thousands of agents over maps up to 2048².",
+        "Pick the algorithm per game or map with one key, movement.pathfinding.",
+        "Change the world at runtime: paths update by themselves."
       ],
       "cover": {
         "src": "docs/devlog/media/systems/navigation-flow-field.jpg",

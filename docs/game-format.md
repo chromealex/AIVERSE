@@ -280,7 +280,7 @@ any tag in `deficitDisables`).
 - Melee units (range < 2) attacking a target pick a free slot on a ring around it (slots by angle, claimed
   per target, ties by entity index) and path around allies already fighting instead of pushing into the front
   rank; ranged units stop and shoot. A group given an attack-move spreads into an arc whose flanks run ahead.
-- **Flow fields** (`movement.flowField`, off unless a game or map opts in; docs/pathfinding.md): big groups and
+- **Flow fields** (`movement.flowField`, off unless a game or map opts in; docs/nav.md): big groups and
   hordes share one integration field per goal area instead of one path search per unit.
 
   ```jsonc
@@ -298,7 +298,7 @@ any tag in `deficitDisables`).
   (attacking a building) end at the free cell around it nearest to the unit - much cheaper for hordes; different cells
   than the classic search, so it is opt-in (on in `templates/lastcolony/maps/horde_plain.json`).
 - `movement.pathfinding: "navmesh"` (rules or map, default `"grid"`): unit paths on flat maps come from the engine
-  navigation mesh (`engine/nav`, docs/navmesh.md): passable cells of each path layer merge into rectangles, A* runs over
+  navigation mesh (`engine/nav`, docs/nav.md): passable cells of each path layer merge into rectangles, A* runs over
   them and a funnel pulls the corridor into an any-angle path (fewer waypoints, ~7% shorter than 8-direction grid paths,
   cheap on 1024x1024 maps). Cliffs, ramps, slopes and structures are respected; searches it can't answer (start or goal
   off the mesh, unreachable goals, surround-allies paths) use the grid search as before. Planets keep the grid / HPA*.
@@ -308,7 +308,7 @@ any tag in `deficitDisables`).
   `movement.hybrid.mazeRatio` rectangles per cell, default 0.15: `"hybrid": {"mazeRatio": 0.15}`). Long trips follow
   the graph, legs use their cluster's solver, the result is string-pulled; flow fields use the same cluster graph.
   For big or mixed maps (cities, caves, mazes next to open land); measure a map with `aiverse_headless --bench-nav N`
-  (docs/navmesh.md § Which solver where).
+  (docs/nav.md "Mesh, grid or hybrid on game maps").
 - `movement.airOverRock: false` (default `true`): fliers are confined to open cells - ground and water - so they
   follow tunnels like everyone else instead of crossing undug rock and `#` (`MapGrid::airSolid`; their paths are
   searched like walkers', structures and units still don't block them). Dungeon games (`underlord`).

@@ -181,7 +181,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `graphs` | simulation / cpp-foundation | **A** | `engine/core/Graphs.h` |
 | `spatial` | simulation / engine-reference | **D** | `engine/game/GameCore.h` |
 | `grid` | simulation / cpp-foundation | **A** | `libraries/include/aiverselib/Grid.h` |
-| `navigation` | simulation / engine-reference | **D** | `docs/pathfinding.md` |
+| `navigation` | simulation / engine-reference | **D** | `docs/nav.md` |
 | `behavior` | simulation / cpp-foundation | **A** | `libraries/include/aiverselib/Behavior.h` |
 | `tasks` | simulation / cpp-foundation | **S** | `libraries/include/aiverselib/Tasks.h` |
 | `logistics` | simulation / cpp-foundation | **A** | `libraries/include/aiverselib/Logistics.h` |

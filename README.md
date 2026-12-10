@@ -334,7 +334,7 @@ Reference documents are in English. The overview, the game wizard, Unity migrati
 | [Genre packages](docs/mechanics-packages.md) · [Libraries](docs/libraries.md) | mechanics for any genre |
 | [Make a game wizard](docs/game-wizard.md) | how an idea plus art becomes a finished project |
 | [Scripting](docs/scripting.md) · [C++ modules](docs/native-modules.md) | when data isn't enough |
-| [Terrain](docs/terrain.md) · [Planets](docs/planets.md) · [Pathfinding](docs/pathfinding.md) | world and movement |
+| [Terrain](docs/terrain.md) · [Planets](docs/planets.md) · [Pathfinding](docs/nav.md) | world and movement |
 | [Particles](docs/particles.md) · [Models](docs/models.md) · [Shader Graph](docs/shader-graph.md) | visuals |
 | [Meta game](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | monetization and stores |
 | [FPS](docs/fps.md) · [Large worlds](docs/large-worlds.md) | FPS module |

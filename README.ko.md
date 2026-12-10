@@ -332,7 +332,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [장르 패키지](docs/mechanics-packages.md) · [라이브러리](docs/libraries.md) | 모든 장르를 위한 메커닉 |
 | ["게임 만들기" 마법사](docs/ko/game-wizard.md) | 아이디어와 아트가 완성된 프로젝트가 되는 과정 |
 | [스크립팅](docs/scripting.md) · [C++ 모듈](docs/native-modules.md) | 데이터로 부족할 때 |
-| [지형](docs/terrain.md) · [행성](docs/planets.md) · [길찾기](docs/pathfinding.md) | 월드와 이동 |
+| [지형](docs/terrain.md) · [행성](docs/planets.md) · [길찾기](docs/nav.md) | 월드와 이동 |
 | [파티클](docs/particles.md) · [모델](docs/models.md) · [Shader Graph](docs/shader-graph.md) | 비주얼 |
 | [메타 게임](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [플러그인](docs/plugins.md) | 수익화와 스토어 |
 | [FPS](docs/fps.md) · [대형 월드](docs/large-worlds.md) | FPS 모듈 |

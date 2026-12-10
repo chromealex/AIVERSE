@@ -8,8 +8,7 @@
     "docs/devlog/entries/2026-12-10-navigation-nav-library.json",
     "docs/devlog/systems.json",
     "docs/features/nav-library.json",
-    "docs/navmesh.md",
-    "docs/pathfinding.md",
+    "docs/nav.md",
     "engine/bots/voxelnav/VoxelNav.h",
     "engine/core/Graphs.h",
     "engine/game/Avoidance.cpp",
@@ -175,9 +174,9 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/pathfinding.md, docs/navmesh.md, devlog entry and roadmap updated.",
+      "note": "docs/nav.md, devlog entry and roadmap updated.",
       "evidence": [
-        "docs/pathfinding.md"
+        "docs/nav.md"
       ]
     },
     "publishing": {

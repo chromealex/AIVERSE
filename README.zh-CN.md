@@ -328,7 +328,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [类型包](docs/mechanics-packages.md) · [库](docs/libraries.md) | 适用于任何类型的机制 |
 | [“制作游戏”向导](docs/zh-CN/game-wizard.md) | 想法加美术如何变成完整项目 |
 | [脚本](docs/scripting.md) · [C++ 模块](docs/native-modules.md) | 当数据不够用时 |
-| [地形](docs/terrain.md) · [星球](docs/planets.md) · [寻路](docs/pathfinding.md) | 世界与移动 |
+| [地形](docs/terrain.md) · [星球](docs/planets.md) · [寻路](docs/nav.md) | 世界与移动 |
 | [粒子](docs/particles.md) · [模型](docs/models.md) · [Shader Graph](docs/shader-graph.md) | 画面 |
 | [元游戏](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [插件](docs/plugins.md) | 变现与商店 |
 | [FPS](docs/fps.md) · [大世界](docs/large-worlds.md) | FPS 模块 |

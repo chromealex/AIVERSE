@@ -1,4 +1,4 @@
-// Genre-independent navigation mesh (docs/navmesh.md). SPATIUM owns it since stage 45 (moved from engine/nav;
+// Genre-independent navigation mesh (docs/nav.md). SPATIUM owns it since stage 45 (moved from engine/nav;
 // engine/nav/NavMesh.h forwards, aiverse::nav names unchanged). Searches run on BestFirstSearch.h.
 //
 // A module describes walkability as a raster of columns on the XZ plane; every column holds zero or more walkable

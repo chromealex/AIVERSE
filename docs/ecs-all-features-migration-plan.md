@@ -63,7 +63,7 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 |---|---|---|---|
 | `spatial` | `engine/game/GameCore.h` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
 | `grid` | `libraries/include/aiverselib/Grid.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
-| `navigation` | `docs/pathfinding.md` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
+| `navigation` | `docs/nav.md` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
 | `navmesh` | `engine/bots/NavMesh.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `character-locomotion` | `engine/mechanics/Locomotion.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `zone-graph` | `engine/strategy/ZoneGraph.h` | ECS | Extract state+systems; preserve and reuse existing policy |

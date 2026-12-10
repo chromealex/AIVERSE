@@ -336,7 +336,7 @@ Os documentos de referência estão em inglês. A visão completa, o assistente 
 | [Pacotes de gênero](docs/mechanics-packages.md) · [Bibliotecas](docs/libraries.md) | mecânicas para qualquer gênero |
 | [Assistente Criar um jogo](docs/pt-BR/game-wizard.md) | como ideia e arte viram um projeto pronto |
 | [Scripting](docs/scripting.md) · [Módulos C++](docs/native-modules.md) | quando os dados não bastam |
-| [Terreno](docs/terrain.md) · [Planetas](docs/planets.md) · [Pathfinding](docs/pathfinding.md) | mundo e movimento |
+| [Terreno](docs/terrain.md) · [Planetas](docs/planets.md) · [Pathfinding](docs/nav.md) | mundo e movimento |
 | [Partículas](docs/particles.md) · [Modelos](docs/models.md) · [Shader Graph](docs/shader-graph.md) | visual |
 | [Meta](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | monetização e lojas |
 | [FPS](docs/fps.md) · [Mundos grandes](docs/large-worlds.md) | módulo FPS |

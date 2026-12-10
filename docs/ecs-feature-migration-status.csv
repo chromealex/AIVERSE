@@ -5,7 +5,7 @@ feature_id,catalog_layer,catalog_status,target_class,source_path,migration_statu
 "graphs","simulation","cpp-foundation","A","engine/core/Graphs.h","algorithm-keep","","","","","","","","","Reuse policy via ECS systems, never duplicate"
 "spatial","simulation","engine-reference","D","modules/rts/RtsModule.h","derived-resource-audit","","","","","","","","","Document derived invalidation and world resource adapter"
 "grid","simulation","cpp-foundation","A","libraries/include/aiverselib/Grid.h","algorithm-keep","","","","","","","","","Reuse policy via ECS systems, never duplicate"
-"navigation","simulation","engine-reference","D","docs/pathfinding.md","derived-resource-audit","","","","","","","","","Document derived invalidation and world resource adapter"
+"navigation","simulation","engine-reference","D","docs/nav.md","derived-resource-audit","","","","","","","","","Document derived invalidation and world resource adapter"
 "behavior","simulation","cpp-foundation","A","libraries/include/aiverselib/Behavior.h","algorithm-keep","","","","","","","","","Reuse policy via ECS systems, never duplicate"
 "tasks","simulation","cpp-foundation","S","libraries/include/aiverselib/Tasks.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
 "logistics","simulation","cpp-foundation","A","libraries/include/aiverselib/Logistics.h","algorithm-keep","","","","","","","","","Reuse policy via ECS systems, never duplicate"

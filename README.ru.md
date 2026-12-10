@@ -332,7 +332,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [Жанровые пакеты](docs/mechanics-packages.md) · [Библиотеки](docs/libraries.md) | механики для любого жанра |
 | [Мастер «Сделать игру»](docs/ru/game-wizard.md) | как из идеи и арта получается готовый проект |
 | [Скриптинг](docs/scripting.md) · [C++-модули](docs/native-modules.md) | когда данных не хватает |
-| [Ландшафт](docs/terrain.md) · [Планеты](docs/planets.md) · [Поиск пути](docs/pathfinding.md) | мир и движение |
+| [Ландшафт](docs/terrain.md) · [Планеты](docs/planets.md) · [Поиск пути](docs/nav.md) | мир и движение |
 | [Частицы](docs/particles.md) · [Модели](docs/models.md) · [Shader Graph](docs/shader-graph.md) | картинка |
 | [Мета-игра](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Плагины](docs/plugins.md) | монетизация и сторы |
 | [FPS](docs/fps.md) · [Большие миры](docs/large-worlds.md) | FPS-модуль |

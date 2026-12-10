@@ -4991,7 +4991,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "docs/pathfinding.md",
+      "source": "docs/nav.md",
       "keywords": [],
       "contentPackages": []
     },

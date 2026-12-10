@@ -204,7 +204,7 @@ static int benchPaths(Simulation& sim, const Args& a) {
     return 0;
 }
 
-// Path mode comparison (docs/navmesh.md): the same random ground queries with grid A* / HPA*, the navmesh and the
+// Path mode comparison (docs/nav.md): the same random ground queries with grid A* / HPA*, the navmesh and the
 // hybrid; then, per 16x16 tile, which solver answers paths inside the tile faster, bucketed by the tile's
 // rectangles-per-cell ratio (what movement.hybrid.mazeRatio thresholds). Wall-clock numbers: diagnostics only.
 static int benchNav(Simulation& sim, const Args& a) {

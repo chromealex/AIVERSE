@@ -12,8 +12,6 @@
     "docs/devlog/systems.json",
     "docs/features/nav-stage2.json",
     "docs/nav.md",
-    "docs/navmesh.md",
-    "docs/pathfinding.md",
     "engine/nav/BidirectionalSearch.h",
     "engine/nav/CircleNavigation.h",
     "engine/nav/GpuCircleNavigation.h",
@@ -153,7 +151,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/nav.md, pathfinding.md, navmesh.md, devlog entry and roadmap.",
+      "note": "docs/nav.md (pathfinding and navmesh pages folded in), devlog entry and roadmap.",
       "evidence": [
         "docs/nav.md"
       ]

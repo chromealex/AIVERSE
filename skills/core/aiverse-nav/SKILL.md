@@ -6,7 +6,7 @@ description: Use the AIVERSE NAV library (engine/nav) for path search, grid/grap
 
 NAV is the engine's one pathfinding and navigation library: `engine/nav`, namespace `aiverse::nav`. It builds on
 SPATIUM (`engine/spatial`, spatial structures and queries only) and is deterministic integer / Q47.16 fixed-point code.
-Read `docs/nav.md` (stage 2 capabilities), `docs/pathfinding.md` and `docs/navmesh.md` for how the game uses it; the `aiverse-pathfinding` skill covers
+Read `docs/nav.md` (algorithms, navigation mesh, the game map grid and caves); the `aiverse-pathfinding` skill covers
 game rules (`movement.pathfinding`).
 
 ## Rules
