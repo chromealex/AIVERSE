@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T14:23:16+00:00",
+ "generated": "2026-12-10T16:57:27+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -140,6 +140,32 @@
    "status": "done",
    "verified": "On Linux every algorithm was checked against brute force or a reference on random scenes (GCC and Clang, plus memory checks); GPU PLOC, the compressed BVH, clustered lights and Jump Flooding match the CPU reference on Vulkan and OpenGL ES; the whole engine test suite passes.",
    "limits": "The new GPU paths are not yet checked on Metal or Android. GPU PLOC quality is still 17% below the CPU build because of a coarser Morton key.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "SPATIUM",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spatium-migration.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-ecs-spatium-gpu-twins",
+   "date": "2026-12-10",
+   "system": "ecs",
+   "title": "SPATIUM: sixteen more algorithms, each with a GPU twin",
+   "summary": "SPATIUM gained kNN, shape casts, GJK/EPA, an occluder rasterizer, portals, cascaded shadows, HPA*, mesh SDFs, an SVO, convex hulls and decomposition, Delaunay and Voronoi. Every algorithm runs on both the CPU and the GPU.",
+   "body": [
+    "Queries: k nearest points over the kd-tree, sphere, box and rounded-box sweeps over the BVH, and distance and penetration depth between convex shapes (GJK/EPA). On the GPU, kNN and shape casts give the same result bit for bit.",
+    "Visibility: the occluder rasterizer, portal traversal and cascaded shadow culling now also run on the GPU. The GPU version never loses a visible object: it returns the same set or a slightly larger one.",
+    "Navigation: cost fields, flow fields, A* and hierarchical HPA* on grids. GPU fields and HPA* tables match the CPU exactly, and the MapGrid flow field now uses the shared SPATIUM algorithm.",
+    "Fields and structures: signed distance fields from closed meshes, a BVH over SDF primitives, a sparse voxel octree with empty-space skipping, GPU queries on the loose octree and BVH optimisation by tree rotations after refits.",
+    "Geometry: exact convex hulls, mesh voxelization and decomposition into convex parts for collision, exact Delaunay triangulation and Voronoi cells. Hulls, voxels and triangles on the GPU match the CPU exactly.",
+    "Path search now lives entirely in SPATIUM: MapGrid A*, Dijkstra and HPA*, AI routes, roads, the map generator, Lua, traffic, tactics, volume and voxel navigation, graph search and the navmesh all run on one shared search engine. Paths match the old ones bit for bit, so replays do not change. Graphs gained a GPU twin for distance and flow fields."
+   ],
+   "status": "done",
+   "verified": "On Linux every algorithm was checked against brute force or a reference on random scenes (GCC and Clang, plus memory checks). All sixteen GPU twins match the CPU reference on Vulkan (lavapipe) and OpenGL ES (llvmpipe); the migrated path searches give the same paths as the old code (golden hashes taken from the old code); the whole engine test suite passes.",
+   "limits": "The new GPU paths are not yet checked on Metal or Android. GPU Delaunay triangulation targets sets up to about 16 thousand points; larger sets are built on the CPU.",
    "commit": null,
    "media": [],
    "links": [
