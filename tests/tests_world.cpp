@@ -2014,6 +2014,27 @@ TEST(ui_lua_meta_and_templates) {
     lua_close(L);
 }
 
+// core.ratio with a zero denominator raises a Lua error instead of dividing by zero.
+TEST(script_core_ratio_zero_denominator) {
+    const char* source = R"(
+      function on_start()
+        assert(core.ratio(1, 2) == fx("0.5"))
+        assert(not pcall(core.ratio, 1, 0))
+        state.done = true
+      end
+    )";
+    Json rules = Json::parse(R"({"victory":{"mode":"survive","seconds":600},"types":{"pawn":{"move":{"speed":1,"radius":1}}}})");
+    Json scripts = Json::array(), sources = Json::object();
+    scripts.push(Json::string("scripts/test.lua")); sources.set("scripts/test.lua", Json::string(source));
+    rules.set("scripts", scripts); rules.set("$scriptSources", sources);
+    Json map = Json::parse(R"({"size":[8,8],"players":[{},{}]})");
+    auto s = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
+    s->setup(rules, map);
+    for (int i = 0; i < 3; ++i) s->step();
+    for (auto& e : mod(*s).scripts()->log()) if (e.error) std::printf("%s\n", e.text.c_str());
+    CHECK(mod(*s).scripts()->errorCount() == 0);
+}
+
 TEST(script_territory_brush_frontier_and_placement) {
     const char* source = R"(
       function on_start()

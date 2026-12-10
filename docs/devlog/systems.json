@@ -5573,6 +5573,16 @@
       ],
       "roadmap": [
         {
+          "id": "core-ratio-zero-denominator",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "core.ratio с нулевым знаменателем даёт ошибку Lua, а не падение процесса",
+          "titleEn": "core.ratio with a zero denominator raises a Lua error instead of crashing the process",
+          "text": "core.ratio(x, 0) делил целое на ноль в Fixed::fromRatio; это аппаратное исключение, pcall его не ловит, и процесс падал. Теперь функция вызывает luaL_argerror для нулевого знаменателя.",
+          "textEn": "core.ratio(x, 0) divided an integer by zero in Fixed::fromRatio; that is a hardware exception, pcall cannot catch it, and the process died. The function now raises luaL_argerror for a zero denominator."
+        },
+        {
           "status": "done",
           "title": "Точная перезарядка оружия",
           "text": "Между выстрелами сохраняется остаток времени перезарядки. Проверено чтение сохранённого таймера Arsenal прежнего формата.",

@@ -2078,6 +2078,14 @@
         "id": "voxel-admit-null-conn"
       },
       "api_paths": []
+    },
+    "core-ratio-zero-denominator": {
+      "requires": [],
+      "roadmap": {
+        "system": "gameplay",
+        "id": "core-ratio-zero-denominator"
+      },
+      "api_paths": []
     }
   },
   "claims": []
