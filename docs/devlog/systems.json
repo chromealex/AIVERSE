@@ -4940,6 +4940,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "genre-free-engine-guard",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Проверка genre_free_engine ловит жанры и названия игр во всём движке",
+          "titleEn": "genre_free_engine catches genres and game names across the engine",
+          "text": "Старая проверка искала только имена Rts*/Fps* и показывала 0. Теперь она ищет жанровые идентификаторы (genreBots, Royale, TopDown, BwAI...), названия конкретных игр и слово genre в engine/ и libraries/; текущий долг записан в tools/genre/engine_genre_debt.json и может только уменьшаться.",
+          "textEn": "The old check looked only for Rts*/Fps* names and reported 0. It now finds genre identifiers (genreBots, Royale, TopDown, BwAI...), concrete game names and the word genre in engine/ and libraries/; the current debt is recorded in tools/genre/engine_genre_debt.json and can only shrink."
+        },
+        {
           "id": "tests-golden-values",
           "status": "done",
           "date": "2026-12-08",

@@ -182,3 +182,32 @@ Steps:
 
 A skill or plan that needs a capability from one legacy host includes its extraction (AGENTS.md). Do not add
 new `isFps()`, `module ==`, `dynamic_cast<GameCore*>`, `fps.*` blocks or genre-named modes.
+
+## Stage H, no genre in the engine at all (2026-12-10, owner: "genres only in Studio project templates")
+
+Owner rule, stricter than "no genre split": the engine has no concept of genre and no code for a specific genre or
+game. A genre is only a Studio project template chosen when a project is created.
+
+Audit of origin/main 68786e76. The old `genre_free_engine` check looked only for `Rts*` / `Fps*` names and reported 0.
+It now also counts genre identifiers, concrete game names and the word "genre" in `engine/` and
+`libraries/include|adapters`; the baseline is 411 files, ident 1553, game 188, word 599, recorded in
+`tools/genre/engine_genre_debt.json` (the limits only shrink, `--lower` after a cleanup).
+
+Remaining debt, grouped:
+1. Genre lists outside Studio: `libraries/include/aiverselib/app/Genre.h` (`enum Genre`, kits),
+   `engine/assets/lang/*.json` `hub.genre.*`, `engine/game/gen/MapGen.cpp` presets with `genre` and game-titled
+   presets, `libraries/presets/*-rts.json`. Move to Studio templates.
+2. Concrete games in the engine: Bunker Wars computer player (`engine/game/BwAI*`, `disabled/BwAI.cpp`), Kingston
+   special cases (`engine/game/Traffic*`, `engine/render/Renderer3DModels.cpp`, `Renderer3DReflect.cpp`),
+   `Originals*` / `Fidelity*` mechanics documented as copies of named games. Games move to their `native/`; the
+   mechanics stay with capability names, enabled by data.
+3. Genre-named mechanics: `engine/mechanics/royale`, `RaceSession` / `RaceCourse` / `RaceBot`, `TopDown*` (direct
+   control), `Raid*`, `ShooterBot` / `SportsBot` / `CardBot` / `PuzzleBot`, `bots/Rts.h`, config sections
+   `genreBots`, `cardGame`, `sports`, `colony`, `survival`, `engine/strategy`. Rename by capability, results bit-identical.
+4. Ex-RTS simulation core `engine/game` (66k lines on `UnitType` / `MapGrid` / `ComputerPlayer`), `engine/view/game`,
+   `engine/net/city`, `apps/battle`, `apps/fps`. `MapGrid` pathing is moved to `engine/nav` by the NAV work.
+5. Tests, CMake, docs and site names: `ecs_cross_genre_*`, `rts_*`, `tests/fps`, `tests_bwai.inc`, `docs/fps.md`,
+   `topdown.md`, `races.md`, `raid.md`, `kingston-integrated.md`, `bunkerwars-skills.md`, `genre-mechanics-roadmap.md`.
+
+Order: H0 guard (this stage), H1 genres to Studio, H2 games out, H3 renames, H4 core; each stage one PR, merged to
+main first and tested after (Mac quick gate on the merged tree).
