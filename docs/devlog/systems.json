@@ -2700,10 +2700,19 @@
           "id": "spatium-adaptive-queries",
           "status": "in-progress",
           "target": null,
-          "title": "SPATIUM — пространственные запросы",
-          "titleEn": "SPATIUM — spatial queries",
-          "text": "Общий контракт пространственных запросов, адаптивный CPU/GPU выбор индекса и миграция существующих систем. Уже в библиотеке: HZB-окклюзия, лучи и поиск соседей на GPU, непрерывные столкновения, порталы, отсечение теней, зона интереса для сети; сеть, TerraWeave, SpectraFX, VIVID, стратегия и NEREID перешли на её структуры. Дальше — BVH глобального освещения и проверка на Metal. GPU-вычисления должны оставлять списки результатов в видеопамяти; эквивалентность и производительность проверяются отдельно. Миграция начинается с общих CPU-примитивов и сохранения семантики существующих запросов.",
-          "textEn": "Shared spatial query contract, adaptive CPU/GPU index selection and migration of existing systems. Already in the library: HZB occlusion, GPU rays and neighbour search, continuous collision, portals, shadow-caster culling and a network area of interest; networking, TerraWeave, SpectraFX, VIVID, strategy and NEREID use its structures. Next: global-illumination BVHs and Metal checks. GPU queries retain result lists on the device; parity and performance are verified separately. Migration starts with shared CPU primitives and preservation of existing query semantics."
+          "title": "SPATIUM: перенос оставшихся систем и новые алгоритмы",
+          "titleEn": "SPATIUM: remaining migrations and new algorithms",
+          "text": "Перенос оставшихся частных копий в SPATIUM: GPU BVH глобального освещения и LumaWeave, выбор при скульптинге с перестройкой BVH, запросы расстояний до мешей на общем треугольном BVH. Новые алгоритмы: построение BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация, k-d-дерево и ограничивающие сферы. GPU-запросы оставляют результаты в видеопамяти; совпадение с CPU-эталоном и производительность проверяются отдельно.",
+          "textEn": "Moving the remaining private copies into SPATIUM: the GPU BVHs of global illumination and LumaWeave, sculpt picking with BVH refit, and mesh distance queries on the shared triangle BVH. New algorithms: GPU PLOC BVH construction, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, tetrahedralization, k-d trees and bounding spheres. GPU queries keep their results in video memory; parity with the CPU reference and performance are verified separately."
+        },
+        {
+          "id": "spatium-library",
+          "status": "done",
+          "date": "2026-12-10",
+          "title": "SPATIUM: пространственные алгоритмы движка в одной библиотеке",
+          "titleEn": "SPATIUM: the engine's spatial algorithms in one library",
+          "text": "Точная целочисленная метрика, HZB-окклюзия, лучи по широкому BVH и поиск соседей на GPU, непрерывные столкновения, порталы, отсечение теней и зона интереса для сети. Сеть, TerraWeave, SpectraFX, VIVID, стратегия, NEREID, запекание света и STRATA перешли на общие структуры с прежними результатами. GPU-пути проверены на Metal (M3 Ultra), Vulkan и OpenGL ES.",
+          "textEn": "Exact integer metric, HZB occlusion, GPU rays over a wide BVH and neighbour search, continuous collision, portals, shadow-caster culling and a network area of interest. Networking, TerraWeave, SpectraFX, VIVID, strategy, NEREID, light baking and STRATA use the shared structures with unchanged results. The GPU paths are verified on Metal (M3 Ultra), Vulkan and OpenGL ES."
         },
         {
           "id": "fixed-spatial-algorithms",
@@ -4421,6 +4430,7 @@
       "essence": "Импортёр проектов переносит сцены, модели и анимации. Импортёр Warcraft III создаёт карту AIVERSE с рельефом и размещает объекты, для которых нашёл модели.",
       "essenceEn": "The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.",
       "roadmap": [
+        {"id":"forma-modeling","status":"in-progress","target":null,"title":"Импорт сцен Forma в редактируемые модели","titleEn":"Importing Forma scenes as editable models","text":"Сцены Forma открываются в рабочем пространстве моделирования Studio как именованные части с PBR-материалами, повторный импорт сохраняет ручные правки, модель экспортируется в GLB. В игре новой зависимости нет. Проверено на Mac; общий тестовый прогон перед слиянием ещё впереди.","textEn":"Forma scenes open in the Studio Modeling workspace as named parts with PBR materials, reimport keeps manual revisions, and the model exports to GLB. The game gains no new dependency. Verified on a Mac; the shared test run before merging is still ahead."},
         {"id":"bim-ifc","status":"in-progress","title":"Импорт семантических данных IFC","titleEn":"IFC semantic data import","text":"Нейтральное извлечение помещений, этажей и проёмов; разработка ограниченных мешей, физических ресурсов ECS и сохранения ссылок; диагностика неподдерживаемой геометрии.","textEn":"Neutral extraction of spaces, storeys and openings; bounded mesh, ECS-owned static physics resources, persistence and explicit stair assemblies and sparse imported lift ECS collision publication development; diagnostics for unsupported geometry."},
         {
           "status": "done",
@@ -4561,6 +4571,15 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {
+          "id": "web-payload-startup",
+          "status": "in-progress",
+          "target": null,
+          "title": "Меньше и отзывчивее веб-сборка",
+          "titleEn": "A smaller, more responsive web build",
+          "text": "Из wasm убраны исходники Metal-шейдеров, шейдеры для браузера собираются без комментариев: сборка стала меньше на 377 КБ (2,7 %). Необязательные системы GameCore отключаются по данным проекта, исключения C++ в веб-сборке можно выключить. Без расширения параллельной компиляции шейдеров прогрев идёт по одной программе за кадр, чтобы экран загрузки не замирал. Остаются замеры на слабых устройствах и в Firefox и отключение других систем.",
+          "textEn": "Metal shader sources are gone from the wasm and browser shaders are built without comments: the build is 377 KB (2.7 %) smaller. Optional GameCore systems are left out according to project data, and C++ exceptions can be turned off in web builds. Without the parallel shader compile extension the warm-up links one program per frame so the loading screen keeps responding. Measurements on low-end devices and in Firefox, and leaving out more systems, are still ahead."
+        },
         {
           "id": "livepatch-hot-test-windows",
           "status": "done",
@@ -4989,8 +5008,8 @@
           "target": null,
           "title": "Galaxy A05s: не меньше 30 кадров/с в каждой сцене",
           "titleEn": "Galaxy A05s: 30 fps minimum in every scene",
-          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Замеры показали, что на Vulkan телефон в 3–4 раза медленнее, чем на GLES: мобильные упрощения шейдеров включались только для GLES. Теперь они выбираются по типу видеокарты, а не по графическому API; добавлены облегчённая вода NEREID и снижение разрешения при нехватке времени кадра. Замеры после этих изменений ещё не проведены, 30 кадров в секунду пока не достигнуты.",
-          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. Measurements showed the phone running 3–4 times slower on Vulkan than on GLES: the mobile shader shortcuts were enabled only for GLES. They are now chosen by GPU type, not by graphics API; a lighter NEREID water program and a resolution step-down when frame time runs short were added. These changes have not been measured on the device yet, and 30 frames per second has not been reached."
+          "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Мобильные упрощения шейдеров теперь выбираются по типу видеокарты, а не по графическому API, добавлены облегчённая вода NEREID и снижение разрешения при нехватке времени кадра (включено по умолчанию). В сцене с рельефом и водой телефон после шага разрешения держит 37–39 кадров/с на GLES и Vulkan, без воды — 60; до изменений на Vulkan было 4–22. Сцены со STRATA, первый кадр стычки и сравнительные замеры ещё впереди.",
+          "textEn": "Goal: every scene holds at least 30 frames per second on a Galaxy A05s. The mobile shader shortcuts are now chosen by GPU type rather than graphics API, and a lighter NEREID water program and a resolution step-down when frame time runs short (on by default) were added. In the terrain scene with water the phone holds 37–39 fps on GLES and Vulkan after the resolution step, 60 without water; Vulkan ran at 4–22 fps before. STRATA scenes, the first skirmish frame and comparison runs are still ahead."
         },
         {
           "id": "gl-nonblocking-first-use-builds",

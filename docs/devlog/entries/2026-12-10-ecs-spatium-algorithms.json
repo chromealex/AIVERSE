@@ -10,8 +10,8 @@
     "Сетевая рассылка CityNet и ReplicaServer, навигация по поваленным деревьям, свет под кронами леса и восстановление берега в TerraWeave, планировщик функциональных эффектов SpectraFX, отсечение тела под одеждой и коллизии волос VIVID, расталкивание юнитов в стратегии, индекс ряби NEREID, BVH запекания света и порядок кластеров STRATA перешли на общие структуры SPATIUM. Результаты совпадают со старыми реализациями."
   ],
   "status": "done",
-  "verified": "На Linux каждая перенесённая система сверена со своей прежней реализацией на случайных сценах (GCC и Clang), весь набор тестов движка проходит; HZB, лучи и поиск соседей на GPU совпадают с CPU-эталоном на Vulkan и OpenGL ES.",
-  "limits": "На Metal новые GPU-пути ещё не проверены. Отдельные BVH видеокарты для глобального освещения, лучи вокселей и запечённая сетка света пока остаются у своих систем.",
+  "verified": "На Linux каждая перенесённая система сверена со своей прежней реализацией на случайных сценах (GCC и Clang), весь набор тестов движка проходит; HZB, лучи и поиск соседей на GPU совпадают с CPU-эталоном на Vulkan, OpenGL ES и Metal (Apple M3 Ultra).",
+  "limits": "Отдельные BVH видеокарты для глобального освещения, лучи вокселей и запечённая сетка света пока остаются у своих систем.",
   "branch": "spatium-stage42",
   "commit": null,
   "media": [],
@@ -29,6 +29,6 @@
     "HZB occlusion moved from STRATA to SPATIUM: the renderer takes the same shader code, CPU reference and GPU pyramid build on Vulkan, GLES and Metal from the library.",
     "CityNet and ReplicaServer broadcast, fallen-tree navigation, canopy light and shore recovery in TerraWeave, the SpectraFX functional effect scheduler, VIVID body-under-clothing culling and hair collision, strategy unit separation, the NEREID ripple index, the light-baking BVH and STRATA cluster order now use shared SPATIUM structures. Results match the former implementations."
   ],
-  "verifiedEn": "On Linux each migrated system was compared with its former implementation on random scenes (GCC and Clang) and the whole engine test suite passes; HZB, rays and neighbour search on the GPU match the CPU reference on Vulkan and OpenGL ES.",
-  "limitsEn": "The new GPU paths are not yet checked on Metal. Dedicated GPU BVHs for global illumination, voxel rays and the baked light grid stay with their systems for now."
+  "verifiedEn": "On Linux each migrated system was compared with its former implementation on random scenes (GCC and Clang) and the whole engine test suite passes; HZB, rays and neighbour search on the GPU match the CPU reference on Vulkan, OpenGL ES and Metal (Apple M3 Ultra).",
+  "limitsEn": "Dedicated GPU BVHs for global illumination, voxel rays and the baked light grid stay with their systems for now."
 }
