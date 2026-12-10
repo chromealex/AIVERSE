@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T16:57:27+00:00",
+ "generated": "2026-12-10T19:30:15+00:00",
  "lang": "pt-BR",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,29 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-10-navigation-nav-library",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: pathfinding moved into its own library",
+   "summary": "Path search and navigation moved out of SPATIUM into a separate NAV library: A*, HPA*, flow fields, graphs, the navigation mesh and ORCA. JPS, Theta*, bidirectional A*, LPA* and D* Lite were added, and every algorithm has a GPU twin.",
+   "body": [
+    "SPATIUM is now about space only: trees, grids, queries and visibility. Everything that finds paths or steers units lives in NAV (engine/nav), which uses SPATIUM's structures. Games, AI, Lua, traffic, tactics and voxel navigation call the same code as before and get the same paths.",
+    "New algorithms: JPS searches uniform grids many times faster than A* at the same cost, Theta* builds any-angle paths, bidirectional A* searches from both ends, and LPA* and D* Lite repair a path after the map changes instead of searching from scratch. The ORCA avoidance the engine already had moved into NAV unchanged.",
+    "Every algorithm also runs on the GPU: Vulkan, OpenGL ES and Metal are built from one shader and checked against the CPU bit for bit, including the navigation mesh funnel."
+   ],
+   "status": "done",
+   "verified": "On Linux paths before and after the move are identical (golden hashes of game searches and header comparisons with the previous code); JPS, bidirectional A*, LPA* and D* Lite give the same cost as A*; ORCA matches the previous code on 20,000 agents. All GPU twins match the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).",
+   "limits": "NAV GPU twins are not yet checked on Metal or Android.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Pathfinding",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/pathfinding.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-10-ecs-spatium-new-algorithms",
    "date": "2026-12-10",
@@ -918,6 +941,31 @@
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
      "caption": "After undo, Pack is back at the root and both changes can be redone."
+    }
+   ]
+  },
+  {
+   "id": "2026-12-04-studio-forma",
+   "date": "2026-12-04",
+   "system": "studio",
+   "status": "in-progress",
+   "title": "From Forma to the model editor",
+   "summary": "Bring a Forma scene into Studio and change materials on individual parts.",
+   "body": [
+    "The importer runs Forma separately and saves parts in the project. In the example, the base and post remain separate nodes. Select the post in Geometry dependencies to change its material. The game loads the exported GLB."
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-04-studio-forma/stand.png",
+     "caption": "Base with a cutout and a copper post in AIVERSE Model Viewer."
+    }
+   ],
+   "verified": "The CPU Model Viewer rendered the model on macOS. A material edit persisted after reopening the source in the browser-based Studio panel.",
+   "limits": "Studio receives meshes. Edit the original Forma-Pipe file and reimport to change procedural parameters.",
+   "links": [
+    {
+     "title": "Stand example",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/examples/modeling/stand.forma"
     }
    ]
   },

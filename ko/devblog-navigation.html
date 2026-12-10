@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개발 일지: Навигация и толпы | AIVERSE</title>
+<meta name="description" content="Навигация и толпы의 모든 단계를 스크린샷과 함께: 무엇을 검증했고 무엇은 아직인지.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../devblog-navigation.html">
+<link rel="alternate" hreflang="ru" href="../ru/devblog-navigation.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devblog-navigation.html">
+<link rel="alternate" hreflang="ja" href="../ja/devblog-navigation.html">
+<link rel="alternate" hreflang="ko" href="../ko/devblog-navigation.html">
+<link rel="alternate" hreflang="es" href="../es/devblog-navigation.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devblog-navigation.html">
+<link rel="alternate" hreflang="de" href="../de/devblog-navigation.html">
+<link rel="alternate" hreflang="fr" href="../fr/devblog-navigation.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=53c5b8ef46">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">시스템</a>
+<a href="./#genres" data-nav="genres">장르</a>
+<a href="roadmap.html" data-nav="roadmap">로드맵</a>
+<a href="releases.html" data-nav="releases">릴리스</a>
+<a href="catalog.html" data-nav="catalog">카탈로그</a>
+<a href="gallery.html" data-nav="gallery">갤러리</a>
+<a href="devlog.html" data-nav="devlog" aria-current="page">개발 로그</a>
+<a href="docs.html" data-nav="docs">문서</a>
+</div>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="../devblog-navigation.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devblog-navigation.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/devblog-navigation.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/devblog-navigation.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devblog-navigation.html" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../es/devblog-navigation.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/devblog-navigation.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devblog-navigation.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devblog-navigation.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero"><div><p class="crumbs"><a href="./#systems">엔진 시스템</a> / <a href="system-navigation.html">Навигация и толпы</a> / 일지</p><h1>개발 일지: Навигация и толпы</h1><p>Навигация и толпы의 모든 단계를 스크린샷과 함께: 무엇을 검증했고 무엇은 아직인지.</p></div><div class="dl-stats"><div><strong>1</strong><span>단계</span></div><div><strong class="blog-stat-date">2026. 12. 10.</strong><span>최신</span></div></div></section><ol class="blog-list"><li class="blog-post" id="2026-12-10-navigation-nav-library" data-sys="navigation"><time class="blog-date mono" datetime="2026-12-10">2026. 12. 10.</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">완료</span></div><h2>NAV: pathfinding moved into its own library</h2><p class="summary">Path search and navigation moved out of SPATIUM into a separate NAV library: A*, HPA*, flow fields, graphs, the navigation mesh and ORCA. JPS, Theta*, bidirectional A*, LPA* and D* Lite were added, and every algorithm has a GPU twin.</p><p>SPATIUM is now about space only: trees, grids, queries and visibility. Everything that finds paths or steers units lives in NAV (engine/nav), which uses SPATIUM&#x27;s structures. Games, AI, Lua, traffic, tactics and voxel navigation call the same code as before and get the same paths.</p><p>New algorithms: JPS searches uniform grids many times faster than A* at the same cost, Theta* builds any-angle paths, bidirectional A* searches from both ends, and LPA* and D* Lite repair a path after the map changes instead of searching from scratch. The ORCA avoidance the engine already had moved into NAV unchanged.</p><p>Every algorithm also runs on the GPU: Vulkan, OpenGL ES and Metal are built from one shader and checked against the CPU bit for bit, including the navigation mesh funnel.</p><dl class="facts-list"><div><dt>검증됨</dt><dd>On Linux paths before and after the move are identical (golden hashes of game searches and header comparisons with the previous code); JPS, bidirectional A*, LPA* and D* Lite give the same cost as A*; ORCA matches the previous code on 20,000 agents. All GPU twins match the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).</dd></div><div><dt>제한 사항</dt><dd>NAV GPU twins are not yet checked on Metal or Android.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/pathfinding.md">Pathfinding</a></div></article></li></ol><p class="blog-first mono">첫 글: 2026. 12. 10.</p><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="foot-cols">
+<div><span>엔진</span><a href="./#pillars">기능</a><a href="./#genres">장르</a><a href="./#templates">템플릿</a><a href="catalog.html">카탈로그</a><a href="brand.html">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="docs.html">문서</a><a href="devlog.html">개발 로그</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE, MIT 라이선스</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .gal-grid a.gal-img, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="../demo-player.js?v=006c0bed54" defer></script></body>
+</html>
