@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "msvc-interest-iterator": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-interest-iterator"
+      },
+      "api_paths": []
+    },
     "spatium-adaptive-queries": {
       "requires": [],
       "roadmap": {

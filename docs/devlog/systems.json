@@ -4669,6 +4669,16 @@
       ],
       "roadmap": [
         {
+          "id": "msvc-interest-iterator",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "MSVC: SPATIUM InterestManagement.h снова собирается",
+          "titleEn": "MSVC: SPATIUM InterestManagement.h builds again",
+          "text": "Заголовок использовал std::back_inserter без #include <iterator>. GCC и Clang получали его через другие заголовки, MSVC нет, поэтому Windows MSVC в CI падал на aiverse_spatium_interest_tests.",
+          "textEn": "The header used std::back_inserter without #include <iterator>. GCC and Clang got it through other headers, MSVC did not, so the Windows MSVC CI job failed on aiverse_spatium_interest_tests."
+        },
+        {
           "id": "web-payload-startup",
           "status": "done",
           "target": null,
