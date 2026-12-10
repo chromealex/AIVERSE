@@ -124,4 +124,11 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   structure otherwise unchanged (private helpers hpaBorder / hpaCluster / clusterCosts removed).
 - Evidence (Linux x64 GCC, aiverse_tests): `nav_path_search_migration_golden` 5 checks 0 failed (hashes unchanged),
   `navmesh` 875/0, `hpa` 191/0, `flow` 54/0. Metal / Android not run.
-- Next: step 3, sphere HPA* (`MapHpaSphere.cpp`) and flow fields (`FlowField.cpp`) into NAV, then 2d, 2e.
+- Step 3: `engine/nav/CellClusterHpa.h` (`CellClusterTopo` + `cellClusterTopoBorders`, `CellClusterHpaGraph`, border /
+  cluster / refresh / route / digest; any rect clusters with a caller neighbourhood) replaces the planet HPA* in
+  `MapHpaSphere.cpp` (face tiling and A* refinement stay there); `engine/nav/CellFlowField.h` (`CellFlowField`,
+  `cellFlowLocal`, `cellFlowComputeD`, `cellFlowEnsureCluster`, `cellFlowBlock`, `cellFlowDescent` over a model)
+  replaces the field algorithms in `FlowField.cpp` (seeds, cache, steering stay; `MapFlowModel` binds the grid,
+  declared friend in MapGrid.h). `game::SphereHpaTopo`, `SphereHpaGraph`, `FlowField` are aliases of the NAV types.
+- Evidence (aiverse_tests): golden 5/0, `navmesh` 875/0, `hpa` 191/0, `flow` 54/0, `sphere` 55/0, `planet` 538/0.
+- Open: these caller-rule searches have no GPU twin yet (GpuGridNavigation.h covers NavGrid). Next: 2d, 2e.

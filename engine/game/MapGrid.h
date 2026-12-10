@@ -16,6 +16,8 @@
 #include "engine/nav/CompositePlanner.h"
 #include "engine/nav/CellGridSearch.h"
 #include "engine/nav/CellHpa.h"
+#include "engine/nav/CellClusterHpa.h"
+#include "engine/nav/CellFlowField.h"
 #include "Surface.h"
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
@@ -50,32 +52,14 @@ bool decodeCorners(const Json& terrain, int w, int h, std::vector<int16_t>& out,
 // Derived from the grid (never hashed); clusters touched by structures / digging are rebuilt lazily.
 using HpaGraph = nav::CellHpaGraph;
 
-// HPA* on cube-sphere bodies (MapHpaSphere.cpp). Clusters are kC x kC tiles of each face (the last row/column of a
-// face may be partial); clusters touching through an orthogonal cell step - inside a face or across a face seam,
-// including the three faces meeting at a cube corner - share a border. Topology is static per map; graphs per
-// path layer are derived from the grid exactly like the flat HpaGraph (never hashed, rebuilt lazily when dirty).
-struct SphereHpaTopo {
-    static constexpr int kC = HpaGraph::kC;
-    struct Cluster { int body = 0, gx0 = 0, gy0 = 0, cw = 0, ch = 0; std::vector<int32_t> borders; };
-    struct Border {                          // clusters a < b; (cell in a, cell in b) ordered along a's sides
-        int32_t a = 0, b = 0;
-        std::vector<std::pair<int32_t, int32_t>> pairs;
-        std::vector<int32_t> keys;           // side * kC + position along the side (runs = consecutive keys)
-    };
-    std::vector<int32_t> clusterOfCell;      // per grid cell, -1 void
-    std::vector<Cluster> clusters;
-    std::vector<Border> borders;
-    std::vector<int32_t> bodyFirst;          // per body: first cluster id, + total at the end
-};
-struct SphereHpaGraph {
-    uint8_t layer = 0;
-    bool anyDirty = true;
-    std::vector<uint8_t> dirty;                                   // per cluster
-    std::vector<std::vector<std::pair<int32_t, int32_t>>> trans;  // per border: chosen entrance pairs
-    std::vector<std::vector<int32_t>> nodes;                      // per cluster: sorted entrance cells
-    std::vector<std::vector<std::vector<int32_t>>> partners;      // per cluster, per node: cells across
-    std::vector<std::vector<uint32_t>> dist;                      // per cluster: k*k intra costs
-};
+// HPA* on cube-sphere bodies (MapHpaSphere.cpp): NAV CellClusterTopo / CellClusterHpaGraph (engine/nav/CellClusterHpa.h).
+// Clusters are kC x kC tiles of each face (the last row/column of a face may be partial); clusters touching through
+// an orthogonal cell step - inside a face or across a face seam, including the three faces meeting at a cube corner -
+// share a border. Topology is static per map; graphs per path layer are derived from the grid exactly like the flat
+// HpaGraph (never hashed, rebuilt lazily when dirty).
+using SphereHpaTopo = nav::CellClusterTopo;
+using SphereHpaGraph = nav::CellClusterHpaGraph;
+static_assert(SphereHpaTopo::kC == HpaGraph::kC, "flat and sphere HPA* share the cluster size");
 
 // Flow field for one goal area (FlowField.cpp): integration values (integer cost to the goal area, the A* step
 // costs 10/14 and its corner-cutting rules, slope classes through the path layer) and lazily cached directions.
@@ -84,34 +68,8 @@ struct SphereHpaGraph {
 // a cluster's values come from a Dijkstra inside the cluster seeded with its portals' D, computed only for the
 // clusters units actually stand in or look into. Values are a pure function of the grid (blocks are revalidated
 // against cluster change stamps and their seeds), so caching never changes results and nothing is hashed.
-struct FlowField {
-    static constexpr uint32_t kInf = 0xFFFFFFFFu;
-    // key
-    int32_t goal = -1;            // goal cell
-    uint8_t radius = 0, layer = 0, clear = 0;   // goal area radius (cells), path layer, clearance class (0 when hier)
-    bool hier = false;
-    uint32_t stamp = 0;           // MapGrid flow stamp the field was validated against
-    uint32_t lastUse = 0;
-    int refs = 0;                 // units following it this tick (LRU keeps referenced fields)
-    std::vector<int32_t> seeds;   // goal area cells (value 0), sorted
-    // full field
-    bool built = false;
-    std::vector<uint32_t> value;
-    std::vector<int8_t> dir;      // -2 not computed, -1 none, else neighbour k
-    // hierarchical: abstract node ids = per-cluster base + entrance index
-    bool dInit = false;
-    std::vector<int32_t> base;
-    std::vector<uint32_t> D;
-    std::vector<uint8_t> settled;
-    nav::SearchFrontier<std::pair<uint32_t, int32_t>> heap;   // SPATIUM search frontier, min (D, id), resumable
-    std::vector<int32_t> blockOf;                     // per cluster: block index, -1 none
-    std::vector<int32_t> blockCluster;
-    std::vector<std::vector<uint32_t>> blockVal;
-    std::vector<std::vector<int8_t>> blockDir;
-    std::vector<uint64_t> blockSeedHash;
-    std::vector<uint32_t> blockStamp, blockBuilt;     // validated at field stamp / built at grid stamp
-    size_t bytes() const;
-};
+// The field and its algorithms are NAV (engine/nav/CellFlowField.h); FlowField.cpp binds the grid.
+using FlowField = nav::CellFlowField;
 
 // Opt-in, non-authoritative cumulative work counters. Not simulation state.
 struct MapPathWorkCounter {
@@ -318,27 +276,19 @@ private:
     bool hpaPathSphere(int s, int g, uint8_t layer, std::vector<int>& cells);
     SphereHpaGraph& hpaSphereFor(uint8_t layer);
     void hpaSphereRefresh(SphereHpaGraph& G);
-    void hpaSphereBorder(SphereHpaGraph& G, int border);
-    void hpaSphereCluster(SphereHpaGraph& G, int c);
-    void sphereClusterCosts(int c, int src, uint8_t layer, std::vector<uint32_t>& d) const;
     void markSphereDirty(int cell);
     std::shared_ptr<const SphereHpaTopo> sphereTopo_;
     // flow fields
     std::vector<FlowField> flows_;
     uint32_t flowStamp_ = 1;                 // bumps on every grid change (block / cellChanged)
     std::vector<uint32_t> flowClusterStamp_; // per HPA* cluster (flat or sphere): stamp of its last change
-    struct FlowGraphView {
-        const std::vector<std::vector<int32_t>>* nodes = nullptr;
-        const std::vector<std::vector<std::vector<int32_t>>>* partners = nullptr;
-        const std::vector<std::vector<uint32_t>>* dist = nullptr;
-    };
+    using FlowGraphView = nav::CellFlowGraphView;
+    friend struct MapFlowModel;                              // FlowField.cpp: binds the grid to NAV flow fields
     FlowGraphView flowGraph(uint8_t layer);                  // the HPA* graph of the layer, brought up to date
     void flowTouch(int cell);
     void flowValidate(FlowField& f);
     void flowSeeds(FlowField& f) const;
     void flowBuildFull(FlowField& f);
-    void flowComputeD(FlowField& f);
-    void flowEnsureCluster(FlowField& f, int c);
     int flowBlock(FlowField& f, int c);
     int flowClusterOf(int cell) const;
     int flowClusterCount() const;

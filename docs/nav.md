@@ -23,6 +23,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | `PathCorridor.h`, `Steering.h` | `GpuNavCorridor.h` |
+| cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | not yet (step rules are CPU callbacks; `GpuGridNavigation.h` covers the same searches on `NavGrid`) |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
@@ -266,8 +267,8 @@ paths and replays are unchanged (golden test `nav_path_search_migration_golden`)
 | what | where | used for |
 |---|---|---|
 | A* | NAV `CellGridSearch.h` `cellAStar`, bound by `MapGrid::astarCells` (flat) and `astarSphere` (planets) | every short path; long paths on small maps; refinement of HPA* routes |
-| HPA* | NAV `CellHpa.h` (flat, maps >= 256x256; bound in `MapHpa.cpp`), `MapHpaSphere.cpp` (planet bodies >= 65,536 cells) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
-| flow fields | `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
+| HPA* | NAV `CellHpa.h` (flat, maps >= 256x256; bound in `MapHpa.cpp`), NAV `CellClusterHpa.h` (any rect clusters with caller neighbours: planet bodies >= 65,536 cells, bound in `MapHpaSphere.cpp`) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
+| flow fields | NAV `CellFlowField.h` (full and hierarchical fields, descent), bound in `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
 | navigation mesh | `engine/nav/NavMesh.h`, `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one entity's path on flat maps, any angle ("Navigation mesh" above) |
 | composite | `MapGrid::hybridPath` -> `CompositePlanner.h` (a region per HPA* cluster: navmesh or grid A*) | opt-in `movement.pathfinding: "composite"` (deprecated name `"hybrid"`): big or mixed flat maps; flow fields on the same cluster graph |
 
