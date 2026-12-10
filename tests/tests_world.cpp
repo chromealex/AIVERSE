@@ -3299,7 +3299,10 @@ TEST(spatium_path_search_migration_golden) {
                 for (size_t c = 0; c < avoid.size(); ++c) avoid[c] = uint16_t((c * 2654435761u >> 20) % 40);
                 for (int q = 0; q < 30; ++q) {
                     std::vector<int> route;
-                    const bool ok = t.route(g, int(rng.below(uint32_t(t.cells))), int(rng.below(uint32_t(t.cells))), q % 3 * 10, q % 2 * 20, q % 4 ? &avoid : nullptr, route, q % 5 ? 1 << 22 : 300);
+                    // Call-argument order is unspecified; the hashes were recorded with GCC,
+                    // which drew these right to left. Draw them in that order explicitly.
+                    const int goal = int(rng.below(uint32_t(t.cells))), start = int(rng.below(uint32_t(t.cells)));
+                    const bool ok = t.route(g, start, goal, q % 3 * 10, q % 2 * 20, q % 4 ? &avoid : nullptr, route, q % 5 ? 1 << 22 : 300);
                     ph.add(ok);
                     for (int c : route) ph.add(c);
                 }
@@ -3316,8 +3319,10 @@ TEST(spatium_path_search_migration_golden) {
         Random rng(4, 3);
         for (int q = 0; q < 120; ++q) {
             const int body = q % 3 == 2 ? 1 : 0, N = S.bodies[size_t(body)].faceSize;
-            const int a = S.gridCell(body, int(rng.below(6)), int(rng.below(uint32_t(N))), int(rng.below(uint32_t(N))));
-            const int b = S.gridCell(body, int(rng.below(6)), int(rng.below(uint32_t(N))), int(rng.below(uint32_t(N))));
+            const int ay = int(rng.below(uint32_t(N))), ax = int(rng.below(uint32_t(N))), af = int(rng.below(6));   // GCC order, see above
+            const int a = S.gridCell(body, af, ax, ay);
+            const int by = int(rng.below(uint32_t(N))), bx = int(rng.below(uint32_t(N))), bf = int(rng.below(6));   // GCC order, see above
+            const int b = S.gridCell(body, bf, bx, by);
             const uint8_t layer = q % 2 ? game::kLayerNaval : game::kLayerGround;
             std::vector<int> cells;
             g.sphereHpaMinCells = 0;

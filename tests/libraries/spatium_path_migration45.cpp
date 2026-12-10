@@ -139,7 +139,10 @@ uint64_t traffic(){
         for(auto& c:walk)c=r.below(4)!=0;
         for(int q=0;q<80;++q){
             std::vector<int32_t> out;
-            const bool ok=mech::trafficWalkRoute(w,h,walk,int(r.below(uint32_t(w*h))),int(r.below(uint32_t(w*h))),s,out,q%6?200000:40);
+            // Draw the goal before the start: the hashes were recorded with GCC, which
+            // evaluated these call arguments right to left (the order is unspecified).
+            const int goal=int(r.below(uint32_t(w*h))),start=int(r.below(uint32_t(w*h)));
+            const bool ok=mech::trafficWalkRoute(w,h,walk,start,goal,s,out,q%6?200000:40);
             hh.add(ok);for(auto c:out)hh.addi(c);
         }
     }
@@ -183,7 +186,8 @@ uint64_t volume(){
         for(auto& c:g.blocked)c=r.below(5)==0;
         for(int q=0;q<40;++q){
             auto pick=[&]{return Vec3{Fixed::fromRatio(int64_t(r.below(80)),2),Fixed::fromRatio(int64_t(r.below(48)),2),Fixed::fromRatio(int64_t(r.below(72)),2)};};
-            const auto p=lib::bots::findVolumePath(g,pick(),pick(),q%5?200000:60,q%2);
+            const Vec3 to=pick(),from=pick();   // goal first, as recorded (see traffic)
+            const auto p=lib::bots::findVolumePath(g,from,to,q%5?200000:60,q%2);
             if(!p){hh.add(97);continue;}
             hh.add(p->expanded);hh.add(p->partial);for(auto& v:p->points){hh.addi(v.x.raw);hh.addi(v.y.raw);hh.addi(v.z.raw);}
         }
