@@ -4679,6 +4679,16 @@
           "textEn": "The header used std::back_inserter without #include <iterator>. GCC and Clang got it through other headers, MSVC did not, so the Windows MSVC CI job failed on aiverse_spatium_interest_tests."
         },
         {
+          "id": "msvc-pcg32-c4146",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "MSVC: сборка с предупреждениями как ошибками снова проходит (Pcg32)",
+          "titleEn": "MSVC: targets with warnings as errors build again (Pcg32)",
+          "text": "Pcg32::next в общем Random.h применял унарный минус к беззнаковому числу (C4146). Три теста process-библиотек собираются с /WX, поэтому Windows MSVC в CI падал. Выражение заменено эквивалентным, последовательность чисел не меняется.",
+          "textEn": "Pcg32::next in the shared Random.h applied unary minus to an unsigned value (C4146). Three process library tests build with /WX, so the Windows MSVC CI job failed. The expression is replaced by an equivalent one; the number sequence is unchanged."
+        },
+        {
           "id": "web-payload-startup",
           "status": "done",
           "target": null,

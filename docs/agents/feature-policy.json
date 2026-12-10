@@ -2054,6 +2054,14 @@
       "api_paths": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
+    },
+    "msvc-pcg32-c4146": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-pcg32-c4146"
+      },
+      "api_paths": []
     }
   },
   "claims": []
