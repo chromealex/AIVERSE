@@ -2700,10 +2700,19 @@
           "id": "spatium-adaptive-queries",
           "status": "in-progress",
           "target": null,
-          "title": "SPATIUM: перенос оставшихся систем и новые алгоритмы",
-          "titleEn": "SPATIUM: remaining migrations and new algorithms",
-          "text": "Перенос оставшихся частных копий в SPATIUM: GPU BVH глобального освещения и LumaWeave, выбор при скульптинге с перестройкой BVH, запросы расстояний до мешей на общем треугольном BVH. Новые алгоритмы: построение BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация, k-d-дерево и ограничивающие сферы. GPU-запросы оставляют результаты в видеопамяти; совпадение с CPU-эталоном и производительность проверяются отдельно.",
-          "textEn": "Moving the remaining private copies into SPATIUM: the GPU BVHs of global illumination and LumaWeave, sculpt picking with BVH refit, and mesh distance queries on the shared triangle BVH. New algorithms: GPU PLOC BVH construction, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, tetrahedralization, k-d trees and bounding spheres. GPU queries keep their results in video memory; parity with the CPU reference and performance are verified separately."
+          "title": "SPATIUM: новые пространственные алгоритмы",
+          "titleEn": "SPATIUM: new spatial algorithms",
+          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы. GPU-запросы оставляют результаты в видеопамяти; совпадение с CPU-эталоном и производительность проверяются отдельно.",
+          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres. GPU queries keep their results in video memory; parity with the CPU reference and performance are verified separately."
+        },
+        {
+          "id": "spatium-private-copies",
+          "status": "done",
+          "date": "2026-12-10",
+          "title": "SPATIUM: все частные пространственные копии перенесены",
+          "titleEn": "SPATIUM: every private spatial copy moved",
+          "text": "BVH глобального освещения, LumaWeave, STRATA, запекания и VIVID, теневая геометрия, луч по вокселям и сетка статического света строятся общими алгоритмами SPATIUM; форматы узлов и шейдеры обхода остаются у своих систем. Результаты совпадают со старыми реализациями побайтно, повторы матчей не меняются. Проверено на Linux, Vulkan и OpenGL ES; проверка на Metal впереди.",
+          "textEn": "The BVHs of global illumination, LumaWeave, STRATA, baking and VIVID, shadow geometry, the voxel ray walk and the static light grid are built by shared SPATIUM algorithms; node layouts and traversal shaders stay with their systems. Results are byte-identical with the old implementations and match replays do not change. Verified on Linux, Vulkan and OpenGL ES; the Metal check is still ahead."
         },
         {
           "id": "spatium-library",

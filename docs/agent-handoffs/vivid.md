@@ -6754,3 +6754,11 @@ The private median-split `GarmentBvh` in `MetaHumanAdapter.cpp` is replaced by S
 (binned SAH, any-hit with `tmin`: 1e-4 for garments, 0.01 for skin as before). Any-hit answers are tree
 independent; `tests/libraries/spatium_migrations.cpp` checks 60000 random rays against the verbatim legacy
 BVH (GCC and Clang, all equal).
+
+## VIVID median BVHs via SPATIUM (2026-12-10, SPATIUM stage 43)
+
+`SculptPickBvh::build`, `MorphLodSurface::projectAccelerated` and the `HumanGroomRuntime` collision mesh build their
+topology with `spatial::buildMedianSplitHierarchy` (nth_element, ordinal/index tie-breaks, leaf sizes unchanged).
+Refit, ray picking with the ordinal tie-break, closest-point projection and groom collision stay in VIVID. Same
+trees as before by construction; the VIVID suites run in the stage 43 full CTest (see
+`docs/agent-handoffs/spatium-stage43-migrations.md`).

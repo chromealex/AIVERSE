@@ -28,3 +28,10 @@ No engine code changed; Mac quick gate not applicable to this data-only change a
 
 After merge the integrator runs `python3 tools/site/build.py publish` on clean `origin/main`.
 When stages 43–44 land, add a `done` item and update `spatium-adaptive-queries`.
+
+## Update after stage 43 landed (main `2f5045fc1`)
+
+Merged `origin/main` into the branch; the conflict on `spatium-adaptive-queries` resolved in favour of the split
+items. Added `done` item `spatium-private-copies` (2026-12-10, Linux/Vulkan/GLES; Metal not yet verified per
+`spatium-stage43-migrations.md`). `spatium-adaptive-queries` stays `in-progress`, now titled for stage 44 only.
+`build.py check`: 160 entries, 0 errors.
