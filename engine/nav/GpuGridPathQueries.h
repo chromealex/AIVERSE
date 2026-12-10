@@ -57,11 +57,16 @@ inline uint32_t gpuPlannerStride(uint32_t cells,uint32_t links=0,uint32_t edges=
 inline uint32_t gpuPathHeapCapacity(uint32_t cells){return 8u*cells+16u;}
 
 namespace gpu_path_detail {
-inline constexpr char kGlslArgs[]="#define CB\n#define CA\n#define SB\n#define SA\n#define HB\n#define HA\n";
+// LINK_ON reads a link switch in kPlannerChange. Adreno (Galaxy A05s, driver
+// 0615) returned a stale 0 for the plain load there while the buffer held 1;
+// an atomic read returns the stored value.
+inline constexpr char kGlslArgs[]="#define CB\n#define CA\n#define SB\n#define SA\n#define HB\n#define HA\n"
+    "#define LINK_ON(at) atomicAdd(scratch[at],0u)\n";
 inline constexpr char kMetalArgs[]=
     "#define CB device const uint* cost,\n#define CA cost,\n"
     "#define SB device uint* scratch,\n#define SA scratch,\n"
-    "#define HB device uvec4* heap,\n#define HA heap,\n";
+    "#define HB device uvec4* heap,\n#define HA heap,\n"
+    "#define LINK_ON(at) scratch[at]\n";
 inline constexpr char kPure[]=R"S(
 // @functions
 #define INF 0xffffffffu
@@ -615,7 +620,7 @@ inline constexpr char kPlannerChange[]=R"S(
         uvec2 ch=changes[c];
         if((ch.x&0x80000000u)!=0u){
             uint link=ch.x&0x7fffffffu,L=scratch[X+1u],on=ch.y!=0u?1u:0u;
-            if(L==0u||link>=L||scratch[X+2u+link]==on)continue;
+            if(L==0u||link>=L||LINK_ON(X+2u+link)==on)continue;
             scratch[X+2u+link]=on;
             uint lb=scratch[X],E=cost[lb];
             bool ok=true;
