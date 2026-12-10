@@ -6990,11 +6990,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME spatium_gpu_metal COMMAND aiverse_spatium_gpu_metal)
             # Debug CPU references dominate the runtime (Metal Debug gate 229 s, Release 18 s).
             set_tests_properties(spatium_gpu_metal PROPERTIES LABELS "SPATIUM;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(aiverse_nav_gpu_metal tests/render/nav_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/core/Fixed.cpp)
+            add_executable(aiverse_nav_gpu_metal tests/render/nav_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
             target_include_directories(aiverse_nav_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(aiverse_nav_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/nav_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(aiverse_nav_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            # same core sources as the Vulkan / GLES runners (aiverse_engine: Fixed, FixedMath, ...), so a new core
+            # dependency of a NAV twin cannot break only the Metal build
+            target_link_libraries(aiverse_nav_gpu_metal PRIVATE aiverse_engine Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME nav_gpu_metal COMMAND aiverse_nav_gpu_metal)
             set_tests_properties(nav_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
         endif()
