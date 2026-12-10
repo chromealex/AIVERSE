@@ -282,7 +282,12 @@
     "tests/libraries/spatium_trees_lists.cpp",
     "tests/libraries/spatium_incremental_visibility.cpp",
     "tests/render/spatium_gpu_neighbor_fixture.h",
-    "docs/agent-handoffs/spatium-stage40-algorithms.md"
+    "docs/agent-handoffs/spatium-stage40-algorithms.md",
+    "engine/spatial/HzbOcclusion.h",
+    "engine/spatial/GpuHzbOcclusion.h",
+    "tests/libraries/spatium_hzb.cpp",
+    "tests/render/spatium_gpu_hzb_fixture.h",
+    "docs/agent-handoffs/spatium-stage41-hzb.md"
   ],
   "traits": {
     "editable": false,

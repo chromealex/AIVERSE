@@ -167,4 +167,7 @@ Reuse these before writing a new broad phase or neighbour search:
 - `SpatialTree<...,Loose=true>` = `LooseQuadtree/LooseOctree`; `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
 - Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`, `IncrementalVisibility.h`. Bump the tree revision after any refit/rebuild.
 - GPU: `GpuRadixSort.h` (stable 4-bit LSD, portable, no subgroups); Morton build uses it when `GpuMortonBuffers::radixScratch` is set. `GpuNeighborGrid.h` gives exact integer fixed-radius neighbour rows with `gpuNeighborReference` as CPU fallback. Flat query compaction aggregates per workgroup; grid query runs one workgroup per block.
-- HZB occlusion is owned by STRATA (`engine/render/GpuTwoPassOcclusion.h`); do not add a SPATIUM copy.
+
+## SPATIUM owns spatial hashing and culling algorithms (stage 41)
+SPATIUM is the single home for space partitioning, hashing, broad phase, neighbour search and visibility/occlusion algorithms. Other subsystems (render, physics, AI, world) are adapters: they bind their resources and call SPATIUM, they do not keep a private copy of the algorithm.
+- HZB occlusion: `HzbOcclusion.h` (`HzbConvention::halving()/metalTiled()`, `buildHzbPyramid`, `hzbBoxHidden`, `hzbHiddenGlsl/Msl`, `hzbReduceTextureGlsl/Msl`) and `GpuHzbOcclusion.h` (storage-buffer build + query, Vulkan/GLES/Metal). The STRATA two-pass renderer path consumes the generated shader code.

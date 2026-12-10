@@ -79,6 +79,8 @@ GPU LOD and visibility selection remain available for compatible models.
 
 ## Two-pass GPU occlusion on Metal and Vulkan (2026-12-04)
 
+Ownership (SPATIUM stage 41): the Hi-Z pyramid reduction and the conservative box test live in `engine/spatial/HzbOcclusion.h` (CPU reference + GLSL/MSL generators; storage-buffer GPU path in `GpuHzbOcclusion.h`). `GpuTwoPassOcclusion` and `GpuOcclusionVulkan` only bind textures and partition indirect commands. Change the occlusion math in SPATIUM, never in the renderer copy.
+
 The shared Renderer3D static opaque indirect path can postpone work using the previous main-camera Hi-Z pyramid. It runs automatically for compatible single-sample offscreen color and stored, sampleable depth targets with depth clear 1. Disable with `AIVERSE_GPU_TWO_PASS_HIZ=off` or `Renderer3D::setGpuTwoPassOcclusionEnabled(false)`. The first eligible frame establishes history.
 
 The first GPU dispatch partitions the existing draw arguments using the previous matrix. After the early color pass, the GPU rebuilds the LumaWeave depth pyramid and checks only deferred draws with the current matrix. It zeros still-hidden draws and submits the rest into the same loaded attachments. The test covers every overlapped cell, expands by one pixel and uses a device-depth bias of 0.0001. Invalid projection or a clip-plane crossing stays visible. Failure to refresh depth leaves all deferred draws enabled. Depth history is camera-local to the renderer's first eligible submission per frame. Secondary submissions, skipped frames and resizes never consume stale classification results.
