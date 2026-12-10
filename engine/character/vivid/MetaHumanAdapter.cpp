@@ -2,6 +2,7 @@
 #include "engine/render/Animation.h"
 #include "Face.h"
 #include "HumanAppearance.h"
+#include "engine/spatial/CenterCellClusters.h"
 #include <algorithm>
 #include <cctype>
 #include <regex>
@@ -374,9 +375,8 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
     };
     struct Point{render::float3 p,n;};
     std::vector<Point> points;
-    const float cell=radius;
-    std::map<std::tuple<int,int,int>,std::vector<std::uint32_t>> grid;
-    const auto key=[&](render::float3 p){return std::tuple<int,int,int>{int(std::floor(p.x/cell)),int(std::floor(p.y/cell)),int(std::floor(p.z/cell))};};
+    // SPATIUM point bucket grid, cell = query radius (3x3x3 neighbourhood).
+    spatial::CenterCellClusters<3,float> grid(radius);
     for(int g:garments) {
         const auto& node=m.nodes[std::size_t(g)];
         for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
@@ -385,7 +385,7 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
                 render::float3 n;const auto pos=skinned(g,p,k,&n);
                 const float ln=render::length(n);
                 if(!(ln>1e-6f))continue;
-                grid[key(pos)].push_back(std::uint32_t(points.size()));
+                if(!grid.insert({pos.x,pos.y,pos.z},{pos.x,pos.y,pos.z},points.size()))continue;
                 points.push_back({pos,n*(1.0f/ln)});
             }
         }
@@ -451,22 +451,16 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
         return true;
     };
     const auto covered=[&](render::float3 p) {
-        const auto [cx,cy,cz]=key(p);
-        for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz) {
-            const auto it=grid.find({cx+dx,cy+dy,cz+dz});
-            if(it==grid.end())continue;
-            for(auto i:it->second) {
-                const auto d=p-points[i].p;
-                if(render::dot(d,d)>radius*radius)continue;
-                const float along=render::dot(d,points[i].n);
-                if(along<0.002f)return true;                       // behind the garment surface
-                // Already poking out at bind (up to 1.5 cm in front) but right under this garment
-                // vertex (not beside a hem): it pokes through in motion too.
-                const auto side=d-points[i].n*along;
-                if(along<0.015f&&render::dot(side,side)<0.012f*0.012f)return true;
-            }
-        }
-        return false;
+        return grid.visitNeighborhood({p.x,p.y,p.z},[&](std::size_t i) {
+            const auto d=p-points[i].p;
+            if(render::dot(d,d)>radius*radius)return false;
+            const float along=render::dot(d,points[i].n);
+            if(along<0.002f)return true;                       // behind the garment surface
+            // Already poking out at bind (up to 1.5 cm in front) but right under this garment
+            // vertex (not beside a hem): it pokes through in motion too.
+            const auto side=d-points[i].n*along;
+            return along<0.015f&&render::dot(side,side)<0.012f*0.012f;
+        });
     };
     int hidden=0;
     for(const auto& part:bodies) {

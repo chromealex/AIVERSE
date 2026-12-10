@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <random>
+#include <tuple>
 
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM migration failure: "<<what<<"\n";std::exit(1);}}
 namespace tw=aiverse::terraweave;
@@ -156,7 +157,39 @@ static void centerClusters(){
     const float inf=std::numeric_limits<float>::infinity();
     check(!now.insert({0,0,0},{inf,0,0},1)&&!now.insert({1e30f,0,0},{1e30f,0,0},1),"cluster refuses unrepresentable cells");
 }
+// Former VIVID MetaHumanAdapter garment point grid (pre stage 42).
+static void pointNeighborhood(){
+    std::mt19937_64 rng(9);
+    std::uniform_real_distribution<float> pos(-.9f,.9f);
+    const float radius=.035f;
+    std::vector<std::array<float,3>> pts(30000);
+    std::map<std::tuple<int,int,int>,std::vector<uint32_t>> legacy;
+    aiverse::spatial::CenterCellClusters<3,float> grid(radius);
+    for(uint32_t i=0;i<pts.size();++i){
+        for(auto& v:pts[i])v=pos(rng);
+        legacy[{int(std::floor(pts[i][0]/radius)),int(std::floor(pts[i][1]/radius)),int(std::floor(pts[i][2]/radius))}].push_back(i);
+        check(grid.insert(pts[i],pts[i],i),"point insert");
+    }
+    for(int q=0;q<20000;++q){
+        std::array<float,3> p{pos(rng),pos(rng),pos(rng)};
+        std::vector<uint32_t> want,got;
+        const int cx=int(std::floor(p[0]/radius)),cy=int(std::floor(p[1]/radius)),cz=int(std::floor(p[2]/radius));
+        for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz){
+            const auto it=legacy.find({cx+dx,cy+dy,cz+dz});
+            if(it!=legacy.end())want.insert(want.end(),it->second.begin(),it->second.end());
+        }
+        grid.visitNeighborhood(p,[&](size_t i){got.push_back(uint32_t(i));return false;});
+        std::sort(want.begin(),want.end());std::sort(got.begin(),got.end());
+        check(want==got,"point neighbourhood parity");
+        // Every point within the radius is in the neighbourhood.
+        for(uint32_t i=0;i<pts.size();i+=97){
+            float d2=0;for(int a=0;a<3;++a){const float d=pts[i][a]-p[a];d2+=d*d;}
+            if(d2<=radius*radius)check(std::binary_search(got.begin(),got.end(),i),"radius coverage");
+        }
+    }
+}
 int main(){
+    pointNeighborhood();
     centerClusters();
     fallenNavigation();
     forestCanopy();

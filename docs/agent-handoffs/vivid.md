@@ -6728,3 +6728,13 @@ Paths
 Сравнить минимум Iris, Ama и Luca с эталонами MetaHuman в покое, анфас, в три четверти и профиль при сопоставимых масштабе и двух схемах света. Сохранить реальные кадры Studio без ретуши. Проверить индивидуальность лиц после редактирования, сохранения и повторной загрузки. Зафиксировать оставшиеся различия и замеры времени кадра, GPU, памяти и загрузки. Обновить оба пакета, тесты и документацию ветки. Прохождение тестов само по себе не подтверждает визуальный уровень.
 
 Только после подтверждения качества статики вернуться к взгляду, морганию, улыбке и речи. Снять видео в Studio на тех же персонажах, проверить сохранение формы лица в движении и повторить замеры.
+
+## SPATIUM migration: garment point grid (2026-12-10)
+
+`cullMetaHumanBodyUnderClothing` (`engine/character/vivid/MetaHumanAdapter.cpp`) no longer keeps a
+private `std::map<tuple<int,int,int>,...>` point grid: it uses the SPATIUM point bucket grid
+`spatial::CenterCellClusters<3,float>` (`engine/spatial/CenterCellClusters.h`) with the same cell
+(query radius), same floor keys and the same 3x3x3 neighbourhood. Non-finite garment positions are
+skipped instead of being keyed by an out-of-range float-to-int conversion. Neighbourhood parity:
+`tests/libraries/spatium_migrations.cpp`. `vivid_metahuman_adapter` runs in the SPATIUM stage 42 full
+CTest; see that handoff for the result.
