@@ -1,6 +1,6 @@
 ---
 name: aiverse-nav
-description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, path corridor following with steering and smoothing, shortest paths among circular obstacles (circles algorithm, tangent graph), a composite planner with a different algorithm per map region, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
+description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, path corridor following with steering and smoothing, shortest paths among circular obstacles (circles algorithm, tangent graph), a composite planner with a different algorithm per map region, formations, flocking, multi-agent paths (cooperative A*, CBS), flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
 ---
 # NAV — pathfinding and navigation
 
@@ -55,6 +55,13 @@ game rules (`movement.pathfinding`).
 - Composite planner (`CompositePlanner.h`, `CompositeRegions.h`): regions with their own algorithm (grid A* / JPS /
   Theta*, navmesh, circles, any callback), `compositeGridTransitions`, links, `markDirty(region)`, `findPath`; GPU via
   `prepare()` + `GpuGraphSearch`.
+- Groups: `Formations.h` (`formationOffsets` line / box / wedge / loose, `formationMarchFrame`, `formationSlot`,
+  `formationSlot3D`; moved from the map grid's group orders and the bots library), `Flocking.h` (`flockSteer`,
+  `flockSteerAll`; moved from the bots library), `MultiAgentPaths.h` (`cooperativeAStar`, `conflictBasedSearch`,
+  `mapfSpaceTimeAStar`, `mapfFirstConflict` on `NavGrid` with `GridLinks`, links take `GridLink::ticks`). GPU twin
+  `GpuNavGroups.h` (flock, slots, pair conflicts).
+- Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
+  (moved from `engine/game`; no GPU twin yet).
 - Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
 - GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
   one thread per query, bit-identical expansions).

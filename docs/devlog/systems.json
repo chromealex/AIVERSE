@@ -2445,7 +2445,7 @@
         },
         {
           "id": "nav-grid-move",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-10",
           "title": "Поиск пути карты-сетки в NAV",
           "titleEn": "Map grid pathfinding into NAV",
@@ -2454,12 +2454,12 @@
         },
         {
           "id": "nav-crowds",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-10",
           "title": "Строй, стаи и кооперативный поиск",
           "titleEn": "Formations, flocking and cooperative search",
-          "text": "Движение строем, flocking и поиск путей для многих агентов без столкновений (кооперативный A*, CBS).",
-          "textEn": "Formation movement, flocking and collision-free paths for many agents (cooperative A*, CBS)."
+          "text": "Строй и flocking перенесены в NAV, новые пути для многих агентов без столкновений (кооперативный A*, CBS) с оффмеш-связями, двойники на GPU.",
+          "textEn": "Formations and flocking moved into NAV, new collision-free paths for many agents (cooperative A*, CBS) with off-mesh links, GPU twins."
         },
         {
           "id": "nav-scheduler",

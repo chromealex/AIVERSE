@@ -7,6 +7,8 @@
 #include <engine/mechanics/PolicyCommon.h>
 #include "engine/world/SpatialWorld.h"
 #include "engine/nav/BestFirstSearch.h"
+#include "engine/nav/Flocking.h"
+#include "engine/nav/Formations.h"
 #include <array>
 #include <queue>
 namespace aiverse::lib::bots {
@@ -72,23 +74,10 @@ inline std::optional<VolumePath> findVolumePath(const VolumeGrid& g,Vec3 start,V
     out.points=std::move(raw);return out;
 }
 
-// ---- Local avoidance for flocks / fleets (no collision response; the owner integrates the returned acceleration).
-struct FlockConfig {Fixed neighbourRadius=8_fx,separationRadius=3_fx,separation=3_fx,alignment=1_fx,cohesion=Fixed::fromRatio(1,2),seek=2_fx,obstacle=6_fx,maxAccel=20_fx;};
-struct FlockAgent {int64_t id=0;Vec3 position{},velocity{};};
-// obstaclePush(position) -> Vec3: owner repulsion from nearby geometry (zero when clear), e.g. from VolumeGrid lookups.
-template<class ObstaclePush> Vec3 flockSteer(const FlockConfig& c,const FlockAgent& self,std::span<const FlockAgent> others,Vec3 goal,ObstaclePush&& push){
-    Vec3 sep{},ali{},coh{};int64_t n=0;
-    for(const auto& o:others){if(o.id==self.id)continue;auto d=self.position-o.position;auto dist=d.length();if(dist>c.neighbourRadius)continue;
-        ++n;ali+=o.velocity;coh+=o.position;if(dist<c.separationRadius){auto k=dist>Fixed{}?(c.separationRadius-dist)/c.separationRadius:1_fx;
-            sep+=(dist>Fixed{}?d/dist:Vec3{Fixed::fromRatio(o.id<self.id?1:-1,1),{},{}})*k;}}
-    Vec3 acc=sep*c.separation+fxNormalize(goal-self.position)*c.seek+Vec3(push(self.position))*c.obstacle;
-    if(n){ali=ali/Fixed::fromInt(n);coh=coh/Fixed::fromInt(n);acc+=(ali-self.velocity)*c.alignment*Fixed::fromRatio(1,4)+fxNormalize(coh-self.position)*c.cohesion;}
-    auto len=acc.length();if(len>c.maxAccel)acc=acc*(c.maxAccel/len);return acc;
-}
-// Formation slot `offset` (x right, y up, z forward in the leader frame) rotated by leader yaw (turns about +Y) and pitch.
-inline Vec3 formationSlot3D(Vec3 leader,Fixed yawTurns,Fixed pitchTurns,Vec3 offset){
-    auto cy=fxCosTurns(yawTurns),sy=fxSinTurns(yawTurns),cp=fxCosTurns(pitchTurns),sp=fxSinTurns(pitchTurns);
-    Vec3 p{offset.x,offset.y*cp+offset.z*sp,offset.z*cp-offset.y*sp};            // pitch about local x (nose up = positive)
-    return leader+Vec3{p.x*cy+p.z*sy,p.y,p.z*cy-p.x*sy};
-}
+// ---- Flocking and 3D formation slots moved to the NAV library (engine/nav/Flocking.h, engine/nav/Formations.h);
+// the names stay available here.
+using ::aiverse::nav::FlockConfig;
+using ::aiverse::nav::FlockAgent;
+using ::aiverse::nav::flockSteer;
+using ::aiverse::nav::formationSlot3D;
 }

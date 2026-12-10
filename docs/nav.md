@@ -26,6 +26,8 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | not yet (step rules are CPU callbacks; `GpuGridNavigation.h` covers the same searches on `NavGrid`) |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
+| formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
+| multi-agent paths: cooperative A*, conflict-based search (CBS) | `MultiAgentPaths.h` | `GpuNavGroups.h` (pair conflicts), `GpuGridNavigation.h` (heuristic fields) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
@@ -147,6 +149,30 @@ length, so the heuristic is admissible. `markDirty(region)` drops a region's cac
 `setRegion(i, region)` swaps its algorithm; `useCache` lets an owner keep the leg cache. GPU: `prepare()` gives the
 abstract graph and links for the GPU graph twin (`packGpuGraph(withLinks(...))`, `GpuGraphSearch.h`); each region's
 algorithm has its own twin.
+
+## Groups: formations, flocking, multi-agent paths
+
+NAV stage 2d. All three take off-mesh links where they search and are deterministic fixed-point / integer code.
+
+- **Formations** (`Formations.h`, moved bit-identically from the map grid's group orders and the bots library).
+  `formationOffsets(shape, n, spacing)`: line, box (ceil(sqrt(n)) columns), wedge (1, 3, 5, ... per rank), loose (box
+  with doubled spacing); x to the right of the march direction, z behind the front rank. `formationMarchFrame(delta)`
+  and `formationSlot(target, frame, offset)` place a group ordered to a point so it keeps its shape facing the march
+  direction; `formationSlot3D(leader, yaw, pitch, offset)` for agents in open 3D space.
+- **Flocking** (`Flocking.h`, moved bit-identically from the bots library): `flockSteer(config, self, others, goal,
+  obstaclePush)` returns a bounded acceleration from separation, alignment, cohesion, goal seek and an owner obstacle
+  push; `flockSteerAll` steers a whole flock.
+- **Multi-agent paths** (`MultiAgentPaths.h`, new): collision-free paths for several agents on a `NavGrid` with
+  `GridLinks`. One tick per step or wait; a link takes `GridLink::ticks` ticks in transit. Conflicts are vertex (same
+  cell, same tick) and swap (two agents exchanging cells). `cooperativeAStar` plans agents in order against a
+  reservation table (fast, may fail); `conflictBasedSearch` (CBS) is optimal for the sum of costs within
+  `MapfConfig::maxNodes`, with space-time A* guided by the exact link-aware distance field to each goal. Agents stay on
+  their goals after arriving.
+- **GPU** (`GpuNavGroups.h`): kernels Flock (one thread per agent), Slots (one thread per member, sin / cos from the
+  same table as `fxSinTurns`) and Conflicts (every agent pair in parallel). The CBS tree and space-time A* are
+  sequential best-first searches and stay on the CPU; their heuristic fields are `GpuGridNavigation`'s.
+- Verify: `aiverse_nav_groups_tests` (moved code equals the former code; CBS conflict-free, valid and never costlier
+  than cooperative A*; links), GPU parity in `aiverse_nav_gpu_vulkan` / `_gles` / `_metal`.
 
 ## Navigation mesh (`NavMesh.h`)
 
@@ -397,5 +423,8 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
 - `aiverse_nav_composite_tests`: grid quadrants by grid A*, JPS, Theta* and the navigation mesh (reachability equals a
   whole-grid A*, every segment walkable, abstract A* = Dijkstra), a grid next to a field of circles, links, dirty
   region == fresh planner; GPU: `tests/render/nav_gpu_composite_fixture.h`.
+- `aiverse_nav_groups_tests`: formation offsets / slots and flocking against the former code, CBS and cooperative A*
+  on random scenes (conflict-free, valid, CBS never costlier), links in transit; GPU:
+  `tests/render/nav_gpu_groups_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
   nav_path_search_migration_golden`.

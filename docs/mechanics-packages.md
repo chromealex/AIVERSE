@@ -1714,8 +1714,8 @@ Limits: Links are not extracted from geometry automatically; the planner calls m
 
 - Build a grid with `buildVolumeGrid(area, cellSize, agentRadius, obstacleBoxes)`; rebuild when obstacles change.
 - `findVolumePath(grid, start, goal, maxExpanded)` returns smoothed waypoints; `partial` when the expansion budget ran out.
-- `flockSteer(config, self, neighbours, goal, obstaclePush)` gives a bounded acceleration for fleets and swarms.
-- `formationSlot3D(leader, yaw, pitch, offset)` rotates formation offsets in 3D for ships and aircraft.
+- `flockSteer(config, self, neighbours, goal, obstaclePush)` gives a bounded acceleration for fleets and swarms (NAV `engine/nav/Flocking.h`, re-exported here).
+- `formationSlot3D(leader, yaw, pitch, offset)` rotates formation offsets in 3D for ships and aircraft (NAV `engine/nav/Formations.h`, re-exported here).
 
 Limits: Dense grid (up to 4M cells); no hierarchical or streamed volumes yet.
 

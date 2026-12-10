@@ -132,3 +132,22 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   declared friend in MapGrid.h). `game::SphereHpaTopo`, `SphereHpaGraph`, `FlowField` are aliases of the NAV types.
 - Evidence (aiverse_tests): golden 5/0, `navmesh` 875/0, `hpa` 191/0, `flow` 54/0, `sphere` 55/0, `planet` 538/0.
 - Open: these caller-rule searches have no GPU twin yet (GpuGridNavigation.h covers NavGrid). Next: 2d, 2e.
+
+## 2d: formations, flocking, multi-agent paths
+
+- Moved bit-identically: `engine/nav/Formations.h` (formation offsets from `engine/game/MechGroups.cpp` shapeOffsets,
+  march frame and slot from its group move order, `formationSlot3D` from bots `VolumeNav.h`); `engine/nav/Flocking.h`
+  (`flockSteer` from bots `VolumeNav.h`, + `flockSteerAll`). MechGroups.cpp calls NAV; VolumeNav.h re-exports the
+  names. The box width uses an exact integer ceil(sqrt(n)) instead of std::sqrt (checked equal for n < 2e6).
+- New: `engine/nav/MultiAgentPaths.h` (`mapfSpaceTimeAStar`, `cooperativeAStar`, `conflictBasedSearch`,
+  `mapfPairConflict`, `mapfFirstConflict`) on NavGrid + GridLinks (`GridLink::ticks` in transit).
+- GPU twin `engine/nav/GpuNavGroups.h`: kernels Flock, Slots (sin table from fxSinTurns), Conflicts.
+- Evidence (Linux x64 GCC): `aiverse_nav_groups_tests` PASS (541800 offsets equal the former code; 40 random scenes,
+  CBS solved 40 / cooperative 39, CBS never costlier; links scene). `aiverse_nav_gpu_vulkan` (lavapipe) and
+  `aiverse_nav_gpu_gles` (llvmpipe): "groups parity PASS (700 flock agents x 2 configs, 653 at max acceleration; 780
+  formation slots incl. 3D; 1173 agent pairs, 76 conflicts, 35 link transit ticks; CBS 10 agents in 14 nodes)".
+  `aiverse_tests` formation 6/0, mech 472/0, golden 5/0; `aiverse_library_policy_mechanics_tests` passed. Metal /
+  Android not run.
+- Candidates not moved yet: bots `VolumeNav.h` 26-neighbour volume A*, role formations in sports / squad libraries
+  (role slots, a different concept).
+- Next: 2e (request scheduler with priorities, per-frame budget, path cache).
