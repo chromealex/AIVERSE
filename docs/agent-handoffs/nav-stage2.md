@@ -113,3 +113,15 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   navmesh regions, 6 through the link)" on lavapipe and llvmpipe. Metal / Android pending.
 - engine/nav comments cleaned of genre words for the strict genre check (debt lowered).
 - Next: move MapGrid's own A*, HPA* and flow fields into NAV (bit-identical), then 2d, 2e.
+
+## Map grid pathfinding moved into NAV (steps 1-2)
+
+- Step 1 (main b26f4a09): `engine/nav/CellGridSearch.h` (`cellAStar`, `CellSearchScratch`, `cellClusterMask`,
+  `cellMaskDijkstra`); `MapGrid::astarCells`, `astarSphere` and the HPA* cluster costs call it.
+- Step 2: `engine/nav/CellHpa.h` (`CellHpaGraph`, `cellHpaBorder`, `cellHpaCluster`, `cellHpaRefresh` with a per-cluster
+  callback, `cellHpaRoute`): verbatim move of the flat HPA* from `engine/game/MapHpa.cpp`. `game::HpaGraph` is now an
+  alias of `nav::CellHpaGraph`; `MapHpa.cpp` only binds the grid's step rules, telemetry and A* refinement. MapGrid
+  structure otherwise unchanged (private helpers hpaBorder / hpaCluster / clusterCosts removed).
+- Evidence (Linux x64 GCC, aiverse_tests): `nav_path_search_migration_golden` 5 checks 0 failed (hashes unchanged),
+  `navmesh` 875/0, `hpa` 191/0, `flow` 54/0. Metal / Android not run.
+- Next: step 3, sphere HPA* (`MapHpaSphere.cpp`) and flow fields (`FlowField.cpp`) into NAV, then 2d, 2e.

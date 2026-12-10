@@ -265,8 +265,8 @@ paths and replays are unchanged (golden test `nav_path_search_migration_golden`)
 
 | what | where | used for |
 |---|---|---|
-| A* | `MapGrid::astarCells` (flat), `astarSphere` (planets) | every short path; long paths on small maps; refinement of HPA* routes |
-| HPA* | `MapHpa.cpp` (flat, maps >= 256x256), `MapHpaSphere.cpp` (planet bodies >= 65,536 cells) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
+| A* | NAV `CellGridSearch.h` `cellAStar`, bound by `MapGrid::astarCells` (flat) and `astarSphere` (planets) | every short path; long paths on small maps; refinement of HPA* routes |
+| HPA* | NAV `CellHpa.h` (flat, maps >= 256x256; bound in `MapHpa.cpp`), `MapHpaSphere.cpp` (planet bodies >= 65,536 cells) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
 | flow fields | `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
 | navigation mesh | `engine/nav/NavMesh.h`, `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one entity's path on flat maps, any angle ("Navigation mesh" above) |
 | composite | `MapGrid::hybridPath` -> `CompositePlanner.h` (a region per HPA* cluster: navmesh or grid A*) | opt-in `movement.pathfinding: "composite"` (deprecated name `"hybrid"`): big or mixed flat maps; flow fields on the same cluster graph |

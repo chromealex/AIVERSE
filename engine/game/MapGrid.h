@@ -15,6 +15,7 @@
 #include "../../engine/nav/NavMesh.h"
 #include "engine/nav/CompositePlanner.h"
 #include "engine/nav/CellGridSearch.h"
+#include "engine/nav/CellHpa.h"
 #include "Surface.h"
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
@@ -45,21 +46,9 @@ bool applyCornersFile(Json& map, const ContentReader& read, std::string* err);
 std::string encodeCorners(const std::vector<int16_t>& corners);  // raw int16 LE bytes
 bool decodeCorners(const Json& terrain, int w, int h, std::vector<int16_t>& out, std::string* err);
 
-// Hierarchical pathfinding (HPA*) for big maps: the map is cut into kC x kC clusters; entrances on cluster
-// borders are abstract nodes, linked by intra-cluster path costs and by the one-step border crossings.
+// Hierarchical pathfinding (HPA*) for big maps: NAV CellHpaGraph (engine/nav/CellHpa.h) over the grid's step rules.
 // Derived from the grid (never hashed); clusters touched by structures / digging are rebuilt lazily.
-struct HpaGraph {
-    static constexpr int kC = 16;
-    uint8_t layer = 0;
-    int cw = 0, ch = 0;
-    bool anyDirty = true;
-    std::vector<uint8_t> dirty;                                   // per cluster
-    std::vector<std::vector<std::pair<int32_t, int32_t>>> eastT;  // per cluster: (own cell, east neighbour cell)
-    std::vector<std::vector<std::pair<int32_t, int32_t>>> southT; // per cluster: (own cell, south neighbour cell)
-    std::vector<std::vector<int32_t>> nodes;                      // per cluster: sorted entrance cells
-    std::vector<std::vector<std::vector<int32_t>>> partners;      // per cluster, per node: cells across the border
-    std::vector<std::vector<uint32_t>> dist;                      // per cluster: k*k intra costs (UINT32_MAX: none)
-};
+using HpaGraph = nav::CellHpaGraph;
 
 // HPA* on cube-sphere bodies (MapHpaSphere.cpp). Clusters are kC x kC tiles of each face (the last row/column of a
 // face may be partial); clusters touching through an orthogonal cell step - inside a face or across a face seam,
@@ -388,10 +377,6 @@ private:
     bool hpaPath(int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& cells);
     HpaGraph& hpaFor(uint8_t layer);
     void hpaRefresh(HpaGraph& G);
-    void hpaBorder(HpaGraph& G, int c, bool east);
-    void hpaCluster(HpaGraph& G, int c);
-    void clusterCosts(int c, int src, uint8_t layer, std::vector<uint32_t>& d) const; // Dijkstra inside cluster c
-    void clusterCostsMasked(int c, int src, const std::vector<uint8_t>& mask, std::vector<uint32_t>& d) const;
     std::vector<HpaGraph> hpa_;
     nav::CellSearchScratch cellSearch_;   // NAV cellAStar state, reused across searches
 };
