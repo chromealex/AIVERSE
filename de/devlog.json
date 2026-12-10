@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T22:59:42+00:00",
+ "generated": "2026-12-10T23:11:22+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -167,6 +167,51 @@
    "links": [
     {
      "title": "Pathfinding",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-navigation-nav-groups",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: formations, flocking and paths for many agents",
+   "summary": "Formations and flocking moved into NAV, and groups got collision-free paths: cooperative A* and CBS, with off-mesh links and GPU twins.",
+   "body": [
+    "Formations (line, box, wedge, loose, 3D slots) and flocking (separation, alignment, cohesion, goal, obstacle push) moved into NAV with unchanged results, from the map grid's group orders and the bots library.",
+    "MultiAgentPaths.h finds paths for several agents on a grid so that no two share a cell or swap places. Cooperative A* plans agents in turn against a reservation table; CBS finds the solution with the least sum of costs. Off-mesh links take GridLink::ticks ticks.",
+    "The GPU computes flocking, formation slots and every pair of path conflicts; the CBS tree stays on the CPU."
+   ],
+   "status": "done",
+   "verified": "Linux: aiverse_nav_groups_tests: 541800 formation offsets equal the former code, flocking equal; 40 random scenes, CBS solved all without conflicts and never costlier than cooperative A*; a teleport scene. GPU (lavapipe Vulkan and llvmpipe GLES): 700 flocking agents in two settings, 780 formation slots incl. 3D, 1173 path pairs with 76 conflicts equal bit for bit.",
+   "limits": "Metal and Android not checked. An agent on a link occupies no cell. Diagonal corner-cutting conflicts are not modelled. CBS is bounded by its tree node budget.",
+   "commit": "1926ac2f",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-navigation-nav-grid-move",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: the map grid's pathfinding moved into the library",
+   "summary": "The shared map grid's A*, HPA* (flat and planet) and flow fields now live in NAV. Results did not change by a single bit.",
+   "body": [
+    "The algorithms moved into engine/nav: CellGridSearch.h (cell A* and in-cluster Dijkstra), CellHpa.h (HPA*), CellClusterHpa.h (HPA* over any rectangular clusters with a caller neighbourhood, used by planets), CellFlowField.h (full and hierarchical flow fields). The map grid only binds its step rules, field cache and telemetry.",
+    "The map grid's path golden hashes (flat, planet, navigation mesh and composite mode) are unchanged."
+   ],
+   "status": "done",
+   "verified": "Linux: aiverse_tests nav_path_search_migration_golden 5/0, navmesh 875/0, hpa 191/0, flow 54/0, sphere 55/0, planet 538/0, the same numbers as before the move.",
+   "limits": "The moved versions with caller step rules have no GPU twin yet (NavGrid has one). Metal and Android not checked.",
+   "commit": "0b9334cf",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
     }
    ]
