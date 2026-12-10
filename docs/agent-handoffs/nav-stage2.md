@@ -165,3 +165,15 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   Android not run.
 - Open: MapGrid does not use the scheduler yet (its paths are computed per order); caller-rule searches (Cell*.h) and
   the volume A* in bots VolumeNav.h have no GPU twin / are not moved.
+
+## Volume navigation moved into NAV
+
+- `engine/nav/VolumeNavigation.h`: VolumeGrid, buildVolumeGrid (any box type), volumeLineClear, findVolumePath, moved
+  from bots `VolumeNav.h` bit-identically (golden `aiverse_nav_path_migration_tests` "volume" unchanged); new optional
+  `GridLinks` over cell indices (link edges after the 26 steps, LinkHeuristic over octile-3D, smoothing keeps link
+  ends); `VolumePath` gained raw `cells` / `viaLink`. Bots header re-exports the names; its buildVolumeGrid keeps the
+  coordinate bound check.
+- GPU twin `engine/nav/GpuVolumeNavigation.h` (Search, Line).
+- Evidence: `aiverse_nav_volume_tests` PASS (232 routes with links equal Dijkstra, 108 link steps); GPU "volume parity
+  PASS (160 26-neighbour searches, 16 partial, 13 link steps; 1683 line tests, 283 clear)" on lavapipe and llvmpipe;
+  policy mechanics tests passed. Metal / Android not run.

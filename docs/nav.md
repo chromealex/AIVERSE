@@ -29,6 +29,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
 | multi-agent paths: cooperative A*, conflict-based search (CBS) | `MultiAgentPaths.h` | `GpuNavGroups.h` (pair conflicts), `GpuGridNavigation.h` (heuristic fields) |
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h` | `GpuGridPathQueries.h` kernel AStar as the batch backend |
+| volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
@@ -447,6 +448,8 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
 - `aiverse_nav_groups_tests`: formation offsets / slots and flocking against the former code, CBS and cooperative A*
   on random scenes (conflict-free, valid, CBS never costlier), links in transit; GPU:
   `tests/render/nav_gpu_groups_fixture.h`.
+- `aiverse_nav_volume_tests`: 26-neighbour A* with links against a brute-force Dijkstra (no links: golden
+  `nav_path_migration` "volume"); GPU: `tests/render/nav_gpu_volume_fixture.h` (search, partial paths, line tests).
 - `aiverse_nav_scheduler_tests`: completions equal fresh searches under grid edits, budget per tick, priorities, aging,
   cancel, cache modes and LRU, determinism; GPU: `tests/render/nav_gpu_scheduler_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests

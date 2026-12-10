@@ -60,6 +60,9 @@ game rules (`movement.pathfinding`).
   `flockSteerAll`; moved from the bots library), `MultiAgentPaths.h` (`cooperativeAStar`, `conflictBasedSearch`,
   `mapfSpaceTimeAStar`, `mapfFirstConflict` on `NavGrid` with `GridLinks`, links take `GridLink::ticks`). GPU twin
   `GpuNavGroups.h` (flock, slots, pair conflicts).
+- Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
+  `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
+  indices). GPU twin `GpuVolumeNavigation.h`.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend).
