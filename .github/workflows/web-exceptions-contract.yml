@@ -28,7 +28,7 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/exception-fixture-tool"
           python3 tests/build/web-exceptions/fixture_test.py "$RUNNER_TEMP/exception-fixture-tool"
       - uses: mymindstorm/setup-emsdk@v14
-        with: { version: 3.1.74 }
+        with: { version: 6.0.13 }
       - name: Validate exception, JSON parser and engine Lua recovery ABI in actual WASM
         run: |
           set -eu
@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: mymindstorm/setup-emsdk@v14
-        with: { version: 3.1.74 }
+        with: { version: 6.0.13 }
       - name: Prepare identical content and browser
         run: |
           sudo apt-get update -q

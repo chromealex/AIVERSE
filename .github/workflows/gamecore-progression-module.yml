@@ -67,7 +67,7 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -I. tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/gamecore-fixture-tool"
           "$RUNNER_TEMP/gamecore-fixture-tool" "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/gamecore-fixture" > "$RUNNER_TEMP/human-map-index"
       - uses: mymindstorm/setup-emsdk@v14
-        with: { version: 3.1.74 }
+        with: { version: 6.0.13 }
       - name: Link full game client (same-commit baseline)
         run: |
           sudo apt-get update -q

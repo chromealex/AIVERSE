@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   build:
-    name: Build ${{ matrix.variant }} (Emscripten 3.1.74)
+    name: Build ${{ matrix.variant }} (Emscripten 6.0.13)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -27,7 +27,7 @@ jobs:
       - name: Fetch template packages
         run: python3 tools/pkg/fetch_templates.py
       - uses: mymindstorm/setup-emsdk@v14
-        with: { version: 3.1.74 }
+        with: { version: 6.0.13 }
       - name: Build identical release configuration
         run: |
           sudo apt-get update -q
