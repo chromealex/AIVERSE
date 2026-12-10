@@ -3377,3 +3377,14 @@ TEST(models_pack_step_ships_sidecars_not_sources) {
 }
 #endif
 #include <array>
+#include "engine/view/game/GameFieldView.h"
+#include <cstring>
+// A field "view.colors" list with no usable entry keeps the preset colours and does not read before the table.
+TEST(field_view_unusable_colors_keep_preset) {
+    game::GridFieldDef plain, unusable;
+    plain.view = Json::parse(R"({"preset": "fire"})");
+    unusable.view = Json::parse(R"({"preset": "fire", "colors": [5, [0.5]]})");
+    const auto a = game::GameFieldView::parseLook(plain), b = game::GameFieldView::parseLook(unusable);
+    CHECK(std::memcmp(a.stops, b.stops, sizeof a.stops) == 0);
+    CHECK(std::memcmp(a.color, b.color, sizeof a.color) == 0);
+}

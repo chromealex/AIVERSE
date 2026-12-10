@@ -5643,6 +5643,16 @@
           "textEn": "GameCore::sysDeath held a Unit reference across the death handlers; mechOnDeath can spawn a unit, the Unit pool reallocates, and the loop read the type, last attacker and last hit from freed memory (wrong unit counts, kill credit or death event, or a crash). These fields are now read from the world at the same points as before."
         },
         {
+          "id": "field-view-colors-bounds",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Цвета вида поля не читаются перед таблицей цветов",
+          "titleEn": "Field view colors are not read before the color table",
+          "text": "Если view.colors поля — непустой список без пригодных записей (например [5]), parseLook копировал L.color[-1], и вместо цветов пресета получался мусор. Теперь дополнение идёт только когда заполнена хотя бы одна запись, иначе остаётся пресет.",
+          "textEn": "When a field's view.colors is a non-empty list with no usable entry (for example [5]), parseLook copied L.color[-1] and the preset colors became garbage. Padding now runs only when at least one entry was filled; otherwise the preset stays."
+        },
+        {
           "status": "done",
           "title": "Точная перезарядка оружия",
           "text": "Между выстрелами сохраняется остаток времени перезарядки. Проверено чтение сохранённого таймера Arsenal прежнего формата.",

@@ -2134,6 +2134,14 @@
         "id": "http-resume-large-files-windows"
       },
       "api_paths": []
+    },
+    "field-view-colors-bounds": {
+      "requires": [],
+      "roadmap": {
+        "system": "gameplay",
+        "id": "field-view-colors-bounds"
+      },
+      "api_paths": []
     }
   },
   "claims": []
