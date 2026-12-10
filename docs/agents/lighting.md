@@ -291,3 +291,13 @@ byte-identical (`spatium_migrations_render`). `StaticLightGrid` light bins use `
 (same float arithmetic). `GpuSceneCulling` Metal source is generated from `HomogeneousClipShader.h`; non-finite clip
 results now stay visible (conservative). Metal was not compiled or run here. Traversal shaders stay with lighting.
 See `docs/agent-handoffs/spatium-stage43-migrations.md`.
+
+## SPATIUM stage 44 building blocks for lighting (2026-12-10)
+
+Available in `engine/spatial`, not yet wired into the lighting pipeline: `ClusteredLightGrid.h` +
+`GpuClusteredLights.h` (view-space froxel light lists, sphere and spot lights, CSR output with overflow flag),
+`Tetrahedralization.h` (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
+`GpuJumpFlood.h` (GPU distance fields / Voronoi), `SparseBrickVolume.h` (sparse 8^3 bricks with ray march),
+`GpuPlocBuild.h` (GPU BVH build/refit) and `CompressedWideBvh.h`. `LocalFog.cpp` box distance now calls
+`spatial::obbSignedDistance` (bit-identical, `spatium_lod_obb44`). See
+`docs/agent-handoffs/spatium-stage44-algorithms.md`.
