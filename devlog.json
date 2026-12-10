@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T20:27:16+00:00",
+ "generated": "2026-12-10T20:28:43+00:00",
  "lang": "en",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,29 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-10-navigation-nav-offmesh-links",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: jumps, ladders and teleports in every path search",
+   "summary": "Off-mesh links (jumps, drops, ladders, doors, teleports) are now understood by every NAV algorithm: A*, HPA*, JPS, Theta*, bidirectional A*, LPA* and D* Lite, flow fields, graphs and the navigation mesh. Each has a GPU twin.",
+   "body": [
+    "A link is an extra edge between two places with its own cost: one-way or two-way, and it can be switched on and off during play. Paths report the step where a unit jumps or teleports.",
+    "A teleport breaks the usual straight-line heuristic, so searches get a new bound: the shortest distance when moving straight and using any link is allowed. It never overestimates, so A*, JPS, bidirectional A*, LPA* and D* Lite stay optimal. Without links every search returns exactly the same paths as before.",
+    "The navigation mesh builds routes from walking and link legs and can exclude areas per agent type. The link planner of the nav-links package moved into NAV unchanged."
+   ],
+   "status": "done",
+   "verified": "On Linux every search with links matches a brute-force Dijkstra over cells and links (288 queries, 147 link steps); LPA* and D* Lite repair paths after map changes and link switches; the moved planner matches the old code on 200 cases. GPU twins match the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe), including 32 link switches in planners.",
+   "limits": "Metal and Android are not checked yet. HPA* needs a rebuild after a link is switched.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-10-navigation-nav-library",
    "date": "2026-12-10",
