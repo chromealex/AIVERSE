@@ -2426,6 +2426,24 @@
           "textEn": "A path corridor with local correction, steering and smoothing."
         },
         {
+          "id": "nav-circles",
+          "status": "done",
+          "date": "2026-12-10",
+          "title": "Алгоритм кругов",
+          "titleEn": "Circles algorithm",
+          "text": "Кратчайший путь среди круглых препятствий: касательные и дуги, радиус агента, оффмеш-связи, двойник на GPU.",
+          "textEn": "Shortest paths among circular obstacles: tangents and arcs, agent radius, off-mesh links, GPU twin."
+        },
+        {
+          "id": "nav-composite",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "title": "Составной планировщик",
+          "titleEn": "Composite planner",
+          "text": "Разные алгоритмы NAV для разных частей карты, сшитые переходами и оффмеш-связями; заменит старый гибрид.",
+          "textEn": "Different NAV algorithms for different parts of the map, stitched by transitions and off-mesh links; replaces the old hybrid."
+        },
+        {
           "id": "nav-crowds",
           "status": "in-progress",
           "date": "2026-12-10",

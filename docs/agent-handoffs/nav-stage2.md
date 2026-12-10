@@ -77,3 +77,21 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
 - Adreno note from the Android run: kernels here read only ping-pong or own-slot data (no flags written by other
   invocations in the same dispatch).
 - Next: circles algorithm (user request, tangent visibility graph), then 2d crowds, 2e scheduler.
+
+## Circles algorithm — shortest paths among circular obstacles
+
+- User request "Добавь в навигацию алгоритм кругов": tangent visibility graph among circles. No existing engine
+  implementation to move (only render code uses circle tangents).
+- `engine/nav/CircleNavigation.h`: `CircleTables` (fixed slot per candidate: 4 bitangents per pair, 2 tangents per
+  free point and circle, point-point segments, crossing angles per ordered pair, arcs per node),
+  `buildCircleTables`, `CircleGraph` (CSR, `neighbors` clears the output like every graph), `CircleNavigation`
+  (`build`, `setLinkEnabled`, `tables`, `findPath`, `route(tables)`); route steps merge consecutive arcs.
+- GPU twin `engine/nav/GpuCircleNavigation.h` (kernels Nodes, Segs, Blocks, Arcs; CORDIC atan2 port of
+  `fxAtan2Turns`); search on the read-back tables or `GpuGraphSearch` over `withLinks`. Fixture
+  `tests/render/nav_gpu_circles_fixture.h`.
+- Evidence (Linux x64 GCC): `aiverse_nav_circles_tests` PASS (basics: cost 13.0664 vs analytic 13.0576; 172 random
+  routes, A* = Dijkstra, all feasible; links). `aiverse_nav_gpu_vulkan` (lavapipe) and `aiverse_nav_gpu_gles`
+  (llvmpipe) PASS: "circles parity PASS (8 scenes, 180912 node slots, 21457 clear segments, 127463 free arcs
+  bit-identical; 37 routes equal on GPU tables and GPU graph field, 9 link steps)". Metal / Android pending.
+- Adreno: every kernel reads only buffers written by earlier dispatches (no same-dispatch flags).
+- Next: composite planner (regions with different NAV algorithms, deprecate the old hybrid), then 2d, 2e.

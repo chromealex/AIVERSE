@@ -90,6 +90,22 @@ Turn anticipation swings outward before a corner; on narrow rectangle corridors 
 
 GPU twin `GpuNavCorridor.h`: raycast / move (visited rectangles and portals), smoothing, steering, bit-identical.
 
+## Circles: paths among circular obstacles
+
+`engine/nav/CircleNavigation.h` finds exact shortest paths among circular obstacles at any angle (tangent visibility
+graph). `CircleNavigation::build(circles, config, links)` grows every circle by `agentRadius`; `findPath(start, goal)`
+returns `CircleRoute` steps: straight tangent runs, arcs around a circle (`circle`, `ccw`) and off-mesh link steps
+(`link`). Nodes are the tangent points of the four bitangents of every circle pair and of the two tangents from every
+free point (path ends and link ends); edges are tangent segments no circle cuts and arcs between neighbouring tangent
+points no other circle crosses or covers. A* over the graph with the link-aware bound of `GridLinks.h`; links can be
+one-way, two-way, switched with `setLinkEnabled`; `cost` 0 means the straight distance. Costs are integers in 1/256
+units (lengths rounded up, the heuristic rounded down). Limits: 256 circles, 31 links per query.
+
+Everything is computed on fixed tables (`CircleTables`, one slot per candidate), so the GPU twin
+`GpuCircleNavigation.h` fills the same tables bit for bit (Q47.16, CORDIC atan2 in turns as `fxAtan2Turns`);
+`CircleNavigation::route(tables)` searches tables read back from the GPU, or pack the graph with `withLinks` for the
+GPU graph twin (`GpuGraphSearch.h`).
+
 ## Verify
 
 - `aiverse_nav_links_tests`: every grid search with links against a brute-force Dijkstra over cells + links, sliced A*
@@ -103,5 +119,8 @@ GPU twin `GpuNavCorridor.h`: raycast / move (visited rectangles and portals), sm
 - `aiverse_nav_corridor_tests`: corners equal findPath, following with steering to the goal, local correction,
   wall slide, links on the corridor both ways, raycasts against the rectangle union, smoothing, steering rules; GPU:
   `tests/render/nav_gpu_corridor_fixture.h`.
+- `aiverse_nav_circles_tests`: no obstacle = straight line, one circle = analytic tangent + arc length, every route
+  feasible, A* equals Dijkstra on random scenes, links (teleport through a wall of circles, disabled, one-way); GPU:
+  `tests/render/nav_gpu_circles_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
   nav_path_search_migration_golden`.
