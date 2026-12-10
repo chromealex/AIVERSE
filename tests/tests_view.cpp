@@ -2150,7 +2150,7 @@ TEST(fx_modules_simulate_bursts_limits_subs_collision_lights) {
 
 TEST(fx_unity_importer_output_is_valid) {
     // Runs tools/importers/unity_vfx on the synthetic Unity project and loads every effect it wrote.
-    if (std::system("python3 -c \"import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)\" > /dev/null 2>&1") != 0) {
+    if (!havePython38()) {
         std::printf("    (skipped: python3 not found)\n");
         return;
     }
@@ -2467,7 +2467,7 @@ TEST(fx_mesh_particles_from_model_files) {
 
 TEST(fx_unity_importer_all_modules_play) {
     // The synthetic project exercising every ParticleSystem module: imported effects parse and play.
-    if (std::system("python3 -c \"import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)\" > /dev/null 2>&1") != 0) {
+    if (!havePython38()) {
         std::printf("    (skipped: python3 not found)\n");
         return;
     }
@@ -3377,3 +3377,14 @@ TEST(models_pack_step_ships_sidecars_not_sources) {
 }
 #endif
 #include <array>
+#include "engine/view/game/GameFieldView.h"
+#include <cstring>
+// A field "view.colors" list with no usable entry keeps the preset colours and does not read before the table.
+TEST(field_view_unusable_colors_keep_preset) {
+    game::GridFieldDef plain, unusable;
+    plain.view = Json::parse(R"({"preset": "fire"})");
+    unusable.view = Json::parse(R"({"preset": "fire", "colors": [5, [0.5]]})");
+    const auto a = game::GameFieldView::parseLook(plain), b = game::GameFieldView::parseLook(unusable);
+    CHECK(std::memcmp(a.stops, b.stops, sizeof a.stops) == 0);
+    CHECK(std::memcmp(a.color, b.color, sizeof a.color) == 0);
+}

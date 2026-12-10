@@ -193,7 +193,8 @@ GameFieldView::Look GameFieldView::parseLook(const GridFieldDef& d) {
             L.color[i][3] = c.size() > 2 ? float(c[size_t(2)].toDouble(0.7)) : 0.7f;
             ++i;
         }
-        for (; i < 4; ++i) { L.stops[i] = 1; std::memcpy(L.color[i], L.color[i - 1], sizeof L.color[i]); }
+        if (i > 0)   // no usable entry: keep the preset stops
+            for (; i < 4; ++i) { L.stops[i] = 1; std::memcpy(L.color[i], L.color[i - 1], sizeof L.color[i]); }
     }
     if (v.has("blend")) L.additive = v.getStr("blend") == "add";
     if (v.has("animate")) {

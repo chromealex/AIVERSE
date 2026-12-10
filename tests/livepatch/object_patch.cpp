@@ -358,7 +358,8 @@ void gameCoreTests() {
         check(livepatch::objectFieldValues(*a, Entity{}).members().empty(), "null entity: no values");
         check(a->checksum() == before, "reading is side-effect free");
         bool readable = true;
-        for (const auto& f : livepatch::objectPatchSchema(*a)["fields"].items()) readable = readable && f.getBool("readable");
+        const Json schema = livepatch::objectPatchSchema(*a);   // a temporary in the range-for would die before the loop
+        for (const auto& f : schema["fields"].items()) readable = readable && f.getBool("readable");
         check(readable, "GameCore fields are readable");
     }
     LiveEdit spawn; spawn.op = LiveEditOp::Spawn; spawn.component = core.rules().types[0].id; spawn.value = {0};

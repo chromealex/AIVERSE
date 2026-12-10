@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "msvc-interest-iterator": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-interest-iterator"
+      },
+      "api_paths": []
+    },
     "spatium-adaptive-queries": {
       "requires": [],
       "roadmap": {
@@ -1954,6 +1962,14 @@
       },
       "api_paths": []
     },
+    "pack-untrusted-sizes": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "pack-untrusted-sizes"
+      },
+      "api_paths": []
+    },
     "werror-missing-initializers": {
       "requires": [],
       "roadmap": {
@@ -1986,6 +2002,14 @@
       },
       "api_paths": []
     },
+    "fixed-parse-range": {
+      "requires": [],
+      "roadmap": {
+        "system": "ecs",
+        "id": "fixed-parse-range"
+      },
+      "api_paths": []
+    },
     "gamepad-off-client-link": {
       "requires": [],
       "roadmap": {
@@ -1999,6 +2023,14 @@
       "roadmap": {
         "system": "render",
         "id": "gl-program-delete-during-builds"
+      },
+      "api_paths": []
+    },
+    "json-unicode-escape": {
+      "requires": [],
+      "roadmap": {
+        "system": "ecs",
+        "id": "json-unicode-escape"
       },
       "api_paths": []
     },
@@ -2051,6 +2083,182 @@
       "api_paths": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
+    },
+    "msvc-pcg32-c4146": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-pcg32-c4146"
+      },
+      "api_paths": []
+    },
+    "web-exceptions-test-err-aborted": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-exceptions-test-err-aborted"
+      },
+      "api_paths": []
+    },
+    "voxel-admit-null-conn": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "voxel-admit-null-conn"
+      },
+      "api_paths": []
+    },
+    "core-ratio-zero-denominator": {
+      "requires": [],
+      "roadmap": {
+        "system": "gameplay",
+        "id": "core-ratio-zero-denominator"
+      },
+      "api_paths": []
+    },
+    "ui-font-weight-range": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "ui-font-weight-range"
+      },
+      "api_paths": []
+    },
+    "msvc-test-asserts": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-test-asserts"
+      },
+      "api_paths": []
+    },
+    "pack-large-files-windows": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "pack-large-files-windows"
+      },
+      "api_paths": []
+    },
+    "game-death-unit-use-after-free": {
+      "requires": [],
+      "roadmap": {
+        "system": "gameplay",
+        "id": "game-death-unit-use-after-free"
+      },
+      "api_paths": []
+    },
+    "build-msvc-shared-pch": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "build-msvc-shared-pch"
+      },
+      "api_paths": []
+    },
+    "http-resume-large-files-windows": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "http-resume-large-files-windows"
+      },
+      "api_paths": []
+    },
+    "field-view-colors-bounds": {
+      "requires": [],
+      "roadmap": {
+        "system": "gameplay",
+        "id": "field-view-colors-bounds"
+      },
+      "api_paths": []
+    },
+    "livepatch-test-dangling-schema": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "livepatch-test-dangling-schema"
+      },
+      "api_paths": []
+    },
+    "unity-vfx-tests-windows": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "unity-vfx-tests-windows"
+      },
+      "api_paths": []
+    },
+    "tests-golden-values": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "tests-golden-values"
+      },
+      "api_paths": []
+    },
+    "motionweave-review-metrics-open": {
+      "requires": [],
+      "roadmap": {
+        "system": "motionweave",
+        "id": "motionweave-review-metrics-open"
+      },
+      "api_paths": []
+    },
+    "rmlui-document-destruction": {
+      "requires": [],
+      "roadmap": {
+        "system": "ui",
+        "id": "rmlui-document-destruction"
+      },
+      "api_paths": []
+    },
+    "http-dechunk-overflow": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "http-dechunk-overflow"
+      },
+      "api_paths": []
+    },
+    "unpack-path-traversal": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "unpack-path-traversal"
+      },
+      "api_paths": []
+    },
+    "pack-v2-toc-bounds": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "pack-v2-toc-bounds"
+      },
+      "api_paths": []
+    },
+    "windows-parallel-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-parallel-build"
+      },
+      "api_paths": []
+    },
+    "windows-output-runtime-only": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-output-runtime-only"
+      },
+      "api_paths": []
+    },
+    "emscripten-6-ci-release": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "emscripten-6-ci-release"
+      },
+      "api_paths": []
     }
   },
   "claims": []

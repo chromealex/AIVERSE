@@ -8,7 +8,13 @@
 #include "spatium_gpu_neighbor_fixture.h"
 #include "spatium_gpu_hzb_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
+#include "spatium_gpu_lights_fixture.h"
+#include "spatium_gpu_jfa_fixture.h"
+#include "spatium_gpu_ploc_fixture.h"
+#include "spatium_gpu_cwbvh_fixture.h"
+#include "spatium_gpu45_fixture.h"
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <iostream>
 #include <limits>
@@ -21,6 +27,11 @@ inline void require(bool ok,const char* why,const gfx::Device& d) {
 }
 inline int run(gfx::Device& d) {
     try {
+        // AIVERSE_SPATIUM_GPU_ONLY=45 runs only the stage 45 fixtures (local iteration).
+        if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
+            test45::runStage45(d);
+            return 0;
+        }
         GpuFlatQuery query;
         require(query.initialize(d),"compile query kernels",d);
         std::array<GpuBounds,129> rows{};
@@ -98,6 +109,11 @@ inline int run(gfx::Device& d) {
         runNeighbor(d);
         runHzb(d);
         runRays(d);
+        runClusteredLights(d);
+        runJumpFlood(d);
+        ploc(d);
+        cwbvh(d);
+        test45::runStage45(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';

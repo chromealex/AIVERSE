@@ -6,6 +6,7 @@
 #pragma once
 #include "GiChunkedGeometry.h"
 #include "../spatial/SpatialPredicates.h"
+#include "../spatial/MedianSplitHierarchy.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <span>
 #include <vector>
 
 namespace aiverse::render {
@@ -61,7 +63,7 @@ public:
         });
         if (result.triangles.empty()) return result;
         result.nodes.reserve(result.triangles.size()*2);
-        result.makeNode(0,uint32_t(result.triangles.size()),0);
+        result.buildTree(nullptr);
         return result;
     }
 
@@ -73,7 +75,7 @@ public:
         result.triangles=std::move(packed);
         if(!result.triangles.empty()) {
             result.nodes.reserve(result.triangles.size()*2);
-            result.makeNode(0,uint32_t(result.triangles.size()),0);
+            result.buildTree(nullptr);
         }
         return result;
     }
@@ -90,7 +92,7 @@ public:
         std::iota(order.begin(),order.end(),uint32_t(0));
         if(!order.empty()) {
             result.nodes.reserve(order.size()*2);
-            result.makeNode(0,uint32_t(order.size()),0,&order);
+            result.buildTree(&order);
             std::vector<GiGpuBvhTri> sorted;
             sorted.reserve(order.size());
             for(uint32_t source:order)sorted.push_back(result.triangles[source]);
@@ -192,42 +194,66 @@ private:
             std::array<float,3>{direction.x,direction.y,direction.z},
             maxDist,1e-10f);
     }
-    uint32_t makeNode(uint32_t first,uint32_t count,uint32_t depth,
-                      std::vector<uint32_t>* sourceOrder=nullptr) {
-        if(depth>=kGpuStackCapacity-2)
-            throw std::invalid_argument("GPU GI BVH depth limit exceeded");
-        const auto at=[&](uint32_t i)->const GiGpuBvhTri& {
-            return triangles[sourceOrder?(*sourceOrder)[i]:i];
+    // SPATIUM median-split hierarchy: stable centroid sort on the longest
+    // node-bounds axis, leaves of <= kLeafSize, preorder node numbering.
+    void buildTree(std::vector<uint32_t>* sourceOrder) {
+        struct Ops {
+            GiGpuBvh& bvh;
+            std::vector<uint32_t>* sourceOrder;
+            const GiGpuBvhTri& at(uint32_t i) const {
+                return bvh.triangles[sourceOrder?(*sourceOrder)[i]:i];
+            }
+            uint32_t open(uint32_t first,uint32_t count,uint32_t depth) {
+                if(depth>=kGpuStackCapacity-2)
+                    throw std::invalid_argument("GPU GI BVH depth limit exceeded");
+                float3 lo=low(at(first)),hi=high(at(first));
+                for(uint32_t i=first+1;i<first+count;++i) {
+                    lo=min3(lo,low(at(i)));
+                    hi=max3(hi,high(at(i)));
+                }
+                const uint32_t index=uint32_t(bvh.nodes.size());
+                bvh.nodes.push_back({{lo.x,lo.y,lo.z,0},{hi.x,hi.y,hi.z,0},{}});
+                return index;
+            }
+            bool leaf(uint32_t node,uint32_t first,uint32_t count) {
+                if(count>kLeafSize)return false;
+                bvh.nodes[node].meta={0,0,first,count};
+                return true;
+            }
+            int split(uint32_t node) const {
+                const auto& n=bvh.nodes[node];
+                const float3 ext=float3{n.hi.x,n.hi.y,n.hi.z}-float3{n.lo.x,n.lo.y,n.lo.z};
+                int axisIndex=ext.x>=ext.y?0:1;
+                if(ext.z>axis(ext,axisIndex))axisIndex=2;
+                return axisIndex;
+            }
+            static float centroid(const GiGpuBvhTri& t,int k) {
+                return axis(xyz(t.a)+xyz(t.b)+xyz(t.c),k);
+            }
+            void inner(uint32_t node,uint32_t left,uint32_t right) {
+                bvh.nodes[node].meta={left,right,0,0};
+            }
         };
-        float3 lo=low(at(first)),hi=high(at(first));
-        for(uint32_t i=first+1;i<first+count;++i) {
-            lo=min3(lo,low(at(i)));
-            hi=max3(hi,high(at(i)));
-        }
-        const uint32_t index=uint32_t(nodes.size());
-        nodes.push_back({{lo.x,lo.y,lo.z,0},{hi.x,hi.y,hi.z,0},{}});
-        if(count<=kLeafSize) {
-            nodes[index].meta={0,0,first,count};
-            return index;
-        }
-        const float3 ext=hi-lo;
-        int split=ext.x>=ext.y?0:1;
-        if(ext.z>axis(ext,split))split=2;
-        const auto centroid=[split](const GiGpuBvhTri& t) {
-            return axis(xyz(t.a)+xyz(t.b)+xyz(t.c),split);
-        };
-        const uint32_t half=count/2;
         if(sourceOrder){
-            std::stable_sort(sourceOrder->begin()+first,sourceOrder->begin()+first+count,
-                [&](uint32_t a,uint32_t b){return centroid(triangles[a])<centroid(triangles[b]);});
+            struct IndexOps : Ops {
+                auto less(uint32_t node,uint32_t,uint32_t) {
+                    const int k=this->split(node);
+                    const auto* tris=&this->bvh.triangles;
+                    return [k,tris](uint32_t a,uint32_t b){return centroid((*tris)[a],k)<centroid((*tris)[b],k);};
+                }
+            } ops{{*this,sourceOrder}};
+            spatial::buildMedianSplitHierarchy(std::span<uint32_t>(*sourceOrder),
+                                               spatial::MedianPartition::StableSort,ops);
         }else{
-            std::stable_sort(triangles.begin()+first,triangles.begin()+first+count,
-                [&](const auto& a,const auto& b){return centroid(a)<centroid(b);});
+            struct TriangleOps : Ops {
+                auto less(uint32_t node,uint32_t,uint32_t) {
+                    const int k=this->split(node);
+                    return [k](const GiGpuBvhTri& a,const GiGpuBvhTri& b){return centroid(a,k)<centroid(b,k);};
+                }
+            } ops{{*this,nullptr}};
+            spatial::buildMedianSplitHierarchy(std::span<GiGpuBvhTri>(triangles),
+                                               spatial::MedianPartition::StableSort,ops);
         }
-        const uint32_t left=makeNode(first,half,depth+1,sourceOrder);
-        const uint32_t right=makeNode(first+half,count-half,depth+1,sourceOrder);
-        nodes[index].meta={left,right,0,0};
-        return index;
     }
 };
 

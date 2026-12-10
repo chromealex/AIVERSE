@@ -10,7 +10,7 @@ inline uint64_t deriveSeed(uint64_t root,uint64_t domain,uint64_t key){return ra
 struct Pcg32 {
     uint64_t state=0,increment=1;
     explicit Pcg32(uint64_t seed=0,uint64_t stream=0){increment=(stream<<1)|1;next();state+=seed;next();}
-    uint32_t next(){auto old=state;state=old*6364136223846793005ull+increment;auto x=uint32_t(((old>>18)^old)>>27);auto r=uint32_t(old>>59);return (x>>r)|(x<<((-r)&31));}
+    uint32_t next(){auto old=state;state=old*6364136223846793005ull+increment;auto x=uint32_t(((old>>18)^old)>>27);auto r=uint32_t(old>>59);return (x>>r)|(x<<((0u-r)&31));}
     uint64_t next64(){auto hi=next();return (uint64_t(hi)<<32)|next();}
     std::optional<uint64_t> below(uint64_t n){if(!n)return {};auto threshold=(uint64_t(0)-n)%n;for(;;){auto r=next64();if(r>=threshold)return r%n;}}
     void advance(uint64_t delta){

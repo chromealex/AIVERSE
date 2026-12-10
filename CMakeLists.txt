@@ -6326,8 +6326,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/terraweave_sparse_authoring_lod_test.cpp)
     target_link_libraries(aiverse_terraweave_sparse_authoring_lod_test PRIVATE
         aiverse_engine aiverse_models aiverse_world aiverse_zstd_dec Threads::Threads)
-    target_compile_options(aiverse_terraweave_sparse_authoring_lod_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_sparse_authoring_lod_test)
     add_test(NAME terraweave_sparse_authoring_lod
         COMMAND aiverse_terraweave_sparse_authoring_lod_test)
     set_tests_properties(terraweave_sparse_authoring_lod PROPERTIES
@@ -6343,8 +6342,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/terraweave_micro_nutrient_test.cpp)
     target_link_libraries(aiverse_terraweave_micro_nutrient_test PRIVATE
         aiverse_engine Threads::Threads)
-    target_compile_options(aiverse_terraweave_micro_nutrient_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_micro_nutrient_test)
     add_test(NAME terraweave_micro_nutrient
         COMMAND aiverse_terraweave_micro_nutrient_test)
     # Stage70 targeted sustained nutrient conservation / v3 replay. Distinct
@@ -6353,8 +6351,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/terraweave_stage70_sustained_test.cpp)
     target_link_libraries(aiverse_terraweave_stage70_sustained_test PRIVATE
         aiverse_engine Threads::Threads)
-    target_compile_options(aiverse_terraweave_stage70_sustained_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_stage70_sustained_test)
     add_test(NAME terraweave_stage70_sustained
         COMMAND aiverse_terraweave_stage70_sustained_test)
     set_tests_properties(terraweave_stage70_sustained PROPERTIES
@@ -6368,8 +6365,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
                 ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_link_libraries(aiverse_terraweave_native_micro_compile_test PRIVATE
         aiverse_client_runtime aiverse_models aiverse_world aiverse_zstd_dec)   # WorldScene + renderer: runtime archive (only needed objects)
-    target_compile_options(aiverse_terraweave_native_micro_compile_test PRIVATE
-        $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_native_micro_compile_test)
     add_test(NAME terraweave_native_micro_compile
         COMMAND aiverse_terraweave_native_micro_compile_test)
     # The physics adapter is optional: Box3D include paths are provided
@@ -6385,8 +6381,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             PRIVATE AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS=1)
         target_link_libraries(aiverse_terraweave_native_micro_physics_compile_test
             PRIVATE aiverse_client_runtime aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::physics)
-        target_compile_options(aiverse_terraweave_native_micro_physics_compile_test
-            PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+        aiverse_keep_test_asserts(aiverse_terraweave_native_micro_physics_compile_test)
         add_test(NAME terraweave_native_micro_physics_compile
             COMMAND aiverse_terraweave_native_micro_physics_compile_test)
     endif()
@@ -6475,7 +6470,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME terraweave_preview COMMAND aiverse_terraweave_preview_test)
     add_executable(aiverse_terraweave_erosion_zones_test tests/terraweave_erosion_zones_test.cpp)
     target_link_libraries(aiverse_terraweave_erosion_zones_test PRIVATE aiverse_models aiverse_zstd_dec AIVERSE::lib_nereid_water)
-    target_compile_options(aiverse_terraweave_erosion_zones_test PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_erosion_zones_test)
     add_test(NAME terraweave_erosion_zones COMMAND aiverse_terraweave_erosion_zones_test)
     add_executable(aiverse_terraweave_forest_scene_test tests/terraweave_forest_scene_test.cpp)
     target_link_libraries(aiverse_terraweave_forest_scene_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
@@ -6561,7 +6556,7 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME nereid_flow_map COMMAND aiverse_nereid_flow_map_tests)
     add_executable(aiverse_terraweave_rocks_test tests/terraweave_rocks_test.cpp)
     target_link_libraries(aiverse_terraweave_rocks_test PRIVATE aiverse_models aiverse_zstd_dec)
-    target_compile_options(aiverse_terraweave_rocks_test PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_rocks_test)
     add_test(NAME terraweave_rocks COMMAND aiverse_terraweave_rocks_test)
 endif()
 if(AIVERSE_BUILD_TOOLS AND TARGET aiverse_modeling)
@@ -6580,7 +6575,7 @@ endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_terraweave_landscape_test tests/terraweave_landscape_test.cpp)
     target_link_libraries(aiverse_terraweave_landscape_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::lib_nereid_water)
-    target_compile_options(aiverse_terraweave_landscape_test PRIVATE $<$<CXX_COMPILER_ID:AppleClang,Clang,GNU>:-UNDEBUG>)
+    aiverse_keep_test_asserts(aiverse_terraweave_landscape_test)
     add_test(NAME terraweave_landscape COMMAND aiverse_terraweave_landscape_test)
 endif()
 
@@ -6894,7 +6889,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
         presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb
-        cpu_occlusion swept_events treelet curves shadow_casters portals interest)
+        cpu_occlusion swept_events treelet curves shadow_casters portals interest
+        structures44 queries44 lights_jfa44 gpu_builds44_cpu queries45 structures45)
         add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -6911,6 +6907,27 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_spatium_migrations_tests PRIVATE cxx_std_20)
     add_test(NAME spatium_migrations COMMAND aiverse_spatium_migrations_tests)
     set_tests_properties(spatium_migrations PROPERTIES LABELS "SPATIUM")
+    add_executable(aiverse_spatium_migrations_render_tests tests/libraries/spatium_migrations_render.cpp)
+    target_include_directories(aiverse_spatium_migrations_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_migrations_render_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_migrations_render COMMAND aiverse_spatium_migrations_render_tests)
+    set_tests_properties(spatium_migrations_render PROPERTIES LABELS "SPATIUM")
+    add_executable(aiverse_spatium_migrations_voxel_tests tests/libraries/spatium_migrations_voxel.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_spatium_migrations_voxel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_migrations_voxel_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_migrations_voxel COMMAND aiverse_spatium_migrations_voxel_tests)
+    set_tests_properties(spatium_migrations_voxel PROPERTIES LABELS "SPATIUM")
+    add_executable(aiverse_spatium_path_migration45_tests tests/libraries/spatium_path_migration45.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_spatium_path_migration45_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_path_migration45_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_path_migration45 COMMAND aiverse_spatium_path_migration45_tests)
+    set_tests_properties(spatium_path_migration45 PROPERTIES LABELS "SPATIUM")
+    add_executable(aiverse_spatium_lod_obb44_tests tests/libraries/spatium_lod_obb44.cpp engine/render/LocalFog.cpp)
+    target_include_directories(aiverse_spatium_lod_obb44_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_spatium_lod_obb44_tests PRIVATE aiverse_macro aiverse_engine)
+    target_compile_features(aiverse_spatium_lod_obb44_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_lod_obb44 COMMAND aiverse_spatium_lod_obb44_tests)
+    set_tests_properties(spatium_lod_obb44 PROPERTIES LABELS "SPATIUM" TIMEOUT 120)
     # Timings are diagnostic measurements, not fixed speedup thresholds.
     add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
     target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -7971,4 +7988,107 @@ if(TARGET aiversemcp AND AIVERSE_DESKTOP AND AIVERSE_MCP_ASSET_HISTORY)
     else()
         message(WARNING "Standalone MCP Asset History unavailable: install SQLite development files or use native Studio for tracked AI assets")
     endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# Precompiled standard headers
+# ---------------------------------------------------------------------------
+# One precompiled header of the common standard headers, built once in aiverse_pch and reused by every
+# in-repository C++ target whose flags match it. Most compile time of a clean build is spent in
+# standard headers, and about half of it in single-file test executables, which a per-target PCH cannot
+# help. Targets with other flags, C/Objective-C sources or third-party sources keep compiling without it.
+# MSVC only (Visual Studio and Ninja generators): Clang rejects a reused PCH when targets differ in
+# language options such as -pthread from Threads::Threads; GCC/Clang CI builds use ccache, which does not
+# cache PCH compiles; Xcode builds a PCH per target instead of reusing one. Other compilers are unchanged.
+option(AIVERSE_PCH "Precompile common standard headers once and reuse them in engine, app and test targets (MSVC only)" ON)
+if(AIVERSE_PCH AND CMAKE_GENERATOR MATCHES "Ninja|Visual Studio" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set(_aiverse_pch_headers
+        algorithm array atomic charconv chrono cmath compare concepts condition_variable cstddef cstdint cstdio
+        cstdlib cstring deque exception filesystem format forward_list fstream functional iomanip iosfwd istream
+        iterator limits list locale map memory mutex new optional set span sstream stdexcept string string_view
+        system_error thread tuple type_traits unordered_map unordered_set utility variant vector)
+    list(TRANSFORM _aiverse_pch_headers PREPEND "<")
+    list(TRANSFORM _aiverse_pch_headers APPEND ">")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aiverse_pch.cpp" CONTENT "// Builds the shared precompiled header.\n")
+    add_library(aiverse_pch STATIC "${CMAKE_CURRENT_BINARY_DIR}/aiverse_pch.cpp")
+    target_precompile_headers(aiverse_pch PRIVATE ${_aiverse_pch_headers})
+
+    # Flags that change what a header means must match; warning flags may differ.
+    function(_aiverse_pch_flags target out)
+        get_target_property(_opts ${target} COMPILE_OPTIONS)
+        if(NOT _opts)
+            set(_opts "")
+        endif()
+        list(FILTER _opts EXCLUDE REGEX "^[-/][Ww]|^/bigobj$")
+        set(_key "${_opts}")
+        foreach(_prop CXX_STANDARD CXX_EXTENSIONS POSITION_INDEPENDENT_CODE MSVC_RUNTIME_LIBRARY)
+            get_target_property(_v ${target} ${_prop})
+            string(APPEND _key "|${_v}")
+        endforeach()
+        set(${out} "${_key}" PARENT_SCOPE)
+    endfunction()
+
+    function(_aiverse_pch_targets dir out)
+        get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+        foreach(_sub IN LISTS _subdirs)
+            _aiverse_pch_targets("${_sub}" _more)
+            list(APPEND _targets ${_more})
+        endforeach()
+        set(${out} ${_targets} PARENT_SCOPE)
+    endfunction()
+
+    _aiverse_pch_flags(aiverse_pch _aiverse_pch_key)
+    get_property(_aiverse_pch_defs DIRECTORY PROPERTY COMPILE_DEFINITIONS)
+    _aiverse_pch_targets("${CMAKE_CURRENT_SOURCE_DIR}" _aiverse_pch_all)
+    set(_aiverse_pch_tp "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+    set(_aiverse_pch_count 0)
+    foreach(_t IN LISTS _aiverse_pch_all)
+        get_target_property(_type ${_t} TYPE)
+        get_target_property(_dir ${_t} SOURCE_DIR)
+        get_target_property(_own ${_t} PRECOMPILE_HEADERS)
+        get_target_property(_reuse ${_t} PRECOMPILE_HEADERS_REUSE_FROM)
+        cmake_path(IS_PREFIX _aiverse_pch_tp "${_dir}" _tp)
+        if(_t STREQUAL "aiverse_pch" OR NOT _type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|OBJECT_LIBRARY)$"
+           OR _tp OR _own OR _reuse)
+            continue()
+        endif()
+        _aiverse_pch_flags(${_t} _key)
+        if(NOT _key STREQUAL _aiverse_pch_key)
+            continue()
+        endif()
+        # A define of the PCH must be set the same way in the target (MSVC warns C4651 otherwise).
+        get_property(_defs DIRECTORY "${_dir}" PROPERTY COMPILE_DEFINITIONS)
+        set(_ok TRUE)
+        foreach(_d IN LISTS _aiverse_pch_defs)
+            if(NOT _d IN_LIST _defs)
+                set(_ok FALSE)
+            endif()
+        endforeach()
+        get_target_property(_srcs ${_t} SOURCES)
+        set(_cxx 0)
+        foreach(_s IN LISTS _srcs)
+            if(_s MATCHES "^\$<")
+                continue()   # generator expressions (object libraries) bring no sources of their own
+            endif()
+            cmake_path(ABSOLUTE_PATH _s BASE_DIRECTORY "${_dir}" OUTPUT_VARIABLE _abs)
+            cmake_path(IS_PREFIX _aiverse_pch_tp "${_abs}" _tp)
+            if(_s MATCHES "\.(c|m|mm)$" OR (_s MATCHES "\.(cpp|cc|cxx)$" AND _tp))
+                # third-party and non-C++ sources of a target compile as before
+                set_source_files_properties("${_abs}" TARGET_DIRECTORY ${_t} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+            elseif(_s MATCHES "\.(cpp|cc|cxx)$")
+                math(EXPR _cxx "${_cxx} + 1")
+                get_source_file_property(_sopts "${_abs}" TARGET_DIRECTORY ${_t} COMPILE_OPTIONS)
+                get_source_file_property(_sflags "${_abs}" TARGET_DIRECTORY ${_t} COMPILE_FLAGS)
+                if(_sopts OR _sflags)
+                    set_source_files_properties("${_abs}" TARGET_DIRECTORY ${_t} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+                endif()
+            endif()
+        endforeach()
+        if(_ok AND _cxx GREATER 0)
+            target_precompile_headers(${_t} REUSE_FROM aiverse_pch)
+            math(EXPR _aiverse_pch_count "${_aiverse_pch_count} + 1")
+        endif()
+    endforeach()
+    message(STATUS "Precompiled standard headers: reused by ${_aiverse_pch_count} targets")
 endif()

@@ -670,3 +670,9 @@ See `docs/strata.md` and the Stage 23 tools handoff for limits and verification.
 `StrataBuilder.cpp` triangle and cluster ordering uses `spatial::mortonKey3` (`engine/spatial/SpaceFillingCurve.h`)
 instead of private bit-spreading. Keys are bit-identical (axis 0 in the lowest bit of each triplet; 2M random
 21-bit and 10-bit inputs compared), so hierarchies are unchanged. See the SPATIUM stage 42 handoff.
+
+## StrataSourceSeams BVH via SPATIUM (2026-12-10, stage 43)
+
+The seam-screening segment BVH in `StrataSourceSeams.cpp` is built by `spatial::buildMedianSplitHierarchy`
+(nth_element, leaves of 8, longest centre axis, index tie-break): the same tree as before; the epsilon collision
+traversal stays in STRATA. `strata_source_seams` covers it. See the SPATIUM stage 43 handoff.

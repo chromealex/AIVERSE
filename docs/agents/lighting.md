@@ -280,3 +280,24 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 `engine/bake/Bvh.cpp` removed from `aiverse_bake`). Build (binned SAH), traversal and hit rules are the former
 baker code verbatim; `intersect`/`occluded` gained an optional `tmin` (default 0 = old behaviour). VIVID garment
 visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTest (see that handoff).
+
+## GI / LumaWeave / shadow BVH builders via SPATIUM (2026-12-10, stage 43)
+
+`GiGpuBvh` (BLAS and `fromPackedTrianglesWithSourceOrder`), the `GiGpuChunkBvhCache` TLAS, `GiChunkedGeometry`,
+`StaticShadowGeometry` (`StaticPointShadows.h`), LumaWeave `SdfBvh`, hybrid `SdfBvh` and `SdfCsgIndex` build their
+hierarchies with `spatial::buildMedianSplitHierarchy` (`engine/spatial/MedianSplitHierarchy.h`). Node layouts, GPU
+ABIs, leaf sizes, split axes, keys and tie-breaks stay with the owner; nodes, triangle order and GPU packets are
+byte-identical (`spatium_migrations_render`). `StaticLightGrid` light bins use `spatial::binSpheresInDenseGrid`
+(same float arithmetic). `GpuSceneCulling` Metal source is generated from `HomogeneousClipShader.h`; non-finite clip
+results now stay visible (conservative). Metal was not compiled or run here. Traversal shaders stay with lighting.
+See `docs/agent-handoffs/spatium-stage43-migrations.md`.
+
+## SPATIUM stage 44 building blocks for lighting (2026-12-10)
+
+Available in `engine/spatial`, not yet wired into the lighting pipeline: `ClusteredLightGrid.h` +
+`GpuClusteredLights.h` (view-space froxel light lists, sphere and spot lights, CSR output with overflow flag),
+`Tetrahedralization.h` (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
+`GpuJumpFlood.h` (GPU distance fields / Voronoi), `SparseBrickVolume.h` (sparse 8^3 bricks with ray march),
+`GpuPlocBuild.h` (GPU BVH build/refit) and `CompressedWideBvh.h`. `LocalFog.cpp` box distance now calls
+`spatial::obbSignedDistance` (bit-identical, `spatium_lod_obb44`). See
+`docs/agent-handoffs/spatium-stage44-algorithms.md`.

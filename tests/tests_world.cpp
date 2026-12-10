@@ -16,6 +16,7 @@
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameView.h"
 #include "engine/game/gen/MapGen.h"
+#include "engine/game/ComputerPlayerTerrain.h"
 #include "engine/view/game/GameOverlays.h"
 using namespace aiverse::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsAudio.h"
@@ -1331,9 +1332,12 @@ TEST(gen_planet_world_players) {
         if (!ok) std::printf("  planet gen error: %s\n", err.c_str());
         return ok;
     };
+    uint64_t worldGold = 0;   // planet worlds incl. route repairs (SPATIUM search since stage 45)
     for (int np : {2, 3, 4}) {
         Json m;
         CHECK(make(np, 5, "shared", m));
+        worldGold = worldGold * 31 + gen::mapHash(m);
+        if (np == 4) { std::printf("  planet world gold %016llx\n", (unsigned long long)worldGold); CHECK(worldGold == SPATIUM_PATH_GOLD_PLANET_GEN); }
         const Json& g = m["generated"];
         CHECK(g.getBool("connected"));
         CHECK(int(m["players"].size()) == np);
@@ -2012,6 +2016,27 @@ TEST(ui_lua_meta_and_templates) {
     CHECK(back["a"]["x"].numberLiteral() == "1.5" && back["a"].getBool("y") && back["a"].getStr("s") == "привет");
     CHECK(back.members().front().first == "a");
     lua_close(L);
+}
+
+// core.ratio with a zero denominator raises a Lua error instead of dividing by zero.
+TEST(script_core_ratio_zero_denominator) {
+    const char* source = R"(
+      function on_start()
+        assert(core.ratio(1, 2) == fx("0.5"))
+        assert(not pcall(core.ratio, 1, 0))
+        state.done = true
+      end
+    )";
+    Json rules = Json::parse(R"({"victory":{"mode":"survive","seconds":600},"types":{"pawn":{"move":{"speed":1,"radius":1}}}})");
+    Json scripts = Json::array(), sources = Json::object();
+    scripts.push(Json::string("scripts/test.lua")); sources.set("scripts/test.lua", Json::string(source));
+    rules.set("scripts", scripts); rules.set("$scriptSources", sources);
+    Json map = Json::parse(R"({"size":[8,8],"players":[{},{}]})");
+    auto s = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
+    s->setup(rules, map);
+    for (int i = 0; i < 3; ++i) s->step();
+    for (auto& e : mod(*s).scripts()->log()) if (e.error) std::printf("%s\n", e.text.c_str());
+    CHECK(mod(*s).scripts()->errorCount() == 0);
 }
 
 TEST(script_territory_brush_frontier_and_placement) {
@@ -3205,4 +3230,154 @@ TEST(script_g4_unit_control) {   // direct control, state queries, all commands,
     std::string bytes = a->serialize(), err;
     auto c = scriptSim({{"scripts/c.lua", src}});
     CHECK(c->deserialize(bytes, &err) && c->checksum() == a->checksum());
+}
+
+// ---------------- SPATIUM path search migration (stage 45) ----------------
+// Every MapGrid / AI / generator path search runs on spatial::runBestFirstSearch.
+// The golden values were recorded from the pre-migration code (the private
+// priority_queue loops) and must never change: replays depend on these paths.
+namespace {
+struct PathHash {
+    uint64_t h = 1469598103934665603ull;
+    void add(int64_t v) { for (int i = 0; i < 8; ++i) { h ^= uint64_t(v >> (8 * i)) & 0xff; h *= 1099511628211ull; } }
+    void add(Vec3 p) { add(p.x.raw); add(p.y.raw); add(p.z.raw); }
+};
+// Pre-migration RoadGraph::path, verbatim (selection Dijkstra).
+std::vector<uint16_t> legacyRoadPath(const game::RoadGraph& g, World& w, int from, int to) {
+    std::vector<uint16_t> out;
+    const size_t n = g.nodes.size();
+    if (from < 0 || to < 0 || size_t(from) >= n || size_t(to) >= n) return out;
+    std::vector<Fixed> dist(n, Fixed::fromInt(int64_t(1) << 30));
+    std::vector<int> prev(n, -1);
+    std::vector<char> done(n, 0);
+    dist[size_t(from)] = Fixed{};
+    for (size_t it = 0; it < n; ++it) {
+        int u = -1;
+        for (size_t k = 0; k < n; ++k) if (!done[k] && (u < 0 || dist[k] < dist[size_t(u)])) u = int(k);
+        if (u < 0 || dist[size_t(u)].raw >= (int64_t(1) << 46)) break;
+        done[size_t(u)] = 1;
+        if (u == to) break;
+        auto* tu = w.tryGet<Transform>(g.nodes[size_t(u)]);
+        if (!tu) continue;
+        for (uint16_t v : g.adj[size_t(u)]) {
+            auto* tv = w.tryGet<Transform>(g.nodes[v]);
+            if (!tv) continue;
+            Fixed d = dist[size_t(u)] + (tv->pos - tu->pos).length();
+            if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+        }
+    }
+    if (prev[size_t(to)] < 0 && from != to) return out;
+    for (int c = to; c != from; c = prev[size_t(c)]) out.push_back(uint16_t(c));
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+} // namespace
+
+TEST(spatium_path_search_migration_golden) {
+    // Flat grids: grid A*, navmesh and hybrid modes, clearance and soft obstacles, HPA* on a big map, A* costs, flow fields.
+    uint64_t flat[3] = {};
+    for (int size : {60, 200}) {
+        for (uint8_t mode : {uint8_t(game::MapGrid::kPathGrid), uint8_t(game::MapGrid::kPathNavMesh), uint8_t(game::MapGrid::kPathHybrid)}) {
+            game::MapGrid g;
+            g.init(size, size);
+            flatObstacles(g, 3);
+            g.hpaMinCells = 128 * 128;   // 200x200: long trips go through HPA*
+            g.setPathMode(mode);
+            for (int k = 0; k < size; k += 7) g.markSoft(k, (k * 13) % size);
+            Random rng(9, uint64_t(size) + mode);
+            PathHash ph;
+            for (int q = 0; q < 160; ++q) {
+                const int a = int(rng.below(uint32_t(size * size))), b = int(rng.below(uint32_t(size * size)));
+                const uint8_t layer = q % 5 == 4 ? game::kLayerNaval : game::kLayerGround;
+                std::vector<Vec3> path;
+                const bool ok = g.findPath(g.cellCenter(a % size, a / size), g.cellCenter(b % size, b / size), layer, path, q % 3 ? 4000 : 1 << 20, q % 4 == 1 ? 2 : 0, q % 6 == 2);
+                ph.add(ok); ph.add(int64_t(path.size()));
+                for (auto& p : path) ph.add(p);
+            }
+            if (mode == game::MapGrid::kPathGrid) {
+                for (int q = 0; q < 40; ++q) {
+                    const int a = int(rng.below(uint32_t(size * size))), b = int(rng.below(uint32_t(size * size)));
+                    std::vector<int> cells;
+                    ph.add(g.astarCellCost(a, b, game::kLayerGround, &cells));
+                    for (int c : cells) ph.add(c);
+                }
+                for (int goals = 0; goals < 2; ++goals) {
+                    int gc;
+                    do gc = int(rng.below(uint32_t(size * size))); while (!g.passable(gc % size, gc / size, game::kLayerGround));
+                    const int fi = g.flowAcquire(g.centerOf(gc), goals, game::kLayerGround, goals, 1);
+                    for (int c = 0; fi >= 0 && c < size * size; c += 3) { ph.add(int64_t(g.flowValue(fi, c))); ph.add(g.flowDir(fi, c)); }
+                }
+                // AI terrain routes (weighted Dijkstra) on the same grid with synthetic elevation and exposure
+                game::AITerrain t;
+                t.cells = size * size; t.w = size;
+                t.elev.resize(size_t(t.cells)); t.pass.resize(size_t(t.cells)); t.over.resize(size_t(t.cells));
+                for (int c = 0; c < t.cells; ++c) {
+                    t.pass[size_t(c)] = g.passable(c % size, c / size, game::kLayerGround) ? 1 : 0;
+                    t.elev[size_t(c)] = ((c % size) * 37 + (c / size) * 11) % 5 * game::AITerrain::kUnit;
+                    t.over[size_t(c)] = ((c % size) * 7 + (c / size) * 29) % 3 * 64;
+                }
+                std::vector<uint16_t> avoid(size_t(t.cells));
+                for (size_t c = 0; c < avoid.size(); ++c) avoid[c] = uint16_t((c * 2654435761u >> 20) % 40);
+                for (int q = 0; q < 30; ++q) {
+                    std::vector<int> route;
+                    const bool ok = t.route(g, int(rng.below(uint32_t(t.cells))), int(rng.below(uint32_t(t.cells))), q % 3 * 10, q % 2 * 20, q % 4 ? &avoid : nullptr, route, q % 5 ? 1 << 22 : 300);
+                    ph.add(ok);
+                    for (int c : route) ph.add(c);
+                }
+            }
+            flat[mode] ^= ph.h * uint64_t(size);
+        }
+    }
+    // Planets: sphere A*, sphere HPA*, string-pulled paths.
+    PathHash sp;
+    {
+        auto sim = planetSim(hpaPlanetMap(4, {53, 24}));
+        auto& g = mod(*sim).state(*sim).grid;
+        const game::Surface& S = *g.surf;
+        Random rng(4, 3);
+        for (int q = 0; q < 120; ++q) {
+            const int body = q % 3 == 2 ? 1 : 0, N = S.bodies[size_t(body)].faceSize;
+            const int a = S.gridCell(body, int(rng.below(6)), int(rng.below(uint32_t(N))), int(rng.below(uint32_t(N))));
+            const int b = S.gridCell(body, int(rng.below(6)), int(rng.below(uint32_t(N))), int(rng.below(uint32_t(N))));
+            const uint8_t layer = q % 2 ? game::kLayerNaval : game::kLayerGround;
+            std::vector<int> cells;
+            g.sphereHpaMinCells = 0;
+            sp.add(g.sphereCellPath(a, b, layer, true, cells)); for (int c : cells) sp.add(c);
+            cells.clear();
+            sp.add(g.sphereCellPath(a, b, layer, false, cells, q % 4 ? 1 << 30 : 500)); for (int c : cells) sp.add(c);
+            std::vector<Vec3> path;
+            g.sphereHpaMinCells = q % 2 ? 0 : 1 << 30;
+            sp.add(g.findPath(S.cellCenter(a), S.cellCenter(b), layer, path, 1 << 30)); for (auto& p : path) sp.add(p);
+            if (body == 0 && q % 5 == 0) {
+                const int fi = g.flowAcquire(S.cellCenter(b), 0, game::kLayerGround, 0, 1);
+                for (int c = 0; fi >= 0 && c < g.w * g.h; c += 11) sp.add(int64_t(g.flowValue(fi, c)));
+            }
+        }
+    }
+    // Road graph: the SPATIUM search equals the former selection Dijkstra.
+    int roadMismatch = 0;
+    {
+        World w;
+        game::RoadGraph rg;
+        Random rng(17, 1);
+        for (int i = 0; i < 120; ++i) {
+            const Entity e = w.create();
+            if (i % 29 != 7) w.add<Transform>(e).pos = Vec3{Fixed::fromInt(int64_t(rng.below(200))), Fixed{}, Fixed::fromInt(int64_t(rng.below(200)))};
+            rg.nodes.push_back(e);
+        }
+        rg.adj.resize(rg.nodes.size());
+        for (size_t i = 0; i < rg.nodes.size(); ++i)
+            for (int k = 0; k < 3; ++k) { const uint16_t j = uint16_t(rng.below(uint32_t(rg.nodes.size()))); rg.adj[i].push_back(j); rg.adj[j].push_back(uint16_t(i)); }
+        for (int q = 0; q < 300; ++q) {
+            const int a = int(rng.below(130)) - 5, b = int(rng.below(130)) - 5;
+            if (rg.path(w, a, b) != legacyRoadPath(rg, w, a, b)) ++roadMismatch;
+        }
+    }
+    std::printf("  path golden: grid %016llx nav %016llx hybrid %016llx sphere %016llx roads %d mismatches\n",
+                (unsigned long long)flat[0], (unsigned long long)flat[1], (unsigned long long)flat[2], (unsigned long long)sp.h, roadMismatch);
+    CHECK(roadMismatch == 0);
+    CHECK(flat[0] == SPATIUM_PATH_GOLD_GRID);
+    CHECK(flat[1] == SPATIUM_PATH_GOLD_NAV);
+    CHECK(flat[2] == SPATIUM_PATH_GOLD_HYBRID);
+    CHECK(sp.h == SPATIUM_PATH_GOLD_SPHERE);
 }
