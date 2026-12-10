@@ -9,110 +9,17 @@
 #include "engine/spatial/DenseCellLists.h"
 #include "Driving.h"
 #include "engine/core/SweptShapes.h"
+#include "engine/spatial/Orca.h"
 #include <algorithm>
 
 namespace aiverse::game {
 using namespace detail;
 
+// ORCA itself (half-planes and RVO2's linear program) lives in SPATIUM: engine/spatial/Orca.h.
 namespace {
-struct Line { Vec2 point, dir; };
-
-const Fixed kEps = Fixed::fromRaw(16);
-
-Fixed det(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
-Vec2 normalize(Vec2 v) { Fixed l = v.length(); return l.raw > 0 ? v / l : Vec2{}; }
-
-bool lp1(const std::vector<Line>& lines, size_t i, Fixed radius, Vec2 opt, bool dirOpt, Vec2& result) {
-    const Line& L = lines[i];
-    Fixed dot = L.point.dot(L.dir);
-    Fixed disc = dot * dot + radius * radius - L.point.lengthSq();
-    if (disc.raw < 0) return false;
-    Fixed sq = fxSqrt(disc);
-    Fixed tLeft = -dot - sq, tRight = -dot + sq;
-    for (size_t j = 0; j < i; ++j) {
-        Fixed den = det(L.dir, lines[j].dir);
-        Fixed num = det(lines[j].dir, L.point - lines[j].point);
-        if (fxAbs(den) <= kEps) {
-            if (num.raw < 0) return false;
-            continue;
-        }
-        Fixed t = num / den;
-        if (den.raw >= 0) tRight = fxMin(tRight, t); else tLeft = fxMax(tLeft, t);
-        if (tLeft > tRight) return false;
-    }
-    if (dirOpt) result = L.point + L.dir * (opt.dot(L.dir).raw > 0 ? tRight : tLeft);
-    else result = L.point + L.dir * fxClamp(L.dir.dot(opt - L.point), tLeft, tRight);
-    return true;
-}
-
-size_t lp2(const std::vector<Line>& lines, Fixed radius, Vec2 opt, bool dirOpt, Vec2& result) {
-    if (dirOpt) result = opt * radius;
-    else if (opt.lengthSq() > radius * radius) result = normalize(opt) * radius;
-    else result = opt;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (det(lines[i].dir, lines[i].point - result).raw > 0) {
-            Vec2 keep = result;
-            if (!lp1(lines, i, radius, opt, dirOpt, result)) { result = keep; return i; }
-        }
-    }
-    return lines.size();
-}
-
-void lp3(const std::vector<Line>& lines, size_t begin, Fixed radius, Vec2& result) {
-    Fixed distance{};
-    for (size_t i = begin; i < lines.size(); ++i) {
-        if (det(lines[i].dir, lines[i].point - result) <= distance) continue;
-        std::vector<Line> proj;
-        for (size_t j = 0; j < i; ++j) {
-            Line l;
-            Fixed d = det(lines[i].dir, lines[j].dir);
-            if (fxAbs(d) <= kEps) {
-                if (lines[i].dir.dot(lines[j].dir).raw > 0) continue;
-                l.point = (lines[i].point + lines[j].point) * kHalf;
-            } else {
-                l.point = lines[i].point + lines[i].dir * (det(lines[j].dir, lines[i].point - lines[j].point) / d);
-            }
-            l.dir = normalize(lines[j].dir - lines[i].dir);
-            proj.push_back(l);
-        }
-        Vec2 keep = result;
-        if (lp2(proj, radius, Vec2{-lines[i].dir.y, lines[i].dir.x}, true, result) < proj.size()) result = keep;
-        distance = det(lines[i].dir, lines[i].point - result);
-    }
-}
-
-// ORCA half-plane for agent A against B (RVO2 computeNewVelocity, agent part).
-Line orcaLine(Vec2 pa, Vec2 va, Fixed ra, Vec2 pb, Vec2 vb, Fixed rb, Fixed invTH, Fixed invDt, Fixed responsibility) {
-    Vec2 relPos = pb - pa, relVel = va - vb;
-    Fixed distSq = relPos.lengthSq(), r = ra + rb, rSq = r * r;
-    Line line;
-    Vec2 u;
-    if (distSq > rSq) {
-        Vec2 w = relVel - relPos * invTH;
-        Fixed wLenSq = w.lengthSq(), dot1 = w.dot(relPos);
-        if (dot1.raw < 0 && dot1 * dot1 > rSq * wLenSq) {
-            Fixed wLen = fxSqrt(wLenSq);
-            Vec2 unitW = wLen.raw > 0 ? w / wLen : Vec2{Fixed::fromInt(1), Fixed{}};
-            line.dir = {unitW.y, -unitW.x};
-            u = unitW * (r * invTH - wLen);
-        } else {
-            Fixed leg = fxSqrt(distSq - rSq);
-            if (det(relPos, w).raw > 0) line.dir = Vec2{relPos.x * leg - relPos.y * r, relPos.x * r + relPos.y * leg} / distSq;
-            else line.dir = Vec2{-(relPos.x * leg + relPos.y * r), -(-relPos.x * r + relPos.y * leg)} / distSq;
-            Fixed dot2 = relVel.dot(line.dir);
-            u = line.dir * dot2 - relVel;
-        }
-    } else {
-        // already overlapping: resolve within one time step
-        Vec2 w = relVel - relPos * invDt;
-        Fixed wLen = w.length();
-        Vec2 unitW = wLen.raw > 0 ? w / wLen : Vec2{Fixed::fromInt(1), Fixed{}};
-        line.dir = {unitW.y, -unitW.x};
-        u = unitW * (r * invDt - wLen);
-    }
-    line.point = va + u * responsibility;
-    return line;
-}
+using Line = spatial::OrcaLine;
+Fixed det(Vec2 a, Vec2 b) { return spatial::orcaDet(a, b); }
+Vec2 normalize(Vec2 v) { return spatial::orcaNormalize(v); }
 } // namespace
 
 void GameCore::moveAgents(Simulation& sim) {
@@ -250,7 +157,7 @@ void GameCore::moveAgents(Simulation& sim) {
             if (a.goal >= 0 && ally && b.goal == a.goal) continue;
             if (a.goal >= 0 && ally && b.arrived == a.goal) {   // settled part of the crowd: a static obstacle to go around
                 ++used;
-                lines.push_back(orcaLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, kOne));
+                lines.push_back(spatial::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, kOne));
                 continue;
             }
             if (ally && b.idle && !air) {
@@ -263,7 +170,7 @@ void GameCore::moveAgents(Simulation& sim) {
             }
             ++used;
             Fixed resp = b.moving ? kHalf : kOne;   // standing units don't dodge: take the whole avoidance
-            lines.push_back(orcaLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, resp));
+            lines.push_back(spatial::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, resp));
         }
         // static colliders (Colliders.h) on the swept path: obstacles that never move, so the walker takes the
         // whole avoidance. The sweep (the "ray" along the wish over the time horizon, widened by both radii) skips
@@ -282,7 +189,7 @@ void GameCore::moveAgents(Simulation& sim) {
                 const Vec2 off = rel - ray * along;
                 const Fixed clear = a.r + c.r + Fixed::fromRatio(1, 8);
                 if (off.lengthSq() > clear * clear) return;
-                lines.push_back(orcaLine(a.p, a.v, a.r, c.p, Vec2{}, c.r, invTH, invDt, kOne));
+                lines.push_back(spatial::orcaAgentLine(a.p, a.v, a.r, c.p, Vec2{}, c.r, invTH, invDt, kOne));
                 ++added;
                 // the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
                 // when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)
@@ -302,10 +209,7 @@ void GameCore::moveAgents(Simulation& sim) {
             }
         }
         if (lines.empty()) continue;
-        Vec2 res;
-        size_t fail = lp2(lines, a.speed, a.pref, false, res);
-        if (fail < lines.size()) lp3(lines, fail, a.speed, res);
-        a.nv = res;
+        a.nv = spatial::orcaSolve(lines, a.speed, a.pref);
     }
 
     // integrate with the grid (slide along walls), advance waypoints, detect being stuck

@@ -2,6 +2,7 @@
 // stacked face rows (Surface.h). Flat maps never reach this file.
 #include "MapGrid.h"
 #include "engine/spatial/BestFirstSearch.h"
+#include "engine/spatial/GridLineOfSight.h"
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 #include <cstdlib>
@@ -197,14 +198,8 @@ bool MapGrid::findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3
     }
     if (!routed) { cells.clear(); found = astarSphere(s, gl, layer, maxNodes, cells); }
     std::vector<int> pts;
-    size_t i = 0;
-    const size_t window = 48;
-    while (i + 1 < cells.size()) {
-        size_t j = std::min(cells.size() - 1, i + window);
-        while (j > i + 1 && !lineWalkableSphere(cells[i], cells[j], layer)) --j;
+    for (size_t j : spatial::stringPullIndices(cells.size(), 48, [&](size_t i, size_t j) { return lineWalkableSphere(cells[i], cells[j], layer); }))
         pts.push_back(cells[j]);
-        i = j;
-    }
     for (size_t k = 0; k < pts.size(); ++k) {
         const bool last = k + 1 == pts.size();
         if (last && found && goalOk) out.push_back(to);

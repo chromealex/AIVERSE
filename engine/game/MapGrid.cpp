@@ -1,5 +1,6 @@
 #include "MapGrid.h"
 #include "engine/spatial/BestFirstSearch.h"
+#include "engine/spatial/GridLineOfSight.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "../../engine/sim/CommonComponents.h"
 #include <algorithm>
@@ -315,24 +316,12 @@ bool MapGrid::nearestPassable(int& x, int& y, uint8_t layer, int radius) const {
 }
 
 bool MapGrid::lineWalkable(int x0, int y0, int x1, int y1, uint8_t layer) const {
-    // Supercover-ish Bresenham: also test the side cells on diagonal steps so paths do not clip corners.
-    int dx = std::abs(x1 - x0), dy = std::abs(y1 - y0);
-    int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-    int err = dx - dy, x = x0, y = y0;
-    if (!passable(x, y, layer)) return false;
-    for (;;) {
-        if (!lineOk(x, y)) return false;
-        if (x == x1 && y == y1) return true;
-        int e2 = 2 * err;
-        int nx = x, ny = y;
-        if (e2 > -dy) { err -= dy; nx += sx; }
-        if (e2 < dx) { err += dx; ny += sy; }
-        // diagonal: every continuous route through the 2x2 block must be legal (cliff corners)
-        if (nx != x && ny != y && (!canStep(x, y, nx, y, layer) || !canStep(x, y, x, ny, layer) ||
-                                   !canStep(nx, y, nx, ny, layer) || !canStep(x, ny, nx, ny, layer))) return false;
-        if (!canStep(x, y, nx, ny, layer)) return false;
-        x = nx; y = ny;
-    }
+    // Supercover-ish Bresenham (SPATIUM gridLineWalk): also test the side cells on diagonal steps so paths do not
+    // clip corners; every continuous route through a diagonal's 2x2 block must be legal (cliff corners).
+    return spatial::gridLineWalk(x0, y0, x1, y1,
+        [&](int x, int y) { return passable(x, y, layer); },
+        [&](int x, int y) { return lineOk(x, y); },
+        [&](int ax, int ay, int bx, int by) { return canStep(ax, ay, bx, by, layer); });
 }
 
 bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes, int clear, bool useSoft) {
@@ -395,15 +384,10 @@ bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out
     if (!routed) { cells.clear(); found = astarCells(sx, sy, gx, gy, layer, maxNodes, cells); }
     // string pulling: keep only cells needed for line of sight
     std::vector<int> pts;
-    size_t i = 0;
     const size_t window = bigMap() ? 48 : cells.size(); // bounded look-ahead keeps long paths O(n)
-    while (i + 1 < cells.size()) {
-        size_t j = std::min(cells.size() - 1, i + window);
-        int ax = cells[i] % w, ay = cells[i] / w;
-        while (j > i + 1 && !lineWalkable(ax, ay, cells[j] % w, cells[j] / w, layer)) --j;
+    for (size_t j : spatial::stringPullIndices(cells.size(), window, [&](size_t i, size_t j) {
+             return lineWalkable(cells[i] % w, cells[i] / w, cells[j] % w, cells[j] / w, layer); }))
         pts.push_back(cells[j]);
-        i = j;
-    }
     for (size_t k = 0; k < pts.size(); ++k) {
         bool last = k + 1 == pts.size();
         if (last && found && goalOk) out.push_back(to);
@@ -617,15 +601,9 @@ bool MapGrid::hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uin
         for (size_t j = 1; j < seg.size(); ++j) poly.push_back(j + 1 == seg.size() ? pb : cellCenter(seg[j] % w, seg[j] / w));
     }
     // string pulling over the joined legs (cells of the points, the grid's line test)
-    size_t i = 0;
-    const size_t window = 48;
-    while (i + 1 < poly.size()) {
-        size_t j = std::min(poly.size() - 1, i + window);
-        const int ax = cellX(poly[i].x), ay = cellY(poly[i].z);
-        while (j > i + 1 && !lineWalkable(ax, ay, cellX(poly[j].x), cellY(poly[j].z), layer)) --j;
+    for (size_t j : spatial::stringPullIndices(poly.size(), 48, [&](size_t i, size_t j) {
+             return lineWalkable(cellX(poly[i].x), cellY(poly[i].z), cellX(poly[j].x), cellY(poly[j].z), layer); }))
         out.push_back(j + 1 == poly.size() ? to : Vec3{poly[j].x, Fixed{}, poly[j].z});
-        i = j;
-    }
     if (out.empty()) out.push_back(to);
     return true;
 }
