@@ -1,6 +1,7 @@
 #pragma once
 #include "ShadowCasterCulling.h"
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 

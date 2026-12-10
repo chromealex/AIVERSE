@@ -5,6 +5,7 @@
 #include "spatium_gpu_shape45_fixture.h"
 #include "spatium_gpu_convex45_fixture.h"
 #include "spatium_gpu_vis45_fixture.h"
+#include "spatium_gpu_nav45_fixture.h"
 
 namespace aiverse::spatial::test45 {
 inline void runStage45(gfx::Device& d){
@@ -14,5 +15,6 @@ inline void runStage45(gfx::Device& d){
     runOcclusionRaster(d);
     runPortals(d);
     runCascades(d);
+    runNavigation(d);
 }
 } // namespace aiverse::spatial::test45
