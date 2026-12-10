@@ -13,6 +13,7 @@
 #include "spatium_gpu_ploc_fixture.h"
 #include "spatium_gpu_cwbvh_fixture.h"
 #include "spatium_gpu45_fixture.h"
+#include "spatium_gpu47_fixture.h"
 #include <algorithm>
 #include <cstdlib>
 #include <array>
@@ -27,9 +28,13 @@ inline void require(bool ok,const char* why,const gfx::Device& d) {
 }
 inline int run(gfx::Device& d) {
     try {
-        // AIVERSE_SPATIUM_GPU_ONLY=45 runs only the stage 45 fixtures (local iteration).
+        // AIVERSE_SPATIUM_GPU_ONLY=45 or 47 runs only that stage's fixtures (local iteration).
         if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
             test45::runStage45(d);
+            return 0;
+        }
+        if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="47"){
+            test47::runStage47(d);
             return 0;
         }
         GpuFlatQuery query;
@@ -114,6 +119,7 @@ inline int run(gfx::Device& d) {
         ploc(d);
         cwbvh(d);
         test45::runStage45(d);
+        test47::runStage47(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';

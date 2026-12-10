@@ -208,3 +208,11 @@ Every algorithm below has a CPU reference and a GPU twin (Vulkan, GLES and Metal
 - Geometry: `ConvexHull3.h` (exact integer quickhull) + `GpuConvexHull.h` (batched hulls, same plane sets), `ConvexDecomposition.h` (exact solid voxelization + V-HACD-like split into convex parts) + `GpuMeshVoxelizer.h` (bit-identical voxel grid), `Delaunay2.h` (exact Bowyer-Watson, Voronoi cells) + `GpuDelaunay2.h` (per-point fan walk). The aiverselib float `delaunay`/`voronoi` stay for their callers; GPU spatial hashing is the existing `GpuNeighborGrid` hashed mode.
 - Path search and navigation are not SPATIUM: they live in the NAV library (`engine/nav`, `aiverse::nav`, skill `aiverse-nav`), which builds on SPATIUM. Do not add pathfinding, avoidance or other non-spatial algorithms here.
 - Tests: `spatium_queries45`, `spatium_structures45`; GPU fixtures `tests/render/spatium_gpu_*45_fixture.h`.
+
+
+## SPATIUM stage 47 — R-tree, multi-level grid on GPU, CCD on GPU
+- R-tree: `RTree.h` (`RTree<N,Id,M>`, N = 1..3, int32 bounds): R* choose-subtree and split, erase with condense and reinsertion, STR `bulkLoad`, sorted unique `query`, `valid()` invariants. Exact 128-bit volumes, so the shape is identical on every platform. GPU twin `GpuRTree.h` (`packGpuRTree` + `GpuRTreeQuery`, shares the box-tree kernel of `GpuLooseOctree.h`).
+- Multi-level hash grid: the existing `HierarchicalSpatial.h` (one level per object by size, oversized fallback; `visitEntries` for snapshots). GPU twin `GpuHierarchicalGrid.h` (sorted cell tables per level, lower-corner reporting so each id appears once, scan list for huge entries).
+- Continuous collision: the existing `SweptBroadphase.h` (`sweptContacts`, exact rational time of impact). GPU twin `GpuSweptContacts.h` (swept movers and statics as two packed R-trees, exact 32/64-bit TOI, `gpuSweptGather` sorts like the CPU).
+- GPU box-tree rows keep the maxResults smallest ids; zero the rows buffer if you compare unused slots.
+- Tests: `spatium_structures47` (R-tree vs brute force incl. erase/bulk load; CPU replay of the grid kernel), GPU `tests/render/spatium_gpu47_fixture.h` in `spatium_gpu_vulkan`/`spatium_gpu_gles`/`spatium_gpu_metal` (`AIVERSE_SPATIUM_GPU_ONLY=47`).

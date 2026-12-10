@@ -22,7 +22,7 @@ jobs:
           fetch-depth: 0
       - run: python3 tools/pkg/fetch_templates.py
       - uses: mymindstorm/setup-emsdk@v14
-        with: {version: 3.1.74}
+        with: {version: 6.0.13}
       - name: Build candidate
         run: |
           sudo apt-get update -q
