@@ -2785,6 +2785,16 @@
           "title": "Математика симуляции",
           "titleEn": "Simulation math",
           "date": "2026-11-25"
+        },
+        {
+          "id": "json-unicode-escape",
+          "status": "done",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Ошибка JSON вместо аварийного выхода на плохом \\u",
+          "titleEn": "A JSON error instead of a crash on a bad \\u escape",
+          "text": "Парсер JSON читал escape \\u через std::stoul: строка вроде \"\\u;000\" выбрасывала std::invalid_argument мимо JsonError, и вызывающий код, ловящий только JsonError (например, разбор ответа LLM-провайдера), завершал процесс. Теперь парсер сам проверяет четыре шестнадцатеричные цифры и сообщает JsonError.",
+          "textEn": "The JSON parser read a \\u escape with std::stoul: a string such as \"\\u;000\" threw std::invalid_argument past JsonError, and callers that catch only JsonError (for example, parsing an LLM provider reply) ended the process. The parser now checks the four hex digits itself and reports a JsonError."
         }
       ]
     },

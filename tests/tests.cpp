@@ -176,6 +176,16 @@ TEST(json_parse) {
     CHECK(threw);
 }
 
+TEST(json_unicode_escape) {
+    CHECK(Json::parse(R"("Aé€€")").str() == "A\xC3\xA9\xE2\x82\xAC\xE2\x82\xAC");
+    // Every \u escape needs exactly four hex digits; anything else is a JsonError, never another exception.
+    for (const char* bad : {R"("\u;000)", R"("\u;000")", R"("\u1;00")", R"("\u 041")", R"("\u+041")", R"("\u0x41")", R"("\u12")"}) {
+        bool threw = false;
+        try { Json::parse(bad); } catch (const JsonError&) { threw = true; }
+        CHECK(threw);
+    }
+}
+
 // ---------------- Commands / replays ----------------
 TEST(command_serialization_roundtrip) {
     Command c;
