@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T19:30:15+00:00",
+ "generated": "2026-12-10T20:27:16+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -145,6 +145,28 @@
     {
      "title": "Pathfinding",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/pathfinding.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-ecs-spatium-rtree-ccd",
+   "date": "2026-12-10",
+   "system": "ecs",
+   "title": "SPATIUM: R-tree, multi-level grid and CCD on the GPU",
+   "summary": "SPATIUM gained an R-tree with insert, erase and bulk loading. The multi-level hash grid and continuous collision detection (CCD) were already in the engine; they now have GPU twins that match the CPU bit for bit.",
+   "body": [
+    "The R-tree keeps objects of different sizes in a tree of boxes that rebalances on insert and erase. The tree shape depends only on the sequence of operations, so it is the same on every platform. The GPU answers queries on it with the same results as the CPU.",
+    "The multi-level hash grid and CCD already existed in SPATIUM, so they were not rewritten; they got GPU versions instead. The grid places objects on levels by size, and CCD finds the first contact of moving boxes with each other and with static geometry, with the time of impact as an exact fraction."
+   ],
+   "status": "done",
+   "verified": "On Linux the R-tree matches brute force after thousands of inserts, erases and bulk loads (GCC and Clang, plus memory checks). GPU queries on the R-tree, the multi-level grid and CCD (3614 contacts) match the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).",
+   "limits": "Metal and Android are not yet checked for the new GPU paths. The GPU only queries the R-tree for now; the tree is built on the CPU.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "SPATIUM",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spatium-migration.md"
     }
    ]
   },
