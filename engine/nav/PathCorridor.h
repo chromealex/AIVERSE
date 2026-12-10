@@ -199,6 +199,7 @@ inline Vec3 stepMeshLink(MeshLinkTravel& t) {
 
 // Corner cutting on the mesh: every interior corner p is replaced by p + (prev - p) / 4 and p + (next - p) / 4
 // when the cut segment is clear (raycast from the rectangle of the previous output point), per iteration.
+// An iteration whose final segment is not clear is dropped and smoothing stops.
 // `start` is the rectangle of pts[0]. Points stay 2D (xz); heights come from Mesh::surfaceY.
 inline std::vector<Vec2> smoothPath(const Mesh& m, uint32_t start, const std::vector<Vec2>& pts, uint32_t iterations) {
     std::vector<Vec2> cur = pts;
@@ -226,7 +227,8 @@ inline std::vector<Vec2> smoothPath(const Mesh& m, uint32_t start, const std::ve
             if (!walk(p)) ok = false;   // the input segment itself left the mesh: stop smoothing
             out.push_back(p);
         }
-        if (!ok) break;
+        // the last segment too: a raycast from the rectangle the walk ended in can differ from the input's
+        if (!ok || !walk(cur.back())) break;
         out.push_back(cur.back());
         cur.swap(out);
     }

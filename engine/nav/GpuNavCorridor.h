@@ -147,6 +147,8 @@ inline constexpr char kSmoothBody[] = R"S(
             outv[dst+m]=pt;m=m+1u;
         }
         if(!ok)break;
+        uvec2 lt=uvec2(0u,0u);uint lr=0u,lsd=0u,lc=0u,lov=0u;
+        if(!rayWalk(MA VA rect,outv[dst+m-1u],outv[src+n-1u],p.info.y,p.info.z,false,0u,0u,lt,lr,lsd,lc,lov))break;
         if(m+1u>cap){over=1u;break;}
         outv[dst+m]=outv[src+n-1u];m=m+1u;
         uint s=src;src=dst;dst=s;n=m;
