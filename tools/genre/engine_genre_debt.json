@@ -579,18 +579,6 @@
  "engine/mechanics/royale/SupplyDrops.h": {
   "ident": 9
  },
- "engine/nav/CaveEcsRouteFollow.h": {
-  "word": 2
- },
- "engine/nav/CavePathQueryCache.h": {
-  "word": 1
- },
- "engine/nav/GraphSearch.h": {
-  "word": 1
- },
- "engine/nav/NavMesh.h": {
-  "word": 2
- },
  "engine/net/authority/Session.cpp": {
   "ident": 11
  },

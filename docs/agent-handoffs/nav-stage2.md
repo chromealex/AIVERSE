@@ -95,3 +95,21 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   bit-identical; 37 routes equal on GPU tables and GPU graph field, 9 link steps)". Metal / Android pending.
 - Adreno: every kernel reads only buffers written by earlier dispatches (no same-dispatch flags).
 - Next: composite planner (regions with different NAV algorithms, deprecate the old hybrid), then 2d, 2e.
+
+## Composite planner and the map grid's hybrid mode
+
+- User requests: "алгоритм, в который можно подключать несколько любых алгоритмов для разных частей карты" and
+  "Нынешний гибрид можешь депрекейтнуть". `engine/nav/CompositePlanner.h` (regions, transitions, links, leg cache,
+  abstract A* with LinkHeuristic, string pulling that keeps link ends), `engine/nav/CompositeRegions.h` (grid A* / JPS /
+  Theta*, navmesh, circles regions, `compositeGridTransitions`).
+- `MapGrid::hybridPath` now builds a composite planner per query (region per HPA* cluster, navmesh or grid A* legs,
+  HPA* entrances as transitions) with a persistent leg cache per (layer, clearance) in `MapGrid::hybrid_`; cluster
+  refresh drops the cluster's and its neighbours' legs. `movement.pathfinding: "composite"` added, `"hybrid"` accepted
+  as the deprecated name. `hpaRoute` stays for the grid's own HPA*. Behaviour changes listed in docs/nav.md.
+- Golden `NAV_PATH_GOLD_HYBRID` re-recorded (0xece3d7ce5051b188 -> 0x068b95aaf7e0c9bc); grid / navmesh / sphere hashes
+  unchanged. `navmesh` tests in aiverse_tests 875 checks 0 failed (incl. navmesh_rts_hybrid_paths and deterministic
+  matches in hybrid mode).
+- Evidence: `aiverse_nav_composite_tests` PASS; GPU "composite parity PASS (18 routes over grid A* / JPS / Theta* /
+  navmesh regions, 6 through the link)" on lavapipe and llvmpipe. Metal / Android pending.
+- engine/nav comments cleaned of genre words for the strict genre check (debt lowered).
+- Next: move MapGrid's own A*, HPA* and flow fields into NAV (bit-identical), then 2d, 2e.

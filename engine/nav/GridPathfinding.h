@@ -19,7 +19,7 @@ namespace aiverse::nav {
 // broken by cell index / neighbour order, so results are identical on every
 // platform and the GPU twins (GpuGridNavigation.h) reproduce them bit for bit.
 //
-// Step rules (the classic RTS rules MapGrid uses): straight step 10, diagonal
+// Step rules (the classic grid rules MapGrid uses): straight step 10, diagonal
 // 14, multiplied by the cost of the cell entered (1..255, 0 = blocked); a
 // diagonal step needs both orthogonal cells passable (no corner cutting).
 // Neighbour order k: E, W, S(+y), N(-y), SE, SW, NE, NW.

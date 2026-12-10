@@ -6,7 +6,7 @@
 
 namespace aiverse::nav {
 
-// Grid line of sight and string pulling (SPATIUM stage 46). Moved from the RTS
+// Grid line of sight and string pulling (SPATIUM stage 46). Moved from the map
 // grid (MapGrid::lineWalkable and its three string-pulling loops), which now
 // call these; results are bit-identical to the previous private copies.
 //

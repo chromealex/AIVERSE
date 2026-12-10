@@ -1,12 +1,12 @@
-// Genre-independent navigation mesh (docs/nav.md). SPATIUM owns it since stage 45 (moved from engine/nav;
-// engine/nav/NavMesh.h forwards, aiverse::nav names unchanged). Searches run on BestFirstSearch.h.
+// Navigation mesh of the NAV library (docs/nav.md): walkability source -> rectangles + portals, A* + funnel,
+// tile refresh, off-mesh links. Searches run on BestFirstSearch.h.
 //
 // A module describes walkability as a raster of columns on the XZ plane; every column holds zero or more walkable
 // spans (surfaces at a height) and the module answers whether an agent can cross between spans of orthogonal
 // neighbour columns (nav::Source). The mesh merges linked spans into rectangles (never across tile borders, so a
 // change rebuilds only its tiles), links rectangles through portals (with wall corners marked), searches A* over
-// rectangles and pulls the corridor into an any-angle path (funnel). RTS feeds it map cells, FPS feeds it spans
-// from AABB collision; nothing here knows a genre.
+// rectangles and pulls the corridor into an any-angle path (funnel). The map grid feeds it cells, the bots library
+// feeds it spans from AABB collision; nothing here knows a game type.
 //
 // Deterministic: Fixed / integer math only, fixed iteration order, ties broken by ids. Pure function of the source:
 // an incrementally refreshed mesh equals a mesh built from scratch (rectangles and portals are tile-local).
@@ -49,7 +49,7 @@ struct Config {
     uint32_t maxSpans = 1u << 24;      // build fails beyond this (explicit, never truncated)
     // Tile classification (0: off): a tile whose merge gives more than maxRectRatio rectangles per span is "coarse" -
     // a maze where rectangles shrink to cells and buy nothing. It keeps no rectangles; callers route through it with
-    // their own solver (RTS hybrid pathing: grid A*). Pure function of the tile, so classes refresh with the tile.
+    // their own solver (the map grid's composite pathing: grid A*). Pure function of the tile, so classes refresh with the tile.
     Fixed maxRectRatio;
 };
 

@@ -877,8 +877,8 @@ Rules loadRules(const Json& j) {
         }
         if (mv.has("pathfinding")) {
             const std::string pf = mv.getStr("pathfinding");
-            if (pf != "grid" && pf != "navmesh" && pf != "hybrid") fail("movement.pathfinding", "expected 'grid', 'navmesh' or 'hybrid', got '" + pf + "'");
-            r.movement.pathMode = uint8_t(pf == "navmesh" ? 1 : pf == "hybrid" ? 2 : 0);
+            if (pf != "grid" && pf != "navmesh" && pf != "composite" && pf != "hybrid") fail("movement.pathfinding", "expected 'grid', 'navmesh' or 'composite' ('hybrid' is its deprecated name), got '" + pf + "'");
+            r.movement.pathMode = uint8_t(pf == "navmesh" ? 1 : (pf == "composite" || pf == "hybrid") ? 2 : 0);
         }
         if (const Json& hy = mv["hybrid"]; hy.isObject()) {
             r.movement.hybridMazeRatio = fxClamp(hy.getFx("mazeRatio", r.movement.hybridMazeRatio), Fixed::fromRatio(1, 100), Fixed::fromInt(1));

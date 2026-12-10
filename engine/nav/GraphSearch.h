@@ -2,7 +2,7 @@
 // SPATIUM graph search (moved from engine/nav in stage 45; engine/nav/GraphSearch.h
 // forwards here): A*, Dijkstra and reverse flow fields over any deterministic
 // directed graph, on the shared BestFirstSearch.h loop.
-// Genre-independent: graphs own walkability/edges, solvers own searches.
+// Graphs own walkability/edges, solvers own searches.
 // Fixed integer costs; deterministic tie breaks by node ID.
 // GPU twin of the distances and flow: GpuGraphSearch.h.
 #include "BestFirstSearch.h"

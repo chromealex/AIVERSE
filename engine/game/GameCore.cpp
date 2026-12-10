@@ -352,8 +352,8 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     }
     if (map["movement"].has("pathfinding")) {
         const std::string pf = map["movement"].getStr("pathfinding");
-        if (pf != "grid" && pf != "navmesh" && pf != "hybrid") throw std::runtime_error("map movement.pathfinding: expected 'grid', 'navmesh' or 'hybrid'");
-        rules_.movement.pathMode = uint8_t(pf == "navmesh" ? 1 : pf == "hybrid" ? 2 : 0);
+        if (pf != "grid" && pf != "navmesh" && pf != "composite" && pf != "hybrid") throw std::runtime_error("map movement.pathfinding: expected 'grid', 'navmesh' or 'composite' ('hybrid' is its deprecated name)");
+        rules_.movement.pathMode = uint8_t(pf == "navmesh" ? 1 : (pf == "composite" || pf == "hybrid") ? 2 : 0);
     }
     if (const Json& hy = map["movement"]["hybrid"]; hy.isObject()) {
         rules_.movement.hybridMazeRatio = fxClamp(hy.getFx("mazeRatio", rules_.movement.hybridMazeRatio), Fixed::fromRatio(1, 100), Fixed::fromInt(1));

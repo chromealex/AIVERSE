@@ -13,6 +13,7 @@
 #include "../../engine/core/ECS.h"
 #include "../../engine/core/Fixed.h"
 #include "../../engine/nav/NavMesh.h"
+#include "engine/nav/CompositePlanner.h"
 #include "Surface.h"
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
@@ -211,7 +212,7 @@ struct MapGrid {
         ++flowStamp_;
         std::fill(flowClusterStamp_.begin(),flowClusterStamp_.end(),flowStamp_);
     }
-    void invalidatePathing() { clearanceDirty = true; for (auto& G : hpa_) { std::fill(G.dirty.begin(), G.dirty.end(), uint8_t(1)); G.anyDirty = true; } for (auto& n : nav_) n.mesh.markAllDirty(); }   // after loading a save
+    void invalidatePathing() { clearanceDirty = true; for (auto& G : hpa_) { std::fill(G.dirty.begin(), G.dirty.end(), uint8_t(1)); G.anyDirty = true; } for (auto& n : nav_) n.mesh.markAllDirty(); hybrid_.clear(); }   // after loading a save
     bool areaBuildable(int x0, int y0, int fw, int fh) const;  // ground, no-build-free, unblocked, flat
     // clearance: cells needed around the path for a body of that size (0 = any walkable cell); narrower
     // cells cost more instead of being forbidden. soft: also route around cells marked in `soft`.
@@ -227,9 +228,10 @@ struct MapGrid {
     // Path modes (rules / map movement.pathfinding; flat maps; planets always use the grid / HPA*):
     //  grid    - A* / HPA* on cells (default);
     //  navmesh - engine/nav: passable cells of a path layer merged into rectangles, A* over them + funnel = any-angle;
-    //  hybrid  - one portal graph for the whole map (the HPA* clusters, also used by flow fields at any map size) and a
-    //            solver per cluster: open clusters keep navmesh rectangles, maze clusters (more than hybridMazeRatio
-    //            rectangles per cell) are left to grid A*; legs are joined and string-pulled across clusters.
+    //  hybrid  - DEPRECATED name, kept for existing rules / maps: the NAV composite planner (engine/nav/CompositePlanner.h)
+    //            with one region per HPA* cluster (the clusters also drive flow fields at any map size): open clusters
+    //            take navmesh legs, maze clusters (more than hybridMazeRatio rectangles per cell) grid A* legs; regions
+    //            are joined at the HPA* border entrances, legs are cached per cluster and the route is string-pulled.
     // Meshes are derived from the grid like HPA* (never hashed; block / cellChanged mark tiles dirty, the next query
     // refreshes them). Searches a mesh can't answer (start or goal off it, no connection within the budget, `soft`
     // surround paths) fall back to the grid search.
@@ -237,7 +239,7 @@ struct MapGrid {
     uint8_t pathMode = kPathGrid;
     Fixed hybridMazeRatio = Fixed::fromRatio(15, 100);
     int navStats[2] = {};  // queries answered by the navmesh / hybrid, fallbacks to the grid (diagnostics only)
-    void setPathMode(uint8_t mode) { if (mode != pathMode) { pathMode = mode; nav_.clear(); } }
+    void setPathMode(uint8_t mode) { if (mode != pathMode) { pathMode = mode; nav_.clear(); hybrid_.clear(); } }
     void prepareNavMesh(uint8_t layer) { if (pathMode != kPathGrid && !surf) navFor(layer); if (pathMode == kPathHybrid && !surf) hpaRefresh(hpaFor(layer)); }   // build at load, not mid-match
     const nav::Mesh* navMeshFor(uint8_t layer);   // tests / tools: the layer's mesh, refreshed (null on planets / off)
     // ---- flow fields (FlowField.cpp). Index results are valid until the next flowHousekeeping().
@@ -361,7 +363,9 @@ private:
     std::vector<SphereHpaGraph> sphereHpa_;
     struct NavLayer { uint8_t layer = 0; nav::Mesh mesh; };
     std::vector<NavLayer> nav_;
-    bool hybridNoRoute_ = false;   // this query: the hybrid's HPA* route found nothing (the same graph would not either)
+    bool hybridNoRoute_ = false;   // this query: the composite planner found no route (the HPA* graph would not either)
+    struct HybridLayer { uint8_t layer = 0; int clear = 0; nav::CompositeLegCache legs; };   // derived (never hashed)
+    std::vector<HybridLayer> hybrid_;
     nav::Mesh& navFor(uint8_t layer);
     void navDirty(int x0, int y0, int x1, int y1) { for (auto& n : nav_) n.mesh.markDirty(x0, y0, x1, y1); }
     bool navPath(Vec3 from, Vec3 to, int sx, int sy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out);

@@ -2348,10 +2348,10 @@
           "textEn": "Cells merge into rectangles with portals, paths run at any angle. A change in the world rebuilds only the tiles it touches."
         },
         {
-          "name": "Гибридный режим",
-          "text": "Один граф на всю карту: открытые участки идут по сетке, лабиринты по клеткам.",
-          "nameEn": "Hybrid mode",
-          "textEn": "One graph for the whole map: open areas go over the mesh, mazes over cells."
+          "name": "Составной планировщик",
+          "text": "Свой алгоритм для каждой части карты: открытые участки по навигационной сетке, лабиринты по клеткам, круги, любой свой.",
+          "nameEn": "Composite planner",
+          "textEn": "An algorithm per part of the map: open areas over the mesh, mazes over cells, circles or your own."
         },
         {
           "name": "Поля потоков",
@@ -2436,12 +2436,21 @@
         },
         {
           "id": "nav-composite",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-10",
           "title": "Составной планировщик",
           "titleEn": "Composite planner",
-          "text": "Разные алгоритмы NAV для разных частей карты, сшитые переходами и оффмеш-связями; заменит старый гибрид.",
-          "textEn": "Different NAV algorithms for different parts of the map, stitched by transitions and off-mesh links; replaces the old hybrid."
+          "text": "Разные алгоритмы NAV для разных частей карты, сшитые переходами и оффмеш-связями; режим карты hybrid теперь composite на нём.",
+          "textEn": "Different NAV algorithms for different parts of a map, stitched by transitions and off-mesh links; the map's hybrid mode is now composite on top of it."
+        },
+        {
+          "id": "nav-grid-move",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "title": "Поиск пути карты-сетки в NAV",
+          "titleEn": "Map grid pathfinding into NAV",
+          "text": "A*, HPA* и поля потоков общей карты-сетки переезжают в библиотеку NAV без изменения результатов.",
+          "textEn": "The shared map grid's A*, HPA* and flow fields move into the NAV library with unchanged results."
         },
         {
           "id": "nav-crowds",

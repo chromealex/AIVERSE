@@ -561,49 +561,81 @@ bool MapGrid::navPath(Vec3 from, Vec3 to, int sx, int sy, uint8_t layer, int max
     return true;
 }
 
-// Hybrid: short trips go to the cluster solver directly (navmesh when both ends are in open clusters, else the grid
-// search of the caller); long trips take the HPA* route over cluster portals and refine each leg with the solver of
-// its cluster, then pull the joined polyline straight across clusters (bounded look-ahead like the grid path).
+// Hybrid (deprecated name): the NAV composite planner over the HPA* clusters. Each cluster is a region: open clusters
+// answer legs with the navigation mesh (grid A* when the mesh can't), maze clusters with grid A*. Regions are joined at
+// the HPA* border entrances (shared with flow fields); legs between entrances are cached per (layer, clearance) and
+// dropped for clusters the HPA* refresh rebuilds and their neighbours. The joined route is string-pulled with the grid
+// line test (look-ahead 48). No route on the abstract graph = unreachable: the grid search then only finds the
+// closest reachable cell.
 bool MapGrid::hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out) {
+    (void)gx; (void)gy; (void)maxNodes;
     const nav::Mesh& m = navFor(layer);
+    HpaGraph& G = hpaFor(layer);
+    const std::vector<uint8_t> wasDirty = G.dirty;
+    const bool anyDirty = G.anyDirty;
+    hpaRefresh(G);
+    HybridLayer* H = nullptr;
+    for (auto& l : hybrid_) if (l.layer == layer && l.clear == clear) H = &l;
+    if (!H) { hybrid_.push_back({layer, clear, {}}); H = &hybrid_.back(); }
+    else if (anyDirty)
+        for (int c = 0; c < G.cw * G.ch; ++c) {
+            if (!wasDirty[size_t(c)]) continue;
+            const int cx = c % G.cw, cy = c / G.cw;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    if (cx + dx >= 0 && cy + dy >= 0 && cx + dx < G.cw && cy + dy < G.ch) H->legs.markDirty(uint32_t((cy + dy) * G.cw + cx + dx));
+        }
     const int k = HpaGraph::kC;
     nav::Query q;
     q.margin = Fixed::fromRatio(1, 2) * int64_t(1 + clear);
     q.yTolerance = Fixed::fromInt(1 << 20);
-    q.maxVisits = size_t(std::max(1, maxNodes));
-    Vec3 a = cellX(from.x) == sx && cellY(from.z) == sy ? from : cellCenter(sx, sy);
-    a.y = Fixed{};
-    Vec3 b = to;
-    b.y = Fixed{};
-    std::vector<Vec3> pts;
-    if (std::max(std::abs(gx - sx), std::abs(gy - sy)) <= 2 * k) {
-        if (m.coarseAt(sx, sy) || m.coarseAt(gx, gy) || !m.findPath(a, b, q, pts)) return false;   // maze end: grid
-        for (size_t i = 1; i + 1 < pts.size(); ++i) out.push_back({pts[i].x, Fixed{}, pts[i].z});
-        out.push_back(to);
+    q.maxVisits = size_t(k * k);   // a leg stays in (or next to) one cluster
+    auto gridLeg = [&](Vec2 a, Vec2 b, nav::CompositeLeg& leg) {
+        // legs are cached: they must not depend on this query's own end cells
+        const int ea = pathEndA_, eb = pathEndB_;
+        pathEndA_ = pathEndB_ = -1;
+        std::vector<int> seg;
+        const bool ok = astarCells(cellX(a.x), cellY(a.y), cellX(b.x), cellY(b.y), layer, 4 * k * k, seg);
+        pathEndA_ = ea; pathEndB_ = eb;
+        if (!ok || seg.empty()) return false;
+        leg.points.assign(1, a);
+        for (size_t j = 1; j + 1 < seg.size(); ++j) { const Vec3 c = cellCenter(seg[j] % w, seg[j] / w); leg.points.push_back(c.xz()); }
+        leg.points.push_back(b);
         return true;
-    }
-    std::vector<int> way;
-    if (!hpaRoute(sx, sy, gx, gy, layer, way)) { hybridNoRoute_ = true; return false; }   // the grid search skips HPA*
-    std::vector<Vec3> poly{a}, leg;
-    std::vector<int> seg;
-    nav::Query lq = q;
-    lq.maxVisits = size_t(k * k);   // a leg stays in (or next to) one cluster
-    for (size_t i = 0; i + 1 < way.size(); ++i) {
-        const int A = way[i], B = way[i + 1];
-        const Vec3 pb = i + 2 == way.size() ? b : cellCenter(B % w, B / w);
-        if (std::max(std::abs(A % w - B % w), std::abs(A / w - B / w)) <= 1) { poly.push_back(pb); continue; }   // border step
-        if (!m.coarseAt(A % w, A / w) && !m.coarseAt(B % w, B / w) && m.findPath(poly.back(), pb, lq, leg)) {
-            poly.insert(poly.end(), leg.begin() + 1, leg.end());
-            continue;
+    };
+    nav::CompositeFnRegion open("navmesh", [&](Vec2 a, Vec2 b, uint32_t, nav::CompositeLeg& leg) {
+        std::vector<Vec3> pts;
+        if (m.findPath({a.x, Fixed{}, a.y}, {b.x, Fixed{}, b.y}, q, pts) && !pts.empty()) {
+            leg.points.assign(1, a);
+            for (size_t j = 1; j + 1 < pts.size(); ++j) leg.points.push_back(pts[j].xz());
+            leg.points.push_back(b);
+            return true;
         }
-        seg.clear();
-        if (!astarCells(A % w, A / w, B % w, B / w, layer, 4 * k * k, seg)) return false;
-        for (size_t j = 1; j < seg.size(); ++j) poly.push_back(j + 1 == seg.size() ? pb : cellCenter(seg[j] % w, seg[j] / w));
-    }
-    // string pulling over the joined legs (cells of the points, the grid's line test)
-    for (size_t j : nav::stringPullIndices(poly.size(), 48, [&](size_t i, size_t j) {
-             return lineWalkable(cellX(poly[i].x), cellY(poly[i].z), cellX(poly[j].x), cellY(poly[j].z), layer); }))
-        out.push_back(j + 1 == poly.size() ? to : Vec3{poly[j].x, Fixed{}, poly[j].z});
+        return gridLeg(a, b, leg);
+    });
+    nav::CompositeFnRegion maze("grid A*", [&](Vec2 a, Vec2 b, uint32_t, nav::CompositeLeg& leg) { return gridLeg(a, b, leg); });
+    std::vector<const nav::CompositeRegion*> regions(size_t(G.cw * G.ch));
+    for (int c = 0; c < G.cw * G.ch; ++c) regions[size_t(c)] = m.coarseAt((c % G.cw) * k, (c / G.cw) * k) ? &maze : &open;
+    auto clusterOf = [&](int cell) { return uint32_t(((cell / w) / k) * G.cw + (cell % w) / k); };
+    std::vector<nav::CompositeTransition> ts;
+    for (int c = 0; c < G.cw * G.ch; ++c)
+        for (const auto* side : {&G.eastT[size_t(c)], &G.southT[size_t(c)]})
+            for (const auto& [a, b] : *side)
+                ts.push_back({clusterOf(a), clusterOf(b), cellCenter(a % w, a / w).xz(), cellCenter(b % w, b / w).xz(), 0});
+    nav::CompositePlanner planner;
+    planner.useCache(&H->legs);
+    planner.build(std::move(regions), [&](Vec2 p) {
+        const int x = cellX(p.x), y = cellY(p.y);
+        return inside(x, y) ? clusterOf(index(x, y)) : nav::kCompositeNone;
+    }, std::move(ts));
+    nav::CompositeQuery cq;
+    cq.legBudget = uint32_t(4 * k * k);
+    cq.maxVisits = 1u << 20;
+    cq.lineOfSight = [&](Vec2 a, Vec2 b) { return lineWalkable(cellX(a.x), cellY(a.y), cellX(b.x), cellY(b.y), layer); };
+    Vec3 a3 = cellX(from.x) == sx && cellY(from.z) == sy ? from : cellCenter(sx, sy);
+    const nav::CompositePath path = planner.findPath(a3.xz(), to.xz(), cq);
+    if (!path.reached) { hybridNoRoute_ = path.abstractUnreachable; return false; }
+    for (size_t j = 1; j < path.points.size(); ++j) out.push_back(j + 1 == path.points.size() ? to : Vec3{path.points[j].x, Fixed{}, path.points[j].y});
     if (out.empty()) out.push_back(to);
     return true;
 }

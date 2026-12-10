@@ -7,7 +7,7 @@ namespace aiverse::nav {
 
 // ORCA local avoidance (SPATIUM stage 46): optimal reciprocal collision
 // avoidance after RVO2 (van den Berg et al.), in deterministic fixed point.
-// Moved verbatim from the RTS movement code (engine/game/Avoidance.cpp), which
+// Moved verbatim from the map grid's movement code (engine/game/Avoidance.cpp), which
 // now calls it; results are bit-identical to the previous private copy.
 //
 //  - orcaAgentLine: the half-plane of velocities for agent A that avoids B

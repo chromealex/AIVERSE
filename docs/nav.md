@@ -24,6 +24,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | `PathCorridor.h`, `Steering.h` | `GpuNavCorridor.h` |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
+| composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
@@ -127,6 +128,25 @@ Everything is computed on fixed tables (`CircleTables`, one slot per candidate),
 `CircleNavigation::route(tables)` searches tables read back from the GPU, or pack the graph with `withLinks` for the
 GPU graph twin (`GpuGraphSearch.h`).
 
+## Composite planner: different algorithms for different parts of a map
+
+`engine/nav/CompositePlanner.h` splits a map into regions, each answered by its own algorithm, and stitches them.
+`CompositePlanner::build(regions, regionOf, transitions, links)`: a region is a `CompositeRegion` (ready-made in
+`CompositeRegions.h`: `CompositeGridRegion` with grid A* / JPS / Theta*, `CompositeMeshRegion`, `CompositeCircleRegion`;
+`CompositeFnRegion` takes any callback: flow fields, HPA*, a third-party solver). `regionOf(point)` picks the region of a
+point; `CompositeTransition` is a crossing between a point of one region and a point of the next
+(`compositeGridTransitions` derives HPA*-style entrances from a cell grid); `CompositeLink` is an off-mesh link between
+any two regions (one-way / two-way, `setLinkEnabled`).
+
+`findPath(start, goal, query)` searches the abstract graph (transition and link ends plus the path ends; edges = legs
+computed by the region's algorithm on demand and cached, crossings, links) with A* and the link-aware bound, then joins
+the legs (`CompositePath::steps`: leg / cross / link with the region that answered). With `query.lineOfSight` the
+route is string-pulled across regions, never across a link. Costs are 1/256 world units; a leg costs at least its
+length, so the heuristic is admissible. `markDirty(region)` drops a region's cached legs after an edit;
+`setRegion(i, region)` swaps its algorithm; `useCache` lets an owner keep the leg cache. GPU: `prepare()` gives the
+abstract graph and links for the GPU graph twin (`packGpuGraph(withLinks(...))`, `GpuGraphSearch.h`); each region's
+algorithm has its own twin.
+
 ## Navigation mesh (`NavMesh.h`)
 
 One header, Fixed / integer math only. Walkability comes from a `nav::Source` (columns of walkable spans and the links
@@ -188,7 +208,10 @@ links to them change); `refresh(source)` rebuilds the dirty tiles and the portal
   query 0.05 ms (256²) / 0.7 ms (1024²). Unreachable goals cost a search of the whole connected region (no component
   labels: they would make every refresh global).
 
-### Mesh, grid or hybrid on game maps (measured)
+### Mesh, grid or composite on game maps (measured)
+
+The `hybrid` column was measured with the former hybrid (HPA* route + per-cluster solver) before it moved onto the
+composite planner; re-measure with `--bench-nav` before relying on it.
 
 `aiverse_headless --project DIR --map maps/X.json --bench-nav N [--bench-clear C] [--bench-ratio R]` runs the same N
 random ground queries with `grid`, `navmesh` and `hybrid` (time for found / unreachable goals, waypoints, length) and,
@@ -246,7 +269,7 @@ paths and replays are unchanged (golden test `nav_path_search_migration_golden`)
 | HPA* | `MapHpa.cpp` (flat, maps >= 256x256), `MapHpaSphere.cpp` (planet bodies >= 65,536 cells) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
 | flow fields | `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
 | navigation mesh | `engine/nav/NavMesh.h`, `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one entity's path on flat maps, any angle ("Navigation mesh" above) |
-| hybrid | `MapGrid::hybridPath` (HPA* graph + navmesh / grid per cluster) | opt-in `movement.pathfinding: "hybrid"`: big or mixed flat maps; flow fields on the same cluster graph |
+| composite | `MapGrid::hybridPath` -> `CompositePlanner.h` (a region per HPA* cluster: navmesh or grid A*) | opt-in `movement.pathfinding: "composite"` (deprecated name `"hybrid"`): big or mixed flat maps; flow fields on the same cluster graph |
 
 `MapGrid::findPath` picks A* or HPA* (string pulling on top). Flow fields are opt-in per game or map
 (docs/game-format.md "Movement and bodies"); without `movement.flowField` nothing changes.
@@ -274,24 +297,26 @@ navigation mesh already did.
   before, so unreachable goals still end at the closest reachable cell. `MapGrid::navStats` counts answers / fallbacks.
 - **Measured** (`engine/nav` alone, VM, random obstacles): 256x256 build 4 ms, 1024x1024 build 86 ms, rebuild after a
   3x3 structure 0.3 ms, path query 0.05 ms (256²) / 0.7 ms (1024²); paths ~7% shorter than octile grid paths and about
-  as long as the string-pulled grid paths. Mode comparison: "Mesh, grid or hybrid on game maps" above.
+  as long as the string-pulled grid paths. Mode comparison: "Mesh, grid or composite on game maps" above.
 
-### Hybrid mode (`movement.pathfinding: "hybrid"`)
+### Composite mode (`movement.pathfinding: "composite"`, deprecated name `"hybrid"`)
 
-One graph, a solver per area:
+The map grid's composite mode is the composite planner (see "Composite planner" above) with one region per HPA*
+cluster (16x16, at any map size):
 
-- **Graph.** The HPA* clusters (16x16) with their border entrances and integer intra-cluster costs are the portal graph
-  of the whole map - at any map size, not only from 256x256. Long routes are searched on it with exact grid costs, so
-  costs of different solvers never mix.
-- **Solver per cluster.** The navmesh uses tiles = clusters with `maxRectRatio = movement.hybrid.mazeRatio` (default
-  0.15): open clusters keep rectangles, maze clusters get none and are left to grid A*. Classes are a pure function of
-  the cluster's cells and change with them (structures, digging).
-- **Trips.** Within 2 clusters: the navmesh when both ends are in open clusters, else the grid search. Longer: the HPA*
-  route (`hpaRoute`), each leg refined by its cluster's solver (navmesh corners or A* cells), the joined polyline
-  string-pulled with the grid line test (look-ahead 48). No route on the graph = unreachable: the grid search does not
-  repeat HPA*, it only finds the closest reachable cell.
-- **Flow fields.** `flowHierFor` is true on every hybrid map (`flatHierarchy`): fields use the same cluster graph
-  (hierarchical values, clusters computed lazily) instead of whole-map Dijkstra on small maps.
+- **Regions.** The navmesh uses tiles = clusters with `maxRectRatio = movement.hybrid.mazeRatio` (default 0.15): open
+  clusters answer legs with the navigation mesh (grid A* when the mesh can't), maze clusters with grid A*. Classes are
+  a pure function of the cluster's cells and change with them (structures, digging).
+- **Transitions.** The HPA* border entrances (the same ones flow fields use) join neighbouring clusters.
+- **Legs.** Cached per (path layer, clearance class); a cluster rebuilt by the HPA* refresh drops its cached legs and
+  those of its 8 neighbours. Legs never depend on the query's own end cells.
+- **Route.** A* over the abstract graph (any distance, including short trips), joined legs string-pulled with the grid
+  line test (look-ahead 48). No route on the abstract graph = unreachable: the grid search then only finds the closest
+  reachable cell.
+- **Changed from the old hybrid** (2026-12-10): leg costs are path lengths, not HPA* grid costs (no clearance
+  penalty inside legs); short trips go through the same planner instead of a direct mesh query; paths differ from the
+  old mode (golden `NAV_PATH_GOLD_HYBRID` re-recorded), reachability and wall rules are unchanged (`navmesh_rts_hybrid_paths`).
+- **Flow fields.** `flowHierFor` is true on every composite map (`flatHierarchy`): fields use the same cluster graph.
 - **Keys.** `movement.hybrid.mazeRatio` (rules or map, 0.01..1). `--bench-nav` / `--bench-ratio` measure a map.
 
 ### Flow fields
@@ -368,5 +393,8 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
 - `aiverse_nav_circles_tests`: no obstacle = straight line, one circle = analytic tangent + arc length, every route
   feasible, A* equals Dijkstra on random scenes, links (teleport through a wall of circles, disabled, one-way); GPU:
   `tests/render/nav_gpu_circles_fixture.h`.
+- `aiverse_nav_composite_tests`: grid quadrants by grid A*, JPS, Theta* and the navigation mesh (reachability equals a
+  whole-grid A*, every segment walkable, abstract A* = Dijkstra), a grid next to a field of circles, links, dirty
+  region == fresh planner; GPU: `tests/render/nav_gpu_composite_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
   nav_path_search_migration_golden`.

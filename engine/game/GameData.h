@@ -556,7 +556,7 @@ struct FlowFieldRules {
 struct MovementRules { bool rvo = true; bool separation = true; int neighbors = 8; Fixed timeHorizon = Fixed::fromRatio(3, 2);
                        FlowFieldRules flow;
                        bool blockedGoalNearest = false;   // movement.blockedGoals: "nearest" (vs "search")
-                       uint8_t pathMode = 0;              // movement.pathfinding: 0 "grid", 1 "navmesh", 2 "hybrid" (MapGrid::PathMode)
+                       uint8_t pathMode = 0;              // movement.pathfinding: 0 "grid", 1 "navmesh", 2 "composite" (deprecated name "hybrid"; MapGrid::PathMode)
                        Fixed hybridMazeRatio = Fixed::fromRatio(15, 100);   // movement.hybrid.mazeRatio
                        bool airOverRock = true;           // false: fliers are confined to open cells (ground / water) - no flying over undug rock / '#'
                        int planetHpaCells = 256 * 256;    // planets: HPA* on bodies with >= this many cells (0 = all)
