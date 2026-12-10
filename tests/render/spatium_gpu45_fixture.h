@@ -4,11 +4,15 @@
 #include "spatium_gpu_knn45_fixture.h"
 #include "spatium_gpu_shape45_fixture.h"
 #include "spatium_gpu_convex45_fixture.h"
+#include "spatium_gpu_vis45_fixture.h"
 
 namespace aiverse::spatial::test45 {
 inline void runStage45(gfx::Device& d){
     runKnn(d);
     runShapeCast(d);
     runConvex(d);
+    runOcclusionRaster(d);
+    runPortals(d);
+    runCascades(d);
 }
 } // namespace aiverse::spatial::test45

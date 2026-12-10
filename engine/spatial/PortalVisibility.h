@@ -76,6 +76,9 @@ private:
 public:
     explicit PortalGraph(uint32_t cells):cells_(cells),byCell_(cells){}
     uint32_t cellCount()const{return cells_;}
+    const std::vector<Portal>& portals()const{return portals_;}
+    // Portal ids of a cell in insertion order (the walk order).
+    const std::vector<uint32_t>& portalsOf(uint32_t cell)const{return byCell_.at(cell);}
     // polygon: convex, planar, >= 3 vertices, any winding.
     void addPortal(uint32_t a,uint32_t b,std::vector<Vec3> polygon){
         if(a>=cells_||b>=cells_||a==b||polygon.size()<3)throw std::invalid_argument("invalid portal");
