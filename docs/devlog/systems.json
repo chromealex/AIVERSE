@@ -2383,6 +2383,16 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "voxel-admit-null-conn",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Хост voxel не падает, когда отказывает подключающемуся клиенту",
+          "titleEn": "Voxel host no longer crashes when it refuses a joining client",
+          "text": "Лямбда admit в выделенном сервере и в хосте-слушателе вызывала c->close() после того, как Server::attach уже забрал соединение и отказал: разыменование нулевого указателя. Так происходило на карте с числом игроков меньше maxPlayers, когда места карты заняты. Теперь соединение закрывается только когда свободного слота нет, как в apps/fps/server.cpp.",
+          "textEn": "The admit lambda of the dedicated server and of the listen host called c->close() after Server::attach had taken the connection and refused it: a null dereference. It happened on a map with fewer players than maxPlayers once the map's slots were full. The connection is now closed only when no slot is free, as in apps/fps/server.cpp."
+        },
+        {
           "id": "battle-load-bot-member-order",
           "status": "done",
           "date": "2026-12-06",

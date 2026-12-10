@@ -2070,6 +2070,14 @@
         "id": "web-exceptions-test-err-aborted"
       },
       "api_paths": []
+    },
+    "voxel-admit-null-conn": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "voxel-admit-null-conn"
+      },
+      "api_paths": []
     }
   },
   "claims": []

@@ -70,7 +70,7 @@ struct App{
     void frame(gfx::Device& device,double dt){
         const auto now=net::nowMs();
 #ifndef __EMSCRIPTEN__
-        if(listen){auto admit=[&](auto conns){for(auto& c:conns){uint8_t slot=0;for(uint8_t i=2;i<=content.config.maxPlayers;++i)if(!server->occupied(i)){slot=i;break;}if(!slot||!server->attach(slot,std::move(c)))c->close();}};admit(udp.poll(now));admit(ws.poll(now));}
+        if(listen){auto admit=[&](auto conns){for(auto& c:conns){uint8_t slot=0;for(uint8_t i=2;i<=content.config.maxPlayers;++i)if(!server->occupied(i)){slot=i;break;}if(slot)server->attach(slot,std::move(c));else c->close();}};admit(udp.poll(now));admit(ws.poll(now));}
 #endif
         if(server)server->poll(now);client->poll(now);
         accumulated+=std::min(dt,0.25);int budget=4;const double step=1.0/content.config.tickRate;
