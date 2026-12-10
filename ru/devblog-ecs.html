@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дневник разработки: ECS и симуляция | AIVERSE</title>
+<meta name="description" content="Каждый этап ECS и симуляция — со скриншотами, что проверено и что ещё нет.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../devblog-ecs.html">
+<link rel="alternate" hreflang="ru" href="../ru/devblog-ecs.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devblog-ecs.html">
+<link rel="alternate" hreflang="ja" href="../ja/devblog-ecs.html">
+<link rel="alternate" hreflang="ko" href="../ko/devblog-ecs.html">
+<link rel="alternate" hreflang="es" href="../es/devblog-ecs.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devblog-ecs.html">
+<link rel="alternate" hreflang="de" href="../de/devblog-ecs.html">
+<link rel="alternate" hreflang="fr" href="../fr/devblog-ecs.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=53c5b8ef46">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Главное меню">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">Системы</a>
+<a href="./#genres" data-nav="genres">Жанры</a>
+<a href="roadmap.html" data-nav="roadmap">Роадмап</a>
+<a href="releases.html" data-nav="releases">Релизы</a>
+<a href="catalog.html" data-nav="catalog">Каталог</a>
+<a href="gallery.html" data-nav="gallery">Галерея</a>
+<a href="devlog.html" data-nav="devlog" aria-current="page">Ход разработки</a>
+<a href="docs.html" data-nav="docs">Документация</a>
+</div>
+<details class="lang-menu"><summary aria-label="Язык"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>RU</span></summary><ul><li><a href="../devblog-ecs.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devblog-ecs.html" hreflang="ru" lang="ru" aria-current="true">Русский</a></li><li><a href="../zh-CN/devblog-ecs.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/devblog-ecs.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devblog-ecs.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/devblog-ecs.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/devblog-ecs.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devblog-ecs.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devblog-ecs.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero"><div><p class="crumbs"><a href="./#systems">Системы движка</a> / <a href="system-ecs.html">ECS и симуляция</a> / Дневник</p><h1>Дневник разработки: ECS и симуляция</h1><p>Каждый этап ECS и симуляция — со скриншотами, что проверено и что ещё нет.</p></div><div class="dl-stats"><div><strong>1</strong><span>этапов</span></div><div><strong class="blog-stat-date">10.12.2026</strong><span>последняя</span></div></div></section><ol class="blog-list"><li class="blog-post" id="2026-12-10-ecs-spatium-algorithms" data-sys="ecs"><time class="blog-date mono" datetime="2026-12-10">10.12.2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">Готово</span></div><h2>SPATIUM: все пространственные алгоритмы движка в одной библиотеке</h2><p class="summary">Разбиение пространства, поиск соседей, широкая фаза столкновений, отсечение и перекрытие теперь живут в одной библиотеке SPATIUM. Сеть, мир, эффекты, цифровые люди и стратегия пользуются ей вместо собственных копий.</p><p>Новые алгоритмы: лучи на видеокарте по широкому BVH, сетка соседей без границ мира и поиск ближайших соседей на GPU, программная растеризация окклюдеров в пирамиду глубины, непрерывные столкновения с точным временем касания, события начала и конца контакта, частичная перестройка деградировавшего BVH и построение PLOC, кривые Мортона и Гильберта, видимость через порталы, отсечение теней от направленного света, зона интереса для сетевой репликации.</p><p>HZB-окклюзия перешла из STRATA в SPATIUM: рендер получает от библиотеки тот же код шейдеров, CPU-эталон и GPU-построение пирамиды на Vulkan, GLES и Metal.</p><p>Сетевая рассылка CityNet и ReplicaServer, навигация по поваленным деревьям, свет под кронами леса и восстановление берега в TerraWeave, планировщик функциональных эффектов SpectraFX, отсечение тела под одеждой и коллизии волос VIVID, расталкивание юнитов в стратегии, индекс ряби NEREID, BVH запекания света и порядок кластеров STRATA перешли на общие структуры SPATIUM. Результаты совпадают со старыми реализациями.</p><dl class="facts-list"><div><dt>Проверено</dt><dd>На Linux каждая перенесённая система сверена со своей прежней реализацией на случайных сценах (GCC и Clang), весь набор тестов движка проходит; HZB, лучи и поиск соседей на GPU совпадают с CPU-эталоном на Vulkan и OpenGL ES.</dd></div><div><dt>Ограничения</dt><dd>На Metal новые GPU-пути ещё не проверены. Отдельные BVH видеокарты для глобального освещения, лучи вокселей и запечённая сетка света пока остаются у своих систем.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/spatium-migration.md">SPATIUM</a></div></article></li></ol><p class="blog-first mono">первая запись: 10.12.2026</p><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="foot-cols">
+<div><span>Движок</span><a href="./#pillars">Возможности</a><a href="./#genres">Жанры</a><a href="./#templates">Шаблоны</a><a href="catalog.html">Каталог</a><a href="brand.html">Брендбук</a></div>
+<div><span>Разработчикам</span><a href="docs.html">Документация</a><a href="devlog.html">Ход разработки</a><a href="roadmap.html">Роадмап</a><a href="releases.html">Релизы</a></div>
+<div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE, MIT License</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .gal-grid a.gal-img, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="../demo-player.js?v=006c0bed54" defer></script></body>
+</html>

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05T21:00:39+00:00",
+ "generated": "2026-12-10T08:08:24+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,29 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-10-ecs-spatium-algorithms",
+   "date": "2026-12-10",
+   "system": "ecs",
+   "title": "SPATIUM: every spatial algorithm of the engine in one library",
+   "summary": "Space partitioning, neighbour search, collision broad phase, culling and occlusion now live in one library, SPATIUM. Networking, the world, effects, digital humans and strategy use it instead of their own copies.",
+   "body": [
+    "New algorithms: GPU rays over the wide BVH, an unbounded neighbour grid and k-nearest search on the GPU, software occluder rasterisation into a depth pyramid, continuous collision with exact time of impact, contact begin/end events, partial rebuild of a degraded BVH and PLOC building, Morton and Hilbert curves, portal visibility, directional shadow-caster culling and an area of interest for network replication.",
+    "HZB occlusion moved from STRATA to SPATIUM: the renderer takes the same shader code, CPU reference and GPU pyramid build on Vulkan, GLES and Metal from the library.",
+    "CityNet and ReplicaServer broadcast, fallen-tree navigation, canopy light and shore recovery in TerraWeave, the SpectraFX functional effect scheduler, VIVID body-under-clothing culling and hair collision, strategy unit separation, the NEREID ripple index, the light-baking BVH and STRATA cluster order now use shared SPATIUM structures. Results match the former implementations."
+   ],
+   "status": "done",
+   "verified": "On Linux each migrated system was compared with its former implementation on random scenes (GCC and Clang) and the whole engine test suite passes; HZB, rays and neighbour search on the GPU match the CPU reference on Vulkan and OpenGL ES.",
+   "limits": "The new GPU paths are not yet checked on Metal. Dedicated GPU BVHs for global illumination, voxel rays and the baked light grid stay with their systems for now.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "SPATIUM",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spatium-migration.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-05-studio-preview-sessions",
    "date": "2026-12-05",
