@@ -6932,6 +6932,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_spatium_lod_obb44_tests PRIVATE cxx_std_20)
     add_test(NAME spatium_lod_obb44 COMMAND aiverse_spatium_lod_obb44_tests)
     set_tests_properties(spatium_lod_obb44 PROPERTIES LABELS "SPATIUM" TIMEOUT 120)
+    # These oracles compare the moved SPATIUM code with a verbatim legacy copy
+    # byte for byte. With FP contraction GCC may fuse a*b+c into an FMA at one
+    # inlined call site and not at the other, so identical source can round
+    # differently. It is on by default where FMA is baseline (Linux arm64 GCC)
+    # and reproduces on x86-64 with -mfma. Keep the oracles on separately
+    # rounded operations everywhere; production flags are unchanged.
+    if(NOT MSVC)
+        foreach(_spatium_parity aiverse_spatium_migrations_render_tests aiverse_spatium_lod_obb44_tests)
+            target_compile_options(${_spatium_parity} PRIVATE -ffp-contract=off)
+        endforeach()
+    endif()
     # Timings are diagnostic measurements, not fixed speedup thresholds.
     add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
     target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
