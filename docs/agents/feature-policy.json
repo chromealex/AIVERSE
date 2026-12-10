@@ -2102,6 +2102,14 @@
         "id": "msvc-test-asserts"
       },
       "api_paths": []
+    },
+    "pack-large-files-windows": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "pack-large-files-windows"
+      },
+      "api_paths": []
     }
   },
   "claims": []

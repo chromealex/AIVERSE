@@ -4739,6 +4739,16 @@
           "textEn": "Eight TerraWeave tests undefined NDEBUG only for gcc and clang, so in a Release MSVC build their asserts were empty and the tests passed without checking anything. aiverse_fps_animation_actions_tests did not undefine NDEBUG on any compiler. All nine targets now call aiverse_keep_test_asserts."
         },
         {
+          "id": "pack-large-files-windows",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Паки больше 2 ГиБ читаются на Windows",
+          "titleEn": "Pack files over 2 GiB are read on Windows",
+          "text": "FileSource в engine/pack/Pack.cpp брал размер и позицию через fseek/ftell с long. На Windows (MSVC и MinGW) long 32-битный, поэтому пак от 2 ГиБ получал размер 0 и любое чтение падало. Теперь на Windows используются _fseeki64/_ftelli64.",
+          "textEn": "FileSource in engine/pack/Pack.cpp took size and position through fseek/ftell with long. On Windows (MSVC and MinGW) long is 32-bit, so a pack of 2 GiB or more got size 0 and every read failed. Windows now uses _fseeki64/_ftelli64."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

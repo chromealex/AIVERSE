@@ -13,19 +13,28 @@ namespace {
 uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 uint64_t rd64(const uint8_t* p) { return uint64_t(rd32(p)) | uint64_t(rd32(p + 4)) << 32; }
 
+// 64-bit file offsets: long is 32-bit on Windows (MSVC and MinGW), so plain fseek/ftell stop at 2 GiB.
+// Other 32-bit hosts (long 32-bit) remain limited to 2 GiB packs.
+#ifdef _WIN32
+int seekFile(std::FILE* f, int64_t off, int whence) { return _fseeki64(f, off, whence); }
+int64_t tellFile(std::FILE* f) { return _ftelli64(f); }
+#else
+int seekFile(std::FILE* f, int64_t off, int whence) { return std::fseek(f, long(off), whence); }
+int64_t tellFile(std::FILE* f) { return std::ftell(f); }
+#endif
+
 class FileSource final : public Source {
 public:
     explicit FileSource(std::FILE* f) : f_(f) {
-        std::fseek(f_, 0, SEEK_END);
-        long n = std::ftell(f_);
+        seekFile(f_, 0, SEEK_END);
+        const int64_t n = tellFile(f_);
         size_ = n > 0 ? uint64_t(n) : 0;
     }
     ~FileSource() override { std::fclose(f_); }
     uint64_t size() const override { return size_; }
     bool read(uint64_t off, void* dst, size_t n) override {
         if (off > size_ || n > size_ - off) return false;
-        // fseek takes long; packs > 2 GB on 32-bit hosts are out of scope.
-        if (std::fseek(f_, long(off), SEEK_SET) != 0) return false;
+        if (seekFile(f_, int64_t(off), SEEK_SET) != 0) return false;
         return std::fread(dst, 1, n, f_) == n;
     }
 
