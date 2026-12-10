@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T08:08:24+00:00",
+ "generated": "2026-12-10T13:08:06+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,29 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-10-ecs-spatium-everything-moved",
+   "date": "2026-12-10",
+   "system": "ecs",
+   "title": "SPATIUM: the last private copies of spatial algorithms moved into the library",
+   "summary": "Every remaining private BVH in the engine, the voxel ray walk and per-cell light binning are now built by one library, SPATIUM. Systems keep their own data formats and the results match the former ones byte for byte.",
+   "body": [
+    "SPATIUM gained a shared median-split hierarchy builder. It owns the recursion, the median partition and node numbering; the owning system only provides its node format, split axis and key. Fifteen BVHs moved onto it: global-illumination geometry and its top level, point-light shadow tracing, LumaWeave SDF scenes, macro surfaces, STRATA seam checks, distance baking, sculpt picking, LOD shape transfer and VIVID hair collision.",
+    "Block picking in the voxel world now walks the grid with SPATIUM's fixed-point ray. The arithmetic is unchanged, so saved match replays play back exactly as before.",
+    "Light binning in the static light grid and the Metal scene-culling shader also come from the library. The culling shader now keeps objects with invalid coordinates visible instead of dropping them."
+   ],
+   "status": "done",
+   "verified": "On Linux every migrated builder was compared with its former version on random scenes: nodes, triangle order and GPU packets match byte for byte (GCC and Clang); 20,000 rays in the voxel world give the same cells, faces and t.",
+   "limits": "The Metal culling shader and Mac checks have not been run yet. Building BVHs directly on the GPU (GPU PLOC) is the next step.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "SPATIUM",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/spatium-migration.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-10-ecs-spatium-algorithms",
    "date": "2026-12-10",
