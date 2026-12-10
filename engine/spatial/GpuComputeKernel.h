@@ -44,6 +44,7 @@ using namespace metal;
 #define floatBitsToInt(x) as_type<int>(x)
 #define uintBitsToFloat(x) as_type<float>(x)
 #define inversesqrt rsqrt
+#define equal(a,b) ((a)==(b))
 #define ATOMIC_ADD(b,at,v) atomic_fetch_add_explicit((b)+(at),(v),memory_order_relaxed)
 #define ATOMIC_MIN(b,at,v) atomic_fetch_min_explicit((b)+(at),(v),memory_order_relaxed)
 #define ATOMIC_MAX(b,at,v) atomic_fetch_max_explicit((b)+(at),(v),memory_order_relaxed)
@@ -81,7 +82,14 @@ inline std::string gpuKernelSource(bool metal,std::initializer_list<GpuKernelBin
                                    const std::string& body){
     std::string s=metal?gpu_kernel_detail::kMetalPrelude:gpu_kernel_detail::kGlslPrelude;
     s+="struct Params { "+params+" };\n";
-    s+=declarations;
+    // GLSL functions that read a buffer must follow the buffer declarations:
+    // text after the marker "// @functions" is emitted after them (Metal
+    // functions take such buffers as explicit pointer parameters instead).
+    const auto split=declarations.find("// @functions");
+    const std::string types=split==std::string::npos?declarations:declarations.substr(0,split);
+    const std::string functions=split==std::string::npos?std::string():declarations.substr(split);
+    s+=types;
+    if(metal)s+=functions;
     uint32_t slot=0;
     if(metal){
         s+="kernel void cs_main(";
@@ -97,6 +105,7 @@ inline std::string gpuKernelSource(bool metal,std::initializer_list<GpuKernelBin
                std::to_string(slot)+"{"+(b.atomic?"uint":b.type)+" "+b.name+"[];};\n";
             ++slot;
         }
+        s+=functions;
         s+="void main(){\n    uint i=gl_GlobalInvocationID.x;\n";
     }
     s+=body;
