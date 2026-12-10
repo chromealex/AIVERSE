@@ -1,5 +1,6 @@
 #pragma once
 #include "Spatial.h"
+#include "SpaceFillingCurve.h"
 #include <span>
 #include <limits>
 namespace aiverse::lib::algorithms {
@@ -8,7 +9,7 @@ struct BvhEntry {Id id;typename SpatialGrid<N,Id>::Bounds bounds;};
 // Median: balanced object-median splits (legacy). Sah: 16-bin surface-area
 // heuristic over centroids with an integer area proxy (deterministic, no
 // floating point); better trees for clustered or mixed-size content.
-enum class BvhBuildPolicy {Median,Sah};
+enum class BvhBuildPolicy {Median,Sah,Ploc};
 // Region classification for hierarchical culling. A classifier must be sound:
 // Outside(node) implies Outside for every box inside it, Inside(node) implies
 // non-Outside for every box inside it. An entry is visible iff its own class
@@ -38,6 +39,7 @@ private:
     spatial::ExactU128 buildCost_{};
     std::vector<std::pair<Id,size_t>> positions_;
     std::vector<size_t> leaves_;
+    std::vector<uint64_t> builtArea_; // per node, at (re)build time
     static Bounds merge(Bounds a,const Bounds& b){
         for(size_t i=0;i<N;++i){a.min[i]=std::min(a.min[i],b.min[i]);a.max[i]=std::max(a.max[i],b.max[i]);}return a;
     }
@@ -125,6 +127,93 @@ private:
         uint64_t s=0;
         for(size_t i=0;i<N;++i)for(size_t j=i+1;j<N;++j)s+=e[i]*e[j];
         return s;
+    }
+    // PLOC (Meister & Bittner 2018): Morton-order the entries, then merge
+    // mutual nearest clusters (smallest merged area, window kPlocRadius)
+    // until one remains; emit the binary tree as Width-wide nodes in
+    // preorder, reordering entries so every node covers a contiguous range.
+    static constexpr size_t kPlocRadius=8;
+    void buildPloc(){
+        struct Tmp {Bounds bounds;size_t left=SIZE_MAX,right=SIZE_MAX,entry=SIZE_MAX,count=1;};
+        const size_t n=entries_.size();
+        Bounds root=entries_[0].bounds;for(const auto& e:entries_)root=merge(root,e.bounds);
+        constexpr unsigned bits=unsigned(N<=3?63/(N>=2?N:2):63/N);
+        std::vector<std::pair<uint64_t,size_t>> keyed(n);
+        for(size_t i=0;i<n;++i){
+            std::array<uint32_t,(N<2?2:N)> q{};
+            for(size_t a=0;a<N;++a){
+                const uint64_t ext=uint64_t(root.max[a])-uint64_t(root.min[a]);
+                const uint64_t off=uint64_t(centre(entries_[i].bounds,a))-uint64_t(root.min[a]);
+                const unsigned b=bits>32?32:bits;
+                q[a]=ext?uint32_t(double(off)/double(ext)*double((uint64_t(1)<<b)-1)):0u;
+            }
+            keyed[i]={spatial::mortonKey<(N<2?2:N)>(q,bits>32?32:bits),i};
+        }
+        std::sort(keyed.begin(),keyed.end());
+        std::vector<Tmp> tmp;tmp.reserve(2*n);
+        std::vector<size_t> clusters(n);
+        for(size_t i=0;i<n;++i){tmp.push_back({entries_[keyed[i].second].bounds,SIZE_MAX,SIZE_MAX,keyed[i].second,1});clusters[i]=i;}
+        std::vector<size_t> nearest;
+        while(clusters.size()>1){
+            const size_t c=clusters.size();
+            nearest.assign(c,0);
+            for(size_t i=0;i<c;++i){
+                uint64_t best=UINT64_MAX;size_t pick=i;
+                const size_t lo=i>kPlocRadius?i-kPlocRadius:0,hi=std::min(c-1,i+kPlocRadius);
+                for(size_t j=lo;j<=hi;++j){
+                    if(j==i)continue;
+                    const uint64_t a=areaProxy(merge(tmp[clusters[i]].bounds,tmp[clusters[j]].bounds));
+                    if(a<best){best=a;pick=j;}
+                }
+                nearest[i]=pick;
+            }
+            std::vector<size_t> next;next.reserve(c);
+            for(size_t i=0;i<c;++i){
+                const size_t j=nearest[i];
+                if(nearest[j]==i){
+                    if(i<j){
+                        Tmp m{merge(tmp[clusters[i]].bounds,tmp[clusters[j]].bounds),clusters[i],clusters[j],SIZE_MAX,
+                              tmp[clusters[i]].count+tmp[clusters[j]].count};
+                        tmp.push_back(m);next.push_back(tmp.size()-1);
+                    }
+                }else next.push_back(clusters[i]);
+            }
+            clusters.swap(next);
+        }
+        std::vector<Entry> ordered;ordered.reserve(n);
+        auto gather=[&](auto&& self,size_t t)->void{
+            if(tmp[t].entry!=SIZE_MAX){ordered.push_back(entries_[tmp[t].entry]);return;}
+            self(self,tmp[t].left);self(self,tmp[t].right);
+        };
+        auto emit=[&](auto&& self,size_t t,size_t parent)->size_t{
+            const size_t begin=ordered.size();
+            const size_t index=nodes_.size();
+            nodes_.push_back({tmp[t].bounds,begin,begin,parent,{},0});
+            if(tmp[t].count<=leafSize_){
+                gather(gather,t);
+                nodes_[index].end=ordered.size();
+                for(size_t j=begin;j<ordered.size();++j)leaves_[j]=index;
+                return index;
+            }
+            std::vector<size_t> kids{tmp[t].left,tmp[t].right};
+            while(kids.size()<Width){
+                size_t pick=SIZE_MAX;uint64_t area=0;
+                for(size_t k=0;k<kids.size();++k)
+                    if(tmp[kids[k]].entry==SIZE_MAX&&tmp[kids[k]].count>leafSize_){
+                        const uint64_t a=areaProxy(tmp[kids[k]].bounds);
+                        if(pick==SIZE_MAX||a>area){pick=k;area=a;}
+                    }
+                if(pick==SIZE_MAX)break;
+                const size_t c=kids[pick];
+                kids[pick]=tmp[c].left;kids.insert(kids.begin()+ptrdiff_t(pick)+1,tmp[c].right);
+            }
+            std::array<size_t,Width> children{};
+            for(size_t k=0;k<kids.size();++k)children[k]=self(self,kids[k],index);
+            nodes_[index].children=children;nodes_[index].childCount=kids.size();nodes_[index].end=ordered.size();
+            return index;
+        };
+        emit(emit,clusters[0],0);
+        entries_=std::move(ordered);
     }
     // Best 16-bin SAH split of [begin,end); returns 0 when no bin split.
     size_t sahSplit(size_t begin,size_t end){
@@ -285,8 +374,11 @@ public:
             uint64_t widest=0;
             for(size_t i=0;i<N;++i)widest=std::max(widest,uint64_t(root.max[i])-uint64_t(root.min[i]));
             while((widest>>next.areaShift_)>(uint64_t(1)<<20))++next.areaShift_;
-            next.buildNode(0,next.entries_.size());
+            if(policy==BvhBuildPolicy::Ploc)next.buildPloc();
+            else next.buildNode(0,next.entries_.size());
             next.buildCost_=next.treeCost();
+            next.builtArea_.resize(next.nodes_.size());
+            for(size_t i=0;i<next.nodes_.size();++i)next.builtArea_[i]=next.areaProxy(next.nodes_[i].bounds);
         }
         next.positions_.reserve(next.entries_.size());
         for(size_t i=0;i<next.entries_.size();++i)next.positions_.emplace_back(next.entries_[i].id,i);
@@ -417,6 +509,62 @@ public:
         const std::vector<Entry> current=entries_;
         build(current,leafSize_,policy_);
         return true;
+    }
+    // Current bounds of an id (nullptr if absent). O(log n).
+    const Bounds* boundsOf(const Id& id)const{
+        auto it=std::lower_bound(positions_.begin(),positions_.end(),id,[](const auto& p,const Id& x){return p.first<x;});
+        return it==positions_.end()||!(it->first==id)?nullptr:&entries_[it->second].bounds;
+    }
+    // Treelet repair after refits: rebuild only the topmost subtrees whose
+    // area grew beyond percent% of their area at (re)build time, then
+    // renumber nodes in preorder. Cheaper than a full rebuild when motion is
+    // local. Returns the number of rebuilt subtrees (a degraded root
+    // rebuilds everything). Use at an exclusive publication barrier.
+    size_t rebuildDegradedSubtrees(uint32_t percent){
+        if(nodes_.empty()||!percent||builtArea_.size()!=nodes_.size())return 0;
+        auto degraded=[&](size_t i){
+            return spatial::exactMul64(builtArea_[i],percent)<spatial::exactMul64(areaProxy(nodes_[i].bounds),100);
+        };
+        if(degraded(0)){const std::vector<Entry> current=entries_;build(current,leafSize_,policy_);return 1;}
+        std::vector<size_t> targets,stack{0};
+        while(!stack.empty()){
+            const size_t i=stack.back();stack.pop_back();
+            const Node& n=nodes_[i];
+            for(size_t c=n.childCount;c-->0;){
+                const size_t child=n.children[c];
+                if(!nodes_[child].childCount)continue;
+                if(degraded(child))targets.push_back(child);else stack.push_back(child);
+            }
+        }
+        if(targets.empty())return 0;
+        const size_t oldCount=nodes_.size();
+        for(const size_t t:targets){
+            const size_t begin=nodes_[t].begin,end=nodes_[t].end,parent=nodes_[t].parent;
+            const size_t fresh=buildNode(begin,end,parent);
+            Node& p=nodes_[parent];
+            for(size_t c=0;c<p.childCount;++c)if(p.children[c]==t)p.children[c]=fresh;
+            for(size_t j=begin;j<end;++j){
+                auto it=std::lower_bound(positions_.begin(),positions_.end(),entries_[j].id,[](const auto& q,const Id& x){return q.first<x;});
+                it->second=j;
+            }
+        }
+        // Preorder renumbering drops the replaced subtrees.
+        std::vector<size_t> remap(nodes_.size(),SIZE_MAX);
+        std::vector<Node> order;order.reserve(nodes_.size());
+        std::vector<uint64_t> area;area.reserve(nodes_.size());
+        auto visit=[&](auto&& self,size_t i)->void{
+            remap[i]=order.size();order.push_back(nodes_[i]);
+            area.push_back(i>=oldCount?areaProxy(nodes_[i].bounds):builtArea_[i]);
+            for(size_t c=0;c<nodes_[i].childCount;++c)self(self,nodes_[i].children[c]);
+        };
+        visit(visit,0);
+        for(auto& n:order){
+            n.parent=remap[n.parent];
+            for(size_t c=0;c<n.childCount;++c)n.children[c]=remap[n.children[c]];
+        }
+        for(auto& l:leaves_)l=remap[l];
+        nodes_=std::move(order);builtArea_=std::move(area);
+        return targets.size();
     }
     size_t size()const{return entries_.size();}
     size_t nodeCount()const{return nodes_.size();}
