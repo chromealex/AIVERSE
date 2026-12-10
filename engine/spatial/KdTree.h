@@ -89,6 +89,8 @@ public:
     bool empty()const{return points_.empty();}
     const std::vector<Node>& nodes()const{return nodes_;}
     const Point& point(uint32_t id)const{return points_[id];}
+    // Leaf item order: node.first..first+count index this array of ids.
+    const std::vector<uint32_t>& order()const{return ids_;}
 
     std::size_t radius(const Point& q,float r,std::vector<uint32_t>& out)const{
         out.clear();

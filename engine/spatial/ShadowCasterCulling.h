@@ -67,6 +67,14 @@ public:
         frustum_=hull(pts);
         eps_=(scale+1)*1e-5;
     }
+    // Projection basis, frustum hull (CCW in (u,v)), far extent along the
+    // light and tolerance: the inputs of the GPU twin (GpuCascadedShadowCull).
+    const Vec3& light()const{return light_;}
+    const Vec3& u()const{return u_;}
+    const Vec3& v()const{return v_;}
+    const std::vector<Vec2>& frustumHull()const{return frustum_;}
+    double frustumFar()const{return frustumFar_;}
+    double tolerance()const{return eps_;}
     bool needed(const Vec3& lo,const Vec3& hi)const{
         std::vector<Vec2> pts;pts.reserve(8);
         double nearest=1e300;

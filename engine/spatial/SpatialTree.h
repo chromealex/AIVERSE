@@ -88,6 +88,18 @@ public:
     size_t activeNodeCount()const{return nodes_.size()-free_.size();}
     size_t allocatedNodeCount()const{return nodes_.size();}
     size_t size()const{return entries_.size();}
+    // Flat snapshot walk (GPU upload, SPATIUM stage 45 GpuLooseOctree): f(index, region, ids,
+    // children) for every live node reachable from the root, preorder, children in slot order.
+    template<class F> void visitNodes(F&& f)const{
+        const auto walk=[&](auto&& self,size_t i)->void{
+            const auto& n=nodes_[i];
+            std::vector<size_t> kids;for(auto c:n.children)if(c)kids.push_back(c);
+            f(i,region(n.bounds),n.ids,kids);
+            for(auto c:kids)self(self,c);
+        };
+        walk(walk,0);
+    }
+    const Bounds& bounds(Id id)const{return entries_.at(id);}
     // Objects held directly by the root node (diagnostics).
     size_t rootCount()const{return nodes_[0].ids.size();}
 };
