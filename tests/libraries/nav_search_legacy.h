@@ -1,4 +1,4 @@
-// Verbatim copies of the code SPATIUM stage 46 moved (for bit-identity tests):
+// Verbatim copies of the code moved into NAV (engine/nav) (for bit-identity tests):
 // ORCA from engine/game/Avoidance.cpp and the grid line test / string pulling
 // from engine/game/MapGrid.cpp at main 5050a77e. Only the enclosing namespace,
 // the kHalf constant, `inline` and the line test's member calls (now callbacks) differ.

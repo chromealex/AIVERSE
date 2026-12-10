@@ -9,17 +9,17 @@
 #include "engine/spatial/DenseCellLists.h"
 #include "Driving.h"
 #include "engine/core/SweptShapes.h"
-#include "engine/spatial/Orca.h"
+#include "engine/nav/Orca.h"
 #include <algorithm>
 
 namespace aiverse::game {
 using namespace detail;
 
-// ORCA itself (half-planes and RVO2's linear program) lives in SPATIUM: engine/spatial/Orca.h.
+// ORCA itself (half-planes and RVO2's linear program) lives in SPATIUM: engine/nav/Orca.h.
 namespace {
-using Line = spatial::OrcaLine;
-Fixed det(Vec2 a, Vec2 b) { return spatial::orcaDet(a, b); }
-Vec2 normalize(Vec2 v) { return spatial::orcaNormalize(v); }
+using Line = nav::OrcaLine;
+Fixed det(Vec2 a, Vec2 b) { return nav::orcaDet(a, b); }
+Vec2 normalize(Vec2 v) { return nav::orcaNormalize(v); }
 } // namespace
 
 void GameCore::moveAgents(Simulation& sim) {
@@ -157,7 +157,7 @@ void GameCore::moveAgents(Simulation& sim) {
             if (a.goal >= 0 && ally && b.goal == a.goal) continue;
             if (a.goal >= 0 && ally && b.arrived == a.goal) {   // settled part of the crowd: a static obstacle to go around
                 ++used;
-                lines.push_back(spatial::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, kOne));
+                lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, kOne));
                 continue;
             }
             if (ally && b.idle && !air) {
@@ -170,7 +170,7 @@ void GameCore::moveAgents(Simulation& sim) {
             }
             ++used;
             Fixed resp = b.moving ? kHalf : kOne;   // standing units don't dodge: take the whole avoidance
-            lines.push_back(spatial::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, resp));
+            lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, resp));
         }
         // static colliders (Colliders.h) on the swept path: obstacles that never move, so the walker takes the
         // whole avoidance. The sweep (the "ray" along the wish over the time horizon, widened by both radii) skips
@@ -189,7 +189,7 @@ void GameCore::moveAgents(Simulation& sim) {
                 const Vec2 off = rel - ray * along;
                 const Fixed clear = a.r + c.r + Fixed::fromRatio(1, 8);
                 if (off.lengthSq() > clear * clear) return;
-                lines.push_back(spatial::orcaAgentLine(a.p, a.v, a.r, c.p, Vec2{}, c.r, invTH, invDt, kOne));
+                lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, c.p, Vec2{}, c.r, invTH, invDt, kOne));
                 ++added;
                 // the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
                 // when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)
@@ -209,7 +209,7 @@ void GameCore::moveAgents(Simulation& sim) {
             }
         }
         if (lines.empty()) continue;
-        a.nv = spatial::orcaSolve(lines, a.speed, a.pref);
+        a.nv = nav::orcaSolve(lines, a.speed, a.pref);
     }
 
     // integrate with the grid (slide along walls), advance waypoints, detect being stuck

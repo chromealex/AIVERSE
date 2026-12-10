@@ -1337,7 +1337,7 @@ TEST(gen_planet_world_players) {
         Json m;
         CHECK(make(np, 5, "shared", m));
         worldGold = worldGold * 31 + gen::mapHash(m);
-        if (np == 4) { std::printf("  planet world gold %016llx\n", (unsigned long long)worldGold); CHECK(worldGold == SPATIUM_PATH_GOLD_PLANET_GEN); }
+        if (np == 4) { std::printf("  planet world gold %016llx\n", (unsigned long long)worldGold); CHECK(worldGold == NAV_PATH_GOLD_PLANET_GEN); }
         const Json& g = m["generated"];
         CHECK(g.getBool("connected"));
         CHECK(int(m["players"].size()) == np);
@@ -3212,7 +3212,7 @@ TEST(script_g4_unit_control) {   // direct control, state queries, all commands,
 }
 
 // ---------------- SPATIUM path search migration (stage 45) ----------------
-// Every MapGrid / AI / generator path search runs on spatial::runBestFirstSearch.
+// Every MapGrid / AI / generator path search runs on nav::runBestFirstSearch.
 // The golden values were recorded from the pre-migration code (the private
 // priority_queue loops) and must never change: replays depend on these paths.
 namespace {
@@ -3252,7 +3252,7 @@ std::vector<uint16_t> legacyRoadPath(const game::RoadGraph& g, World& w, int fro
 }
 } // namespace
 
-TEST(spatium_path_search_migration_golden) {
+TEST(nav_path_search_migration_golden) {
     // Flat grids: grid A*, navmesh and hybrid modes, clearance and soft obstacles, HPA* on a big map, A* costs, flow fields.
     uint64_t flat[3] = {};
     for (int size : {60, 200}) {
@@ -3360,8 +3360,8 @@ TEST(spatium_path_search_migration_golden) {
     std::printf("  path golden: grid %016llx nav %016llx hybrid %016llx sphere %016llx roads %d mismatches\n",
                 (unsigned long long)flat[0], (unsigned long long)flat[1], (unsigned long long)flat[2], (unsigned long long)sp.h, roadMismatch);
     CHECK(roadMismatch == 0);
-    CHECK(flat[0] == SPATIUM_PATH_GOLD_GRID);
-    CHECK(flat[1] == SPATIUM_PATH_GOLD_NAV);
-    CHECK(flat[2] == SPATIUM_PATH_GOLD_HYBRID);
-    CHECK(sp.h == SPATIUM_PATH_GOLD_SPHERE);
+    CHECK(flat[0] == NAV_PATH_GOLD_GRID);
+    CHECK(flat[1] == NAV_PATH_GOLD_NAV);
+    CHECK(flat[2] == NAV_PATH_GOLD_HYBRID);
+    CHECK(sp.h == NAV_PATH_GOLD_SPHERE);
 }

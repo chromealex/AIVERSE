@@ -1,5 +1,5 @@
 #pragma once
-#include "GpuComputeKernel.h"
+#include "engine/spatial/GpuComputeKernel.h"
 #include "BidirectionalSearch.h"
 #include "GridAnyAngle.h"
 #include "GridJumpPoint.h"
@@ -8,7 +8,16 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
+
+// GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
+using spatial::GpuKernelBinding;
+using spatial::GpuKernelSet;
+using spatial::gpuBuffersDistinct;
+using spatial::gpuKernelSource;
+using spatial::gpuKernelSupported;
+using spatial::kMaxGpuQueryEntries;
+namespace gpu_query_detail = spatial::gpu_query_detail;
 
 // GPU twins of the SPATIUM stage 46 grid searches: one thread runs one whole
 // query (or one persistent planner) with the CPU algorithm step for step.
@@ -608,4 +617,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

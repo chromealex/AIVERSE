@@ -1,21 +1,23 @@
-// SPATIUM stage 46: pathfinding completeness. ORCA and the grid line test /
-// string pulling moved from the RTS code must be bit-identical to verbatim
-// copies of the old code; JPS, Theta*, bidirectional A*, LPA* and D* Lite are
-// checked against gridAStar. Standalone (headers + Fixed.cpp).
-#include "engine/spatial/BidirectionalSearch.h"
-#include "engine/spatial/GridAnyAngle.h"
-#include "engine/spatial/GridJumpPoint.h"
-#include "engine/spatial/IncrementalPath.h"
-#include "engine/spatial/Orca.h"
-#include "tests/libraries/spatium_paths46_legacy.h"
+// NAV (engine/nav): grid fields, flow fields and HPA* against A*; ORCA and the
+// grid line test / string pulling moved from the RTS code must be
+// bit-identical to verbatim copies of the old code; JPS, Theta*, bidirectional
+// A*, LPA* and D* Lite are checked against gridAStar. Standalone (headers +
+// Fixed.cpp).
+#include "engine/nav/BidirectionalSearch.h"
+#include "engine/nav/GridAnyAngle.h"
+#include "engine/nav/GridJumpPoint.h"
+#include "engine/nav/IncrementalPath.h"
+#include "engine/nav/Orca.h"
+#include "tests/libraries/nav_search_legacy.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <random>
 #include <vector>
 
 using namespace aiverse;
-using namespace aiverse::spatial;
+using namespace aiverse::nav;
 
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>30)std::exit(1);}}while(0)
@@ -40,6 +42,56 @@ NavGrid randomGrid(Rng& r,uint32_t w,uint32_t h,uint32_t wallPct,bool weighted){
 }
 uint32_t openCell(Rng& r,const NavGrid& g){for(;;){const uint32_t c=r.below(g.cells());if(g.cost[c])return c;}}
 } // namespace
+
+static NavGrid navGrid(std::mt19937& rng,uint32_t w,uint32_t h,int walls){
+    NavGrid g(w,h);
+    for(auto& c:g.cost){const int x=int(rng()%100);c=x<walls?0:uint8_t(1+(x%9==0?rng()%4:0));}
+    for(uint32_t x=6;x<w;x+=11)for(uint32_t y=0;y<h;++y)if(rng()%8)g.cost[size_t(y)*w+x]=0;
+    return g;
+}
+static void gridFields(){
+    std::mt19937 rng(11);   // the former SPATIUM stage 45 navigation check
+    size_t hpaPaths=0;double ratioSum=0;
+    for(int sc=0;sc<4;++sc){
+        const uint32_t W=20+sc*37,H=15+sc*23;
+        const auto g=navGrid(rng,W,H,18);
+        const uint32_t goal=rng()%g.cells();
+        const auto field=gridIntegrationField(g,{goal});
+        const auto dir=gridFlowDirections(g,field);
+        for(int k=0;k<60;++k){
+            const uint32_t x=rng()%g.cells();
+            const auto p=gridAStar(g,x,goal);
+            CHECK(p.found()==(field[x]!=kGridInfinity&&g.cost[x]!=0));
+            if(!p.found())continue;
+            CHECK(p.cost==field[x]);
+            CHECK(gridPathCost(g,p.cells)==p.cost);
+            // Following the flow reaches the goal with exactly the field cost.
+            uint32_t at=x,sum=0,steps=0;
+            while(at!=goal&&steps<g.cells()){uint32_t c=0;const int32_t n=g.step(at,dir[at],c);CHECK(n>=0);if(n<0)break;sum+=c;at=uint32_t(n);++steps;}
+            CHECK(at==goal&&sum==field[x]);
+        }
+        GridHpa hpa;hpa.build(g,8);
+        for(uint32_t c=0;c<hpa.clusterNodes().size();++c){auto t=hpa.intraTable(c);hpa.setIntraTable(c,t);CHECK(hpa.intraTable(c)==t);}
+        for(int k=0;k<120;++k){
+            const uint32_t a=rng()%g.cells(),b=rng()%g.cells();
+            const auto exact=gridAStar(g,a,b);
+            const auto h=hpa.find(a,b);
+            CHECK(h.found()==exact.found());
+            if(!h.found()||!exact.found())continue;
+            CHECK(h.cells.front()==a&&h.cells.back()==b);
+            CHECK(gridPathCost(g,h.cells)==h.cost);
+            CHECK(h.cost>=exact.cost);
+            ++hpaPaths;ratioSum+=exact.cost?double(h.cost)/exact.cost:1.0;
+        }
+    }
+    CHECK(hpaPaths>100&&ratioSum/hpaPaths<1.25);
+    // integerDijkstra on an explicit graph.
+    std::vector<uint32_t> v(4,kGridInfinity);
+    const std::vector<std::pair<uint32_t,uint32_t>> seeds{{0,0}};
+    integerDijkstra<uint32_t>(v,seeds,[](uint32_t u,auto&& visit){if(u<3){visit(u+1,5);}if(u==0)visit(3,12);});
+    CHECK((v==std::vector<uint32_t>{0,5,10,12}));
+    std::printf("  navigation: fields == A*, flow descends exactly, %zu HPA* paths, mean cost ratio %.3f\n",hpaPaths,ratioSum/hpaPaths);
+}
 
 static void orcaParity(){
     namespace L=legacy46::orca;
@@ -217,13 +269,14 @@ static void incremental(){
 }
 
 int main(){
+    gridFields();
     orcaParity();
     lineAndPullParity();
     jumpPoint();
     thetaStar();
     bidirectional();
     incremental();
-    if(failures){std::printf("spatium_paths46: %d failure(s)\n",failures);return 1;}
-    std::printf("spatium_paths46: all checks passed\n");
+    if(failures){std::printf("nav_search: %d failure(s)\n",failures);return 1;}
+    std::printf("nav_search: all checks passed\n");
     return 0;
 }

@@ -1,8 +1,17 @@
 #pragma once
-#include "GpuComputeKernel.h"
+#include "engine/spatial/GpuComputeKernel.h"
 #include "GraphSearch.h"
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
+
+// GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
+using spatial::GpuKernelBinding;
+using spatial::GpuKernelSet;
+using spatial::gpuBuffersDistinct;
+using spatial::gpuKernelSource;
+using spatial::gpuKernelSupported;
+using spatial::kMaxGpuQueryEntries;
+namespace gpu_query_detail = spatial::gpu_query_detail;
 
 // GPU twin of buildGraphFlow / findGraphDijkstra (GraphSearch.h, SPATIUM
 // stage 45): goal-distance fields over any directed graph with positive
@@ -142,4 +151,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

@@ -6,7 +6,7 @@
 // The grid is static data owned by the caller; rebuild it (or the affected boxes) when obstacles change.
 #include <engine/mechanics/PolicyCommon.h>
 #include "engine/world/SpatialWorld.h"
-#include "engine/spatial/BestFirstSearch.h"
+#include "engine/nav/BestFirstSearch.h"
 #include <array>
 #include <queue>
 namespace aiverse::lib::bots {
@@ -48,12 +48,12 @@ inline std::optional<VolumePath> findVolumePath(const VolumeGrid& g,Vec3 start,V
     auto h=[&](VolumeCell c){int64_t dx=std::abs(c.x-t->x),dy=std::abs(c.y-t->y),dz=std::abs(c.z-t->z);
         int64_t a=std::max({dx,dy,dz}),cc=std::min({dx,dy,dz}),b=dx+dy+dz-a-cc;return 17*cc+14*(b-cc)+10*(a-b);};
     using Node=std::tuple<int64_t,int64_t,std::size_t>;   // f, g, index (deterministic tie-break by index)
-    ::aiverse::spatial::SearchFrontier<Node> open;std::map<std::size_t,int64_t> best;std::map<std::size_t,std::size_t> parent;   // SPATIUM search (BestFirstSearch.h)
+    ::aiverse::nav::SearchFrontier<Node> open;std::map<std::size_t,int64_t> best;std::map<std::size_t,std::size_t> parent;   // SPATIUM search (BestFirstSearch.h)
     auto si=g.index(s->x,s->y,s->z),ti=g.index(t->x,t->y,t->z);best[si]=0;open.push({h(*s),0,si});
     auto cellOf=[&](std::size_t i){VolumeCell c;c.x=int32_t(i%std::size_t(g.nx));c.y=int32_t((i/std::size_t(g.nx))%std::size_t(g.ny));c.z=int32_t(i/(std::size_t(g.nx)*g.ny));return c;};
     VolumePath out;std::size_t nearest=si;int64_t nearestH=h(*s);bool found=false;
-    using ::aiverse::spatial::SearchStep;
-    ::aiverse::spatial::runBestFirstSearch(open,
+    using ::aiverse::nav::SearchStep;
+    ::aiverse::nav::runBestFirstSearch(open,
         [&](const Node& n){const auto& [f,gc,i]=n;if(best[i]!=gc)return SearchStep::Skip;
             if(i==ti){found=true;return SearchStep::Stop;}return ++out.expanded>maxExpanded?SearchStep::Stop:SearchStep::Expand;},
         [&](const Node& n,auto& frontier){const auto [f,gc,i]=n;

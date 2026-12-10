@@ -11,7 +11,7 @@
 // Graphs (one per path layer, incl. slope classes) are pure functions of the grid: rebuilt per dirty cluster,
 // with the borders of a dirty cluster and the clusters on their other side, so lockstep peers always agree.
 #include "MapGrid.h"
-#include "engine/spatial/BestFirstSearch.h"
+#include "engine/nav/BestFirstSearch.h"
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 #include <climits>
@@ -146,10 +146,10 @@ void MapGrid::sphereClusterCosts(int c, int src, uint8_t layer, std::vector<uint
     d.assign(size_t(C.cw * C.ch), kInf);
     auto local = [&](int cell) { return (cell / w - C.gy0) * C.cw + (cell % w - C.gx0); };
     using QE = std::pair<uint32_t, int>;
-    spatial::SearchFrontier<QE> q;   // SPATIUM best-first search (BestFirstSearch.h)
+    nav::SearchFrontier<QE> q;   // SPATIUM best-first search (BestFirstSearch.h)
     d[size_t(local(src))] = 0;
     q.push({0, src});
-    spatial::runBestFirstSearch(q, [&](const QE& e) { return e.first != d[size_t(local(e.second))] ? spatial::SearchStep::Skip : spatial::SearchStep::Expand; },
+    nav::runBestFirstSearch(q, [&](const QE& e) { return e.first != d[size_t(local(e.second))] ? nav::SearchStep::Skip : nav::SearchStep::Expand; },
                                 [&](const QE& e, auto&) {
         const auto [dc, cell] = e;
         for (int k = 0; k < 8; ++k) {
@@ -255,7 +255,7 @@ bool MapGrid::hpaPathSphere(int sc, int gc, uint8_t layer, std::vector<int>& cel
         if (a.hh != b.hh) return a.hh > b.hh;
         return a.id > b.id;
     };
-    spatial::SearchFrontier<QN, decltype(cmp)> open(cmp);   // SPATIUM best-first search (BestFirstSearch.h)
+    nav::SearchFrontier<QN, decltype(cmp)> open(cmp);   // SPATIUM best-first search (BestFirstSearch.h)
     auto heur = [&](int32_t id) { return chordHeur(*surf, cellOf(id), gd, hk); };
     auto relax = [&](int32_t from, int32_t to, uint32_t cost) {
         if (cost == kInf) return;
@@ -268,10 +268,10 @@ bool MapGrid::hpaPathSphere(int sc, int gc, uint8_t layer, std::vector<int>& cel
     gcost[size_t(S)] = 0;
     open.push({heur(S), heur(S), S});
     bool found = false;
-    spatial::runBestFirstSearch(open, [&](const QN& cur) {
-        if (cur.f != gcost[size_t(cur.id)] + cur.hh) return spatial::SearchStep::Skip;
-        if (cur.id == Tg) { found = true; return spatial::SearchStep::Stop; }
-        return spatial::SearchStep::Expand;
+    nav::runBestFirstSearch(open, [&](const QN& cur) {
+        if (cur.f != gcost[size_t(cur.id)] + cur.hh) return nav::SearchStep::Skip;
+        if (cur.id == Tg) { found = true; return nav::SearchStep::Stop; }
+        return nav::SearchStep::Expand;
     }, [&](const QN& cur, auto&) {
         if (cur.id == S) {
             for (size_t i = 0; i < fromS.size(); ++i) relax(S, base[size_t(cs - c0)] + int32_t(i), fromS[i]);

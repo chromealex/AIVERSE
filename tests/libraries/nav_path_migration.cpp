@@ -1,4 +1,4 @@
-// SPATIUM stage 45: every header-only path search moved onto spatial::runBestFirstSearch
+// NAV: every header-only path search runs on nav::runBestFirstSearch (moved there in SPATIUM stage 45)
 // (core graphs, graph A*/Dijkstra/flow/hierarchy/region cache, navigation mesh,
 // sidewalk routes, tactics grids and levels, volume navigation). The golden hashes
 // below were produced by this same file compiled against the pre-migration headers
@@ -206,7 +206,7 @@ int main(int argc,char** argv){
         if(print)std::printf("%s 0x%016llxull\n",names[i],(unsigned long long)got[i]);
         if(got[i]!=gold[i]){++fails;std::fprintf(stderr,"FAIL %s: 0x%016llx != pre-migration 0x%016llx\n",names[i],(unsigned long long)got[i],(unsigned long long)gold[i]);}
     }
-    if(fails){std::printf("spatium_path_migration45: %d FAILURES\n",fails);return 1;}
-    std::printf("spatium_path_migration45: all path searches equal the pre-migration code\n");
+    if(fails){std::printf("nav_path_migration: %d FAILURES\n",fails);return 1;}
+    std::printf("nav_path_migration: all path searches equal the pre-migration code\n");
     return 0;
 }

@@ -2,7 +2,7 @@
 // (A* on 8-connected cells with level/ramp rules), road graph, spatial hash. Integer/fixed only.
 #pragma once
 #include <algorithm>
-#include "engine/spatial/BestFirstSearch.h"
+#include "engine/nav/BestFirstSearch.h"
 #include <chrono>
 #include <limits>
 #include <cstdint>
@@ -112,7 +112,7 @@ struct FlowField {
     std::vector<int32_t> base;
     std::vector<uint32_t> D;
     std::vector<uint8_t> settled;
-    spatial::SearchFrontier<std::pair<uint32_t, int32_t>> heap;   // SPATIUM search frontier, min (D, id), resumable
+    nav::SearchFrontier<std::pair<uint32_t, int32_t>> heap;   // SPATIUM search frontier, min (D, id), resumable
     std::vector<int32_t> blockOf;                     // per cluster: block index, -1 none
     std::vector<int32_t> blockCluster;
     std::vector<std::vector<uint32_t>> blockVal;

@@ -2,7 +2,7 @@
 // every unit heading there. Flat maps and planets alike: neighbours, step legality and clusters come from the same
 // sources as A* / HPA* (stepOk / canMoveDir, HpaGraph / SphereHpaGraph), so a field descends exactly along legal
 // A* moves, across face seams and cube corners included.
-#include "engine/spatial/GridPathfinding.h"
+#include "engine/nav/GridPathfinding.h"
 #include "MapGrid.h"
 #include <algorithm>
 #include <queue>
@@ -114,7 +114,7 @@ void MapGrid::flowLocal(int c, const std::vector<std::pair<int32_t, uint32_t>>& 
     std::vector<std::pair<size_t, uint32_t>> local;
     for (auto& [cell, d] : seeds) if (inR(cell)) local.push_back({li(cell), d});
     auto cellOf = [&](size_t l) { return int((int(l) / cw + y0) * w + (int(l) % cw + x0)); };
-    spatial::integerDijkstra<size_t>(val, local, [&](size_t lu, auto&& visit) {
+    nav::integerDijkstra<size_t>(val, local, [&](size_t lu, auto&& visit) {
         const int u = cellOf(lu);
         const uint32_t pen = clear > 0 && clearance[size_t(u)] < clear ? 30u * uint32_t(clear - clearance[size_t(u)]) : 0u;
         for (int k = 0; k < 8; ++k) {
@@ -210,10 +210,10 @@ void MapGrid::flowEnsureCluster(FlowField& f, int c) {
         f.heap.push({d, id});
     };
     using QE = std::pair<uint32_t, int32_t>;
-    spatial::runBestFirstSearchWhile(f.heap, [&] { return pending > 0; }, [&](const QE& e) {
-        if (f.settled[size_t(e.second)] || e.first != f.D[size_t(e.second)]) return spatial::SearchStep::Skip;
+    nav::runBestFirstSearchWhile(f.heap, [&] { return pending > 0; }, [&](const QE& e) {
+        if (f.settled[size_t(e.second)] || e.first != f.D[size_t(e.second)]) return nav::SearchStep::Skip;
         f.settled[size_t(e.second)] = 1;
-        return spatial::SearchStep::Expand;
+        return nav::SearchStep::Expand;
     }, [&](const QE& e, auto&) {
         const auto [d, id] = e;
         const int cc = int(std::upper_bound(f.base.begin(), f.base.end(), id) - f.base.begin()) - 1;

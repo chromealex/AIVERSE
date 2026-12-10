@@ -1,8 +1,12 @@
 #pragma once
 #include "spatium_gpu45_common.h"
-#include "engine/spatial/GpuGridNavigation.h"
+#include "engine/nav/GpuGridNavigation.h"
 
-namespace aiverse::spatial::test45 {
+namespace aiverse::nav::test {
+using spatial::test45::Buffers;
+using spatial::test45::Rng;
+using spatial::test45::require;
+using spatial::test45::submit;
 inline NavGrid randomNavGrid(Rng& r,uint32_t w,uint32_t h,uint32_t wallPercent){
     NavGrid g(w,h);
     for(auto& c:g.cost){const uint32_t x=r.next()%100;c=x<wallPercent?0:uint8_t(1+(x%7==0?r.next()%5:0));}
@@ -22,7 +26,7 @@ template<class Encode> uint32_t converge(gfx::Device& d,Buffers& b,gfx::BufferHa
     throw std::runtime_error("GPU relaxation did not converge");
 }
 inline void runNavigation(gfx::Device& d){
-    if(!GpuGridNavigation::supported(d)){std::cout<<"SPATIUM GPU navigation SKIP\n";return;}
+    if(!GpuGridNavigation::supported(d)){std::cout<<"NAV GPU navigation SKIP\n";return;}
     GpuGridNavigation nav;require(nav.initialize(d),"compile navigation kernels",d);
     for(uint32_t sc=0;sc<3;++sc){
         Rng r(200+sc);
@@ -59,6 +63,6 @@ inline void runNavigation(gfx::Device& d){
         std::cout<<"  nav "<<W<<"x"<<H<<": field + directions bit-exact after "<<sweeps<<" sweeps, HPA tables for "<<srcs.size()<<" entrances bit-exact\n";
     }
     nav.shutdown(d);
-    std::cout<<"SPATIUM GPU flow field / HPA* tables parity PASS (bit-identical)\n";
+    std::cout<<"NAV GPU flow field / HPA* tables parity PASS (bit-identical)\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace aiverse::nav::test

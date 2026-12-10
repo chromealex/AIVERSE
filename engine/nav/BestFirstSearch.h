@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
 
 // Shared best-first search engine (SPATIUM stage 45): the one Dijkstra / A* /
 // uniform-cost loop behind every path search in the engine (grid A*, HPA*
@@ -106,4 +106,4 @@ void integerDijkstra(std::vector<uint32_t>& value,const std::vector<std::pair<In
         });
 }
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
 
 // Grid line of sight and string pulling (SPATIUM stage 46). Moved from the RTS
 // grid (MapGrid::lineWalkable and its three string-pulling loops), which now
@@ -55,4 +55,4 @@ std::vector<size_t> stringPullIndices(size_t count,size_t window,Visible&& visib
     return kept;
 }
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

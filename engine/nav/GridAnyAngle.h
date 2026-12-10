@@ -6,7 +6,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
 
 // Any-angle grid paths (SPATIUM stage 46): line of sight, Theta* (Nash et al.,
 // "Theta*: Any-Angle Path Planning on Grids") and string pulling on NavGrid.
@@ -115,4 +115,4 @@ inline std::vector<uint32_t> gridStringPull(const NavGrid& g,const std::vector<u
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

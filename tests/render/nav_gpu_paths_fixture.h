@@ -1,14 +1,14 @@
 #pragma once
 #include "spatium_gpu45_common.h"
-#include "engine/spatial/GpuGridPathQueries.h"
+#include "engine/nav/GpuGridPathQueries.h"
 
-// SPATIUM stage 46 GPU twins of the grid searches: every result must equal the
+// NAV GPU twins of the grid searches: every result must equal the
 // CPU reference bit for bit (costs, expansions, paths, planner labels).
-namespace aiverse::spatial::test46 {
-using test45::Buffers;
-using test45::Rng;
-using test45::require;
-using test45::submit;
+namespace aiverse::nav::test {
+using spatial::test45::Buffers;
+using spatial::test45::Rng;
+using spatial::test45::require;
+using spatial::test45::submit;
 
 inline NavGrid makeGrid(uint32_t w,uint32_t h,uint32_t seed,uint32_t wallPct,bool weighted){
     Rng r(seed);NavGrid g(w,h,1);
@@ -112,7 +112,7 @@ inline void runPathQueries(gfx::Device& d,GpuGridPathQueries& gq){
             }
         }
     }
-    std::cout<<"SPATIUM GPU grid path queries parity PASS (Theta* "<<thetaN<<", JPS "<<jpsN<<", bidirectional "<<biN
+    std::cout<<"NAV GPU grid path queries parity PASS (Theta* "<<thetaN<<", JPS "<<jpsN<<", bidirectional "<<biN
              <<", string pulls "<<pullN<<"; "<<found<<" paths, "<<exp<<" expansions bit-identical)\n";
 }
 
@@ -186,15 +186,15 @@ inline void runPlanners(gfx::Device& d,GpuGridPathQueries& gq){
         }
         planners+=Pn;
     }
-    std::cout<<"SPATIUM GPU LPA*/D* Lite planner parity PASS ("<<planners<<" planners, "<<rounds<<" rounds, "<<pops
+    std::cout<<"NAV GPU LPA*/D* Lite planner parity PASS ("<<planners<<" planners, "<<rounds<<" rounds, "<<pops
              <<" pops; g/rhs/keys bit-identical)\n";
 }
 
-inline void runStage46Paths(gfx::Device& d){
-    if(!GpuGridPathQueries::supported(d)){std::cout<<"SPATIUM GPU grid path queries SKIP\n";return;}
+inline void runPathQueryTwins(gfx::Device& d){
+    if(!GpuGridPathQueries::supported(d)){std::cout<<"NAV GPU grid path queries SKIP\n";return;}
     GpuGridPathQueries gq;require(gq.initialize(d),"compile grid path query kernels",d);
     runPathQueries(d,gq);
     runPlanners(d,gq);
     gq.shutdown(d);
 }
-} // namespace aiverse::spatial::test46
+} // namespace aiverse::nav::test

@@ -1,8 +1,19 @@
 #pragma once
-#include "GpuComputeKernel.h"
+#include "engine/spatial/GpuComputeKernel.h"
+#include "engine/spatial/GpuRadixSort.h"
 #include "GridPathfinding.h"
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
+
+// GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
+using spatial::GpuKernelBinding;
+using spatial::GpuKernelSet;
+using spatial::gpuBuffersDistinct;
+using spatial::gpuKernelSource;
+using spatial::gpuKernelSupported;
+using spatial::kMaxGpuQueryEntries;
+namespace gpu_query_detail = spatial::gpu_query_detail;
+namespace gpu_radix_detail = spatial::gpu_radix_detail;
 
 // GPU twins of GridPathfinding.h (SPATIUM stage 45).
 //  - Integration field: parallel in-place Bellman-Ford. Every sweep, each cell
@@ -211,4 +222,4 @@ inline std::vector<std::vector<uint32_t>> gpuHpaTables(const GridHpa& hpa,const 
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

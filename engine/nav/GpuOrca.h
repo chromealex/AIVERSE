@@ -1,12 +1,22 @@
 #pragma once
-#include "GpuComputeKernel.h"
-#include "GpuFixedPoint.h"
+#include "engine/spatial/GpuComputeKernel.h"
+#include "engine/spatial/GpuFixedPoint.h"
 #include "Orca.h"
 #include <array>
 #include <string>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
+
+// GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
+using spatial::GpuKernelBinding;
+using spatial::GpuKernelSet;
+using spatial::gpuBuffersDistinct;
+using spatial::gpuKernelSource;
+using spatial::gpuKernelSupported;
+using spatial::kMaxGpuQueryEntries;
+namespace gpu_query_detail = spatial::gpu_query_detail;
+using spatial::kGpuFixedFunctions;
 
 // GPU twin of ORCA (Orca.h, SPATIUM stage 46): one thread per agent builds the
 // half-plane of every listed neighbour with orcaAgentLine and solves RVO2's
@@ -185,4 +195,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

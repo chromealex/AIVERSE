@@ -5,7 +5,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
 
 // Jump Point Search (SPATIUM stage 46; Harabor & Grastien 2011) on NavGrid
 // with NavGrid's step rule (a diagonal needs both orthogonal cells open, so
@@ -154,4 +154,4 @@ inline GridJumpPath gridJumpPointSearch(const NavGrid& g,uint32_t start,uint32_t
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

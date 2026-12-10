@@ -1,8 +1,12 @@
 #pragma once
 #include "spatium_gpu45_common.h"
-#include "engine/spatial/GpuGraphSearch.h"
+#include "engine/nav/GpuGraphSearch.h"
 
-namespace aiverse::spatial::test45 {
+namespace aiverse::nav::test {
+using spatial::test45::Buffers;
+using spatial::test45::Rng;
+using spatial::test45::require;
+using spatial::test45::submit;
 // Directed test graph: a grid with weighted (8- or 4-) neighbour edges plus random one-way shortcuts.
 struct GpuTestGraph {
     std::vector<std::vector<GraphEdge>> out;
@@ -29,7 +33,7 @@ inline GpuTestGraph makeGpuTestGraph(uint32_t w,uint32_t h,uint32_t seed,bool di
     return g;
 }
 inline void runGraphSearch(gfx::Device& d){
-    if(!GpuGraphSearch::supported(d)){std::cout<<"SPATIUM GPU graph search SKIP\n";return;}
+    if(!GpuGraphSearch::supported(d)){std::cout<<"NAV GPU graph search SKIP\n";return;}
     GpuGraphSearch gs;require(gs.initialize(d),"compile graph search kernels",d);
     size_t nodes=0,reached=0,routes=0;uint32_t maxBatches=0;
     for(uint32_t sc=0;sc<4;++sc){
@@ -68,7 +72,7 @@ inline void runGraphSearch(gfx::Device& d){
         nodes+=g.size();maxBatches=std::max(maxBatches,batches+1);
     }
     gs.shutdown(d);
-    std::cout<<"SPATIUM GPU graph search parity PASS ("<<nodes<<" nodes, "<<reached<<" reached, distances and next bit-identical to buildGraphFlow, "
+    std::cout<<"NAV GPU graph search parity PASS ("<<nodes<<" nodes, "<<reached<<" reached, distances and next bit-identical to buildGraphFlow, "
              <<routes<<" Dijkstra routes equal, <= "<<maxBatches<<" batches of 32 sweeps)\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace aiverse::nav::test

@@ -1,7 +1,7 @@
 // Terrain stage of the generator: heights (noise + shape + erosion + rivers), base flattening, water,
 // cliff levels / heightfield corners, biomes, caves and lanes, connectivity repair. Integer only.
 #include "GenInternal.h"
-#include "engine/spatial/BestFirstSearch.h"
+#include "engine/nav/BestFirstSearch.h"
 #include <cstdlib>
 #include <queue>
 
@@ -453,12 +453,12 @@ std::vector<int> repairPath(const Ctx& c, const game::MapGrid& g, int ax, int ay
     const int N = c.w * c.h;
     std::vector<int32_t> dist(static_cast<size_t>(N), INT32_MAX), par(static_cast<size_t>(N), -1);
     using It = std::pair<int32_t, int32_t>;
-    spatial::SearchFrontier<It> pq;   // SPATIUM best-first search (BestFirstSearch.h)
+    nav::SearchFrontier<It> pq;   // SPATIUM best-first search (BestFirstSearch.h)
     const int s = c.ci(ax, ay), t = c.ci(bx, by);
     dist[size_t(s)] = 0; pq.push({0, s});
-    spatial::runBestFirstSearch(pq, [&](const It& e) {
-        if (e.first != dist[size_t(e.second)]) return spatial::SearchStep::Skip;
-        return e.second == t ? spatial::SearchStep::Stop : spatial::SearchStep::Expand;
+    nav::runBestFirstSearch(pq, [&](const It& e) {
+        if (e.first != dist[size_t(e.second)]) return nav::SearchStep::Skip;
+        return e.second == t ? nav::SearchStep::Stop : nav::SearchStep::Expand;
     }, [&](const It& e, auto&) {
         const int i = e.second;
         const int x = i % c.w, y = i / c.w;

@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace aiverse::nav {
 
 // Grid navigation (SPATIUM stage 45): integer Dijkstra fields, flow fields,
 // A* and HPA* on 8-connected grids. All costs are integers and every tie is
@@ -284,4 +284,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace aiverse::nav

@@ -1,6 +1,6 @@
 #include "MapGrid.h"
-#include "engine/spatial/BestFirstSearch.h"
-#include "engine/spatial/GridLineOfSight.h"
+#include "engine/nav/BestFirstSearch.h"
+#include "engine/nav/GridLineOfSight.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "../../engine/sim/CommonComponents.h"
 #include <algorithm>
@@ -318,7 +318,7 @@ bool MapGrid::nearestPassable(int& x, int& y, uint8_t layer, int radius) const {
 bool MapGrid::lineWalkable(int x0, int y0, int x1, int y1, uint8_t layer) const {
     // Supercover-ish Bresenham (SPATIUM gridLineWalk): also test the side cells on diagonal steps so paths do not
     // clip corners; every continuous route through a diagonal's 2x2 block must be legal (cliff corners).
-    return spatial::gridLineWalk(x0, y0, x1, y1,
+    return nav::gridLineWalk(x0, y0, x1, y1,
         [&](int x, int y) { return passable(x, y, layer); },
         [&](int x, int y) { return lineOk(x, y); },
         [&](int ax, int ay, int bx, int by) { return canStep(ax, ay, bx, by, layer); });
@@ -385,7 +385,7 @@ bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out
     // string pulling: keep only cells needed for line of sight
     std::vector<int> pts;
     const size_t window = bigMap() ? 48 : cells.size(); // bounded look-ahead keeps long paths O(n)
-    for (size_t j : spatial::stringPullIndices(cells.size(), window, [&](size_t i, size_t j) {
+    for (size_t j : nav::stringPullIndices(cells.size(), window, [&](size_t i, size_t j) {
              return lineWalkable(cells[i] % w, cells[i] / w, cells[j] % w, cells[j] / w, layer); }))
         pts.push_back(cells[j]);
     for (size_t k = 0; k < pts.size(); ++k) {
@@ -408,7 +408,7 @@ bool MapGrid::astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxN
         if (a.hh != b.hh) return a.hh > b.hh;
         return a.idx > b.idx;
     };
-    spatial::SearchFrontier<Node, decltype(cmp)> open(cmp);   // SPATIUM best-first search (BestFirstSearch.h)
+    nav::SearchFrontier<Node, decltype(cmp)> open(cmp);   // SPATIUM best-first search (BestFirstSearch.h)
     auto heur = [&](int x, int y) {
         uint32_t dx = uint32_t(std::abs(x - gx)), dy = uint32_t(std::abs(y - gy));
         return 10 * (dx + dy) - 6 * std::min(dx, dy); // octile, 10/14 costs
@@ -419,12 +419,12 @@ bool MapGrid::astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxN
     int best = start; uint32_t bestH = heur(sx, sy);
     static const int dxs[8] = {1, -1, 0, 0, 1, 1, -1, -1};
     static const int dys[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-    spatial::runBestFirstSearch(open, size_t(std::max(maxNodes, 0)), [&](const Node& cur) {
+    nav::runBestFirstSearch(open, size_t(std::max(maxNodes, 0)), [&](const Node& cur) {
         const int cx = cur.idx % w, cy = cur.idx / w;
-        if (cur.f != gCost_[size_t(cur.idx)] + heur(cx, cy)) return spatial::SearchStep::Skip; // stale entry
-        if (cx == gx && cy == gy) { best = cur.idx; found = true; return spatial::SearchStep::Stop; }
+        if (cur.f != gCost_[size_t(cur.idx)] + heur(cx, cy)) return nav::SearchStep::Skip; // stale entry
+        if (cx == gx && cy == gy) { best = cur.idx; found = true; return nav::SearchStep::Stop; }
         if (cur.hh < bestH) { bestH = cur.hh; best = cur.idx; }
-        return spatial::SearchStep::Expand;
+        return nav::SearchStep::Expand;
     }, [&](const Node& cur, auto&) {
         const int cx = cur.idx % w, cy = cur.idx / w;
         const uint32_t g = gCost_[size_t(cur.idx)];
@@ -464,14 +464,14 @@ std::vector<uint16_t> RoadGraph::path(World& w, int from, int to) const {
     dist[size_t(from)] = Fixed{};
     // SPATIUM best-first search: settles nodes in (distance, index) order, as the former selection loop did.
     using QE = std::pair<int64_t, int>;
-    spatial::SearchFrontier<QE> open;
+    nav::SearchFrontier<QE> open;
     open.push({0, from});
-    spatial::runBestFirstSearch(open, [&](const QE& e) {
+    nav::runBestFirstSearch(open, [&](const QE& e) {
         const int u = e.second;
-        if (done[size_t(u)] || e.first != dist[size_t(u)].raw) return spatial::SearchStep::Skip;
-        if (e.first >= (int64_t(1) << 46)) return spatial::SearchStep::Stop;   // as far as the former loop looked
+        if (done[size_t(u)] || e.first != dist[size_t(u)].raw) return nav::SearchStep::Skip;
+        if (e.first >= (int64_t(1) << 46)) return nav::SearchStep::Stop;   // as far as the former loop looked
         done[size_t(u)] = 1;
-        return u == to ? spatial::SearchStep::Stop : spatial::SearchStep::Expand;
+        return u == to ? nav::SearchStep::Stop : nav::SearchStep::Expand;
     }, [&](const QE& e, auto&) {
         const int u = e.second;
         auto* tu = w.tryGet<Transform>(nodes[size_t(u)]);
@@ -601,7 +601,7 @@ bool MapGrid::hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uin
         for (size_t j = 1; j < seg.size(); ++j) poly.push_back(j + 1 == seg.size() ? pb : cellCenter(seg[j] % w, seg[j] / w));
     }
     // string pulling over the joined legs (cells of the points, the grid's line test)
-    for (size_t j : spatial::stringPullIndices(poly.size(), 48, [&](size_t i, size_t j) {
+    for (size_t j : nav::stringPullIndices(poly.size(), 48, [&](size_t i, size_t j) {
              return lineWalkable(cellX(poly[i].x), cellY(poly[i].z), cellX(poly[j].x), cellY(poly[j].z), layer); }))
         out.push_back(j + 1 == poly.size() ? to : Vec3{poly[j].x, Fixed{}, poly[j].z});
     if (out.empty()) out.push_back(to);
