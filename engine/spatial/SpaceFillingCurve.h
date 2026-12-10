@@ -17,6 +17,20 @@ constexpr uint64_t mortonKey(const std::array<uint32_t,N>& c,unsigned bits){
         for(std::size_t i=0;i<N;++i)key=(key<<1)|((c[i]>>b)&1u);
     return key;
 }
+// Bit-spread fast path, identical to mortonKey<3>({x,y,z},21) for inputs
+// below 2^21 (higher bits are ignored): x takes the top bit of each triplet.
+constexpr uint64_t mortonSpread3(uint32_t v){
+    uint64_t x=v&0x1fffffu;
+    x=(x|x<<32)&0x1f00000000ffffull;
+    x=(x|x<<16)&0x1f0000ff0000ffull;
+    x=(x|x<<8)&0x100f00f00f00f00full;
+    x=(x|x<<4)&0x10c30c30c30c30c3ull;
+    x=(x|x<<2)&0x1249249249249249ull;
+    return x;
+}
+constexpr uint64_t mortonKey3(uint32_t x,uint32_t y,uint32_t z){
+    return mortonSpread3(x)<<2|mortonSpread3(y)<<1|mortonSpread3(z);
+}
 template<std::size_t N>
 constexpr std::array<uint32_t,N> mortonDecode(uint64_t key,unsigned bits){
     std::array<uint32_t,N> c{};

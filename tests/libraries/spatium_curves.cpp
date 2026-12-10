@@ -26,6 +26,10 @@ static void exhaustive(unsigned bits){
 int main(){
     exhaustive<2>(1);exhaustive<2>(5);exhaustive<3>(4);exhaustive<4>(3);
     std::mt19937_64 rng(1);
+    for(int i=0;i<200000;++i){
+        const std::array<uint32_t,3> c{uint32_t(rng()&0x1fffffu),uint32_t(rng()&0x1fffffu),uint32_t(rng()&0x1fffffu)};
+        check(mortonKey3(c[0],c[1],c[2])==mortonKey<3>(c,21),"mortonKey3 fast path");
+    }
     for(int i=0;i<100000;++i){
         std::array<uint32_t,3> c{uint32_t(rng()&0x1fffff),uint32_t(rng()&0x1fffff),uint32_t(rng()&0x1fffff)};
         check(hilbertDecode<3>(hilbertKey<3>(c,21),21)==c,"3D 21-bit round trip");
