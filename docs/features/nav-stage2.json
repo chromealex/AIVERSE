@@ -12,6 +12,7 @@
     "docs/devlog/entries/2026-12-10-navigation-nav-grid-move.json",
     "docs/devlog/entries/2026-12-10-navigation-nav-groups.json",
     "docs/devlog/entries/2026-12-10-navigation-nav-offmesh-links.json",
+    "docs/devlog/entries/2026-12-10-navigation-nav-scheduler.json",
     "docs/devlog/systems.json",
     "docs/features/nav-stage2.json",
     "docs/game-format.md",
@@ -53,6 +54,7 @@
     "engine/nav/NavMeshGeneration.h",
     "engine/nav/OffMeshLinks.h",
     "engine/nav/PathCorridor.h",
+    "engine/nav/PathScheduler.h",
     "engine/nav/Steering.h",
     "libraries/include/aiverselib/bots/NavLinks.h",
     "libraries/include/aiverselib/bots/VolumeNav.h",
@@ -69,13 +71,15 @@
     "tests/libraries/nav_groups.cpp",
     "tests/libraries/nav_links.cpp",
     "tests/libraries/nav_links_legacy.h",
+    "tests/libraries/nav_scheduler.cpp",
     "tests/render/nav_gpu_circles_fixture.h",
     "tests/render/nav_gpu_composite_fixture.h",
     "tests/render/nav_gpu_corridor_fixture.h",
     "tests/render/nav_gpu_fixture.h",
     "tests/render/nav_gpu_generation_fixture.h",
     "tests/render/nav_gpu_groups_fixture.h",
-    "tests/render/nav_gpu_links_fixture.h"
+    "tests/render/nav_gpu_links_fixture.h",
+    "tests/render/nav_gpu_scheduler_fixture.h"
   ],
   "traits": {
     "editable": false,

@@ -28,6 +28,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
 | multi-agent paths: cooperative A*, conflict-based search (CBS) | `MultiAgentPaths.h` | `GpuNavGroups.h` (pair conflicts), `GpuGridNavigation.h` (heuristic fields) |
+| path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h` | `GpuGridPathQueries.h` kernel AStar as the batch backend |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
@@ -173,6 +174,26 @@ NAV stage 2d. All three take off-mesh links where they search and are determinis
   sequential best-first searches and stay on the CPU; their heuristic fields are `GpuGridNavigation`'s.
 - Verify: `aiverse_nav_groups_tests` (moved code equals the former code; CBS conflict-free, valid and never costlier
   than cooperative A*; links), GPU parity in `aiverse_nav_gpu_vulkan` / `_gles` / `_metal`.
+
+## Path requests: scheduler and cache
+
+NAV stage 2e (`PathScheduler.h`). `GridPathScheduler(grid, links, config)` takes path requests (`submit(start, goal,
+priority, tick)`, `cancel`, `setPriority`) and answers them in `tick(tick)`:
+
+- order: effective priority (priority + waited ticks / `agingTicks`, so old requests are not starved), then submit tick,
+  then id;
+- budget: at most `budgetPerTick` A* expansions per tick over at most `maxActive` searches; a search that runs out keeps
+  its state and continues next tick (`GridAStarQuery`, the same pops and path as `gridAStar`);
+- cache (`GridPathCache`, least recently used eviction): `Exact` drops everything on any grid or link change, so a hit
+  equals a fresh search bit for bit; `Cost` keeps paths a change cannot beat (closed cells off the path and off its
+  diagonal corners, links disabled that the path does not use): a hit has the optimal cost but can be another
+  equal-cost path, and hits depend on the request history; `Off`. Requests for a pair that just finished are served
+  from the cache in the same tick;
+- grid edits: `gridChanged(cells, opened)` and `linkChanged(link, enabled)`; searches in flight restart.
+
+GPU: `takeBatch(tick, max, hits)` hands the next requests in the same order to a batch backend (the AStar kernel of
+`GpuGridPathQueries.h`, one thread per request) and `finishBatch` records each result; the completions equal the CPU
+scheduler's (`tests/render/nav_gpu_scheduler_fixture.h`). Verify: `aiverse_nav_scheduler_tests`.
 
 ## Navigation mesh (`NavMesh.h`)
 
@@ -426,5 +447,7 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
 - `aiverse_nav_groups_tests`: formation offsets / slots and flocking against the former code, CBS and cooperative A*
   on random scenes (conflict-free, valid, CBS never costlier), links in transit; GPU:
   `tests/render/nav_gpu_groups_fixture.h`.
+- `aiverse_nav_scheduler_tests`: completions equal fresh searches under grid edits, budget per tick, priorities, aging,
+  cancel, cache modes and LRU, determinism; GPU: `tests/render/nav_gpu_scheduler_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
   nav_path_search_migration_golden`.

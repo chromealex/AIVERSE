@@ -151,3 +151,17 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
 - Candidates not moved yet: bots `VolumeNav.h` 26-neighbour volume A*, role formations in sports / squad libraries
   (role slots, a different concept).
 - Next: 2e (request scheduler with priorities, per-frame budget, path cache).
+
+## 2e: path request scheduler and cache
+
+- New `engine/nav/PathScheduler.h`: `GridPathScheduler` (priorities with aging, `budgetPerTick` expansions over
+  `maxActive` sliced `GridAStarQuery` searches, cancel / setPriority, `gridChanged` / `linkChanged` restart searches,
+  same-pair requests served from the cache when one finishes, `takeBatch` / `finishBatch` batch backend) and
+  `GridPathCache` (LRU; Exact / Cost / Off; Cost drops paths through closed cells or their diagonal corners and paths
+  using a disabled link, clears on any opening).
+- No existing engine scheduler or general path cache to move (CavePathQueryCache stays the caves' own).
+- Evidence (Linux x64 GCC): `aiverse_nav_scheduler_tests` PASS; GPU "scheduler parity PASS (240 requests over 6 ticks in
+  18 GPU batches, 36 cache hits, 111 link steps)" on lavapipe and llvmpipe; ctest `^nav_` (no Metal) 11/11. Metal /
+  Android not run.
+- Open: MapGrid does not use the scheduler yet (its paths are computed per order); caller-rule searches (Cell*.h) and
+  the volume A* in bots VolumeNav.h have no GPU twin / are not moved.

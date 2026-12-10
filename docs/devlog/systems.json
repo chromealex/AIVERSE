@@ -2463,7 +2463,7 @@
         },
         {
           "id": "nav-scheduler",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-10",
           "title": "Асинхронные запросы путей",
           "titleEn": "Asynchronous path requests",

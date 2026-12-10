@@ -1,6 +1,6 @@
 ---
 name: aiverse-nav
-description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, path corridor following with steering and smoothing, shortest paths among circular obstacles (circles algorithm, tangent graph), a composite planner with a different algorithm per map region, formations, flocking, multi-agent paths (cooperative A*, CBS), flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
+description: Use the AIVERSE NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, path corridor following with steering and smoothing, shortest paths among circular obstacles (circles algorithm, tangent graph), a composite planner with a different algorithm per map region, formations, flocking, multi-agent paths (cooperative A*, CBS), a path request scheduler with priorities, budget and cache, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
 ---
 # NAV — pathfinding and navigation
 
@@ -60,6 +60,9 @@ game rules (`movement.pathfinding`).
   `flockSteerAll`; moved from the bots library), `MultiAgentPaths.h` (`cooperativeAStar`, `conflictBasedSearch`,
   `mapfSpaceTimeAStar`, `mapfFirstConflict` on `NavGrid` with `GridLinks`, links take `GridLink::ticks`). GPU twin
   `GpuNavGroups.h` (flock, slots, pair conflicts).
+- Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
+  `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
+  batch backend).
 - Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
   (moved from `engine/game`; no GPU twin yet).
 - Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
