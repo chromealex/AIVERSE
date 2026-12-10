@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T20:28:43+00:00",
+ "generated": "2026-12-10T20:48:56+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -139,7 +139,7 @@
    "status": "done",
    "verified": "On Linux every search with links matches a brute-force Dijkstra over cells and links (288 queries, 147 link steps); LPA* and D* Lite repair paths after map changes and link switches; the moved planner matches the old code on 200 cases. GPU twins match the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe), including 32 link switches in planners.",
    "limits": "Metal and Android are not checked yet. HPA* needs a rebuild after a link is switched.",
-   "commit": null,
+   "commit": "381e5c08",
    "media": [],
    "links": [
     {
@@ -168,6 +168,29 @@
     {
      "title": "Pathfinding",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/pathfinding.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-navigation-nav-generation",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: the navigation mesh is built from level geometry",
+   "summary": "NAV now builds its navigation mesh from level triangles: voxelisation, filters, clearance per agent size, regions and contours. Moving obstacles rebuild only their tiles. The whole pipeline is repeated on the GPU.",
+   "body": [
+    "The level is split into columns and each column records exactly where geometry is. Places an agent cannot stand are removed: slopes that are too steep, low ceilings, ledge edges and a band along walls as wide as the agent radius. Walking under a bridge works when there is enough headroom.",
+    "The rest is grouped into regions with contours, and the regular NAV navigation mesh is built on top with path search, links and area types. Agents of different sizes get their own mesh.",
+    "A crate, a door or a vehicle becomes an obstacle in one line. Adding, moving or removing it recomputes only the affected tiles, and the result always equals a full rebuild."
+   ],
+   "status": "done",
+   "verified": "Linux: column heights checked against brute force on 885 triangles; a scene with a building, ramp, platform, bridge and low ceiling gives the expected walkable places and paths; 24 random obstacle changes and a geometry edit equal a full rebuild. The GPU twin equals the CPU word for word on Vulkan (lavapipe) and OpenGL ES (llvmpipe): three agent radii and four partial rebuilds.",
+   "limits": "Metal and Android not checked yet. Rectangle merging runs on the CPU. The hollow inside of a closed box is walkable but unreachable (as in Recast).",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
     }
    ]
   },
