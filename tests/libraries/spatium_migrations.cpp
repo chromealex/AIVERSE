@@ -3,6 +3,7 @@
 #include "engine/world/TerraWeaveFallenNavigation.h"
 #include "tests/libraries/spatium_migrations_legacy.h"
 #include "engine/spatial/CenterCellClusters.h"
+#include "engine/spatial/DenseCellLists.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -188,7 +189,33 @@ static void pointNeighborhood(){
         }
     }
 }
+// Former game Avoidance / MechCrowd one-cell linked lists (pre stage 42).
+static void denseCellLists(){
+    std::mt19937_64 rng(3);
+    aiverse::spatial::DenseCellLists cells;
+    for(int round=0;round<6;++round){
+        const int w=1+int(rng()%200),h=1+int(rng()%200);
+        std::vector<std::array<int64_t,2>> p(1+rng()%5000);
+        for(auto& q:p)q={int64_t(rng()%(w+40))-20,int64_t(rng()%(h+40))-20};
+        std::vector<int32_t> head(size_t(w)*size_t(h),-1),next(p.size(),-1);
+        for(size_t i=p.size();i-->0;){
+            const int cx=std::clamp(int(p[i][0]),0,w-1),cy=std::clamp(int(p[i][1]),0,h-1);
+            next[i]=head[size_t(cy)*size_t(w)+size_t(cx)];head[size_t(cy)*size_t(w)+size_t(cx)]=int32_t(i);
+        }
+        cells.build(w,h,p.size(),[&](size_t i){return aiverse::spatial::DenseCellLists::clampedCell(p[i][0],p[i][1],w,h);});
+        for(int q=0;q<500;++q){
+            const int64_t x=int64_t(rng()%(w+40))-20,y=int64_t(rng()%(h+40))-20,r=int64_t(rng()%6);
+            std::vector<size_t> want,got;
+            const int x0=std::clamp(int(x-r),0,w-1),x1=std::clamp(int(x+r),0,w-1),y0=std::clamp(int(y-r),0,h-1),y1=std::clamp(int(y+r),0,h-1);
+            for(int yy=y0;yy<=y1;++yy)for(int xx=x0;xx<=x1;++xx)
+                for(int32_t j=head[size_t(yy)*size_t(w)+size_t(xx)];j>=0;j=next[size_t(j)])want.push_back(size_t(j));
+            cells.visit(cells.clampedRect(x-r,y-r,x+r,y+r),[&](size_t j){got.push_back(j);});
+            check(want==got,"dense cell list order parity");
+        }
+    }
+}
 int main(){
+    denseCellLists();
     pointNeighborhood();
     centerClusters();
     fallenNavigation();
