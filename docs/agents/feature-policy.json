@@ -2246,6 +2246,14 @@
         "id": "windows-output-runtime-only"
       },
       "api_paths": []
+    },
+    "emscripten-6-ci-release": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "emscripten-6-ci-release"
+      },
+      "api_paths": []
     }
   },
   "claims": []

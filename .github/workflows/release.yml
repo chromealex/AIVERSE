@@ -256,7 +256,7 @@ jobs:
         shell: bash
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
       - uses: mymindstorm/setup-emsdk@v14
-        with: { version: 3.1.74 }
+        with: { version: 6.0.13 }
       - name: Package
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build

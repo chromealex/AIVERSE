@@ -4877,6 +4877,16 @@
           "textEn": "Extracting a .rpak (UnpackerRegistry::extract, assetpipe extract) refuses an entry whose path has a '..' segment, a root or a drive, and fails. Before, such an entry in a third-party pack was written outside the output folder (path traversal)."
         },
         {
+          "id": "emscripten-6-ci-release",
+          "status": "done",
+          "date": "2026-12-07",
+          "target": null,
+          "title": "CI и релиз: веб собирается Emscripten 6.0.13 вместо 3.1.74",
+          "titleEn": "CI and release: the web target builds with Emscripten 6.0.13 instead of 3.1.74",
+          "text": "CI и релиз: веб собирается Emscripten 6.0.13 вместо 3.1.74.",
+          "textEn": "The CI, PHYSIS and release workflows install Emscripten 6.0.13, the version aiversebuild installs for new users; 3.1.74 builds of the same source run slower on weak Android browsers and are larger."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",
