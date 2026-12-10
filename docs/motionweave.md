@@ -34,21 +34,35 @@ node, the joint each bone aims at, optional left/right side pair for pelvis and 
   rest pose × alignment × target bind, turned about the vertical so the clip walks along the
   target's forward axis (from its hips).
 - **Cycle.** The most similar pair of frames one gait period apart (joint rotations, hip height and
-  vertical speed) delimits the loop; the residual is spread over the cycle so the last key equals
-  the first.
+  vertical speed) delimits the loop (`cycles` whole periods). The last `loopBlendSeconds` (0.25 s)
+  cross-fade into the captured frames that lead into the loop start (shifted by one stride), so the
+  loop point is crossed with the capture's own velocity; the small residual is spread over the
+  cycle so the last key equals the first. The search leaves that lead-in before the loop start.
 - **Root motion.** The root travels in a straight line at the cycle's mean speed (`strideLength`
   per cycle); sway, surge and bob stay on the pelvis. A host that moves the character by
   `strideLength` per cycle (clip phase = distance walked / stride) keeps planted feet planted.
-- **Ground and stance lock.** The lowest contact joint (ankles, balls) is kept at its bind height
-  per frame; while a source foot is planted (slow and low) the target ankle is held with
-  `solveTwoBoneIK`, keeping the foot's world orientation. `maxStanceSlide` reports what remains.
+- **Ground and stance lock.** The lowest contact point (ankles, balls or toe points) is kept at its
+  ground level per frame; while a source foot is planted (slow and low) the target ankle is held with
+  `solveTwoBoneIK`, keeping the foot's world orientation. A key that counts as planted (stance weight
+  ≥ `lockFullAt`, 0.5) is held fully; only the ramps below blend. `maxStanceSlide` reports what remains.
+- **Toe pivot.** After heel-off the foot rolls over the ball: the source toe joint has its own
+  stance weights, and while it is planted the target toe point (`toeNode`/`toeLocal`: the ball joint,
+  or the source toe offset carried rigidly by the ankle) stays where it was under the ankle lock; the
+  ankle IK target follows the foot's rotation about it. The toe's ground level comes from the walk
+  (lowest toe vs lowest ankle), not the rest frame, so the toe no longer sinks into the floor at
+  heel-off. `lockToes = false` restores the ankle-only lock.
+- **Measurement.** `render::measureWalkLoop` (`WalkLoopQuality.h`) reports the seam (pose gap and
+  velocity jump against the clip's own step-to-step variation) and, per foot, planted-ankle speed and
+  drift, heel/toe skating, floor penetration and swing clearance. `aiverse_vivid_mocap_walk_measure
+  <bvh-dir>` applies it to the museum's CMU walks on the VIVID figure (clips are not in the repository).
 
 VIVID's `humanMocapWalk(model, motion)` maps MotionBuilder joint names to UE / MetaHuman names,
 retargets the first complete rig of a modular package and copies the keys by name to every other
 rig with the same bind (outfit skeleton, face skeleton), so body, garments and head never separate.
-The museum walkers use CMU trials 16_15 and 02_01 (`tools/renderbench/museum_mocap.py`; downloaded,
+The museum walkers use CMU trials 35_05 and 16_15, spares 35_03 and 35_01 (`tools/renderbench/museum_mocap.py`; downloaded,
 SHA-256 pinned, never committed; credit on the hall 6 sign). `tests/animation/bvh_walk_cycle.cpp`
-checks the cycle, loop, heading, arm alignment, ground and knee direction on a synthetic capture.
+checks the cycle, loop, heading, arm alignment, ground and knee direction, the toe pivot and the seam
+cross-fade on a synthetic capture.
 
 ## Generated walk cycle (prototype)
 
@@ -539,10 +553,10 @@ animated portraits retain their existing RTS compatibility
 fallback and its one MotionWeave graph evaluator; no second
 player or render-side animation tick is introduced.
 
-**Validation NOT RUN:** new CTest contracts, native compiler,
+<!-- internal:start -->**Validation NOT RUN:** new CTest contracts, native compiler,
 GPU fence/device loss recovery, renderer/portrait screenshot
 parity, FPS/RTS tests and thread sanitizers are deferred by
-the user. <!-- internal:start -->Follow Stage 105 in the animation handoff.<!-- internal:end -->
+the user.<!-- internal:end --> <!-- internal:start -->Follow Stage 105 in the animation handoff.<!-- internal:end -->
 
 ### Stage 106 — expiring GPU owner references and verified failure states
 
@@ -690,7 +704,7 @@ A `MotionWeaveSourceBridge::sync(world,sources)` source must have a **stable non
 
 A newly published `Model*` requires a different nonzero `modelPublicationGeneration` from the old one to carry portable named playback on hot reload; same Model/same epoch may retain compatible phase when only the compiled Graph changes. Otherwise the new player safely restarts. `forgetForReimport` is idempotent for duplicate IDs in the SAME detach span, while ordinary `forget` cancels any saved phase. Both View forget APIs erase visual LOD hysteresis for detached source IDs. Cached selected LOD state includes source publication, visual Model address/epoch, selected threshold and level count, and is reset when those tracked revisions change (the entire LOD list is NOT fully fingerprinted). Default attachment persistent IDs incorporate the source Model epoch; explicit IDs are unchanged.
 
-No genre/gameplay/network dependencies were added; there remains a single graph evaluator per source. Full compile, CTest and Metal/GLES/Vulkan runtime checks **NOT RUN** under the agreed feature-first workflow. <!-- internal:start -->See [Stage 149 handoff](agent-handoffs/animation-stage149-source-identity-lod-attachment-reimport-2026-11-19.md).<!-- internal:end -->
+No genre/gameplay/network dependencies were added; there remains a single graph evaluator per source. <!-- internal:start -->Full compile, CTest and Metal/GLES/Vulkan runtime checks **NOT RUN** under the agreed feature-first workflow.<!-- internal:end --> <!-- internal:start -->See [Stage 149 handoff](agent-handoffs/animation-stage149-source-identity-lod-attachment-reimport-2026-11-19.md).<!-- internal:end -->
 
 
 
@@ -700,7 +714,7 @@ Every `View::Object` continues to use exactly one MotionWeave graph/pose writer 
 
 A generic native host may compile a named or indexed attachment with `aiverse::view::compileModelSocket(rig, epoch, socketName, socketIndex)` at asset publication time, then share that immutable `CompiledModelSocket` through appended `ModelAttachment::compiledSocket`. The View's revision-aware `composeAttachment` checks exact rig/epoch/authored selector; expired compiled sockets fail closed and require recompilation. Legacy uncompiled sockets and root attachments remain available. Host owns CPU Model/GPU retirement and must not mutate a published Model in place without a new epoch. The animation core has no FPS/RTS/RPG dependencies.
 
-<!-- internal:start -->See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md).<!-- internal:end --> **NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.
+<!-- internal:start -->See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md).<!-- internal:end --> <!-- internal:start -->**NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.<!-- internal:end -->
 
 
 
@@ -766,7 +780,7 @@ Real C++/CTest/GPU/visual/sanitizer/benchmark verification remains **NOT RUN**.
 
 Stage 157 adds a ModelView example **complete on-disk source generation replacement** while leaving the common genre-independent MotionWeave/AnimationGraph/ECS/View code unchanged. A staged native ModelAssetProvider owns all newly imported parent+child Models; the host creates new Animators bound to those Models and fresh compiled sockets against newly published source/child appearance snapshots. Valid compatible named clips preserve normalized phase via the existing `Animator::seek` API. Only after all imports/compilers succeed does ModelView publish the new scene. Failed candidates are held in a GPU-safe old-owner queue pending definitive completion. The Viewer emits precomputed poses through the same single-writer generic View pipeline.
 
-User controls: ModelView **Reload model files** (full new GPU/CPU asset generation), cached-only **Rebuild**, opt-in `--watch-model-files` / **Watch source files** polling. Retired Animator/Model/attachment owners are retained until a full GPU idle check at an advisory queue cap of eight or shutdown; not a GPU token-based asynchronous retirement API, and peak resource use can increase. Studio's Stage 156 3D preview remains separate. <!-- internal:start -->See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md).<!-- internal:end --> Native compiler/CMake/CTest/GPU Metal-Vulkan-GLES/ASan-TSan/benchmarks **NOT RUN**, per requested feature-first workflow.
+User controls: ModelView **Reload model files** (full new GPU/CPU asset generation), cached-only **Rebuild**, opt-in `--watch-model-files` / **Watch source files** polling. Retired Animator/Model/attachment owners are retained until a full GPU idle check at an advisory queue cap of eight or shutdown; not a GPU token-based asynchronous retirement API, and peak resource use can increase. Studio's Stage 156 3D preview remains separate. <!-- internal:start -->See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md).<!-- internal:end --> <!-- internal:start -->Native compiler/CMake/CTest/GPU Metal-Vulkan-GLES/ASan-TSan/benchmarks **NOT RUN**, per requested feature-first workflow.<!-- internal:end -->
 
 
 
@@ -839,6 +853,20 @@ Model/GPU lifetime coupling are Stage 184 work. <!-- internal:start -->Details:
 [Stage 183 native preview](motionweave-facial-native-preview.md) and
 [Stage 183 handoff](agent-handoffs/animation-stage183-studio-facial-native-preview-2026-11-20.md).<!-- internal:end -->
 No native CMake/CTest/Metal/Vulkan/GLES validation has been run.
+
+## Wall running and airborne traversal
+
+`lib::animation::TraversalPresentation` in `engine/animation/TraversalPresentation.h`
+blends the body pose and perspective field of view on entry and release. A
+wall run uses distance to drive the stride. During a pull, vertical velocity
+controls body pitch. The transform works with skinned characters and baked crowds.
+
+In a custom animation graph, blend the run cycle with `wallRun` and an airborne
+pose with `grapple` (both 0 to 1). Use `wallRunPhase` for normalized stride
+time and `grappleLift` for the signed vertical component. The local camera reads
+predicted movement. Other players see the confirmed pose. The simulation keeps
+its original movement and save format. Projects that enable locomotion need
+matching client and server versions for these pose updates.
 
 ## Verification, locomotion review and CPU cost (2026-11-22)
 

@@ -9,6 +9,9 @@
 #include "engine/render/PostFx.h"
 #include "engine/render/PostFxShaders.h"
 #include "engine/render/NereidWaterReflectionPolicy.h"
+#include "engine/render/NereidRangeBatch.h"
+#include "engine/render/NereidWaveLodPolicy.h"
+#include "engine/render/NereidCapturePolicy.h"
 #include "tests/cloth/FakeDevice.h"
 #include <iostream>
 #include <limits>
@@ -23,6 +26,172 @@ struct WaterTestDevice final:FakeDevice {
     bool gpuHealthy()const override{return true;}
 };
 int main() {
+    {
+        for(bool cull:{false,true})for(bool diagnostic:{false,true})
+            for(bool known:{false,true})for(bool visible:{false,true})
+                check(render::nereidCaptureRangeDemand(cull,diagnostic,known,visible)==
+                      (!cull||diagnostic||!known||visible),"capture visibility demand");
+        using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
+        check(render::chooseNereidCaptureForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
+              R::AwaitingAcceptance,"capture requires independent native approval");
+        check(render::chooseNereidCaptureForDevice(M::ForceOn,true,false,"Adreno (TM) 610").requestProgram,
+              "capture diagnostic candidate");
+        check(!render::chooseNereidCaptureForDevice(M::ForceOn,false,false,"Adreno (TM) 610").requestProgram,
+              "capture backend restriction");
+        check(!render::chooseNereidCaptureForDevice(M::ForceOn,true,true,"Adreno (TM) 610").requestProgram,
+              "capture inspection restriction");
+    }
+    {
+        using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
+        check(render::chooseNereidOpticsLodForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
+              R::AwaitingAcceptance,"optics approval separate from wave");
+        check(render::chooseNereidOpticsLodForDevice(M::ForceOn,true,false,"Adreno (TM) 610").requestProgram,
+              "optics diagnostic request");
+        check(!render::chooseNereidOpticsLodForDevice(M::ForceOn,false,false,"Adreno (TM) 610").requestProgram,
+              "optics backend gate");
+        for(auto wm:{M::Auto,M::ForceOn})for(auto om:{M::Auto,M::ForceOn})
+            for(bool accepted:{false,true}){
+                auto wave=render::chooseNereidWaveLod(wm,true,false,true,true);
+                auto optics=render::chooseNereidWaveLod(om,true,false,true,true);
+                render::gateNereidCombinedLod(wave,optics,accepted);
+                const bool combined=accepted||(wm==M::ForceOn&&om==M::ForceOn);
+                check((wave.requestProgram&&optics.requestProgram)==combined,"combined approval gate");
+                if(!combined){
+                    check(wave.requestProgram==(om!=M::ForceOn),"force-on priority");
+                    check(optics.requestProgram==(om==M::ForceOn),"single candidate retained");
+                    check((wave.requestProgram?optics.reason:wave.reason)==R::CombinedAwaitingAcceptance,
+                          "combined block reason");
+                }
+            }
+        check(!render::nereidCombinedLodAccepted("Adreno (TM) 610"),"no combined native approval");
+        for(unsigned request=0;request<4;++request)for(unsigned succeeds=0;succeeds<16;++succeeds){
+            unsigned seen=0,calls=0;
+            auto result=render::selectNereidMobileLodProgram(bool(request&1),bool(request&2),
+                [&](bool wave,bool optics){
+                    const unsigned bits=unsigned(wave)+2u*unsigned(optics);
+                    check((bits&~request)==0,"never request disabled LOD feature");
+                    check(!(seen&(1u<<bits)),"never retry same program");
+                    seen|=1u<<bits;++calls;
+                    return bool(succeeds&(1u<<bits));
+                });
+            unsigned want=0;
+            for(unsigned bits:{3u,1u,2u})if((bits&request)==bits&&(succeeds&(1u<<bits))){want=bits;break;}
+            check(unsigned(result.wave)+2u*unsigned(result.optics)==want,"combined fallback priority");
+            check(calls>=1&&calls<=4,"bounded startup compilation attempts");
+        }
+    }
+    {
+        using M=render::NereidWaveLodMode;using R=render::NereidWaveLodReason;
+        using render::chooseNereidWaveLod;
+        check(render::parseNereidWaveLodMode("")==M::Auto&&
+              render::parseNereidWaveLodMode("auto")==M::Auto,"automatic default");
+        check(render::parseNereidWaveLodMode("1")==M::ForceOn&&
+              render::parseNereidWaveLodMode("on")==M::ForceOn,"force on");
+        check(render::parseNereidWaveLodMode("0")==M::ForceOff&&
+              render::parseNereidWaveLodMode("off")==M::ForceOff,"force off");
+        check(render::parseNereidWaveLodMode("garbage")==M::Invalid,"invalid override fails closed");
+        for(bool weak:{false,true})for(bool accepted:{false,true}) {
+            const auto autoMode=chooseNereidWaveLod(M::Auto,true,false,weak,accepted);
+            check(autoMode.requestProgram==(weak&&accepted),"automatic quality and acceptance gate");
+            check(autoMode.reason==(!weak?R::FullQualityTier:accepted?R::AutoAccepted:R::AwaitingAcceptance),
+                  "automatic reason");
+            check(chooseNereidWaveLod(M::ForceOn,true,false,weak,accepted).requestProgram,"diagnostic opt-in");
+            check(!chooseNereidWaveLod(M::ForceOff,true,false,weak,accepted).requestProgram,"forced full");
+            check(!chooseNereidWaveLod(M::Invalid,true,false,weak,accepted).requestProgram,"bad override");
+            check(!chooseNereidWaveLod(M::ForceOn,false,false,weak,accepted).requestProgram,"backend gate");
+            check(!chooseNereidWaveLod(M::ForceOn,true,true,weak,accepted).requestProgram,"inspection gate");
+        }
+        const auto candidate=chooseNereidWaveLod(M::ForceOn,true,false,true,false);
+        check(std::string(render::nereidWaveLodStatus(candidate,false,false))=="program-fallback","compile fallback");
+        check(std::string(render::nereidWaveLodStatus(candidate,true,false))=="quality-ineligible","runtime quality fallback");
+        check(std::string(render::nereidWaveLodStatus(candidate,true,true))=="active","actual eligibility");
+        check(render::chooseNereidWaveLodForDevice(M::Auto,true,false,"Adreno (TM) 610").reason==
+              R::AwaitingAcceptance,"historical GPU result is not wave LOD approval");
+        check(render::chooseNereidWaveLodForDevice(M::Auto,true,false,"Adreno (TM) 740").reason==
+              R::FullQualityTier,"powerful mobile stays full");
+    }
+    {
+        uint32_t count=6;
+        check(render::extendNereidIndexRange(3,count,9,12,30)&&count==18,
+              "contiguous ranges must merge");
+        check(!render::extendNereidIndexRange(3,count,24,3,30)&&count==18,
+              "culled gap must not merge");
+        check(!render::extendNereidIndexRange(3,count,18,3,30)&&count==18,
+              "overlap must not merge");
+        check(!render::extendNereidIndexRange(3,count,21,12,30)&&count==18,
+              "capacity violation must not merge");
+        check(!render::extendNereidIndexRange(3,count,21,1,30)&&count==18,
+              "partial triangle must not merge");
+        uint32_t huge=std::numeric_limits<uint32_t>::max()-3;
+        check(!render::extendNereidIndexRange(3,huge,
+                  std::numeric_limits<uint32_t>::max(),3,std::numeric_limits<uint32_t>::max()),
+              "index overflow must not merge");
+    }
+    {
+        lib::nereid::WaterSurfaceMesh mesh;
+        mesh.vertices={{2,0,0},{3,0,0},{2,0,.5f},{-20,50,0}};
+        mesh.indices={0,1,2};
+        lib::nereid::WaterTileRange tile;tile.indexCount=3;
+        const auto bounds=render::nereidIndexedRangeBounds(mesh,tile);
+        check(bounds.valid&&bounds.lo.x==2.f&&bounds.hi.x==3.f&&bounds.hi.y==0.f,
+              "indexed bounds must exclude unrelated vertices");
+        const auto identity=render::mat4::identity();
+        check(!render::nereidRangeVisible(bounds,identity,identity,false),"outside right plane");
+        check(render::nereidRangeVisible(bounds,render::mat4::translate({-2,0,0}),identity,false),
+              "translated range visible");
+        check(render::nereidRangeVisible(bounds,identity,render::mat4::translate({-2,0,0}),false),
+              "secondary camera independently retains range");
+        auto edge=bounds;edge.lo.x=1.f;edge.hi.x=2.f;
+        check(render::nereidRangeVisible(edge,identity,identity,false),"boundary touching must survive");
+        auto near=bounds;near.lo={0,0,-.8f};near.hi={.1f,.1f,-.2f};
+        check(render::nereidRangeVisible(near,identity,identity,false),"GL negative clip depth visible");
+        check(!render::nereidRangeVisible(near,identity,identity,true),"zero-to-one near plane");
+        check(render::nereidRangeVisible(bounds,render::mat4::scale({2,1,1}),identity,false),
+              "unsupported model transform retains draw");
+        tile.indexCount=4;
+        check(!render::nereidIndexedRangeBounds(mesh,tile).valid,"invalid index range");
+        check(render::nereidRangeVisible({},identity,identity,true),"unknown bounds retain draw");
+        auto invalid=bounds;invalid.lo.x=std::numeric_limits<float>::quiet_NaN();
+        check(render::nereidRangeVisible(invalid,identity,identity,false),"NaN bounds retain draw");
+    }
+    {
+        struct Packet {
+            const render::Mesh* mesh=nullptr;
+            render::mat4 model=render::mat4::identity();
+            render::float4 color{},waterWind{},waterHydraulics{},waterRapidColor{};
+            uint32_t flags=render::kDrawWaterSurface;
+            float specular=1,emissive=0;
+            std::array<render::float4,16> waterRipples{},waterWakeShapes{};
+            render::NereidRangeBounds waterBounds{{0,0,0},{1,1,1},true};
+            render::NereidFlowBinding waterFlow{};
+        };
+        render::Mesh aMesh;
+        aMesh.vb={71};aMesh.ib={72};aMesh.indexCount=24;
+        auto bMesh=aMesh;
+        Packet a,b;a.mesh=&aMesh;b.mesh=&bMesh;
+        check(render::sameNereidRangeState(a,b),"same buffers and material merge across copied descriptors");
+        b.waterWind.x=1;
+        check(!render::sameNereidRangeState(a,b),"wind mismatch");
+        b=a;b.waterRipples[3].w=1;
+        check(!render::sameNereidRangeState(a,b),"ripple mismatch");
+        b=a;b.waterWakeShapes[4].z=1;
+        check(!render::sameNereidRangeState(a,b),"wake mismatch");
+        b=a;b.model=render::mat4::translate({1,0,0});
+        check(!render::sameNereidRangeState(a,b),"transform mismatch");
+        b=a;b.waterFlow.texture={41};
+        check(!render::sameNereidRangeState(a,b),"flow texture mismatch");
+        b=a;b.waterFlow.lifetime=std::make_shared<std::atomic<bool>>(true);
+        check(!render::sameNereidRangeState(a,b),"flow lease mismatch");
+        a.waterFlow=b.waterFlow;
+        check(render::sameNereidRangeState(a,b),"same flow lease");
+        auto revoked=std::make_shared<std::atomic<bool>>(false);
+        a.waterFlow.lifetime=b.waterFlow.lifetime=revoked;
+        check(!render::sameNereidRangeState(a,b),"revoked flow lease");
+        a.waterFlow={};b=a;b.mesh=&bMesh;bMesh.ib={73};
+        check(!render::sameNereidRangeState(a,b),"different index buffer");
+        b=a;b.waterBounds.valid=false;
+        check(!render::sameNereidRangeState(a,b),"unknown bounds retain independent draw");
+    }
     lib::nereid::WaterSurfaceVertex shore;
     shore.shore=1.f;
     lib::nereid::WaterSurfaceVertex deep;
@@ -412,6 +581,118 @@ int main() {
     check(nextPatch.patchX==100000001.0 &&
           !render::sameNereidSurfaceKey(preciseKey,nextPatch),
           "crossing a one-metre distant-ocean cell must invalidate its GPU key");
+    // Opt-in radial geomorph: exact nested 64/32 contours, no new topology
+    // during the ramp, same local origin and upload identity per step.
+    {
+        using namespace lib::nereid;
+        using L=WaterSurfaceLod;
+        WaterBodyComponent disc;
+        disc.footprint=WaterFootprint::Disc;
+        disc.center.x=Fixed::fromInt(100000000);
+        disc.center.z=Fixed::fromInt(-100000000);
+        disc.radius=16_fx;disc.surfaceY=5_fx;disc.bottomY=0_fx;
+        WaterSurfaceMeshOptions opt;
+        opt.originX=disc.center.x.toDouble();opt.originZ=disc.center.z.toDouble();
+        opt.originY=disc.surfaceY.toDouble();opt.lod=L::Near;
+        const auto fine=buildWaterSurfaceMesh(disc,nullptr,opt);
+        check(fine.vertices.size()==kDiscGeomorphMinVertices&&fine.triangleCount()==1024,
+              "disc morph complete fine topology");
+        float previous=fine.vertices[2].x;
+        for(uint8_t step=1;step<=kDiscGeomorphSteps;++step){
+            opt.discGeomorphStep=step;
+            const auto morphed=buildWaterSurfaceMesh(disc,nullptr,opt);
+            check(morphed.indices==fine.indices&&morphed.vertices.size()==fine.vertices.size(),
+                  "disc morph preserves topology");
+            for(size_t i=0;i<fine.vertices.size();++i){
+                const auto& src=fine.vertices[i];const auto& dst=morphed.vertices[i];
+                const auto gpu=discGpuMorphPosition(src.x,src.z,discGpuMorphFactor(step));
+                check(std::abs(gpu.first-dst.x)<.0001f&&std::abs(gpu.second-dst.z)<.0001f,
+                      "GPU analytic reference matches CPU positions including subdivided edges");
+            }
+            check(morphed.vertices[1].x==fine.vertices[1].x&&
+                  morphed.vertices[1].z==fine.vertices[1].z&&
+                  morphed.vertices[2].x<=previous,"disc nested corners fixed, odd midpoint contracts");
+            for(size_t i=0;i<morphed.indices.size();i+=3){
+                const auto& a=morphed.vertices[morphed.indices[i]];
+                const auto& b=morphed.vertices[morphed.indices[i+1]];
+                const auto& c=morphed.vertices[morphed.indices[i+2]];
+                check((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z)>0.f,"morph triangle winding");
+            }
+            previous=morphed.vertices[2].x;
+        }
+        const auto collapsed=buildWaterSurfaceMesh(disc,nullptr,opt);
+        auto coarseOpt=opt;coarseOpt.discGeomorphStep=0;coarseOpt.lod=L::Medium;
+        const auto coarse=buildWaterSurfaceMesh(disc,nullptr,coarseOpt);
+        check(!coarse.empty(),"coarse disc fixture");
+        for(size_t i=0;i<32;++i){
+            const auto& a=coarse.vertices[i+1];
+            const auto& b=coarse.vertices[(i+1)%32+1];
+            const auto& even=collapsed.vertices[2*i+1];
+            const auto& odd=collapsed.vertices[2*i+2];
+            check(std::abs(even.x-a.x)<.0001f&&std::abs(even.z-a.z)<.0001f&&
+                  std::abs(odd.x-(a.x+b.x)*.5f)<.0001f&&
+                  std::abs(odd.z-(a.z+b.z)*.5f)<.0001f,"collapsed outline equals coarse contour");
+        }
+        check(!render::sameNereidSurfaceUploadKey(render::makeNereidSurfaceKey(5,false,opt),
+            render::makeNereidSurfaceKey(5,false,coarseOpt)),"morph step participates in residency");
+        auto key=nextDiscGeomorphLod(L::Medium,0,L::Near);
+        check(key.lod==L::Near&&key.step==kDiscGeomorphSteps,"refine starts on coarse boundary");
+        key=nextDiscGeomorphLod(key.lod,key.step,L::Near);
+        check(key.step==kDiscGeomorphSteps-1,"refine progresses from resident");
+        key=nextDiscGeomorphLod(key.lod,key.step,L::Medium);
+        check(key.step==kDiscGeomorphSteps,"reverse from actual resident");
+        key=nextDiscGeomorphLod(key.lod,key.step,L::Medium);
+        check(key.lod==L::Medium&&key.step==0,"coarsen commits actual coarse indices");
+        check(nextDiscGeomorphLod(L::Near,3,L::Far).lod==L::Far,"non-nested far fallback");
+        opt.maxVertices=kDiscGeomorphMinVertices-1;
+        check(buildWaterSurfaceMesh(disc,nullptr,opt).empty(),"insufficient morph topology refused");
+    }
+    // Camera-follow ring template: same local VB/IB at distant world anchors,
+    // moved tile material regions, and no uploads on camera movement.
+    {
+        using namespace lib::nereid;
+        WaterSurfaceMeshOptions ring;
+        ring.oceanRings=true;ring.oceanFollowCamera=true;
+        ring.oceanInnerCell=4;ring.oceanInnerCells=8;ring.oceanPatchRadius=256;
+        ring.rippleTileGrid=2;ring.preciseCamera=true;
+        ring.cameraX64=100000000.25;ring.cameraZ64=-100000001.25;
+        ring.originX=100000000;ring.originZ=-100000000;
+        const auto first=render::NereidSurfaceResident::prepare(infiniteBody,nullptr,99,ring);
+        ring.cameraX64+=400;ring.cameraZ64-=700;ring.originX+=400;ring.originZ-=700;
+        const auto second=render::NereidSurfaceResident::prepare(infiniteBody,nullptr,99,ring);
+        check(first&&second&&first->key.oceanFollowCamera&&first->key.originX==0&&
+              first->key.originZ==0&&render::sameNereidSurfaceUploadKey(first->key,second->key)&&
+              first->cpu.indices==second->cpu.indices,"follow template key independent of camera");
+        check(first->cpu.vertices.size()==second->cpu.vertices.size()&&!first->cpu.tiles.empty(),"follow template topology");
+        for(size_t i=0;i<first->cpu.vertices.size();++i)
+            check(first->cpu.vertices[i].x==second->cpu.vertices[i].x&&
+                  first->cpu.vertices[i].z==second->cpu.vertices[i].z,"follow template local vertices");
+        const auto tile=first->cpu.tiles.front();
+        const auto shifted=translatedOceanTile(tile,100000000.25,-100000001.25);
+        check(shifted.firstIndex==tile.firstIndex&&shifted.indexCount==tile.indexCount&&
+              shifted.centerX-tile.centerX==100000000.25&&shifted.minZ-tile.minZ==-100000001.25,
+              "world tile translation preserves index range");
+        ring.oceanFollowCamera=false;
+        check(!render::sameNereidSurfaceUploadKey(first->key,render::makeNereidSurfaceKey(99,true,ring)),
+              "follow mode residency isolated");
+        WaterTestDevice device;
+        world::NereidWaterScene scene;
+        world::NereidSceneSurface sea;
+        sea.id=77;sea.body=infiniteBody;sea.mesh=ring;
+        scene.setSurfaces({sea});
+        scene.setOceanFollowCameraEnabled(true);
+        Vec3 eye{0_fx,6_fx,0_fx};
+        scene.update(device,&eye);
+        check(scene.stats().oceanFollowResidents==1&&scene.stats().oceanFollowMeshUploads==1,"first follow mesh upload");
+        eye.x=Fixed::fromInt(500);eye.z=Fixed::fromInt(-500);
+        scene.update(device,&eye);
+        check(scene.stats().oceanFollowResidents==1&&scene.stats().uploadsAttempted==0&&
+              scene.stats().oceanFollowMeshUploads==0,"camera crossing no ring VB/IB upload");
+        scene.setOceanFollowCameraEnabled(false);
+        scene.update(device,&eye);
+        check(scene.stats().uploadsAttempted==1&&scene.stats().oceanFollowResidents==0,"legacy fallback rebuild");
+        scene.shutdown(device);
+    }
     // Stage 16: high-altitude water uses a Y-local mesh basis.
     auto highBody=hugeBody;
     highBody.surfaceY=Fixed::fromInt(100000000);
@@ -777,6 +1058,33 @@ int main() {
           std::string::npos &&
           depthComposite.find("immersedFraction")!=std::string::npos,
           "shared GL/Metal shader must clip underwater distance to water plane");
+    // A resident flow texture supersedes CPU velocity/foam inputs in both
+    // lit shaders, but not rapidNoiseScale. Fallbacks remain lazy and exact.
+    {
+        render::NereidFlowBinding binding;
+        int samples=0;
+        const auto sample=[&] {
+            ++samples;
+            return render::float4{1.f,-2.f,.75f,1.3f};
+        };
+        const auto missing=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==1&&missing.x==1.f&&missing.y==-2.f&&missing.z==.75f&&
+              missing.w==1.3f,"missing flow texture must sample the full fallback");
+        binding.texture=gfx::TextureHandle{1};
+        binding.rect={0,0,.25f,.25f};
+        auto alive=std::make_shared<std::atomic<bool>>(true);
+        binding.lifetime=alive;
+        const auto resident=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==1&&resident.x==0.f&&resident.y==0.f&&resident.z==0.f&&
+              resident.w==1.3f,"resident flow must bypass duplicate CPU sampling");
+        binding.rect.z=0;
+        const auto invalid=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==2&&invalid.z==.75f,"invalid flow rect must keep fallback");
+        binding.rect.z=.25f;
+        alive->store(false);
+        const auto revoked=binding.hydraulicsOrSample(1.3f,sample);
+        check(samples==3&&revoked.y==-2.f,"revoked flow binding must not bypass fallback");
+    }
     // Finite flow texture depends on canonical water data, never observer/mesh LOD.
     WaterTestDevice flowDevice;
     world::NereidWaterScene localWater;

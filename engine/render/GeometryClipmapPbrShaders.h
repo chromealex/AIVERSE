@@ -44,7 +44,7 @@ TerrainControlSurface clipmapMaterial(uint slot,TerrainControlDecoded c,vec2 p,v
     float farWeight=max(smoothstep(1024.0,2048.0,extent),smoothstep(1.0,4.0,footprint));
     TerrainControlSurface s;
     if(farWeight<1.0) {
-        s=terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile);
+        s=terrainControlSampleMaterial(tex3,tex4,tex5,layers,anchor,uv,gx,gy,slot,c.noDetile,((u_flags.z>>slot)&1u)!=0u);
         vec2 axis=normalize(rows.xy);
         // rows = [cos,-sin; sin,cos]. Undo authored UV rotation on the
         // sampled tangent XY before mixing materials in the world frame.
@@ -99,6 +99,9 @@ void main() {
 }
 )GLSL";
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kGeometryClipmapPbrFragmentMSL="";
+#else
 inline constexpr const char* kGeometryClipmapPbrFragmentMSL=R"MSL(
 struct U2 {
     float4 palette[32];
@@ -124,7 +127,7 @@ static TerrainControlSurface clipmapMaterial(constant U2& u,uint slot,TerrainCon
     float farWeight=max(smoothstep(1024.0,2048.0,extent),smoothstep(1.0,4.0,footprint));
     TerrainControlSurface s;
     if(farWeight<1.0) {
-        s=terrainControlSampleMaterial(tex3,tex4,tex5,repeatSampler,layers,anchor,uv,gx,gy,slot,c.noDetile);
+        s=terrainControlSampleMaterial(tex3,tex4,tex5,repeatSampler,layers,anchor,uv,gx,gy,slot,c.noDetile,((u.flags.z>>slot)&1u)!=0u);
         float2 axis=normalize(rows.xy);
         s.normal.xy=float2(axis.x*s.normal.x-axis.y*s.normal.y,
                           axis.y*s.normal.x+axis.x*s.normal.y);
@@ -180,6 +183,7 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U1& f [[buffer(2)]],
     return float4(rtsEncodeScene(rtsToneScene(col,f.skyColor.w>0.5)),1.0);
 }
 )MSL";
+#endif
 
 struct GeometryClipmapPbrShaderSource {std::string vertex,fragment,metal;};
 inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transition) {
@@ -191,6 +195,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
     }
     s.fragment=std::string(AIVERSE_GLSL_FRAME)+AIVERSE_GLSL_SHADOW+
         AIVERSE_GLSL_TERRAIN_PBR+kTerrainControlGLSL+kGeometryClipmapPbrFragmentGLSL;
+#if !defined(__EMSCRIPTEN__)
     s.metal=transition?kGeometryClipmapTransitionMSL:kGeometryClipmapMSL;
     const auto fragment=s.metal.find("#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY");
     if(fragment==std::string::npos)throw std::logic_error("Clipmap PBR vertex source marker");
@@ -202,6 +207,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
     }
     s.metal+=std::string(AIVERSE_MSL_FRAME)+AIVERSE_MSL_SHADOW+
         AIVERSE_MSL_TERRAIN_PBR+kTerrainControlMSL+kGeometryClipmapPbrFragmentMSL;
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders

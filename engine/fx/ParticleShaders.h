@@ -18,16 +18,27 @@
 namespace aiverse::fx::shaders {
 
 inline const char* kParticleVS = R"(
-layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_fog; vec4 u_camPos; vec4 u_params; };
+layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_fog; vec4 u_camPos; vec4 u_params;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ vec4 u_right,u_up,u_sourceKeys[16],u_sourceTints[16];
+#endif
+};
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec2 a_uv;
 layout(location = 2) in vec4 a_col;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+layout(location = 3) in vec4 a_graphReserved;
+layout(location = 4) in highp vec4 a_owner;
+#endif
 out mediump vec2 v_uv;
 out lowp vec4 v_col;
 void main() {
     gl_Position = u_viewProj * vec4(a_pos, 1.0);
     float f = 1.0 - exp(-length(a_pos - u_camPos.xyz) * u_fog.w);
     vec4 c = a_col;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+    for(int i=0;i<min(int(u_params.w),16);++i)if(all(equal(a_owner,u_sourceKeys[i]))){c*=u_sourceTints[i];break;}
+#endif
     c.rgb = mix(c.rgb, mix(u_fog.rgb * mix(1.0, c.a, u_params.y), vec3(1.0), u_params.z), f * (1.0 - u_params.x));
     c.a *= 1.0 - f * u_params.x;
     v_col = c;
@@ -42,7 +53,11 @@ in mediump vec2 v_uv;
 in lowp vec4 v_col;
 out lowp vec4 o_color;
 // highp like the vertex stage: GLSL ES links a block only when its members have the same precision in both
-layout(std140) uniform U0 { highp mat4 u_viewProj; highp vec4 u_fog; highp vec4 u_camPos; highp vec4 u_params; };
+layout(std140) uniform U0 { highp mat4 u_viewProj; highp vec4 u_fog; highp vec4 u_camPos; highp vec4 u_params;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ highp vec4 u_right,u_up,u_sourceKeys[16],u_sourceTints[16];
+#endif
+};
 void main() {
     vec4 c = texture(tex0, v_uv) * v_col;
 #if AIVERSE_HDR
@@ -63,17 +78,32 @@ out lowp vec4 o_color;
 void main() { lowp vec4 c = texture(tex0, v_uv) * v_col; o_color = vec4(mix(vec3(1.0), rtsDisplay(c).rgb, c.a), c.a); }
 )";
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Shared shader descriptors keep a non-null placeholder.
+inline constexpr const char* kParticleMSL = "";
+#else
 inline const char* kParticleMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
-struct U0 { float4x4 viewProj; float4 fog; float4 camPos; float4 params; };
-struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
+struct U0 { float4x4 viewProj; float4 fog; float4 camPos; float4 params;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ float4 right,up,sourceKeys[16],sourceTints[16];
+#endif
+};
+struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]];
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ float4 graphReserved [[attribute(3)]];float4 owner [[attribute(4)]];
+#endif
+};
 struct VOut { float4 pos [[position]]; float2 uv; half4 col; };
 vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
     VOut o;
     o.pos = u.viewProj * float4(in.pos, 1.0);
     float f = 1.0 - exp(-length(in.pos - u.camPos.xyz) * u.fog.w);
     float4 c = in.col;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+    for(uint i=0u;i<min(uint(u.params.w),16u);++i)if(all(in.owner==u.sourceKeys[i])){c*=u.sourceTints[i];break;}
+#endif
     c.rgb = mix(c.rgb, mix(u.fog.rgb * mix(1.0, c.a, u.params.y), float3(1.0), u.params.z), f * (1.0 - u.params.x));
     c.a *= 1.0 - f * u.params.x;
     o.col = half4(c);
@@ -89,8 +119,13 @@ fragment half4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], textu
     return half4(c);
 }
 )";
+#endif
 
 // Same vertex stage, multiply fragment stage (see kParticleMulFS).
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Shared shader descriptors keep a non-null placeholder.
+inline constexpr const char* kParticleMulMSL = "";
+#else
 inline const char* kParticleMulMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -113,5 +148,6 @@ fragment half4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], textu
     return half4(mix(half3(1.0h), half3(rtsDisplay(float4(c)).rgb), c.a), c.a);
 }
 )";
+#endif
 
 } // namespace aiverse::fx::shaders

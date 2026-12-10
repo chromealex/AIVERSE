@@ -194,6 +194,7 @@ bool UiRenderer::setLinear(bool on) {
 void UiRenderer::shutdown() {
     if (!dev_) return;
     for (auto& g : geos_) { if (g.vb.valid()) dev_->destroyBuffer(g.vb); if (g.ib.valid()) dev_->destroyBuffer(g.ib); }
+    for (SpareBuffers* spare : {&spareVb_, &spareIb_}) for (const gfx::BufferHandle b : spare->drain()) dev_->destroyBuffer(b);
     for (auto& t : texs_) if (t.owned && t.tex.valid()) dev_->destroyTexture(t.tex);
     geos_.clear(); texs_.clear(); freeGeos_.clear(); freeTexs_.clear();
     dev_->destroyTexture(white_);
@@ -210,7 +211,14 @@ void UiRenderer::beginFrame(int fbW, int fbH) {
     render::mat4 p = render::mat4::ortho(0, float(fbW), float(fbH), 0, -1, 1, dev_->info().clipDepthZeroToOne);
     std::memcpy(proj_, p.m, sizeof proj_);
     hasTransform_ = false;
+    ++frame_;
     draws_ = 0;
+#if !defined(NDEBUG)
+    if(markupCoverage_) {
+        markupCoverage_->recorded=fbW>0&&fbH>0&&markupCoverage_->frame.width==std::uint32_t(fbW)&&
+            markupCoverage_->frame.height==std::uint32_t(fbH)&&markupCoverage_->frame.serial==dev_->frameSerial();
+    }
+#endif
     scissorOn_ = false;
     maskOn_ = false;
     dev_->setViewport({0, 0, fbW, fbH});
@@ -227,16 +235,40 @@ bool UiRenderer::usesDynamicTexture(const std::string& name) const {
     return std::any_of(texs_.begin(),texs_.end(),[&](const auto& t){ return t.dynamicName == name; });
 }
 
+gfx::BufferHandle UiRenderer::acquireBuffer(gfx::BufferType type, const void* data, size_t size, size_t& capacity) {
+    gfx::BufferDesc d;
+    d.type = type; d.label = type == gfx::BufferType::Index ? "ui-ib" : "ui-vb";
+    // Reuse on the GL backends only: there every buffer creation is a checked allocation (a synchronous
+    // glGetError in WebGL), and a write after a draw cannot change that draw. The other backends keep one
+    // immutable buffer per geometry.
+    const gfx::Backend backend = dev_->info().backend;
+    if (backend != gfx::Backend::GLES3 && backend != gfx::Backend::GL33) {
+        capacity = 0;
+        d.size = size; d.data = data;
+        return dev_->createBuffer(d);
+    }
+    capacity = SpareBuffers::capacityFor(size);
+    gfx::BufferHandle buffer = (type == gfx::BufferType::Index ? spareIb_ : spareVb_).take(capacity, frame_);
+    if (!buffer.valid()) {
+        d.usage = gfx::Usage::Dynamic; d.size = capacity;
+        buffer = dev_->createBuffer(d);
+        if (!buffer.valid()) return {};
+    }
+    dev_->updateBuffer(buffer, data, size, 0);
+    return buffer;
+}
+
+void UiRenderer::releaseBuffer(gfx::BufferType type, gfx::BufferHandle buffer, size_t capacity) {
+    if (!capacity) { dev_->destroyBuffer(buffer); return; }
+    const gfx::BufferHandle evicted = (type == gfx::BufferType::Index ? spareIb_ : spareVb_).put(buffer, capacity, frame_);
+    if (evicted.valid()) dev_->destroyBuffer(evicted);
+}
+
 Rml::CompiledGeometryHandle UiRenderer::CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) {
     if (vertices.empty() || indices.empty()) return 0;
     Geometry g;
-    gfx::BufferDesc vb;
-    vb.size = vertices.size() * sizeof(Rml::Vertex); vb.data = vertices.data(); vb.label = "ui-vb";
-    g.vb = dev_->createBuffer(vb);
-    gfx::BufferDesc ib;
-    ib.type = gfx::BufferType::Index;
-    ib.size = indices.size() * sizeof(int); ib.data = indices.data(); ib.label = "ui-ib";
-    g.ib = dev_->createBuffer(ib);
+    g.vb = acquireBuffer(gfx::BufferType::Vertex, vertices.data(), vertices.size() * sizeof(Rml::Vertex), g.vbCap);
+    g.ib = acquireBuffer(gfx::BufferType::Index, indices.data(), indices.size() * sizeof(int), g.ibCap);
     g.count = uint32_t(indices.size());
     g.lo[0] = g.hi[0] = vertices[0].position.x; g.lo[1] = g.hi[1] = vertices[0].position.y;
     for (const Rml::Vertex& v : vertices) {
@@ -259,6 +291,13 @@ void UiRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
     u.tr[2] = linear_ && decode ? 1.0f : 0.0f;
     u.tr[3] = texture && texture <= texs_.size() && texs_[texture-1].flipY ? 1.f : 0.f;
     ++draws_;
+#if !defined(NDEBUG)
+    if(markupCoverage_&&markupCoverage_->recorded) {
+        // Match shader's float addition before expanding raster bounds.
+        markupCoverage_->add(g.lo[0]+translation.x,g.lo[1]+translation.y,
+                             g.hi[0]+translation.x,g.hi[1]+translation.y,hasTransform_);
+    }
+#endif
     dev_->setPipeline(linear_ ? linPipeline_ : pipeline_);
     dev_->setVertexBuffer(g.vb);
     dev_->setIndexBuffer(g.ib);
@@ -270,8 +309,8 @@ void UiRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 void UiRenderer::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
     if (!handle || handle > geos_.size()) return;
     Geometry& g = geos_[handle - 1];
-    if (g.vb.valid()) dev_->destroyBuffer(g.vb);
-    if (g.ib.valid()) dev_->destroyBuffer(g.ib);
+    if (g.vb.valid()) releaseBuffer(gfx::BufferType::Vertex, g.vb, g.vbCap);
+    if (g.ib.valid()) releaseBuffer(gfx::BufferType::Index, g.ib, g.ibCap);
     g = {};
     freeGeos_.push_back(handle);
 }

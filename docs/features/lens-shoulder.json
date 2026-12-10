@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "id": "lens-shoulder",
+  "owner": "LENS",
+  "changed_paths": [
+    "tests/render/camera_behavior.cpp",
+    "apps/fps/client.cpp",
+    "apps/studio-web/src/panels/LensCameraPanel.tsx",
+    "docs/agents/feature-policy.json",
+    "docs/camera-behaviors.md",
+    "docs/devlog/systems.json",
+    "docs/handoff/studio-html5/lens-shoulder-2026-12-04.md",
+    "engine/render/CameraRig.h",
+    "engine/render/CameraShoulder.h",
+    "engine/sim/CameraRigComponents.h",
+    "engine/sim/CameraSceneAsset.h",
+    "skills/gameplay/aiverse-follow-camera/SKILL.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Shoulder rig mode and opt-in local character view in source (engine/render/CameraRig.h, CameraShoulder.h, engine/sim/CameraRigComponents.h, CameraSceneAsset.h, apps/fps/client.cpp, LensCameraPanel.tsx). Handoff table: shoulder rig and local avatar implemented in source; dynamic obstacles partial (depend on the host obstacle query). Open: rig and saved-map round trip in Studio, wall occlusion, respawn, capture.",
+      "evidence": [
+        "docs/agent-handoffs/lens-shoulder-initial.md",
+        "docs/agent-handoffs/lens-shoulder-2026-12-04.md",
+        "engine/render/CameraShoulder.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Uses the existing view-relative collider set and presentation ECS; no simulation, input protocol or default camera change (handoff). No architecture review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/lens-shoulder-initial.md",
+        "docs/agent-handoffs/lens-shoulder-2026-12-04.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "render::CameraShoulder and CameraRigEvaluator::shoulderSweep (skill). Appended rig mode keeps numeric IDs 0-6. camera_behavior (which evaluates the disabled, unobstructed and left-side shoulder cases) passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release.",
+      "evidence": [
+        "engine/render/CameraShoulder.h",
+        "skills/gameplay/aiverse-follow-camera/SKILL.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt",
+        "tests/render/camera_behavior.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "skills/gameplay/aiverse-follow-camera/SKILL.md documents the LENS Shoulder rig and binding the view-relative obstacle query through CameraRigEvaluator::shoulderSweep. Skill catalog check passed on d298efd79.",
+      "evidence": [
+        "skills/gameplay/aiverse-follow-camera/SKILL.md",
+        "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP surface verified for the shoulder mode.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio selects Shoulder on a targeted LENS rig (docs/camera-behaviors.md, LensCameraPanel.tsx). Not exercised in Studio (open item L-12).",
+      "evidence": [
+        "docs/camera-behaviors.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not verified.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "roadmap-windows-qa handoff (Camera persistence, head 5d67d61ba) reports Mac clang++ camera_behavior OK for shoulder mode, distance and negative offset after a JSON save/load. No recorded report, so not counted as pass.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "No graph integration implemented or verified.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No measurement.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "macOS arm64: camera_behavior passed (Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release). Windows, Linux, Android and the browser not exercised for this feature.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Reuses existing spatial queries and the view-relative collider set. feature-policy requires [] is unreviewed.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "tests/render/camera_behavior.cpp is a CPU test; run once on Mac per the handoff, not recorded.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "docs/camera-behaviors.md has a JSON snippet; no example project.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "camera_behavior passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release (scrubbed log). No tools/agents/evidence.py report, because builds do not run in the container; the gate needs that report for PASS. Obstacle clearance on both sides, view switching and rig-target loss are not yet covered.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/evidence/roadmap-small-dec05-mac.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/lens-shoulder-initial.md",
+        "docs/agent-handoffs/lens-shoulder-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/handoff/studio-html5/lens-shoulder-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/camera-behaviors.md section \"Shoulder camera\" documents the map JSON and Studio selection.",
+      "evidence": [
+        "docs/camera-behaviors.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No screenshots or web demo.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-follow-camera",
+      "aiverse-lens-native"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -4,6 +4,7 @@
 #include "engine/net/authority/Session.h"
 #include "engine/actor/Project.h"
 #include "engine/render/CameraBehavior.h"
+#include "engine/render/CameraShoulder.h"
 #include "RoyaleHud.h"
 #include "HostedActorClient.h"
 #include "engine/ui/RaceHud.h"
@@ -20,6 +21,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/fx/SpectraFxSceneHost.h"
 #include "engine/animation/MotionWeave.h"
+#include "engine/animation/TraversalPresentation.h"
 #include "libraries/include/aiverselib/animation/AnimationCrowdSystems.h"
 #include "engine/animation/AnimationBudgetPolicy.h"
 #include "libraries/include/aiverselib/animation/AnimationBackendPolicy.h"
@@ -29,6 +31,9 @@
 #include "libraries/include/aiverselib/animation/AnimationPhaseTransfer.h"
 #include "engine/render/GeometryScene.h"
 #include "engine/view/View.h"
+#include "engine/view/VehicleBodyPresentation.h"
+#include "engine/platform/Haptics.h"
+#include "engine/platform/HapticSources.h"
 #include "engine/view/AppearanceAuthoringService.h"
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/render/RenderDeviceLifetime.h"
@@ -56,6 +61,7 @@ namespace {
 render::float3 visual(Vec3 v){return {float(v.x.toDouble()),float(v.y.toDouble()),float(v.z.toDouble())};}
 struct App {
     Json rules,map;actor::Config config;
+    Json hapticsBlock;   // game.json "haptics" (engine/platform/HapticsData.h)
     std::unique_ptr<net::authority::Server> server;
     std::unique_ptr<net::authority::Client> client;
 #ifndef __EMSCRIPTEN__
@@ -174,6 +180,9 @@ struct App {
     ::aiverse::view::AppearanceAssetRegistry characterAppearanceRegistry;
     ::aiverse::view::AppearanceAssetRegistry::Snapshot characterAppearance;
     std::map<uint8_t,Entity> characterEntities;
+    using Traversal=lib::animation::TraversalPresentation;
+    Traversal localTraversal;
+    uint32_t traversalLife=0;
     std::map<uint8_t,uint32_t> characterLives;
     std::map<uint8_t,actor::view::ReplicatedAnimationActions> characterActions;
     std::map<std::string,std::shared_ptr<const motionweave::MontageDefinition>> characterMontages;
@@ -206,6 +215,8 @@ struct App {
     double flash=0,hitFlash=0;
     double accumulated=0;bool listen=false;
     render::CameraLook look;render::CameraChaseSettings chase;
+    render::CameraShoulder shoulder;
+    uint32_t shoulderLife=0;
     net::authority::Snapshot previousSnapshot,received;uint32_t lastSnapshotTick=0;double snapshotAge=0;
 
     // Data-driven semantic mapping: games may replace this context with their own JSON assets.
@@ -235,6 +246,60 @@ struct App {
         userProfiles.setScope(platform::userDataDir(),projectRoot);
         if(!userProfiles.load(0,actions,&error))
             std::fprintf(stderr,"InputFlow profile ignored: %s\n",error.c_str());
+        configureHaptics();
+    }
+    // Haptic feedback (engine/platform/Haptics.h): project rules + the player's preference from the InputFlow
+    // profile. Sources are presentation copies: the local character's health / shots and, with a local
+    // authority, the driven vehicle's step telemetry. Never feeds the simulation.
+    platform::haptics::PlayerTracker hapticPlayer;
+    platform::haptics::VehicleTracker hapticVehicle;
+    uint32_t hapticVehicleId=0,hapticVehicleTick=0;double hapticVehicleDt=0;
+    void configureHaptics() {
+        namespace hp=platform::haptics;
+        hp::Config config=hp::defaultConfig();std::string error;
+        if(hapticsBlock.isObject()&&!hp::parseConfig(hapticsBlock,config,&error)){
+            std::fprintf(stderr,"game.json haptics: %s (built-in defaults used)\n",error.c_str());
+            config=hp::defaultConfig();
+        }
+        hp::system().configure(config);
+        hp::system().setSettings(userProfiles.hapticSettings(0));
+    }
+    void presentHaptics(double dt,const actor::CharacterSnapshot& actor) {
+        namespace hp=platform::haptics;
+        std::vector<hp::SourceEvent> events;
+        hapticPlayer.update(actor.health,actor.shots,actor.life,events);
+        const lib::mechanics::VehicleTelemetry* telemetry=nullptr;uint32_t tick=0;
+        if(server&&actor.vehicle){
+            const Simulation& sim=server->simulation();
+            const Entity e=server->module().vehicleEntity(sim,actor.vehicle);
+            if(e.valid())telemetry=server->module().vehicleTelemetry(e);
+            tick=sim.tick();
+        }
+        if(!telemetry){hapticVehicle.reset();hapticVehicleId=0;hapticVehicleDt=0;}
+        else {
+            if(hapticVehicleId!=actor.vehicle){hapticVehicle.reset();hapticVehicleId=actor.vehicle;hapticVehicleDt=0;hapticVehicleTick=tick;}
+            hapticVehicleDt+=dt;
+            if(tick!=hapticVehicleTick){   // telemetry changes once per tick: rates over the time since the last one
+                hapticVehicle.update(*telemetry,float(hapticVehicleDt),events);
+                hapticVehicleTick=tick;hapticVehicleDt=0;
+            }
+        }
+        for(const auto& e:events)hp::system().trigger(e.event,e.magnitude);
+        hp::system().update(float(dt));
+    }
+    void drawHapticSettings() {
+        namespace hp=platform::haptics;
+        hp::Settings s=hp::system().settings();
+        bool save=false;
+        save|=ImGui::Checkbox("Vibration",&s.enabled);ImGui::SameLine();
+        save|=ImGui::Checkbox("Gamepad",&s.gamepad);ImGui::SameLine();
+        save|=ImGui::Checkbox("Phone",&s.phone);
+        if(ImGui::SliderFloat("Vibration strength",&s.strength,0.0f,2.0f,"%.2f"))hp::system().setSettings(s);
+        save|=ImGui::IsItemDeactivatedAfterEdit();
+        if(save){
+            hp::system().setSettings(s);
+            if(userProfiles.setHaptics(0,s,&settingsError)){settingsError.clear();platform::syncUserData();}
+        }
     }
     // One transactional path for both single-player FPS and future couch co-op.
     bool rebindInput(const std::string& context,std::uint64_t id,ein::Control control,
@@ -265,6 +330,7 @@ struct App {
         if(ImGui::Combo("Binding conflicts",&policy,
                         "Allow duplicate\0Reject duplicate\0Swap keys\0\0"))
             rebindPolicy=ein::RebindPolicy(policy);
+        drawHapticSettings();
         if(!settingsError.empty())ImGui::TextWrapped("Input: %s",settingsError.c_str());
         const auto conflicts=actions.conflicts();
         if(!conflicts.empty() && ImGui::CollapsingHeader("Detected conflicts")) {
@@ -325,6 +391,7 @@ struct App {
             return block;};
         look.settings=render::cameraLookFrom(cameraBlock("firstPerson"));
         chase=render::cameraChaseFrom(cameraBlock("chase"));
+        shoulder=render::CameraShoulder::from(cameraBlock("shoulder"));
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);
         if(!fxScene.init(device,
              [this](const std::string& p,std::string& out) {
@@ -646,13 +713,14 @@ struct App {
         }
         std::set<uint8_t> presentSlots;
         for (const auto& remote:actors) {
-            if (remote.slot==local.slot) continue;
+            if (remote.slot==local.slot && !shoulder.enabled) continue;
             presentSlots.insert(remote.slot);
             Entity e;
             const auto found=characterEntities.find(remote.slot);
             if (found==characterEntities.end()) {
                 e=characterPresentation.create();
                 characterEntities.emplace(remote.slot,e);
+                characterPresentation.add<Traversal>(e);
                 if(characterBakedCrowd) {
                     auto& crowd=characterPresentation.add<motionweave::AnimationCrowdComponent>(e);
                     crowd.model=characterModel.get();
@@ -688,6 +756,20 @@ struct App {
             const bool respawn=knownLife==characterLives.end() ||
                 knownLife->second!=remote.life;
             characterLives[remote.slot]=remote.life;
+            auto& traversal=characterPresentation.get<Traversal>(e);
+            if(respawn || remote.health<=0 || remote.vehicle)traversal={};
+            if(config.locomotion && remote.health>0 && !remote.vehicle) {
+                using Pose=net::authority::TraversalPose;
+                auto pose=client->snapshot().traversal[remote.slot];
+                if(remote.slot==local.slot) {
+                    using Mode=lib::mechanics::LocomotionMode;
+                    const auto mode=client->predictedLocomotion().state.mode;
+                    pose=mode==Mode::WallRun?Pose::WallRun:mode==Mode::Grapple?Pose::Grapple:Pose::None;
+                }
+                traversal.update(pose==Pose::WallRun?Traversal::Move::WallRun:
+                                 pose==Pose::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
+                                 visual(remote.velocity),float(dt));
+            }
             // These are confirmed server snapshot counters. Repeated and
             // out-of-order snapshots cannot restart cosmetic montages.
             auto triggers=characterActions[remote.slot].observe({
@@ -715,6 +797,7 @@ struct App {
                 auto& inputs=characterPresentation.get<motionweave::AnimationInputsComponent>(e).overrides;
                 inputs.values.clear();
                 inputs.set("speed",speed);
+                if(config.locomotion)traversal.writeParameters(inputs);
                 inputs.set("moving",speed>.1f?1.f:0.f);
                 inputs.set("dead",remote.health<=0?1.f:0.f);
                 inputs.set("grounded",remote.grounded?1.f:0.f);
@@ -952,6 +1035,7 @@ struct App {
         horizonFrameTiming.begin(device,streamedScene.get());
         gui.newFrame(dt);
         auto actor=client->predicted();viewTime+=dt;
+        presentHaptics(std::clamp(dt,0.0,0.25),actor);
         updateCharacterAnimations(dt,actor);
         if(actor.reloadUntil&&!lastReload)audio.play("reload");
         lastReload=actor.reloadUntil;
@@ -998,6 +1082,38 @@ struct App {
         auto localEye=visual(world::relativeTo(eye,origin,32));
         auto cameraLook=look;cameraLook.pitch+=float(actor.recoil.toDouble());
         auto cam=cameraLook.camera(localEye);
+        bool showLocalBody=false;
+        if(actor.life!=shoulderLife || actor.vehicle || actor.health<=0)shoulder.reset();
+        shoulderLife=actor.life;
+        if(shoulder.enabled && !actor.vehicle && actor.health>0) {
+            namespace boom=lib::gameplay::camera;
+            const auto translation=Vec3{}-world::relativeTo(Vec3{},origin,32);
+            const auto probe=[&](boom::V3 start,boom::V3 direction,float distance,float radius) {
+                const auto fixed=[](float n){return Fixed::fromRaw(int64_t(std::llround(double(n)*Fixed::kOne)));};
+                const Vec3 p{fixed(start.x),fixed(start.y),fixed(start.z)};
+                const Vec3 d{fixed(direction.x*distance),fixed(direction.y*distance),fixed(direction.z*distance)};
+                const auto r=fixed(radius);
+                const auto hit=geometry.cast(translation+p,d,{r,r,r});
+                return hit.hit?distance*float(hit.fraction.toDouble()):distance;
+            };
+            const auto standingHeight=shoulder.profile.height;
+            shoulder.profile.height=std::min(standingHeight,float((eye.y-actor.pos.y).toDouble()));
+            showLocalBody=shoulder.evaluate(visual(world::relativeTo(actor.pos,origin,32)),
+                                            look.yaw,look.pitch,float(dt),probe,cam);
+            shoulder.profile.height=standingHeight;
+        }
+        if(traversalLife!=actor.life || actor.health<=0 || actor.vehicle || !config.locomotion)
+            localTraversal={};
+        traversalLife=actor.life;
+        if(config.locomotion && actor.health>0 && !actor.vehicle) {
+            using Mode=lib::mechanics::LocomotionMode;
+            const auto& predicted=client->predictedLocomotion();
+            const auto mode=predicted.life==actor.life?predicted.state.mode:Mode::Ground;
+            localTraversal.update(mode==Mode::WallRun?Traversal::Move::WallRun:
+                                  mode==Mode::Grapple?Traversal::Move::Grapple:Traversal::Move::Normal,
+                                  visual(actor.velocity),float(dt));
+            localTraversal.applyCamera(cam);
+        }
         // Race: chase camera behind the driven car, interpolated between the last two snapshots.
         const actor::Vehicle* ride=nullptr;const actor::Vehicle* rideBefore=nullptr;
         if(actor.vehicle&&client->snapshot().race.enabled){
@@ -1064,12 +1180,13 @@ struct App {
         ::aiverse::view::ScenePacketBatch remotePackets;
         remotePackets.reserve(client->snapshot().characters.size());
         for(const auto& remote:client->snapshot().characters)
-            if(remote.slot!=actor.slot &&
+            if((remote.slot!=actor.slot || (showLocalBody && remote.life==actor.life)) &&
                (remote.health>0 || showRemoteDeathMontage(remote))) {
             auto position=visual(world::relativeTo(remote.pos,origin,32));
             for(const auto& old:previousSnapshot.characters)if(old.slot==remote.slot&&old.life==remote.life&&old.health>0) {
                 auto before=visual(world::relativeTo(old.pos,origin,32));position=before+(position-before)*interpolation;break;
             }
+            if(remote.slot==actor.slot)position=visual(world::relativeTo(actor.pos,origin,32));
             bool animated=false;
             if(characterModel) {
                 const auto found=characterEntities.find(remote.slot);
@@ -1085,10 +1202,15 @@ struct App {
                         draw.geometry=characterAppearance->geometry;
                     }
                     draw.persistentId=uint64_t(remote.slot);
-                    const float yaw=float(remote.yaw.toDouble()*6.283185307179586);
+                    const float yaw=remote.slot==actor.slot?look.yaw*6.28318530718f:
+                        float(remote.yaw.toDouble()*6.283185307179586);
                     draw.world=render::mat4::translate(position+render::float3{0,characterHeightOffset,0})
                         *render::mat4::rotateY(yaw)
                         *render::mat4::scale({characterScale,characterScale,characterScale});
+                    if(config.locomotion) {
+                        const auto& traversal=characterPresentation.get<Traversal>(found->second);
+                        if(traversal.wall>0 || traversal.pull>0)draw.world=draw.world*traversal.body();
+                    }
                     draw.team=remote.team==actor.team?render::float3{.1f,.5f,.9f}:render::float3{.9f,.2f,.1f};
                     const auto submitCharacter=[&](const render::ModelDraw& packetDraw) {
                         ::aiverse::view::Object packet;
@@ -1178,8 +1300,36 @@ struct App {
             if(client->snapshot().race.enabled){static const render::float4 palette[8]={{0.85f,0.2f,0.2f,1},{0.2f,0.45f,0.9f,1},{0.25f,0.75f,0.35f,1},{0.9f,0.55f,0.15f,1},{0.65f,0.3f,0.85f,1},{0.2f,0.75f,0.8f,1},{0.85f,0.85f,0.85f,1},{0.35f,0.35f,0.4f,1}};
                 color=v.driver==client->snapshot().localSlot?render::float4{0.95f,0.78f,0.2f,1}:palette[(v.driver+7)%8];}
             ::aiverse::view::MeshObject item;item.mesh=&cube;
-            item.world=render::mat4::translate(visual(world::relativeTo(v.pos,origin,32)))*render::mat4::rotateY(float(v.yaw.toDouble())*6.28318530718f)*render::mat4::scale({2,1.4f,4});
+            const render::float3 ground=visual(world::relativeTo(v.pos,origin,32));
+            const float yawRad=float(v.yaw.toDouble())*6.28318530718f;
+            const render::float3 forward{std::sin(yawRad),0,std::cos(yawRad)};
+            // V1 suspension (VehicleBodyPresentation.h): with a local authoritative server the typed vehicle's body
+            // pitches, rolls and drops, and each wheel follows its spring (kerbs included via the step telemetry).
+            // A remote client's snapshot carries no body state: the body stays level there (docs/fps.md).
+            ::aiverse::view::VehicleBodyPose body;const vehicles::VehicleType* bodyType=nullptr;
+            if(server){
+                const Simulation& sim=server->simulation();const auto& host=server->module();
+                const Entity e=host.vehicleEntity(sim,v.id);
+                if(const auto* drive=e.valid()?vehicles::driveOf(sim.world(),e):nullptr)
+                    if((bodyType=host.vehicleType(drive->type))){
+                        const auto* t=host.vehicleTelemetry(e);
+                        body=t?::aiverse::view::vehicleBodyPose(bodyType->def,drive->controller,*t) : ::aiverse::view::vehicleBodyPose(bodyType->def,drive->controller);
+                    }
+            }
+            const render::mat4 frame=::aiverse::view::vehicleBodyFrame(body,ground,forward,1);
+            // suspended types: a narrower body above the wheels so the wheels show beside it; others keep the plain box
+            item.world=body.active?frame*render::mat4::translate(ground)*render::mat4::rotateY(yawRad)*render::mat4::translate({0,0.45f,0})*render::mat4::scale({1.5f,0.95f,4})
+                                  :render::mat4::translate(ground)*render::mat4::rotateY(yawRad)*render::mat4::scale({2,1.4f,4});
             item.color=color;worldPackets.add(item);
+            if(body.active&&bodyType)for(uint8_t i=0;i<body.wheels;++i){
+                // wheel: a dark box at its hub (radius above the ground, rest place + spring lift), oriented with the body
+                const auto& wd=bodyType->def.wheeled.wheels[i];const float r=float(wd.radius.toDouble());
+                const auto hub=::aiverse::view::vehicleWheelHub(body,i,ground,forward,1,{float(wd.offset.x.toDouble()),r,float(wd.offset.z.toDouble())});
+                ::aiverse::view::MeshObject wheel;wheel.mesh=&cube;wheel.color={0.08f,0.08f,0.09f,1};
+                const render::mat4 tilt=frame*render::mat4::rotateY(yawRad);
+                wheel.world=render::mat4::translate(hub)*render::mat4::translate(-tilt.transformPoint({0,0,0}))*tilt*render::mat4::translate({0,-r,0})*render::mat4::scale({0.3f,2*r,2*r});
+                worldPackets.add(wheel);
+            }
         }
         for(const auto& projectile:client->snapshot().projectiles){
             if(projectile.kind==4){auto r=float(config.systems.smokeRadius.toDouble());box(projectile.pos-Vec3{{},config.systems.smokeRadius,{}},{r*2,r*2,r*2},{0.65f,0.68f,0.7f,1});}
@@ -1281,6 +1431,7 @@ struct App {
             characterModel.reset();
         }
         if(streamedScene)streamedScene->shutdown(device);
+        localTraversal={};traversalLife=0;
         server.reset();client.reset();
         staticGeometry.shutdown(device);
         if(hasRoads)roads.shutdown(device);
@@ -1300,6 +1451,7 @@ void configureProject(App& app,const std::string& project,const actor::Project& 
     app.rules=data.rules;
     app.map=data.map;
     app.config=actor::readConfig(app.rules);
+    app.hapticsBlock=data.manifest["haptics"];
 }
 void openLocalAuthority(App& app) {
     app.server=std::make_unique<net::authority::Server>(app.rules,app.map,1,app.contentReader);
@@ -1336,6 +1488,9 @@ public:
     Simulation& simulation() override {return app_.server->simulation();}
     const render::GeometryScene* staticGeometry() const override {
         return initialized_ ? &app_.staticGeometry : nullptr;
+    }
+    unsigned localPlayerSlot() const override {
+        return app_.client && app_.client->ready() ? app_.client->snapshot().localSlot : 0;
     }
     bool paused() const override {return paused_;}
     void pause(bool value) override {

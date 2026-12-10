@@ -1,0 +1,11 @@
+{
+  "sha": "aa7caed52766a511c5482fd9c82abbf0a309b117",
+  "argv": [
+    "sh",
+    "-c",
+    "python3 tests/site_brandbook.py \"$SITE_OUTPUT\" && python3 tools/branding/font/build_font.py \"$TMP_FONTS\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/aiverse-display-font-20261205b.log.txt",
+  "sha256": "20029f1e549bbb674257de0e67bd5e895c684a65b9ee7c12e4e5d77813fb789c"
+}

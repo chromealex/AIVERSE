@@ -69,6 +69,11 @@ struct Options {
     std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence, captureEach; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
+    bool nereidRangeCulling=true;
+    bool nereidRangeBatching=true;
+    bool nereidCaptureTransferDisabled=false,nereidCaptureDemandDisabled=false;
+    bool nereidCaptureOnly=false; // diagnostic: keep opaque capture, skip translucent NEREID
+    std::string nereidGovernorValidation; // test-only fixed tier schedule: fade|dual
     bool macroReview=false; // --macro-review: metric free-flight, presentation only
     bool walk=false; // --walk: first-person walking in a window until Esc (presentation only)
     // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
@@ -88,7 +93,7 @@ struct Options {
     static Options parse(int argc,const char* const* argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}
+            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}if(k=="--nereid-capture-only"){o.nereidCaptureOnly=true;continue;}if(k=="--nereid-no-range-culling"){o.nereidRangeCulling=false;continue;}if(k=="--nereid-no-range-batching"){o.nereidRangeBatching=false;continue;}if(k=="--nereid-no-native-capture-transfer"){o.nereidCaptureTransferDisabled=true;continue;}if(k=="--nereid-no-capture-demand-culling"){o.nereidCaptureDemandDisabled=true;continue;}
             if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
@@ -101,10 +106,15 @@ struct Options {
             else if(k=="--splash-frames")o.splashFrames=v;
             else if(k=="--gfx"){if(v!="gl"&&v!="vulkan")throw std::runtime_error("--gfx: gl or vulkan");o.gfx=v;}
             else if(k=="--samples")o.samples=std::stoi(v);else if(k=="--camera")o.camera=std::stoi(v);
+            else if(k=="--nereid-governor-validation")o.nereidGovernorValidation=v;
             else if(k=="--rt-scene")o.rtScene=v;else if(k=="--rt-debug")o.rtDebug=v;
             else if(k=="--rt-reflections")o.rtReflections=v;else if(k=="--rt-reflections-json")o.rtReflectionsJson=v;
             else throw std::runtime_error("unknown option: "+k);
         }
+        if(o.nereidCaptureOnly&&(o.walk||o.macroReview||!o.tourPath.empty()||!o.videoDir.empty()||
+            !o.captureSequence.empty()||!o.rtDebug.empty()||o.motionYaw!=0||o.previewSeconds!=0||
+            !std::isfinite(o.freezeTime)||o.freezeTime<0||o.profile!="low"))
+            throw std::runtime_error("--nereid-capture-only requires low profile, frozen time and a stationary camera");
         if(o.benchmarkTour&&(o.tourPath.empty()||!o.videoDir.empty()||o.previewSeconds>0))
             throw std::runtime_error("--benchmark-tour requires --tour without --video or --preview-seconds");
         if(!o.tourPath.empty())o.camera=0;
@@ -133,6 +143,12 @@ struct Options {
             throw std::runtime_error("--rt-reflections: off, ssr, hybrid or full");
         if(!std::isfinite(o.previewSeconds)||o.previewSeconds<0||o.previewSeconds>3600||!std::isfinite(o.motionSpeed)||std::abs(o.motionSpeed)>1)throw std::runtime_error("invalid preview duration/speed");
         if(o.previewSeconds>0&&(!o.captureSequence.empty()||o.camera<0))throw std::runtime_error("preview requires one camera and no sequence readback");
+        if(!o.nereidGovernorValidation.empty()&&
+           ((o.nereidGovernorValidation!="fade"&&o.nereidGovernorValidation!="dual")||
+            o.profile!="baseline"||o.camera<0||o.samples<36||o.freezeTime<0||
+            o.walk||o.macroReview||!o.tourPath.empty()||o.previewSeconds>0||o.motionYaw!=0||
+            !o.videoDir.empty()||o.nereidCaptureOnly||!o.rtDebug.empty()||o.rtDebugReflection))
+            throw std::runtime_error("--nereid-governor-validation fade|dual requires stationary baseline camera, frozen time, >=36 samples");
         return o;
     }
 };
@@ -495,12 +511,24 @@ struct Bench {
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
+    std::map<int,render::NereidWaterGovernor> waterGovernors;
+    std::map<int,render::NereidWaterTransition> waterTransitions;
+    render::NereidWaterSampleQueue waterGovernorPending;
+    void consumeWaterGovernorSample(int camera,render::NereidWaterFrameSample sample){
+        if(auto g=waterGovernors.find(camera);g!=waterGovernors.end())g->second.observe(sample);
+    }
     gfx::PassDesc output;
     std::function<void(gfx::Device::CaptureFn)> readOutput;
-    int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0,timeOfDayView=-1;
+    int width=1280,height=720,view=0,frame=0,drain=0,sequenceCaptures=0,timeOfDayView=-1,dualWarmHold=0;
     bool eachPending=false;std::vector<std::string> cameraTimeOfDay;std::string appliedTimeOfDay;
     std::optional<TimeOfDayState> startState;
     bool sequencePending=false, ownsFrame=true;
+    bool platformFrameActive=false; // scoped by the actual platform frame callback
+    static constexpr int kNereidCycleCaptures=36;
+    Clock::time_point validationCaptureStarted{};
+    int sequenceCaptureLimit()const{
+        return options.nereidGovernorValidation.empty()?16:kNereidCycleCaptures;
+    }
     int drawableCaptureWidth=0,drawableCaptureHeight=0; // mobile drawable may exceed internal HDR size
     int videoFrames=0; // --video: frames written
     std::vector<float> walkFrameMs; // --walk: wall-clock time between frames
@@ -1341,7 +1369,8 @@ struct Bench {
         if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
         report.set("hardware",Json::string(hardware));
         report.set("gpuTimer",Json::string(d.info().backend==gfx::Backend::Metal?"Metal command-buffer GPUStartTime/GPUEndTime":
-            d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":"GL_TIME_ELAPSED; may include CPU submission gaps"));
+            d.info().backend==gfx::Backend::Vulkan?"Vulkan timestamps around the frame command buffer":
+            d.info().backend==gfx::Backend::GLES3?"EXT_disjoint_timer_query (opt-in); may include CPU submission gaps":"GL_TIME_ELAPSED; may include CPU submission gaps"));
         report.set("device",Json::string(d.info().name));report.set("profile",Json::string(options.profile));
         report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
         report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
@@ -1666,8 +1695,12 @@ struct Bench {
             if(auto it=tags.find(t.tag);it!=tags.end()) {
                 rows.at(it->second).set("gpuMs",
                     t.valid?Json::number(t.milliseconds,6):Json());
+                waterGovernorPending.resolve(t.tag,t.valid?t.milliseconds:-1.0);
                 tags.erase(it);lastProgress=Clock::now();
             }
+        waterGovernorPending.drain([this](int camera,render::NereidWaterFrameSample sample){
+            consumeWaterGovernorSample(camera,sample);
+        });
     }
     void draw(gfx::Device& d) {
         if(requestedGraphicsTier>=0&&requestedGraphicsTier!=appliedGraphicsTier)applyWalkQuality(requestedGraphicsTier);
@@ -1688,6 +1721,15 @@ struct Bench {
             b.lastPipelineStats=now;b.stalls.endDraw();}} endDraw{*this,d};
         poll(d);
         gpuPasses.poll(d,stalls,true);
+        // Keep the entire forced schedule observable on asynchronous Metal
+        // readback as well as synchronous GLES. No duplicate simulation,
+        // transition advance or timing row while a capture is outstanding.
+        if(!options.nereidGovernorValidation.empty()&&sequencePending){
+            if(ownsFrame){d.beginFrame(width,height);d.endFrame();}
+            if(sequencePending&&ms(validationCaptureStarted,Clock::now())>30000)
+                fail("NEREID validation capture completion timeout");
+            return;
+        }
         if(exitAfterLoadFrames>0&&--exitAfterLoadFrames==0){   // AIVERSE_BENCH_EXIT_AFTER_LOAD: a few frames after the warm-up, finish
             std::fprintf(stderr,"[startup] exit after load at +%.2f s\n",secondsSinceProcessStart());view=int(cameras.size());}
         // Match the native three-frame timing queue. Explicit Luma/animated GI
@@ -1866,12 +1908,38 @@ struct Bench {
             screen.setVolumetricLight(light);
         }
         water.configure(config);
+        auto& waterGovernor=waterGovernors[ci];
+        const auto targetFps=config.getInt("nereidGovernorFps",0);
+        const auto oldFps=waterGovernor.targetFps();
+        waterGovernor.setTargetFps(targetFps>=15&&targetFps<=240?int(targetFps):0);
+        auto& waterTransition=waterTransitions[ci];
+        if(oldFps!=waterGovernor.targetFps())waterTransition.reset();
+        // Explicit validation drives the real presentation path without
+        // fabricating CPU/GPU timings or requiring a particular device speed.
+        const bool waterValidation=!options.nereidGovernorValidation.empty();
+        const int validationSample=frame-options.warmup;
+        const auto requestedWaterTier=waterValidation?
+            (view<int(cameras.size())&&validationSample>=4&&validationSample<20?
+                render::NereidWaterTier::Reduced:render::NereidWaterTier::Full):waterGovernor.budget().tier;
+        const bool dualRequested=waterValidation?options.nereidGovernorValidation=="dual":config.getBool("nereidReflectionDual",false);
+        const auto dualMiB=std::clamp<int64_t>(config.getInt("nereidReflectionDualMaxMiB",16),1,64);
+        const uint64_t dualBytes=dualRequested&&(waterValidation||waterGovernor.dualReflectionHeadroom())?uint64_t(dualMiB)*1024u*1024u:0;
+        const auto waterBudget=waterTransition.advance(requestedWaterTier,waterValidation||waterGovernor.enabled(),
+            waterValidation||config.getBool("nereidReflectionFade",false)||dualRequested,dualBytes);
+        const bool waterBudgetSettled=waterTransition.settled();
+        const auto waterRevision=waterGovernor.revision();
+        const auto waterFilteredMs=waterGovernor.filteredMs();
+        water.setWaterBudget(waterBudget);
+        water.setDiscGeomorphEnabled(config.getBool("nereidDiscGeomorph",false));
+        water.setDiscGpuGeomorphEnabled(config.getBool("nereidDiscGpuGeomorph",false));
+        water.setOceanFollowCameraEnabled(config.getBool("nereidOceanFollowCamera",false));
         water.prepare(d,camera.eye());
         const float waterDelta=options.previewSeconds>0&&previousWaterPreviewTime>=0
             ?float(std::max(0.0,previewTime-previousWaterPreviewTime)):1.f/60.f;
         water.updateUnderwater(post,waterDelta);
         previousWaterPreviewTime=previewTime;
         renderer.setPresentationTime(options.freezeTime);
+        post.setFixedSamplingSeed(options.freezeTime>=0);
         lodExhibit.apply(renderer,cameraNames[size_t(ci)]);
         if(stalls.trace){char ctx[160];const auto e=camera.eye();
             std::snprintf(ctx,sizeof ctx,"{\"eye\":[%.2f,%.2f,%.2f],\"yaw\":%.3f,\"pitch\":%.3f}",e.x,e.y,e.z,camera.yaw,camera.pitch);stalls.context=ctx;}
@@ -1885,6 +1953,7 @@ struct Bench {
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"
             ?post.jitteredCamera(camera,rw,rh):screen.jittered(camera,rw,rh),rw,rh);}
+        renderer.setNereidWaterBudget(waterBudget);
         if(config.has("macroMode"))
             renderer.setMacroAutoDetail(config.getStr("macroMode")=="auto");
         if(config.has("modelWindRig"))modelWindRig.apply(renderer,
@@ -1916,6 +1985,11 @@ struct Bench {
         submitScope.reset();
         auto renderScope=stalls.scopePtr("render");   // encode: culling, passes, RT, post
         auto pass=output;auto clear=clearColor;pass.clearColor[0]=clear.x;pass.clearColor[1]=clear.y;pass.clearColor[2]=clear.z;
+        renderer.setNereidCaptureOnlyDiagnostic(options.nereidCaptureOnly);
+        renderer.setNereidRangeCullingEnabled(options.nereidRangeCulling);
+        renderer.setNereidRangeBatchingEnabled(options.nereidRangeBatching);
+        renderer.setNereidCaptureTransferDisabled(options.nereidCaptureTransferDisabled);
+        renderer.setNereidCaptureDemandDisabled(options.nereidCaptureDemandDisabled);
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
 #ifdef AIVERSE_BENCH_RANGE
         range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
@@ -1963,6 +2037,7 @@ struct Bench {
             settings.set("validationMotionYawPerFrame",Json::number(double(options.motionYaw),8));
             settings.set("validationFreezeTime",Json::number(double(options.freezeTime)));
             settings.set("validationSequenceCapture",Json::fromBool(!options.captureSequence.empty()));
+            settings.set("nereidGovernorValidation",Json::string(options.nereidGovernorValidation));
             settings.set("tourStart",Json::number(double(options.tourStart)));
             settings.set("previewSeconds",Json::number(double(options.previewSeconds)));
             settings.set("previewMotionRadiansPerSecond",Json::number(double(options.motionSpeed)));
@@ -1983,17 +2058,34 @@ struct Bench {
             };
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
-        if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<16) {
+        int waterValidationCapture=-1;
+        if(measuring&&!options.captureSequence.empty()&&!sequencePending&&sequenceCaptures<sequenceCaptureLimit()) {
+            if(waterValidation){
+                if(sequenceCaptures!=validationSample){fail("NEREID validation capture/sample mismatch");d.endPass();if(ownsFrame)d.endFrame();return;}
+                waterValidationCapture=sequenceCaptures;
+                validationCaptureStarted=Clock::now();
+            }
             sequencePending=true;
             const auto path=std::filesystem::path(options.captureSequence)/(std::to_string(ci)+"-"+std::to_string(sequenceCaptures)+".ppm");
             auto cb=[this,path](int w,int h,std::vector<uint8_t> px){
                 if(w!=width||h!=height||px.size()!=size_t(w*h*4)){fail("invalid sequence capture");return;}
                 std::ofstream file(path,std::ios::binary);file<<"P6\n"<<w<<" "<<h<<"\n255\n";
                 for(size_t i=0;i<px.size();i+=4)file.write(reinterpret_cast<const char*>(px.data()+i),3);
-                if(!file)fail("cannot write sequence capture");
+                if(!file){sequencePending=false;fail("cannot write sequence capture");return;}
                 sequencePending=false;++sequenceCaptures;
             };
-            if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
+            if(readOutput)readOutput(cb);
+            else if(waterValidation&&d.info().backend==gfx::Backend::Metal){
+                // Metal may delay a drawable capture. Prove that the actual
+                // GPU frame matches the logical sample, never relabel it.
+                const uint64_t submittedSerial=d.frameSerial();
+                d.captureNextFrameTagged([this,cb,submittedSerial](uint64_t serial,int w,int h,std::vector<uint8_t> px){
+                    if(!submittedSerial||serial!=submittedSerial){
+                        sequencePending=false;fail("NEREID validation captured wrong GPU frame");return;
+                    }
+                    cb(w,h,std::move(px));
+                });
+            }else d.captureNextFrame(cb);
         }
         // --video: frame N is read back once; the clock holds at N (re-rendered, TAA keeps converging) until it is on disk.
         if(!options.videoDir.empty()&&view<int(cameras.size())&&frame>=options.warmup&&!sequencePending&&videoFrames==frame-options.warmup) {
@@ -2030,10 +2122,154 @@ struct Bench {
             if(readOutput)readOutput(cb);else d.captureNextFrame(cb);
         }
         d.endPass();if(ownsFrame)d.endFrame();const auto end=Clock::now();
+        // Platform::run owns begin/endFrame in the normal desktop/mobile
+        // host. Its callback still submits a real frame. CPU wall evidence
+        // covers Bench::draw, excluding platform presentation in that route.
+        const bool waterPreview=options.previewSeconds>0&&!options.benchmarkTour&&
+            frame>=options.warmup&&view<int(cameras.size());
+        const auto waterOwner=ownsFrame?render::NereidWaterFrameOwner::Local:
+            (platformFrameActive?render::NereidWaterFrameOwner::Platform:render::NereidWaterFrameOwner::Unknown);
+        bool waterEvidenceSubmitted=false;
+        if(render::nereidWaterEvidenceEligible(waterOwner,measuring,waterPreview,prewarming,
+            waterValidation,!options.videoDir.empty(),waterGovernor.enabled(),waterBudgetSettled)){
+            render::NereidWaterFrameSample sample{thisTag,waterRevision,ms(start,end),-1.0,water.scene().drawStats().draws!=0};
+            waterEvidenceSubmitted=waterGovernorPending.submit(ci,sample,timed,[this](int camera,render::NereidWaterFrameSample s){
+                consumeWaterGovernorSample(camera,s);
+            });
+        }
         if(measuring){
             Json r=Json::object();r.set("camera",Json::string(cameraNames[size_t(ci)]));r.set("sample",Json::number(int64_t(frame-options.warmup)));
             r.set("cpuEncodeMs",Json::number(ms(encodeStart,encodeEnd),6));r.set("cpuFrameMs",Json::number(ms(start,end),6));
             r.set("gpuMs",Json());r.set("drawCalls",Json::number(int64_t(renderer.drawCalls())));
+            // Renderer3D section timings are CPU wall time for encoding,
+            // including driver stalls, never per-pass GPU elapsed time.
+            // Absent sections remain null (e.g. no capture or SSR replay).
+            const auto sectionMs=[&](const char* name) {
+                double total=0; bool found=false;
+                for(const auto& part:renderer.renderSections())
+                    if(std::strcmp(part.name,name)==0){total+=part.ms;found=true;}
+                return found?Json::number(total,6):Json();
+            };
+            r.set("opaqueSceneCapture",Json::fromBool(renderer.ssrActive()));
+            const auto rippleAtlas=renderer.nereidRippleAtlasStats();
+            r.set("nereidRippleAtlasRequested",Json::fromBool(rippleAtlas.requested));
+            r.set("nereidRippleAtlasActive",Json::fromBool(rippleAtlas.active));
+            r.set("nereidRippleAtlasFallback",Json::fromBool(rippleAtlas.fallback));
+            r.set("nereidRippleAtlasEvents",Json::number(int64_t(rippleAtlas.events)));
+            r.set("nereidRippleAtlasUniquePackets",Json::number(int64_t(rippleAtlas.uniquePackets)));
+            r.set("nereidRippleAtlasDraws",Json::number(int64_t(rippleAtlas.draws)));
+            r.set("nereidRippleAtlasTextureBytes",Json::number(int64_t(rippleAtlas.textureBytes)));
+            r.set("nereidRippleAtlasResidentBytes",Json::number(int64_t(rippleAtlas.residentBytes)));
+            r.set("nereidRippleAtlasAllocations",Json::number(int64_t(rippleAtlas.allocations)));
+            r.set("nereidRippleAtlasReuses",Json::number(int64_t(rippleAtlas.reuses)));
+            r.set("nereidRippleAtlasUnchangedHits",Json::number(int64_t(rippleAtlas.unchangedHits)));
+            r.set("nereidRippleAtlasUploadRegions",Json::number(int64_t(rippleAtlas.uploadRegions)));
+            r.set("nereidRippleAtlasPoolBusy",Json::number(int64_t(rippleAtlas.poolBusy)));
+            r.set("nereidRippleAtlasUploadFailures",Json::number(int64_t(rippleAtlas.uploadFailures)));
+            r.set("nereidRippleGpuCullRequested",Json::fromBool(rippleAtlas.gpuCullRequested));
+            r.set("nereidRippleGpuCullEncoded",Json::fromBool(rippleAtlas.gpuCullEncoded));
+            r.set("nereidRippleGpuCullFallback",Json::fromBool(rippleAtlas.gpuCullFallback));
+            r.set("nereidRippleGpuCullRows",Json::number(int64_t(rippleAtlas.gpuCullRows)));
+            r.set("nereidRippleGpuCullCertifiedRows",Json::number(int64_t(rippleAtlas.gpuCullCertifiedRows)));
+            r.set("nereidRippleGpuCullInputBytes",Json::number(int64_t(rippleAtlas.gpuCullInputBytes)));
+            r.set("nereidRippleGpuCullResidentBytes",Json::number(int64_t(rippleAtlas.gpuCullResidentBytes)));
+            r.set("nereidRippleGpuSelectionRequested",Json::fromBool(rippleAtlas.gpuSelectionRequested));
+            r.set("nereidRippleGpuSelectionEncoded",Json::fromBool(rippleAtlas.gpuSelectionEncoded));
+            r.set("nereidRippleGpuSelectionFallback",Json::fromBool(rippleAtlas.gpuSelectionFallback));
+            r.set("nereidRippleGpuSelectionRows",Json::number(int64_t(rippleAtlas.gpuSelectionRows)));
+            r.set("nereidRippleGpuSelectionEvents",Json::number(int64_t(rippleAtlas.gpuSelectionEvents)));
+            r.set("nereidRippleGpuSelectionDraws",Json::number(int64_t(rippleAtlas.gpuSelectionDraws)));
+            r.set("nereidRippleGpuSelectionUploadBytes",Json::number(int64_t(rippleAtlas.gpuSelectionUploadBytes)));
+            r.set("nereidRippleCpuDeferredPackets",Json::number(int64_t(rippleAtlas.cpuDeferredPackets)));
+            r.set("nereidRippleCpuFallbackPackets",Json::number(int64_t(rippleAtlas.cpuFallbackPackets)));
+            r.set("nereidRippleSchedulerMode",Json::string(rippleSchedulerModeName(rippleAtlas.schedulerMode)));
+            r.set("nereidRippleSchedulerReason",Json::string(rippleSchedulerReasonName(rippleAtlas.scheduler.reason)));
+            r.set("nereidRippleSchedulerGpu",Json::fromBool(rippleAtlas.scheduler.gpu));
+            r.set("nereidRippleSchedulerUniqueQueries",Json::number(int64_t(rippleAtlas.schedulerUniqueQueries)));
+            r.set("nereidRippleSchedulerEligibleRows",Json::number(int64_t(rippleAtlas.schedulerEligibleRows)));
+            r.set("nereidRippleSchedulerDispatchRows",Json::number(int64_t(rippleAtlas.schedulerDispatchRows)));
+            r.set("nereidRippleSchedulerCandidatePairs",Json::number(int64_t(rippleAtlas.scheduler.candidatePairs)));
+            r.set("nereidRippleSchedulerEstimatedBytes",Json::number(int64_t(rippleAtlas.scheduler.uploadBytes)));
+            const auto& wb=renderer.nereidWaterGovernorBudget();
+            r.set("nereidGovernorFps",Json::number(int64_t(waterGovernor.targetFps())));
+            r.set("nereidGovernorValidationForced",Json::fromBool(waterValidation));r.set("nereidDualWarmHoldFrames",Json::number(int64_t(dualWarmHold)));
+            r.set("nereidGovernorEvidenceSubmitted",Json::fromBool(waterEvidenceSubmitted));
+            r.set("nereidGovernorFrameOwner",Json::string(ownsFrame?"local":platformFrameActive?"platform":"unknown"));
+            if(waterValidationCapture>=0)r.set("nereidValidationCaptureIndex",Json::number(int64_t(waterValidationCapture)));
+            r.set("nereidGovernorTier",Json::number(int64_t(wb.tier)));
+            r.set("nereidGovernorSettled",Json::fromBool(waterBudgetSettled));
+            r.set("nereidGovernorMarker",Json::number(double(render::nereidWaterMarker(wb)),8));
+            r.set("nereidGovernorGeometryScale",Json::number(double(wb.lodDistanceScale)));
+            r.set("nereidGovernorFootprintScale",Json::number(double(wb.footprintScale)));
+            r.set("nereidGovernorRippleBudget",Json::number(int64_t(wb.distantRippleBudget)));
+            r.set("nereidGovernorRippleCapacity",Json::number(double(wb.distantRippleCapacity),6));
+            r.set("nereidGovernorReflectionDivisor",Json::number(int64_t(wb.reflectionDivisor)));
+            r.set("nereidGovernorReflectionWeight",Json::number(double(wb.reflectionWeight),6));
+            r.set("nereidReflectionDualRequested",Json::fromBool(wb.reflectionSecondaryDivisor!=0));
+            r.set("nereidReflectionDualEncoded",Json::fromBool(renderer.lights.stats().nereidDualReflection));
+            r.set("nereidReflectionDualPairBytes",Json::number(int64_t(renderer.lights.stats().nereidReflectionPairBytes)));
+            r.set("nereidReflectionDualSecondaryWeight",Json::number(double(wb.reflectionSecondaryWeight),6));
+            r.set("nereidGovernorReflectionActualWidth",Json::number(int64_t(renderer.lights.stats().reflW)));
+            r.set("nereidGovernorReflectionActualHeight",Json::number(int64_t(renderer.lights.stats().reflH)));
+            r.set("nereidReflectionEncoded",Json::fromBool(renderer.lights.stats().reflection));
+            r.set("nereidReflectionPromoted",Json::fromBool(renderer.lights.stats().nereidReflectionPromoted));
+            r.set("nereidReflectionSecondaryWidth",Json::number(int64_t(renderer.lights.stats().nereidSecondaryW)));
+            r.set("nereidReflectionSecondaryHeight",Json::number(int64_t(renderer.lights.stats().nereidSecondaryH)));
+            r.set("nereidGovernorFilteredMs",Json::number(waterFilteredMs));
+            r.set("nereidRippleFeedbackEnabled",Json::fromBool(rippleAtlas.feedbackEnabled));
+            r.set("nereidRippleFeedbackCpuSamples",Json::number(int64_t(rippleAtlas.feedbackCpuSamples)));
+            r.set("nereidRippleFeedbackGpuSamples",Json::number(int64_t(rippleAtlas.feedbackGpuSamples)));
+            r.set("nereidRippleFeedbackPending",Json::number(int64_t(rippleAtlas.feedbackPending)));
+            if(rippleAtlas.feedbackCpuSamples)r.set("nereidRippleFeedbackCpuMs",Json::number(rippleAtlas.feedbackCpuMs));
+            if(rippleAtlas.feedbackGpuSamples)r.set("nereidRippleFeedbackGpuCostMs",Json::number(rippleAtlas.feedbackGpuCostMs));
+            if(RippleSchedulerLoad::known(rippleAtlas.schedulerLoad.cpu))
+                r.set("nereidRippleSchedulerCpuLoad",Json::number(double(rippleAtlas.schedulerLoad.cpu)));
+            if(RippleSchedulerLoad::known(rippleAtlas.schedulerLoad.gpu))
+                r.set("nereidRippleSchedulerGpuLoad",Json::number(double(rippleAtlas.schedulerLoad.gpu)));
+            r.set("nereidRippleAtlasUniformBytes",Json::number(int64_t(rippleAtlas.uniformBytes)));
+            r.set("nereidRippleAtlasLegacyUniformBytes",Json::number(int64_t(rippleAtlas.legacyUniformBytes)));
+            const auto captureTransfer=renderer.nereidCaptureTransferStats();
+            r.set("nereidCaptureOptMode",Json::string(nereidWaveLodModeName(renderer.nereidCaptureDecision().mode)));
+            r.set("nereidCaptureOptReason",Json::string(nereidWaveLodReasonName(renderer.nereidCaptureDecision().reason)));
+            r.set("nereidCaptureOptEligible",Json::fromBool(captureTransfer.eligible));
+            r.set("nereidCaptureTransferAttempted",Json::fromBool(captureTransfer.attempted));
+            r.set("nereidCaptureNativeCopied",Json::fromBool(captureTransfer.nativeCopied));
+            r.set("nereidCaptureShaderRestored",Json::fromBool(captureTransfer.shaderRestored));
+            r.set("nereidCaptureWidth",Json::number(int64_t(captureTransfer.width)));
+            r.set("nereidCaptureHeight",Json::number(int64_t(captureTransfer.height)));
+            r.set("sceneCaptureCacheHit",Json::fromBool(captureTransfer.cacheHit));
+            r.set("sceneCaptureCacheAllocated",Json::fromBool(captureTransfer.cacheAllocated));
+            r.set("sceneCaptureCacheAllocationFailed",Json::fromBool(captureTransfer.cacheAllocationFailed));
+            r.set("sceneCaptureCacheEvicted",Json::number(int64_t(captureTransfer.cacheEvicted)));
+            r.set("sceneCaptureCacheLiveEntries",Json::number(int64_t(captureTransfer.cacheLiveEntries)));
+            r.set("sceneCaptureCacheEstimatedBytes",Json::number(double(captureTransfer.cacheEstimatedBytes)));
+            r.set("sceneCaptureCacheBudgetBytes",Json::number(double(captureTransfer.cacheBudgetBytes)));
+            r.set("sceneCaptureCacheOverBudget",Json::fromBool(captureTransfer.cacheOverBudget));
+            r.set("nereidCaptureRejectedDemandRanges",Json::number(int64_t(captureTransfer.rejectedDemandRanges)));
+            r.set("nereidCaptureOnlyDiagnostic",Json::fromBool(options.nereidCaptureOnly));
+            const auto waterControl=renderer.nereidCaptureControlStats();
+            r.set("nereidTranslucentDrawn",Json::number(int64_t(waterControl.drawn)));
+            r.set("nereidTranslucentSkipped",Json::number(int64_t(waterControl.skipped)));
+            r.set("nereidTranslucentCulled",Json::number(int64_t(waterControl.culled)));
+            r.set("nereidTranslucentEncodedDraws",Json::number(int64_t(waterControl.encodedDraws)));
+            r.set("nereidTranslucentEncodedTriangles",Json::number(int64_t(waterControl.encodedTriangles)));
+            r.set("nereidRangeBatchingEnabled",Json::fromBool(options.nereidRangeBatching));
+            r.set("nereidWaveLodProgramActive",Json::fromBool(renderer.nereidWaveLodActive()));
+            r.set("nereidWaveLodMode",Json::string(nereidWaveLodModeName(renderer.nereidWaveLodDecision().mode)));
+            r.set("nereidWaveLodRequested",Json::fromBool(renderer.nereidWaveLodDecision().requestProgram));
+            r.set("nereidWaveLodReason",Json::string(nereidWaveLodReasonName(renderer.nereidWaveLodDecision().reason)));
+            r.set("nereidWaveLodStatus",Json::string(renderer.nereidWaveLodStatusName()));
+            r.set("nereidOpticsLodProgramActive",Json::fromBool(renderer.nereidOpticsLodActive()));
+            r.set("nereidOpticsLodMode",Json::string(nereidWaveLodModeName(renderer.nereidOpticsLodDecision().mode)));
+            r.set("nereidOpticsLodRequested",Json::fromBool(renderer.nereidOpticsLodDecision().requestProgram));
+            r.set("nereidOpticsLodReason",Json::string(nereidWaveLodReasonName(renderer.nereidOpticsLodDecision().reason)));
+            r.set("nereidOpticsLodStatus",Json::string(renderer.nereidOpticsLodStatusName()));
+            r.set("cpuCaptureBeginMs",sectionMs("main.captureBegin"));
+            r.set("cpuCaptureReplayMs",sectionMs("main.captureReplay"));
+            r.set("cpuCaptureRestoreMs",sectionMs("main.captureRestore"));
+            r.set("cpuCaptureSsrModelsMs",sectionMs("main.captureSsrModels"));
+            r.set("cpuOpaqueMeshesMs",sectionMs("main.opaqueMeshes"));
+            r.set("cpuTransparentMeshesMs",sectionMs("main.transparentMeshes"));
             if(config.has("macroMode")){
                 const auto& tiers=renderer.macroDetailDraws();
                 Json detail=Json::array();
@@ -2099,8 +2335,19 @@ struct Bench {
                 const auto& wd=water.scene().drawStats();const auto& ws=water.scene().stats();
                 r.set("nereidWaterDraws",Json::number(int64_t(wd.draws)));
                 r.set("nereidWaterTriangles",Json::number(int64_t(wd.triangles)));
+                r.set("nereidRippleQueries",Json::number(int64_t(wd.rippleQueries)));
+                r.set("nereidRippleDeferredQueries",Json::number(int64_t(wd.rippleDeferredQueries)));
+                r.set("nereidRippleInspected",Json::number(int64_t(wd.rippleInspected)));
+                r.set("nereidRippleCandidates",Json::number(int64_t(wd.rippleCandidates)));
+                r.set("nereidRippleSelected",Json::number(int64_t(wd.rippleSelected)));
+                r.set("nereidRippleIndexedQueries",Json::number(int64_t(wd.rippleIndexedQueries)));
+                r.set("nereidRippleIndexRebuilds",Json::number(int64_t(wd.rippleIndexRebuilds)));
                 r.set("nereidWaterResident",Json::number(int64_t(ws.resident)));
                 r.set("nereidWaterUploads",Json::number(int64_t(ws.uploadsAttempted)));
+                r.set("nereidDiscGeomorphUploads",Json::number(int64_t(ws.discGeomorphUploads)));
+                r.set("nereidDiscGpuMorphSteps",Json::number(int64_t(ws.discGpuMorphSteps)));
+                r.set("nereidOceanFollowResidents",Json::number(int64_t(ws.oceanFollowResidents)));
+                r.set("nereidOceanFollowMeshUploads",Json::number(int64_t(ws.oceanFollowMeshUploads)));
             }
             if(options.benchmarkTour){
                 Json eye=Json::array();
@@ -2112,7 +2359,13 @@ struct Bench {
             rows.push(std::move(r));
         }
         if(view<int(cameras.size())) {
-            if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
+            // Dual water validation: the last warmup frame repeats (at most 600 times) until the dual
+            // fresh-reflection pipeline is compiled, so the measured transition never sees a
+            // first-use compile; the device's own warm-up cost stays visible in the report.
+            const bool holdForDual=options.nereidGovernorValidation=="dual"&&frame==options.warmup-1&&
+                !renderer.nereidDualReflectionWarm()&&dualWarmHold<600;
+            if(holdForDual)++dualWarmHold;
+            else if(options.videoDir.empty()||frame<options.warmup||videoFrames>frame-options.warmup)++frame;
             if(options.previewSeconds>0&&!options.benchmarkTour ? previewTime>=options.previewSeconds : frame==options.warmup+options.samples){++view;frame=0;}
         }
         else if((tags.empty()&&(options.capture.empty()||captured)&&!eachPending)||++drain>120) {
@@ -2132,7 +2385,7 @@ struct Bench {
         terra.release(d);
 #endif   // closed while loading: joins the worker steps before their inputs go away
         if(options.macroReview){reviewFly.clear();platform::setPointerLock(false);}
-        if(!options.captureSequence.empty()&&(sequenceCaptures!=16||sequencePending))fail("incomplete validation sequence; increase samples");
+        if(!options.captureSequence.empty()&&(sequenceCaptures!=sequenceCaptureLimit()||sequencePending))fail("incomplete validation sequence; increase samples");
         if(!options.captureSequence.empty()||!options.videoDir.empty())d.setScreenReadable(false);
         if(!options.videoDir.empty())report.set("videoFrames",Json::number(int64_t(videoFrames)));
         poll(d);

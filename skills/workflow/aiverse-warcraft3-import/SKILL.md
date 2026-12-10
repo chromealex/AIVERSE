@@ -20,6 +20,8 @@ Read `docs/warcraft3-import.md`, `tools/importers/warcraft3/import.py`, `tools/i
 5. To add the decoded heightfield as a preview to an **existing** AIVERSE project, run `python3 tools/importers/warcraft3/install_map.py --project /path/to/project --imported /path/to/project/content/Warcraft3/<map>`. The installer refuses overwrites.
 6. Confirm the imported map in Studio Assets and open the preview. Respect Warcraft Z-up to AIVERSE Y-up conversion exactly once.
 
+For native installation use `cli.py` or `install_scene.py --dry-run` with `--native-world` for NEREID, WPM and explicit unit health/speed. Pass `--type-map` to reuse native rules for trees and units. Inspect boundCount, unresolved and nativeWorld before installation. Never invent a resource type or truncate an over-budget shoreline.
+
 ## Validation and limits
 
 Run `python3 -m unittest discover -s tests/tools -p 'test_warcraft3*.py' -v`. Test a real licensed MPQ with StormLib separately; synthetic tests alone do not prove real archive support. No automatic terrain material parity, JASS/Lua execution, Warcraft gameplay, complete CASC decoding or arbitrary unknown MPQ name enumeration is implied. Check the latest stage notes in `docs/warcraft3-import.md` before extending formats.

@@ -131,6 +131,7 @@ struct PoolRecoveryEffect {
     InstanceParameterTable named;
     std::array<float,8> defaults{};
     DataInterfaceBindings dataBindings{};
+    Json authoredGraph,graphOverrides; // optional bounded authoring provenance
 };
 struct PoolRecoveryManifest {
     PoolWorldBudgets budgets{};
@@ -180,6 +181,40 @@ struct PoolWorldStats {
     size_t sharedSdfPayloadBytes=0,sdfAtlasBytes=0,sdfAtlasPages=0;
 };
 
+inline constexpr size_t kLivePrivateProgramLimit=4;
+inline constexpr bool canAddLiveProgramGeneration(size_t prior,bool current)noexcept{
+    return prior<kLivePrivateProgramLimit&&prior+size_t(current)<kLivePrivateProgramLimit;
+}
+// The original shared group plus bounded private generations form one
+// logical appearance owner. Group slots are unique within this set.
+struct LiveProgramGroupSet {
+    std::array<size_t,kLivePrivateProgramLimit+1> slots{};
+    size_t count=0;
+    bool add(size_t index)noexcept{
+        if(count>=slots.size()||contains(index))return false;
+        slots[count++]=index;return true;
+    }
+    bool contains(size_t index)const noexcept{
+        for(size_t i=0;i<count;++i)if(slots[i]==index)return true;
+        return false;
+    }
+    template<class Accepted> bool all(Accepted accepted)const{
+        if(!count)return false;
+        for(size_t i=0;i<count;++i)if(!accepted(slots[i]))return false;
+        return true;
+    }
+};
+struct LivePoolProgramTarget {
+    uint64_t publication=0,version=0;
+    Json program;
+    std::string name;
+};
+struct LivePoolGraphTarget {
+    uint64_t publication=0,version=0;
+    Json graph,overrides,program;
+    bool graphIsBase=false; // program-only migration changed compiled program
+    std::string name;
+};
 class GpuPoolWorld final {
 public:
     GpuPoolWorld() = default;
@@ -262,6 +297,23 @@ public:
     bool step(float dt);
     void draw(const fx::FxFog& fog = {},render::Renderer3D* renderer=nullptr);
     void endPresentationFrame();
+    std::vector<fx::LiveFxTarget> liveAppearanceTargets(size_t limit=24) const;
+    std::optional<fx::LiveFxTarget> liveAppearanceTarget(uint64_t publication) const;
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value);
+    std::vector<fx::LiveGraphEmissionTarget> liveEmissionTargets(size_t limit=24)const;
+    std::optional<fx::LiveGraphEmissionTarget> liveEmissionTarget(uint64_t publication)const;
+    bool publishLiveEmission(uint64_t publication,uint64_t version,const fx::LiveGraphEmission& value);
+    std::vector<LivePoolProgramTarget> liveProgramTargets(size_t limit=8)const;
+    std::optional<LivePoolProgramTarget> liveProgramTarget(uint64_t publication)const;
+    bool publishLiveProgram(uint64_t publication,uint64_t version,const Json& program);
+    bool rollbackLiveProgram(uint64_t publication,uint64_t version);
+    std::vector<LivePoolGraphTarget> liveGraphTargets(size_t limit=2)const;
+    std::optional<LivePoolGraphTarget> liveGraphTarget(uint64_t publication)const;
+    bool publishLiveGraph(uint64_t publication,uint64_t version,const Json& graph,const Json& overrides);
+    // Replay the already-published view/record stream, without opening a
+    // normal frame, ticking sources, flushing children or stepping compute.
+    bool drawPrepared(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr);
+    bool liveAppearanceFrameReady() const noexcept;
 
     // Scene-level visual rollback reset; clears ALL effects registered to
     // this pool, not a single GPU birth. Do not invoke mid-encoder.
@@ -344,6 +396,18 @@ private:
         float accumulatedRate=0, accumulatedDistance=0, elapsed=0;
         std::vector<fx::FxHandle> cpuHandles;
         size_t cpuHandlePruneAt=64; // amortized pruning of finished handles
+        fx::LiveGpuFxAppearanceState appearance;
+        bool emitted=false,appearancePending=false;
+        bool emissionConfigured=false;
+        uint64_t emissionVersion=1;
+        std::optional<fx::LiveGraphEmission> emissionOverride;
+        // Original shared group plus bounded private immutable generations.
+        // Only migrationGroup receives births. Prior groups drain in place.
+        std::optional<size_t> migrationGroup;
+        std::vector<size_t> priorProgramGroups;
+        uint64_t programVersion=1;
+        bool migrationStarted=false; // rollback closes on first normal frame
+        std::array<float,8> rollbackProgramValues{};
     };
     struct Group {
         std::string key;
@@ -359,7 +423,21 @@ private:
         bool live() const {return particles && !retired;}
         std::string collisionChild{};
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
+        bool privateProgram=false;
+        Json programSource{};
+        std::optional<PoolRecoveryEffect> privateDefinition{};
+        uint32_t drainProofFrames=0;
     };
+    static std::optional<LiveProgramGroupSet> appearanceGroups(const Source& source)noexcept;
+    static bool sourceOwnsGroup(const Source& source,size_t index)noexcept;
+    std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
+    std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;
+    std::optional<LivePoolProgramTarget> programTarget(const Source& source)const;
+    std::optional<LivePoolGraphTarget> graphTarget(const Source& source)const;
+    const PoolRecoveryEffect* currentProgramDefinition(const Source& source)const;
+    bool migrationEligible(const Source& source)const;
+    bool publishSuccessor(Source& source,uint64_t version,PoolRecoveryEffect next,const std::array<float,8>& values);
+    bool drawPublishedGroups(const fx::FxFog& fog);
     void retireUnusedGroups();
     bool defineCompiled(const std::string& name,const fx::EffectDef& effect,
                         const GraphRuntimeOptions& options,
@@ -371,7 +449,8 @@ private:
     bool burstImpl(const std::string& effectName,fx::float3 position,
                    fx::float3 direction,fx::float4 tint,
                    const std::array<float,8>* sourceParams,uint64_t sourceToken,
-                   fx::FxHandle* cpuHandle);
+                   fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride=nullptr,
+                   std::optional<size_t> birthGroup=std::nullopt);
     void tickContinuous(float dt);
     void recountBindings();
     Source* getSource(PoolSourceId source);

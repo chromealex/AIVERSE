@@ -101,7 +101,8 @@ inline bool compile(const Json& graph, const Json& inputs, Material& output,
     std::array<uint32_t,4> mapping{};
     if(!decodeSources(inputs,mapping,reason,allowBirthRandom))return false;
     try {
-        render::graph::Program compiled=render::graph::compile(graph,"particle");
+        // This cross-backend contract bounds both generated source sizes.
+        render::graph::Program compiled=render::graph::compile(graph,"particle",render::graph::SourceTarget::Both);
         if(!compiled.textures.empty() || !compiled.vertexMsl.empty() ||
            !compiled.vertexGlsl.empty() || compiled.samples>1 ||
            compiled.msl.size()>16384 || compiled.glsl.size()>16384 ||
@@ -122,14 +123,22 @@ inline bool compile(const Json& graph, const Json& inputs, Material& output,
 // Full shader source generated exclusively from trusted templates and
 // render::graph::Program, never by string interpolation of raw user code.
 struct Shaders {std::string glslVertex,glslFragment,msl;};
-inline Shaders makeShaders(const Material& material) {
+inline Shaders makeShaders(const Material& material,bool sourceTint=false) {
     Shaders s;
     s.glslVertex=R"GLSL(
-layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_fog; vec4 u_camPos; vec4 u_params; };
+layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_fog; vec4 u_camPos; vec4 u_params;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ vec4 u_right,u_up,u_sourceKeys[16],u_sourceTints[16];
+#endif
+};
 layout(location=0) in vec3 a_pos;
 layout(location=1) in vec2 a_uv;
 layout(location=2) in vec4 a_col;
 layout(location=3) in vec4 a_graph;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+layout(location=4) in highp vec4 a_owner;
+flat out highp vec4 v_liveTint;
+#endif
 out mediump vec2 v_uv;
 out lowp vec4 v_col;
 out highp vec4 v_graph;
@@ -142,11 +151,22 @@ void main(){
     c.rgb=mix(c.rgb,mix(u_fog.rgb*mix(1.0,c.a,u_params.y),vec3(1.0),u_params.z),f*(1.0-u_params.x));
     c.a*=1.0-f*u_params.x;
     v_col=c;v_uv=a_uv;v_graph=a_graph;v_world=a_pos;v_clip=gl_Position;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+    v_liveTint=vec4(1.0);
+    for(int i=0;i<min(int(u_params.w),16);++i)if(all(equal(a_owner,u_sourceKeys[i]))){v_liveTint=u_sourceTints[i];break;}
+#endif
 }
 )GLSL";
     s.glslFragment=R"GLSL(
 precision highp float;
-layout(std140) uniform U0 { highp mat4 u_viewProj; highp vec4 u_fog; highp vec4 u_camPos; highp vec4 u_params; };
+layout(std140) uniform U0 { highp mat4 u_viewProj; highp vec4 u_fog; highp vec4 u_camPos; highp vec4 u_params;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ highp vec4 u_right,u_up,u_sourceKeys[16],u_sourceTints[16];
+#endif
+};
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+flat in highp vec4 v_liveTint;
+#endif
 uniform lowp sampler2D tex0;
 in mediump vec2 v_uv;
 in lowp vec4 v_col;
@@ -163,16 +183,30 @@ void main(){
     vec4 sg_input=texture(tex0,v_uv)*v_col;
 )GLSL";
     s.glslFragment+=material.compiled.glsl;
-    s.glslFragment+="o_color="+material.compiled.outputs.at("color")+";\n}\n";
+    s.glslFragment+="o_color="+material.compiled.outputs.at("color")+";\n";
+    if(sourceTint)s.glslFragment+="o_color*=v_liveTint;\n";
+    s.glslFragment+="}\n";
 
     s.msl=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
-struct U0 {float4x4 viewProj; float4 fog; float4 camPos; float4 params;};
+struct U0 {float4x4 viewProj; float4 fog; float4 camPos; float4 params;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ float4 right,up,sourceKeys[16],sourceTints[16];
+#endif
+};
 struct VIn {float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]];
-            float4 col [[attribute(2)]]; float4 graph [[attribute(3)]];};
+            float4 col [[attribute(2)]]; float4 graph [[attribute(3)]];
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ float4 owner [[attribute(4)]];
+#endif
+};
 struct VOut {float4 pos [[position]];float2 uv;half4 col;
-             float4 graph;float3 world;float4 clip;};
+             float4 graph;float3 world;float4 clip;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+ float4 liveTint [[flat]];
+#endif
+};
 vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]) {
     VOut o;
     o.pos=u.viewProj*float4(in.pos,1.0);
@@ -182,6 +216,10 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]) {
     c.a*=1.0-f*u.params.x;
     o.col=half4(c);o.uv=in.uv;o.graph=in.graph;
     o.world=in.pos;o.clip=o.pos;
+#ifdef SPECTRA_EXPANDED_SOURCE_TOKENS
+    o.liveTint=float4(1.0f);
+    for(uint i=0u;i<min(uint(u.params.w),16u);++i)if(all(in.owner==u.sourceKeys[i])){o.liveTint=u.sourceTints[i];break;}
+#endif
     return o;
 }
 #define SG_SAMPLE(uv) float4(tex0.sample(s0,uv))
@@ -194,7 +232,11 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     float4 sg_input=float4(tex0.sample(s0,in.uv)*in.col);
 )MSL";
     s.msl+=material.compiled.msl;
-    s.msl+="return half4("+material.compiled.outputs.at("color")+");\n}\n";
+    s.msl+="return half4(("+material.compiled.outputs.at("color")+")"+(sourceTint?"*in.liveTint":"")+");\n}\n";
+    if(sourceTint){
+        const std::string define="#define SPECTRA_EXPANDED_SOURCE_TOKENS 1\n";
+        s.glslVertex=define+s.glslVertex;s.glslFragment=define+s.glslFragment;s.msl=define+s.msl;
+    }
     return s;
 }
 } // namespace aiverse::spectra::gpu_material

@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "id": "lens-openxr",
+  "owner": "LENS",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/camera-system.md",
+    "docs/devlog/systems.json",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/WglWindow.h",
+    "engine/render/OpenXrStereo.cpp",
+    "engine/render/OpenXrStereo.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Source in main: engine/render/OpenXrStereo.{h,cpp}, engine/gfx/gl/WglWindow.h and GfxGL.cpp behind optional AIVERSE_OPENXR (default OFF). The Win32 GL host owns the XR session, spaces and colour swapchains; the callback supplies resolved RGBA8 LENS targets for one presentation epoch. Never linked against the Khronos loader or run; no depth layer, touch input or headset validation.",
+      "evidence": [
+        "docs/agent-handoffs/lens-openxr-initial.md",
+        "docs/agent-handoffs/lens-openxr-2026-12-04.md",
+        "engine/render/OpenXrStereo.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Ownership as described in the handoff (host owns session and swapchains, LENS supplies targets, composition at predicted display time). No architecture review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/lens-openxr-initial.md",
+        "docs/agent-handoffs/lens-openxr-2026-12-04.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "render::OpenXrStereo is created from a GL33 device on its owner thread (docs/camera-system.md). No native test exercises it.",
+      "evidence": [
+        "docs/camera-system.md",
+        "engine/render/OpenXrStereo.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Integration lists aiverse-lens-native, but that skill does not mention OpenXR; not updated.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP surface implemented or verified.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No Studio workflow implemented or verified.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector surface implemented or verified.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Handoff names no saved state; not verified.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "No graph integration implemented or verified.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No frame timing, headset or memory measurement.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Windows GL33 host only. roadmap-windows-qa handoff (head fadd8d058): after declaring IUnknown, x86_64-w64-mingw32-g++ -c compiled OpenXrStereo.cpp and GfxGL.cpp against OpenXR 1.1.49. Compile only; no full Windows link, device runtime or headset. No MSVC build. Other platforms unsupported.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Optional Khronos OpenXR SDK and loader (AIVERSE_OPENXR, default OFF). feature-policy requires [] is unreviewed.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "No headless path implemented or verified.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "No example project.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\"",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/lens-openxr-initial.md",
+        "docs/agent-handoffs/lens-openxr-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/camera-system.md section \"OpenXR stereo on Windows\" documents -DAIVERSE_OPENXR=ON and owner-thread creation from a GL33 device.",
+      "evidence": [
+        "docs/camera-system.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No screenshots, headset capture or web demo.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-lens-native"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

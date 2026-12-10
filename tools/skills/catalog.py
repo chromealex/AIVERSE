@@ -138,6 +138,7 @@ WORKFLOWS=[
  ('aiverse-view','Genre-independent scene View: appearance, layers, visibility, packets and rendering adapters','docs/view.md'),
  ('aiverse-game-screens','Game screens and HUD with RmlUi and Lua, validation, phone previews','docs/ui-scripting.md'),
  ('aiverse-release-build','Platform packaging: branding, toolchains, size estimate, build and status','docs/overview.md'),
+ ('aiverse-markup-bridge','MARKUP Send to Agent from a Debug build via the Agent Bridge on the user\'s computer: network limits, start, pairing, feedback, LivePatch proposals, accept/rollback, wake-up, troubleshooting','docs/agent-bridge.md'),
  ('aiverse-port-game','Port Unity or Godot projects: scan, import, resolve report items, verify','docs/engine-import.md'),
  ('aiverse-agent-branch','Agent branch and worktree workflow: merge main, area, builds, commits','AGENTS.md'),
  ('aiverse-main-merge','MAIN merge of agent branches with full test and checksum gates','AGENTS.md'),
@@ -179,7 +180,7 @@ WORKFLOWS=[
  ('aiverse-paint-layers','View Lua render-texture canvases and ground paint layers','docs/render-texture.md'),
  ('aiverse-script-hud','Data-only HUD bindings: scriptHud panels, world counters, entity actions','docs/script-hud.md'),
  ('aiverse-controls','Client gamepad and region swipe controls in game.json','docs/gamepad.md'),
- ('aiverse-editor-extension','Dockable HTML5 Studio panels, project Lua extensions and Hierarchy grouping','apps/studio-web/src/panels/StudioPanelRenderer.tsx'),
+ ('aiverse-editor-extension','Dockable HTML5 Studio panels, project Lua extensions, independent native preview viewports and Hierarchy grouping','apps/studio-web/src/panels/StudioPanelRenderer.tsx'),
  ('aiverse-modeling','In-engine model, rig and animation authoring through MCP and editor windows','docs/modeling.md'),
  ('aiverse-bunkerwars-skills','Convert Bunker Wars energy skills into rules player abilities','docs/bunkerwars-skills.md'),
  ('aiverse-flow-economy-warfare','Flow-economy wars: radar, jammers, reclaim, stockpiles and interceptors, wind, attack runs, TA import','docs/game-format.md'),
@@ -257,7 +258,7 @@ WORKFLOW_ALIASES={
  'aiverse-paint-layers':'render texture canvas paint trail mask decal холст рисован след маск',
  'aiverse-script-hud':'hud panel counter label binding entity action худ панел счётчик подпис кнопк',
  'aiverse-controls':'gamepad controller joystick swipe region controls геймпад джойстик свайп управлен',
- 'aiverse-editor-extension':'editor window html5 studio dock panel lua hierarchy inspector details редактор окно иерарх инспектор',
+ 'aiverse-editor-extension':'editor window html5 studio dock panel lua hierarchy inspector details редактор окно иерарх инспектор preview viewport preview3d independent offscreen picking native camera sdk MCP session превью вьюпорт независимая камера выбор объект',
  'aiverse-modeling':'modeling mesh model rig weights animation lod моделирован меш модел риг анимац',
  'aiverse-bunkerwars-skills':'bunker wars mushroom energy skills converter бункер скилл энерг конвертер',
  'aiverse-flow-economy-warfare':'total annihilation ta flow radar sonar jammer stealth submarine reclaim repair assist patrol nuke anti-nuke stockpile intercept wind tidal geothermal bomber self-destruct hpi радар сонар глушилк стелс подлодк разбор ремонт помощь патрул ядерк противоракет накоплен перехват ветер прилив геотерм бомбардировщ самоуничтож',
@@ -285,6 +286,7 @@ WORKFLOW_ALIASES={
  'aiverse-view':'view scene appearance packet visibility frustum layers universal genre independent отображение сцена видимость',
  'aiverse-game-screens':'ui screen menu hud shop rml интерфейс экран меню худ магазин',
  'aiverse-release-build':'build release platform android ios web windows macos linux package сборк релиз платформ',
+ 'aiverse-markup-bridge':'markup bug report screenshot send agent bridge pairing livepatch proposal debug lan wifi feedback разметк баг отчёт скриншот агент мост сопряжен отладк',
  'aiverse-port-game':'port import unity godot перенос импорт порт',
  'aiverse-agent-branch':'agent branch worktree commit merge агент ветк коммит',
  'aiverse-main-merge':'main merge integrate checksums мердж слияни интеграц',
@@ -313,7 +315,7 @@ def skill_path(skill):
 
 # Recipes that reuse existing engine owners, not independent CMake packages.
 SHARED_RECIPES = [
-    ('aiverse-spatial','Generic integer spatial grids, hashes, BVH and trees','libraries/include/aiverselib/algorithms/Spatial.h','tools',[],[]),
+    ('aiverse-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/Spatial.h','tools',[],[]),
     ("aiverse-building-alien-civilization", "Alien Civilization setting: neutral building massing, architectural grammar, decorations, PBR material maps", "engine/assets/building-styles/alien-civilization.json", "presentation", ["aiverse-building-style"], ["building","architecture","alien-civilization","texture","PBR","facade","style","здание","сеттинг"]),
     ("aiverse-building-ancient-civilizations", "Ancient Civilizations portable building grammar, authored material PBR texture patterns and facade decorations", "engine/assets/building-styles/ancient-civilizations.json", "presentation", ["aiverse-building-style"], ["building","ancient-civilizations","architecture","facade","materials","PBR","surface","texture","сеттинг","здание"]),
     ("aiverse-building-asian-historical", "Asian Historical procedural architectural forms, 128x128 PBR surface textures, material palettes and decorations", "engine/assets/building-styles/asian-historical.json", "presentation", ["aiverse-building-style"], ["building","asian-historical","architecture","style","PBR","surface","texture","decor","здание","сеттинг"]),
@@ -326,7 +328,9 @@ SHARED_RECIPES = [
     ("aiverse-building-solarpunk", "Solarpunk procedural architectural forms, 128x128 PBR surface textures, material palettes and decorations", "engine/assets/building-styles/solarpunk.json", "presentation", ["aiverse-building-style"], ["building","solarpunk","architecture","style","PBR","surface","texture","decor","здание","сеттинг"]),
     ("aiverse-building-steampunk", "Steampunk building architecture grammar, deterministic PBR maps, materials, decorations and neutral structural silhouettes", "engine/assets/building-styles/steampunk.json", "presentation", ["aiverse-building-style"], ["buildings","architecture","steampunk","procedural","materials","PBR","textures","decor","здания","архитектура"]),
     ("aiverse-building-underwater", "Underwater procedural architectural forms, 128x128 PBR surface textures, material palettes and decorations", "engine/assets/building-styles/underwater.json", "presentation", ["aiverse-building-style"], ["building","underwater","architecture","style","PBR","surface","texture","decor","здание","сеттинг"]),
+    ("aiverse-building-modules", "Runtime open/close/toggle with speed of building doors, gates, operable windows and sliding roof as deterministic ECS state with collision, navigation, saves, replay and gameplay/AI events", "engine/buildings/BuildingModuleRuntime.h", "simulation", ["aiverse-building-style"], ["building","door","gate","window","roof","open","close","toggle","runtime","дверь","ворота","окно","крыша","открыть","закрыть"]),
     ("aiverse-persistent-world", "Durable world ledger WAL, checkpoints, recovery, retention and backup forks", "engine/world/PersistentWorldSession.h", "simulation", [], ["persistence","wal","checkpoint","recovery","backup","world fork","сохранение","восстановление"]),
+    ("aiverse-haptics", "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile", "engine/platform/Haptics.h", "presentation", [], ["haptic","haptics","vibration","rumble","force feedback","vibrate","gamepad","controller","phone","taptic","вибрация","тактильные","отдача"]),
     ("aiverse-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),
 ]
 

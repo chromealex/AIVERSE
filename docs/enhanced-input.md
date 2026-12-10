@@ -433,6 +433,16 @@ The project Input Actions editor and FPS F10 Settings each expose Allow duplicat
 
 `engine/platform/EnhancedInputUserProfiles.h` exposes `UserProfiles` for any local user ID. It saves validated, atomic profile overrides per project and player, including both mappings changed by Swap. `load` applies them transactionally, `rebind` persists and commits atomically, and `reset(userId,system,projectDefaults)` restores the project binding scheme without editing it. Player 0 uses the original FPS profile filename for compatibility; other local users receive separate `-user-<id>` files. FPS F10 Settings now uses this shared service and includes Restore project defaults.
 
+### Haptic preference in the profile
+
+The profile carries the player's vibration preference as an optional `"haptics"` object
+(`{"enabled": true, "strength": 1, "gamepad": true, "phone": true}`, strength 0..2;
+`engine/platform/HapticsData.h` `Settings`). Profiles without it load unchanged and are written back without
+it; an invalid value rejects the whole profile like any other field. `UserProfiles::setHaptics(user, settings)`
+saves it, `hapticSettings(user)` reads it (defaults when absent) and `reset` keeps it, because it is a
+preference, not a binding. Output devices and rules are in [docs/haptics.md](haptics.md); FPS F10 Settings
+shows Vibration, Gamepad, Phone and strength.
+
 ### RTS camera gesture Actions
 
 Default `RTS.Gestures` context maps touch slot-zero relative drag to `CameraTouchDrag` Axis2D, two-finger centroid motion to `CameraTouchPan` Axis2D and two-finger pinch to `CameraPinch` Axis1D. The RTS client now uses these semantic values for camera pan/zoom while preserving terrain-ground projection and existing touch-selection behavior. Scale the values through authored Action modifiers rather than rebuilding the device gesture algorithm. Projects with older complete custom input assets retain the previous raw-delta fallback.
@@ -469,6 +479,45 @@ The default RTS preset now includes two additional optional contexts: `RTS.Plane
 
 Chord/NotChord presence checks use a preview of active mapping values in normal context-priority order. A control consumed by an earlier active context cannot also act as a lower-priority chord modifier; mapping/Action modifiers and typed dimensions are applied before determining whether the referenced Action is actuated. This preview does not independently evaluate recursive chained trigger dependencies.
 
+
+## Voice commands (Stage 66)
+
+Spoken commands are ordinary InputFlow controls. `engine/platform/input/VoiceInput.h` (also exported from
+`InputFlowCore.h`) adds `Device::Voice`, a `VoiceGrammar` and a `VoiceInput` bridge. A platform recognizer (OS speech
+service, browser, phone) delivers text; InputFlow never records audio.
+
+```cpp
+namespace ei = aiverse::lib::gameplay::inputflow;
+ei::VoiceGrammar grammar;
+grammar.add({7, "stock_use", {"use {qty:number} {item:text}", "списать {qty:number} {item:text}"}});
+grammar.add({8, "call_nurse", {"call nurse", "вызвать медсестру"}});
+context.bind("UseStock", {ei::Device::Voice, 7, 0});         // code = command id, deviceIndex = local user
+ei::VoiceInput voice(input, grammar, 0.6f /*min confidence*/, 0 /*local user*/);
+// Recognizer callback:
+voice.heard(text, confidence, isFinal);   // Matched / NoMatch / Partial / LowConfidence
+voice.unavailable();                      // microphone missing or denied: nothing fires
+voice.canceled();                         // user aborted: a pending voice pulse is dropped
+// When "UseStock" is Triggered, its value is the first number slot (3 for "use 3 gloves") and the slots are in
+// voice.last(7)->slots ("qty" = "3", "item" = "gloves").
+```
+
+- Patterns: literal words and slots `{name:number}`, `{name:word}`, `{name:text}` (text must be last, takes the
+  rest). The whole utterance must match. Commands are tried in registration order.
+- Normalization: lower case for ASCII and Cyrillic, `ё` → `е`, punctuation becomes spaces. Numbers: digits, English
+  and Russian number words 0–99 (`twenty one`, `двадцать пять`, `две`).
+- A match injects a one-frame pulse (like the mouse wheel) with the number slot as value, so Actions, contexts,
+  priorities, consumption, triggers and rebinding work unchanged. Partial results, low confidence, an unavailable
+  microphone and a canceled utterance never reach InputFlow.
+- JSON assets: `{"device": "voice", "code": <command id>, "deviceIndex": 0..3}`; string codes are refused because
+  command names live in the grammar, not in the control.
+- Voice is presentation input: confirm risky actions (for example a stock write-off) in the UI before sending a
+  Command; never feed recognized text to ECS.
+- Studio panels (Stage 67): `createPanelVoice(invoke, {panel, viewport, onEvents})` from `studio-ui`;
+  `grammar([{id, name, patterns}])` once, then push-to-talk `start(language)` / `stop()` / `cancel()`. The native host
+  (`studio.panelInput.voice`) runs the OS recognizer (`apps/editor/EditorSpeech.h`, macOS `SFSpeechRecognizer`; other
+  systems report `supported:false`) for one focused panel at a time and returns only InputFlow `voice` events
+  (`name`, `amount` = number slot, `slots`). Focus loss or another owner cancels. Not yet: Android/iOS/Windows
+  recognizers and a push-to-talk key preset.
 
 ## Canonical InputFlow native API
 
@@ -509,3 +558,28 @@ CI is displayed as **AIVerse InputFlow targeted checks**, but the
 existing test target names remain unchanged for test-runner compatibility.
 
 **Canonical implementation types:** `aiverse::lib::gameplay::inputflow::InputFlow`, `aiverse::platform::InputFlowAdapter`, and `aiverse::platform::InputFlowUsers` are now the actual C++ class names. The older `enhanced::InputSystem`, `platform::EnhancedInputAdapter` and `platform::EnhancedInputUsers` remain type aliases for source compatibility. Headers and other host integration paths are not renamed to avoid disrupting existing projects.
+
+## 2D Studio Web panels (`studio.panelInput`)
+
+Plans, schematics and site maps drawn in HTML or SVG by Studio or by an installed package use one shared
+native owner, `apps/studio-native/StudioPanelInput.h`. The browser side, `createPanelInput` from the Studio UI
+library (`apps/studio-web/src/ui/panelInput.ts`, imported as `studio-ui`), only captures pointer, wheel and key
+codes on one element, converts the position to element pixels and forwards batches of at most 64 samples to the
+host method `studio.panelInput {panel, viewport, samples}`. The host keeps one InputFlow per
+(WebView, panel, viewport), at most 64 owners, and returns resolved events in order:
+
+| Event | InputFlow source (context `PanelControls`) |
+|---|---|
+| `select` | Primary press and release within 4 px |
+| `dragStart`, `drag`, `dragEnd` | Primary held beyond 4 px; `dragStart` reports the press point, `drag` the delta |
+| `dragCancel` | Cancel action, Secondary or Middle during a drag, focus or capture loss |
+| `pan` | Middle chord with pointer motion |
+| `zoom` | Wheel, with the pointer position |
+| `hover` | Motion without buttons (coalesced per batch) |
+| `rotate`, `delete`, `cancel` | Rebindable keys (mapping IDs 101–104: R, Delete, Backspace, Escape) or Secondary release; Rotate and Delete do not fire while Command (Ctrl or Cmd) is held |
+| `undo`, `redo` | Command+Z, Command+Shift+Z or Command+Y (mapping IDs 105–107, fixed in Stage 2) |
+
+Every event carries `shift` when a Shift key is held. A blurred WebView or a `{cancel:true}` sample cancels
+the gesture. `studio.panelInput.get` and `studio.panelInput.set {keys:[4 DOM codes]}` read and write the user
+profile `studio-panel-input.json` beside the preview profile; changes apply to open panels and cancel held
+gestures. Panels map events to their own document edits; they never interpret physical buttons or keys.

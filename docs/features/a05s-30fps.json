@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "id": "a05s-30fps",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClientMatch.cpp",
+    "docs/agent-handoffs/a05s-30fps-initial.md",
+    "docs/agent-handoffs/a05s-30fps-stage3.md",
+    "docs/agent-handoffs/a05s-30fps-stage4.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/lighting.md",
+    "docs/features/a05s-30fps.json",
+    "docs/nereid/ocean-lod.md",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkDraw.cpp",
+    "engine/platform/Platform.h",
+    "engine/platform/PlatformCommon.cpp",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "engine/render/NereidMobileLite.h",
+    "engine/render/QualityGovernor.cpp",
+    "engine/render/QualityGovernor.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Shaders.h",
+    "tests/render/nereid_gles_parity.cpp",
+    "tests/render/nereid_mobile_lite.cpp",
+    "tests/tests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Device numbers pending.",
+      "evidence": [
+        "engine/render/NereidMobileLite.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Galaxy A05s, 09-terrain-gles-a05s (04 on fix/webgl-terrain-shader-dec05, resolution step on): dry 59.9/59.9 GLES, 59.8 Vulkan; wet 38.7/38.0 GLES, 37.2 Vulkan at 800x360 (governor 2/3), fps30 PASS on every gated 04 row. Before stage 3 Vulkan: dry 22, wet 4.4. 03/05/08/10/11 pending.",
+      "evidence": [
+        "docs/agent-handoffs/a05s-30fps-stage4.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Container (llvmpipe EGL): nereid_gles_parity --mobile-lite PASS (1728 exact images), nereid_mobile_lite PASS. Mac CTest and device not run yet.",
+      "evidence": [
+        "tests/render/nereid_mobile_lite.cpp",
+        "tests/render/nereid_gles_parity.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage handoffs: initial, stage1, stage2, stage2b, stage3 (device evidence pending for stage 2 and 3).",
+      "evidence": [
+        "docs/agent-handoffs/a05s-30fps-stage3.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

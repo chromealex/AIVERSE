@@ -30,6 +30,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     const Json mapRules = applyMapRules(baseRules, map);
     const Json& rulesJson = mapRules.isObject() ? mapRules : baseRules;
     rules_ = loadRules(rulesJson);
+    liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
     // map generation (map "generate" / world body "generate"): deterministic, regenerated identically by every
     // client, the server arbiter and replays ("seed": "match" = the match seed). Maps without it are untouched.
@@ -192,7 +193,12 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (g.surf)   // planets: bodies above the cell threshold (MapHpaSphere.cpp)
         for (auto& t : rules_.types)
             if (t.speed.raw > 0 && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
+    registerLiveEdits(sim);   // before native modules: built-in component fields win
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
+    // rules commands handled in C++ ("native": module id) need that module in nativeModules
+    for (const auto& d : script_->commands())
+        if (!d.native.empty() && !native_.loaded(d.native))
+            throw std::runtime_error("commands." + d.id + ".native: module '" + d.native + "' is not listed in rules nativeModules");
 }
 
 void GameCore::setupMap(Simulation& sim, const Json& map) {
@@ -1318,6 +1324,13 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             break;
         case kCmdGather:
             if (t.gathers.empty()) break;
+            if (cmd.param == kGatherOnceParam) {
+                // Never reinterpret a stale exact-node request as field gather
+                // or an arbitrary Return order.
+                if (!o.target.valid() || !w.has<ResourceStock>(o.target)) break;
+                o.type = OrderType::Gather; o.param = kGatherOnceParam;
+                issue(sim, e, o, queue); break;
+            }
             if (o.target.valid() && w.has<ResourceStock>(o.target)) { o.type = OrderType::Gather; issue(sim, e, o, queue); }
             else if (o.target.valid()) { o.type = OrderType::Return; issue(sim, e, o, queue); }
             else { o.type = OrderType::Gather; o.target = kNullEntity; o.param = -1; issue(sim, e, o, queue); } // field at point
@@ -1546,7 +1559,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (rules_.advancedEffects && (statusFlags(sim, e) & kStLock)) break;   // locked: can't send
             if (native_.has(kHookSend) && !native_.allowSend(*this, sim, e, cmd.target)) break;   // native modules (kHookSend)
             if (!canSend(sim, e, cmd.target)) break;   // authored routes: no route, no send
-            if (rules_.advancedEffects && skillSend(sim, e, cmd.target, cmd.player, cmd.param)) break;   // teleport (SkillObjects.cpp)
+            if (rules_.advancedEffects && skillSend(sim, e, cmd.target, cmd.player)) break;   // teleport (SkillObjects.cpp)
             const int sendable = std::max(0, g->count - t.garrisonKeep);   // State.io: one soldier stays home
             // param < 0: exactly -param units (Bunker Wars MoveUnits counts, agent-bw-ai); else a percent
             int n = cmd.param < 0 ? int(std::min<int64_t>(sendable, -cmd.param))

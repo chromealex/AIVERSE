@@ -8,5 +8,7 @@
 namespace aiverse::editor {
 
 void registerBuildingBridgeOps(Workspace& ws);
+// building_module_simulate / building_module_list (BuildingModuleOps.cpp).
+void registerBuildingModuleOps(Workspace& ws);
 
 } // namespace aiverse::editor

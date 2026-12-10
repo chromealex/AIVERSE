@@ -1,5 +1,7 @@
 #include "apps/studio-native/StudioFacialGpuPreview.h"
 #include "apps/studio-native/StudioHumanCharacterBuild.h"
+#include "engine/character/vivid/HumanWalkPreview.h"
+#include "engine/character/vivid/HumanHairFringe.h"
 #include <chrono>
 #include "apps/studio-native/StudioContentDirectory.h"
 #include <algorithm>
@@ -11,6 +13,45 @@
 
 namespace aiverse::studio {
 namespace fs=std::filesystem;
+
+static render::mat4 portraitTransform(const render::Model& model) {
+    const auto extent=model.boundsMax-model.boundsMin;
+    const auto center=(model.boundsMax+model.boundsMin)*.5f;
+    const float scale=2.f/std::max({extent.x,extent.y,extent.z,.0001f});
+    return render::mat4::scale({scale,scale,scale})*
+           render::mat4::translate({-center.x,-center.y,-center.z});
+}
+
+bool StudioFacialGpuPreview::frameEyes(const render::Model& model,render::Camera& camera,
+                                       const vivid::HumanAppearance* appearance) {
+    int left=model.findNode("VividEye_l"),right=model.findNode("VividEye_r");
+    if(left<0 || right<0) {
+        left=model.findNode("FACIAL_L_Eye");
+        right=model.findNode("FACIAL_R_Eye");
+    }
+    if(size_t(left)>=model.bindWorld.size() || size_t(right)>=model.bindWorld.size())return false;
+    const auto world=portraitTransform(model);
+    // Apply the same body edits as submit(), including leg length and height,
+    // but keep the bind pose independent of the selected clip and gaze.
+    auto nodes=model.bindWorld;
+    if(appearance) {
+        if(nodes.size()!=model.nodes.size())return false;
+        try {vivid::applyHumanBody(model,*appearance,nodes);}
+        catch(const std::invalid_argument&) {return false;}
+    }
+    const auto eye=[&](int i){return world.transformPoint(nodes[i].transformPoint({0,0,0}));};
+    const auto a=eye(left),b=eye(right);
+    const float span=render::length(a-b);
+    // Reject coincident helpers, implausible spacing and unconverted rig axes.
+    // The height of a full-body portrait is two preview units.
+    if(!(span>.035f && span<.16f && std::abs(a.x-b.x)>.85f*span &&
+         render::length(a)<1.6f && render::length(b)<1.6f))return false;
+    camera.target=(a+b)*.5f;
+    camera.target.y-=.2f*span;
+    camera.distance=8.f*span;
+    camera.pitch=0.f;
+    return true;
+}
 
 bool StudioFacialGpuPreview::readProjectFile(
         const fs::path& projectRoot,const std::string& key,
@@ -37,9 +78,15 @@ bool StudioFacialGpuPreview::readProjectFile(
     if(ec || len>128u*1024u*1024u)return false;
     std::ifstream input(cursor,std::ios::binary);
     if(!input)return false;
-    bytes.assign(std::istreambuf_iterator<char>(input),
-                 std::istreambuf_iterator<char>());
-    return bool(input) || input.eof();
+    // Read the known bounded size in one operation. Reject truncated or
+    // concurrently extended resources instead of publishing a partial model.
+    bytes.resize(size_t(len));
+    if(!input.read(bytes.data(),std::streamsize(len)) ||
+       input.peek()!=std::char_traits<char>::eof() || input.bad()) {
+        bytes.clear();
+        return false;
+    }
+    return true;
 }
 
 bool StudioFacialGpuPreview::clear(
@@ -49,7 +96,9 @@ bool StudioFacialGpuPreview::clear(
     facial_.clear();
     animator_.setModel(nullptr);
     pose_.clear();
+    expressionTransition_={};
     nodeWorld_.clear();
+    mouth_={};
     metaRig_={};model_=nullptr;hair_=nullptr;framed_=false;pickSurface_={};pristine_.reset();appliedFace_=Json();appliedLook_=Json();appliedWardrobe_=Json();tryOnRevision_=0;tryOnGuid_.clear();hairKey_.clear();creatorRig_=vivid::RigAuthoring{};
     guid_.clear();projectRoot_.clear();modelKey_.clear();
     pendingSource_.clear();pendingProject_.clear();pendingGuid_.clear();
@@ -151,11 +200,12 @@ bool StudioFacialGpuPreview::sync(
                     facial_.clear();
                 });
             appearanceOnly_=true;facial_=lib::animation::FacialPreviewSession{};
+            mouth_={};
             model_=head;hair_=hair;
             modelKey_="studio-creator-head/"+serial;hairKey_=hair?"studio-creator-hair/"+serial:std::string();
             creatorRig_=creator.rigCorrections();
             animator_.setModel(model_);
-            previewClipBase_=previewBase;activePreviewClip_=-1;
+            previewClipBase_=previewBase;activePreviewClip_=-1;expressionTransition_={};
             projectRoot_=projectRoot;guid_=binding.guid();revision_=binding.revision();
             pendingRevision_=0;pendingGuid_.clear();pendingProject_.clear();
             rejectedRevision_=0;rejectedGuid_.clear();rejectedProject_.clear();rejectedError_.clear();
@@ -238,6 +288,12 @@ bool StudioFacialGpuPreview::sync(
             ikTargets.emplace(name,render::float3{v[0],v[1],v[2]});
         // MetaHuman skeletons get presentation drivers (half/twist, jaw, eyes).
         auto nextRig=vivid::buildMetaHumanRig(*prepared.model);
+        if(binding.face() && binding.face()->isPortraitLibrary()) {
+            vivid::addHumanHairFringes(*prepared.model,[](const render::Material& m){
+                return m.alpha==render::AlphaMode::Mask &&
+                       (m.name=="Hair" || m.name=="Brows" || m.name=="Lashes");
+            });
+        }
         // Pristine CPU copy (no texture pixels) for fast in-place edits.
         std::unique_ptr<render::Model> pristine;
         {
@@ -253,9 +309,24 @@ bool StudioFacialGpuPreview::sync(
             catch(const std::exception&) {} // sculpt reports "pick a face mesh"; preview still shows
         }
         if(binding.appearance())vivid::applyHumanAppearance(*prepared.model,*binding.appearance());
+        if(binding.face() && binding.face()->isPortraitLibrary())
+            vivid::syncHumanHairFringes(prepared.model->materials,vivid::HairCardLayout::FittedQuarterAtlas);
         if(!binding.appearanceOnly() && !newSession.configure(*prepared.model,binding.document(),
                                  binding.scalars(),ikTargets,error))
             throw std::runtime_error(error);
+        // Use the same in-place walk as the VIVID creator. Preserve authored clips.
+        if(binding.face() && binding.face()->isPortraitLibrary() &&
+           binding.appearance() && binding.appearance()->materials.contains("Outfit") &&
+           std::none_of(prepared.model->clips.begin(),prepared.model->clips.end(),
+                        [](const auto& c){return c.name=="vivid_generated_walk";})) {
+            try {
+                prepared.model->clips.push_back(vivid::humanWalkPreviewClip(*prepared.model,{}));
+            } catch(const std::invalid_argument&) {
+                // A partial artist rig can still display authored clips and static poses.
+            }
+        }
+        vivid::ActorMouth nextMouth;
+        nextMouth.bind(*prepared.model);
         const int previewBase=vivid::appendHumanPreviewClips(*prepared.model);
         // CPU decoding/preparation is complete; validate the rig BEFORE any
         // GPU publication. Fresh owner keys preserve last-good on failure.
@@ -279,11 +350,12 @@ bool StudioFacialGpuPreview::sync(
         appliedWardrobe_=binding.wardrobe();
         metaRig_=std::move(nextRig);
         appliedReload_=binding.reloadSerial();
+        mouth_=std::move(nextMouth);
         model_=published;
         modelKey_=key;
         facial_=std::move(newSession);
         animator_.setModel(model_);
-        previewClipBase_=previewBase;activePreviewClip_=-1;
+        previewClipBase_=previewBase;activePreviewClip_=-1;expressionTransition_={};
         projectRoot_=projectRoot;guid_=binding.guid();revision_=binding.revision();
         pendingRevision_=0;pendingSource_.clear();pendingGuid_.clear();pendingProject_.clear();
         rejectedRevision_=0;rejectedGuid_.clear();rejectedProject_.clear();rejectedError_.clear();
@@ -323,12 +395,15 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
             model_->boundsMin=work.boundsMin;model_->boundsMax=work.boundsMax;
             model_->markGeometryChanged();
             renderer.invalidateModelCachesFor(model_);
+            mouth_.bind(work);
             pickSurface_=std::move(nextPick);
             appliedFace_=face;
         }
         if(lookChanged) {
             model_->materials=pristine_->materials;
             if(appearance)vivid::applyHumanAppearance(*model_,*appearance);
+            if(shape && shape->isPortraitLibrary())
+                vivid::syncHumanHairFringes(model_->materials,vivid::HairCardLayout::FittedQuarterAtlas);
             model_->markMaterialChanged();
             renderer.invalidateModelCachesFor(model_);
             appliedLook_=look;
@@ -373,14 +448,19 @@ bool StudioFacialGpuPreview::submit(
     int requestedClip=previewClipBase_+animation.poseIndex()*2+(animation.faceIdle?1:0);
     if(!animation.clip.empty())
         for(size_t i=0;i<model_->clips.size();++i)if(model_->clips[i].name==animation.clip){requestedClip=int(i);break;}
-    if(activePreviewClip_!=requestedClip){vivid::playHumanPreview(animator_,requestedClip,animation.playing);activePreviewClip_=requestedClip;}
+    const bool clipChanged=activePreviewClip_!=requestedClip;
+    if(clipChanged) {
+        vivid::playHumanPreview(animator_,requestedClip,animation.playing);
+        activePreviewClip_=requestedClip;
+        actorHair_.bind(*model_);
+    }
     animator_.setSpeed(0,animation.speed);
     animator_.update(animation.playing?frameDt:0.f);
     animator_.evaluate(pose_); // one parent writer, bind/clip pose once
     if(!appearanceOnly_ && !facial_.apply(*model_,pose_,frameDt,error))
         return false; // FacialControlRig is transactional on failure
-    expressionTime_+=animation.playing?frameDt*animation.speed:0.f;
-    (void)vivid::applyHumanPreviewExpression(*model_,pose_,animation.expression,expressionTime_);
+    const auto& expression=expressionTransition_.sample(animation,frameDt);
+    (void)vivid::applyHumanPreviewExpression(*model_,pose_,expression);
     if(!binding.creatorMode())vivid::applyMetaHumanRig(metaRig_,*model_,pose_);
     render::worldMatrices(*model_,pose_,nodeWorld_);
     if(binding.creatorMode() && !creatorRig_.edits().empty()) {
@@ -396,17 +476,17 @@ bool StudioFacialGpuPreview::submit(
         try {vivid::applyHumanBody(*model_,*binding.appearance(),nodeWorld_);}
         catch(const std::exception& ex){error=ex.what();return false;}
     }
-    const auto a=model_->boundsMin,b=model_->boundsMax;
-    const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-    const float extent=std::max({dx,dy,dz,0.0001f});
-    const float scale=2.f/extent;
-    const render::float3 center{(a.x+b.x)*.5f,(a.y+b.y)*.5f,(a.z+b.z)*.5f};
+    if(!actorHair_.apply(nodeWorld_,clipChanged?1.f/60.f:animation.playing?std::min(frameDt,.05f):0.f)) {
+        error="Invalid animated hair guides or shoulder pose";
+        return false;
+    }
     render::ModelDraw draw;
     draw.model=model_;
     draw.pose=&pose_;
+    if(!binding.compareOriginal() && binding.appearance())
+        draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance());
     draw.nodeWorld=&nodeWorld_;
-    draw.world=render::mat4::scale({scale,scale,scale}) *
-               render::mat4::translate({-center.x,-center.y,-center.z});
+    draw.world=portraitTransform(*model_);
     drawWorld_=draw.world;framed_=true;
     renderer.drawModel(draw); // same native Renderer3D, no fake browser face
     if(binding.creatorMode() && hair_) {

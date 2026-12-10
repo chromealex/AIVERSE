@@ -36,7 +36,9 @@
 namespace aiverse::game {
 
 struct TerrainLook {
-    struct Layer { std::string id, texture, normal; float scale = 4; render::float3 tint{1, 1, 1}; };
+    // stochastic: High tier samples the layer through the shared sub-tile lattice
+    // (render/StochasticTileSampling.h) so sediment/gravel/sand maps show no tile period.
+    struct Layer { std::string id, texture, normal; float scale = 4; render::float3 tint{1, 1, 1}; bool stochastic = false; };
     std::vector<Layer> layers;                 // <= 4 splat layers
     int cellLayer[8] = {0, 0, 0, 0, 0, 0, 0, 0}; // per cell kind (CellKind) -> layer index
     bool hasColor[8] = {};
@@ -176,6 +178,7 @@ public:
     // Water layout shared by the legacy mesh and the NEREID conversion.
     LegacyWaterLayout legacyWaterLayout(const MapGrid& g, bool flatDig) const;
     // Effective water renderer: terrain.water.renderer, overridden by AIVERSE_WATER_RENDERER=legacy|nereid.
+    void setMapWater(const Json& map);
     TerrainLook::WaterRenderer waterRenderer() const;
     // NEREID manifest converted by the last water build; null = legacy mesh (or no water).
     std::shared_ptr<const Json> nereidWaterManifest() const { return nereidWater_; }
@@ -336,6 +339,8 @@ private:
     Lod apron_;
     render::Mesh water_;
     bool waterSheet_ = false, hasWater_ = false;
+    std::shared_ptr<const Json> authoredWater_;
+    uint64_t authoredWaterHash_=0;
     std::shared_ptr<const Json> nereidWater_;   // NEREID conversion of the water layout (renderer "nereid")
     std::string nereidWaterStatus_;
     bool mapSurfaceEnabled_=true;

@@ -21,10 +21,11 @@ struct StudioToolGroup { const char* panel; std::vector<const char*> ops; };
 
 inline const std::vector<StudioToolGroup>& studioToolGroups() {
     static const std::vector<StudioToolGroup> groups = {
-        {"building_generator", {"building_graph_diagnostics"}},
+        {"building_generator", {"building_graph_diagnostics", "building_module_simulate", "building_module_list"}},
+        {"simulation_profiler", {"time_series_preview", "scenario_timeline_preview"}},
         {"feature_readiness", {"feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"}},
         {"terrain", {"terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
-                     "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_detail", "heightmap_import", "heightmap_export"}},
+                     "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_layer_tiling", "terrain_detail", "heightmap_import", "heightmap_export"}},
         {"caverns", {"terraweave_caverns_paint","terraweave_caverns_pick"}},
         {"water", {"water_types", "water_network", "water_set", "water_delete", "water_shores", "water_bake", "nereid_water_state"}},
         {"roads", {"simulation_budget_plan", "road_types", "road_network", "road_add", "road_delete", "road_node_set", "road_edge_set", "road_split",
@@ -37,6 +38,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"effects", {"fx_list", "fx_templates", "fx_get", "fx_set", "fx_bind", "fx_delete"}},
         {"lightbake", {"lightbake_get", "lightbake_set", "lightbake_clear", "lightbake_atlas_preview"}},
         {"shader_graph", {"shader_graph_create","shader_graph_apply"}},
+        {"ai_graph", {"ai_graph_list","ai_graph_get","ai_graph_validate","ai_graph_catalog","ai_graph_set","ai_graph_history_status","ai_graph_history_step","ai_policy_train","ai_model_list","ai_model_get","ai_model_validate","ai_model_set","strategic_campaign_state","strategic_campaign_apply"}},
         {"static_geometry", {"geometry_instances_list","geometry_strata_set"}},
         {"models", {"asset_list", "model_info", "material_techniques_get", "material_techniques_set", "geometry_catalog", "geometry_analyze", "strata_capabilities", "strata_model_analyze", "geometry_proxy_analyze", "geometry_proxy_bake", "geometry_proxy_lod"}},
         {"scripts", {"script_api", "script_list", "script_read", "script_write", "script_check"}},
@@ -46,11 +48,12 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"physis", {"physis_zone_group", "physis_zone", "physis_demo", "physis_get", "physis_validate", "physis_set"}},
         {"actor", {"actor_get", "actor_set", "lens_scene_get", "lens_camera_presets", "lens_scene_validate", "lens_scene_set", "lens_camera_set", "lens_camera_delete"}},
         {"raid", {"raid_info", "raid_set", "raid_point", "raid_run"}},
-        {"balance", {"balance_stats", "balance_duel", "balance_matrix", "balance_batch", "match_run", "scenario_run", "rules_lint"}},
+        {"haptics", {"haptics_get", "haptics_validate", "haptics_preview", "haptics_set"}},
+        {"balance", {"balance_stats", "balance_duel", "balance_matrix", "balance_batch", "match_run", "scenario_run", "rules_lint", "number_format_preview", "prestige_preview"}},
         {"fx_graph", {"fx_graph_list", "fx_graph_node_catalog", "fx_graph_get", "fx_graph_validate", "fx_graph_set", "fx_graph_edit",
                       "fx_graph_bake", "fx_graph_delete", "fx_graph_draft_list", "fx_graph_draft_get", "fx_graph_draft_set", "fx_graph_draft_publish", "fx_graph_preview", "fx_asset_check", "fx_replay_prepare", "fx_replay_status", "fx_replay_capture", "fx_checkpoint_timeline", "fx_checkpoint_file", "fx_replay_preset_list", "fx_replay_preset_get", "fx_replay_preset_save", "fx_replay_preset_check", "fx_replay_preset_relocate_preview", "fx_replay_preset_relocate_apply", "fx_replay_preset_portable_export", "fx_replay_preset_portable_preview", "fx_replay_preset_portable_apply", "fx_replay_package_list", "fx_replay_package_export", "fx_replay_package_preview", "fx_replay_package_apply"}},
         {"fx_functions", {"fx_gpu_list", "fx_gpu_read", "fx_gpu_validate", "fx_gpu_save", "fx_function_list", "fx_function_get", "fx_function_set", "fx_function_import", "fx_function_export", "fx_import_unity"}},
-        {"modeling", {"modeling_preview", "modeling_catalog", "modeling_volume_texture_import", "modeling_list", "modeling_get", "modeling_create", "modeling_edit", "modeling_validate", "strata_capabilities", "strata_model_analyze", "modeling_apply", "modeling_build",
+        {"modeling", {"anatomy_atlas_preview", "medical_viewer_preview", "modeling_inspector_preview", "modeling_preview", "modeling_catalog", "modeling_volume_texture_import", "modeling_list", "modeling_get", "modeling_create", "modeling_edit", "modeling_validate", "strata_capabilities", "strata_model_analyze", "modeling_apply", "modeling_build",
                       "modeling_duplicate", "modeling_lod", "modeling_export", "modeling_graph_set", "modeling_graph_import", "modeling_graph_publish",
                       "texture_patterns", "texture_generate", "texture_graph_catalog", "texture_graph_image_asset", "texture_graph_list", "texture_graph_get", "texture_graph_validate", "texture_graph_set", "texture_graph_preview", "texture_graph_bake", "texture_graph_templates", "texture_graph_bake_set", "texture_graph_cache", "texture_graph_material_variant", "texture_graph_gpu_preview", "texture_graph_publications_get", "texture_graph_publication_finalize", "texture_graph_publication_quarantine", "texture_graph_quarantine_get", "texture_graph_quarantine_restore", "texture_graph_publication_resume"}},
         {"anim_assets", {"animation_model_info", "animation_root_motion_generate", "animation_ragdoll_generate", "animation_asset_list", "animation_avatar_suggest", "animation_avatar_validate", "modeling_list", "animation_get", "animation_asset_get", "animation_asset_save", "animation_generate", "animation_bake", "animation_sample"}},
@@ -65,7 +68,8 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"world_persistence", {"world_save_list", "world_save_status", "world_save_page", "world_save_backups",
             "world_save_create", "world_save_checkpoint", "world_save_retention_preview", "world_save_retention_apply", "world_save_fork",
             "world_job_start", "world_job_status", "world_job_cancel", "world_job_release",
-            "world_simulation_lod_get", "world_simulation_lod_validate", "world_simulation_lod_set"}},
+            "world_simulation_lod_get", "world_simulation_lod_validate", "world_simulation_lod_set",
+            "world_region_residency_get", "world_region_residency_validate", "world_region_residency_set"}},
         {"hierarchy", {"editor_select"}},
         {"project_import", {"port_scan", "port_report", "port_item", "port_resolve", "port_import"}},
         // Package catalog (AIVERSE-PACKAGES): search and install content into the open project.
@@ -92,13 +96,14 @@ inline bool studioToolAllowed(const std::string& op) {
 // document refresh.
 inline bool studioToolReadOnly(const std::string& op) {
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
-    if(op=="editor_select")return true;
+    if(op=="editor_select"||op=="ai_policy_train")return true;
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
+    if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
     if (op == "feature_readiness_query" || op == "feature_readiness_refresh") return true; // engine report only, no project mutation
     if (op == "texture_graph_preview" || op == "texture_graph_image_asset" || op == "texture_graph_catalog" || op == "texture_graph_templates" || op == "texture_graph_cache") return true;
     if (op == "strata_capabilities" || op == "graph_diagnostics" || op == "graph_dependencies" || op == "graph_property_schema" || op == "graph_asset_dependencies" || op == "graph_runtime_capabilities" || op == "graph_runtime_probe" || op == "graph_live_snapshot" || op == "graph_live_watch" || op == "graph_live_profile" || op == "graph_gpu_profile" || op == "graph_debug_session") return true;
     if(op=="simulation_budget_plan"||op=="terraweave_caverns_pick"||op=="project_history_status")return true;
-    if(op=="world_save_page"||op=="world_save_backups"||op=="world_save_retention_preview"||op=="world_job_status"||op=="world_simulation_lod_get"||op=="world_simulation_lod_validate")return true;
+    if(op=="world_save_page"||op=="world_save_backups"||op=="world_save_retention_preview"||op=="world_job_status"||op=="world_simulation_lod_get"||op=="world_simulation_lod_validate"||op=="world_region_residency_get"||op=="world_region_residency_validate")return true;
     static const char* suffixes[] = {"_get", "_list", "_info", "_types", "_network", "_catalog", "_templates",
                                      "_presets", "_validate", "_ascii", "_estimate", "_api", "_read", "_check",
                                      "_preview", "_analyze", "_state", "_export", "_run", "_scan", "_report", "_sample",
@@ -129,7 +134,8 @@ inline Json studioInputNames() {
     out.set("keys", keys); out.set("padButtons", pad); out.set("padAxes", axes);
     Json devices = Json::array();
     for (const auto d : {ec::ei::Device::Keyboard, ec::ei::Device::MouseButton, ec::ei::Device::MouseAxis, ec::ei::Device::MouseWheel,
-                         ec::ei::Device::GamepadButton, ec::ei::Device::GamepadAxis, ec::ei::Device::Touch})
+                         ec::ei::Device::GamepadButton, ec::ei::Device::GamepadAxis, ec::ei::Device::Touch,
+                         ec::ei::Device::Voice})
         devices.push(Json::string(ec::detail::deviceName(d)));
     out.set("devices", devices);
     return out;

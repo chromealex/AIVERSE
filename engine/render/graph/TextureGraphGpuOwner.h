@@ -3,6 +3,7 @@
 // No editor/workspace dependency and no simulation authority.
 #pragma once
 #include "engine/render/graph/TextureGraphGpu.h"
+#include "engine/render/graph/TextureGraphResidentOptions.h"
 #include "engine/render/graph/TextureGraphPipelineCache.h"
 #include "engine/render/graph/TextureGraphSharedScratch.h"
 #include "engine/render/graph/TextureGraphPassSchedule.h"
@@ -25,17 +26,6 @@
 #include <optional>
 
 namespace aiverse::render::texture_graph {
-// Typed native convenience options; the same JSON compiler and request lifecycle
-// are used by the Studio/MCP adapter and game hosts.
-enum class ResidentAcceptance { CpuReference, FenceOnly };
-struct ResidentMaterialOptions {
-    ResidentAcceptance acceptance=ResidentAcceptance::CpuReference;
-    bool mipmaps=true;
-    bool fusePointwise=false;
-    bool incremental=false;
-    int timeoutMs=60000;
-    bool incrementalOutputs=false; // target-bound FenceOnly material path
-};
 class TextureGraphGpuOwner {
     gpu::TextureRequestQueue pendingRequests_;
     std::map<uint64_t,render::texture_graph::Program> queuedPrograms_;

@@ -73,7 +73,8 @@
     "apps/studio-native/StudioGameLaunch.h",
     "apps/editor/windows/AttachmentAuthoringWindow.cpp",
     "apps/editor/windows/LuaCustomInspector.h",
-    "tests/editor/lua_inspector_sandbox_tests.cpp"
+    "tests/editor/lua_inspector_sandbox_tests.cpp",
+    "docs/agent-handoffs/agent-tooling-2026-12-05.md"
   ],
   "traits": {
     "editable": false,
@@ -105,12 +106,13 @@
     },
     "skill": {
       "status": "pass",
-      "note": "The feature-delivery skill routes to the strict feature contract. The audit of the skill catalog, checker regressions and native readiness refresh/query ran on this integration.",
+      "note": "The feature-delivery skill routes to the strict feature contract. The audit of the skill catalog, checker regressions and native readiness refresh/query ran on this integration.\n2026-12-05: skill catalog check passed on d298efd79 (310 skills).",
       "evidence": [
         "skills/workflow/aiverse-new-feature/SKILL.md",
         "docs/evidence/integration-acceptance-d5608fb7f.json",
-        "docs/evidence/feature-gate-e0b95cf24-catalog.log.txt",
-        "docs/evidence/feature-gate-e0b95cf24-skill-audit.log.txt"
+        "docs/evidence/feature-gate-a4a078735-catalog.log.txt",
+        "docs/evidence/feature-gate-a4a078735-skill-audit.log.txt",
+        "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
       ]
     },
     "mcp": {
@@ -182,27 +184,29 @@
     },
     "tests": {
       "status": "pass",
-      "note": "20 feature-gate tests passed. Registry, contracts and all four readiness MCP operations were verified against the native implementation. The integrated source 460ce965c passed all 22 Feature Gate tests and the separate reused-cache native-project fixture.",
+      "note": "20 feature-gate tests passed. Registry, contracts and all four readiness MCP operations were verified against the native implementation. The integrated source 460ce965c passed all 22 Feature Gate tests and the separate reused-cache native-project fixture.\n2026-12-05 squash-aware provenance (T-1): GateTest 14/14 on d298efd79 incl. the squashed-branch fixture (ancestor, origin branch, local-only, recorded SHA, too-short prefix, fabricated, unlinked and stale cases). The e0b95cf24 reports stay listed; their logs are the feature-gate-a4a078735-*.log.txt files the reports name (digests match). Not rerun on this branch: native-project build, Studio web/typecheck and the McpAuditTest cases (two of those fail on origin/main b5e75e426 too).",
       "evidence": [
         "docs/evidence/integration-tools-b954cd47a.json",
         "docs/evidence/feature-readiness-stdio-b954cd47a.json",
         "docs/evidence/feature-gate-e0b95cf24-feature-suite.log.txt",
-        "docs/evidence/feature-gate-e0b95cf24-native-project.log.txt",
-        "docs/evidence/feature-gate-e0b95cf24-contracts.log.txt"
+        "docs/evidence/feature-gate-a4a078735-native-project.log.txt",
+        "docs/evidence/feature-gate-a4a078735-contracts.log.txt",
+        "docs/evidence/feature-gate-squash-provenance-d298efd79.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The integration handoffs record ownership coverage, both audit modes, native readiness execution, exact revisions and the remaining delivery and platform limits.",
+      "note": "The integration handoffs record ownership coverage, both audit modes, native readiness execution, exact revisions and the remaining delivery and platform limits.\n2026-12-05 squash-aware provenance and manifest backfill: docs/agent-handoffs/agent-tooling-2026-12-05.md.",
       "evidence": [
         "docs/agent-handoffs/building-caverns-integration-stage27-2026-11-25.md",
         "docs/agent-handoffs/building-caverns-integration-stage19-2026-11-25.md",
-        "docs/evidence/integrated-acceptance-3e2a609f0.json"
+        "docs/evidence/integrated-acceptance-3e2a609f0.json",
+        "docs/agent-handoffs/agent-tooling-2026-12-05.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "The delivery contract specifies manifest shape, dependencies, partial versus strict audit, integration references and evidence freshness.",
+      "note": "The delivery contract specifies manifest shape, dependencies, partial versus strict audit, integration references and evidence freshness.\n2026-12-05: Test evidence provenance section documents the squash-aware link rule, feature-path tree comparison and record paths.",
       "evidence": [
         "docs/agents/feature-contract.md"
       ]
@@ -241,6 +245,9 @@
     "docs/evidence/feature-gate-e0b95cf24-native-project.json",
     "docs/evidence/feature-gate-e0b95cf24-web.json",
     "docs/evidence/feature-gate-e0b95cf24-studio-contracts.json",
-    "docs/evidence/feature-gate-e0b95cf24-typecheck.json"
+    "docs/evidence/feature-gate-e0b95cf24-typecheck.json",
+    "docs/evidence/feature-gate-squash-provenance-d298efd79.json",
+    "docs/evidence/feature-gate-contracts-d298efd79.json",
+    "docs/evidence/feature-gate-skill-catalog-d298efd79.json"
   ]
 }

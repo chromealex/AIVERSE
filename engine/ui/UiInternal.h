@@ -2,6 +2,9 @@
 #pragma once
 #include <RmlUi/Core/FontEngineInterface.h>
 #include <RmlUi/Core/RenderInterface.h>
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupUiCoverage.h"
+#endif
 
 #include <functional>
 #include <map>
@@ -11,6 +14,7 @@
 #include <vector>
 
 #include "engine/gfx/Gfx.h"
+#include "engine/ui/UiSpareBuffers.h"
 
 namespace aiverse::ui {
 
@@ -26,6 +30,9 @@ public:
     bool setLinear(bool on);
     bool linear() const { return linear_; }
     uint32_t draws() const { return draws_; }   // geometry drawn since beginFrame
+#if !defined(NDEBUG)
+    void setMarkupCoverage(markup::UiCoverage* coverage) noexcept { markupCoverage_=coverage; }
+#endif
     using ImageSource = std::function<bool(const std::string& path, int& w, int& h, std::vector<unsigned char>& rgba)>;
     void setImageSource(ImageSource s) { imageSource_ = std::move(s); }
 
@@ -44,7 +51,12 @@ public:
     void RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation) override;
 
 private:
-    struct Geometry { gfx::BufferHandle vb, ib; uint32_t count = 0; float lo[2] = {0, 0}, hi[2] = {0, 0}; };
+    // vbCap / ibCap: capacity of a reusable buffer, 0 for a buffer that is destroyed on release
+    struct Geometry { gfx::BufferHandle vb, ib; uint32_t count = 0; float lo[2] = {0, 0}, hi[2] = {0, 0}; size_t vbCap = 0, ibCap = 0; };
+    gfx::BufferHandle acquireBuffer(gfx::BufferType type, const void* data, size_t size, size_t& capacity);
+    void releaseBuffer(gfx::BufferType type, gfx::BufferHandle buffer, size_t capacity);
+    SpareBuffers spareVb_, spareIb_;   // GL backends only, see acquireBuffer
+    uint32_t frame_ = 0;
     void applyScissor();
     // linear: RGBA8_sRGB premultiplied in linear light (no decode in the shader)
     struct Texture { gfx::TextureHandle tex; bool owned = false; bool linear = false; std::string dynamicName; bool flipY = false; };
@@ -58,6 +70,9 @@ private:
     gfx::ShaderHandle linShader_;
     gfx::PipelineHandle linPipeline_;
     bool linear_ = false;
+#if !defined(NDEBUG)
+    markup::UiCoverage* markupCoverage_=nullptr; // synchronous render only
+#endif
     uint32_t draws_ = 0;
     std::vector<Geometry> geos_;
     std::vector<uintptr_t> freeGeos_;

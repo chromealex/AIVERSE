@@ -19,6 +19,7 @@ bool deckMayTouchBody(const aiverse::game::DrivingDeck& d, aiverse::Vec3 center,
 #include "../core/Archive.h"
 #include "../core/FixedMath.h"
 #include "../roads/RoadNet.h"
+#include "engine/mechanics/VehicleData.h"
 #include "engine/mechanics/VehiclePersistence.h"
 #include <algorithm>
 #include <stdexcept>
@@ -101,6 +102,14 @@ public:
     bool botPedals(Entity e, const vs::VehicleDrive&, vl::VehicleInput& in) override {
         Traffic* tr = d_.m_->traffic();
         return tr && tr->active() && tr->aiInput(sim_, e, in);
+    }
+    // Surfaces under each wheel from the map's surface zones (ground level only; decks keep the default surface).
+    vl::VehicleContacts ground(Entity, const vs::VehicleDrive& c) override {
+        vl::VehicleContacts k;
+        if (d_.surfaceZones_.empty() || c.deck >= 0) return k;
+        if (const vs::VehicleType* vt = d_.rules_.type(c.type))
+            vl::vehicleWheelSurfaces(vt->def, c.controller, d_.rules_.surfaces, d_.surfaceZones_, k, 0, d_.rules_.metersPerCell);
+        return k;
     }
     void sweep(Entity e, vs::VehicleDrive& c, const vl::VehicleStepResult& res, vs::VehicleImpacts& impacts) override {
         const Fixed mpc = d_.rules_.metersPerCell;
@@ -262,6 +271,9 @@ void Driving::loadMap(Simulation& sim, const Json& map, const Json& roadTypes) {
     if (!active()) return;
     auto& decks = decksOf(sim);
     decks.clear();
+    // map "surfaces": road surface zones in cells (names from rules driving.surfaces / the built-in table)
+    surfaceZones_.clear();
+    if (map.has("surfaces")) surfaceZones_ = vl::readVehicleSurfaceZones(map["surfaces"], rules_.surfaces, "map surfaces");
     Json list = map["decks"];
     if (!list.isNull() && !list.isArray()) throw std::runtime_error("map decks: expected a list");
     // spline roads: their bridge and tunnel spans are decks too (heights over the ground, engine/roads roadDecks)
@@ -620,11 +632,9 @@ bool Driving::collide(Simulation& sim, Entity car, Vec3& pos, vs::VehicleImpacts
             oc->controller.position = {oc->controller.position.x - shift.x * mpc, oc->controller.position.y, oc->controller.position.z - shift.z * mpc};
             Transform& otr = w.get<Transform>(o.e);
             otr.pos = {otr.pos.x - shift.x, otr.pos.y, otr.pos.z - shift.z};
-            const Fixed vrel = (c.controller.velocity - oc->controller.velocity).dot(normal);
-            if (vrel.raw < 0) {
-                const Fixed j = -vrel * (kUnit + rules_.restitution) / 2;
-                c.controller.velocity += normal * j;
-                oc->controller.velocity = oc->controller.velocity - normal * j;
+            // equal masses: half the closing speed each way (the shared pair rule, VehicleControllers.h)
+            const Fixed j = vl::vehicleResolvePair(c.controller, oc->controller, normal, rules_.restitution);
+            if (j.raw > 0) {
                 crash = fxMax(crash, j);
                 out.hits.push_back({vs::VehicleHit::Crash, o.e, j});
             }

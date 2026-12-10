@@ -2,11 +2,14 @@
 // Compact particle records are only conservative raster proxies.
 #pragma once
 namespace aiverse::spectra::volumetric_particles {
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* metal = "";
+#else
 inline constexpr const char* metal=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Record {float x,y,z,u,v;uint rgba;float g0,g1,g2,g3;};
-struct U0 {float4x4 viewProj;float4 fog,camPos,params,right,up,lightDir,lightColor,lightControl;float4x4 invVP;float4 depthControl,lodControl,sparseControl;};
+struct U0 {float4x4 viewProj;float4 fog,camPos,params,right,up,lightDir,lightColor,lightControl;float4x4 invVP;float4 depthControl,lodControl,sparseControl,liveTint;};
 
 float hashVolume(float3 p){return fract(sin(dot(p,float3(127.1f,311.7f,74.7f)))*43758.5453f);}
 float noiseVolume(float3 p){
@@ -42,6 +45,7 @@ vertex VOut vs_main(uint vertexIndex [[vertex_id]],uint instance [[instance_id]]
  Record p=records[instance];float3 center=float3(p.x,p.y,p.z);
  float base=max(p.u,0.0001f);float r=base*boundRadius(u.right.xyz,int(u.params.w));float3 delta=center-u.camPos.xyz;float d=length(delta);
  float4 color=float4(float(p.rgba&255u),float((p.rgba>>8)&255u),float((p.rgba>>16)&255u),float(p.rgba>>24))/255.0f;
+ color.a*=u.liveTint.a;
  VOut o;o.sphere=float4(center,base);o.color=color;o.age=p.v;
 #if SPECTRA_VOLUME_DEPTH
  // Near-plane intersection and orthographic projections use a full-screen
@@ -155,6 +159,7 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]
 #if AIVERSE_HDR
  color=rtsSrgbDecode(color);
 #endif
+ color*=u.liveTint.rgb;
  for(uint i=0;i<steps;++i){
   float3 q=(oc+rd*(t0+(float(i)+0.5f)*ds))/(in.sphere.w*u.right.xyz);
   float density=sampleDensity(q,in,u
@@ -196,8 +201,9 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]
  return half4(float4(rgb,1.0f-trans));
 }
 )MSL";
+#endif
 inline constexpr const char* vertex=R"GLSL(
-layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_lightDir;vec4 u_lightColor;vec4 u_lightControl;mat4 u_invVP;vec4 u_depthControl;vec4 u_lodControl;vec4 u_sparseControl;};
+layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_lightDir;vec4 u_lightColor;vec4 u_lightControl;mat4 u_invVP;vec4 u_depthControl;vec4 u_lodControl;vec4 u_sparseControl;vec4 u_liveTint;};
 layout(location=0) in vec3 a_pos;
 layout(location=1) in vec2 a_size;
 layout(location=2) in vec4 a_col;
@@ -233,17 +239,17 @@ float boundRadius(vec3 axes,int shape){
 out highp vec3 v_world;flat out highp vec4 v_sphere;flat out highp vec4 v_color;flat out highp float v_age;
 void main(){
  float base=max(a_size.x,0.0001);float r=base*boundRadius(u_right.xyz,int(u_params.w));vec3 delta=a_pos-u_camPos.xyz;float d=length(delta);
- v_sphere=vec4(a_pos,base);v_color=a_col;v_world=a_pos;v_age=a_size.y;
+ v_sphere=vec4(a_pos,base);v_color=vec4(a_col.rgb,a_col.a*u_liveTint.a);v_world=a_pos;v_age=a_size.y;
 #if SPECTRA_VOLUME_DEPTH
  vec4 nearPlane=vec4(u_viewProj[0].z,u_viewProj[1].z,u_viewProj[2].z,u_viewProj[3].z);
  if(u_depthControl.z>1.5)nearPlane+=vec4(u_viewProj[0].w,u_viewProj[1].w,u_viewProj[2].w,u_viewProj[3].w);
  vec3 wrow=vec3(u_viewProj[0].w,u_viewProj[1].w,u_viewProj[2].w);
- if(a_col.a>0.0&&(d<=r*1.01||length(wrow)<1e-6||dot(nearPlane,vec4(a_pos,1))<=r*length(nearPlane.xyz))){
+ if(v_color.a>0.0&&(d<=r*1.01||length(wrow)<1e-6||dot(nearPlane,vec4(a_pos,1))<=r*length(nearPlane.xyz))){
   const vec2 screenCorners[4]=vec2[4](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,1));
   gl_Position=vec4(screenCorners[gl_VertexID&3],0,1);return;
  }
 #endif
- if(d<=r*1.01||a_col.a<=0.0){gl_Position=vec4(2,2,2,1);return;}
+ if(d<=r*1.01||v_color.a<=0.0){gl_Position=vec4(2,2,2,1);return;}
  vec3 n=delta/d,ref=abs(n.y)<0.95?vec3(0,1,0):vec3(1,0,0);
  vec3 right=normalize(cross(ref,n)),up=cross(n,right);
  const vec2 corners[4]=vec2[4](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,1));
@@ -253,7 +259,7 @@ void main(){
 )GLSL";
 inline constexpr const char* fragment=R"GLSL(
 precision highp float;
-layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_lightDir;vec4 u_lightColor;vec4 u_lightControl;mat4 u_invVP;vec4 u_depthControl;vec4 u_lodControl;vec4 u_sparseControl;};
+layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_lightDir;vec4 u_lightColor;vec4 u_lightControl;mat4 u_invVP;vec4 u_depthControl;vec4 u_lodControl;vec4 u_sparseControl;vec4 u_liveTint;};
 in highp vec3 v_world;flat in highp vec4 v_sphere;flat in highp vec4 v_color;flat in highp float v_age;
 #if SPECTRA_TEXTURE_VOLUME
 uniform highp sampler3D tex0;
@@ -368,6 +374,7 @@ void main(){
 #if AIVERSE_HDR
  color=rtsSrgbDecode(color);
 #endif
+ color*=u_liveTint.rgb;
  for(int i=0;i<steps;++i){
   vec3 q=(oc+rd*(t0+(float(i)+0.5)*ds))/(v_sphere.w*u_right.xyz);
   float density=sampleDensity(q);

@@ -9,7 +9,123 @@
     "engine/render/NereidWaveShaders.h",
     "engine/render/Shaders.h",
     "tests/render/nereid_gles_parity.cpp",
-    "tests/render/sun_shadow_slope_glsl_test.cpp"
+    "tests/render/sun_shadow_slope_glsl_test.cpp",
+    "docs/agent-handoffs/nereid-fragment-profile-2026-12-04.md",
+    "engine/render/Renderer3D.cpp",
+    "apps/renderbench/Bench.h",
+    "tests/render/verify_nereid_ocean_lod.py",
+    "engine/render/Renderer3D.h",
+    "engine/render/NereidFlowBinding.h",
+    "engine/world/NereidWaterScene.h",
+    "tests/ecs_nereid_renderer_contract_test.cpp",
+    "docs/agent-handoffs/nereid-capture-flow-2026-12-04.md",
+    "docs/agent-handoffs/nereid-capture-control-2026-12-04.md",
+    "engine/render/ConservativeClipAabb.h",
+    "engine/render/GeometryClipmapBlocks.h",
+    "engine/render/NereidWaterRenderer.h",
+    "engine/render/NereidSurfaceResident.h",
+    "engine/render/CameraModelSnapshot.h",
+    "tests/render/camera_model_snapshot.cpp",
+    "docs/agent-handoffs/nereid-range-culling-2026-12-04.md",
+    "engine/render/NereidRangeBounds.h",
+    "engine/world/nereid/NereidWaterSurfaceMesh.h",
+    "tests/ecs_nereid_ocean_lod_test.cpp",
+    "docs/agent-handoffs/nereid-ring-sectors-2026-12-04.md",
+    "engine/render/NereidRangeBatch.h",
+    "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
+    "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
+    "skills/gameplay/aiverse-nereid-water/SKILL.md",
+    "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
+    "engine/render/NereidWaveLodPolicy.h",
+    "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
+    "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/render/Renderer3DTrace.cpp",
+    "engine/render/NereidCapturePolicy.h",
+    "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
+    ".github/workflows/nereid-gles-capture.yml",
+    ".github/workflows/nereid-governor-policy.yml",
+    "CMakeLists.txt",
+    "docs/agent-handoffs/nereid-foam-lod-2026-12-04.md",
+    "docs/agent-handoffs/nereid-gles-capture-ci-2026-12-04.md",
+    "docs/agent-handoffs/nereid-gles-capture-failure-recovery-2026-12-04.md",
+    "docs/agent-handoffs/nereid-gles-capture-rhi-regression-2026-12-04.md",
+    "docs/agent-handoffs/nereid-gles-capture-timing-2026-12-04.md",
+    "docs/agent-handoffs/nereid-governor-stabilization-2026-12-05.md",
+    "docs/agent-handoffs/nereid-gpu-ripple-cull-2026-12-04.md",
+    "docs/agent-handoffs/nereid-gpu-ripple-selection-2026-12-04.md",
+    "docs/agent-handoffs/nereid-lazy-ripple-fallback-2026-12-04.md",
+    "docs/agent-handoffs/nereid-lens-prisma-capture-2026-12-04.md",
+    "docs/agent-handoffs/nereid-ocean-follow-camera-2026-12-05.md",
+    "docs/agent-handoffs/nereid-persistent-ripple-atlas-2026-12-04.md",
+    "docs/agent-handoffs/nereid-reflection-dual-2026-12-05.md",
+    "docs/agent-handoffs/nereid-reflection-fade-2026-12-05.md",
+    "docs/agent-handoffs/nereid-refraction-reuse-2026-12-04.md",
+    "docs/agent-handoffs/nereid-ripple-atlas-2026-12-04.md",
+    "docs/agent-handoffs/nereid-ripple-feedback-2026-12-05.md",
+    "docs/agent-handoffs/nereid-ripple-index-2026-12-04.md",
+    "docs/agent-handoffs/nereid-ripple-lod-2026-12-04.md",
+    "docs/agent-handoffs/nereid-ripple-scheduler-2026-12-04.md",
+    "docs/agent-handoffs/nereid-scene-capture-cache-2026-12-04.md",
+    "docs/agent-handoffs/nereid-wake-budget-2026-12-04.md",
+    "docs/agent-handoffs/nereid-water-disc-geomorph-2026-12-05.md",
+    "docs/agent-handoffs/nereid-water-disc-gpu-geomorph-2026-12-05.md",
+    "docs/agent-handoffs/nereid-water-governor-2026-12-05.md",
+    "docs/agent-handoffs/nereid-water-governor-ripple-fade-2026-12-05.md",
+    "docs/agent-handoffs/nereid-water-governor-timing-2026-12-05.md",
+    "docs/agent-handoffs/nereid-water-governor-transition-2026-12-05.md",
+    "docs/features/nereid-ocean-acceptance.json",
+    "engine/render/LightShaders.h",
+    "engine/render/Lights.cpp",
+    "engine/render/Lights.h",
+    "engine/render/NereidFoamLodShaders.h",
+    "engine/render/NereidRippleAtlas.h",
+    "engine/render/NereidRippleFeedback.h",
+    "engine/render/NereidRippleGpuCull.h",
+    "engine/render/NereidRippleGpuSelection.h",
+    "engine/render/NereidRippleLodShaders.h",
+    "engine/render/NereidRippleScheduler.h",
+    "engine/render/NereidWakeBudgetShaders.h",
+    "engine/render/NereidWaterGovernor.h",
+    "engine/render/Renderer3DReflect.cpp",
+    "engine/render/SceneCaptureCachePolicy.h",
+    "engine/world/NereidManifestHost.h",
+    "engine/world/NereidRippleIndex.h",
+    "engine/world/NereidRipples.h",
+    "tests/ecs_nereid_review_fixes_test.cpp",
+    "tests/render/gles_capture_lens_prisma.cpp",
+    "tests/render/gles_capture_transfer.cpp",
+    "tests/render/nereid_gles_foam_lod.cpp",
+    "tests/render/nereid_gles_ripple_gpu_cull.cpp",
+    "tests/render/nereid_gles_ripple_lod.cpp",
+    "tests/render/nereid_gles_ripple_selection.cpp",
+    "tests/render/nereid_gles_wake_budget.cpp",
+    "tests/render/nereid_ripple_atlas.cpp",
+    "tests/render/nereid_ripple_feedback.cpp",
+    "tests/render/nereid_ripple_index.cpp",
+    "tests/render/nereid_ripple_scheduler.cpp",
+    "tests/render/nereid_water_governor.cpp",
+    "tests/render/scene_capture_cache_policy.cpp",
+    "tests/render/verify_nereid_governor_transition.py",
+    "tools/nereid/validate-gles-capture.sh",
+    "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md",
+    "apps/renderbench/main.cpp",
+    "docs/agent-handoffs/nereid-native-regression-fixes-2026-12-05.md",
+    "docs/agent-handoffs/nereid-governor-platform-timing-2026-12-05.md",
+    "engine/render/Prisma.h",
+    "engine/render/Prisma.cpp",
+    "docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md",
+    "docs/agent-handoffs/nereid-governor-full-cycle-2026-12-05.md",
+    "docs/agent-handoffs/nereid-governor-full-cycle-native-gate-2026-12-05.md",
+    "docs/agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md",
+    "docs/agent-handoffs/nereid-hdr-exact-restore-executed-2026-12-05.md",
+    "tools/nereid/validate-metal-governor.sh",
+    "docs/agent-handoffs/nereid-governor-metal-gate-2026-12-05.md",
+    "docs/agent-handoffs/nereid-governor-gles-accepted-2026-12-05.md",
+    "tests/render/shader_source_storage.cpp",
+    ".github/workflows/nereid-shader-storage.yml",
+    "docs/agent-handoffs/nereid-msvc-shader-storage-2026-12-05.md"
   ],
   "traits": {
     "editable": false,
@@ -20,32 +136,72 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Use constant wave indices and omit unreachable ray paths only for the mobile low-shadow program.",
+      "note": "Retain low-shadow GLES optimization, CPU-only capture/mesh telemetry and skip redundant per-tile CPU current sampling when a valid local flow binding supplies velocity and foam intensity. Carry exact mesh-local index-range bounds into per-view translucent water draws and retained camera packets. Outer rings use four contiguous index strips with the original per-ring material sample; reactive replay uses exact ranges. Adjacent visible ranges with exact state now coalesce into one indexed draw without mutating source packets. An explicit mobile wave LOD experiment filters distant ring wave gradients, with default full shader and fallback. Auto/ForceOn/ForceOff policy uses shared GPU tier and explicit device acceptance evidence; actual program fallback and view eligibility remain separate. Independent adaptive optical detail uses the same per-view footprint but separate and combined approval gates and fallback; preserves core optical computations and undistorted shoreline. Independent capture policy adds full-resolution native GLES attachment transfer and conservative water-only capture demand rejection. Subsequent branch stages add host-owned governor, ordered CPU/GPU timing, wave/ripple fades, disc morphing, camera-follow ring residency, single- and dual-target reflection transitions and explicit acceptance harness. All are experimental pending native validation.",
       "evidence": [
         "engine/render/Shaders.h",
-        "engine/render/NereidWaveShaders.h"
+        "engine/render/NereidWaveShaders.h",
+        "engine/render/Renderer3D.cpp",
+        "engine/render/Renderer3D.h",
+        "tests/render/verify_nereid_ocean_lod.py",
+        "apps/renderbench/Bench.h",
+        "engine/render/NereidFlowBinding.h",
+        "engine/world/NereidWaterScene.h",
+        "tests/ecs_nereid_renderer_contract_test.cpp",
+        "engine/render/NereidRangeBounds.h",
+        "engine/render/NereidSurfaceResident.h",
+        "engine/render/CameraModelSnapshot.h",
+        "engine/world/nereid/NereidWaterSurfaceMesh.h",
+        "tests/ecs_nereid_ocean_lod_test.cpp",
+        "engine/render/NereidRangeBatch.h",
+        "tests/render/nereid_gles_parity.cpp",
+        "tests/render/sun_shadow_slope_glsl_test.cpp",
+        "engine/render/NereidWaveLodPolicy.h",
+        "engine/render/NereidCapturePolicy.h",
+        "engine/render/Renderer3DTrace.cpp",
+        "engine/gfx/gl/GfxGL.cpp",
+        "engine/render/NereidWaterGovernor.h",
+        "engine/render/Lights.cpp",
+        "engine/render/Renderer3DReflect.cpp",
+        "tests/render/verify_nereid_governor_transition.py"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "The existing GLES lit shader and low-shadow selector own the optimization.",
+      "note": "Shared homogeneous clip rejection reused from clipmap; NEREID resident bounds are copied by value into LENS packets and tested per view after geometry capture. Automatic wave LOD selection is presentation-only, reuses the shared GPU classifier, and preserves existing quality gates. Wave and optics variants share one optional mobile program with independent and combined acceptance policies. Existing full-size scene capture remains the authoritative source; capture transfer and visibility gating are independent of wave/optics shader LOD. Adaptive state remains presentation-only and the default runtime paths remain unchanged when host flags are off.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
-        "engine/render/Renderer3DTrace.cpp"
+        "engine/render/Renderer3DTrace.cpp",
+        "engine/render/ConservativeClipAabb.h",
+        "engine/render/NereidRangeBounds.h",
+        "engine/render/CameraModelSnapshot.h",
+        "engine/render/NereidWaveLodPolicy.h",
+        "engine/render/NereidCapturePolicy.h",
+        "engine/render/NereidWaterGovernor.h",
+        "engine/world/NereidWaterScene.h"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "No ABI or uniform layout changes. Existing Renderer3D and NEREID calls select the optimized program.",
+      "note": "Existing draw call sites keep default unknown bounds. Resident ring packets carry optional bounds and a native diagnostic toggle. No GPU uniform layout or serialized format change. Optional Device::copyColorDepth transfers distinct same-size, same-format single-sample attachments between passes, with a default false and full shader fallback. The branch adds opt-in native budget setters, camera snapshot morph data and renderer-local reflection transitions. Native runtime acceptance is outstanding.",
       "evidence": [
         "engine/render/Renderer3D.cpp",
-        "engine/render/NereidWaterRenderer.h"
+        "engine/render/NereidWaterRenderer.h",
+        "engine/render/Renderer3D.h",
+        "engine/render/CameraModelSnapshot.h",
+        "engine/gfx/Gfx.h",
+        "engine/gfx/gl/GfxGL.cpp",
+        "engine/world/NereidManifestHost.h",
+        "engine/render/NereidWaterGovernor.h"
       ]
     },
     "skill": {
-      "status": "not_applicable",
-      "note": "Internal GLES specialization. Existing skill behavior and authoring interfaces are unchanged.",
-      "evidence": []
+      "status": "pass",
+      "note": "Canonical NEREID skill records automatic wave/optics/capture selection, separate device evidence, diagnostic-only controls and the mandatory full-size primary color/depth contract.",
+      "evidence": [
+        "skills/gameplay/aiverse-nereid-water/SKILL.md",
+        "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
+        "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -75,18 +231,21 @@
       "evidence": []
     },
     "performance": {
-      "status": "pass",
-      "note": "Measured 14.9 to 15.3 fps after warmup. The roadmap remains open for further optimization.",
+      "status": "not_run",
+      "note": "Full-resolution GLES copy and visibility-gated capture candidate implemented; no downsampling. Six isolated Mesa GLES transfer pairs preserve color/depth data, native final-scene parity and physical FPS pending. No new physical FPS numbers; actual Metal dual-target memory and timing, mobile fade, and ocean movement cost remain unmeasured. Mesa forced capture medians are not physical performance evidence; no reliable GPU elapsed data in transition report. Physical mobile and Metal performance remain not_run.",
       "evidence": [
-        "docs/nereid/ocean-lod.md"
+        "docs/nereid/ocean-lod.md",
+        "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
+        "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Adreno 610 fixed inputs and application runs. Existing Metal source unchanged.",
+      "note": "Previous Adreno 610 acceptance predates these candidates. Native attachment-copy operation verified on software GLES only; actual renderer and physical device validation pending. The earlier platform status covers historical isolated operations only, not the current governor. Native GLES and Metal acceptance are outstanding.",
       "evidence": [
         "docs/nereid/ocean-lod.md",
-        "tests/render/nereid_gles_parity.cpp"
+        "tests/render/nereid_gles_parity.cpp",
+        "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md"
       ]
     },
     "dependencies": {
@@ -107,17 +266,34 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "Three CTests, 38 shader checks, 96 matching fixed-frame comparisons and two final application launches on Galaxy A05s.",
+      "status": "not_run",
+      "note": "Isolated Mesa software GLES native operation: six exact color and sampled depth pairs; copied C++20 UBSan policy: 64 device decisions, 16 range policies, 256 masks; copied Python transfer/demand validators passed. Full repository compile, CTest and native gates not run. GitHub standalone governor workflow 47434300973 on 56d9cf4b7aaab4a61ed78a7aac1648289a731237 succeeded: C++20 with warnings-as-errors and UBSan, and Python synthetic transition audit. Native GLES workflow 47434300851 still running at observation. The combined tests check remains not_run pending full gates. Native GLES run 47434300851 on 56d9cf4b: renderer and renderbench builds PASS; 18/19 CTest pass, LENS compact atlas assertion failed, transition capture did not produce report. Repairs authored, revalidation pending. Isolated desktop GL shader transform feedback passed (not integrated renderer). Follow-up platform timing candidate corrects admission for the real windowed frame callback; 384 ownership/eligibility combinations added, independent policy CI pending. Native run 47436527736 on d3eae93b: 18/19 CTest pass, LDR compact atlas and scripted fade visual capture PASS (endpoint mean RGB delta 0.3340, max captured step 5.3403). HDR same-camera parity failed. Platform timing standalone run 47436922613 PASS. HDR fixed sampling seed candidate and live-evidence acceptance authored; full native rerun required. Full-cycle acceptance candidate captures all 36 logical frames, checks both transition directions and rejects missing/mislabelled captures. Candidate native execution pending. Full-cycle candidate 667fa63f passed independent policy CI 47484989622 (C++20 UBSan and synthetic audit); native workflow now also enabled on that branch. No actual 36-image or Metal pass claimed. Native candidate c36ff5ae run 47485164712: 18/19 CTest, all builds, all 36 forced transition images, 48/48 actual host timing submissions, identical recovered endpoint PASS. HDR Native/Shader exact final RGB still failed; production highp integer-fetch restore candidate and direct RHI regression authored, native revalidation pending. Isolated GLES 3.2 Mesa execution of copied exact production shader bodies on fd50b6e1: old linear sampled color differs at 143/3709/312294 pixels for 17x13/127x65/1200x540 RGBA16F; exact fetch has zero differing color pixels on all three. Depth24 sampled delta <=5.96046448e-8 for both. Not full engine parity. Standalone CI 47487373096 PASS; native CI 47487373072 in_progress at inspection. Strict Metal acceptance candidate registered in CTest, requires 22/22 actual dual frames and exact pair memory accounting. Mac launcher uses designated mounted build volume. No Metal execution claimed. Native GLES run 47487373072 on fd50b6e1 completed SUCCESS: all 19 CTest cases passed, six RHI restore/transfer extent-format pairs passed, exact final RGB parity across LENS replay/resize and PRISMA HDR DoF passed, 36/36 visual frames and 48/48 actual host measurements passed. Metal gate candidate 4e991366 standalone run 47488346756 PASS; actual Metal test and native combined-tree rerun outstanding. Complete tests status remains not_run pending remaining gates. Post-merge Windows MSVC build on e50d2e2c failed C2026 for Shaders.h; split lit GLSL/MSL storage candidate preserves literal and macro sequence, focused actual MSVC compile and expanded source byte comparison pending. Focused hotfix CI 47490404089 on e5824eeb SUCCESS: real MSVC header compile/run; Linux expanded GLSL 91217 and MSL 72465 bytes each match baseline exactly. Follow-up limits historical cmp to the tested shader blob while retaining ongoing Linux/MSVC compilation; full Windows and combined-tree validation still pending.",
       "evidence": [
-        "docs/evidence/nereid-mobile-wave-20261204.log.txt"
+        "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
+        "docs/evidence/nereid-mobile-wave-20261204.log.txt",
+        "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md",
+        "tests/render/nereid_water_governor.cpp",
+        "tests/render/verify_nereid_governor_transition.py",
+        "docs/agent-handoffs/nereid-native-regression-fixes-2026-12-05.md",
+        "docs/agent-handoffs/nereid-governor-platform-timing-2026-12-05.md",
+        "docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md",
+        "docs/agent-handoffs/nereid-governor-full-cycle-2026-12-05.md",
+        "docs/agent-handoffs/nereid-governor-full-cycle-native-gate-2026-12-05.md",
+        "docs/agent-handoffs/nereid-hdr-exact-restore-2026-12-05.md",
+        "docs/agent-handoffs/nereid-hdr-exact-restore-executed-2026-12-05.md",
+        "docs/agent-handoffs/nereid-governor-metal-gate-2026-12-05.md",
+        "docs/agent-handoffs/nereid-governor-gles-accepted-2026-12-05.md",
+        "docs/agent-handoffs/nereid-msvc-shader-storage-2026-12-05.md",
+        "tests/render/shader_source_storage.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Recorded acceptance scope in the subsystem log.",
+      "note": "Separate stage handoff records exact source commits, actual isolated tests, scope and native blockers. Current CI evidence and integration blockers recorded separately.",
       "evidence": [
-        "docs/nereid/HANDOFF.md"
+        "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
+        "docs/nereid/HANDOFF.md",
+        "docs/agent-handoffs/nereid-governor-acceptance-2026-12-05.md"
       ]
     },
     "documentation": {
@@ -134,7 +310,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-nereid-water"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

@@ -61,6 +61,23 @@ public:
         wake_.notify_one();
     }
 
+    // Independent, coalesced maintenance on the same GPU owner. It does not
+    // request a Scene frame. One pending callback, latest request wins.
+    void kickAux(std::function<void()> fn) {
+        if(!fn)return;
+        if(!threaded_){
+            {std::lock_guard lock(mutex_);if(stopping_)return;}
+            try{fn();}catch(...){}
+            return;
+        }
+        {
+            std::lock_guard lock(mutex_);
+            if(stopping_)return;
+            auxiliary_=std::move(fn);
+        }
+        wake_.notify_one();
+    }
+
     // Run fn on the worker (after the running frame) and return its result.
     template<class F>
     auto invoke(F&& fn) -> std::invoke_result_t<F&> {
@@ -81,7 +98,7 @@ public:
     void flush() {
         if (!threaded_ || onWorker()) return;
         std::unique_lock<std::mutex> lock(mutex_);
-        idle_.wait(lock,[this]{ return stopping_ || (!pending_ && !busy_ && tasks_.empty()); });
+        idle_.wait(lock,[this]{ return stopping_ || (!pending_ && !auxiliary_ && !busy_ && tasks_.empty()); });
     }
     // Finish the running frame and queued calls, drop pending kicks, join. Idempotent.
     void stop() {
@@ -89,6 +106,7 @@ public:
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_=true;
             pending_=false;
+            auxiliary_={};
         }
         wake_.notify_all();
         if (worker_.joinable() && std::this_thread::get_id()!=worker_.get_id()) worker_.join();
@@ -108,18 +126,22 @@ private:
         for (;;) {
             std::deque<std::function<void()>> tasks;
             bool frame=false;
+            std::function<void()> auxiliary;
             {
                 std::unique_lock<std::mutex> lock(mutex_);
-                wake_.wait(lock,[this]{ return stopping_ || pending_ || !tasks_.empty(); });
+                wake_.wait(lock,[this]{ return stopping_ || pending_ || auxiliary_ || !tasks_.empty(); });
                 tasks.swap(tasks_);
                 if (tasks.empty() && stopping_) break;
                 frame=pending_ && !stopping_;
+                if(!stopping_)auxiliary=std::move(auxiliary_);
+                auxiliary_={};
                 pending_=false;
                 busy_=true;
             }
             // Calls first: the UI thread is waiting on them.
             for (auto& task:tasks) task();
             if (frame) runFrame();
+            if(auxiliary)try{auxiliary();}catch(...){}
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 busy_=false;
@@ -129,7 +151,7 @@ private:
         idle_.notify_all();
     }
 
-    std::function<void()> frame_;
+    std::function<void()> frame_,auxiliary_;
     const bool threaded_;
     mutable std::mutex mutex_;
     std::condition_variable wake_, idle_;

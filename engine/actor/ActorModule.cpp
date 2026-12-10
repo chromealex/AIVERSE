@@ -1,4 +1,5 @@
 #include "ActorModule.h"
+#include "engine/world/RegionResidencyConfig.h"
 #include "engine/world/LocomotionMap.h"
 #include "engine/mechanics/EcsWeaponLaunchSystems.h"
 #include <algorithm>
@@ -183,6 +184,17 @@ Config readConfig(const Json& root) {
         if(!c.systems.enabled)throw JsonError("actor.vehicleTypes: requires mechanics.enabled");
         c.vehicleTypes=lib::mechanics::readVehicleDefinitions(j["vehicleTypes"]);
         for(const auto& [id,d]:c.vehicleTypes->vehicles)if(d.seats.seats.empty())throw JsonError("actor.vehicleTypes: vehicle "+std::to_string(id)+" needs seats");
+    }
+    if(j.has("vehicleCollisions")){
+        const auto& v=j["vehicleCollisions"];
+        if(!c.vehicleTypes)throw JsonError("actor.vehicleCollisions: requires vehicleTypes");
+        if(v.type()==Json::Type::Bool){if(v.boolean())c.vehicleCollisions=Fixed::fromRatio(2,10);}
+        else if(v.isObject()){
+            for(const auto& [key,value]:v.members()){(void)value;if(key!="restitution")throw JsonError("actor.vehicleCollisions: unknown key '"+key+"'");}
+            auto r=v.getFx("restitution",Fixed::fromRatio(2,10));
+            if(r<Fixed{}||r>1_fx)throw JsonError("actor.vehicleCollisions.restitution: 0..1");
+            c.vehicleCollisions=r;
+        }else throw JsonError("actor.vehicleCollisions: expected true/false or {\"restitution\": 0..1}");
     }
     const auto& melee=j["melee"];auto& mel=c.melee;
     if(!melee.isNull()&&!melee.isObject())throw JsonError("actor.melee: expected object");
@@ -377,17 +389,24 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     // World-space characters and vehicles retain their canonical positions
     // in CharacterBody/Vehicle rather than duplicating them in Transform.
     if(rules.has("regionOwnership")) {
-        if(!rules["regionOwnership"].isObject() ||
-           !rules["regionOwnership"].members().empty())
-            throw JsonError("regionOwnership: expected an empty object");
-        world::registerRegionEntityLedger(sim);
-        world::registerRegionStableIdentity(sim);
+        const Json& ownership=rules["regionOwnership"];
+        if(!ownership.isObject())
+            throw JsonError("regionOwnership: expected an object");
+        (void)world::readRegionResidency(ownership);   // shared key/range validation
+        // residency installs the ledger, identity and cold state through the
+        // shared RegionLifecycleRuntime; the plain block keeps its old schema.
+        if(ownership.has("residency"))setupResidency(sim,ownership["residency"]);
+        else {
+            world::registerRegionEntityLedger(sim);
+            world::registerRegionStableIdentity(sim);
+        }
         world::registerRegionMoveRequests(sim);
         world::registerRegionDirtyQueue(sim);
         sim.world().setResource<world::RegionDirtyQueue>(
             world::RegionDirtyQueue{});
-        sim.world().setResource<world::RegionEntityLedger>(
-            world::RegionEntityLedger{});
+        if(!residencyRadius_)
+            sim.world().setResource<world::RegionEntityLedger>(
+                world::RegionEntityLedger{});
         sim.world().setResource<world::RegionMoveRequests>(
             world::RegionMoveRequests{});
     }

@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "id": "aiverse-agent-bridge",
+  "owner": "studio",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
+    "apps/editor/core/Workspace.cpp",
+    "docs/agent-bridge.md",
+    "docs/agent-handoffs/aiverse-agent-bridge-e2e-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage28-acceptance-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage29-prisma-graph-2026-12-05.md",
+    "docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md",
+    "docs/markup.md",
+    "docs/ru/agent-bridge.md",
+    "engine/agent_bridge/DeviceClient.h",
+    "engine/agent_bridge/ProposalAuth.h",
+    "engine/pack/http/HttpAndroid.cpp",
+    "engine/pack/http/HttpApple.mm",
+    "engine/pack/http/HttpCurl.cpp",
+    "engine/pack/http/HttpRequest.h",
+    "engine/pack/http/HttpWeb.cpp",
+    "engine/pack/http/HttpWin.cpp",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "skills/catalog.json",
+    "skills/workflow/aiverse-markup-bridge/SKILL.md",
+    "skills/workflow/aiverse-publish-builds/SKILL.md",
+    "skills/workflow/aiverse-release-build/SKILL.md",
+    "tests/agent_bridge/test_carry_over.py",
+    "tests/agent_bridge/test_device_http.py",
+    "tests/agent_bridge/test_gateway.py",
+    "tests/agent_bridge/test_store.py",
+    "tests/remote_tests.cpp",
+    "tools/agent_bridge/device_http.py",
+    "tools/agent_bridge/e2e_agent.py",
+    "tools/agent_bridge/gateway.py",
+    "tools/agent_bridge/lua_policy.py",
+    "tools/agent_bridge/pack_texture.py",
+    "tools/agent_bridge/package_plugin.py",
+    "tools/agent_bridge/requirements.txt",
+    "tools/agent_bridge/run_bridge.py",
+    "tools/agent_bridge/server.py",
+    "tools/agent_bridge/start-bridge.cmd",
+    "tools/agent_bridge/start-bridge.command",
+    "tools/agent_bridge/start-bridge.sh",
+    "tools/agent_bridge/store.py",
+    "tools/aiversebuild/main.cpp",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 9: authenticated Effect proposals select resident CPU billboard appearance, exact target identity, common preview/rollback and receipt; Stage 10 adds dedicated GPU/twin billboard publication targets; Stage 11 adds independent gas volume optical targets; Stage 12 adds per-source shared GPU billboard targets; Stage 13 adds independent volumetric particle graph optical targets; Stage 14 adds GPU-owned procedural graph pool source optical targets; Stage 15 adds CPU-owned procedural graph pool source optical targets; Stage 16 adds expanded/generated material graph pool optical targets; Stage 17 adds coupled gas/particle optical targets with one revision and draw verification; Stage 18 adds future-birth graph pool emission parameter targets; Stage 19 adds scheduler-native future-birth targets; Stage 20 adds bounded host-owned Spawn/Update VM migration; Stage 21 adds bounded repeated CPU/GPU-owned program migration and verified generation drain; Stage 22 adds cross-generation appearance and same-frame verification; Stage 23 adds compatible full graph and stable additive schema migration; Stage 24 adds bounded runtime VM curve expressions to program/graph migration; Stage 25 adds deterministic legacy GPU over-life curves; random/emitter-time ranges remain pending. Stage 26 adds PRISMA PresentationSettings scalar/RGB proposals; Stage 27 adds HDR output manual exposure and tone mapping proposals; Stage 28 adds compatible fixed-resolution HDR mode proposals; Stage 29 adds prisma-graph post Shader Graph/compositor proposals; complex HDR profiles pending. Stage 30 adds accepted-patch carry-over records (project patch, applied commit, carried-over build), history thread and gameplay-Lua policy audit; object/asset/logic live edits, C++ module generation and per-platform module reload/hot relaunch designed, not implemented. Bridge e2e (2026-12-05): run_bridge.py/gateway.py run the bridge on the user's computer (local CA + LAN TLS gateway, limits, 8-character pairing, MCP stdio config with private token file, wake command), aiversebuild --markup/--bridge-ca (Debug-only CA pin), MCP build_start markup, MARKUP Send to Agent primary with inline proposals and on-device hints; device acceptance driver.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Skill aiverse-markup-bridge (network limits first, start, build, pair, MCP agent flow, wake-up, troubleshooting); aiverse-release-build asks the MARKUP question; catalog regenerated. Device walkthrough by a human not yet observed.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pairing tool added to shared MCP server; live registry and actual agent clients not verified.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No Studio button yet: MCP build_start {markup:true} only; Studio Build window checkbox and bridge start/stop panel are pending (Studio contract review).",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Source integration for regular standalone Debug client on Android, iOS, macOS, Windows, Linux and Web. Native builds, browser/TLS gateway, all devices, Release exclusion and other host adapters unverified.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Optional host MCP SDK pinned; transitive lock/license and installed SDK verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/agent_bridge/test_gateway.py (TLS pin, limits, short pairing, wake, scripted MCP agent end to end on loopback) run in the cloud container with mcp 2.2.0: 5/5 OK; test_store 6/6, test_device_http 2/2. Device e2e on the Galaxy A05s: see handoff (Mac job 09-bridge-e2e-a05s).",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Latest: docs/agent-handoffs/aiverse-livepatch-stage30-carry-over-2026-12-05.md.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/agent-bridge.md 'Run it on your computer' (EN), docs/ru/agent-bridge.md (RU), docs/markup.md section; no site doc page exists for MARKUP yet.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-markup-bridge",
+      "aiverse-release-build"
+    ],
+    "mcp_tools": [
+      "bridge_session",
+      "markup_list_feedback",
+      "markup_get_feedback",
+      "markup_get_screenshot",
+      "livepatch_propose",
+      "livepatch_list_results",
+      "device_submit_feedback",
+      "device_get_patch",
+      "device_report_patch",
+      "bridge_create_pairing",
+      "markup_wait_feedback",
+      "build_start"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

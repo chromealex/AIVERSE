@@ -1,0 +1,75 @@
+HEAD a87c3b06bfa4fcd46701dea7505f709490d72f3e
+1/2 Test #308: library_vehicles_sports ...........   Passed    0.43 sec
+2/2 Test #309: library_vehicles_sports_example ...   Passed    0.60 sec
+100% tests passed, 0 tests failed out of 2
+1/2 Test #573: actor_vehicle_region_group_test ...   Passed    1.64 sec
+2/2 Test #656: fps ...............................   Passed    5.14 sec
+100% tests passed, 0 tests failed out of 2
+== aiverse_tests driving
+[ OK ] driving_rules_parse_and_errors
+[ OK ] driving_enter_drive_crash_into_a_wall_and_get_out
+[ OK ] driving_steering_turns_the_way_the_screen_shows
+[ OK ] driving_runs_people_over_and_shoves_parked_cars
+[ OK ] driving_immobile_units_are_solid
+[ OK ] driving_autopilot_drives_a_car_nobody_sits_in
+[ OK ] driving_decks_tunnel_through_a_wall_and_bridge_over_a_parked_car
+[ OK ] driving_locked_cars_stay_shut
+[ OK ] driving_wreck_throws_the_driver_out
+[ OK ] driving_determinism_save_and_rollback
+[ OK ] driving_games_without_the_block_are_untouched
+[ OK ] driving_steer_procedural_turns_front_wheels
+[ OK ] driving_race_shared_format_bots_finish_and_restore
+[ OK ] driving_race_seats_the_hero_and_holds_the_doors
+131 checks, 0 failed
+== aiverse_tests traffic
+[ OK ] traffic_network_lanes_and_signal_phases
+[ OK ] traffic_rules_parse_and_errors
+[ OK ] traffic_cars_keep_moving_and_never_enter_on_red
+[ OK ] traffic_pedestrians_walk_the_sidewalks_and_cross_on_walk
+[ OK ] traffic_hijack_throws_the_driver_out
+[ OK ] traffic_determinism_save_and_rollback
+[ OK ] traffic_buses_call_at_stops_and_emergency_vehicles_run
+[ OK ] traffic_light_props_only_near_the_heroes_and_parked_cars_sleep
+[ OK ] traffic_goes_round_an_island_in_a_junction
+[ OK ] traffic_city_ambulance_takes_the_injured_to_hospital_and_he_walks_out
+[ OK ] traffic_city_a_fatal_blow_is_taken_to_hospital_too_but_never_comes_back
+[ OK ] traffic_city_fire_engine_first_then_the_tow_truck_takes_the_wreck_to_the_lot
+[ OK ] traffic_city_police_come_when_somebody_saw_it_and_fight
+[ OK ] traffic_city_determinism_and_saves_with_services_on_call
+[ OK ] traffic_population_people_go_to_work_by_their_shifts_and_can_be_followed
+[ OK ] traffic_population_far_from_the_hero_runs_on_the_schedule_alone
+[ OK ] traffic_population_recurring_budget_and_restore
+[ OK ] traffic_population_determinism_and_saves
+[ OK ] traffic_walk_route_goes_round_to_the_bridge
+[ OK ] traffic_population_walkers_go_round_what_cuts_their_sidewalk
+[ OK ] traffic_population_drivers_park_at_the_kerb_drive_to_work_and_walk_in
+[ OK ] traffic_population_held_walker_reifies_after_release_and_restore
+[ OK ] traffic_moving_car_with_passenger_survives_distance_retirement
+[ OK ] traffic_population_occupied_parked_car_stays_live_until_last_passenger_leaves
+[ OK ] traffic_population_a_stolen_car_is_reported_and_its_owner_goes_without
+[ OK ] traffic_population_bus_riders_wait_at_the_stop_and_ride
+[ OK ] traffic_population_commute_determinism_and_saves
+[ OK ] traffic_people_jump_out_of_the_way_of_a_car
+[ OK ] traffic_population_parents_go_by_the_school
+[ OK ] traffic_gang_takes_a_car_robs_the_shop_and_gets_away
+[ OK ] traffic_gang_meets_the_police
+[ OK ] traffic_gang_leaves_a_robber_somebody_holds
+[ OK ] traffic_gang_robber_is_detained_by_a_custody_patrol
+[ OK ] traffic_drives_spline_roads
+[ OK ] traffic_long_vehicles_keep_to_their_side_after_turns
+[ OK ] traffic_spline_roads_have_crossings_people_use
+[ OK ] traffic_spline_roads_join_through_decks
+[ OK ] traffic_cars_without_business_keep_out_of_dead_ends
+31774 checks, 0 failed
+== aiverse_tests race
+[ OK ] lens_stage47b3c_trace_height_failure_does_not_publish_or_retire
+[ OK ] lens_topology_prepared_trace_transfers_without_reupload
+[ OK ] driving_race_shared_format_bots_finish_and_restore
+[ OK ] driving_race_seats_the_hero_and_holds_the_doors
+37 checks, 0 failed
+== aiverse_tests vehicle
+[ OK ] orig_crews_snipers_and_empty_vehicles
+[ OK ] traffic_buses_call_at_stops_and_emergency_vehicles_run
+[ OK ] traffic_long_vehicles_keep_to_their_side_after_turns
+9103 checks, 0 failed
+RESULT: 0

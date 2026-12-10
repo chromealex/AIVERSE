@@ -94,11 +94,16 @@ struct ScriptCommandDef {
     uint64_t tags = 0;                                   //   ... or tags ("tag:x"); none of both = no units needed
     bool needUnits = false;                              // targets given: at least one matching own unit
     std::string fn;                                      // handler: global function (default on_command)
+    std::string native;                                  // "native": id of the C++ module (rules nativeModules) that handles
+                                                         // it (NativeModule::scriptCommand) instead of the Lua function
     int pick = -1;                                       // first Point / Unit / Entity arg: what a click fills in
     bool mapClick = false;                               // "mapClick": a plain left click / tap on the map sends it (pick = a point)
     bool card = true;                                    // "card": false = no button / hotkey (sent only by view scripts, HUD documents, MCP)
     Json cardSlot;
 };
+// Index in Command::args of the first slot of argument `name` (points: x, then z at +1), or -1. For C++
+// handlers of rules commands (NativeModule::scriptCommand); the args were validated against the definition.
+int scriptArgIndex(const ScriptCommandDef& def, const std::string& name);
 // The command a plain map click sends (rules "mapClick"), or -1. Commands are sorted by id; the first one wins.
 int mapClickCommand(const std::vector<ScriptCommandDef>& commands);
 // Parses rules "commands" (unknown types / tags / resources are reported in `errors`).
@@ -136,7 +141,8 @@ public:
     ScriptEngine(const ScriptEngine&) = delete;
     ScriptEngine& operator=(const ScriptEngine&) = delete;
 
-    // Create the VM and run every file (errors are logged, never thrown).
+    // Create the VM and run every file (script errors are logged). A packaged
+    // build without user scripts rejects a project requiring them before VM creation.
     void load(Simulation& sim, const Json& rules, const Json& map);
     void tick(Simulation& sim);   // the "scripts" system (last in the tick)
     // A standard-library system (no instruction budget: engine code). Errors are logged once.
@@ -184,6 +190,7 @@ public:
 
     struct Impl;
 private:
+    void payScriptCommand(Simulation& sim, ScriptStore& st, const ScriptCommandDef& d, const Command& c, size_t slot);
     std::unique_ptr<Impl> impl_;
     std::vector<ScriptLogEntry> log_;
     std::vector<ScriptCommandDef> commands_;

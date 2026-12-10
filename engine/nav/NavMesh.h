@@ -18,6 +18,7 @@
 #include <vector>
 #include "engine/core/Fixed.h"
 #include "engine/core/Hash.h"
+#include "engine/spatial/IntegerCellRange.h"
 
 namespace aiverse::nav {
 
@@ -116,8 +117,12 @@ public:
         if (!built_) return;
         x0 = std::max(0, x0); z0 = std::max(0, z0); x1 = std::min(cfg_.width - 1, x1); z1 = std::min(cfg_.depth - 1, z1);
         if (x0 > x1 || z0 > z1) return;
-        for (int32_t tz = z0 / cfg_.tile; tz <= z1 / cfg_.tile; ++tz)
-            for (int32_t tx = x0 / cfg_.tile; tx <= x1 / cfg_.tile; ++tx) tiles_[size_t(tz * tw_ + tx)].dirty = true;
+        std::array<int64_t,2> lo{},hi{};
+        if(!aiverse::spatial::boundedCellRange(std::array<int64_t,2>{x0,z0},
+                std::array<int64_t,2>{x1,z1},cfg_.tile,tiles_.size(),lo,hi))return;
+        aiverse::spatial::visitCellRange(lo,hi,[&](const auto& cell){
+            tiles_[size_t(cell[1])*size_t(tw_)+size_t(cell[0])].dirty=true;
+        });
         anyDirty_ = true;
     }
     void markAllDirty() { for (auto& t : tiles_) t.dirty = true; anyDirty_ = !tiles_.empty(); }
@@ -213,10 +218,10 @@ public:
     // Rectangle under a point: its column, the span nearest in height within the tolerance.
     std::optional<uint32_t> locate(Vec3 p, Fixed yTolerance = Fixed::fromInt(1)) const {
         if (!built_ || anyDirty_ || base_.empty()) return {};
-        if (p.x < cfg_.originX || p.z < cfg_.originZ) return {};
-        const int64_t cx = (p.x - cfg_.originX).raw / cfg_.cell.raw, cz = (p.z - cfg_.originZ).raw / cfg_.cell.raw;
-        if (cx >= cfg_.width || cz >= cfg_.depth) return {};
-        const uint32_t ti = tileIndex(int32_t(cx), int32_t(cz));
+        int32_t cx=0,cz=0;
+        if(!aiverse::spatial::boundedOriginCell(p.x.raw,cfg_.originX.raw,cfg_.cell.raw,cfg_.width,cx)||
+           !aiverse::spatial::boundedOriginCell(p.z.raw,cfg_.originZ.raw,cfg_.cell.raw,cfg_.depth,cz))return {};
+        const uint32_t ti = tileIndex(cx,cz);
         const Tile& t = tiles_[ti];
         const uint32_t col = uint32_t((int32_t(cz) - t.z0) * t.w + (int32_t(cx) - t.x0));
         uint32_t best = kNone;

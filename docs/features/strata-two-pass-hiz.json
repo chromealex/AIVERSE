@@ -107,7 +107,9 @@
     "tests/render/metal_hiz_scene.mm",
     "tests/render/metal_two_pass_hiz.mm",
     "tests/render/vulkan_two_pass_hiz.cpp",
-    "tools/strata/metal-hiz-scene.py"
+    "tools/strata/metal-hiz-scene.py",
+    "engine/spatial/HzbOcclusion.h",
+    "docs/agent-handoffs/spatium-stage41-hzb.md"
   ],
   "traits": {
     "editable": false,
@@ -227,19 +229,21 @@
         "docs/evidence/strata-instanced-adreno.json",
         "docs/evidence/strata-instanced-validation.json",
         "docs/evidence/strata-instanced-regression.json",
-        "docs/evidence/strata-instanced-bench.json"
+        "docs/evidence/strata-instanced-bench.json",
+        "docs/evidence/verified-gpu-roadmap-20261204.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Integration, device evidence, control medians and scope limits.",
+      "note": "Integration, device evidence, control medians and scope limits. Main 211700c46 delivered this scope. Rechecked Metal, indexed Vulkan and editor persistence on the current shared headers.",
       "evidence": [
         "docs/agent-handoffs/strata-instanced-2026-12-04.md",
         "docs/evidence/strata-instanced-fixtures.json",
         "docs/evidence/strata-instanced-adreno.json",
         "docs/evidence/strata-instanced-validation.json",
         "docs/evidence/strata-instanced-regression.json",
-        "docs/evidence/strata-instanced-bench.json"
+        "docs/evidence/strata-instanced-bench.json",
+        "docs/agent-handoffs/strata-gpu-roadmap-2026-12-04.md"
       ]
     },
     "documentation": {
@@ -264,10 +268,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/strata-instanced-fixtures.json",
-    "docs/evidence/strata-instanced-adreno.json",
-    "docs/evidence/strata-instanced-validation.json",
-    "docs/evidence/strata-instanced-regression.json",
-    "docs/evidence/strata-instanced-bench.json"
+    "docs/evidence/verified-gpu-roadmap-20261204.json"
   ]
 }

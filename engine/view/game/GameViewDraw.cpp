@@ -1,7 +1,7 @@
 // Drawing one object: model choice (variant, LOD, construction / damage stage), placement,
 // baked or posed skinning, dissolve, selection outline, attachments on sockets, effect anchors;
 // projectiles leaving muzzles; building ghosts and previews for portraits / editor.
-#include "GameView.h"
+#include "GameViewParts.h"
 #include "engine/render/CameraModelSnapshot.h"
 #include "GamePreviewRenderProvider.h"
 #include "GamePreviewResourceProvider.h"
@@ -39,7 +39,7 @@ bool GameView::effectNodeOf(Entity e, const std::string& node, mat4& frame) cons
         else if(size_t(index)<choice.model->bindWorld.size())frame=frame*choice.model->bindWorld[size_t(index)];
         else return false;
     }
-    if(planets_.active()) {
+    if(planets_->active()) {
         if(st.last.body!=planetCam_.body())return false;
         const auto p=frame.transformPoint({0,0,0});
         const auto local=pframe_.dirToWorld(p-bodyToView(st.last.body,{0,0,0}));
@@ -119,7 +119,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     const mat4 identity{};
     const bool immutablePlacement = cacheEnabled &&
         !hasFx && !tintOverride && !placement &&
-        !o.parented && !o.posed && !st.dead && !o.moving && o.build >= 1.0f &&
+        !o.parented && !o.posed && !o.vehicleBody.active && !st.dead && !o.moving && o.build >= 1.0f &&
         (t.structure || t.speed <= Fixed{}) && show == &ch &&
         L.stages.empty() && L.lods.empty() &&
         ch.staticPlacementEligible &&
@@ -158,6 +158,10 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         base = mat4::translate(p) * mat4::rotateY(st.yaw) * tilt * mat4::rotateY(-st.yaw) * mat4::translate(-p) * base;
     }
     if (hasFx) base = base * mat4::scale({fx.scale(0), fx.scale(1), fx.scale(2)});
+    // V1 suspension: the sprung body's pitch / roll about its centre of gravity and its drop below the rest height
+    // (presentation of the authoritative VehicleState, interpolated in sceneFromSim). Flat maps only: planet
+    // placements keep their frame.
+    if (o.vehicleBody.active && !o.parented && !placement) base = ::aiverse::view::vehicleBodyFrame(o.vehicleBody, p, o.facing, o.vehicleUnitsPerMetre) * base;
     if (o.posed && !o.parented) base = authoredPoseFrame(o, st.yaw, p) * base;
     if (o.parented && !placement) base = o.parentFrame * mat4::scale({k, k * (t.structure ? grow : 1.f), k});
     if (placement) base = *placement * base;   // flat maps: untouched (bit-identical)
@@ -168,6 +172,9 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     d.persistentId = o.persistentKey ? o.persistentKey :
         (o.entity.valid() ? o.entity.packed() : 0);
     d.model = show->model;
+#if !defined(NDEBUG)
+    if(o.entity.valid()&&!tintOverride)d.markupEntity=o.entity.packed();
+#endif
     if (!tintOverride && o.modelType() < actorRevealTypes_.size() && actorRevealTypes_[o.modelType()]) d.flags |= kDrawActorReveal;
     // Hot-reloaded choices pin an immutable published appearance snapshot.
     // The owning TypeLook keeps it alive across this synchronous submission.
@@ -322,7 +329,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     if (tintOverride) { d.tint = *tintOverride; d.flags = kDrawNoCastShadow; d.flash = 0; d.dissolve = 0; }
     // The editor explicitly enables mesh outlines for its selection, independent
     // of game overlay configuration. Hover remains controlled by game overlays.
-    const bool sel = o.selected && (outline_ || overlays_.outlineSelected()), hov = o.hovered && overlays_.outlineHovered();
+    const bool sel = o.selected && (outline_ || overlays_->outlineSelected()), hov = o.hovered && overlays_->outlineHovered();
     if (outline_ && !st.dead && !tintOverride && (sel || hov)) {
         const float3 c = sel ? float3{0.25f, 0.62f, 1.0f} : float3{0.8f, 0.8f, 0.8f};
         d.outline = {c.x, c.y, c.z, 0.03f * std::max(1.0f, k)};
@@ -540,7 +547,7 @@ void GameView::drawGhost(Renderer3D& r, uint16_t type, float3 pos, bool ok, cons
     // Flat-ground, rigid ghost with a single resolved model: the host
     // supplies model assets and placement height, while View owns model
     // submission. Complex animation/planet/attachments retain legacy.
-    if(!planets_.active() && type<looks_.size()) {
+    if(!planets_->active() && type<looks_.size()) {
         loadType(type);
         const auto& look=looks_[type];
         view_adapter::StaticPreviewModel spec;
@@ -578,7 +585,7 @@ void GameView::drawGhost(Renderer3D& r, uint16_t type, float3 pos, bool ok, cons
             o.owner=description.owner;
             o.pos=description.position;
             const float4 tint=description.tint;
-            if(planets_.active()) {
+            if(planets_->active()) {
                 mat4 place;
                 if(planetPlacement(o,place))
                     drawObject(r,ghost,o,0,1,&tint,&place);

@@ -66,8 +66,8 @@ and `{"action":"captureStatus"}`, with results under
 The native host enforces 128–768px max dimension, 600 KiB JPEG,
 one in-flight capture, ten-second timeout and callback-safe
 project-switch/close behavior. No gameplay ECS writes or untrusted
-disk path. **Current source intentionally not built or tested per
-user request; previous 2/2 CTest applies to older source only.**
+disk path. <!-- internal:start -->**Current source intentionally not built or tested per
+user request; previous 2/2 CTest applies to older source only.**<!-- internal:end -->
 
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
@@ -603,8 +603,27 @@ prototype draws the entire capped slot index array (dead slots emit
 degenerate quads); this is not a compacted or GPU-indirect renderer.
 Maximum pool is 4096 slots, with a maximum of 64 spawned per call.
 
-**GLSL source** is supplied for future Vulkan compute, but Vulkan
-`gfx::Device::supportsCompute` is not implemented in the current RHI.
+The dedicated `SpectraFxHybridEmitter` can request Vulkan with
+`SpectraFxExecutionPreference::Gpu` for world-space billboards, including
+ground bounce. This requires compute and writable RGBA32F textures.
+Auto retains CPU playback on Vulkan. GPU depth sorting and impact feedback
+still require Metal. The separate legacy pool described above retains
+its previous backend selection policy.
+
+On an Apple M3 Ultra with Metal and a Galaxy A05s with Vulkan, the same
+4,096 slots ran for 180 frames with ground bounce and replacement births.
+The final 1,449 live slots matched the CPU reference individually, with
+a maximum position difference below 0.002 mm. On the Galaxy A05s, three pairs of 64 × 64 frames with 256 additive
+billboards also matched the CPU simulation pixel for pixel in RGB. Other
+blend modes, particle counts and devices can give different results.
+
+In a hybrid emitter asset, set `"spawn": {"shape":"disc","radius":0.4,"rate":60}`
+to spread births evenly across a disc perpendicular to the emission direction.
+Use `ring` for the perimeter or `sphere` for a uniform volume. These shapes
+require a positive radius in world units. The default `point` uses zero radius
+and preserves the original seeded sequence. The shared scheduler samples each
+position before dispatch, including births along an emitter's movement path.
+
 GLES3/GL33/WebGL2 do not run the compute kernel, so the existing CPU
 particle renderer is used instead. Do not report those platforms as
 GPU-supported. The dedicated test
@@ -1646,7 +1665,7 @@ original billboard-only GPU verdict. These are **source capability
 diagnostics only**; editor previews continue to use the mature CPU
 runtime.
 
-**Verification:** tests were postponed by the user. This GPU VM
+<!-- internal:start -->**Verification:** tests were postponed by the user.<!-- internal:end --> This GPU VM
 and its shaders have **NOT** been compiled/run on Apple Silicon,
 Linux, or other platforms in this stage. No Metal image output,
 CPU/GPU numeric parity or performance evidence is available.
@@ -2008,9 +2027,9 @@ correct Spawn/Update scheduling.
 unchanged; no user graph automatically executes through the Metal VM. This pass
 has no asynchronous GPU diagnostic readback or live-particle migration on device
 failure and currently uploads the active prefix of snapshots each dispatch.
-<!-- internal:start -->Do not claim GPU/CPU parity, performance or error-free execution.<!-- internal:end --> No native
+<!-- internal:start -->Do not claim GPU/CPU parity, performance or error-free execution.<!-- internal:end --> <!-- internal:start -->No native
 compile, Metal device test or CTest was performed, in accordance with the user's
-instruction to defer testing until feature work is complete.
+instruction to defer testing until feature work is complete.<!-- internal:end -->
 
 
 ## Stage 25 — GPU VM physical slot lifecycle and incremental snapshot upload (experimental)
@@ -2041,7 +2060,7 @@ compute/render encoder. GPU error handling/fallback is not yet automatic.
 **Boundary:** there is still no automatic `GraphRuntime` / `ComputeParticles`
 VM integration, no fully GPU-owned multi-source allocator, no proven shader
 compilation, no GPU/CPU numerical parity and no lossless device-failure migration.
-Tests and native builds remain deferred by user instruction.
+<!-- internal:start -->Tests and native builds remain deferred by user instruction.<!-- internal:end -->
 
 
 ## Stage 27 — integrated Metal GPU VM error diagnostics and honest fallback accounting
@@ -2257,7 +2276,7 @@ a generation-safe per-source GPU lifecycle API. <!-- internal:start -->Do not cl
 selective GPU source deletion, complete persistent ECS binding,
 or standalone production migration.<!-- internal:end -->
 
-**Verification:** tests are explicitly deferred by the user.
+<!-- internal:start -->**Verification:** tests are explicitly deferred by the user.<!-- internal:end -->
 CMake/CTest, Apple Silicon Metal execution, screenshot/visual parity,
 native FPS/RTS host integration and performance have **NOT RUN**.
 This is committed source, not confirmed release readiness.
@@ -3619,6 +3638,15 @@ volumes and viewport timing. Public graph-v1 assets remain supported.
 
 Stage 121 exposes requested/active GPU-owned preview allocation, actual backend label, estimated alive, physical capacity, logical bytes, compaction and denial counters, replay compatibility and backend-neutral MCP eligibility aliases. No runtime verification performed. Historical sections describe earlier stage snapshots, not the current backend support matrix.
 
+## Flipbook borders
+
+When the renderer reports texture dimensions, sprite particles sample
+from the first to the last texel centre on each subdivided axis of a
+flipbook. This prevents bilinear filtering from pulling in another frame
+at close range. A fixed or random row also works on a single-column sheet.
+Separate sprites keep their supplied UV rectangle. For distant views,
+author mip levels with padding between frames where necessary.
+
 ## Layered fire and smoke preview (2026-11-24)
 
 `examples/spectrafx/fire_smoke_v2.vfx.json` combines a GPU gas volume with
@@ -3634,8 +3662,10 @@ intensity}` point lights. They move with a followed volume and illuminate the
 gas in the existing HDR raymarch. Existing assets omit the field and retain
 their earlier appearance. The example uses a 96³ grid; smaller assets retain
 the 64³ option. The FX dock enables PRISMA bloom for volume previews. The
-downloadable CC0 PHYSIS flipbooks are also available at full source resolution
-under `engine/assets/fx/physis/*_full_*`.
+example's flipbooks are the engine's CC0 PHYSIS sheets (`engine/fx/physis/smoke_8x8.png`,
+`flame_tall_16x4.png`). The same sheets at full source resolution are the optional catalog package
+`fire-smoke-flipbooks` (`python3 tools/pkg/aiverse_pkg.py add fire-smoke-flipbooks --project <project>`);
+a project that installs it names them by their project path.
 
 The Metal preview was captured at 1024×576 with a light stage. The current
 effect is still an experimental look: it lacks the finely lit internal smoke
@@ -3663,3 +3693,7 @@ Changing the source revision recreates the field. `world` keeps the original pla
 SpectraFX additive emitters and trails accept `blendSpace:"display"`; the default is `linear`. Renderer3D replays prepared particle geometry after PRISMA tone mapping and before HUD, using original scene depth. PRISMA remains the only tone-map owner. Source alpha, fog and opaque occlusion remain active; display contributions do not feed HDR bloom/exposure or temporal effects. Other blend modes reject display space. GPU-only execution must reject this mode; ordinary graph routing uses CPU presentation.
 
 Actual Metal pixel cases and the three-scene Metal/WebGL example are retained under `docs/evidence/issues-additive-metal-20261127` and `docs/evidence/issues-material-effects-{metal,web}-20261127`. Windows/Vulkan and mobile hardware remain unverified. Main integration and publication are separate final steps. See `demos/material-effects` and `docs/particles.md`.
+
+## MARKUP reactive diagnostics (in progress)
+
+MARKUP can observe the existing PRISMA motion-reactive attachment when the ordinary client has invoked eligible particle reactive geometry callbacks. The combined mask and frame-wide callback counts are diagnostics only: they do not identify individual emitters, cover all VFX routes, or measure their final colour contribution. No SpectraFX render path or simulation is changed. See [MARKUP Stage 11C](markup.md#stage-11c-existing-prisma-motion-reactive-evidence-source-implementation). Native acceptance pending.

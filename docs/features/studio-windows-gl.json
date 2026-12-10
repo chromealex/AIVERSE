@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "studio-windows-gl",
+  "owner": "Studio Windows",
+  "changed_paths": [
+    "apps/studio-native/win/Main.cpp",
+    "apps/studio-native/win/StudioWindows.cmake",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/handoff/studio-html5/windows-opengl-2026-12-04.md",
+    "engine/gfx/gl/GLApi.h",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/WglWindow.h",
+    "engine/platform/windows/PlatformWin32.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Vulkan optional in the Windows Studio target; GL33 renderer reused in child windows with independent WGL contexts, per-thread GL entry points and present after readback; externally managed surfaces keep host-side swaps (apps/studio-native/win/*, engine/gfx/gl/GLApi.h, GfxGL.cpp, WglWindow.h, PlatformWin32.cpp). Windows builds with Vulkan still prefer it by default.",
+      "evidence": [
+        "docs/agent-handoffs/studio-windows-gl-initial.md",
+        "docs/agent-handoffs/studio-windows-gl-2026-12-04.md",
+        "engine/gfx/gl/WglWindow.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Desktop game and Studio share core context creation (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/studio-windows-gl-initial.md",
+        "docs/agent-handoffs/studio-windows-gl-2026-12-04.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "engine/gfx/gl/WglWindow.h; no native test.",
+      "evidence": [
+        "engine/gfx/gl/WglWindow.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "studio-ui skill not updated for the Windows GL path.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP surface verified.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Open: context switching, off-frame uploads, captured frames, detach and restart on Windows.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector check.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Not verified.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "No graph check.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No measurement.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "roadmap-windows-qa handoff (head fadd8d058): x86_64-w64-mingw32-g++ -c compiled GfxGL.cpp, PlatformWin32.cpp and Studio win/Main.cpp with and without AIVERSE_WITH_VULKAN using WebView2 1.0.3485.44. Compile only; no link, no Windows session, no MSVC.",
+      "evidence": [
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "feature-policy requires [] is unreviewed.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "No headless path verified.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "No example.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report (tools/agents/evidence.py) exists for this feature. The handoff ends with \"Tests not run. Combined verification follows the implementation batch at the user's request.\"",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/studio-windows-gl-initial.md",
+        "docs/agent-handoffs/studio-windows-gl-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/handoff/studio-html5/windows-opengl-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Described only in handoffs (docs/handoff/studio-html5/windows-opengl-2026-12-04.md); no docs page.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No Windows captures.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "studio-ui"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

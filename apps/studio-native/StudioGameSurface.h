@@ -1,5 +1,13 @@
 #pragma once
 #include <deque>
+#include <chrono>
+#include "apps/studio-native/StudioMarkupCapture.h"
+#include "apps/studio-native/StudioMarkupInspectorGate.h"
+#include "engine/markup/MarkupSession.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupOpaqueCapture.h"
+#include "apps/studio-native/StudioMarkupObjectOutcome.h"
+#endif
 #include "StudioPhysisFieldEdit.h"
 #include "apps/fps/HostedActorClient.h"
 #include "apps/client/HostedClient.h"
@@ -12,6 +20,7 @@
 #include "apps/studio-native/StudioForestCameraFocus.h"
 
 namespace aiverse::world { struct NaturePresentationFrame; }
+namespace aiverse::livepatch { struct Scope; struct Barrier; }
 namespace aiverse::studio {
 // Independent native surface; the authoring Scene keeps its own device/epoch.
 class StudioGameSurface final {
@@ -32,14 +41,16 @@ public:
     Json scriptLog(bool errorsOnly) const;
     Json state(bool includeScriptErrors = false) const;
     std::function<Json(uint64_t)> buildingGraphReader();
+    std::function<Json(uint64_t)> buildingModuleReader();
     Json regions() const;
     Json profile(const std::string& action,uint32_t steps);
+    Json aiDataset(const std::string& epoch,uint32_t expectedTick) const;
     Json entities(int offset,int limit,const std::string& query,const StudioRuntimeInspect::GroupQuery& group);
     std::optional<render::float3> selectedEntityPosition() const;
     size_t selectEntities(const Json& docs,const Json& refs,const std::string& epoch);
     void selectEntity(const std::string& epoch,const std::string& ref,const std::string& mode);
     Json queryWorld(const editor::Workspace& ws,const Json& params,bool list);
-    Json inspect(const std::string& epoch,const std::string& ref);
+    Json inspect(const std::string& epoch,const std::string& ref,const std::string& traceAction={},const Json& breakpoint={});
     Json editRuntime(const Json& params);
     // Keep play changes: where each map entity is now (index into the map's entities), or removed:true.
     Json mapEntityStates();
@@ -53,7 +64,33 @@ public:
     bool active() const { return actor_ || host_->active(); }
     size_t retiredClients() const { return host_->pendingRetiredClients(); }
     const StudioGameDevice& deviceProfile() const { return profile_; }
-    void captureNextFrame(gfx::Device::CaptureFn callback) { device_->captureNextFrame(std::move(callback)); }
+    // Both agent screenshots and MARKUP share this drawable capture slot.
+    bool captureNextFrame(gfx::Device::CaptureFn callback);
+    // Native editor-owner API. A future annotation host must call end on
+    // close; the pause remains owned until then, not merely until readback.
+    bool beginMarkupCapture();
+    bool refreshMarkupCapture(const std::string& serial,const std::string& tick);
+    bool markupRefreshAvailable() const;
+    bool endMarkupCapture();
+    void pollMarkupCapture();
+    bool markupActive() const noexcept {return markupGate_.blocksGameplayInput();}
+    const StudioMarkupFrame* markupFrame() const noexcept {return markupFrame_?&*markupFrame_:nullptr;}
+    std::optional<std::string> markupOwnershipReport(const markup::Annotation& annotation) const;
+    StudioMarkupInspectorGate markupInspectorCandidates(const markup::Annotation& annotation) const;
+    Json markupInspect(const StudioMarkupInspectorGate& gate,const std::string& ref);
+    Json markupObjectDraft(const StudioMarkupInspectorGate& gate,const Json& params);
+#if !defined(NDEBUG)
+    // Native trusted caller only. No WebView route or default build identity.
+    bool markupObjectPreview(const livepatch::Scope& scope,const StudioMarkupInspectorGate& gate,
+                             const Json& params,const Json& reviewedDraft);
+    bool markupObjectAccept(const std::string& patchId,const std::string& serial);
+    bool markupObjectRollback(const std::string& patchId);
+    Json markupObjectStatus() const;
+    const std::optional<StudioMarkupObjectOutcome>& markupObjectOutcome() const noexcept {return markupObjectOutcome_;}
+#endif
+    const std::string& markupCaptureError() const noexcept {return markupCaptureError_;}
+    std::string markupLease() const {return markupActive()?std::to_string(markupEpoch_)+":"+std::to_string(markupLeaseSerial_):std::string{};}
+    bool renewMarkupLease(const std::string& lease);
     uint64_t runtimeEpoch() const { return runtimeEpoch_; }
     std::optional<uint64_t> physisTick() const;
     Json physisFrame(const Json& params) const;
@@ -84,6 +121,8 @@ private:
     StudioGameDevice profile_;
     float inputScale_=1;
     StudioRuntimeInspect inspector_;
+    Simulation::DiagnosticReader aiTraceReader_;
+    std::string aiTraceRef_,aiTraceEpoch_;
     std::vector<uint64_t> setupRefs_;
     StudioWorldProcessDiagnostics worldProcessDiagnostics_;
     struct NatureCache {
@@ -94,5 +133,28 @@ private:
     uint64_t runtimeEpoch_=0;
     bool matchObserved_=false;
     bool runtimeDebugEdited_=false;
+    StudioCaptureSlot captureSlot_;
+    markup::PauseGate markupGate_;
+    std::uint64_t markupEpoch_=0,markupTick_=0;
+    std::chrono::steady_clock::time_point markupDeadline_{},markupLeaseDeadline_{};
+    std::uint64_t markupLeaseSerial_=0;
+    bool markupVerifiedRefresh_=false;
+    std::shared_ptr<StudioMarkupReadback> markupReadback_;
+    std::optional<StudioMarkupFrame> markupFrame_;
+#if !defined(NDEBUG)
+    markup::OpaqueMetadataReadback::Ptr markupOwnersPending_;
+    std::optional<markup::PixelOwnership> markupOwners_;
+    std::optional<markup::UiCoverage> markupUi_;
+    struct MarkupObjectRun;
+    std::unique_ptr<MarkupObjectRun> markupObjectRun_;
+    std::optional<StudioMarkupObjectOutcome> markupObjectOutcome_;
+    livepatch::Barrier markupObjectBarrier() const;
+    bool finishMarkupObject();
+    bool queueMarkupObjectRefresh();
+    void failMarkupObjectRefresh(const char* reason);
+#endif
+    std::string markupCaptureError_;
+    void discardMarkupCapture() noexcept;
+    void scheduleMarkupCapture(int w,int h);
 };
 }

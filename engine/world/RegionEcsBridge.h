@@ -34,6 +34,15 @@ struct RegionDormant {
 };
 inline void io(Archive& a,RegionDormant& value) {a(value.marker);}
 
+// Opt-in canonical position of a parked entity whose host keeps positions in
+// the parked components themselves (no Transform). Written only by
+// RegionDormancyController at park, removed at wake; hosts read it in their
+// RegionPositionReader. Never a second position for a resident entity.
+struct RegionDormantAnchor {
+    Vec3 pos{};
+};
+inline void io(Archive& a,RegionDormantAnchor& value) {a(value.pos);}
+
 // The module registers the ledger resource separately via registerRegionEntityLedger.
 // Both registrations must occur at setup; no extra state is created by this helper.
 template<class SimulationT>

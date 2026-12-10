@@ -1,5 +1,14 @@
 # Scripting (Lua)
 
+> **Rule (2026-12-05): gameplay logic is C++; Lua is for UI logic only.** Write match rules, victory
+> conditions, event reactions, player command handlers and AI as a project C++ module (`native/`,
+> [native-modules.md](native-modules.md)); rules commands name their module with `"native"`. Use Lua for
+> UI scripts (`ui/`), view scripts that present events, and LivePatch previews that are never persisted
+> ([livepatch.md](livepatch.md)). The simulation still runs rules `"scripts"` so that existing projects keep
+> working while they are ported, and `tests/checksums/games/lua_lab` keeps testing that API; new gameplay
+> must not be written here. `tools/agent_bridge/lua_policy.py` reports simulation Lua. Porting:
+> [native-modules.md](native-modules.md#porting-gameplay-lua-to-c), the rule: [lua-coverage.md](lua-coverage.md).
+
 Mechanics that the data blocks of `rules.json` can't express are written as **Lua 5.4 scripts** in
 the game folder. Scripts are content: they are read when a match starts, packed into
 `content.rpak` like any other file, edited in the editor with hot reload, and the engine never has
@@ -425,7 +434,10 @@ rewritten. Metal visuals were inspected; GL/Android/web were not exercised in th
 A game defines its own player commands in rules; each becomes a button (with hotkey) on the command
 card of the client and of the editor play-test, can be sent from view scripts and through MCP
 (`play_command` with `command: "script"`), and arrives in the simulation as one generic command
-(`kCmdScript`) that the engine validates before the game's handler sees it.
+(`kCmdScript`) that the engine validates before the game's handler sees it. The handler is the project's C++
+module when the definition has `"native": "<module id>"` (`NativeModule::scriptCommand`,
+[native-modules.md](native-modules.md#rules-commands-handled-in-c)) — the required form for gameplay; otherwise
+the Lua function `fn` (default `on_command`).
 
 ```json
 "commands": {
@@ -846,3 +858,7 @@ In-match chat from the Messages panel travels in the simulation command stream. 
 View Lua can retain a particle handle from `h = view.start_fx(name, x, z, y)`. Use `view.move_fx(h, x, z, y, dx, dy, dz)` for an absolute position or `view.attach_fx(h, entity, offsetX, offsetZ, offsetY)` to follow a visible holder. The direction defaults to local up. `view.stop_fx(h)` lets particles fade and `view.kill_fx(h)` removes them immediately. Handles belong to the current match.
 
 Use `view.shake_camera{amplitude=0.4,frequency=12,duration=0.5,x=20,z=15,radius=30}` to shake the main camera. Amplitude is in metres, frequency in Hz and duration in seconds. Radius gives linear distance falloff to zero. Omit radius for full strength everywhere.
+
+### Native game-view data
+
+`view.native_snapshot(module_id)` returns a detached viewer-authorized JSON object as a Lua table, or nil if no loaded module provides one or its snapshot is refused. This is view-only and uses the existing local viewer; it does not expose the privileged editor Inspector. The native owner is responsible for current visibility and permissions, bounded work and excluding private data. No simulation writes, external calls or implicit network replication. See `docs/native-modules.md`. Use existing `view.visual_position`, `view.to_screen`, `view.draw` (flat numeric triangle array) and script HUD documents to present that data. Source acceptance pending.

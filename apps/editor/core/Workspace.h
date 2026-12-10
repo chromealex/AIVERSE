@@ -85,12 +85,14 @@ struct Change {
 struct Activity { double time = 0; std::string source, text; bool error = false; };
 
 class AnimationPreviewSessions;
+struct StrategicCampaignSession;
 class Workspace {
 public:
     using OpFn = std::function<Json(const Json& params)>;
     struct Op { std::string name, description; Json schema; OpFn fn; bool guiOnly = false; bool studioLinkOnly = false; };
 
     std::shared_ptr<AnimationPreviewSessions> animationPreviews;
+    std::shared_ptr<StrategicCampaignSession> strategicCampaign; // project-lifetime scoped owner
     Workspace();
     ~Workspace();
     std::string engineDir;        // engine checkout (templates/, docs/, aiversebuild)
@@ -109,6 +111,15 @@ public:
     // Host publishes a detached owner-thread snapshot; clear on world teardown.
     // No live world provider is installed by the headless workspace itself.
     std::function<Json(uint64_t)> buildingGraphDiagnosticsProvider;
+    // Same host-owned pattern for live building functional module states.
+    std::function<Json(uint64_t)> buildingModuleProvider;
+    // Optional native Studio asset owner. Replacements and reversible
+    // first creation; headless Workspace uses the canonical graph transaction.
+    std::function<void(const ProjectFileEdit&)> aiGraphReplacementPublisher;
+    // Same Asset History owner, optional in hosts that link the CPU asset service.
+    // History navigation never accepts a caller-selected filesystem path.
+    std::function<Json(const Json&,bool step)> aiGraphHistoryHandler;
+    std::function<void(const std::string&)> recoverAssetsBeforeProjectLoad;
     // Called by the host on the Workspace owner thread, with a detached monitor.
     void attachBuildingGraphMonitor(const std::shared_ptr<building::BuildingGraphMonitor>& monitor){
         if(!monitor){buildingGraphDiagnosticsProvider={};return;}

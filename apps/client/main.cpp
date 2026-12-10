@@ -12,6 +12,9 @@
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
+#if !defined(NDEBUG)
+#include "MarkupDebugHost.h"
+#endif
 
 using namespace aiverse;
 using platform::Event;
@@ -50,9 +53,19 @@ int aiverseMain(int argc, char** argv) {
     const std::string module = projectModule(project);
 #if defined(AIVERSE_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
+#elif defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    if (module == "actor") {
+        std::fprintf(stderr, "Actor systems are not in this build; add actor-systems to packaging.engineModules\n");
+        return 1;
+    }
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
     if (module == "voxel") return voxelClientMain(argc, argv);
+#elif defined(AIVERSE_GAME_NO_VOXEL_SYSTEMS)
+    if (module == "voxel") {
+        std::fprintf(stderr, "Voxel systems are not in this build; add voxel-systems to packaging.engineModules\n");
+        return 1;
+    }
 #endif
     // The desktop platform resolves its content root during run(), before window configuration.
     if (!project.empty()) {
@@ -82,6 +95,96 @@ int aiverseMain(int argc, char** argv) {
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
+#if !defined(NDEBUG)
+    // Packaged Debug uses the same standalone entry point. No Studio bridge
+    // or development machine connection is necessary.
+    static MarkupDebugHost markup;
+    static gfx::Device* markupDevice=nullptr;
+    markup.bind({
+        [] {return !boot.booting() && g_client->hostCanControl();},
+        [] {return g_client->hostPaused();},
+        [](bool paused) {return g_client->setHostPaused(paused);},
+        []() -> std::optional<std::uint64_t> {
+            if (const auto* sim=g_client->simulation()) return std::uint64_t(sim->tick());
+            return {};
+        },
+        [] {Event clear;clear.type=platform::EventType::FocusLost;g_client->event(clear);},
+        [] {Event focus;focus.type=platform::EventType::FocusGained;g_client->event(focus);},
+        []() -> std::optional<std::uint64_t> { return g_client->hostCanControl() ? std::optional<std::uint64_t>(g_client->hostMapIndex()) : std::nullopt; },
+        [] { return g_client->takeMarkupContext(); },
+        [] { return g_client->takeMarkupOpaqueCapture(); },
+        [] { return g_client->canRenderPausedPresentation(); },
+        [] { return g_client->pausedPresentationFault(); },
+        {} // MARKUP owns and guards its own LivePatch session.
+        ,[] { return g_client->markupReproPoint(); }
+        ,[]() -> std::optional<aiverse::markup::PerfFrame> { return g_client->markupPerfSnapshot(); }
+        ,[](const std::filesystem::path& dir,const aiverse::markup::ReproPoint& at,std::string& error) {
+            return g_client->writeMarkupRepro(dir,at,error);
+        }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        ,[](aiverse::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
+        ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
+            return g_client->livePatchMaterialContext(a,scene);
+        }
+        ,[](std::optional<std::uint64_t> target) -> std::optional<aiverse::markup::EditSchema> {
+            // Read model of the running simulation's registered LivePatch
+            // Object readers and writers. Keep the complete ECS generation.
+            const auto* sim=g_client->simulation();
+            if(!sim)return std::nullopt;
+            const aiverse::Entity entity=target?aiverse::Entity{std::uint32_t(*target),std::uint32_t(*target>>32)}:aiverse::Entity{};
+            if(target&&!sim->world().alive(entity))return std::nullopt;
+            aiverse::markup::EditSchema schema;
+            for(const auto& f:sim->liveEditFields()) {
+                if(!aiverse::markup::editName(f.component)||!aiverse::markup::editName(f.field))continue;
+                aiverse::markup::EditableField field{f.component,f.field,f.title,
+                    f.kind==aiverse::LiveEditValue::Integer?aiverse::markup::FieldKind::Integer:
+                    f.kind==aiverse::LiveEditValue::Vec3?aiverse::markup::FieldKind::Vec3:aiverse::markup::FieldKind::Number};
+                std::vector<std::int64_t> raw;
+                if(target&&f.read&&f.read(*sim,entity,raw)&&raw.size()==aiverse::liveEditArity(f.kind)) {
+                    std::array<double,3> value{};
+                    for(std::size_t i=0;i<raw.size();++i)
+                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::Fixed::fromRaw(raw[i]).toDouble();
+                    field.current=aiverse::markup::checkedFieldValue(field.kind,std::span<const double>(value.data(),raw.size()));
+                }
+                schema.fields.push_back(std::move(field));
+            }
+            schema.spawn=sim->liveEditCanSpawn();schema.remove=sim->liveEditCanRemove();
+            return schema;
+        }
+        ,[](const aiverse::livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string& why) {
+            return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
+        }
+#endif
+        ,[] { return g_client->takeMarkupUiCoverage(); }
+        ,[] { return g_client->takeMarkupReactiveCoverage(); }
+        ,[] { return g_client->takeMarkupPostExecution(); }
+    });
+    cb.frame = [](gfx::Device& d,double dt) {
+        markupDevice=&d;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
+#endif
+        if (!markup.frame(d,dt)) {
+            if(markup.refreshRequested()) {
+                const bool verified=g_client->renderPausedPresentation(d);
+                markup.afterRefreshFrame(d,verified);
+                // On an invariant failure do not issue a second pass over an
+                // unknown encoder state. The original annotation remains.
+                return;
+            }
+            if(markup.wantsCapture()) g_client->requestMarkupContext(markup.captureEpoch());
+            boot.frame(d,dt);
+            markup.afterGameFrame(d);
+        }
+    };
+    cb.event = [](const Event& e) {
+        if (!markup.event(e)) boot.event(e);
+    };
+    cb.shutdown = [] {
+        if (markupDevice) markup.shutdown(*markupDevice);
+        boot.shutdown();
+    };
+#endif
     // --howto: open "How to play"; --map N [--spectate]: jump straight into a match (CI screenshots, quick testing); --lang tag; --size WxH
     std::string previewScreen, previewParams, previewProfile, previewLua;
     static bool sizeFromArgs = false;

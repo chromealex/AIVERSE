@@ -57,6 +57,7 @@ const clone = (): StudioSnapshot => ({ ...structuredClone(snapshot), history: { 
  // cannot narrow generic M through a runtime method comparison.
 export function mockInvoke<M extends StudioMethod>(method: M, params: StudioParams[M]): Promise<StudioResult[M]>;
 export async function mockInvoke(method: StudioMethod, params: StudioParams[StudioMethod]): Promise<StudioResult[StudioMethod]> {
+  if(method.startsWith('studio.previewSession.')||method==='studio.previewPackage.openInstalled')throw new Error('Native Studio preview is unavailable in browser demo mode');
   if (method === 'studio.worldProcessDiagnostics') return {active:false} as StudioResult['studio.worldProcessDiagnostics'];
   if (method === 'studio.evolveState') return {active:false,regions:[]} as StudioResult['studio.evolveState'];
   if (method === 'studio.evolveLayer') return {layer: (params as StudioParams['studio.evolveLayer']).layer ?? 'combined',live:(params as StudioParams['studio.evolveLayer']).live??false,granularCellCm:(params as StudioParams['studio.evolveLayer']).granularCellCm??0,liveGravity:(params as StudioParams['studio.evolveLayer']).liveGravity??false,aetherLayer:(params as StudioParams['studio.evolveLayer']).aetherLayer??'off',liveFracture:(params as StudioParams['studio.evolveLayer']).liveFracture??false,liveMorph:(params as StudioParams['studio.evolveLayer']).liveMorph??false,liveEcho:(params as StudioParams['studio.evolveLayer']).liveEcho??false,liveCrowd:(params as StudioParams['studio.evolveLayer']).liveCrowd??false,liveCircuit:(params as StudioParams['studio.evolveLayer']).liveCircuit??false,liveSociety:(params as StudioParams['studio.evolveLayer']).liveSociety??false,liveForest:(params as StudioParams['studio.evolveLayer']).liveForest??false} as StudioResult['studio.evolveLayer'];
@@ -67,6 +68,8 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.gameEntities') return {active:false,epoch:'0',tick:0,rows:[],total:0};
   if (method === 'studio.gameSelectEntity' || method === 'studio.gameInspect') throw Error('Runtime inspection requires native gameplay');
   if (method === 'studio.gameDevices') return [];
+  if (method === 'studio.markupHistory') throw Error('MARKUP history requires native Studio');
+  if (method === 'studio.gameMarkup' || method === 'studio.sceneMarkup') throw Error('MARKUP requires a native viewport');
   if (method === 'studio.gameState') return {device:{id:'none',landscape:true,safeArea:true,width:0,height:0,touch:false},paused:false,canControl:false,canStep:false,active:false,loading:false,progress:0,inMatch:false,tick:0,error:''};
   if (method === 'studio.legacyCameraBookmarks') return [];
   if (method === 'studio.networkPlay' || method === 'studio.gameStart' || method === 'studio.gameStop' || method === 'studio.gameControl' || method === 'studio.gameDevice') throw Error('Play requires the native AIVERSE host');

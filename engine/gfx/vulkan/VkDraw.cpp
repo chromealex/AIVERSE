@@ -30,9 +30,11 @@ ShaderHandle VulkanDevice::createShader(const ShaderDesc& d) {
     struct Count { PipelineBuildStats& s; std::chrono::steady_clock::time_point t0;
                    ~Count() { ++s.shaders; s.shaderMs += msSince(t0); } } count{buildStats_, t0};
     SpirvProgram prog;
-    if (!compileProgram(d.glslVertex, d.glslFragment, d.linearTarget, prog)) { error_ = prog.error; return {}; }
+    // The host prelude is part of the stored source, so the HDR / UByte4 variants built later keep it.
+    const std::string vsrc = glslPrelude_ + d.glslVertex, fsrc = glslPrelude_ + d.glslFragment;
+    if (!compileProgram(vsrc, fsrc, d.linearTarget, prog)) { error_ = prog.error; return {}; }
     VShader s;
-    s.vs = d.glslVertex; s.fs = d.glslFragment; s.linear = d.linearTarget; s.shadowSlots = prog.shadowSlots;
+    s.vs = vsrc; s.fs = fsrc; s.linear = d.linearTarget; s.shadowSlots = prog.shadowSlots;
     s.vert = createModule(prog.vertex);
     s.frag = createModule(prog.fragment);
     if (!s.vert || !s.frag) {
@@ -54,7 +56,7 @@ Device::ShaderJob VulkanDevice::createShaderAsync(const ShaderDesc& d) {
         ShaderHandle handle;
     };
     auto job = std::make_shared<Job>();
-    job->vs = d.glslVertex; job->fs = d.glslFragment; job->linear = d.linearTarget;
+    job->vs = glslPrelude_ + d.glslVertex; job->fs = glslPrelude_ + d.glslFragment; job->linear = d.linearTarget;
     try {
         job->program = std::async(std::launch::async, [vs = job->vs, fs = job->fs, linear = job->linear] {
             SpirvProgram prog;
@@ -583,7 +585,8 @@ void VulkanDevice::endPass() {
         vkCmdEndRenderPass(slots_[size_t(slot_)].main);
         if (gpuTiming_) {
             char label[64];
-            std::snprintf(label, sizeof label, "pass%dx%d%s%s%s", passW_, passH_, passColors_ > 1 ? "-mrt" : "",
+            // Ordinal within the frame (p0, p1, ...): two passes of one size are reported separately.
+            std::snprintf(label, sizeof label, "p%d:%dx%d%s%s%s", timingPassIndex_++, passW_, passH_, passColors_ > 1 ? "-mrt" : "",
                           passDepth_ != VK_FORMAT_UNDEFINED ? "-d" : "", hdrPass_ ? "-hdr" : "");
             timestamp(label, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
@@ -889,7 +892,12 @@ void VulkanDevice::setPipeline(PipelineHandle h) {
     pipelineId_ = h.id;
     boundPipeline_ = vp;
     vkCmdBindPipeline(slots_[size_t(slot_)].main, VK_PIPELINE_BIND_POINT_GRAPHICS, vp);
-    descriptorsDirty_ = true;   // rebinding the set after a pipeline change keeps validation quiet on layout-compatible drivers
+    // Every graphics pipeline shares pipelineLayout_, so the current set stays valid across a pipeline
+    // change (prepareDraw rebinds it with fresh dynamic offsets). Only the dummies written for unbound
+    // slots depend on the shader (depth dummy for its shadow samplers): rewrite when that mask differs.
+    // A05s Vulkan: a new set + 8 UBO + 32 image descriptors on every pipeline change before.
+    const VShader* sh = shaders_.get(p->desc.shader.id);
+    if (!currentSet_ || (sh ? sh->shadowSlots : 0u) != currentSetShadowSlots_) descriptorsDirty_ = true;
 }
 
 bool VulkanDevice::setPipelineChecked(PipelineHandle h) {
@@ -981,6 +989,7 @@ bool VulkanDevice::prepareDraw() {
         for (int i = 0; i < kUniformSlots; ++i) bufs[i] = {s.uniforms, 0, kUniformRange};
         uint32_t shadow = 0;
         if (const VPipeline* p = pipelines_.get(pipelineId_)) if (const VShader* sh = shaders_.get(p->desc.shader.id)) shadow = sh->shadowSlots;
+        currentSetShadowSlots_ = shadow;
         for (int i = 0; i < textureSlots_; ++i) {
             const VTexture* t = textures_.get(textures_bound_[size_t(i)]);
             const VTexture& use = t ? *t : (shadow >> i) & 1u ? dummyDepth_ : dummy_;

@@ -38,6 +38,9 @@
   #define GL_DYNAMIC_DRAW 0x88E8
   #define GL_STREAM_DRAW 0x88E0
   #define GL_FRAGMENT_SHADER 0x8B30
+  #ifndef GL_MAX_TEXTURE_IMAGE_UNITS
+  #define GL_MAX_TEXTURE_IMAGE_UNITS 0x8872
+  #endif
   #define GL_VERTEX_SHADER 0x8B31
   #define GL_COMPILE_STATUS 0x8B81
   #define GL_LINK_STATUS 0x8B82
@@ -198,7 +201,7 @@
     X(void, glBlitFramebuffer, (GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield m, GLenum f)) \
     X(void*, glMapBufferRange, (GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access)) \
     X(GLboolean, glUnmapBuffer, (GLenum target))
-  #define AIVERSE_GL_DECLARE(ret, name, args) typedef ret (APIENTRY* PFN_##name) args; extern PFN_##name name;
+  #define AIVERSE_GL_DECLARE(ret, name, args) typedef ret (APIENTRY* PFN_##name) args; extern thread_local PFN_##name name;
   AIVERSE_GL_FUNCS(AIVERSE_GL_DECLARE)
   #undef AIVERSE_GL_DECLARE
   namespace aiverse::gfx { bool loadGLFunctions(); }

@@ -84,7 +84,8 @@ def validate(data, root=ROOT, ready=False, verify_git=False):
                 target = (root / report).resolve()
                 if not target.is_relative_to(root.resolve()):
                     raise ValueError("external report")
-                errors.extend(f"{report}: {e}" for e in validate_report(json.loads(target.read_text(encoding="utf-8")), root, verify_git))
+                errors.extend(f"{report}: {e}" for e in validate_report(json.loads(target.read_text(encoding="utf-8")), root, verify_git,
+                                                                       scope if isinstance(scope, list) else None))
             except (OSError, ValueError) as exc:
                 errors.append(f"{report}: {exc}")
     errors.extend(validate_integrations(data, root, ready))

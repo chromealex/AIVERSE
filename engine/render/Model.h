@@ -656,7 +656,8 @@ void prepareModelUpload(Model& m); // CPU only: safe before main-thread upload
 // Pass publishSharedTextures=false only when an external host owns a staged
 // Model and can retire the entire Model on abort after a real GPU barrier.
 bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu = false,
-                 bool publishSharedTextures = true, bool keepPickingGeometry = false);
+                 bool publishSharedTextures = true, bool keepPickingGeometry = false,
+                 bool immutableVertexFetchOnly = false);
 bool readModelImage(const std::string& path, const FileReader& read, Image& image);
 // Upload one host-staged image without touching any live Model::images vector.
 // Returns false if the GPU did not create a valid texture handle.

@@ -96,17 +96,18 @@ void Renderer3D::bindSceneTextures(int colorSlot, int depthSlot) {
 bool Renderer3D::beginSceneCapture(int w, int h) {
     if (!blitPipe_.valid() || w <= 0 || h <= 0) return false;
     ++traceFrame_;
+    auto reportCache=[&](){
+        captureTransferStats_.cacheLiveEntries=uint32_t(sceneTargets_.size());
+        captureTransferStats_.cacheEstimatedBytes=sceneCaptureCacheBytes(sceneTargets_);
+        captureTransferStats_.cacheBudgetBytes=sceneCaptureCacheBudget_;
+        captureTransferStats_.cacheOverBudget=captureTransferStats_.cacheEstimatedBytes>sceneCaptureCacheBudget_;
+    };
     SceneTarget* t = nullptr;
     for (auto& s : sceneTargets_) if (s.w == w && s.h == h && s.hdr == hdrFrame_) { t = &s; break; }
+    captureTransferStats_.cacheHit=t!=nullptr;
     if (!t) {
-        // drop targets of sizes not used for a while (resized window); keep a few (editor views)
-        for (size_t i = 0; i < sceneTargets_.size();) {
-            if (traceFrame_ - sceneTargets_[i].lastUse > 120 || sceneTargets_.size() > 4) {
-                retireRenderTargets(sceneTargets_[i].color,
-                                    sceneTargets_[i].depth);
-                sceneTargets_.erase(sceneTargets_.begin() + long(i));
-            } else ++i;
-        }
+        // Acquire before eviction: a failed allocation must not discard
+        // previously valid sizes. Never reduce resolution to meet the budget.
         gfx::TextureDesc cd; cd.width = w; cd.height = h; cd.renderTarget = true; cd.filter = gfx::Filter::Linear; cd.label = "scene colour";
         gfx::TextureDesc dd; dd.width = w; dd.height = h; dd.format = gfx::PixelFormat::Depth; dd.renderTarget = true;
         dd.filter = gfx::Filter::Nearest; dd.label = "scene depth";
@@ -114,13 +115,26 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
         SceneTarget n; n.hdr = hdrFrame_; n.w = w; n.h = h; n.color = dev_->createTexture(cd); n.depth = dev_->createTexture(dd);
         if(!n.color.valid() || !n.depth.valid()) {
             retireRenderTargets(n.color,n.depth);
-            return false; // keep old scene captures alive until their fence
+            captureTransferStats_.cacheAllocationFailed=true;reportCache();
+            return false; // keep previous resident captures
         }
         sceneTargets_.push_back(n);
         t = &sceneTargets_.back();
+        captureTransferStats_.cacheAllocated=true;
     }
     t->lastUse = traceFrame_;
     sceneColor_ = t->color; sceneDepth_ = t->depth;
+    // Keep handles, not the vector pointer: erasing an earlier LRU entry
+    // invalidates pointers. Retire only non-current targets via GPU fences.
+    for(;;){
+        const auto victim=chooseSceneCaptureEviction(sceneTargets_,traceFrame_,sceneCaptureCacheBudget_);
+        if(victim==kNoSceneCaptureEviction)break;
+        const auto old=sceneTargets_[victim];
+        retireRenderTargets(old.color,old.depth);
+        sceneTargets_.erase(sceneTargets_.begin()+long(victim));
+        ++captureTransferStats_.cacheEvicted;
+    }
+    reportCache();
     gfx::PassDesc p;
     p.colorTarget = sceneColor_;
     p.depthTarget = sceneDepth_;
@@ -134,10 +148,24 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
     return true;
 }
 
-void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h) {
+void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer) {
     dev_->endPass();
     ssrThisFrame_ = true;
+    captureTransferStats_.width=w;captureTransferStats_.height=h;
     gfx::PassDesc mp = mainPass;
+    if(nativeTransfer){
+        captureTransferStats_.attempted=true;
+        if(dev_->copyColorDepth(sceneColor_,sceneDepth_,mainPass.colorTarget,mainPass.depthTarget)){
+            captureTransferStats_.nativeCopied=true;
+            mp.clearColorEnabled=false;mp.clearDepthEnabled=false;
+            dev_->beginPass(mp);
+            dev_->setViewport({0,0,w,h});
+            return;
+        }
+        // A failed native transfer may have partially modified the target.
+        // The ordinary fullscreen path overwrites all color and clears depth.
+    }
+    captureTransferStats_.shaderRestored=true;
     mp.clearColorEnabled = false;   // the blit covers the whole target (colour and depth)
     mp.clearDepthEnabled = true;
     dev_->beginPass(mp);
@@ -145,6 +173,18 @@ void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h) {
     dev_->setPipeline(blitPipe_);
     BlitUniforms u{};
     u.params[0] = dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+    // Exact fetch is legal only for matching unscaled single-sample
+    // offscreen attachments at a zero-origin viewport, with no Y flip.
+    gfx::TextureInfo sourceColor{},sourceDepth{},targetColor{},targetDepth{};
+    const auto exactExtent=[&](const gfx::TextureInfo& info){
+        return info.width==w&&info.height==h&&info.sampleCount==1;
+    };
+    if(dev_->info().backend==gfx::Backend::GLES3&&u.params[0]==0.f&&
+       dev_->textureInfo(sceneColor_,sourceColor)&&dev_->textureInfo(sceneDepth_,sourceDepth)&&
+       dev_->textureInfo(mainPass.colorTarget,targetColor)&&dev_->textureInfo(mainPass.depthTarget,targetDepth)&&
+       exactExtent(sourceColor)&&exactExtent(sourceDepth)&&exactExtent(targetColor)&&exactExtent(targetDepth)&&
+       sourceColor.format==targetColor.format&&sourceDepth.format==targetDepth.format)
+        u.params[1]=1.f;
     dev_->setUniforms(0, &u, sizeof u);
     dev_->setTexture(0, sceneColor_);
     dev_->setTexture(1, sceneDepth_);

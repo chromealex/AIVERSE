@@ -10,6 +10,7 @@
 //   ivp0..ivp3 = columns of its inverse
 //   cam  = camera world position xyz, w = 1 when clip depth is [0,1] (Metal/Vulkan), 0 for GL [-1,1]
 #pragma once
+#include "WebShaderSource.h"
 
 namespace aiverse::render::prisma {
 
@@ -54,42 +55,47 @@ inline const char* kMacroBoxResolve = R"(
 // p1 = (directions, steps, maxDistance, maxPixels)
 // p2.xy = 1/depth width, 1/depth height
 // Output: R = visibility (1 = open), G = 1 when the pixel is sky.
-inline const char* kAo = R"(
-    vec2 uv = TUV(s);
+AIVERSE_WEB_SHADER_SOURCE(kAo,
+    R"(
+    // Match the nearest full-resolution depth sample, including the exact
+    // half-way case on a 2:1 grid. Never reconstruct from a pixel boundary.
+    vec2 center = (floor(s / p2.xy + 0.001) + 0.5) * p2.xy;
+    vec2 uv = TUV(center);
     float d = TEX0(uv).r;
     if (d >= 0.99999) RETURN(vec4(1.0, 1.0, 0.0, 1.0));
-    vec3 P = pxWorld(s, d, ivp0, ivp1, ivp2, ivp3, cam.w);
+    vec3 P = pxWorld(center, d, ivp0, ivp1, ivp2, ivp3, cam.w);
     // Normals over a 3-texel baseline: one-texel differences of a grazing
     // floor are dominated by depth quantisation (banding).
     vec2 e = p2.xy * 3.0;
     // Normal from the smaller of the two one-sided depth differences on each
     // axis: no halo of wrong normals along silhouettes.
-    float dR = TEX0(TUV(s + vec2(e.x, 0.0))).r, dL = TEX0(TUV(s - vec2(e.x, 0.0))).r;
-    float dU = TEX0(TUV(s + vec2(0.0, e.y))).r, dD = TEX0(TUV(s - vec2(0.0, e.y))).r;
-    vec3 pR = pxWorld(s + vec2(e.x, 0.0), dR, ivp0, ivp1, ivp2, ivp3, cam.w);
-    vec3 pL = pxWorld(s - vec2(e.x, 0.0), dL, ivp0, ivp1, ivp2, ivp3, cam.w);
-    vec3 pU = pxWorld(s + vec2(0.0, e.y), dU, ivp0, ivp1, ivp2, ivp3, cam.w);
-    vec3 pD = pxWorld(s - vec2(0.0, e.y), dD, ivp0, ivp1, ivp2, ivp3, cam.w);
+    float dR = TEX0(TUV(center + vec2(e.x, 0.0))).r, dL = TEX0(TUV(center - vec2(e.x, 0.0))).r;
+    float dU = TEX0(TUV(center + vec2(0.0, e.y))).r, dD = TEX0(TUV(center - vec2(0.0, e.y))).r;
+    vec3 pR = pxWorld(center + vec2(e.x, 0.0), dR, ivp0, ivp1, ivp2, ivp3, cam.w);
+    vec3 pL = pxWorld(center - vec2(e.x, 0.0), dL, ivp0, ivp1, ivp2, ivp3, cam.w);
+    vec3 pU = pxWorld(center + vec2(0.0, e.y), dU, ivp0, ivp1, ivp2, ivp3, cam.w);
+    vec3 pD = pxWorld(center - vec2(0.0, e.y), dD, ivp0, ivp1, ivp2, ivp3, cam.w);
     vec3 ddx = abs(dR - d) < abs(d - dL) ? pR - P : P - pL;
     vec3 ddy = abs(dU - d) < abs(d - dD) ? pU - P : P - pD;
-    vec3 N = normalize(cross(ddx, ddy));
+    vec3 normal = cross(ddx, ddy);
+    float normalLength = length(normal);
+    if (normalLength < 1e-12) RETURN(vec4(1.0, 0.0, 0.0, 1.0));
+    vec3 N = normal / normalLength;
     vec3 toCam = cam.xyz - P;
     float viewDist = length(toCam);
     vec3 V = toCam / max(viewDist, 0.0001);
     if (dot(N, V) < 0.0) N = -N;
     // Screen radius of the world radius at this depth.
     vec3 T = normalize(cross(V, abs(V.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-    vec2 rs = pxProject(P + T * p0.x, vp0, vp1, vp2, vp3, cam.w).xy - s;
+    vec2 rs = pxProject(P + T * p0.x, vp0, vp1, vp2, vp3, cam.w).xy - center;
     float radiusPx = min(length(rs / p2.xy), p1.w);
     if (radiusPx < 1.0) RETURN(vec4(1.0, 0.0, 0.0, 1.0));
     // Lift the origin off the surface by the depth-precision error at this
     // distance: coplanar neighbours then read as open, not as banded acne on
     // grazing floors.
     P += N * (viewDist * 0.01 + p0.x * 0.02);
-    // Interleaved gradient noise of the AO texel, the same every frame: the apply pass's 4x4 filter
-    // averages its period exactly, so nothing crawls or flickers (a per-frame hash left TAA-clamped
-    // shimmer on large flat surfaces, owner 2026-12-01: the roof).
-    vec2 aoTexel = floor(s / (p2.xy * 2.0));
+    // Static sample pattern, independent of the frame seed and odd viewport sizes.
+    vec2 aoTexel = floor(s / px.xy);
     float noise = fract(52.9829189 * fract(dot(aoTexel, vec2(0.06711056, 0.00583715))));
     float noise2 = fract(52.9829189 * fract(dot(aoTexel + vec2(5.0, 3.0), vec2(0.00583715, 0.06711056))));
     float occlusion = 0.0, samples = 0.0;
@@ -101,8 +107,13 @@ inline const char* kAo = R"(
         for (int j = 0; j < 8; j++) {
             if (float(j) >= p1.y) break;
             float t = (float(j) + 0.5 + noise2 * 0.5) / p1.y;
-            vec2 q = s + dir * p2.xy * (radiusPx * t);
+            vec2 q = center + dir * p2.xy * (radiusPx * t);
+            // Rotate each radial ring so one missed direction cannot remove
+            // a full spoke of contact shadow. No additional depth taps.
+            dir = vec2(-0.73736888 * dir.x - 0.67549029 * dir.y,
+                        0.67549029 * dir.x - 0.73736888 * dir.y);
             if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) continue;
+            q = (floor(q / p2.xy) + 0.5) * p2.xy;
             float ds = TEX0(TUV(q)).r;
             if (ds >= 0.99999) { samples += 1.0; continue; }
             vec3 v = pxWorld(q, ds, ivp0, ivp1, ivp2, ivp3, cam.w) - P;
@@ -118,7 +129,7 @@ inline const char* kAo = R"(
     // Fade out in the distance (depth precision, fog).
     ao = mix(ao, 1.0, smoothstep(p1.z * 0.7, p1.z, viewDist));
     RETURN(vec4(ao, 0.0, 0.0, 1.0));
-)";
+)");
 
 // ---- Depth-aware AO upsample + apply. TEX0 = colour, TEX1 = AO buffer, TEX2 = depth.
 // p0 = (1/ao width, 1/ao height, near, far)  p1 = (orthographic, -, -, -)
@@ -129,27 +140,37 @@ PF_FN float pxLinearDepth(float d, float n, float f, float ortho) {
     return n * f / max(f - d * (f - n), 0.0001);
 }
 )";
-inline const char* kAoApply = R"(
+AIVERSE_WEB_SHADER_SOURCE(kAoApply,
+    R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
     float d = TEX2(uv).r;
     if (d >= 0.99999) RETURN(color);
     float z = pxLinearDepth(d, p0.z, p0.w, p1.x);
     float sum = 0.0, weight = 0.0;
-    // 4x4 AO texels (the noise period), depth-weighted.
-    for (int y = -2; y <= 1; y++) {
-        for (int x = -2; x <= 1; x++) {
-            vec2 q = s + (vec2(float(x), float(y)) + 0.5) * p0.xy;
+    // Fetch individual AO texels before weighting. Filtering the AO first
+    // would mix across a depth edge even when the neighbour is rejected.
+    vec2 grid = s / p0.xy - 0.5;
+    vec2 base = floor(grid);
+    for (int y = -1; y <= 2; y++) {
+        for (int x = -1; x <= 2; x++) {
+            vec2 tap = base + vec2(float(x), float(y));
+            vec2 q = (tap + 0.5) * p0.xy;
+            if (q.x < 0.0 || q.y < 0.0 || q.x >= 1.0 || q.y >= 1.0) continue;
+            vec2 receiver = (floor(q / px.xy + 0.001) + 0.5) * px.xy;
             float a = TEX1(TUV(q)).r;
-            float zq = pxLinearDepth(TEX2(TUV(q)).r, p0.z, p0.w, p1.x);
-            float w = exp(-abs(zq - z) / max(z * 0.03, 0.001));
+            float zq = pxLinearDepth(TEX2(TUV(receiver)).r, p0.z, p0.w, p1.x);
+            vec2 delta = (receiver - s) / p0.xy;
+            vec2 spatial = max(vec2(0.0), vec2(1.0) - 0.25 * delta * delta);
+            float w = spatial.x * spatial.y * exp(-abs(zq - z) / max(z * 0.03, 0.001));
             sum += a * w;
             weight += w;
         }
     }
-    float ao = sum / max(weight, 0.0001);
+    // A subpixel silhouette may have no matching half-resolution receiver.
+    float ao = mix(1.0, sum / max(weight, 0.0001), smoothstep(0.001, 0.05, weight));
     RETURN(vec4(mix(p2.rgb * color.rgb, color.rgb, ao), color.a));
-)";
+)");
 
 // ---- Screen-space reflections. TEX0 = colour (after transparents: alpha-blended glass is
 // reflected), TEX1 = device depth (transparent objects that write depth after blending included).
@@ -176,7 +197,8 @@ PF_FN vec3 pxSsrTapLimit(vec3 c, float lim) {
     return l > lim ? c * (lim / l) : c;
 }
 )";
-inline const char* kSsr = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSsr,
+    R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
     float d = TEX1(uv).r;
@@ -309,20 +331,22 @@ inline const char* kSsr = R"(
         fade *= 1.0 - 0.5 * p2.z;
     }
     RETURN(vec4(mix(color.rgb, reflected, clamp(reflectance * fade, 0.0, 1.0)), color.a));
-)";
+)");
 
 // ---- Lens flare ghosts + halo from the bright-pass image (TEX0, small size).
 // p0 = (ghosts, ghostSpacing, halo, haloWidth)
 // p1 = (chromatic, aspect, -, -)
-inline const char* kFlareHelpers = R"(
+AIVERSE_WEB_SHADER_SOURCE(kFlareHelpers,
+    R"(
 // Helpers cannot sample (MSL textures are fragment arguments): they return uvs only.
 PF_FN vec2 pxFlareUv(vec2 q, float flip) {
     vec2 c = clamp(q, vec2(0.0), vec2(1.0));
     return flip > 0.5 ? vec2(c.x, 1.0 - c.y) : c;
 }
 #define PX_FLARE(q, o) vec3(TEX0(pxFlareUv((q) + (o), px.z)).r, TEX0(pxFlareUv((q), px.z)).g, TEX0(pxFlareUv((q) - (o), px.z)).b)
-)";
-inline const char* kFlareGhost = R"(
+)");
+AIVERSE_WEB_SHADER_SOURCE(kFlareGhost,
+    R"(
     vec2 st = vec2(1.0) - s;                // flip through the lens centre
     vec2 ghostVec = (vec2(0.5) - st) * p0.y;
     vec2 dir = normalize(ghostVec + vec2(0.000001));
@@ -343,14 +367,15 @@ inline const char* kFlareGhost = R"(
     float hw = pow(max(1.0 - hr, 0.0), 5.0) * p0.z;
     acc += PX_FLARE(hq, dir * px.xy * p1.x * 12.0) * hw;
     RETURN(vec4(acc, 1.0));
-)";
+)");
 
 // ---- SMAA 1x (Jimenez et al., MIT; third_party/smaa). Texture-space version of the
 // reference passes: all coordinates below are texture uv, so the image orientation of
 // the backend does not matter. Diagonal detection is disabled (SMAA "high" preset
 // without diagonals); corner detection is kept.
 // Edges: TEX0 = colour (display-referred). p0.x = threshold.
-inline const char* kSmaaEdge = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSmaaEdge,
+    R"(
     vec2 t = TUV(s);
     vec2 o = px.xy;
     vec3 W = vec3(0.2126, 0.7152, 0.0722);
@@ -370,7 +395,7 @@ inline const char* kSmaaEdge = R"(
     // Local contrast adaptation (factor 2.0 of the reference).
     edges *= step(vec2(finalDelta), 2.0 * delta);
     RETURN(vec4(edges, 0.0, 1.0));
-)";
+)");
 
 // Blend weights: TEX0 = edges, TEX1 = AreaTex (160x560 RG), TEX2 = SearchTex (64x16 R).
 // p0 = (maxSearchSteps, cornerRounding 0..1, -, -); px.xy = texel of the edges image.
@@ -389,7 +414,8 @@ PF_FN vec2 pxSmaaAreaUv(vec2 dist, float e1, float e2) {
     return tc * (1.0 / vec2(160.0, 560.0)) + 0.5 * (1.0 / vec2(160.0, 560.0));
 }
 )";
-inline const char* kSmaaWeight = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSmaaWeight,
+    R"(
     vec2 t = TUV(s);
     vec2 o = px.xy;
     vec2 size = vec2(1.0) / o;
@@ -468,10 +494,11 @@ inline const char* kSmaaWeight = R"(
         weights.ba *= clamp(factor, vec2(0.0), vec2(1.0));
     }
     RETURN(weights);
-)";
+)");
 
 // Neighbourhood blending: TEX0 = colour, TEX1 = blend weights.
-inline const char* kSmaaBlend = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSmaaBlend,
+    R"(
     vec2 t = TUV(s);
     vec2 o = px.xy;
     vec4 a;
@@ -487,12 +514,13 @@ inline const char* kSmaaBlend = R"(
     vec4 bc = blendingOffset * vec4(o.x, o.y, -o.x, -o.y) + vec4(t, t);
     vec4 color = blendingWeight.x * TEX0(bc.xy) + blendingWeight.y * TEX0(bc.zw);
     RETURN(color);
-)";
+)");
 
 // ---- FSR 1 EASU (AMD FidelityFX, MIT; port of the FP32 path of ffx_fsr1.h).
 // TEX0 = input (display-referred, input size). Output size = this pass.
 // p0 = (input width, input height, output width, output height)
-inline const char* kFsrHelpers = R"(
+AIVERSE_WEB_SHADER_SOURCE(kFsrHelpers,
+    R"(
 PF_FN vec2 pxFsrUv(vec2 pin, vec2 offs, vec2 rcpIn, float flip) {
     vec2 q = clamp((pin + offs + vec2(0.5)) * rcpIn, vec2(0.0), vec2(1.0));
     return flip > 0.5 ? vec2(q.x, 1.0 - q.y) : q;
@@ -527,8 +555,9 @@ PF_FN vec4 pxFsrTapW(vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c)
     float w = wB * wA;
     return vec4(c * w, w);
 }
-)";
-inline const char* kFsrEasu = R"(
+)");
+AIVERSE_WEB_SHADER_SOURCE(kFsrEasu,
+    R"(
     // Output pixel -> input pixel position of 'f', in screen (y-up) pixels; the taps
     // apply the render-target flip once (flipping here too turned Metal upside down).
     vec2 rcpIn = vec2(1.0) / p0.xy;
@@ -582,7 +611,7 @@ inline const char* kFsrEasu = R"(
     sum += pxFsrTapW(vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);
     vec3 pix = min(max4, max(min4, sum.rgb / sum.a));
     RETURN(vec4(pix, 1.0));
-)";
+)");
 
 // ---- FSR 1 RCAS: TEX0 = EASU output (same size). p0.x = sharpness (linear, exp2(-stops)).
 inline const char* kFsrRcas = R"(

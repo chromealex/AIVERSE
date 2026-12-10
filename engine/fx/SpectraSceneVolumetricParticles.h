@@ -82,7 +82,7 @@ private:
 class SceneVolumetricParticleWorld final {
 public:
     static constexpr size_t capacity=16;
-    void clear(){entries_.clear();depthTarget_.clear();error_.clear();}
+    void clear(){entries_.clear();depthTarget_.clear();error_.clear();appearanceFrameReady_=true;}
     bool active()const{return !entries_.empty();}
     bool hasDepth()const{
         for(const auto& [id,e]:entries_)if(e.depthAware)return true;
@@ -126,8 +126,10 @@ public:
                 error_=runtime->reason().empty()?"Volumetric particle source rejected":runtime->reason();
                 continue;
             }
-            entries_.emplace(id,Entry{source->effect,source->revision,source->position,
-                                      source->depthAware,std::move(runtime)});
+            Entry entry{source->effect,source->revision,source->position,
+                        source->depthAware,std::move(runtime),{},false};
+            entry.appearance.activate();
+            entries_.emplace(id,std::move(entry));
         }
     }
     void prepare(const fx::SpectraFxView& view,float dt){
@@ -139,29 +141,76 @@ public:
                 error_=e.runtime->reason();
         }
     }
+    std::vector<fx::LiveFxTarget> liveAppearanceTargets() const {
+        std::vector<fx::LiveFxTarget> result;
+        for(const auto& [id,e]:entries_)if(auto t=target(e))result.push_back(std::move(*t));
+        return result;
+    }
+    std::optional<fx::LiveFxTarget> liveAppearanceTarget(uint64_t publication) const {
+        if(!publication)return {};
+        for(const auto& [id,e]:entries_)if(e.appearance.publication()==publication)return target(e);
+        return {};
+    }
+    bool publishLiveAppearance(uint64_t publication,uint64_t version,const fx::LiveFxAppearance& value){
+        if(!publication||!ComputeParticles::validLiveVolumeAppearance(value))return false;
+        for(auto& [id,e]:entries_)if(e.appearance.publication()==publication){
+            if(!target(e)||!e.appearance.publish(publication,version,value))return false;
+            e.appearanceVerificationPending=true;return true;
+        }
+        return false;
+    }
+    bool liveAppearanceFrameReady()const noexcept{
+        if(!appearanceFrameReady_)return false;
+        for(const auto& [id,e]:entries_)if(e.appearanceVerificationPending)return false;
+        return true;
+    }
     void drawInline(const fx::FxFog& fog={},render::Renderer3D* renderer=nullptr){
-        for(auto& [id,e]:entries_)if(!e.depthAware)e.runtime->draw(fog,renderer);
+        appearanceFrameReady_=true;
+        for(auto& [id,e]:entries_)if(!e.depthAware){
+            if(e.appearanceVerificationPending||e.appearance.value()!=fx::LiveFxAppearance{}){
+                const bool ok=e.runtime->drawLiveVolume(fog,e.appearance.value());
+                if(ok)e.appearanceVerificationPending=false;
+                else appearanceFrameReady_=false;
+            }else e.runtime->draw(fog,renderer);
+        }
     }
     gfx::TextureHandle composeDepth(gfx::Device& device,const render::PostFrame& frame,
                                     gfx::TextureHandle color,gfx::TextureHandle depth){
         if(!hasDepth())return {};
         auto out=depthTarget_.compose(device,frame,color,depth,[&](gfx::TextureHandle sampledDepth){
             bool ok=true;
-            for(auto& [id,e]:entries_)if(e.depthAware&&!e.runtime->drawWithVolumeDepth(sampledDepth)){
-                error_=e.runtime->reason();ok=false;
+            for(auto& [id,e]:entries_)if(e.depthAware){
+                const bool edited=e.appearanceVerificationPending||e.appearance.value()!=fx::LiveFxAppearance{};
+                const bool drawn=edited?e.runtime->drawLiveVolumeDepth(sampledDepth,e.appearance.value()):
+                                        e.runtime->drawWithVolumeDepth(sampledDepth);
+                if(!drawn){error_=e.runtime->reason();ok=false;}
             }
             return ok;
         });
         if(!out.valid()&&error_.empty())error_=depthTarget_.error();
+        for(auto& [id,e]:entries_)if(e.depthAware&&(e.appearanceVerificationPending||e.appearance.value()!=fx::LiveFxAppearance{})){
+            if(out.valid())e.appearanceVerificationPending=false;
+            else appearanceFrameReady_=false;
+        }
         return out;
     }
 private:
     struct Entry{
         std::string effect;uint32_t revision;render::float3 position;
         bool depthAware;std::unique_ptr<GraphRuntime> runtime;
+        fx::LiveGpuFxAppearanceState appearance;
+        bool appearanceVerificationPending=false;
     };
+    static std::optional<fx::LiveFxTarget> target(const Entry& e){
+        if(!e.appearance.publication()||!e.runtime->liveVolumeAppearanceEligible())return {};
+        const auto count=e.runtime->gpuStats().alive;
+        if(!count)return {};
+        return fx::LiveFxTarget{-1,e.appearance.publication(),e.appearance.version(),
+                                e.appearance.value(),count,e.effect};
+    }
     std::map<std::string,Entry> entries_;
     VolumetricParticleDepthTarget depthTarget_;
+    bool appearanceFrameReady_=true;
     std::string error_;
 };
 } // namespace aiverse::spectra

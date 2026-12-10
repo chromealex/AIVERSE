@@ -1,4 +1,5 @@
 #include "Prisma.h"
+#include "LocalFogData.h"
 #include "PrismaCompositor.h"
 #include <array>
 #include "../gfx/GpuTier.h"
@@ -72,7 +73,7 @@ enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kT
            kStreak0 = 66, kStreak1 = 67, kHalo0 = 68, kHalo1 = 69, kHalo2 = 70,
            kSmaaEdges = 140, kSmaaWeights = 141, kPostLdr0 = 142, kPostLdr1 = 143, kFsrOut = 144,
            kHistogramBins = 150, kHistogramMean = 151, kCompositorSlot = 256,
-           kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73, kMacroReceiverMetadata = 74 };   // 2026-11-29 ray-traced reflections
+           kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73, kMacroReceiverMetadata = 74, kLiveAlternateScene = 75 };   // 2026-11-29 ray-traced reflections
 
 struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
 // Only the HDR luminance prefilter needs the camera-authored region.
@@ -176,6 +177,12 @@ const char* kCompositeFields[] = {"px", "grade0", "grade1", "lift", "gamma", "ga
 
 struct Built { std::string vs, fs, msl; };
 
+#if defined(__EMSCRIPTEN__)
+constexpr bool kBuildPrismaMsl = false;
+#else
+constexpr bool kBuildPrismaMsl = true;
+#endif
+
 // Wraps a common-subset body (PrismaShaders.h) into GLSL ES 3.00 and MSL.
 Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMask, const std::string& defines,
                    const char* helpers, const char* body, uint32_t depthMask = 0,
@@ -184,14 +191,17 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
     b.vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"
            "void main() { v_screen = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
     std::string block = "layout(std140) uniform U0 {";
-    std::string mstruct = "struct U0 {", mlocals;
+    std::string mstruct, mlocals;
+    if constexpr (kBuildPrismaMsl) mstruct = "struct U0 {";
     for (size_t i = 0; i < fieldCount; ++i) {
         block += std::string(" vec4 ") + fields[i] + ";";
-        mstruct += std::string(" float4 ") + fields[i] + ";";
-        mlocals += std::string("    const float4 ") + fields[i] + " = u." + fields[i] + ";\n";
+        if constexpr (kBuildPrismaMsl) {
+            mstruct += std::string(" float4 ") + fields[i] + ";";
+            mlocals += std::string("    const float4 ") + fields[i] + " = u." + fields[i] + ";\n";
+        }
     }
     block += " };\n";
-    mstruct += " };\n";
+    if constexpr (kBuildPrismaMsl) mstruct += " };\n";
     const std::string common = "#define TUV(p) (px.z > 0.5 ? vec2((p).x, 1.0 - (p).y) : (p))\n"
                                "#define TDIR(d) (px.z > 0.5 ? vec2((d).x, -(d).y) : (d))\n";
     std::string gTex, mArgs, gMacros, mMacros;
@@ -207,17 +217,21 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
         // Native receiver colour and packed provenance share exact integer slots.
         if((t==0||t==1||t==5||t==6)&&!isDepth){
             gMacros += "#define FETCH"+n+"(p) texelFetch(tex"+n+", ivec2(p), 0)\n";
-            mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
+            if constexpr (kBuildPrismaMsl)
+                mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
         }
-        mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
-                 " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
-        mMacros += "#define TEX" + n + "(p) " + (isDepth ? "vec4(" : "") +
-                   "tex" + n + ".sample(tex" + n + "_s, p)" + (isDepth ? ")" : "") + "\n";
+        if constexpr (kBuildPrismaMsl) {
+            mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
+                     " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
+            mMacros += "#define TEX" + n + "(p) " + (isDepth ? "vec4(" : "") +
+                       "tex" + n + ".sample(tex" + n + "_s, p)" + (isDepth ? ")" : "") + "\n";
+        }
     }
     b.fs = defines + block + gTex + "in vec2 v_screen;\nout vec4 o_color;\n" + common + gMacros +
            "#define RETURN(c) { o_color = (c); return; }\n#define PF_FN\n" + (helpers ? helpers : "") +
            "void main() {\n    vec2 s = v_screen;\n" + body + "}\n";
-    b.msl = "#include <metal_stdlib>\nusing namespace metal;\n" + defines +
+    if constexpr (kBuildPrismaMsl)
+        b.msl = "#include <metal_stdlib>\nusing namespace metal;\n" + defines +
             "#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n" + mstruct +
             "struct VIn { float2 pos [[attribute(0)]]; };\nstruct VOut { float4 pos [[position]]; float2 screen; };\n"
             "vertex VOut vs_main(VIn in [[stage_in]]) { VOut o; o.pos = float4(in.pos, 0.0, 1.0); o.screen = in.pos * 0.5 + 0.5; return o; }\n" +
@@ -363,6 +377,7 @@ void Prisma::collectCompletedSizes(uint64_t completedGpuFence) {
             s.graphExecutor->collectCompleted(completedGpuFence);
 }
 void Prisma::retireView(uint64_t id) {
+    liveTuning_.retireView(id);
     macroTileHistories_.erase(id);macroSurfaceRayGovernors_.erase(id);
     lensWaterViews_.erase(id);
     shockwaves_.erase(id);
@@ -724,6 +739,7 @@ void Prisma::releaseRetiredSizesAfterGpuIdle() {
     unfencedTargets_.clear();
 }
 void Prisma::shutdown() {
+    liveTuning_.reset();liveHdrReleaseRequested_=false;
     compositorInputFence_ = 0;
     clearSceneHdrContributor();
     if (!dev_) return;
@@ -860,12 +876,14 @@ void Prisma::configure(const Json& game, const Json& map, std::vector<std::strin
     std::vector<std::string> local;
     setSettings(parsePrisma(game, map, issues ? issues : &local));
     fogSettings_={};fogScene_.clear();fogTime_=fogEpoch_=-1;
+    readLocalFog(game,map,fogSettings_,fogScene_,issues?issues:&local);
     skySettings_=parsePhysicalSky(game,map,issues?issues:&local);
     skyEpoch_=-1;skyTime_=-1;clearPhysicalSkyAdvection();
     if (!issues) for (auto& m : local) std::fprintf(stderr, "[postfx] %s\n", m.c_str());
 }
 
 void Prisma::setSettings(PrismaSettings s) {
+    liveTuning_.reset();releaseLiveHdrReserve();
     compositorInputFence_ = 0;
     // Native/ECS callers may bypass parsePrisma. Normalize all authored
     // numeric/color/bool parameters against the GPU-free catalog before
@@ -880,11 +898,113 @@ void Prisma::setSettings(PrismaSettings s) {
     error_.clear();
 }
 
+bool Prisma::prepareLiveHdr(uint64_t publication,uint64_t version,HdrMode mode){
+    const auto& t=liveTuning_.hdrTarget();
+    if(!t||t->publication!=publication||t->version!=version||t->quality!=quality_||
+       !liveTuning_.ready()||!dev_||!dev_->gpuHealthy()||!dev_->canUpdateSharedBuffers()||
+       std::getenv("AIVERSE_HDR")||!dev_->supports(gfx::PixelFormat::RGBA16F)||
+       !prismaLiveHdrReserveBounded(t->width,t->height)||
+       (mode!=HdrMode::On&&mode!=HdrMode::Off&&mode!=HdrMode::Auto))return false;
+    const auto dimensions=viewDimensions_.find(t->view);
+    if(dimensions==viewDimensions_.end()||dimensions->second!=std::pair<int,int>{t->width,t->height})return false;
+    if(!composite(0).valid())return false;
+    for(auto& cache:sizes_)if(cache.w==t->width&&cache.h==t->height){
+        const auto scene=cache.targets.find(kScene);
+        const auto oldFormat=t->hdr?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
+        if(scene==cache.targets.end()||!scene->second.tex.valid()||scene->second.format!=oldFormat||
+           !depthFor(cache,t->width,t->height).valid())return false;
+        const auto opposite=t->hdr?gfx::PixelFormat::RGBA8:gfx::PixelFormat::RGBA16F;
+        auto& alternate=cache.targets[kLiveAlternateScene];
+        if(alternate.tex.valid()&&alternate.w==t->width&&alternate.h==t->height&&alternate.format==opposite)return true;
+        // Never retire the current scene or publish the candidate until
+        // the alternate color allocation has actually succeeded.
+        gfx::TextureDesc desc{};
+        desc.width=t->width;desc.height=t->height;desc.format=opposite;
+        desc.renderTarget=true;desc.filter=gfx::Filter::Linear;desc.label="PRISMA LivePatch alternate scene";
+        auto prepared=dev_->createTexture(desc);
+        if(!prepared.valid())return false;
+        retireTarget(alternate.tex);alternate={prepared,t->width,t->height,opposite};
+        liveHdrReleaseRequested_=false;return true;
+    }
+    return false;
+}
+bool Prisma::publishLiveHdr(uint64_t publication,uint64_t version,HdrMode mode){
+    // Recheck the resident reserve and owner at the publication safe point.
+    if(!prepareLiveHdr(publication,version,mode))return false;
+    const auto t=*liveTuning_.hdrTarget();
+    if(!liveTuning_.publishHdr(publication,version,mode))return false;
+    if(hdrAtQuality(mode,quality_,true)){
+        const auto size=std::pair<int,int>{t.width,t.height};
+        hdrFailedSizes_.erase(std::remove(hdrFailedSizes_.begin(),hdrFailedSizes_.end(),size),hdrFailedSizes_.end());
+        hdrFailed_=false;
+    }
+    return true;
+}
+bool Prisma::restoreLiveHdr(uint64_t publication,uint64_t version,const PrismaHdrLiveTarget& prior){
+    if(!dev_||!dev_->gpuHealthy()||!liveTuning_.restoreHdr(publication,version,prior))return false;
+    if(prior.hdr){
+        const auto size=std::pair<int,int>{prior.width,prior.height};
+        hdrFailedSizes_.erase(std::remove(hdrFailedSizes_.begin(),hdrFailedSizes_.end(),size),hdrFailedSizes_.end());
+        hdrFailed_=false;
+    }
+    return true;
+}
+bool Prisma::prepareLiveGraph(uint64_t publication,uint64_t version,const Json* graph,
+                              const std::shared_ptr<const PrismaCompositor>& compositor){
+    const auto& t=liveTuning_.graphTarget();
+    if(!t||t->publication!=publication||t->version!=version||!liveTuning_.ready()||
+       bool(graph)==bool(compositor)||!dev_||!dev_->gpuHealthy())return false;
+    // Candidate failures must not surface as the live view's error.
+    const std::string liveError=error_;
+    const auto resident=[this](const std::vector<std::string>& paths){
+        for(const auto& path:paths){
+            const auto it=graphTextures_.find(path);
+            if(it==graphTextures_.end()||!it->second.valid())return false;
+        }
+        return true;
+    };
+    bool ok=true;
+    if(graph){
+        const std::string key=graph->dump(-1);
+        ok=t->shaderGraph&&composite(t->compositeMask,graph,&key).valid();
+        if(ok){const auto paths=graphPaths_.find(key);ok=paths!=graphPaths_.end()&&resident(paths->second);}
+    }else{
+        ok=t->compositor;
+        for(PrismaGraphId i=1;ok&&i<compositor->graph().resources().size();++i)
+            if(compositor->graph().resources()[i].external)
+                ok=std::binary_search(t->cameraInputs.begin(),t->cameraInputs.end(),compositor->cameraInput(i));
+        using Op=PrismaCompositorOp;
+        for(const auto& cmd:compositor->commands()){
+            if(!ok)break;
+            if(cmd.op==Op::ShaderGraph)ok=composite(0,&cmd.shader,&cmd.shaderKey).valid()&&resident(cmd.textures);
+            else ok=program(cmd.op==Op::Bright?kPrefilter:cmd.op==Op::Downsample?kDown:cmd.op==Op::Add?kUp:kBlur).valid();
+        }
+    }
+    error_=liveError;
+    return ok;
+}
+bool Prisma::publishLiveGraph(uint64_t publication,uint64_t version,const Json* graph,
+                              std::shared_ptr<const PrismaCompositor> compositor){
+    // Recheck pipelines and residency at the publication safe point.
+    if(!prepareLiveGraph(publication,version,graph,compositor))return false;
+    return liveTuning_.publishGraph(publication,version,graph,std::move(compositor));
+}
+void Prisma::collectLiveHdrReserve(){
+    // Rollback refresh must be allowed to swap back to the original
+    // color before releasing the reserve. Existing fences own retirement.
+    if(!liveHdrReleaseRequested_||liveTuning_.hdrPending())return;
+    for(auto& cache:sizes_){
+        const auto it=cache.targets.find(kLiveAlternateScene);
+        if(it!=cache.targets.end()){retireTarget(it->second.tex);cache.targets.erase(it);}
+    }
+    liveHdrReleaseRequested_=false;
+}
 void Prisma::applyCameraVolumes(const PrismaVolumeStack& stack, float3 eye, uint32_t cameraMask) {
     settings_ = stack.resolve(baseSettings_, eye, cameraMask);
+    liveTuning_.apply(viewId_,settings_);
 }
 
-void Prisma::clearCameraVolumes() { settings_ = baseSettings_; }
+void Prisma::clearCameraVolumes() { liveTuning_.endView(); settings_ = baseSettings_; }
 
 void Prisma::setViewExposureFreeze(uint64_t id, bool freeze) {
     viewExposureFreeze_[id] = freeze;
@@ -1672,6 +1792,12 @@ Prisma::Target& Prisma::target(Sized& s, int role, int w, int h,bool compactRece
         (compactReceiver?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F):
         hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
     if (t.tex.valid() && t.w == w && t.h == h && t.format == format) return t;
+    if(role==kScene){
+        auto it=s.targets.find(kLiveAlternateScene);
+        if(it!=s.targets.end()&&it->second.tex.valid()&&it->second.w==w&&it->second.h==h&&it->second.format==format){
+            std::swap(t,it->second);return t;
+        }
+    }
     retireTarget(t.tex); // HDR/size switches can overlap previous GPU frames
     gfx::TextureDesc td;
     td.width = w; td.height = h;
@@ -2061,7 +2187,9 @@ gfx::PipelineHandle Prisma::composite(uint32_t mask, const Json* graphData,
         (mask & kPfUnderwaterDepth) ? (1u << 5) : 0);
     if(graphData) {
         auto at=b.fs.find("// SG_CODE");b.fs.replace(at,10,graphProgram.glsl);
-        at=b.msl.find("// SG_CODE");b.msl.replace(at,10,graphProgram.msl);
+        if constexpr (kBuildPrismaMsl) {
+            at=b.msl.find("// SG_CODE");b.msl.replace(at,10,graphProgram.msl);
+        }
     }
     gfx::ShaderDesc sd;
     sd.glslVertex = b.vs.c_str(); sd.glslFragment = b.fs.c_str(); sd.msl = b.msl.c_str();
@@ -2383,6 +2511,7 @@ macro::TemporalReceiverTargets Prisma::macroReceiverNativeTargets(int w,int h,gf
 }
 
 gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
+    collectLiveHdrReserve();
     const bool requestMacroTiles=macroTileCompositionRequested_;
     macroTileCompositionRequested_=false;macroTileCompositionTarget_={};
     macroRasterSceneReady_=false;
@@ -2586,6 +2715,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     auto& effectReport = effectReports_[viewId_];
     ++effectReport.sequence;
     effectReport.viewId = viewId_;
+    effectReport.frameSerial = dev.frameSerial();
+    effectReport.outputWidth = effectReport.outputHeight = 0;
+    effectReport.compositeEncoded = false;
     effectReport.quality = quality_;
     effectReport.hdr = hdrFrame_;
     effectReport.sceneReady = sceneReady_;
@@ -2598,6 +2730,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     effectReport.autoExposureHighlightRejection = 0;
     effectReport.autoExposureFrozen = false;
     effectReport.autoExposureRegionMetered = false;
+    effectReport.toneMappingEncoded = false;
     effectReport.manualExposureEncoded = false;
     effectReport.manualExposureEV = 0.0f;
     effectReport.autoExposureBoxMetered = false;
@@ -2643,6 +2776,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // size is still filled correctly by the ordinary composite fallback.
     stats_.width=w;stats_.height=h;
     stats_.outputWidth=outW;stats_.outputHeight=outH;
+    effectReport.outputWidth=outW;effectReport.outputHeight=outH;
     Sized& set = sized(w, h);
     Target scene = target(set, kScene, w, h);
     const float flip = dev.info().renderTargetFlipY ? 1.0f : 0.0f;
@@ -2652,7 +2786,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         for (auto* e : active) if (e->type == t) return e;
         return nullptr;
     };
-    const float seed = float(frame_ % 61) * 0.173f;
+    const float seed = fixedSamplingSeed_?0.f:float(frame_ % 61) * 0.173f;
 
     // Atmosphere contributes to the HDR scene before exposure, motion and temporal resolve.
     dev.setGpuPassLabel("post.sky");
@@ -3168,19 +3302,18 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // profile-authored manual mode; the old GPU auto flag is not required
     // when the user explicitly selected fixed HDR exposure.
     const auto manualOverride = viewManualExposure_.find(viewId_);
-    const bool manualSelected = hdrFrame_ && autoEffect &&
-        (manualOverride != viewManualExposure_.end()
-            ? manualOverride->second.enabled
-            : autoEffect->get("manualExposure") > 0.5f);
-    const float manualRawEV = manualSelected
-        ? (manualOverride != viewManualExposure_.end()
-            ? manualOverride->second.ev : autoEffect->get("manualEV"))
-        : 0.0f;
+    const bool inheritedManual=autoEffect&&(manualOverride!=viewManualExposure_.end()?
+        manualOverride->second.enabled:autoEffect->get("manualExposure")>0.5f);
+    const bool manualSelected=hdrFrame_&&autoEffect&&liveTuning_.outputManualMode(viewId_,inheritedManual);
+    const float inheritedEV=autoEffect?(manualOverride!=viewManualExposure_.end()?
+        manualOverride->second.ev:autoEffect->get("manualEV")):0.f;
+    const float manualRawEV=manualSelected?liveTuning_.outputManualEV(viewId_,inheritedEV):0.f;
     // Guard both JSON and native-mutated profiles: NaN/Inf must never
     // propagate into scene-linear color or produce invalid HDR pixels.
     const float manualEV = std::isfinite(manualRawEV)
         ? std::clamp(manualRawEV,-12.0f,12.0f) : 0.0f;
-    if (manualSelected) resetAutoExposure(viewId_);
+    const bool preserveManualHistory=manualSelected&&(liveTuning_.hasManualOverride(viewId_)||liveTuning_.hdrExposureHold(viewId_));
+    if(manualSelected&&!preserveManualHistory)resetAutoExposure(viewId_);
     const char* autoFlag = std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE");
     const bool autoRequested = hdrFrame_ && autoEffect && !manualSelected &&
         autoFlag && std::strcmp(autoFlag, "1") == 0;
@@ -3189,9 +3322,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // position may therefore use independent cinematic exposure controls.
     const auto freezeOverride = viewExposureFreeze_.find(viewId_);
     const bool freezeRequested = autoRequested &&
-        (freezeOverride != viewExposureFreeze_.end()
+        (liveTuning_.outputExposurePending(viewId_)||liveTuning_.hdrPending()||
+         (freezeOverride != viewExposureFreeze_.end()
             ? freezeOverride->second
-            : autoEffect->get("freezeExposure") > 0.5f);
+            : autoEffect->get("freezeExposure") > 0.5f));
     ExposureMeterRegion meterRegion{};
     if (autoEffect) {
         meterRegion.enabled = autoEffect->get("meterRegionEnabled") > 0.5f;
@@ -3378,7 +3512,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             exposureView.valid = false;
         }
         } // complete metering pyramid only
-    } else if (!automaticExposure.valid()) {
+    } else if (!automaticExposure.valid()&&!preserveManualHistory&&
+               !(!hdrFrame_&&liveTuning_.hdrExposureHold(viewId_))) {
         // No authored/usable meter this frame: preserve allocated storage,
         // but invalidate previous luminance for the next cold frame.
         resetAutoExposure(viewId_);
@@ -4798,7 +4933,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     put(u.gamma, 1, 1, 1, 0.5f);
     put(u.gain, 1, 1, 1, 0);
     put(u.grade0, 0, 1, 1, 8);
-    put(u.filt, hdrFrame_ ? 1.0f : 0.0f, f.lighting.tonemap ? 1.0f : 0.0f, 1, 1);
+    const bool liveToneMapping=liveTuning_.outputToneMapping(viewId_,f.lighting.tonemap);
+    put(u.filt, hdrFrame_ ? 1.0f : 0.0f, liveToneMapping ? 1.0f : 0.0f, 1, 1);
     for (auto* e : active) {
         switch (e->type) {
         case PrismaType::Pixelate: mask |= kPfPixelate; u.grade1[3] = std::max(1.0f, e->get("size")); break;
@@ -5239,6 +5375,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // resolve for this stable view, not a hypothetical prepared shader or a
     // result from another viewport. GPU completion/pixel validity is unknown.
     const bool compositeEncoded = pipe.valid();
+    effectReport.compositeEncoded=compositeEncoded;
+    effectReport.toneMappingEncoded=hdrFrame_&&compositeEncoded&&liveToneMapping;
     const auto optIn = [](const char* key) { return prismaOptIn(key); };
     for (const auto& authored : settings_.effects) {
         EffectExecution state{};
@@ -5494,6 +5632,31 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
         effectReport.effects.push_back(std::move(state));
     }
+    const bool exposureEncoded=std::any_of(effectReport.effects.begin(),effectReport.effects.end(),[](const auto& state){
+        return state.type==PrismaType::AutoExposure&&state.requested&&state.encoded&&!state.degraded;
+    });
+    bool hdrPassesAccepted=true;
+    for(const auto* effect:active){
+        if(effect->type==PrismaType::AutoExposure&&!hdrFrame_)continue;
+        const auto it=std::find_if(effectReport.effects.begin(),effectReport.effects.end(),[&](const auto& state){return state.type==effect->type;});
+        if(it==effectReport.effects.end()||!it->requested||!it->encoded||it->degraded)hdrPassesAccepted=false;
+    }
+    const bool hdrSwitchCompatible=liveTuning_.outputApplies(viewId_)&&
+        !std::getenv("AIVERSE_HDR")&&!std::getenv("AIVERSE_MACRO_SSAA")&&macroRasterRequested_<=1&&
+        dev.supports(gfx::PixelFormat::RGBA16F)&&w==outW&&h==outH&&
+        !skySettings_.enabled&&!fogSettings_.enabled&&underwater_.blend<=0.f&&
+        prismaLiveHdrCompatible(settings_,quality_);
+    const bool sceneFormatMatches=scene.tex.valid()&&scene.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8);
+    liveTuning_.completeGraph(viewId_,settings_,graphCompositePrepared,graphKey,mask,effectReport.compositorPasses);
+    liveTuning_.completeHdr(viewId_,settings_.hdr,hdrFrame_,
+        hdrSwitchCompatible&&sceneReady_&&sceneFormatMatches&&compositeEncoded&&hdrPassesAccepted,w,h,quality_);
+    liveTuning_.completeOutput(viewId_,effectReport.hdr,compositeEncoded,liveToneMapping,exposureEncoded,manualSelected,manualEV);
+    liveTuning_.complete(viewId_,settings_,effectReport.hdr,[&](PrismaType type){
+        for(const auto& state:effectReport.effects)
+            if(state.type==type)return state.requested&&state.encoded&&!state.degraded;
+        return false;
+    });
+    collectLiveHdrReserve();
 }
 
 } // namespace aiverse::render

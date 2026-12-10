@@ -3,6 +3,7 @@
 // overrides, clip mapping and procedural animation presets. Problems become warnings with the
 // type id, never errors: a broken model must not stop a game from starting.
 #include "GameView.h"
+#include "Game2DView.h"
 #include "engine/view/ModelPoseRetarget.h"
 #include "engine/view/ModelPublicationEpoch.h"
 #include "GameModelStreaming.h"
@@ -471,7 +472,7 @@ bool GameView::prepareType(uint16_t type, bool allVariants) {
     }
     if (resources_.preparation().hasRemaining()) {
         const auto path = resources_.preparation().current().first;
-        const auto reader = asyncReader_;
+        const auto reader = modelReader(asyncReader_);
         const auto textures = resources_.textures();
         const bool prepareSkin = t.view.getStr("skinning", "auto") != "palette" && !t.view.has("animationGraph") && !t.view.getBool("programmableAnimation");
         resources_.preparation().launch(path,[path, reader, geometry, prepareSkin, textures] {
@@ -656,6 +657,30 @@ void GameView::rememberReloadPlayback(uint64_t key,const EntityAnim& state) noex
 // Invalidate model-source dependencies as one render-thread transaction.
 // No affected Model/Graph pointers may survive the release barrier. Keep
 // unaffected TypeLooks and MotionWeave players alive to preserve their clocks.
+std::vector<std::string> GameView::modelSourcesOf(size_t type) const {
+    std::vector<std::string> out;
+    if (!rules_ || type >= rules_->types.size()) return out;
+    view_adapter::discoverModelPaths(rules_->types[type].view, false, [](const std::string&) { return false; },
+        [&](const std::string& path, const std::string&) {
+            if (std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);
+        });
+    return out;
+}
+
+bool GameView::setModelSourceOverride(const std::string& path, std::shared_ptr<const std::string> bytes) {
+    if (path.empty() || modelMutationBlocked()) return false;
+    bool known = false;
+    for (size_t t = 0; rules_ && t < rules_->types.size() && !known; ++t)
+        for (const auto& source : modelSourcesOf(t)) if (source == path) { known = true; break; }
+    if (!known) return false;
+    auto next = modelOverrides_ ? std::make_shared<std::map<std::string, std::shared_ptr<const std::string>>>(*modelOverrides_)
+                                : std::make_shared<std::map<std::string, std::shared_ptr<const std::string>>>();
+    if (bytes) (*next)[path] = std::move(bytes);
+    else next->erase(path);
+    modelOverrides_ = std::move(next);
+    return true;
+}
+
 size_t GameView::reloadModelSources(const std::vector<std::string>& sources) {
     if(!dev_ || !rules_ || sources.empty() || modelMutationBlocked())return 0;
     std::unordered_set<std::string> changed;
@@ -1111,6 +1136,127 @@ bool GameView::applyGraphMaterial(size_t type,size_t choice,const view::LiveAppe
     }
 }
 
+#if !defined(NDEBUG)
+std::optional<GameView::ScalarPbrState> GameView::scalarPbrState(
+        size_t type,size_t choice,size_t material) const {
+    if(activeStagedModels_||cameraPreparedCapture_)return {};
+    const auto target=graphMaterialTarget(type,choice,material);
+    if(!target)return {};
+    const auto& live=looks_[type].models[choice];
+    const auto& materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+    const auto& m=materials[material];
+    // Shader graph / non-PBR effects can override the scalar parameters.
+    // Do not claim an editable plain PBR target in those cases.
+    if(m.shading!=render::ShadingModel::Pbr||m.shaderGraph||m.macroSurfaceRay)return {};
+    return ScalarPbrState{target->identity,{m.baseColor.x,m.baseColor.y,m.baseColor.z},m.roughness,m.metallic};
+}
+
+std::optional<render::Material> GameView::livePatchMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const {
+    const auto state=scalarPbrState(type,choice,target.material);
+    if(!state||state->identity.publication!=target.publication||
+       state->identity.version!=target.version)return {};
+    const auto& live=looks_[type].models[choice];
+    const auto& materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+    return materials[target.material];
+}
+
+bool GameView::publishLivePatchCpuTextures(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::texture_graph::Program& program,
+        const std::vector<render::Image>& images,std::string_view generation) {
+    if(!livePatchMaterialCopy(type,choice,target))return false;
+    return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
+            auto& device,const auto& lease,auto& rollback,std::string* why) {
+        return view::AppearanceAssetRegistry::publishCpuTextureGraphSnapshot(live,target,
+            model,device,lease,rollback,program,images,generation,&mirror,why);
+    });
+}
+
+std::optional<render::Material> GameView::livePatchShaderMaterialCopy(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target) const {
+    if(activeStagedModels_||cameraPreparedCapture_)return {};
+    const auto current=graphMaterialTarget(type,choice,target.material);
+    if(!current||current->identity.publication!=target.publication||
+       current->identity.version!=target.version)return {};
+    const auto& live=looks_[type].models[choice];
+    const auto& materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+    const auto& m=materials[target.material];
+    if(m.shading!=render::ShadingModel::Pbr||m.alpha!=render::AlphaMode::Opaque||
+       m.transparent||m.coverageFringe||m.macroSurfaceRay)return {};
+    return m;
+}
+
+render::Renderer3D::PipelineWarmStatus GameView::warmLivePatchShaderMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& candidate) {
+    using Status=render::Renderer3D::PipelineWarmStatus;
+    try {
+        if(!appearancePipelineValidator_||!livePatchShaderMaterialCopy(type,choice,target))
+            return Status::Failed;
+        const auto& live=looks_[type].models[choice];
+        auto materials=live.appearanceSnapshot?live.appearanceSnapshot->materials:live.materials;
+        materials[target.material]=candidate;
+        const NativeGraphCallbackScope callback(nativeGraphCallbackActive_);
+        return appearancePipelineValidator_(*live.model,materials);
+    }catch(...){return Status::Failed;}
+}
+
+bool GameView::restoreLivePatchMaterial(size_t type,size_t choice,
+        const view::LiveAppearanceMaterialTarget& target,const render::Material& original) {
+    if((!livePatchMaterialCopy(type,choice,target)&&!livePatchShaderMaterialCopy(type,choice,target))||
+       !target.nextVersion())return false;
+    return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
+            auto& device,const auto& lease,auto&,std::string*) {
+        if(!live||live->model!=&model||!lease.validFor(device)||!device.gpuHealthy()||
+           !target.matches(live->modelPublicationGeneration,live->version,live->materials.size())||
+           &mirror==&model.materials)return false;
+        // A retained Material owns its existing procedural generation pins.
+        // Validate non-negative slots against this exact resident Model.
+        for(int index:{original.baseTex,original.mrTex,original.normalTex,original.occlusionTex,
+                      original.emissiveTex,original.teamTex})
+            if(index>=0&&(size_t(index)>=model.images.size()||
+                         model.images[size_t(index)].proceduralGraphRetired))return false;
+        for(int index:original.graphTextures)
+            if(index>=0&&(size_t(index)>=model.images.size()||
+                         model.images[size_t(index)].proceduralGraphRetired))return false;
+        auto next=std::make_shared<view::AppearanceAssetRegistry::Asset>(*live);
+        next->version=target.nextVersion();
+        next->materials[target.material]=original;
+        auto nextMirror=next->materials;
+        model.markMaterialChanged();
+        mirror.swap(nextMirror);
+        live=std::move(next);
+        return true;
+    });
+}
+
+bool GameView::publishScalarPbr(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
+        const std::array<float,3>& color,float roughness,float metallic) {
+    const auto unit=[](float v){return std::isfinite(v)&&v>=0&&v<=1;};
+    if(!std::all_of(color.begin(),color.end(),unit)||!unit(roughness)||!unit(metallic))return false;
+    const auto current=scalarPbrState(type,choice,target.material);
+    if(!current||current->identity.publication!=target.publication||
+       current->identity.version!=target.version||!target.nextVersion())return false;
+    return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,
+            auto& device,const auto& lease,auto&,std::string*) {
+        if(!live||live->model!=&model||!lease.validFor(device)||!device.gpuHealthy()||
+           !target.matches(live->modelPublicationGeneration,live->version,live->materials.size())||
+           &mirror==&model.materials)return false;
+        // Allocate everything before publishing. Retain all texture/pin
+        // indices, alpha, shader configuration, graph epoch and Model.
+        auto next=std::make_shared<view::AppearanceAssetRegistry::Asset>(*live);
+        next->version=target.nextVersion();
+        auto& m=next->materials[target.material];
+        m.baseColor.x=color[0];m.baseColor.y=color[1];m.baseColor.z=color[2];
+        m.roughness=roughness;m.metallic=metallic;
+        auto nextMirror=next->materials;
+        model.markMaterialChanged();
+        mirror.swap(nextMirror);
+        live=std::move(next);
+        return true;
+    });
+}
+#endif
+
 bool GameView::applyCompletedGraphMaterial(size_t type,size_t choice,const view::LiveAppearanceMaterialTarget& target,
         render::texture_graph::TextureGraphGpuOwner& owner,const std::string& scope,const std::string& request,std::string* error){
     return applyGraphMaterial(type,choice,target,[&](auto& live,auto& mirror,auto& model,auto& device,
@@ -1263,7 +1409,7 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
                 // CPU decode can read the shared decoded cache; speculative
                 // GPU upload may BORROW resident texture leases, but never
                 // insert a new key into ModelTextureCache::gpu_.
-                m=loadModel(path,read_,&warnings,resources_.textures());
+                m=loadModel(path,modelReader(read_),&warnings,resources_.textures());
                 if(!m)throw std::runtime_error("appearance Model import failed: "+path);
                 for(const auto& message:warnings)warn(t,message);
                 if(policy.clusters||policy.shadowClusters||policy.occluder)
@@ -1285,7 +1431,7 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
         std::unique_ptr<Model> m;
         try {
             std::vector<std::string> w;
-            m = loadModel(path, read_, &w, resources_.textures());
+            m = loadModel(path, modelReader(read_), &w, resources_.textures());
             for (auto& s : w) warn(t, s);
             if (!m)throw std::runtime_error("Model load failed: "+path);
             if (policy.clusters || policy.shadowClusters || policy.occluder) prepareGeometry(*m);
@@ -1637,6 +1783,8 @@ void preset(ProcAnim& p, const std::string& type, bool& special, std::string& er
     else if (type == "spin") { p.channel = ProcAnim::Rotate; p.axis = {0, 1, 0}; p.spin = 180 * kDeg; p.amp = 0; }
     else if (type == "wheel") { p.channel = ProcAnim::Rotate; p.axis = {0, 0, 1}; p.by = ProcAnim::ByDistance; p.spin = -1 / 0.2f; p.amp = 0; }
     else if (type == "steer") { p.channel = ProcAnim::Rotate; p.axis = {0, 1, 0}; p.special = ProcAnim::Steer; p.amp = 1; p.limit = 45 * kDeg; }
+    // a wheel node follows its suspension spring (V1, rules "driving" types with suspension): node + "wheel" index
+    else if (type == "suspension") { p.channel = ProcAnim::Translate; p.axis = {0, 1, 0}; p.special = ProcAnim::Suspension; p.amp = 1; p.randomPhase = false; }
     else if (type == "pulse") { p.channel = ProcAnim::Scale; p.axis = {1, 1, 1}; p.amp = 0.05f; p.freq = 1; }
     else if (type == "recoil") { p.channel = ProcAnim::Translate; p.axis = {-1, 0, 0}; p.amp = 0.15f; p.wave = ProcAnim::Const; p.on = kProcEvAttack; p.attack = 0.02f; p.decay = 12; }
     else if (type == "lunge") { p.channel = ProcAnim::Translate; p.axis = {1, 0, 0}; p.amp = 0.12f; p.wave = ProcAnim::Const; p.on = kProcEvAttack; p.attack = 0.08f; p.decay = 8; }
@@ -1663,7 +1811,7 @@ void GameView::parseProcedural(const UnitType& t, const Json& list, ModelChoice&
         bool isPreset = false;
         std::string err;
         preset(p, j.getStr("type", "custom"), isPreset, err);
-        if (!err.empty()) { warn(t, err + " (bob, hover, sway, spin, wheel, steer, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom)"); continue; }
+        if (!err.empty()) { warn(t, err + " (bob, hover, sway, spin, wheel, steer, suspension, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom)"); continue; }
         p.nodeName = j.getStr("node");
         if (j.has("channel")) {
             std::string ch = j.getStr("channel");
@@ -1705,6 +1853,8 @@ void GameView::parseProcedural(const UnitType& t, const Json& list, ModelChoice&
         if (j.has("turnSpeed")) p.turnSpeed = num(j["turnSpeed"], 180) * kDeg;
         p.scaleBySpeed = j.getBool("scaleBySpeed", p.scaleBySpeed);
         p.speedRef = num(j["speedRef"], float(t.speed.toDouble()) > 0 ? float(t.speed.toDouble()) : 1.0f);
+        if (j.has("wheel")) p.wheel = int(num(j["wheel"], -1));
+        if (p.special == ProcAnim::Suspension && (p.wheel < 0 || p.nodeName.empty())) { warn(t, "procedural suspension: needs \"node\" and \"wheel\" (the vehicle definition's wheel index)"); continue; }
         c.procs.push_back(p);
     }
 }

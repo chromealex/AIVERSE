@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "id": "build-memory",
+  "owner": "build-testing",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/ClientActions.cpp",
+    "apps/client/ClientBaked.cpp",
+    "apps/client/ClientGamepadHost.cpp",
+    "apps/client/ClientLoading.cpp",
+    "apps/client/ClientMinimap.h",
+    "apps/client/ClientPlanet.cpp",
+    "apps/client/ClientRegionInput.cpp",
+    "apps/client/ClientTopDown.cpp",
+    "apps/client/ClientUi.cpp",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientInput.cpp",
+    "apps/client/GameClientLivePatch.cpp",
+    "apps/client/GameClientMatch.cpp",
+    "apps/client/GameClientMembers.h",
+    "apps/client/Lobby.cpp",
+    "apps/client/Minimap.cpp",
+    "apps/client/MinimapPlanet.cpp",
+    "apps/editor/Editor.h",
+    "docs/agent-handoffs/build-memory-2.md",
+    "engine/core/Indirect.h",
+    "engine/render/graph/TextureGraphGpuOwner.h",
+    "engine/render/graph/TextureGraphResidentOptions.h",
+    "engine/view/game/FieldSceneLayer.h",
+    "engine/view/game/GameFieldView.h",
+    "engine/view/game/GameLook.cpp",
+    "engine/view/game/GamePlanetView.cpp",
+    "engine/view/game/GameTerrain.cpp",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "engine/view/game/GameViewDraw.cpp",
+    "engine/view/game/GameViewParts.h",
+    "engine/view/game/GameViewTypes.h",
+    "run-tests.sh",
+    "tests/UnitTests.h",
+    "tests/UnitTestsAtlas.h",
+    "tests/UnitTestsAudio.h",
+    "tests/UnitTestsFiles.h",
+    "tests/UnitTestsFx.h",
+    "tests/UnitTestsMech.h",
+    "tests/UnitTestsModels.h",
+    "tests/UnitTestsRaid.h",
+    "tests/UnitTestsRender.h",
+    "tests/UnitTestsRules.h",
+    "tests/render/client_hybrid_ao_frame.cpp",
+    "tests/tests.cpp",
+    "tests/tests_content.cpp",
+    "tests/tests_editor.cpp",
+    "tests/tests_gameplay_kits.cpp",
+    "tests/tests_mech.inc",
+    "tests/tests_model_formats.cpp",
+    "tests/tests_modes.inc",
+    "tests/tests_raid.inc",
+    "tests/tests_script_commands.cpp",
+    "tests/tests_view.cpp",
+    "tests/tests_world.cpp",
+    "tools/buildmem/header_cost.py",
+    "tools/buildmem/tu_memory.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Indirect<T> members + forward declarations in GameClient.h / GameView.h, tools/buildmem, AIVERSE_DEBUG_INFO; clang -fsyntax-only of all affected units (Linux, Debug/NDEBUG/NO_FX). Stage 2: GameClient.cpp in 4 units, aiverse_tests in 8 ordered parts; syntax-only checks of every new unit.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md",
+        "docs/agent-handoffs/build-memory-2.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No genre split; no behaviour change (heap-held members keep construction/destruction order); layers check OK.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "aiverse::Indirect<T> (engine/core/Indirect.h); GameClient / GameView public API unchanged (nested type aliases kept).",
+      "evidence": [
+        "engine/core/Indirect.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Mac job 54b: 72 affected units sum peak RSS 135.0 -> 97.7 GiB, CPU 2074 -> 1304 s; client units 2.9 -> 1.0-1.9 GiB.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Compiled syntax-only on Linux clang; Mac builds in jobs 53/54b; Windows MSVC, Android, Web not built.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Stage 2: Mac job 95 (per-unit before/after, aiverse_tests order/results, run-tests --quick) queued; merged-tree Mac quick gate by the integrator.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with measurements.",
+      "evidence": [
+        "docs/agent-handoffs/build-memory-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "build-testing.md Build memory section, testing.md --debug-info.",
+      "evidence": [
+        "docs/agents/contracts/build-testing.md",
+        "docs/testing.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Build-system and header-structure change; no user-facing feature surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

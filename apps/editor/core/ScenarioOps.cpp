@@ -4,6 +4,8 @@
 // of checks ("t1 is dead by 10 s", "player 1 has >= 500 gold"). Runs headless and deterministic on
 // copies of the open rules and map; nothing is saved.
 #include "ScenarioOps.h"
+#include "engine/sim/ScenarioTimeline.h"
+#include "libraries/include/aiverselib/app/Scenario.h"
 #include "NativeBuildOps.h"
 #include <algorithm>
 #include <cmath>
@@ -366,6 +368,7 @@ Json scenarioRun(Workspace& ws, const Json& p) {
                            std::to_string(checkResults.size()) + (errors.size() ? ", ошибок в командах: " + std::to_string(errors.size()) : "")));
     return out;
 }
+#include "TimelinePreview.inc"
 } // namespace
 
 Json eventJson(const SimRefs& refs, const SimEvent& ev) {
@@ -389,6 +392,14 @@ Json eventJson(const SimRefs& refs, const SimEvent& ev) {
 }
 
 void registerScenarioOps(Workspace& ws) {
+    registerNativeSimulationCheck(ws, {"scenario_timeline_preview",
+        "Replay the open map on isolated copies. plan = {ticks:1..600, branches:[{name, fork?, commands?, notes?}]}. "
+        "First branch is original. Commands use play_command with integer tick. Notes: {tick,text,bookmark}. "
+        "Restore branch index and tick. Supply expected report digest to reject changed inputs or project.",
+        Json::parse(R"({"required":["plan"],"properties":{"plan":{"type":"object"},"branch":{"type":"integer"},
+                       "tick":{"type":"integer"},"expected":{"type":"string"}}})"),
+        [&ws](const Json& p){ return timelinePreview(ws,p); }});
+
     std::string schema = std::string(R"J({"properties": {
         "clear": {"type": "boolean", "description": "start from an empty copy of the map: no objects, roads, waves or start units; victory never triggers"},
         "spawn": {"type": "array", "description": "[{id, type, owner (1..N, 0 neutral, -1 creeps), at [x, z], count, spacing, garrison, amount}] - a count > 1 names members id#1..id#N and 'id' refers to all of them"},

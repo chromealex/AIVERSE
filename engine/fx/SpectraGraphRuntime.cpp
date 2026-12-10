@@ -63,8 +63,8 @@ GraphGpuEligibility inspectGraphGpuEligibility(
     // materially identical EffectDef, not just a compatible-looking output.
     if(e.burst<=0||e.burst>64)
         return reject("GPU v1 supports only one-shot bursts of 1..64 particles");
-    if(!e.life.constant()||!e.speed.constant()||!e.size.constant()||!e.drag.constant())
-        return reject("GPU v1 cannot execute random ranges or curves");
+    if(!e.life.constant()||!e.speed.constant()||!e.size.constant()||(!e.drag.constant()&&!e.drag.curved()))
+        return reject("GPU v1 cannot execute randomized or emitter-time birth ranges");
     if(e.blendSpace==fx::FxBlendSpace::Display)
         return reject("display-space blending uses the CPU presentation path");
     if(e.texture!="builtin:soft"||e.blend!=fx::FxBlend::Additive||
@@ -92,18 +92,17 @@ GraphGpuEligibility inspectGraphGpuEligibility(
     if(e.gravity.x!=0.0f||e.gravity.z!=0.0f)
         return reject("GPU v1 implements only world Y gravity");
 
-    // GPU fading is hardcoded to linear white→transparent. Verify all color
-    // keys exactly; rounding in JSON serialization alone must not make an
-    // authored custom gradient eligible by accident.
-    const fx::EmitterDef baseline;
-    if(e.color.size()!=baseline.color.size())
-        return reject("GPU v1 requires the default white alpha fade");
-    for(size_t i=0;i<e.color.size();++i) {
-        const auto& a=e.color[i],&b=baseline.color[i];
-        if(a.t!=b.t || a.rgba.x!=b.rgba.x || a.rgba.y!=b.rgba.y ||
-           a.rgba.z!=b.rgba.z || a.rgba.w!=b.rgba.w)
-            return reject("GPU v1 requires the default white alpha fade");
-    }
+    // Deterministic legacy over-life subset. Do not silently drop random
+    // between-gradient/curve variants or apply collision with changed bounds.
+    const bool customSize=!defaultLegacySize(e.sizeOverLife);
+    const bool customColor=!defaultLegacyColor(e.color);
+    const bool customDrag=e.drag.curved();
+    if(!validLegacyScalarKeys(e.sizeOverLife,1000.f)||!validLegacyColorKeys(e.color)||
+       !validLegacyScalarKeys(e.drag.curve,50.f)||!e.colorMin.empty()||!e.sizeOverLifeMin.empty())
+        return reject("GPU legacy curves require finite ordered deterministic keys");
+    if((customSize||customColor||customDrag)&&
+       (e.collision.enabled||options.volumeMaterial.enabled||options.reportCollisionEvents))
+        return reject("GPU legacy curves require non-colliding billboard particles");
 
     // Compare the COMPLETE normalized effect schema with a fresh emitter
     // containing only fields actually implemented by the GPU kernel. This
@@ -119,6 +118,7 @@ GraphGpuEligibility inspectGraphGpuEligibility(
     supported.spread=0;
     supported.gravity=e.gravity;
     supported.drag=e.drag;
+    supported.sizeOverLife=e.sizeOverLife;supported.color=e.color;
     if(staticSphere||staticSdf)supported.collision=collision;
     // A full-program eligibility check above has already validated every
     // operation/stage. Keep it in the normalized effect comparison so other
@@ -139,6 +139,9 @@ GraphGpuEligibility inspectGraphGpuEligibility(
     result.gpu.size=e.size.min;
     result.gpu.gravityY=e.gravity.y;
     result.gpu.drag=e.drag.min;
+    if(customSize)result.gpu.legacySizeOverLife=e.sizeOverLife;
+    if(customColor){result.gpu.legacyColorEnabled=true;result.gpu.legacyColor=e.color;}
+    if(customDrag)result.gpu.legacyDragCurve=e.drag.curve;
     if(staticSphere||staticSdf){
         result.gpu.staticSdf=collision.staticSdf;
         result.gpu.staticSphereRadius=collision.staticSphereRadius;

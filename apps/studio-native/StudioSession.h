@@ -19,7 +19,9 @@
 #include "apps/studio-native/StudioWindPreview.h"
 #include "apps/editor/core/Net.h"
 #include "apps/editor/core/WizardAgent.h"
+#include "apps/studio-native/StudioMarkupAgentJournal.h"
 #include "apps/studio-native/StudioLuaPanel.h"
+#include "apps/studio-native/StudioSpectraErrorReport.h"
 namespace aiverse::studio {
 bool sameDocumentScope(const Json& supplied, const Json& current);
 class StudioSession {
@@ -34,6 +36,7 @@ public:
     editor::Workspace& workspace() { return ws_; }
     const editor::Workspace& workspace() const { return ws_; }
     void setBuildingGraphReader(std::function<Json(uint64_t)> reader){ws_.buildingGraphDiagnosticsProvider=std::move(reader);}
+    void setBuildingModuleReader(std::function<Json(uint64_t)> reader){ws_.buildingModuleProvider=std::move(reader);}
     Json buildingGraphSnapshot(uint64_t scene)const{return ws_.buildingGraphDiagnosticsProvider?ws_.buildingGraphDiagnosticsProvider(scene):Json{};}
     int selectedEntityIndex() const;
     const std::string& selectedObjectId() const { return selected_; }
@@ -75,6 +78,11 @@ public:
     // Agent link (docs/mcp-agent-link.md): serves MCP tool calls from aiversemcp; call every frame.
     // True when an agent edit changed the document (the host then refreshes the Scene and panels).
     bool pollAgentLink();
+    // Native trusted host only: a journal is correlation evidence, not execution authority.
+    Json startMarkupAgent(const Json& request,const std::filesystem::path& journalDir,const std::string& feedbackId);
+    void pollMarkupAgentOutcome();
+    std::string markupAgentRunningId() const;
+    std::string markupAgentTrackedId() const;
     // view_screenshot from the agent: the host captures the Scene's next frame and answers here
     // (png "" + error when there is nothing to capture).
     // Scene brush (Terrain / Tiles / Fields / Roads / Water panels → Scene): while armed, a Scene drag
@@ -107,8 +115,20 @@ public:
     bool strokeCancel();
     // Stats panel: the host reports the Scene's frame time (ms, smoothed) and its frame count.
     void setSceneFrameStats(double ms, uint64_t frames) { sceneFrameMs_=ms; sceneFrames_=frames; }
+    // Scene SpectraFX status from the render thread (UI thread). New or changed
+    // errors become Console lines; returns true when inspector state changed.
+    bool setSpectraSceneStatus(const Json& status) {
+        std::vector<StudioSpectraErrorReport::Line> lines;
+        const bool changed=spectraReport_.update(status,lines);
+        for(const auto& line:lines)ws_.log("spectrafx",line.text,line.error);
+        return changed;
+    }
+    const StudioSpectraErrorReport& spectraReport() const { return spectraReport_; }
     // Scene overlay shapes from editor/extensions.lua scene_gizmos(ctx) (empty without a project or script).
     Json extensionGizmos() { return ws_.project.dir.empty() ? Json::array() : lua_.gizmos(ws_.project.dir,luaContext()); }
+    std::string previewExtensionPick(const std::string& widget,const Json& event){
+        return lua_.previewPick(ws_.project.dir,luaContext(),widget,event);
+    }
     bool agentScreenshotPending() const { return !agentShots_.empty(); }
     bool agentNatureScreenshotPending() const { return agentScreenshotPending() && agentShots_.front().window=="physis"; }
     bool agentWindowScreenshotPending() const { return agentScreenshotPending() && agentShots_.front().window=="all"; }
@@ -133,6 +153,10 @@ public:
     }
     using SceneViewAgentProvider=std::function<Json(const std::string&,const Json&)>;
     void setSceneViewAgentProvider(SceneViewAgentProvider provider){sceneViewAgent_=std::move(provider);}
+    using PreviewAgentProvider=std::function<Json(uint64_t,const Json&)>;
+    void setPreviewAgentProvider(PreviewAgentProvider provider,std::function<void(uint64_t)> disconnect){
+        previewAgent_=std::move(provider);previewAgentDisconnect_=std::move(disconnect);
+    }
     Json previewExternalAssets(const std::vector<std::filesystem::path>& files,
                                const std::string& destination); // native picker ONLY
     Json resolvePreviewRefs(const Json& refs);
@@ -172,6 +196,9 @@ private:
     Json setMeshRenderer(int index, const std::string& key, const Json& value);
     MaterialSlotProvider materialSlots_;
     SceneViewAgentProvider sceneViewAgent_;
+    PreviewAgentProvider previewAgent_;
+    std::function<void(uint64_t)> previewAgentDisconnect_;
+    std::map<uint64_t,int> previewAgentConnections_;
     int indexFor(const std::string& id) const;
     editor::Workspace ws_;
     std::string selected_;
@@ -212,6 +239,13 @@ private:
     // Agent panel (studio.agent*): link server, the Claude Code run, its transcript and change list.
     editor::net::LineServer agentServer_{editor::net::LineServer::Token::Publish};
     editor::AgentRun agentRun_;
+    std::uint64_t agentLaunchSerial_=0;
+    struct MarkupAgentLink {
+        std::filesystem::path directory;
+        std::string id;
+        std::uint64_t serial=0;
+    };
+    std::optional<MarkupAgentLink> markupAgentLink_;
     std::string mcpTool_, agentSession_;
     std::vector<std::string> agentLines_;
     Json agentChanges_=Json::array();
@@ -234,6 +268,7 @@ private:
     Json sceneBrushJson() const;
     Json strokePoints_=Json::array(); int strokeDabs_=0;
     double sceneFrameMs_=0; uint64_t sceneFrames_=0;
+    StudioSpectraErrorReport spectraReport_;
     std::unique_ptr<editor::MapDoc::CompoundEdit> strokeTransaction_;
     std::string strokeBody_;
     uint64_t strokeHistoryMark_=0; bool stroking_=false; double strokeX_=0, strokeY_=0, strokeHeight_=0;

@@ -675,6 +675,13 @@ a.badge-ink { color: var(--on-ink); }
 .plugin-preview img { display: block; width: 100%; }
 .plugin-card .cat-body { min-width: 0; padding: clamp(20px,3vw,48px); gap: 20px; }
 .plugin-card .cat-body h2 { font-size: clamp(28px,3vw,42px); }
+/* Plugin symbol beside the name (brand guide p. 6): the symbol is 1.7 cap heights (H) and half an H from
+   the name. The plugin templates' square canvas (86 units) has the symbol at ~70, so the box is 2.1 H. */
+.plugin-title { display: flex; align-items: center; gap: .225em; gap: .3cap; font: 600 clamp(28px,3vw,42px) var(--display); }
+.plugin-title h2 { min-width: 0; }
+.plugin-logo { flex: none; width: 1.575em; height: 1.575em; width: 2.1cap; height: 2.1cap; object-fit: contain; }
+.plugin-title-themed .plugin-logo-dark, .dark .plugin-title-themed .plugin-logo-light { display: none; }
+.dark .plugin-title-themed .plugin-logo-dark { display: block; }
 .plugin-card .cat-meta { flex-wrap: wrap; }
 .plugin-card code { display: block; margin-top: 10px; overflow-wrap: anywhere; }
 .plugin-guide { padding: 16px 0 72px; }
@@ -878,9 +885,25 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .identity-swatches { display: flex; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .identity-swatches span { flex: 1; padding: 32px 4px; text-align: center; }
 .identity-swatches span:last-child { background: var(--accent); }
+.identity-font { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; margin: 14px 0 40px; }
+.font-specimen { padding: clamp(20px, 3vw, 40px); border-radius: 18px; font-family: 'AIVERSE Display', var(--display); }
+.font-specimen [contenteditable] { outline: none; }
+.font-specimen .font-set { font-size: clamp(14px, 1.6vw, 20px); line-height: 1.5; }
+.font-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 24px; }
+.font-controls button { font: 500 13px var(--mono); color: var(--on-ink); background: none; border: 1px solid var(--ink-line-2); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.font-controls button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.font-specimen p { margin: 0 0 18px; font-size: clamp(18px, 2.2vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
+.font-specimen .font-logo { font-size: clamp(48px, 8vw, 104px); line-height: 1; font-feature-settings: 'ss01'; letter-spacing: -.01em; }
+.font-about p { margin: 0 0 16px; }
+.font-files { list-style: none; margin: 0 0 16px; padding: 0; border-top: 1px solid var(--line); }
+.font-files li { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.font-files li span { flex: 1 1 160px; color: var(--muted); }
+.font-files a { color: inherit; font: 14px var(--mono); text-underline-offset: 5px; }
+.font-license { font-size: 13px; color: var(--muted); }
+.font-license a { color: inherit; }
 @media(max-width: 720px) {
-  .wrap.foot { padding-block: 32px; }
-  .identity-grid { grid-template-columns: 1fr; }
+  .foot { padding-block: 32px; }
+  .identity-grid, .identity-font { grid-template-columns: 1fr; }
   .identity-swatches { font-size: 13px; }
 }
 @media(max-width: 360px) {

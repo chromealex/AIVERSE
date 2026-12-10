@@ -27,8 +27,10 @@ public:
         presenter_.reset();mirror_.clear();
         particles_.shutdown();textures_.shutdown();
         volumeWorld_.clear();volumetricWorld_.clear();volumeDefinitions_.clear();volumeOnly_.clear();hybridDefinitions_.clear();
+        for(const auto& name:functionalFileAssets_)volumeWorld_.unregisterFunctionalAsset(name);
+        functionalFileAssets_.clear();
         volumetricDefinitions_.clear();volumetricDepth_.clear();
-        definitions_.clear();schemas_.clear();project_.clear();mapPath_.clear();error_.clear();
+        definitions_.clear();schemas_.clear();project_.clear();mapPath_.clear();error_.clear();effectErrors_.clear();
         dataRegistry_.reset();externalRegistry_=false;
         collisionRegistry_.reset();
         revision_=UINT64_MAX;ready_=false;
@@ -51,12 +53,35 @@ private:
         return true;
     }
 public:
+    bool registerFunctionalVolume(const std::string& name,const spectra::functional::SceneFunctionalAsset& asset){
+        if(!volumeWorld_.registerFunctionalAsset(name,asset))return false;
+        revision_=UINT64_MAX;return true;
+    }
+    void unregisterFunctionalVolume(const std::string& name){volumeWorld_.unregisterFunctionalAsset(name);revision_=UINT64_MAX;}
+    bool setFunctionalVolumeSettings(const spectra::volume::Material& material,const spectra::volume::RenderSettings& settings){return volumeWorld_.setFunctionalSettings(material,settings);}
+    const spectra::functional::SceneFunctionalStats& functionalVolumeStats()const{return volumeWorld_.functionalStats();}
     bool animated() const{
         return ready_&&(mirror_.size()!=0||particles_.stats().particles>0||
             gpuMirror_.size()!=0||gpuPool_.stats().gpuParticlesEstimated>0||gpuPool_.stats().cpuParticles>0||
             volumeWorld_.active()||volumetricWorld_.active());
     }
     const std::string& error()const{return error_;}
+    // Host-visible runtime status: the latest general error plus the latest
+    // error per authored effect (definition, admission, tick, HDR draw).
+    // Studio shows it in the Console, the inspector and fx_graph_* results.
+    Json status()const{
+        Json effects=Json::object();
+        const auto add=[&](const std::string& name,const std::string& why){
+            if(effects.size()>=64||why.empty())return;
+            effects.set(name,Json::string(why.size()>1200?why.substr(0,1200):why));
+        };
+        for(const auto& [name,why]:effectErrors_)add(name,why);
+        for(const auto& [name,why]:volumeWorld_.effectErrors())add(name,why);
+        Json out=Json::object();
+        out.set("error",Json::string(error_.size()>1200?error_.substr(0,1200):error_));
+        out.set("effects",std::move(effects));
+        return out;
+    }
     bool hasVolumes()const{return volumeWorld_.renderable()||volumeWorld_.hasDepthParticles();}
     bool hasVolumetricDepth()const{return volumetricWorld_.hasDepth();}
     gfx::TextureHandle composeVolumes(gfx::Device& d,const render::PostFrame& f,gfx::TextureHandle color,gfx::TextureHandle depth){return volumeWorld_.compose(d,f,color,depth);}
@@ -95,10 +120,11 @@ public:
         fieldLevelHeight_=levelHeight;fieldShowTerrain_=showTerrain;
         std::vector<lib::mechanics::SpectraSourceSnapshot> rows,gpuRows;
         std::vector<spectra::volume::SceneVolumeSource> volumes;
+        std::vector<spectra::functional::SceneFunctionalSource> functionalVolumes;
         std::vector<spectra::SceneVolumetricParticleSource> volumetricParticles;
         std::set<std::string> seen;
-        error_.clear();
-        for(size_t i=0;i<doc.data.entities.size()&&rows.size()+gpuRows.size()+volumes.size()+volumetricParticles.size()<65536;++i){
+        error_.clear();effectErrors_.clear();
+        for(size_t i=0;i<doc.data.entities.size()&&rows.size()+gpuRows.size()+volumes.size()+volumetricParticles.size()+functionalVolumes.size()<65536;++i){
             const auto& entity=doc.data.entities[i];
             const auto& value=entity.extra["components"]["SpectraSource"];
             if(!value.isObject()||!entity.at.isNull())continue;
@@ -110,10 +136,22 @@ public:
                 // Ordinal identities cannot survive structural document changes.
                 if(entity.id.empty())identity+=":"+std::to_string(doc.revision);
                 if(!ready_&&!initialize(device))return;
-                if(!define(source.effect))continue;
+                if(!volumeWorld_.hasFunctionalAsset(source.effect)&&!define(source.effect)){effectErrors_[source.effect]=error_;continue;}
+                const auto* analytic=volumeWorld_.functionalAsset(source.effect);
+                const bool hasGas=volumeDefinitions_.count(source.effect)!=0;
+                // Pure functional files have no particle parameter schema.
+                // Mixed graph overrides belong to the existing particle branch.
+                const bool hasOther=schemas_.count(source.effect)!=0;
+                if(analytic&&!hasGas){
+                    if(!hasOther&&!source.parameters.empty()){error_="Pure functional source does not accept graph overrides";effectErrors_[source.effect]=error_;continue;}
+                    const auto p=editor::authoredLocalTransform(entity).position;
+                    functionalVolumes.push_back({identity,source.effect,source.revision,
+                        {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},float(source.scale.toDouble())});
+                    if(!hasOther)continue;
+                }
                 std::array<float,8> values{};
                 if(!lib::mechanics::resolveSpectraSourceParameters(source,schemas_.at(source.effect),values)){
-                    error_="Invalid instance parameter override: "+source.effect;continue;
+                    error_="Invalid instance parameter override: "+source.effect;effectErrors_[source.effect]=error_;continue;
                 }
                 const auto transform=editor::authoredLocalTransform(entity);
                 const auto p=transform.position;
@@ -130,7 +168,7 @@ public:
                     spectra::volume::SceneVolumeSource row;
                     row.identity=identity;row.effect=source.effect;row.revision=source.revision;
                     row.anchor={float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())};
-                    row.asset=&it->second;
+                    row.asset=&it->second;row.analytic=analytic;
                     row.scale=float(source.scale.toDouble());
                     if(auto hybrid=hybridDefinitions_.find(source.effect);hybrid!=hybridDefinitions_.end()){
                         row.hybrid=&hybrid->second;
@@ -143,9 +181,14 @@ public:
                 lib::mechanics::SpectraSourceSnapshot row{identity,source,{float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())},{0,1,0}};
                 if(source.scale.raw==(1_fx).raw&&gpuDefinitions_.count(source.effect))gpuRows.push_back(std::move(row));
                 else rows.push_back(std::move(row));
-            }catch(const std::exception& e){error_=e.what();}
+            }catch(const std::exception& e){
+                error_=e.what();
+                const auto effect=value.getStr("effect");
+                if(!effect.empty()&&effect.size()<=512)effectErrors_[effect]=error_;
+            }
         }
         volumeWorld_.synchronize(device,volumes,fx::projectSdfReader(project_));
+        volumeWorld_.synchronizeFunctional(functionalVolumes);
         volumetricWorld_.synchronize(device,volumetricParticles,fx::projectSdfReader(project_));
         if(!volumeWorld_.error().empty())error_=volumeWorld_.error();
         if(!volumetricWorld_.error().empty())error_=volumetricWorld_.error();
@@ -234,7 +277,20 @@ private:
     bool define(const std::string& name){
         if(definitions_.count(name))return true;
         if(definitions_.size()>=4096){error_="SpectraFX scene definition limit reached";return false;}
+        if(!fx::vfxgraph_detail::nameOk(name)){error_="Invalid SpectraFX asset name";return false;}
+        const auto registerFunctional=[&](const spectra::functional::SceneFunctionalAsset& asset){
+            if(!volumeWorld_.registerFunctionalAsset(name,asset)){error_="Functional asset registry rejected "+name;return false;}
+            functionalFileAssets_.insert(name);return true;
+        };
         std::string text;
+        if(read("fx/functional/"+name+".functional.json",text)){
+            if(text.size()>512u*1024u){error_="Functional asset exceeds 512 KiB";return false;}
+            spectra::functional::SceneFunctionalAsset asset;
+            if(!spectra::functional::readFunctionalAsset(Json::parse(text),asset,error_))return false;
+            if(!registerFunctional(asset))return false;
+            definitions_.insert(name);return true;
+        }
+        text.clear();
         if(!read("fx/graphs/"+name+".vfx.json",text)||text.size()>512*1024){
             error_="Missing or oversized SpectraFX graph: "+name;return false;
         }
@@ -243,11 +299,14 @@ private:
         if(graph.getInt("version")!=2||!spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,fx::projectSdfReader(project_))){
             error_=errors.empty()?"Invalid SpectraFX graph: "+name:errors.front();return false;
         }
+        const auto registerBranch=[&](){return !compiled.functionalVolume||registerFunctional(compiled.functionalAsset);};
+        if(compiled.functionalVolume&&!compiled.volume&&!compiled.particles){if(!registerBranch())return false;definitions_.insert(name);return true;}
         if(compiled.particleMaterial.enabled){
             spectra::InstanceParameterTable named;
             if(!spectra::loadInstanceParameterTable(compiled.particleGraph["instanceParameters"],named,errors)){
                 error_=errors.empty()?"Invalid SpectraFX parameter schema":errors.front();return false;
             }
+            if(!registerBranch())return false;
             if(compiled.volume){
                 hybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
                 volumeDefinitions_[name]=std::move(compiled.volumeAsset);
@@ -258,7 +317,7 @@ private:
             schemas_[name]=std::move(named);definitions_.insert(name);return true;
         }
         if(compiled.volume){
-            if(!compiled.particles){volumeDefinitions_[name]=std::move(compiled.volumeAsset);volumeOnly_.insert(name);schemas_[name]={};definitions_.insert(name);return true;}
+            if(!compiled.particles){if(!registerBranch())return false;volumeDefinitions_[name]=std::move(compiled.volumeAsset);volumeOnly_.insert(name);schemas_[name]={};definitions_.insert(name);return true;}
             graph=compiled.particleGraph;
         }
         auto& def=compiled.particleEffect;
@@ -267,6 +326,7 @@ private:
             error_=errors.empty()?"Invalid SpectraFX parameter schema":errors.front();return false;
         }
         if(compiled.coupling.active()){
+            if(!registerBranch())return false;
             schemas_[name]=std::move(named);definitions_.insert(name);
             hybridDefinitions_[name]={graph,compiled.coupling};
             volumeDefinitions_[name]=std::move(compiled.volumeAsset);return true;
@@ -275,6 +335,7 @@ private:
         if(!presenter_->bindGraphDataInterfaces(name,graph,errors)){
             error_=errors.empty()?"Invalid SpectraFX Data Interfaces":errors.front();return false;
         }
+        if(!registerBranch())return false;
         schemas_[name]=std::move(named);
         definitions_.insert(name);
         if(compiled.volume)volumeDefinitions_[name]=std::move(compiled.volumeAsset);
@@ -328,8 +389,9 @@ private:
     std::map<std::string,spectra::volume::Asset> volumeDefinitions_;
     std::set<std::string> volumeOnly_;
     std::map<std::string,spectra::volume::SceneHybridDefinition> hybridDefinitions_;
-    std::set<std::string> definitions_,gpuDefinitions_,hidden_;
+    std::set<std::string> definitions_,gpuDefinitions_,hidden_,functionalFileAssets_;
     std::map<std::string,spectra::InstanceParameterTable> schemas_;
+    std::map<std::string,std::string> effectErrors_;
     std::string project_,mapPath_,error_;
     uint64_t revision_=UINT64_MAX;
     bool ready_=false;

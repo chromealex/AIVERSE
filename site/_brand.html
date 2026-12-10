@@ -20,6 +20,47 @@
       <div><a download href="{{B}}favicon.svg">↓ SVG</a><a download href="{{B}}icon-512.png">↓ PNG</a></div>
     </div>
   </div>
+  <h2 class="eyebrow">{{brandFont}}</h2>
+  <style>@font-face { font-family: 'AIVERSE Display'; font-weight: 100; font-style: normal; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-thin.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 100; font-style: italic; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-thin-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 300; font-style: normal; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-light.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 300; font-style: italic; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-light-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 400; font-style: normal; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-regular.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 400; font-style: italic; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-regular-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 700; font-style: normal; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-bold.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 700; font-style: italic; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-bold-italic.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 900; font-style: normal; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-black.woff2') format('woff2'); } @font-face { font-family: 'AIVERSE Display'; font-weight: 900; font-style: italic; font-display: swap; src: url('{{B}}brand/fonts/aiverse_core-black-italic.woff2') format('woff2'); }</style>
+  <div class="identity-font">
+    <div class="font-specimen dark" id="font-specimen">
+      <div class="font-controls"><button type="button" data-w="100">Thin</button><button type="button" data-w="300">Light</button><button type="button" data-w="400">Regular</button><button type="button" data-w="700" aria-pressed="true">Bold</button><button type="button" data-w="900">Black</button><button type="button" data-italic aria-pressed="false">{{brandFontItalic}}</button></div>
+      <p class="font-logo" lang="en">AIVERSE</p>
+      <p contenteditable="true" spellcheck="false">Железо и золото: 1 250 / 3 000</p>
+      <p class="font-set">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ<br>абвгдеёжзийклмнопрстуфхцчшщъыьэюя<br>0123456789 .,:;!?«»“”()[]/%&amp;@#№$€₽+−=←→↑↓</p>
+    </div>
+    <div class="font-about">
+      <p><b>AIVERSE Display</b> · {{brandFontLead}}</p>
+      <ul class="font-files">
+      <li><b class="mono">aiverse_core</b><span>{{brandFontCore}}</span><a download href="{{B}}brand/fonts/aiverse_core.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_lat</b><span>{{brandFontLat}}</span><a download href="{{B}}brand/fonts/aiverse_lat.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_cyr</b><span>{{brandFontCyr}}</span><a download href="{{B}}brand/fonts/aiverse_cyr.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_digits</b><span>{{brandFontDigits}}</span><a download href="{{B}}brand/fonts/aiverse_digits.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_full</b><span>{{brandFontFull}}</span><a download href="{{B}}brand/fonts/aiverse_full.zip">ZIP ↓</a></li>
+      <li><b class="mono">aiverse_mono</b><span>{{brandFontMono}}</span><a download href="{{B}}brand/fonts/aiverse_mono.zip">ZIP ↓</a></li>
+      </ul>
+      <p class="mono font-license">{{brandFontLicense}} <a href="{{B}}brand/fonts/LICENSE.txt">LICENSE.txt</a></p>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var box = document.getElementById('font-specimen');
+    if (!box) return;
+    box.style.fontWeight = '700';
+    box.querySelectorAll('.font-controls button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.hasAttribute('data-italic')) {
+          var on = b.getAttribute('aria-pressed') !== 'true';
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          box.style.fontStyle = on ? 'italic' : 'normal';
+          return;
+        }
+        box.querySelectorAll('button[data-w]').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+        box.style.fontWeight = b.getAttribute('data-w');
+      });
+    });
+  })();
+  </script>
   <h2 class="eyebrow">{{brandPalette}}</h2>
   <div class="identity-swatches mono"><span class="dark">#141210</span><span>#F3EFE8</span><span>#E9C3A4</span></div>
 </section>

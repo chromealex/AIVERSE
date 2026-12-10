@@ -1,0 +1,28 @@
+{
+  "id": "2026-12-05-build-fx-sheets-catalog",
+  "date": "2026-12-05",
+  "system": "build",
+  "branch": "main",
+  "status": "done",
+  "author": "build",
+  "title": "Пак пустой игры стал втрое меньше: листы огня полного разрешения ушли в каталог",
+  "titleEn": "An empty game's pack is three times smaller: full-resolution fire sheets move to the catalog",
+  "summary": "Три листа огня и дыма полного разрешения (5,2 МБ) больше не входят в каждую игру. Они стали необязательным пакетом каталога fire-smoke-flipbooks, а пак пустого веб-проекта уменьшился с 7,5 до 2,3 МБ.",
+  "summaryEn": "Three full-resolution fire and smoke sheets (5.2 MB) no longer ship with every game. They are now the optional catalog package fire-smoke-flipbooks, and the pack of an empty web project went from 7.5 MB to 2.3 MB.",
+  "body": [
+    "Раньше в пак каждой игры попадала вся папка ассетов движка, включая три листа анимации огня и дыма полного разрешения, которые не использовал ни один встроенный эффект. Для веб-игры это 5,2 МБ лишней загрузки.",
+    "Теперь эти листы лежат в каталоге пакетов как fire-smoke-flipbooks 1.0.0 (CC0). Проект, которому нужно пламя полного разрешения, устанавливает пакет из каталога. Встроенные эффекты PHYSIS и пример SpectraFX используют листы половинного разрешения, которые остались в движке."
+  ],
+  "bodyEn": [
+    "Every game pack used to include the whole engine asset folder, with three full-resolution fire and smoke animation sheets that no built-in effect used. For a web game that was 5.2 MB of extra download.",
+    "These sheets are now in the package catalog as fire-smoke-flipbooks 1.0.0 (CC0). A project that wants full-resolution flames installs the package from the catalog. The built-in PHYSIS effects and the SpectraFX example use the half-resolution sheets that stay in the engine."
+  ],
+  "verified": "На Mac пак пустого веб-проекта занимает 2 338 646 байт и не содержит листов полного разрешения; сцена огня и дыма SpectraFX в Studio проверена с листами половинного разрешения.",
+  "verifiedEn": "On a Mac the pack of an empty web project is 2,338,646 bytes and contains no full-resolution sheets; the SpectraFX fire and smoke scene in Studio was checked with the half-resolution sheets.",
+  "limits": "Проект, который ссылался на листы полного разрешения в ассетах движка, должен установить пакет fire-smoke-flipbooks и указать путь к листам из пакета.",
+  "limitsEn": "A project that referenced the full-resolution sheets in the engine assets must install the fire-smoke-flipbooks package and point to the sheets in the package.",
+  "links": [
+    {"title": "PR #315", "href": "https://github.com/chromealex/AIVERSE/pull/315"}
+  ],
+  "media": []
+}

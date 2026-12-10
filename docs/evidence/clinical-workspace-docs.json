@@ -1,0 +1,12 @@
+{
+  "sha": "41f11174f63db24b629e8ec475dde4751a57f791",
+  "argv": [
+    "python3.12",
+    "-B",
+    "-c",
+    "\nimport hashlib,json,subprocess,re\nfrom pathlib import Path\nreport=json.loads(Path(\"docs/evidence/inspector-mac.json\").read_text())\nassert report[\"exit_code\"]==0 and hashlib.sha256(Path(report[\"log\"]).read_bytes()).hexdigest()==report[\"sha256\"]\nchanged=subprocess.check_output([\"git\",\"diff\",\"--name-only\",report[\"sha\"],\"HEAD\"],text=True).splitlines()\nassert all(p.startswith(\"docs/\") for p in changed)\nprint(\"Original 8 CTests and 320 web tests verified by prior report digest. Only documentation changed since\",report[\"sha\"])\nfor file in [\"docs/medical-sdk-windows.md\",\"docs/medical-sdk-plan.md\",\"docs/agents/contracts/studio-contract.md\"]:\n p=Path(file)\n s=p.read_text()\n assert \"Clinical Workspace\" in s and \"8 CSS\" in s\n for href in re.findall(r\"\\]\\(([^)]+)\\)\",s):\n  if \"medical-\" in href: assert (p.parent/href).is_file(),href\n print(\"Checked standard, spacing and reference links in\",file)\nassert Path(\"docs/design/medical-clinical-workspace.png\").read_bytes().startswith(bytes.fromhex(\"89504e470d0a1a0a\"))\nsubprocess.run([\"python3.12\",\"-B\",\"tools/site/build.py\",\"check\"],check=True)\nsubprocess.run([\"python3.12\",\"-B\",\"-m\",\"unittest\",\"discover\",\"-s\",\"tools/studio\",\"-p\",\"test_*.py\"],check=True)\n"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/clinical-workspace-docs.log.txt",
+  "sha256": "27a97a314e13b9d4ac7ed442b5e92818c017d377a356dc840dd6aacc6d32b2d7"
+}

@@ -1,0 +1,17 @@
+.plugin-manager { container: plugin-manager / inline-size; }
+.plugin-manager[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .au-panel__header { padding-left: 84px; }
+@container plugin-manager (max-width: 360px) {
+  .plugin-manager[data-mac-window]:not(.compact-shell:has(> .titlebar) *) > .au-panel__header {
+    padding-left: 12px;
+    padding-top: 44px;
+  }
+}
+.plugin-manager .pm-stack { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; max-width: 640px; overflow-wrap: anywhere; }
+.plugin-manager .pm-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.plugin-manager .pm-row .au-button { min-height: 32px; height: auto; white-space: normal; }
+.plugin-manager .pm-confirm { margin-top: 12px; }
+.plugin-manager .pm-icon { color: var(--au-accent); }
+.plugin-manager p, .plugin-manager dl { margin: 0; line-height: 1.5; }
+.plugin-manager dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; padding: 12px; background: var(--au-canvas); border-radius: 6px; }
+.plugin-manager dd { margin: 0; font-variant-numeric: tabular-nums; }
+.plugin-manager dt, .plugin-manager small, .plugin-manager .pm-row > span:not(.au-badge) { color: var(--au-text-muted); }

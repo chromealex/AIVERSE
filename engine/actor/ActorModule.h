@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <deque>
 #include <map>
+#include <set>
 #include "ActorSystems.h"
 #include "ActorComponents.h"
 #include "engine/world/CollisionStream.h"
@@ -11,6 +12,7 @@
 #include "engine/world/RegionMoveRequests.h"
 #include "engine/world/RegionDirtyQueue.h"
 #include "engine/world/SimulationLod.h"
+#include "engine/world/RegionLifecycleRuntime.h"
 #include "engine/mechanics/Melee.h"
 #include "engine/mechanics/royale/BattleRoyale.h"
 #include "engine/systems/Gear.h"
@@ -67,10 +69,19 @@ struct Config {
     // Opt-in `fps.vehicleTypes` (vehicle-controllers JSON): map vehicles with a `type` drive with the package's
     // controller and seats (driver, passengers, gunners); vehicles without one keep the arcade car.
     std::optional<lib::mechanics::VehicleDefinitions> vehicleTypes;
+    // Opt-in `actor.vehicleCollisions` (true or {"restitution": 0..1}, needs vehicleTypes): typed vehicles collide with
+    // each other (shared pair rule vehicleResolvePair, crash damage as against walls). Absent: they pass through each
+    // other as before, unchanged bytes.
+    std::optional<Fixed> vehicleCollisions;
     // Opt-in `fps.bots` (bots-combatant settings): map players with "bot": true use the library controller with
     // regional navmeshes, loot / heal / zone goals instead of the reference fallback bot.
     Json bots;
     world::SimulationLodConfig simulationLod;
+};
+// Last pass of the opt-in region residency selector (rules.regionOwnership.residency).
+// Host-local diagnostics, never saved, hashed or rolled back.
+struct RegionResidencyDiagnostics {
+    uint32_t tick=0,observers=0,dormant=0,dormantCells=0,wakes=0,mixedWakes=0,parkRequests=0,cancelled=0;
 };
 // Battle-royale run (empty when fps.royale is absent). Slot i-1 indexes divers / credit.
 struct RoyaleRun {
@@ -167,6 +178,14 @@ public:
     std::vector<Loot> loot(const Simulation& sim) const;
     std::vector<Vehicle> vehicles(const Simulation& sim) const;
     Entity vehicleEntity(const Simulation& sim,uint32_t id) const;   // kNullEntity when absent
+    // Presentation reads (V1 visuals, engine/view/VehicleBodyPresentation.h): the shared vehicle type of a typed
+    // vehicle, and the last step telemetry of a vehicle (wheel compressions over kerbs, surfaces, skids). The telemetry
+    // is a view cache filled by VehicleHost::stepped: never saved, hashed or read by the simulation; null before the
+    // vehicle's first step or for untyped vehicles.
+    const vehicles::VehicleType* vehicleType(int64_t type) const { return drive_.type(type); }
+    const lib::mechanics::VehicleTelemetry* vehicleTelemetry(Entity vehicle) const {
+        auto it=vehicleTelemetry_.find(vehicle.packed());return it==vehicleTelemetry_.end()?nullptr:&it->second;
+    }
     // Thin world-space host adapter: resolve integer seat slots to real
     // CharacterIndex ECS entities, then use shared vehicle group validation.
     bool vehicleRegionGroup(const Simulation& sim,Entity vehicle,
@@ -204,6 +223,16 @@ public:
     // No mutation; uses the shared VehicleRegionTransfer group.
     bool typedRegionMoveGroup(const Simulation&,Entity,
                               std::vector<Entity>&,std::string* error=nullptr)const;
+    // Opt-in region residency (rules.regionOwnership.residency, W1.40):
+    // regions without a nearby observer park their loot and resting arcade
+    // vehicles through the shared guarded lifecycle and wake before an
+    // observer can reach them. 0 = residency off.
+    uint32_t residencyRadius()const{return residencyRadius_;}
+    uint32_t residencyBudget()const{return residencyBudget_;}
+    const RegionResidencyDiagnostics& residencyDiagnostics()const{return residencyDiagnostics_;}
+    // Read-only park eligibility shared by the selector and the guarded
+    // lifecycle admission: loot, or an arcade vehicle without driver/riders.
+    bool residencyParkable(const World&,std::span<const Entity>)const;
 
 
     RoyaleView royaleView(Simulation&,uint8_t slot) const;
@@ -213,6 +242,14 @@ private:
     // Commit one already pre-admitted typed vehicle pose and all real seats.
     bool placeTypedRegionMove(Simulation&,Entity,Vec3,std::string* error=nullptr);
     void applyRegionMoves(Simulation&);
+    void setupResidency(Simulation&,const Json&);
+    void stepResidency(Simulation&);
+    // Parked regions within `ring` regions of an observer (character or
+    // projectile), in Cell order. Read-only; shared by the selector and the
+    // pre-tick collision residency request.
+    std::set<world::Cell> residencyWakeCells(const Simulation&,uint64_t ring)const;
+    static world::Bounds residencyCellBounds(world::Cell);
+    bool residencyCollisionReady(world::Cell)const;
     void tick(Simulation&);
     void shoot(Simulation&,CharacterRef);
     void spawnProjectile(Simulation&,Projectile);   // caller checks kMaxProjectiles
@@ -264,6 +301,12 @@ private:
     // race adapter (rules "race" + map "race", docs/races.md); derived, never saved.
     vehicles::DriveRules drive_;
     std::shared_ptr<const vehicles::VehicleRace> race_;
+    // Road surfaces (vehicleTypes.surfaces names): map "surfaces" zones (metres, x/z) and collider boxes tagged with
+    // "surface" (by collider id). Derived from the map, never saved. Empty: every wheel on the default surface.
+    std::vector<lib::mechanics::VehicleSurfaceZone> vehicleSurfaceZones_;
+    std::map<uint32_t,int64_t> colliderSurfaces_;
+    // Last step telemetry per vehicle entity (VehicleWorld::stepped): presentation cache only, see vehicleTelemetry.
+    std::map<uint64_t,lib::mechanics::VehicleTelemetry> vehicleTelemetry_;
     struct BuildingRegion{world::Bounds bounds;Vec3 door{};std::vector<std::pair<Vec3,Vec3>> stairs,halls;};
     std::vector<BuildingRegion> buildingRegions_;   // generated buildings: footprint (+margin), door, stair flights
     std::vector<world::Bounds> ladders_,sites_;
@@ -287,6 +330,16 @@ private:
     // Host-local derived admission from the most recent readyToStep.
     // Never saved/hashed; refreshed before every tick and after rollback.
     std::map<uint64_t,Vec3> admittedRegionMoves_;
+    // Residency setup (derived from rules, never saved). The controller and
+    // plan are the same values installed into RegionLifecycleRuntime.
+    std::shared_ptr<const world::RegionDormancyController> residencyController_;
+    std::shared_ptr<const world::RegionLifecycleRuntime::GuardedPolicy> residencyPolicy_;
+    uint32_t residencyRadius_=0,residencyBudget_=0;
+    // Host-local start gate: until the first admitted tick after a content
+    // reader is attached (process start or server restart), the prefetch
+    // ring is required too, so play starts with it loaded. Never saved.
+    bool residencyWarm_=false;
+    RegionResidencyDiagnostics residencyDiagnostics_;
 
 };
 // The actor systems of a simulation run by game::GameCore (engine/game/GameCore.cpp); throws when the map is not world-space.

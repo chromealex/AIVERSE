@@ -10,8 +10,8 @@ and `{"action":"captureStatus"}`, with results under
 The native host enforces 128–768px max dimension, 600 KiB JPEG,
 one in-flight capture, ten-second timeout and callback-safe
 project-switch/close behavior. No gameplay ECS writes or untrusted
-disk path. **Current source intentionally not built or tested per
-user request; previous 2/2 CTest applies to older source only.**
+disk path. <!-- internal:start -->**Current source intentionally not built or tested per
+user request; previous 2/2 CTest applies to older source only.**<!-- internal:end -->
 
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
@@ -1671,7 +1671,7 @@ options.gpuIndirect = false; // optional, independent, experimental
 отрисовки нескольких эмиттеров на GPU. Vulkan/GL/ES/WebGL продолжают использовать VFX на CPU, когда
 вычисления недоступны.
 
-**Проверка:** пользователь явно попросил сначала функции, затем тесты.
+<!-- internal:start -->**Проверка:** пользователь явно попросил сначала функции, затем тесты.<!-- internal:end -->
 Исходники C++/MSL/GLSL и файлы примеров Stage 27 закоммичены,
 но **CMake, CTest, компиляция шейдеров, реальный рендеринг на Metal,
 скриншоты, производительность и визуальное соответствие CPU/GPU остаются НЕ ЗАПУЩЕНЫ**.
@@ -3479,8 +3479,10 @@ AIVERSE; сами шесть исходных файлов тестов/комп
 освещают газ в существующем HDR-реймарчинге. Старые ассеты без этого поля
 сохраняют прежний вид. Пример использует сетку 96³; меньшие ассеты по-прежнему
 могут использовать 64³. Для объёмного предпросмотра включается bloom PRISMA.
-Исходные CC0-атласы PHYSIS доступны также в полном разрешении по путям
-`engine/assets/fx/physis/*_full_*`.
+Атласы примера — CC0-листы PHYSIS из движка (`engine/fx/physis/smoke_8x8.png`,
+`flame_tall_16x4.png`). Те же листы в полном исходном разрешении — необязательный пакет каталога
+`fire-smoke-flipbooks` (`python3 tools/pkg/aiverse_pkg.py add fire-smoke-flipbooks --project <проект>`);
+проект, который его ставит, называет их по пути в проекте.
 
 Настоящий Metal-кадр предпросмотра снят в 1024×576 на светлом фоне. Внешний
 вид пока экспериментальный: ему всё ещё не хватает сложного внутреннего света

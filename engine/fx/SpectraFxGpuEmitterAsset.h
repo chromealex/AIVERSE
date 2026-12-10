@@ -105,9 +105,19 @@ public:
             for(const auto& p:spawn.members())
                 if(p.first!="rate" && p.first!="perMeter" && p.first!="burst" &&
                    p.first!="life" && p.first!="speed" && p.first!="spread" &&
-                   p.first!="seed" && p.first!="maxPerFrame")
+                   p.first!="seed" && p.first!="maxPerFrame" &&
+                   p.first!="shape" && p.first!="radius")
                     return fail("unknown spawn field "+p.first);
-            if(!floatField(spawn,"rate",next.spawning.particlesPerSecond) ||
+            if(spawn.has("shape")) {
+                if(!spawn["shape"].isString()) return fail("spawn.shape must be a string");
+                const auto shape=spawn["shape"].str();
+                if(shape=="ring") next.spawning.shape=FxShape::Ring;
+                else if(shape=="disc") next.spawning.shape=FxShape::Disc;
+                else if(shape=="sphere") next.spawning.shape=FxShape::Sphere;
+                else if(shape!="point") return fail("unknown spawn.shape");
+            }
+            if(!floatField(spawn,"radius",next.spawning.radius) ||
+               !floatField(spawn,"rate",next.spawning.particlesPerSecond) ||
                !floatField(spawn,"perMeter",next.spawning.particlesPerMeter) ||
                !floatField(spawn,"life",next.spawning.lifetime) ||
                !floatField(spawn,"speed",next.spawning.speed) ||

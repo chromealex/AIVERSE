@@ -1,4 +1,6 @@
 #include "Json.h"
+#include <charconv>
+#include <system_error>
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -76,7 +78,7 @@ private:
                     case 'b': out += '\b'; break; case 'f': out += '\f'; break;
                     case 'u': {
                         if (p_ + 4 > s_.size()) fail("bad \\u escape");
-                        unsigned cp = std::stoul(s_.substr(p_, 4), nullptr, 16); p_ += 4;
+                        const auto cp = std::stoul(s_.substr(p_, 4), nullptr, 16); p_ += 4;
                         if (cp < 0x80) out += char(cp);
                         else if (cp < 0x800) { out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F)); }
                         else { out += char(0xE0 | (cp >> 12)); out += char(0x80 | ((cp >> 6) & 0x3F)); out += char(0x80 | (cp & 0x3F)); }
@@ -180,6 +182,13 @@ Fixed Json::fx(Fixed def) const {
 }
 int64_t Json::integer(int64_t def) const {
     if (type_ != Type::Number) return def;
+    // A plain integer literal is read exactly: 64-bit ids and seeds exceed the
+    // Fixed range (48 integer bits), where the Fixed path would overflow.
+    int64_t exact = 0;
+    const char* first = text_.data();
+    const char* last = first + text_.size();
+    const auto [end, error] = std::from_chars(first, last, exact);
+    if (error == std::errc() && end == last) return exact;
     return fx().toInt();
 }
 

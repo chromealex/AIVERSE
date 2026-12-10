@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "id": "quality-governor-absolute-materials",
+  "owner": "render",
+  "changed_paths": [
+    "apps/client/ClientUi.cpp",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+    "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/lighting.md",
+    "docs/de/overview.md",
+    "docs/devlog/systems.json",
+    "docs/es/overview.md",
+    "docs/features/quality-governor-absolute-materials.json",
+    "docs/fr/overview.md",
+    "docs/ja/overview.md",
+    "docs/ko/overview.md",
+    "docs/overview.md",
+    "docs/postfx.md",
+    "docs/pt-BR/overview.md",
+    "docs/ru/overview.md",
+    "docs/zh-CN/overview.md",
+    "engine/render/QualityGovernor.cpp",
+    "engine/render/QualityGovernor.h",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/tests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "QualityGovernor: absolute slow bound from a minimum frame rate (setMinFps, default 30 fps -> 36.7 ms with 10 % jitter, kept across reset, 0 = off, env AIVERSE_ADAPTIVE_MIN_FPS) next to the relative one; optional material tier in the ladder (reset(shadows, lights, materials)); exact-reverse step up; step-gain diagnostics. Client applies the material tier, syncs the pause menu, locks on a manual material choice, PRISMA follows net steps.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Extends the existing owner render::QualityGovernor; no second governor, no game-specific code, render-only state outside ECS simulation (no effect on deterministic ticks). The logic is a pure function of the fed frame-time sequence.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "render::QualityGovernor: reset(int, int, int materials = -1) (source compatible), kDefaultMinFps, kFrameJitter, setMinFps(), minFps(), absoluteSlowMs(), materials(), stepsUp(), netStepsDown(), lastChangeDown(), windowMeanMs(), lastStepGainPct(), hasStepGain().",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "skills/visuals/aiverse-lighting/SKILL.md section 'Adaptive quality tiers in the client'.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Runtime-only adaptation inside the player client; nothing authored or editable in a project, so there is no editor/MCP state to read or set. Tiers stay controllable through the existing env overrides and pause menu.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No authored or editable state (see mcp); Studio does not run the player client governor.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No entity or component is involved.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Nothing is saved: tiers adapt per match from frame times.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain is involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Constant work per frame (two comparisons and a sum). Device fps acceptance (iPhone 8 Safari, Galaxy S7 / Nord 2 Chrome) not run: listed as owner device steps in the handoff.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Platform-neutral C++ with no GPU calls. aiverse_tests and aiverse_client built and the governor tests passed on macOS (owner's Mac). No Android/iOS device run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Not part of the headless simulation runner: render tiers only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "No authored example: the behaviour is automatic in every game's client; the skill lists the env overrides for trying it.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "On the owner's Mac, tested HEAD 079d5e56f (branch merged with main): lighting_quality_governor and lighting_quality_governor_absolute_materials passed (35 checks, 0 failed), aiverse_client built, the full aiverse_tests ctest passed (1/1). No evidence report file (tools/agents/evidence.py) recorded, so the status stays not_run for the gate.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Decisions on the issue's three questions, changed paths, verification limits and device steps.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "QualityGovernor.h header, docs/agents/lighting.md stage note, docs/overview.md (all 9 languages), docs/postfx.md.",
+      "evidence": [
+        "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
+        "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "No new visual: existing tiers change at runtime on slow devices; no screenshot or demo can show more than the existing tiers.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-lighting"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

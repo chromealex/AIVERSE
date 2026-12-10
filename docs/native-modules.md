@@ -1,8 +1,15 @@
 # C++ game modules
 
-Lua and C++ can be used in the same project. C++ modules are statically linked into the game, editor, headless runner
+**Gameplay logic is C++** (owner rule, 2026-12-05): a project's match rules, victory conditions, player commands,
+event reactions and AI live in its `native/` modules. Lua is allowed only for UI logic (`ui/`, HUD documents, view
+scripts that present events) and for LivePatch previews that are never persisted (docs/livepatch.md, Stage 30).
+`tools/agent_bridge/lua_policy.py <project>` flags simulation Lua. Existing Lua projects keep running while they are
+ported: the engine still executes rules `scripts`, and `tests/checksums/games/lua_lab` deliberately keeps them as the
+fixture of the Lua API that remains. Porting recipe: [Porting gameplay Lua](#porting-gameplay-lua-to-c).
+
+C++ modules are statically linked into the game, editor, headless runner
 and server executables. Adding a module does not require changing the engine sources. After changing C++ a rebuild and
-restart are needed; DLL/dylib and hot reload are not used. The mechanism does not depend on a dynamic loader and is
+restart are needed; shipped builds never load DLL/dylib code (desktop Debug builds can opt in to hot reload, see below). The mechanism does not depend on a dynamic loader and is
 meant for iOS, Android and web as well.
 
 ## Quick start
@@ -43,6 +50,43 @@ This hook is observational and read-only. It does not register component
 storage, create components, or persist edits. See
 [`docs/editor-native-ecs-inspector.md`](editor-native-ecs-inspector.md)
 for the full contract and example.
+
+### Live edits of native components (LivePatch, Debug builds)
+
+To let MARKUP edit a module component in a running local Debug build (docs/livepatch.md, Stage 31), declare
+the writable fields in `liveEditFields(std::vector<LiveEditDecl>&) const` (component, field, title,
+`LiveEditValue::Integer | Fixed | Vec3`) and implement
+`liveEditWrite(GameCore&, Simulation&, NativeState&, Entity, component, field, std::span<const int64_t>) const`.
+Validate first and return false with World and NativeState unchanged; write and return true otherwise. Values
+arrive as integers or `Fixed::raw`. The write runs both live (at a paused tick boundary) and in replay (start of
+the same tick), so it must be deterministic, emit no events or commands and not use RNG. Built-in GameCore fields
+are registered first; a module cannot replace them. The persisted form of an accepted edit is still the
+project change (map/config/code), never the running build.
+
+### Live configuration reload (LivePatch, Debug builds)
+
+A module can let a running local Debug build replace its rules.json `config` object at a paused tick boundary
+(docs/livepatch.md, Stage 33, Logic target `native:<id>`): return true from `liveConfigSupported()` and implement
+`liveConfig(GameCore&, Simulation&, NativeState&, const Json& previous, const Json& next, bool migrate) const`.
+With migrate = true (the reload itself, live and in replay) validate `next` first and return false with
+NativeState unchanged, or move config-derived values into NativeState and return true. With migrate = false
+(rollback, save-state load) NativeState already matches: do not touch it, return true. Deterministic, no events,
+commands or RNG. `loadedConfiguration(id)` returns the new object afterwards. The persisted form is the
+rules.json change, carried over by the agent.
+
+### Generated modules (LivePatch logic edits)
+
+`tools/agent_bridge/native_module.py new --project DIR --id ID --param NAME:KIND=DEFAULT[:MIN]` writes
+`native/<id>/` and the rules.json entry for a new module with validated, live-reloadable parameters
+(docs/livepatch.md, Stage 34). Write the logic between the LOGIC markers; regeneration keeps it.
+
+### Hot reload on desktop Debug builds
+
+With `-DAIVERSE_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
+desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
+Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
+Generated modules already contain the `AIVERSE_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
+they use the next build or the Stage 36 hot relaunch.
 
 ## Editor with project modules
 
@@ -173,6 +217,72 @@ reads the module's own map blocks from it, `config` stays the place for rules-le
 module may build on: `environment()` (weather, wind, zones, splines: `def()` / `state()`, `killedByWeather`),
 `payloadAccepts` (the unit filter of an ability's payload), `releaseUnit` (one unit leaves a garrison for a target the
 way sends do), `onScreen` / `setScreenCenter` (multiscreen maps).
+
+### Rules commands handled in C++
+
+Player commands that need a button, hotkey, map click, HUD `send('id')` or MCP `play_command` are declared in rules
+`"commands"` as usual (label, icon, hotkey, `args`, `targets`, `cost`, `cooldown`, `mapClick`, `card`) and name the
+module that handles them:
+
+```json
+"commands": {
+  "move_hero": {"label": "Move hero", "mapClick": true, "card": false,
+                "args": [{"name": "where", "type": "point"}], "native": "arena_rules"}
+},
+"nativeModules": [{"id": "arena_rules", "config": {}}]
+```
+
+The engine validates the received command against the definition (argument ranges, living handles, the issuing
+player's accepted selection), checks the cooldown and the cost, and then calls
+`bool scriptCommand(game, sim, state, const ScriptCommandDef& def, const Command& cmd)` of that module. `def.id` is the
+command id; read arguments with `scriptArgIndex(def, "where")` (`engine/game/Script.h`: a point is `cmd.args[k]` = x,
+`cmd.args[k + 1]` = z as raw `Fixed`; enums are value indices, bools 0/1, units and entities packed handles) and the
+selection from `cmd.units`. Return `true` to accept (the cost is paid and the cooldown starts) or `false` to refuse
+(nothing is paid). A command whose `"native"` module is not listed in `nativeModules` is a load error. The command
+travels as `kCmdScript`, so replays, lockstep and the client UI are unchanged.
+
+### Gameplay actions
+
+`GameCore` exposes the actions that the Lua `game.*` functions used to perform, as one shared implementation
+(`engine/game/GameplayActions.cpp`; the Lua bindings call them, so a port keeps the same simulation results):
+
+| C++ (`GameCore`) | Lua equivalent |
+|---|---|
+| `unitsOf(sim, owner, type)` (-1 = any) | `game.units{owner = ..., type = ...}` |
+| `orderUnits(sim, units, kCmdMove / kCmdAttack / kCmdPatrol / kCmdStop / kCmdHold, point, target)` | `game.order` |
+| `declareVictory(sim, player)` | `game.victory` |
+| `setVar(sim, name, value)` | `game.set_var` (HUD `{var:NAME}`, triggers) |
+| `addBuff(sim, unit, stat, add, mul, seconds)` | `game.buff` |
+| `transformUnit(sim, unit, type)` | `game.transform` |
+| `setUnitOwner(sim, unit, player)` | `game.set_owner` |
+| `postMessage(sim, player, text, at, seconds, style)` | `game.message` |
+| `applyCommand(sim, cmd)` with a filled `Command` | `game.command` |
+| `state(sim).players[p].stock[r]`, `rules().findType/findResource` | `game.resource`, names |
+
+Events (`unit_died`, `level_up`, `possessed`, ...) are `sim.events()` in `tick` (`kEvDied`: `player` = owner,
+`value` = unit type; `kEvLevelUp`: `player`, `a` = unit). Copy the vector before acting when an action emits events
+(messages, captures). `every(n, fn)` is `tick % (n * tickRate) == 0 && tick > 0`; `on_start` is a `started` flag in
+`NativeState`; `game.after` is a stored tick.
+
+### Porting gameplay Lua to C++
+
+1. Record the Lua outcome first: run the project headless with fixed seeds (bots and scripted commands) and keep the
+   winner, end tick and a gameplay digest. `tests/lua_port_parity_test.cpp` is the harness used for the repository
+   samples; add the project to it or copy it.
+2. Write `native/CMakeLists.txt` and one module per rule set; replace `"scripts"` with `"nativeModules"` and add
+   `"native": "<id>"` to the rules commands. Keep the Lua order of work inside a tick: `every` handlers run before the
+   tick's events; handlers see the events in emission order.
+3. Rerun the harness on the C++ version: the outcome must match. `Simulation::checksum` itself differs, by design: Lua
+   state is hashed in `ScriptStore`, module state in `NativeStore`.
+4. Delete the simulation Lua; run `python3 tools/agent_bridge/lua_policy.py <project>` (no errors).
+5. Generic hosts (the shipped Studio, the stand-alone MCP server) do not contain a project's modules: build them with
+   the project (`native_build`, **Build → Project C++ modules**) or strip the modules from a test fixture that checks
+   authoring only.
+
+The repository samples ported this way (2026-12-05): `examples/genres/rts/*` (generated by
+`tools/genres/create_samples.py`) and `demos/{order-upgrade,campaign-encounter,selection-targeting}`.
+
+### Module commands
 
 For custom commands, set a unique `"command": 32768` in the `nativeModules` element (range 32768–65535). Use
 `Command.param`, `flags`, `units`, `target`, `point` for arguments and subtypes. Submit them through
@@ -375,3 +485,11 @@ When the current host lacks modules declared by the open project, it returns a d
 ```
 
 Use `native_status` to inspect the project build and `native_build` to build a host containing those modules. Running the check on a compatible host produces its usual simulation result. Omitting the option preserves each tool's existing error handling. Static `balance_stats` reads the authored rules without starting a match.
+
+### Explicit player-view snapshot
+
+A loaded NativeModule can optionally override `Json viewSnapshot(GameCore&, Simulation&, uint8_t viewer) const` for public game presentation. The default is null. View Lua calls `view.native_snapshot("module_id")`; the runtime passes the local viewer and resolves only an actually loaded module. Return an object or null. The owner must bound traversal and explicitly check viewer authorization, fog/visibility and its own disclosure rules. This is not editor inspection, generic ECS reflection, network replication or a command interface. Never return private AI evidence, hidden world state, credentials or provider requests. Never write gameplay state, emit commands or call providers. The dispatcher limits payloads to 16 KiB, depth 8, 1024 nodes, key size 128 and string size 512 bytes before Lua conversion. Native calls are outside the Lua instruction count, so producers should be cheap and avoid unbounded scans. Initial use: the fixed visible spectator Gather Lab HUD. Native/view acceptance pending.
+
+### Confirmed system input source (optional server extension)
+
+`net::ServerConfig::systemInputFactory` creates a match-scoped `ConfirmedSystemInput` from `ConfirmedInputContext` (game/map identity, settings, seed and starting players). Reserve one explicit `systemInputType`, different from the seat-controller command, in a dedicated server config. Client frames cannot submit player-zero, seat-controller or that reserved command type. `take(tick)` may return at most one exact player-zero command for that tick, with sequence zero; the relay assigns canonical sequence and records/broadcasts it with other confirmed commands. `observe(tick,batch)` receives the exact canonical batch after confirmation; a producer must never invoke callbacks from a worker thread or mutate the relay. Optional `systemOwnedSlots()` can reserve starting bot seats against peer commands for the lifetime of the match. Optional `checksumAt(tick)` provides a bounded reference checksum; mismatch disables the producer. Exceptions, false returns and desync disable it without stopping the match. Limit producer work, external I/O, and per-match resources; catch-up is capped at eight producer steps per update. No live model invocation during client prediction or replay. This extends the lockstep input relay, not the thin-client snapshot servers. See docs/ai-llm-host-provider.md for the dedicated demo. Source acceptance pending.

@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "traversal-presentation",
+  "owner": "MotionWeave",
+  "changed_paths": [
+    "tests/render/camera_behavior.cpp",
+    "apps/fps/client.cpp",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/motionweave.md",
+    "engine/animation/TraversalPresentation.h",
+    "engine/net/authority/Session.cpp",
+    "engine/net/authority/Session.h",
+    "tests/fps/tests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Predicted wall run and grapple mode for the local camera; sparse remote pose records for active, visible characters blended into body transforms and graph inputs (engine/animation/TraversalPresentation.h, engine/net/authority/Session.*, apps/fps/client.cpp). Handoff table: both implemented in source; open: motion, blend and life reset; full and delta round trips, visibility, release.",
+      "evidence": [
+        "docs/agent-handoffs/traversal-presentation-initial.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-04.md",
+        "engine/animation/TraversalPresentation.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "No new simulation state; no motor or save changes. Projects with a locomotion block get a versioned content ID and require matching clients (handoff). No review recorded.",
+      "evidence": [
+        "docs/agent-handoffs/traversal-presentation-initial.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-04.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "engine/animation/TraversalPresentation.h; no native test.",
+      "evidence": [
+        "engine/animation/TraversalPresentation.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "aiverse-motionweave and aiverse-character-locomotion do not describe the presentation layer; not updated.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP surface verified.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No Studio check.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector check.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "No save changes. Network snapshot extension: full and delta round trips and refusals passed on Mac (job 61, 75e25f8ff).",
+      "evidence": [
+        "docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt"
+      ]
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Authored MotionWeave graphs can layer limb poses (handoff, docs/motionweave.md); not verified.",
+      "evidence": [
+        "docs/motionweave.md"
+      ]
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No measurement.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "macOS (AppleClang, Release): fps and camera_behavior passed on 75e25f8ff. Windows, Linux, Android, web not run.",
+      "evidence": [
+        "docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Depends on character locomotion modes and engine/net snapshots. feature-policy requires [] is unreviewed.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "No headless run.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "No example.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "macOS Apple Silicon, Release, Mac job 61 on 75e25f8ff (sanitized log docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt): ctest camera_behavior and fps passed 2/2. fps includes traversalSnapshots() (full and delta pose round trip, refusals); camera_behavior includes the TraversalPresentation envelope checks.\nNo evidence.py report yet.",
+      "evidence": [
+        "docs/evidence/traversal-presentation-mac-75e25f8ff.log.txt",
+        "tests/fps/tests.cpp",
+        "tests/render/camera_behavior.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoffs record branch, base and head SHAs, changed files, scope and open items, and state that no tests were run.",
+      "evidence": [
+        "docs/agent-handoffs/traversal-presentation-initial.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-04.md",
+        "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md",
+        "docs/agent-handoffs/traversal-presentation-2026-12-05.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/motionweave.md section \"Wall running and airborne traversal\" documents wallRunPhase, grapple and the presentation inputs.",
+      "evidence": [
+        "docs/motionweave.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No captures of either movement.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-motionweave",
+      "aiverse-character-locomotion"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

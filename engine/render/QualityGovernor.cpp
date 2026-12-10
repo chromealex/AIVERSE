@@ -11,40 +11,88 @@ constexpr double kWindow = 2.0;        // seconds per measurement window
 constexpr int kWarmupFrames = 30;      // loading hitches and shader compiles
 constexpr double kCooldown = 4.0;      // after a change, let the new tier settle
 constexpr double kRecover = 30.0;      // fast this long -> give one step back
+constexpr double kNoGainSettle = 70.0; // allow delayed gains (reported up to 65 s)
+constexpr float kMeaningfulGain = 0.05f;
+constexpr float kWorkloadChange = 0.15f;
+constexpr float kRecoveryHeadroom = 0.10f;
 } // namespace
 
-void QualityGovernor::reset(int shadows, int lights) {
+void QualityGovernor::reset(int shadows, int lights, int materials) {
     shadows_ = startShadows_ = shadows;
     lights_ = startLights_ = lights;
-    down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = 0;
+    materials_ = startMaterials_ = materials < 0 ? -1 : std::min(materials, 2);
+    down_ = ups_ = frames_ = windowFrames_ = windowSlow_ = slowWindows_ = longRun_ = resolution_ = 0;
     windowTime_ = sinceChange_ = fastTime_ = 0;
     bestMs_ = 1e9f;
-    locked_ = false;
+    windowMeanMs_ = beforeStepMs_ = gainPct_ = 0;
+    locked_ = gainPending_ = gainMeasured_ = lastDown_ = false;
+    ladderBaselineMs_ = relativeHoldMs_ = recoveryBeforeMs_ = 0;
+    noGainTime_ = 0; restoringNoGain_ = false;
+    for (float& v : failedRecoveryMs_) v = 0;
     const char* off = std::getenv("AIVERSE_ADAPTIVE");
     disabled_ = off && (std::strcmp(off, "off") == 0 || std::strcmp(off, "0") == 0);
     const char* fake = std::getenv("AIVERSE_ADAPTIVE_FAKE_MS");
     fakeMs_ = fake ? float(std::atof(fake)) : 0.0f;
+    const char* minFps = std::getenv("AIVERSE_ADAPTIVE_MIN_FPS");
+    envMinFps_ = minFps && *minFps ? float(std::atof(minFps)) : -1.0f;
+    setMinFps(minFps_);
 }
 
-bool QualityGovernor::stepDown() {
-    // cheapest visual loss first; per-pixel lights and big shadow maps are the expensive bits
+void QualityGovernor::setMinFps(float fps) {
+    minFps_ = std::clamp(std::isfinite(fps) ? fps : kDefaultMinFps, 0.0f, 120.0f);
+    const float applied = envMinFps_ >= 0 ? std::min(envMinFps_, 120.0f) : minFps_;   // testing override wins
+    absoluteMs_ = applied > 0 ? 1000.0f / applied * kFrameJitter : 0.0f;
+}
+
+void QualityGovernor::setResolutionSteps(int steps) {
+    resolutionSteps_ = std::clamp(steps, 0, kResolutionLevels - 1);
+    resolution_ = std::min(resolution_, resolutionSteps_);
+}
+
+bool QualityGovernor::tiersAtFloor() const {
+    return lights_ <= 1 && shadows_ <= 1 && materials_ <= 0;
+}
+
+bool QualityGovernor::stepDown(float windowMs) {
+    // cheapest visual loss first; per-pixel lights and big shadow maps are the expensive bits. The top tier of
+    // each goes before any goes to low. Materials (normal maps, terrain splat tier, shader graphs) come before low
+    // shadows / lights where they are managed: on a fill-rate bound phone they are what the frame waits for.
     if (lights_ == 3) lights_ = 2;
     else if (shadows_ == 3) shadows_ = 2;
+    else if (materials_ == 2) materials_ = 1;
     else if (shadows_ == 2) shadows_ = 1;
+    else if (materials_ == 1) materials_ = 0;
     else if (lights_ == 2) lights_ = 1;
     // shadows stay on (low): without them the world looks flat, and they rarely are what a frame is waiting for
     // lights stay on (low) as well: a night city without headlights and street lamps is unreadable
+    else if (resolution_ < resolutionSteps_) {
+        // last: fewer pixels. Far over the bound: the level whose pixel share (scale^2) brings the mean under it.
+        int level = resolution_ + 1;
+        if (absoluteMs_ > 0 && windowMs > absoluteMs_ * 1.4f)
+            while (level < resolutionSteps_ &&
+                   windowMs * kResolutionScales[level] * kResolutionScales[level] > absoluteMs_ / kFrameJitter)
+                ++level;
+        down_ += level - resolution_ - 1;   // one counted step per level: stepUp gives them back one by one
+        resolution_ = level;
+    }
     else return false;
     ++down_;
     return true;
 }
 
-bool QualityGovernor::stepUp() {
-    // reverse order, never above where the match started
-    if (lights_ < 1 && startLights_ >= 1) lights_ = 1;
-    else if (shadows_ < 1 && startShadows_ >= 1) shadows_ = 1;
+bool QualityGovernor::stepUp(bool measuredNoGain) {
+    // exact reverse of stepDown, never above where the match started (resolution was the last step down)
+    if (resolution_ > 0) {
+        // only with headroom: the frame at the larger resolution (fill-bound estimate) must stay under the bound,
+        // or the player sees the frame rate drop every half minute
+        const float more = kResolutionScales[resolution_ - 1] / kResolutionScales[resolution_];
+        if (!measuredNoGain && absoluteMs_ > 0 && windowMeanMs_ * more * more > absoluteMs_ / kFrameJitter) return false;
+        --resolution_;
+    }
     else if (lights_ < 2 && startLights_ >= 2) lights_ = 2;
+    else if (materials_ >= 0 && materials_ < 1 && startMaterials_ >= 1) materials_ = 1;
     else if (shadows_ < 2 && startShadows_ >= 2) shadows_ = 2;
+    else if (materials_ >= 0 && materials_ < 2 && startMaterials_ >= 2) materials_ = 2;
     else if (shadows_ < 3 && startShadows_ >= 3) shadows_ = 3;
     else if (lights_ < 3 && startLights_ >= 3) lights_ = 3;
     else return false;
@@ -57,26 +105,82 @@ bool QualityGovernor::update(double dt) {
     const float ms = float(dt * 1000.0) + fakeMs_;
     if (++frames_ <= kWarmupFrames) return false;
     // an isolated long frame is loading / a pause; a run of them is a device that is simply too slow
-    const bool longFrame = ms > 250.0f;
+    // >=: the platform frame clock clamps dt to 0.25 s, so in the client a longer frame arrives as exactly 250 ms
+    const bool longFrame = ms >= 250.0f;
     longRun_ = longFrame ? longRun_ + 1 : 0;
     if (longFrame && longRun_ < 3) return false;
     if (!longFrame) bestMs_ = std::min(bestMs_, std::max(ms, 6.0f));
-    const float slowMs = std::max(bestMs_ * 1.35f, 18.0f);
+    // relative: slower than this device was at its best; absolute: under the minimum frame rate on any device (a
+    // device that is slow from its first frame has a slow best frame, so the relative bound alone never fires there)
+    const float relativeMs = std::max(bestMs_ * 1.35f, 18.0f);
+    const float slowMs = absoluteMs_ > 0 ? std::min(relativeMs, absoluteMs_) : relativeMs;
     sinceChange_ += dt;
     windowTime_ += dt;
+    windowFrameMs_ += ms;
     ++windowFrames_;
     if (longFrame || ms > slowMs) ++windowSlow_;
     if (windowTime_ < kWindow) return false;
 
     const float slowShare = float(windowSlow_) / float(std::max(windowFrames_, 1));
-    windowTime_ = 0; windowFrames_ = windowSlow_ = 0;
+    windowMeanMs_ = float(windowFrameMs_ / double(std::max(windowFrames_, 1)));
+    windowTime_ = windowFrameMs_ = 0; windowFrames_ = windowSlow_ = 0;
     if (sinceChange_ < kCooldown) return false;
+    if (gainPending_) {   // the first settled window after a step down: what did it bring?
+        gainPct_ = beforeStepMs_ > 0 ? (beforeStepMs_ - windowMeanMs_) / beforeStepMs_ * 100.0f : 0.0f;
+        gainPending_ = false; gainMeasured_ = true;
+    }
     slowWindows_ = slowShare > 0.5f ? slowWindows_ + 1 : 0;
     fastTime_ = slowShare < 0.03f ? fastTime_ + kWindow : 0;
-    if (slowWindows_ >= 2 && stepDown()) { slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0; return true; }
-    // a step back after a long smooth stretch (the heavy fight is over); each further one waits twice as long, so a
-    // borderline device does not oscillate, yet a busy minute does not cost the rest of the session
-    if (down_ > ups_ && fastTime_ >= kRecover * double(1 << std::min(ups_, 4)) && stepUp()) { sinceChange_ = 0; fastTime_ = 0; return true; }
+    const int depth = netStepsDown();
+    const bool targetMet = absoluteMs_ > 0 && windowMeanMs_ <= absoluteMs_ / kFrameJitter;
+    // Do not suppress adaptation if the configured minimum is disabled or missed.
+    if (!targetMet || (relativeHoldMs_ > 0 &&
+        std::abs(windowMeanMs_ - relativeHoldMs_) >= relativeHoldMs_ * kWorkloadChange))
+        relativeHoldMs_ = 0;
+    // The entire ladder, not individual rungs, is the unit of this experiment.
+    // Wait at the floor long enough for shader/thermal effects to settle.
+    const bool noGain = targetMet && depth > 0 && ladderBaselineMs_ > 0 &&
+        windowMeanMs_ >= ladderBaselineMs_ * (1 - kMeaningfulGain);
+    if (!noGain) { noGainTime_ = 0; restoringNoGain_ = false; }
+    else if (!restoringNoGain_ && tiersAtFloor() && resolution_ >= resolutionSteps_ && slowWindows_ >= 2) {
+        noGainTime_ += kWindow;
+        if (noGainTime_ >= kNoGainSettle) restoringNoGain_ = true;
+    } else if (!restoringNoGain_) noGainTime_ = 0;
+    if (restoringNoGain_ && stepUp(true)) {
+        sinceChange_ = fastTime_ = 0; slowWindows_ = 0;
+        gainPending_ = false; lastDown_ = false; recoveryBeforeMs_ = 0;
+        if (netStepsDown() == 0) {
+            relativeHoldMs_ = windowMeanMs_;
+            ladderBaselineMs_ = 0; restoringNoGain_ = false; noGainTime_ = 0;
+        }
+        return true; // one rung per notification; PRISMA/host see each change
+    }
+    // the resolution step after one window when the frame is far over the absolute bound
+    const bool farOver = tiersAtFloor() && resolution_ < resolutionSteps_ && absoluteMs_ > 0 &&
+                         windowMeanMs_ > absoluteMs_ * 1.4f;
+    if (relativeHoldMs_ == 0 &&
+        (slowWindows_ >= 2 || (farOver && slowWindows_ >= 1)) && stepDown(windowMeanMs_)) {
+        if (depth == 0) ladderBaselineMs_ = windowMeanMs_;
+        const int nextDepth = netStepsDown();
+        if (!lastDown_ && recoveryBeforeMs_ > 0 && sinceChange_ <= kNoGainSettle &&
+            nextDepth >= 0 && nextDepth < 9)
+            failedRecoveryMs_[nextDepth] = recoveryBeforeMs_;
+        recoveryBeforeMs_ = 0;
+        slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0; noGainTime_ = 0;
+        beforeStepMs_ = windowMeanMs_; gainPending_ = true; lastDown_ = true;
+        return true;
+    }
+    // A failed up-step is not retried at the same measured workload.
+    const float failed = depth >= 0 && depth < 9 ? failedRecoveryMs_[depth] : 0;
+    const bool recoveryHeadroom = failed == 0 || windowMeanMs_ <= failed * (1 - kRecoveryHeadroom);
+    if (depth > 0 && recoveryHeadroom &&
+        fastTime_ >= kRecover * double(1 << std::min(ups_, 4)) && stepUp()) {
+        recoveryBeforeMs_ = windowMeanMs_;
+        sinceChange_ = 0; fastTime_ = 0; gainPending_ = false; lastDown_ = false;
+        noGainTime_ = 0;
+        if (netStepsDown() == 0) ladderBaselineMs_ = 0;
+        return true;
+    }
     return false;
 }
 

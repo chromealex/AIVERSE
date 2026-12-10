@@ -250,6 +250,9 @@ struct HumanMocapWalk {
     float keyTime = 0;                     // stance key spacing, seconds
     std::array<std::vector<float>, 2> stance;      // planted weight per key, legs[0] (left) / legs[1]
     std::array<render::BvhWalkLeg, 2> legs;        // reference rig: hip / knee / ankle / ball nodes
+    std::array<std::vector<float>, 2> toeStance;   // toe-pivot weights per key (render::BvhWalkCycle::toeStance)
+    std::array<int, 2> toeNode{-1, -1};            // reference rig toe contact: node and point in its space
+    std::array<render::float3, 2> toeLocal{};
 };
 
 inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::BvhMotion& motion,
@@ -365,6 +368,7 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
     out.gazePitchMin = cycle.gazePitchMin; out.gazePitchMax = cycle.gazePitchMax;
     out.mappedBones = cycle.mappedBones;
     out.cycles = cycle.cycles; out.keyTime = cycle.keyTime; out.stance = cycle.stance;
+    out.toeStance = cycle.toeStance; out.toeNode = cycle.toeNode; out.toeLocal = cycle.toeLocal;
     out.clip.duration = cycle.clip.duration;
     out.clip.channels = cycle.clip.channels;
     out.completeRigs = 1;

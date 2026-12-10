@@ -220,8 +220,30 @@ retained in the `warcraft3` metadata. The current native MapDoc file stores
 2D positions; applying original Y (vertical) and per-instance scaling to live
 renderer instances still requires native Studio acceptance.
 
-Warcraft splat tiles, sharp cliffs, water levels and WPM pathing have source
-JSON but are **not** published into live TerraWeave/NEREID/nav data yet.
+### Native water, movement and object types
+
+Pass `--native-world` to `cli.py` or `install_scene.py` to convert W3E
+water into NEREID lake surfaces and WPM restrictions into terrain rows.
+Each map cell covers 4 × 4 pathing samples. Any blocked sample prevents
+walking or building as appropriate. Shallows can remain walkable. Without
+WPM, wet cells default to water only. Shorelines use cell centres, and
+level rectangles merge only along matching edges. The installer stops
+before registering a scene if it needs more than 64 surfaces; the project
+is left unchanged and the same map can still be installed without
+`--native-world`. If writing the scene fails part way, the installer
+restores the previous `game.json` and rules, removes the files it created
+and removes the folders it created when they are empty. Flight
+restrictions and blight stay in the decoded data.
+
+The same option imports explicit unit hit points (`uhpm`) and movement
+speed (`umvs`, divided by 128) for generated model types. To reuse project
+behaviour, supply `--type-map bindings.json` with entries such as
+`{"doodad:LTlt":"tree","unit:hpea":"worker"}`. Each target must exist in
+the project's main rules file. For example, binding a tree to a native
+wood resource applies its existing footprint, gathering rules and view.
+An exact rawcode takes precedence over the base type. A binding replaces
+model lookup and never overwrites the project's type. Ownership stays
+neutral. Map scripts, splat textures and sharp cliffs require separate work.
 Runtime particles/ribbons and exact HD material parity remain unsupported.
 
 Unpacker archive discovery cannot enumerate protected MPQ entries absent from
@@ -234,5 +256,16 @@ Run the offline synthetic regression on the AIVERSE checkout:
 python3 -m unittest discover -s tests/tools -p 'test_warcraft3*.py' -v
 ```
 
+To check that the engine loads such a map, write the synthetic rectangular
+fixture project and run the headless runner on it:
+
+```bash
+python3 tests/tools/test_warcraft3_native_world.py --make-project "$BUILD_ROOT/w3-native"
+aiverse_headless --project "$BUILD_ROOT/w3-native/game" --map maps/warcraft3_Rect.json --max-seconds 0
+aiverse_game_water_nereid_test "$BUILD_ROOT/w3-native/game/maps/warcraft3_Rect.json" 1
+```
+
 With CMake tests configured, the same suite is registered as
 `warcraft3_importer_python` under the `TOOLS;IMPORT` labels.
+
+The game uses the saved NEREID surfaces for water height, including over impassable cells. Terrain rows still control movement.

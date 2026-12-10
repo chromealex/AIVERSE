@@ -12,6 +12,7 @@
 #include "apps/editor/AuthoringWater.h"
 #include "StudioHumanCharacterBuild.h"
 #include "StudioSession.h"
+#include "apps/editor/core/StudioPlugin.h"
 #include "engine/platform/WindowSettings.h"
 #include "engine/actor/ActorModule.h"
 #include "StudioPlanetForestDocument.h"
@@ -154,6 +155,38 @@ void prepareProjectMaterials(editor::Workspace& ws) {
 }
 StudioSession::StudioSession(const std::string& engineRoot, const std::string& project) {
     ws_.engineDir = engineRoot;
+    ws_.aiGraphReplacementPublisher=[this](const editor::ProjectFileEdit& edit){
+        if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        if(!assetHistoryPersistenceWarning_.empty())throw std::runtime_error("Resolve asset history warning before saving AI graph");
+        if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edit))throw std::runtime_error("Invalid AI history document");
+        if(edit.before==edit.after)return;
+        auto next=assetHistory_;
+        next.record({edit},std::string(edit.reversiblePresence?"Create AI ":"AI ")+
+            (edit.path.parent_path().filename()=="ai-models"?"model · ":"graph · ")+edit.path.filename().string());
+        if(!next.canUndo()||next.next(false).files.size()!=1||
+           next.next(false).files.front().path!=edit.path)
+            throw std::runtime_error("AI graph history budget exceeded");
+        studioApplyHistoryBatch(ws_.project.dir,{}, {edit},{},&assetHistory_,&next);
+        assetHistory_=std::move(next);assetHistoryPersistenceWarning_.clear();
+        agentHistoryUnsafe_=true;
+    };
+    ws_.aiGraphHistoryHandler=[this](const Json& params,bool step){
+        if(!assetHistoryPersistenceWarning_.empty())
+            throw std::runtime_error("Resolve asset history warning before AI history navigation");
+        if(step){
+            if(stroking_||agentRun_.running())throw std::runtime_error("Finish the Scene stroke and stop the hosted agent before history navigation");
+            if(params.getStr("expectedVersion")!=assetHistoryVersion())
+                throw std::runtime_error("Asset history changed; refresh AI history");
+            studioAiGraphHistoryStep(ws_.project.dir,assetHistory_,params.getStr("direction")=="redo");
+            agentHistoryUnsafe_=true;agentBatchFenced_=true;
+            ws_.note({editor::Change::Project,0,0,-1,-1,-1,"AI graph history navigated"});
+        }
+        auto out=studioAiGraphHistoryStatus(ws_.project.dir,assetHistory_,assetHistoryVersion(),ws_.projectLifetime());
+        if(stroking_||agentRun_.running()){
+            out.set("canUndo",Json::fromBool(false));out.set("canRedo",Json::fromBool(false));
+        }
+        return out;
+    };
     ws_.setSpectraAssetCheckHandler([this](const Json& params){
         Json request=Json::object();request.set("method",str("studio.spectraAssetCheck"));
         request.set("params",params);request.set("id",num(0));
@@ -567,7 +600,12 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
                         }catch(const std::exception&){/* invalid graph: keep base inspector accessible */}
                     }
                     fields.push(readOnly(numericProp("revision","Revision",value["revision"],true)));
-                    components.push(component("SpectraSource","VFX Renderer",fields,"Authored source; runtime host binding required."));
+                    // Runtime failures of this effect in the Scene (definition, admission,
+                    // shader/pipeline, draw) are shown here, never only in a log.
+                    const auto runtimeError=spectraReport_.effectError(effect);
+                    if(!runtimeError.empty())fields.push(readOnly(prop("runtimeError","Runtime error","text",str(runtimeError))));
+                    components.push(component("SpectraSource","VFX Renderer",fields,runtimeError.empty()?
+                        "Authored source; runtime host binding required.":"Scene runtime error: see the Runtime error field and the Console."));
                     continue;
                 }
                 Json fields=Json::array();
@@ -1359,6 +1397,7 @@ Json StudioSession::saveMapAs(const std::string& path) {
 }
 Json StudioSession::openProject(const std::string& path) {
     if(agentRun_.running())throw std::runtime_error("Stop the running agent before opening a project");
+    pollMarkupAgentOutcome();
     strokeCancel();brush_.armed=false;brush_.pickHeight=false;brush_.fixedTile=-1;brush_.regionBorders=false;
     agentHistoryUnsafe_=true;agentBatchFenced_=true;
     if (path.empty()) throw std::runtime_error("Project path is empty");
@@ -1674,6 +1713,7 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
             return reply["result"];
         }
         auto result=ws_.call(name,args,"agent");
+        spectraReport_.annotate(name,args,result);
         if(!result.has("error") && (name=="map_open" || name=="map_new"))++graphDocumentEpoch_;
         return result;
     }catch(const std::exception& e){Json out=Json::object();out.set("error",str(e.what()));return out;}
@@ -1682,12 +1722,22 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
 // aiversemcp. Every call runs through ws_.call with source "agent": validated, logged, undoable; each
 // MapDoc snapshot it adds becomes a History step "Agent · <op>" and an entry of the panel's change list.
 bool StudioSession::pollAgentLink() {
-    if(!agentServer_.listening())return false;
+    pollMarkupAgentOutcome();
+    const auto reapPreviewClients=[&]{
+        for(auto it=previewAgentConnections_.begin();it!=previewAgentConnections_.end();){
+            if(agentServer_.authenticatedIdentity(it->second)==it->first){++it;continue;}
+            if(previewAgentDisconnect_)try{previewAgentDisconnect_(it->first);}catch(const std::exception&){++it;continue;}
+            it=previewAgentConnections_.erase(it);
+        }
+    };
+    if(!agentServer_.listening()){reapPreviewClients();return false;}
     bool changed=false;
     auto reply=[](const Json& id,Json result){Json r=Json::object();r.set("id",id);r.set("result",std::move(result));return r;};
     auto error=[](const std::string& why){Json e=Json::object();e.set("error",str(why));return e;};
     std::vector<int> dropped;
-    for(auto& m:agentServer_.poll()){
+    auto messages=agentServer_.poll();
+    reapPreviewClients();
+    for(auto& m:messages){
         if(std::find(dropped.begin(),dropped.end(),m.client)!=dropped.end())continue;
         Json msg;
         try{msg=Json::parse(m.line);}catch(...){agentServer_.drop(m.client);dropped.push_back(m.client);continue;}
@@ -1753,6 +1803,17 @@ bool StudioSession::pollAgentLink() {
             agentLines_.push_back("→ view_screenshot");
             continue;
         }
+        if(name=="studio_preview_session"){
+            Json result;
+            try{
+                if(!previewAgent_)throw std::runtime_error("Independent preview requires authenticated native Studio");
+                const auto identity=agentServer_.authenticatedIdentity(m.client);
+                if(!identity)throw std::runtime_error("Preview agent disconnected");
+                previewAgentConnections_[identity]=m.client;
+                result=previewAgent_(identity,args);
+            }catch(const std::exception& e){result=error(e.what());}
+            agentServer_.send(m.client,reply(id,result).dump(-1));continue;
+        }
         // The authenticated, explicit native view adapter cannot touch a document
         // owner. Do not put camera navigation in the map/asset history journal.
         if(studioSceneViewAgentOperation(name)){
@@ -1813,7 +1874,7 @@ bool StudioSession::pollAgentLink() {
         const std::string policy=studioAgentHistoryPolicy(name);
         const bool readOnly=policy=="read"||policy=="view"||policy=="runtime"||(name=="terraweave_caverns_paint"&&args.getStr("mode")=="get");
         // Known native asset no-ops do not invent an untracked mutation.
-        const bool nativeNoop=(name=="studio_asset_meta_patch"||
+        const bool nativeNoop=(((name=="ai_graph_set"||name=="ai_model_set")&&result.has("changed")&&!result.getBool("changed"))||name=="studio_asset_meta_patch"||
             (name=="studio_asset_move_commit"&&!result["files"].size()&&!result["issues"].size()))&&
             assetHistory_.version()==assetBefore&&!failed;
         const bool forestNoop=(name=="planet_forest_set"||name=="planet_forest_move")&&
@@ -1844,6 +1905,7 @@ bool StudioSession::pollAgentLink() {
         }
         agentServer_.send(m.client,reply(id,result).dump(-1));
     }
+    reapPreviewClients();
     for(auto& line:agentRun_.takeLines())agentLines_.push_back(line);
     if(agentLines_.size()>3000)agentLines_.erase(agentLines_.begin(),agentLines_.begin()+1000);
     return changed;
@@ -2245,6 +2307,8 @@ Json StudioSession::agentBatchPreview(bool redo) const{
                 const auto it=std::find_if(assetHistory_.steps().begin(),assetHistory_.steps().end(),[&](const auto& e){return e.id==id;});
                 if(it==assetHistory_.steps().end()||(!it->move&&it->files.size()!=1))
                     throw std::runtime_error("Unsupported asset history entry");
+                if(std::any_of(it->files.begin(),it->files.end(),[](const auto& f){return f.reversiblePresence;}))
+                    throw std::runtime_error("AI creation requires individual Asset History navigation");
             }
             links.push_back({scope,id});
         }
@@ -2283,6 +2347,8 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
         auto probe=assetHistory_;
         for(const auto& row:preview["steps"].items())if(row.getStr("scope")=="assets"){
             const auto& entry=probe.next(redo);
+            if(std::any_of(entry.files.begin(),entry.files.end(),[](const auto& f){return f.reversiblePresence;}))
+                throw std::runtime_error("AI creation requires individual Asset History navigation");
             orderedAssets.push_back(entry);
             if(!entry.move||entry.move->quarantine||entry.move->replacement||entry.move->created)ordinaryChain=false;
             probe.advance(redo);
@@ -2379,7 +2445,8 @@ void StudioSession::applyAgentBatch(bool redo,const std::string& expectedToken){
             }else{
                 if(entry.files.size()!=1)throw std::runtime_error("Unsupported batch asset plan");
                 const auto edits=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
-                catalog->validateMetadataEdit(edits.front());files.append(edits);
+                if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,edits.front()))catalog->validateMetadataEdit(edits.front());
+                files.append(edits);
             }
             stagedAssets->advance(redo);
         }else throw std::runtime_error("Unknown batch owner");
@@ -2479,7 +2546,63 @@ static std::string readWizardDocument(const std::string& project, const std::str
     return text;
 }
 
+std::string StudioSession::markupAgentTrackedId() const {
+    return markupAgentLink_&&markupAgentLink_->serial==agentLaunchSerial_?markupAgentLink_->id:std::string{};
+}
+std::string StudioSession::markupAgentRunningId() const {
+    return markupAgentLink_&&markupAgentLink_->serial==agentLaunchSerial_&&agentRun_.running()
+        ?markupAgentLink_->id:std::string{};
+}
+void StudioSession::pollMarkupAgentOutcome() {
+    if(!markupAgentLink_)return;
+    if(markupAgentLink_->serial!=agentLaunchSerial_){markupAgentLink_.reset();return;}
+    if(!agentRun_.finished())return;
+    // Record only the actual exit code of this launch. An exit is not a verified fix.
+    auto link=std::move(*markupAgentLink_);markupAgentLink_.reset();
+    try{
+        StudioMarkupAgentJournal(link.directory).transition(link.id,StudioMarkupAgentJournal::State::Exited,agentRun_.exitCode());
+    }catch(...){
+        try{ws_.log("agent","MARKUP agent exit could not be recorded; local run status is unresolved",true);}catch(...){}
+    }
+}
+Json StudioSession::startMarkupAgent(const Json& request,const std::filesystem::path& journalDir,const std::string& feedbackId) {
+    const auto& params=request["params"];
+    if(request.getStr("method")!="studio.agentStart"||params.getStr("expectedProject")!=ws_.project.dir||
+       ws_.project.dir.empty()||params.getBool("useWizardBrief")||agentRun_.running())
+        throw std::runtime_error("MARKUP agent start unavailable");
+    pollMarkupAgentOutcome();
+    const auto id=StudioMarkupAgentJournal::newId();
+    StudioMarkupAgentJournal journal(journalDir);
+    MarkupAgentLink link{journalDir,id,agentLaunchSerial_};
+    journal.begin({id,feedbackId,params.getStr("client")});
+    // A prepared record is durable before dispatch; a crash cannot turn it into success.
+    Json reply;
+    try{reply=dispatch(request);}
+    catch(...){
+        if(agentLaunchSerial_==link.serial){
+            try{journal.transition(id,StudioMarkupAgentJournal::State::Refused);}catch(...){}
+            throw;
+        }
+    }
+    if(agentLaunchSerial_==link.serial){
+        try{journal.transition(id,StudioMarkupAgentJournal::State::Refused);}
+        catch(...){try{ws_.log("agent","MARKUP agent refusal could not be recorded",true);}catch(...){}}
+        throw std::runtime_error(reply.getStr("error","Agent start not confirmed"));
+    }
+    // AgentRun::start succeeded, even if constructing the normal RPC reply failed.
+    link.serial=agentLaunchSerial_;markupAgentLink_=std::move(link);
+    bool persisted=true;
+    try{journal.transition(id,StudioMarkupAgentJournal::State::Submitted);}
+    catch(...){persisted=false;}
+    Json result=Json::object();
+    result.set("agentRunId",Json::string(id));
+    result.set("agentSubmitted",Json::fromBool(true));
+    if(!persisted)result.set("agentJournalWarning",Json::string("Agent started, but submission status could not be saved. Do not retry automatically."));
+    pollMarkupAgentOutcome();
+    return result;
+}
 Json StudioSession::agentRequest(const std::string& method, const Json& params) {
+    pollMarkupAgentOutcome();
     namespace fs=std::filesystem;
     if(ws_.project.dir.empty())throw std::runtime_error("Open a project first");
     if(!agentServer_.listening()&&!agentServer_.listenAvailable())
@@ -2499,6 +2622,7 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
         const std::string prompt=wizard ? readWizardDocument(ws_.project.dir,params.getStr("expectedProject"),"WIZARD_TASK.md") : params.getStr("prompt");
         if(prompt.empty()||(!wizard && prompt.size()>20000))throw std::runtime_error("Write a request for the agent (up to 20000 characters)");
         if(agentRun_.running())throw std::runtime_error("The agent is still working");
+        if(agentLaunchSerial_==UINT64_MAX)throw std::runtime_error("Agent launch identity exhausted");
         if(mcpTool_.empty()||!fs::exists(mcpTool_))throw std::runtime_error("aiversemcp was not found next to Studio (build the aiversemcp target)");
         if(editor::agentCliPath(client).empty())throw std::runtime_error("Selected agent CLI unavailable");
         agentSession_.clear();
@@ -2556,6 +2680,7 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
                   " -c "+shellQuote("mcp_servers.aiverse.args="+argv.dump());
         }
         if(!agentRun_.start(client,ws_.project.dir,taskFile.string(),logFile.string(),&err,extra))throw std::runtime_error(err);
+        ++agentLaunchSerial_;
         agentLines_.push_back("› "+clipText(prompt,2000));
         ws_.log("agent","Агент: "+clipText(prompt,120));
     }
@@ -3204,7 +3329,8 @@ Json StudioSession::dispatch(const Json& request) {
                     if(entry.files.size()!=1)throw std::runtime_error("Unsupported asset history entry");
                     const auto plan=redo?entry.files:editor::reverseProjectFileEdits(entry.files);
                     StudioAssetCatalog catalog(ws_.project.dir);
-                    catalog.validateMetadataEdit(plan.front());staged.documents=plan;
+                    if(!studioValidateAiGraphHistoryEdit(ws_.project.dir,plan.front()))catalog.validateMetadataEdit(plan.front());
+                    staged.documents=plan;
                 }
                 studioApplyHistoryBatch(ws_.project.dir,staged.relocations,staged.documents,staged.movingResources,
                     &assetHistory_,&next);
@@ -3728,7 +3854,21 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             } else if(method=="studio.humanAppearanceThumbnails") {
                 reply.set("result",readStudioHumanLookThumbnails(ws_.project.dir));
             } else if(method=="studio.humanAppearanceSave") {
-                reply.set("result",saveStudioHumanLook(ws_.project.dir,params.getStr("name"),params["look"]));
+                auto preset=vivid::HumanLookPreset{params["look"],{},Json()};
+                if(params.has("modelGuid") || params.has("face")) {
+                    preset.modelGuid=params.getStr("modelGuid");
+                    if(preset.modelGuid.empty() || !params.has("face"))
+                        throw std::invalid_argument("Supply both modelGuid and face");
+                    preset.face=params["face"];
+                }
+                (void)vivid::HumanAppearance::fromJson(preset.look);
+                const auto name=params.getStr("name");
+                if(std::filesystem::exists(studioHumanLookFile(ws_.project.dir,name))) {
+                    const auto previous=readStudioHumanLook(ws_.project.dir,name);
+                    if(previous.has("modelGuid") && previous.getStr("modelGuid")!=preset.modelGuid)
+                        throw std::invalid_argument("Preset belongs to a different model. Choose a new name.");
+                }
+                reply.set("result",saveStudioHumanLook(ws_.project.dir,params.getStr("name"),preset.document()));
             } else if(method=="studio.humanAppearanceLoad") {
                 reply.set("result",readStudioHumanLook(ws_.project.dir,params.getStr("name")));
             } else if(method=="studio.humanAppearanceList" || method=="studio.humanAppearanceFromAsset") {
@@ -4242,6 +4382,15 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",std::move(out));
         } else if (method == "studio.ops") {
             // Tool panel (Terrain, Roads, PostFX, ...): its Workspace ops with their JSON schemas.
+            if(params.has("extensionId")) {
+                if(ws_.project.dir.empty() || params.getStr("expectedProject")!=ws_.project.dir)
+                    throw std::runtime_error("Open the selected project first");
+                auto panel=editor::dependentStudioPanel(params.getStr("extensionId"));
+                auto out=Json::object();
+                out.set("extension",std::move(panel));
+                out.set("ops",Json::array());
+                reply.set("result",std::move(out));
+            } else {
             const StudioToolGroup* group=studioToolGroup(params.getStr("panel"));
             if (!group) throw std::runtime_error("Unknown tool panel");
             Json ops=Json::array();
@@ -4254,12 +4403,22 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                         ops.push(std::move(o));
                     }
             Json out=Json::object();out.set("panel",str(group->panel));out.set("ops",ops);
+            if (params.getBool("includeExtension") && !editor::studioPluginScript().empty() &&
+                (params.getStr("panel")=="modeling" || params.getStr("panel")=="simulation_profiler")) {
+                auto web=Json::object();
+                web.set("script",str(editor::studioPluginScript()));
+                web.set("style",str(editor::studioPluginStyle()));
+                out.set("extension",std::move(web));
+            }
             reply.set("result",std::move(out));
-        } else if (method == "studio.op") {
+        } } else if (method == "studio.op") {
             const std::string op=params.getStr("op");
             if(params.has("expectedDocumentRevision") && params.getStr("expectedDocumentRevision")!=std::to_string(ws_.map.revision))
                 throw std::runtime_error("Map changed. Review the current values before applying.");
-            if (!studioToolAllowed(op)) throw std::runtime_error("This operation is not available in Studio panels: "+op);
+            const bool extensionOp=editor::dependentStudioOp(op);
+            if(extensionOp && params.getStr("expectedProject")!=ws_.project.dir)
+                throw std::runtime_error("Extension project changed");
+            if (!extensionOp && !studioToolAllowed(op)) throw std::runtime_error("This operation is not available in Studio panels: "+op);
             if(params.has("expectedDocumentEpoch") && params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_))
                 throw std::runtime_error("Graph document reopened; refresh the panel");
             if(params.has("expectedProject") && params.getStr("expectedProject")!=ws_.project.dir)
@@ -4267,6 +4426,9 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (op.rfind("feature_readiness_",0)!=0 && ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
             if((op=="graph_debug_session"||op=="graph_runtime_probe"||op=="graph_live_snapshot"||op=="graph_live_watch"||op=="graph_live_profile"||op=="graph_gpu_profile") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Graph runtime project changed; reopen the panel");
+            if((op.starts_with("ai_graph_")||op.starts_with("ai_model_")||op=="ai_policy_train"||op.starts_with("strategic_campaign_")) && (params.getStr("expectedProject")!=ws_.project.dir ||
+               params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_)))
+                throw std::runtime_error("AI or campaign project/document changed; reopen the panel");
             if((op.starts_with("world_save_")||op.starts_with("world_job_")||op.starts_with("world_simulation_lod_"))&&params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("World maintenance project changed; reopen the panel");
             if((op=="terraweave_caverns_paint"||op=="terraweave_caverns_pick") && (params.getStr("expectedProject")!=ws_.project.dir ||
@@ -4292,6 +4454,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             const bool wasDirty=ws_.map.dirty||ws_.project.rulesDirty||ws_.project.manifestDirty;
             const size_t depth=ws_.map.undoDepth(),entityCount=ws_.map.data.entities.size();
             Json result=ws_.call(op,input,"studio");
+            spectraReport_.annotate(op,input,result);
             const bool graphRead=op=="fx_graph_get" || op=="fx_graph_draft_get" || op=="texture_graph_get" || op=="animation_graph_get";
             if((graphRead || graphWrite) && result["graph"].isObject())
                 result.set("originalJson",str(result["graph"].dump()));
@@ -4300,7 +4463,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if(op=="terraweave_caverns_paint"&&!result.has("error"))result.set("mapRevisionText",str(std::to_string(ws_.map.revision)));
             if (result.has("error")) throw std::runtime_error(result.getStr("error"));
             const bool dirty=ws_.map.dirty||ws_.project.rulesDirty||ws_.project.manifestDirty;
-            const bool readOnly=studioToolReadOnly(op)||(op=="terraweave_caverns_paint"&&(input.getStr("mode")=="get"||!result.getBool("changed",true)));
+            const bool readOnly=extensionOp||studioToolReadOnly(op)||(op=="terraweave_caverns_paint"&&(input.getStr("mode")=="get"||!result.getBool("changed",true)));
             const bool changed=!readOnly||ws_.map.undoDepth()!=depth||dirty!=wasDirty;
             if (ws_.map.data.entities.size()!=entityCount) { clearSelection(); dropOrdinalFlags(); }
             Json out=Json::object();
@@ -5443,6 +5606,35 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             int moved=0,amounts=0,skipped=0;
             bool begun=false;
             auto begin=[&]{begun=true;};
+            Json spawnPreview;
+            if(params.has("actorSpawn")) {
+                const auto& spawn=params["actorSpawn"];
+                const auto slot=spawn["slot"].integer(0);
+                auto points=d.extra["spawns"];
+                const auto& next=spawn["position"];
+                if(!ws_.project.actorSession() || !d.worldSpace || !points.isArray() ||
+                   slot<1 || slot>int64_t(points.size()) || !next.isArray() || next.size()!=3 ||
+                   states.size() || positions || amountsEnabled || removeDead)
+                    throw std::runtime_error("Invalid actor spawn review");
+                const auto& old=points[size_t(slot-1)];
+                if(!old.isArray() || old.size()!=3)throw std::runtime_error("Invalid map spawn");
+                bool changed=false;
+                for(size_t axis=0;axis<3;++axis) {
+                    if(!old[axis].isNumber() || !next[axis].isNumber() ||
+                       !std::isfinite(next[axis].toDouble()) || std::abs(next[axis].toDouble())>100000)
+                        throw std::runtime_error("Invalid spawn coordinate");
+                    changed |= old[axis].fx()!=next[axis].fx();
+                }
+                spawnPreview=Json::object();
+                spawnPreview.set("slot",spawn["slot"]);
+                spawnPreview.set("before",old);
+                spawnPreview.set("after",next);
+                if(changed) {
+                    points.at(size_t(slot-1))=next;
+                    d.extra.set("spawns",std::move(points));
+                    begin();++moved;
+                }
+            }
             for (const auto& st:states.items()) {
                 const int64_t i=st["index"].integer(-1);
                 if (i<0 || i>=int64_t(d.entities.size())) {++skipped;continue;}
@@ -5502,6 +5694,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 ws_.map.touched();ws_.log("studio","Keep play changes: "+std::to_string(moved)+" moved, "+std::to_string(amounts)+" amounts, "+std::to_string(removed)+" removed");
             }
             Json out=Json::object();
+            if(spawnPreview.isObject())out.set("spawn",std::move(spawnPreview));
             out.set("moved",num(int64_t(moved)));out.set("amounts",num(int64_t(amounts)));out.set("removed",num(int64_t(removed)));
             out.set("skipped",num(int64_t(skipped)));if(!dryRun)out.set("snapshot",snapshot());
             reply.set("result",std::move(out));

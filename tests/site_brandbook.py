@@ -8,6 +8,7 @@ import sys
 site = Path(__file__).resolve().parents[1] / 'site'
 out = Path(sys.argv[1]).resolve()
 locales = sorted(p.stem for p in (site / 'i18n').glob('*.json'))
+FONT_FILES = [f'aiverse_{n}.zip' for n in ('core', 'lat', 'cyr', 'digits', 'full', 'mono')]
 for lang in locales:
     root = out if lang == 'en' else out / lang
     for name in ('index', 'devlog', 'brand', 'docs', 'roadmap'):
@@ -27,9 +28,14 @@ for lang in locales:
             continue
         assert '{{' not in page
         downloads = re.findall(r'download href="([^"]+)"', page)
-        assert len(downloads) == 7 and downloads[0].endswith('RU.pdf' if lang == 'ru' else 'EN.pdf')
+        assert len(downloads) == 7 + len(FONT_FILES) and downloads[0].endswith('RU.pdf' if lang == 'ru' else 'EN.pdf')
+        assert sorted(h.split('brand/fonts/')[-1] for h in downloads if 'brand/fonts/' in h) == sorted(FONT_FILES)
+        assert 'brand/fonts/LICENSE.txt' in page
         for href in downloads:
             path = (root / href).resolve()
+            if path.parent.name == 'fonts' and path.suffix == '.zip':
+                assert path.is_file(), path      # built by tools/site/build.py, checked below
+                continue
             assert path.read_bytes() == (site / path.relative_to(out)).read_bytes(), path
         links = re.findall(r'<link rel="alternate" hreflang="[^"]+" href="([^"]+)"', page)
         assert len(links) == len(locales) and all((root / link).is_file() for link in links)
@@ -56,4 +62,24 @@ with ZipFile(out / 'brand/AIVERSE.zip') as pack:
         check_member(pack, name, site / 'brand' / name)
     for name in ['wordmark.png', 'wordmark-light.png', 'symbol.png']:
         assert pack.read('AIVERSE/' + name).startswith(b'\x89PNG')
-print(f'{len(locales)} locales, 5 page types, 7 downloads per locale, language links and logo archive OK')
+# AIVERSE Display: every style of every subset is published, carries the name and licence, covers its
+# subset, and the ZIP of each subset holds all styles in both formats with the licence.
+sys.path.insert(0, str(site.parent / 'tools' / 'branding' / 'font'))
+from fontTools.ttLib import TTFont  # noqa: E402
+from build_font import SUBSETS, MONO, STYLES, slug  # noqa: E402
+for name, chars in {**SUBSETS, **MONO}.items():
+    with ZipFile(out / 'brand' / 'fonts' / f'{name}.zip') as pack:
+        members = set(pack.namelist())
+        assert f'{name}/LICENSE.txt' in members and pack.testzip() is None, name
+    for weight, italic in STYLES:
+        for ext in ('ttf', 'woff2'):
+            fname = f'{name}-{slug(weight, italic)}.{ext}'
+            assert f'{name}/{fname}' in members, fname
+            font = TTFont(out / 'brand' / 'fonts' / fname)
+            assert font['name'].getDebugName(16) == ('AIVERSE Mono' if name in MONO else 'AIVERSE Display'), fname
+            if name in MONO:  # one advance for every glyph
+                assert font['post'].isFixedPitch and len({a for a, _ in font['hmtx'].metrics.values()}) == 1, fname
+            assert 'AIVERSE Font License' in font['name'].getDebugName(13), fname
+            cmap = font.getBestCmap()
+            assert all(ord(c) in cmap for c in chars), (fname, [c for c in chars if ord(c) not in cmap][:5])
+print(f'{len(locales)} locales, 5 page types, {7 + len(FONT_FILES)} downloads per locale, language links, logo archive and 120 font files in 6 ZIPs OK')

@@ -1,0 +1,25 @@
+AIVERSE Font License, version 1.0
+Copyright 2026 AIVERSE. All rights reserved.
+Font: AIVERSE Display (files aiverse_*.ttf, aiverse_*.woff2 and their sources in tools/branding/font).
+
+1. You may use the font, and embed it in software, documents and web pages, only in:
+   a) games, applications and other projects made with the AIVERSE engine;
+   b) the AIVERSE site, documentation, plugins and promotional materials for AIVERSE.
+2. You may not extract the font from a build or package, sell it, distribute it separately,
+   or use it, or a modified version of it, for any other purpose.
+3. Embedded copies must keep this notice in the font's name table; do not rename the font.
+4. The font is provided "as is", without warranty of any kind.
+
+----------------------------------------------------------------------------------------------
+
+Лицензия шрифта AIVERSE, версия 1.0
+© 2026 AIVERSE. Все права защищены.
+Шрифт: AIVERSE Display (файлы aiverse_*.ttf, aiverse_*.woff2 и исходники в tools/branding/font).
+
+1. Использовать шрифт и встраивать его в программы, документы и веб-страницы можно только в:
+   а) играх, приложениях и других проектах, сделанных на движке AIVERSE;
+   б) сайте, документации, плагинах и рекламных материалах AIVERSE.
+2. Нельзя извлекать шрифт из сборок и пакетов, продавать его, распространять отдельно,
+   а также использовать его или изменённую версию для любых других целей.
+3. Встроенные копии сохраняют это уведомление в таблице имён шрифта; переименовывать шрифт нельзя.
+4. Шрифт предоставляется «как есть», без каких-либо гарантий.

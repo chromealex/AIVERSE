@@ -7,6 +7,7 @@
 // requested trunk lean and a level gaze, keeping its per-frame motion.
 #include "HumanoidLocomotionFixture.h"
 #include "engine/render/BvhWalkCycle.h"
+#include "engine/render/WalkLoopQuality.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
 #include <cstdio>
@@ -16,7 +17,7 @@ using namespace aiverse;
 using namespace aiverse::render;
 
 namespace {
-std::string syntheticBvh(float period, float seconds, float fps, float headX = 0, float backX = 0) {
+std::string syntheticBvh(float period, float seconds, float fps, float headX = 0, float backX = 0, float growth = 0) {
     std::ostringstream s;
     s << "HIERARCHY\nROOT Hips\n{\n OFFSET 0 0 0\n CHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation\n";
     const auto leg = [&](const char* side, float x) {
@@ -51,7 +52,7 @@ std::string syntheticBvh(float period, float seconds, float fps, float headX = 0
             v[1] = 84.f + 1.5f * std::cos(2 * w * t);
             v[4] = 90.f;                                        // ... facing +X (Y rotation)
             const auto set = [&](int joint, float z, float y, float x) { v[size_t(6 + joint * 3)] = z; v[size_t(7 + joint * 3)] = y; v[size_t(8 + joint * 3)] = x; };
-            const float sw = std::sin(w * t);
+            const float sw = std::sin(w * t) * (1.f + growth * t);   // growth: a non-periodic capture
             set(0, 0, 0, -22 * sw); set(1, 0, 0, 12 + 12 * std::max(0.f, std::sin(w * t + 1.2f)));
             set(4, 0, 0, 22 * sw);  set(5, 0, 0, 12 + 12 * std::max(0.f, -std::sin(w * t + 1.2f)));
             set(8, 0, 0, backX); set(11, 0, 0, headX);          // optional trunk lean / head tilt (posture levelling)
@@ -262,6 +263,56 @@ int main() {
         AIVERSE_TEST_CHECK(skateFree > 0.02f);
         AIVERSE_TEST_CHECK(skateLocked < 0.75f * skateFree);   // the straight synthetic stance leg cannot reach every anchor
         AIVERSE_TEST_CHECK(maxCorrection <= lock.maxOffset + 1e-4f);
+    }
+    // Loop quality (render::measureWalkLoop) and the toe pivot: the toe point is the rig's ball joint, it
+    // has its own cyclic stance weights, the loop closes (C0) and the toe lock never skates more than the
+    // ankle-only lock.
+    {
+        for (int s = 0; s < 2; ++s) {
+            AIVERSE_TEST_CHECK(cycle.toeNode[size_t(s)] == b.toe[s]);
+            const auto& t = cycle.toeStance[size_t(s)];
+            AIVERSE_TEST_CHECK(t.size() == cycle.stance[size_t(s)].size() && std::fabs(t.front() - t.back()) < 1e-6f);
+        }
+        const auto measure = [&](const BvhWalkCycle& c) {
+            WalkLoopQualityOptions o; o.toeNode = c.toeNode; o.toeLocal = c.toeLocal;
+            return measureWalkLoop(model, c.clip, legs, c.stance, c.keyTime, o);
+        };
+        const WalkLoopQuality q = measure(cycle);
+        AIVERSE_TEST_CHECK(q.keys == cycle.lastFrame - cycle.firstFrame);
+        AIVERSE_TEST_CHECK(q.seamGap < 1e-3f);
+        AIVERSE_TEST_CHECK(std::fabs(length(q.stride) - cycle.strideLength) < 1e-3f && q.stride.z > 0);
+        for (int s = 0; s < 2; ++s) AIVERSE_TEST_CHECK(q.legs[size_t(s)].plants >= 1);
+        BvhWalkCycleOptions ankleOnly; ankleOnly.lockToes = false;
+        const WalkLoopQuality qa = measure(retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs, ankleOnly));
+        const float skate = q.legs[0].skateDistance + q.legs[1].skateDistance, skateAnkle = qa.legs[0].skateDistance + qa.legs[1].skateDistance;
+        std::fprintf(stderr, "toe pivot: skate %.4f (ankle-only %.4f), seam ratio %.2f\n", skate, skateAnkle, q.seamRatio);
+        AIVERSE_TEST_CHECK(skate <= skateAnkle * 1.05f + 1e-3f);
+    }
+    // Seam cross-fade: a capture whose swing grows over time never repeats exactly, so the linear
+    // closure leaves a velocity jump at the loop point; blending the end into the frames that lead into
+    // the loop start removes it (velocity at the seam within the clip's own step-to-step variation).
+    {
+        const BvhMotion growing = parseBvhMotion(syntheticBvh(1.0f, 4.0f, 60.f, 0.f, 0.f, 0.15f));
+        const auto seam = [&](float blend, int& keys) {
+            BvhWalkCycleOptions o; o.loopBlendSeconds = blend;
+            const BvhWalkCycle c = retargetBvhWalkCycle(growing, model, b.root, b.hips, bones, legs, o);
+            keys = c.seamBlendKeys;
+            for (const auto& ch : c.clip.channels)
+                if (ch.path == AnimChannel::Rotation) {   // still a closed loop
+                    const size_t last = ch.values.size() - 4;
+                    AIVERSE_TEST_CHECK(std::fabs(dot(quat{ch.values[0], ch.values[1], ch.values[2], ch.values[3]},
+                                                     quat{ch.values[last], ch.values[last + 1], ch.values[last + 2], ch.values[last + 3]})) > 0.9995f);
+                }
+            return measureWalkLoop(model, c.clip, legs, c.stance, c.keyTime);
+        };
+        int linearKeys = -1, blendKeys = -1;
+        const WalkLoopQuality linear = seam(0.f, linearKeys), blended = seam(0.25f, blendKeys);
+        std::fprintf(stderr, "seam: linear jump %.4f (ratio %.2f), blended jump %.4f (ratio %.2f, %d keys)\n",
+                     linear.seamJump, linear.seamRatio, blended.seamJump, blended.seamRatio, blendKeys);
+        AIVERSE_TEST_CHECK(linearKeys == 0 && blendKeys == 15);
+        AIVERSE_TEST_CHECK(blended.seamGap < 1e-3f);
+        AIVERSE_TEST_CHECK(blended.seamJump < linear.seamJump);
+        AIVERSE_TEST_CHECK(blended.seamRatio < 2.f);
     }
     // Malformed input is rejected, not guessed.
     bool rejected = false;

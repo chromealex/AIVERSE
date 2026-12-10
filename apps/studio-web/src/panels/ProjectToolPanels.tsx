@@ -1,4 +1,5 @@
 import InputKeyCapture from './InputKeyCapture';
+import PreviewInputSettings from './PreviewInputSettings';
 import { changeInputAction } from './inputActionReferences';
 import InputTriggers from './InputTriggers';
 import InputModifiers from './InputModifiers';
@@ -405,6 +406,7 @@ export function InputPanel(ctx: Ctx) {
     </div>
     {status && <div className={'ptp__status ' + (status.ok ? 'is-ok' : 'is-error')} role={status.ok ? 'status' : 'alert'}>{status.text}</div>}
     <div className="ptp__scroll">
+      <PreviewInputSettings/>
       {conflictReport?.asset === asset && conflictReport.project === path && <section aria-label="Control conflicts">
         <h4>Control conflicts ({conflictReport.total})</h4>
         {conflictReport.total === 0 ? <p>No shared controls in active contexts.</p> :
@@ -449,7 +451,7 @@ export function InputPanel(ctx: Ctx) {
               ? <select className="au-input" value={String(m.control.code)} onChange={e => setMapping(ci, mi, { control: { ...m.control, code: e.target.value } })}>
                   {codes(m.control.device).map(k => <option key={k}>{k}</option>)}</select>
               : <input className="au-input ptp__narrow" type="number" value={Number(m.control.code) || 0} onChange={e => setMapping(ci, mi, { control: { ...m.control, code: Math.round(Number(e.target.value) || 0) } })}/>}</td>
-            <td>{(m.control.device === 'touch' || m.control.device === 'gamepadAxis' || m.control.device === 'gamepadButton') &&
+            <td>{(m.control.device === 'touch' || m.control.device === 'gamepadAxis' || m.control.device === 'gamepadButton' || m.control.device === 'voice') &&
               <label>Device index <select className="au-input ptp__narrow" value={m.control.deviceIndex ?? 0}
                 onChange={e => setMapping(ci, mi, { control: { ...m.control, deviceIndex: Number(e.target.value) } })}>
                 {Array.from({ length: m.control.device === 'touch' ? 32 : 4 }, (_, index) =>

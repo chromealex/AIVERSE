@@ -26,6 +26,17 @@
 #include "ReflectionProbes.h"
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
+#include "NereidRangeBounds.h"
+#include "NereidWaveLodPolicy.h"
+#include "NereidMobileLite.h"
+#include "NereidCapturePolicy.h"
+#include "SceneCaptureCachePolicy.h"
+#include "NereidRippleAtlas.h"
+#include "NereidRippleGpuCull.h"
+#include "NereidRippleGpuSelection.h"
+#include "NereidRippleScheduler.h"
+#include "NereidRippleFeedback.h"
+#include "NereidWaterGovernor.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
@@ -36,6 +47,10 @@
 #include "MacroScreenDemand.h"
 #include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
+#if !defined(NDEBUG)
+#include "engine/markup/MarkupOpaqueCapture.h"
+#include "engine/markup/MarkupReactiveCoverage.h"
+#endif
 #include "MacroSurfaceRayRasterBudget.h"
 #include "MacroTemporalReceivers.h"
 #include "MacroFocus.h"
@@ -71,6 +86,11 @@ namespace strata {
     struct ModelAsset;
     class GpuMetadataScene;
     class GpuClusterCulling;
+    class StrataMetalIcbProbe;
+    struct StrataMetalRendererRequest;
+    struct GpuSceneInstance;
+    struct GpuSelectionSubmission;
+    struct GpuPassConfig;
 }
 
 class GiMainGpuBridge;
@@ -370,6 +390,7 @@ struct GpuIndexedSelectionPacket {
     uint64_t temporalRevision=0;
     bool allowSpotShadow=false, allowReflection=false;
     bool exclusive=false;
+    bool spatialBatch=false; // appended: requires exact selector-owned current-fence receipt
     bool valid() const {
         return exclusive && commands.valid() && vertex.valid() &&
                index.valid() && frameSerial && commandCapacity &&
@@ -479,6 +500,11 @@ struct ModelDraw {
     // Stable per-instance identity ONLY for certified CPU STRATA receiver replay.
     // Does not enable ordinary motion, static packet or persistent GPU scene caches.
     uint64_t macroReceiverPersistentId = 0;
+#if !defined(NDEBUG)
+    // Explicit ECS identity for debug ownership; never infer from cache/attachment IDs.
+    std::optional<std::uint64_t> markupEntity{};
+    std::optional<std::uint32_t> markupAuthoredToken{};
+#endif
 };
 
 enum DrawFlags : uint32_t {
@@ -519,6 +545,7 @@ struct ModelRenderStats {
     // Stage 16.3: main opaque, one-primitive Vulkan STRATA route only.
     uint64_t strataGpuCandidates=0, strataGpuSubmitted=0;
     uint64_t strataGpuRejected=0, strataGpuFallbackDraws=0;
+    uint64_t strataMetalIcbPrepared=0,strataMetalIcbSubmitted=0,strataMetalIcbFallbacks=0;
     uint64_t strataGpuSunShadowSubmitted=0;
     uint64_t strataGpuSpotShadowSubmitted=0;
     uint64_t strataGpuReflectionSubmitted=0;
@@ -627,6 +654,9 @@ struct CameraGeometryCommand {
     uint32_t firstIndex=0,indexCount=0;
     float4 selection{};
     NereidFlowBinding waterFlow{};
+    NereidRangeBounds waterBounds{};
+    NereidRippleSelectionQuery rippleSelection{};
+    float waterDiscMorph=0.f;
 };
 
 class Renderer3D {
@@ -739,6 +769,28 @@ public:
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
     // Recheck at encoding time. A prepared view can outlive its lighting settings.
     bool mobileSingleCompare() const;
+    // GLSL backends whose mobile shader path (single shadow compare, NEREID mobile water program) applies:
+    // GLES3, and Vulkan on a mobile GPU family (GpuTier.h isMobileGpu). Vulkan on the Galaxy A05s ran the
+    // desktop path (4-tap manual shadow filter, terrain shadow march) at a quarter of the GLES frame rate.
+    static bool mobileGlslBackend(const gfx::Device& dev);
+    // True only when the optional program exists and the current quality permits it.
+    bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
+    bool nereidOpticsLodActive() const { return mobileOpticsLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    // NereidMobileLite.h: lite open-water program built (requested and compiled) / NEREID water draws encoded with it
+    // and with the full mobile program since startup (diagnostics, renderbench, logcat).
+    bool nereidMobileLiteReady() const { return mobileLitePipe_.valid(); }
+    uint64_t nereidMobileLiteDraws() const { return mobileLiteDraws_; }
+    uint64_t nereidMobileLiteFallbackDraws() const { return mobileLiteFallbackDraws_; }
+    const NereidWaveLodDecision& nereidOpticsLodDecision() const { return opticsLodDecision_; }
+    const char* nereidOpticsLodStatusName() const {
+        return nereidWaveLodStatus(opticsLodDecision_,mobileOpticsLod_&&mobileBlendPipe_.valid(),
+                                   nereidOpticsLodActive());
+    }
+    const char* nereidWaveLodStatusName() const {
+        return nereidWaveLodStatus(waveLodDecision_,mobileWaveLod_&&mobileBlendPipe_.valid(),
+                                   nereidWaveLodActive());
+    }
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
@@ -887,7 +939,8 @@ public:
                               const std::array<float4,16>& wakeShapes={},
                               float4 wind={},float4 hydraulics={},
                                float4 rapidColor={0.84f,0.93f,0.94f,1.f},
-                               NereidFlowBinding flow={});
+                               NereidFlowBinding flow={},NereidRangeBounds bounds={},
+                               NereidRippleSelectionQuery rippleSelection={},float discMorph=0.f);
     // Editor Scene only: render selected geometry into a depth-tested mask
     // and composite its exterior silhouette in screen pixels.
     void setSceneSelectionOutline(bool enabled) { sceneSelectionOutline_ = enabled; }
@@ -953,6 +1006,23 @@ public:
                            const strata::GpuMetadataScene& pooled,
                            const std::string& sourceKey);
     StrataPreviewStats strataPreviewStats() const { return strataPreviewStats_; }
+    // Explicit diagnostic view capture after beginScene, outside encoders.
+    // Main and current near sun view only; auxiliary callers must supply
+    // their own exact camera/dimensions rather than reuse the main view.
+    size_t strataMetalIcbOriginalCount()const{return modelItems_.size();}
+    bool strataSpatialDiagnosticPass(const gfx::Device& device,
+        GpuIndexedPass pass,float errorPixels,uint32_t capacity,
+        strata::GpuPassConfig& out) const;
+    // Experimental bounded per-item native Metal PBR route. The caller retains
+    // the staged source, selector and probe through the last GPU fence.
+    // Queue after drawModel and before render; the renderer packs its own
+    // exact instance/material state. Acceptance gates are independent.
+    bool queueStrataMetalIcbProbe(strata::StrataMetalIcbProbe& probe,
+        const strata::GpuClusterCulling& selector,const strata::GpuMetadataScene& owner,
+        const std::string& sourceKey,const Model& source,const strata::ModelAsset& asset,
+        const strata::GpuSceneInstance& instance,const strata::GpuPassConfig& pass,
+        const strata::GpuSelectionSubmission& selection,bool selectionVerified,
+        bool rasterVerified,bool costVerified);
     // Optional VT sampling for built-in model material shaders. Resolver
     // returns the physical atlas/page-table domain for a given model and
     // material; it must only query existing GPU allocations (render thread).
@@ -1216,6 +1286,7 @@ public:
     const std::vector<RenderSection>& renderSections() const { return renderSections_; }
     void section(const char* name);
 private:
+    void cpuSection(const char* name); // subdivide CPU timings without relabeling GPU encoders
     void closeSections();
     std::vector<RenderSection> renderSections_;
     const char* sectionName_ = nullptr;
@@ -1775,6 +1846,39 @@ public:
     // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
+    const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
+    const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
+    const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return rippleAtlasStats_;}
+    bool nereidRippleSelectionRequested()const{return rippleSelectionShader_&&rippleAtlasPipe_.valid();}
+    // Optional measured host load for the current view. Set after beginScene;
+    // missing/invalid samples remain unknown, not fabricated utilization.
+    void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){rippleSchedulerLoad_=load;}
+    // Host applies one immutable quality tier after beginScene, per view.
+    void setNereidWaterTier(NereidWaterTier tier){waterGovernorBudget_=nereidWaterBudget(tier);}
+    // Host-provided per-view presentation budget, including transition values.
+    void setNereidWaterBudget(const NereidWaterBudget& budget){waterGovernorBudget_=budget;}
+    const NereidWaterBudget& nereidWaterGovernorBudget()const{return waterGovernorBudget_;}
+    // True once the dual fresh-reflection pipeline is compiled for the current target format
+    // (prepared after the first reflected NEREID water surface, before any transition needs it).
+    bool nereidDualReflectionWarm()const{return nereidDualReflectionWarm_;}
+    // Soft resident-cache budget, applied on the next successful capture.
+    // Zero retains only the current full-size pair; retired GPU memory is separate.
+    void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
+    // Independent diagnostic switches permit transfer-only or demand-only A/B.
+    void setNereidCaptureTransferDisabled(bool off) { captureTransferDisabled_=off; }
+    void setNereidCaptureDemandDisabled(bool off) { captureDemandDisabled_=off; }
+    // Diagnostic only: retain water capture demand, skip only translucent NEREID
+    // mesh draws in the main view. Never enable for a gameplay or visual capture.
+    void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
+    // Native diagnostic A/B: disable only conservative range rejection.
+    void setNereidRangeCullingEnabled(bool on) { nereidRangeCullingEnabled_=on; }
+    void setNereidRangeBatchingEnabled(bool on) { nereidRangeBatchingEnabled_=on; }
+    struct NereidCaptureControlStats {
+        uint32_t drawn=0, skipped=0, culled=0; // source ranges, not GPU draw count
+        uint32_t encodedDraws=0;
+        uint64_t encodedTriangles=0;
+    };
+    NereidCaptureControlStats nereidCaptureControlStats() const { return nereidCaptureControlStats_; }
 
     // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
     // GPU work. On: every frame the rigid opaque/transparent/alpha-tested model primitives and
@@ -1987,6 +2091,26 @@ public:
     const std::array<uint64_t,4>& macroGranularDetailDraws()const noexcept{return macroGranularDetailDraws_;}
     uint64_t macroSlabDraws()const noexcept{return macroSlabDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
+#if !defined(NDEBUG)
+    // One primary-view request, after beginScene and before render. World
+    // identity is supplied by the host; local session epoch qualifies it.
+    void requestMarkupOpaqueCapture(std::uint64_t epoch,std::uint64_t world,int w,int h) {
+        markupOpaqueRequest_={epoch,world,w,h,markup::PixelOwnerDomain::RuntimeEcs};markupOpaqueResult_.reset();
+    }
+    void requestMarkupAuthoredCapture(std::uint64_t epoch,int w,int h) {
+        markupOpaqueRequest_={epoch,epoch,w,h,markup::PixelOwnerDomain::AuthoredScene};markupOpaqueResult_.reset();
+    }
+    markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture() {
+        return std::exchange(markupOpaqueResult_,{});
+    }
+    // Optional read-only capture of an already encoded primary reactive mask.
+    void requestMarkupReactiveCapture(markup::FrameKey frame) {
+        markupReactiveRequest_=frame;markupReactiveResult_.reset();
+    }
+    std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCapture() {
+        return std::exchange(markupReactiveResult_,{});
+    }
+#endif
     int sceneWidth() const { return sceneW_; }
     int sceneHeight() const { return sceneH_; }
     uint32_t drawCalls() const { return drawCalls_; }
@@ -2390,6 +2514,9 @@ private:
         float4 waterRapidColor{};
         uint32_t waterFirstIndex=0,waterIndexCount=0;
         NereidFlowBinding waterFlow{};
+        NereidRangeBounds waterBounds{};
+        NereidRippleSelectionQuery rippleSelection{};
+        float waterDiscMorph=0.f;
     };
     struct ModelItem {
         const Model* model; const Primitive* prim; const Material* mat;
@@ -2398,6 +2525,10 @@ private:
         // real renderer-selected mesh and source primitive ordinals.
         uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0;
         uint64_t drawInvocation=0;
+#if !defined(NDEBUG)
+        std::optional<std::uint64_t> markupEntity{};
+        std::optional<std::uint32_t> markupAuthoredToken{};
+#endif
         uint32_t vertexOverrideCount=0;
         bool displacedVertexSource=false;
         // Full per-instance ModelVertex buffer; empty for the legacy path.
@@ -2495,6 +2626,14 @@ private:
                           const macro::SelectedOpaqueCommand& command);
     bool initMacroTileMeshPipelines();
     bool bindMeshDrawState(const DrawItem& item);
+    void prepareRippleAtlas(gfx::PixelFormat targetFormat);
+    void retireRippleAtlas(); // release current view binding, not pooled storage
+    void destroyRippleAtlasPoolAfterIdle();
+    void prepareRippleGpuCull(uint32_t eventCount);
+    void prepareRippleGpuSelection();
+    void pollRippleFeedback();
+    void materializeDeferredRipplePackets(bool preserveGpuRows);
+    void materializeDeferredRipplePacket(DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2530,12 +2669,17 @@ private:
                         uint8_t* appliedScreenDetail=nullptr,
                         std::shared_ptr<const macro::SurfaceRayShaderSource> forcedSurfaceRay={},
                         uint32_t selectedRayIndexBound=0,macro::SelectedOpaqueCommand* boundGraph=nullptr,
-                        macro::SurfaceRayBatchReceipt* batchGraph=nullptr,bool checkedMacro=false);
+                        macro::SurfaceRayBatchReceipt* batchGraph=nullptr,bool checkedMacro=false,
+                        bool checkedStrataIcb=false);
     void packModelInstance(const ModelItem& item, int phase,
                            const float4& callColour, float* destination,
                            uint32_t instanceMaterial = 0) const;
     bool drawModelIndirectBatch(const uint32_t* items, uint32_t count, int phase,
                                 bool instancePalette = false);
+    bool prepareStrataMetalIcbProbe();
+    bool submitStrataMetalIcbProbe(uint32_t item,int phase);
+    bool strataMetalIcbItemEligible(uint32_t item,const strata::StrataMetalRendererRequest& request)const;
+    strata::StrataMetalRendererRequest* findStrataMetalIcbRequest(uint32_t item)const;
     void prepareGpuModelDraws();
     void renderModels(int phase);   // 0 shadow, 1 opaque, 2 blended, 3 outlines, 4 depth of transparent objects
     // Stage16.4c: compute for auxiliary cameras ONLY outside the active
@@ -2581,7 +2725,7 @@ private:
     bool initTrace();
     void shutdownTrace();
     bool beginSceneCapture(int w, int h);   // SSR: opens the opaque pass into the scene targets
-    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h);   // blits colour + depth into the main pass
+    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer=false);
     void bindSceneTextures(int colorSlot, int depthSlot);   // after the capture: the scene targets, else placeholders
     void bindTraceTextures();                                // lit pipeline: tex3 height, tex4/tex5 scene
 
@@ -2599,6 +2743,47 @@ private:
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     gfx::ShaderHandle mobileBlendShader_;
     gfx::PipelineHandle mobileBlendPipe_;
+    // NereidMobileLite.h: exact lite sibling of mobileBlendPipe_ for open-water packets.
+    gfx::ShaderHandle mobileLiteShader_;
+    gfx::PipelineHandle mobileLitePipe_;
+    bool mobileLiteRequested_=false,packLiteRipples_=false,mobileLiteReported_=false;
+    uint64_t mobileLiteDraws_=0,mobileLiteFallbackDraws_=0;
+    gfx::ShaderHandle nereidDualReflectionShader_;
+    gfx::PipelineHandle nereidDualReflectionPipe_;
+    bool nereidDualReflectionAttempted_=false,nereidDualReflectionPipelineReady_=false;
+    // A tagged NEREID water surface was reflected: the dual pipeline (and its asynchronous HDR
+    // variant on Metal) is prepared ahead of the first governor transition, so the transition's
+    // first frames do not fall back to the single target while it compiles.
+    bool nereidTaggedReflectionSeen_=false,nereidDualReflectionWarm_=false;
+    bool prepareNereidDualReflectionPipeline(gfx::PixelFormat format);
+    gfx::ShaderHandle rippleAtlasShader_;
+    gfx::PipelineHandle rippleAtlasPipe_;
+    gfx::TextureHandle rippleAtlasTexture_;
+    std::array<gfx::TextureHandle,NereidRippleAtlas::poolSlots> rippleAtlasPool_{};
+    std::array<NereidRippleAtlasSlotState,NereidRippleAtlas::poolSlots> rippleAtlasPoolStates_{};
+    std::vector<NereidRippleAtlasRange> rippleAtlasRanges_;
+    NereidRippleAtlasStats rippleAtlasStats_{};
+    bool rippleAtlasRequested_=false,rippleAtlasBinding_=false;
+    bool rippleGpuCullRequested_=false,rippleGpuCullShader_=false;
+    gfx::ComputeHandle rippleGpuCullKernel_{};
+    struct RippleCullSlot {gfx::BufferHandle rows{};gfx::TextureHandle mask{};uint64_t fence=0;};
+    std::array<RippleCullSlot, NereidRippleAtlas::poolSlots> rippleCullSlots_{};
+    gfx::TextureHandle rippleCullMask_{};
+    bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
+    RippleSchedulerMode rippleSchedulerMode_=RippleSchedulerMode::Auto;
+    RippleSchedulerLoad rippleSchedulerLoad_{};
+    NereidWaterBudget waterGovernorBudget_{};
+    bool rippleSchedulerAccepted_=false,rippleFeedbackEnabled_=false;
+    RippleFeedbackHistory rippleFeedback_{};
+    struct RippleFeedbackPending {uint64_t tag=0,epoch=0;RippleFeedbackKey key{};double cpuEncodeMs=0;};
+    std::vector<RippleFeedbackPending> rippleFeedbackPending_;
+    gfx::ComputeHandle rippleSelectionKernel_{};
+    struct RippleSelectionSlot {gfx::BufferHandle events{},rows{};gfx::TextureHandle source{},selected{};uint64_t fence=0;};
+    std::array<RippleSelectionSlot,NereidRippleAtlas::poolSlots> rippleSelectionSlots_{};
+    gfx::TextureHandle rippleSelectionTexture_{},rippleSelectionSource_{};
+    std::vector<uint8_t> rippleSelectionRows_;
+    bool mobileWaveLod_=false,mobileOpticsLod_=false;
+    NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;
@@ -2741,6 +2926,7 @@ private:
     uint32_t debugMainDrawId_ = 0;
     static float4 drawCallDebugColor(uint32_t drawId);
     int sceneW_ = 0, sceneH_ = 0;
+    uint64_t strataDiagnosticViewFrame_=0; // captured only by beginScene
     PostProcess* post_ = nullptr;      // set by render() when the hook is active, cleared by resolvePrisma()
     gfx::PassDesc postOut_;
     gfx::TextureHandle resolvedDepthSource_;
@@ -2749,6 +2935,10 @@ private:
     // trace tier
     bool traceWanted_ = true;
     bool ssrThisFrame_ = false;
+    bool nereidCaptureOnlyDiagnostic_=false;
+    bool nereidRangeCullingEnabled_=true;
+    bool nereidRangeBatchingEnabled_=true;
+    NereidCaptureControlStats nereidCaptureControlStats_{};
     // NEREID: only the selected water plane can sample this frame's planar RTT.
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;
@@ -2793,7 +2983,11 @@ private:
     bool hdrFrame_ = false;
     HeightField heightField_;
     struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };
-    std::vector<SceneTarget> sceneTargets_;   // one per view size (editor: Scene + Game views)
+    std::vector<SceneTarget> sceneTargets_;   // keyed by size and HDR, shared by sequential views
+    uint64_t sceneCaptureCacheBudget_=kSceneCaptureCacheBudget;
+    NereidWaveLodDecision captureDecision_{};
+    NereidCaptureTransferStats captureTransferStats_{};
+    bool captureTransferDisabled_=false,captureDemandDisabled_=false;
     gfx::TextureHandle sceneColor_, sceneDepth_;   // this frame's capture
     gfx::TextureHandle dummyDepth_, dummyHeight_;
     double graphEpoch_ = -1;
@@ -2915,6 +3109,7 @@ private:
     std::string materialScheme_ = "default";
     MaterialQuality matQuality_ = MaterialQuality::High;
     std::vector<ModelItem> modelItems_;
+    std::vector<std::shared_ptr<strata::StrataMetalRendererRequest>> strataMetalIcbRequests_;
     StrataPreviewStats strataPreviewStats_{};
     // Immutable rigid packet templates; views / shadows / depth are replayed
     // for the current camera. Stored items own no GPU or Model resources.
@@ -3113,6 +3308,18 @@ private:
     bool modelSubmissionMainEncoded_=false;
     macro::ScreenDemandCollector macroTileDemandCollector_;
     macro::SelectedOpaqueCommands macroSelectedCommands_;
+#if !defined(NDEBUG)
+    struct MarkupOpaqueRequest {
+        std::uint64_t epoch=0,world=0;
+        int width=0,height=0;
+        markup::PixelOwnerDomain domain=markup::PixelOwnerDomain::RuntimeEcs;
+    } markupOpaqueRequest_;
+    markup::OpaqueMetadataReadback::Ptr markupOpaqueResult_;
+    markup::FrameKey markupReactiveRequest_{};
+    std::shared_ptr<markup::ReactiveCoverage> markupReactiveResult_;
+    void captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h);
+    bool bindMarkupOpaqueModel(const macro::SelectedOpaqueCommand& command,std::uint32_t token);
+#endif
     MacroOpaqueTilePass macroOpaqueTilePass_;
     uint64_t macroOpaqueTileSampleBudget_=0;
     uint32_t macroOpaqueTileMaxJobs_=0;

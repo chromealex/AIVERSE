@@ -29,7 +29,70 @@ For editable solid models, start with `examples/modeling/volume-csg.json`. In St
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.
 
+## Forma-Pipe import
+
 For a trusted Forma-Pipe script, run `python3 tools/models/forma.py examples/modeling/stand.forma <project> --forma <forma-cli> --modeling <aiverse_modeling>`.
 Read `modeling_get {name:"stand"}`, check the material bindings in Studio Geometry dependencies and inspect the exported GLB.
 Keep the Pipe file. Reimport with `--replace-revision N` only to replace the entire source at its current revision.
 See `docs/modeling.md` for the pinned external tool, mesh and PBR limits, and recovery.
+
+## Optional Medical SDK
+
+Check the native modeling tool list for medical_viewer_preview and anatomy_atlas_preview
+before opening SDK panels. If absent, use the separate trusted package described in
+https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-sdk-plugin.md and restart the host. Never load a project-local binary.
+Generic modeling, timeline and time-series APIs remain available without the plugin.
+
+## 3D Inspector
+
+In Model source graph choose **Create inspector demo**, select Slide and play the sweep.
+Use `modeling_inspector_preview` with a source document or name, clip and time. Read the
+posed dimensions, marks and section geometry. Persist only document.inspector through
+revision-checked modeling_edit, never the sampled triangles. See docs/model-inspector.md
+and apps/studio-web/src/graphs/inspectorDemo.json. Run model_inspector and model_inspector_mcp.
+
+## Calibrated volumes
+
+Read https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-viewer.md, docs/volume-fields.md and https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-import.md.
+Open Modeling → Graph → Medical Viewer or use medical_viewer_preview in an
+open project. Start with the synthetic phantom and a shared LPS cursor.
+Use reviewed local inputs only. Keep the coverage mask with a difference map.
+Inspect proposed masks and residuals before accepting edits. Preserve the
+applied JSON and verify its fingerprint on reopen. Never infer anonymization
+of pixel content from stripped headers. After development run volume_blocks,
+volume_renderer, medical_import, volume_segmentation, volume_registration,
+volume_comparison and medical_viewer_mcp plus the Studio host workflow.
+
+## Anatomy Atlas
+
+In Modeling → Graph open Anatomy Atlas with a native project. Use
+`anatomy_atlas_preview` with `compact:true` for measurements or `render:false`
+for the index and lesson only. Return the previous document unchanged except
+for the desired edits. Search by query in Russian or English. Stable IDs
+survive LOD, layer hiding and isolation. Use model:true to inspect the
+VIVID-proportioned MotionWeave graph. Replay the events with ms, keep the
+whole document to resume. Submit the selected ID through submit, confirm
+the returned lesson stage and score. Use surfaces=true for the offline BodyParts3D
+pack. Read https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/tools/modeling/assets/NOTICE.md for attribution. Isolate at lod=0
+for detailed measurements. The training reference includes schematic guides. A synthetic XR ray check cannot establish headset readiness.
+See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/anatomy-atlas.md.
+
+## Rehab Lab (optional Medical SDK 1.2)
+
+Open Modeling → Graph → Rehab Lab or call anatomy_atlas_preview with rehab:{}. Replay the returned workbook with rehab:{workbook}. Use phase for duration-normalized comparison or elapsed for original timing. Review missing samples, angle and COM estimates separately from instrument channels. Keep exercise bounds supplied by the author. A stop is terminal for this run. Export only de-identified local workbooks. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-rehab.md and https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/tests/modeling/medical_motion.cpp.
+
+## Virtual Patient (optional Medical SDK 1.4)
+
+Open Modeling → Graph → Virtual Patient. Use anatomy_atlas_preview with patient:{} for a fictional case. Return patient.document with choose or fork. Use ticks and checkpoint to resume PULSE. NEURON references atlas structures. Use Character for VIVID project presets. Optional case.character references a local look by name with optional guid, look and face. Interview starts with a still. Show 3D patient uses the native VIVID viewport for a case saved with a compatible model. The talk cycle is approximate. Recompute scores from branches. Export only de-identified cases with permitted voice data. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-patient.md.
+
+## Soft Body Lab (optional Medical SDK 1.3)
+
+In Modeling → Graph open Soft Body Lab or request anatomy_atlas_preview with softBody:{}. Replay softBody.document, compareGpu on Metal, or supply anonymized packets. Use capture only on explicit request. Smartgloves track motion only. Never treat simulator channels as measured forces. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-soft-body.md.
+
+## Motion Lab (optional Medical SDK 1.1)
+
+In Modeling → Graph choose Motion Lab. Call anatomy_atlas_preview with motion:{} for a virtual session. Replay the returned session in motion.session. Set motion.render=false to omit avatar matrices, motion.exportSeries=true for AITS1 instrument channels. Only consume de-identified recordings. Inspect offsetUs, residualUs, missing joints and channel quality. Never substitute zero for an absent force or infer clinical loads. Save raw streams and settings together. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-motion.md and https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/tests/modeling/medical_motion.cpp.
+
+## Hospital Lab (optional Medical SDK 1.5)
+
+Use Modeling → Graph → Hospital Lab or anatomy_atlas_preview with hospital:{}. Reuse the returned document with action route, flow, compare (repeats) or capture (tick). The first three return projections of stable room IDs and synthetic arrival journals. Capture returns files as Base64 and metadata with COCO annotations. Check the source tick, viewProjectionRowMajor, ID image and depth before using joint visibility. Use synthetic examples only. Planning widths, scheduled transit, sampled tracks and VIVID reference figures are illustrative. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-hospital.md.

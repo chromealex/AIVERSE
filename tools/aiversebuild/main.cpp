@@ -62,6 +62,7 @@
 #include <iterator>
 #include <iostream>
 #include <map>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -80,6 +81,8 @@
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
 #include "tools/aiversebuild/ToolchainUtil.h"
+#include "tools/aiversebuild/SimModuleEvidence.h"
+#include "tools/aiversebuild/WebExceptions.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -106,6 +109,9 @@ constexpr char kPathSep = ':';
 struct Options {
     fs::path project, engine, out;
     std::string target, config = "Release", team;
+    std::string bridgeOrigin,bridgeBuild,bridgeProject; // nonsecret opt-in Debug identity
+    fs::path bridgeCa;      // --bridge-ca: local bridge CA (PEM) trusted by the Android Debug variant only
+    bool markup = false;    // --markup: Debug + the bridge profile written by tools/agent_bridge/run_bridge.py
     bool generateOnly = false;
     bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
     bool checkEngineModules = false;
@@ -212,6 +218,7 @@ void info(const std::string& s) { std::cout << "    " << s << std::endl; }
 [[noreturn]] void die(const std::string& s) { std::cout << "ОШИБКА: " << s << std::endl; std::exit(1); }
 
 using aiverse::build::quote;
+using aiverse::build::removeTree;
 
 int run(const std::string& cmd) {
     std::cout << "    $ " << cmd << std::endl;
@@ -808,6 +815,14 @@ const SimModule kSimModules[] = {
     {"commerce", "AIVERSE_GAME_WITH_COMMERCE", [](const Json& r) { return r["commerce"].isObject(); }, nullptr},
     {"careers", "AIVERSE_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},
     {"arsenal", "AIVERSE_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
+    {"progression", "AIVERSE_GAME_WITH_PROGRESSION", aiverse::build::progressionModuleUsed, nullptr},
+    {"direct-control", "AIVERSE_GAME_WITH_DIRECT_CONTROL", aiverse::build::directControlModuleUsed, nullptr},
+    {"raid", "AIVERSE_GAME_WITH_RAID", aiverse::build::raidModuleUsed, aiverse::build::raidMapModuleUsed},
+    {"driving", "AIVERSE_GAME_WITH_DRIVING", aiverse::build::drivingModuleUsed, aiverse::build::drivingMapModuleUsed},
+    {"user-scripts", "AIVERSE_GAME_WITH_USER_SCRIPTS", aiverse::game::userScriptsModuleUsed, aiverse::game::userScriptsModuleUsed},
+    {"computer-player", "AIVERSE_GAME_WITH_COMPUTER_PLAYER", nullptr, aiverse::build::builtinComputerModuleUsed},
+    {"actor-systems", "AIVERSE_GAME_WITH_ACTOR_SYSTEMS", nullptr, aiverse::build::actorSystemsModuleUsed},
+    {"voxel-systems", "AIVERSE_GAME_WITH_VOXEL_SYSTEMS", aiverse::build::voxelSystemsModuleUsed, nullptr},
     {"mapgen", "AIVERSE_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
         if (m["generate"].isObject()) return true;
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
@@ -821,23 +836,41 @@ constexpr size_t kSimModuleCount = sizeof(kSimModules) / sizeof(kSimModules[0]);
 // are skipped: they fail later with their own error.
 std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     std::array<bool, kSimModuleCount> used{};
+    auto keep = [&](const char* name) {
+        for(size_t i=0;i<kSimModuleCount;++i)
+            if(std::string(kSimModules[i].name)==name)used[i]=true;
+    };
+    // Incomplete data and native code cannot prove newly gated hosts or
+    // policies unused. Never prune those modules on missing evidence.
+    auto keepUnknown = [&] {
+        keep("computer-player");keep("actor-systems");
+        keep("voxel-systems");keep("progression");keep("direct-control");keep("user-scripts");keep("raid");keep("driving");
+    };
     auto checkRules = [&](const Json& r) {
+        if(!r.isObject()){keepUnknown();return;}
         for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inRules && kSimModules[i].inRules(r)) used[i] = true;
     };
     try {
         checkRules(aiverse::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), aiverse::fileReader()));
-    } catch (const std::exception&) {}
+    } catch (const std::exception&) {keepUnknown();}
     std::vector<fs::path> maps;
     for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.push_back(o.project / m.getStr("file"));
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.push_back(it->path());
+    if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepUnknown();
+    if(o.gameJson.getStr("module")=="actor")keep("actor-systems");
+    if(o.gameJson.getStr("module")=="voxel")keep("voxel-systems");
+    if(fs::exists(o.project / "native" / "CMakeLists.txt"))keepUnknown();
+    if(aiverse::game::userScriptsModuleUsed(o.gameJson)||fs::exists(o.project / "scripts"))keep("user-scripts");
     for (const auto& path : maps) {
         try {
             const Json m = Json::parseFile(path.string());
+            if(!m.isObject())keepUnknown();
             if (m["rules"].isObject()) checkRules(m["rules"]);
+            else if (!m["rules"].isNull()) keepUnknown();
             for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
-        } catch (const std::exception&) {}
+        } catch (const std::exception&) {keepUnknown();}
     }
     return used;
 }
@@ -857,7 +890,12 @@ std::string engineModuleVars(const Options& o) {
     const Json& perTarget = packaging["targets"][o.profile];
     const Json& modules = perTarget.has("engineModules") ? perTarget["engineModules"] : packaging["engineModules"];
     // A build folder reused after "module" changed must not keep the scene client.
-    if (modules.isNull()) return " -DAIVERSE_SCENE_CLIENT=OFF";
+    if (modules.isNull()) {
+        // A reused CMake cache must not retain an explicit previous module selection.
+        std::string flags = " -DAIVERSE_SCENE_CLIENT=OFF";
+        for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=ON";
+        return flags;
+    }
     if (!modules.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
     bool strata = false, autolod = false, vulkan = false, spine = false, gamepad = false, fx = false, fbx = false, legacyModels = false, obj = false, blp = false, city = false;
     std::array<bool, kSimModuleCount> sim{};
@@ -897,6 +935,10 @@ std::string engineModuleVars(const Options& o) {
     const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
     for (size_t i = 0; i < kSimModuleCount; ++i) {
         if (automatic) sim[i] = sim[i] || simUsed[i];
+        // Preserve older explicit module lists: maps that may require
+        // newly selectable host/AI policies keep those policies.
+        const std::string name=kSimModules[i].name;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control"||name=="user-scripts"||name=="raid"||name=="driving")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }
@@ -932,6 +974,13 @@ std::string engineModuleVars(const Options& o) {
            }();
 }
 
+std::string bridgeVars(const Options& o) {
+    // Always clear previously cached development identities when not enabled.
+    return " -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
+           " -DAIVERSE_BRIDGE_BUILD="+o.bridgeBuild+
+           " -DAIVERSE_BRIDGE_PROJECT="+o.bridgeProject;
+}
+
 std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, const fs::path& gen) {
     std::string s;
     s += " -DCMAKE_BUILD_TYPE=" + o.config;
@@ -945,7 +994,7 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DAIVERSE_GAME_BUILD=" + std::to_string(g.build);
     s += " -DAIVERSE_GAME_EXECUTABLE=" + g.exe;
     s += " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o);
+    s += engineModuleVars(o) + bridgeVars(o);
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
     return s;
@@ -1113,7 +1162,7 @@ void buildAndroid(const Game& g, Options& o) {
     // intermediate (hidden), and Builds/android gets only the APK
     fs::path out = o.out / "android", proj = o.generateOnly ? out / g.exe : tempDir(o) / "build" / "android" / g.exe;
     step("Android: генерация Gradle-проекта");
-    fs::remove_all(proj);
+    removeTree(proj);
     fs::path tpl = o.engine / "platform" / "android" / "template";
     fs::path sdk = androidSdk();
     std::string ndkLine, cmakeLine;
@@ -1129,7 +1178,7 @@ void buildAndroid(const Game& g, Options& o) {
     std::string orientation = g.orientation == "portrait" ? "sensorPortrait" : g.orientation == "any" ? "fullUser" : "sensorLandscape";
     aiverse::build::PluginSet plugins = pluginsFor(o, "android");
     const auto pluginText = aiverse::build::androidPlaceholders(plugins);
-    const std::string moduleArgs = engineModuleVars(o);
+    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o);
     std::string gradleModules;
     for (size_t start = 0; start < moduleArgs.size();) {
         while (start < moduleArgs.size() && moduleArgs[start] == ' ') ++start;
@@ -1171,6 +1220,29 @@ void buildAndroid(const Game& g, Options& o) {
         std::string sdkPath = sdk.generic_string();
         writeText(proj / "local.properties", "sdk.dir=" + sdkPath + "\n");
     }
+    if (!o.bridgeCa.empty()) {
+        // Agent Bridge on a LAN computer: trust its local CA in the Debug variant only (src/debug is not
+        // part of release). debug-overrides apply only to debuggable builds; system CAs stay trusted.
+        const fs::path dbg = proj / "app" / "src" / "debug";
+        copyFile(o.bridgeCa, dbg / "res" / "raw" / "aiverse_bridge_ca.pem");
+        writeText(dbg / "res" / "xml" / "aiverse_bridge_network.xml",
+                  "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                  "<!-- Generated by aiversebuild --bridge-ca: Debug only. Trusts the developer's local Agent Bridge CA. -->\n"
+                  "<network-security-config>\n"
+                  "    <debug-overrides>\n"
+                  "        <trust-anchors>\n"
+                  "            <certificates src=\"@raw/aiverse_bridge_ca\" />\n"
+                  "            <certificates src=\"system\" />\n"
+                  "        </trust-anchors>\n"
+                  "    </debug-overrides>\n"
+                  "</network-security-config>\n");
+        const fs::path manifest = dbg / "AndroidManifest.xml";
+        std::string m = readText(manifest);
+        const std::string tag = "<application>";
+        if (m.find(tag) == std::string::npos) die("Android debug manifest: <application> not found for --bridge-ca");
+        writeText(manifest, replaceAll(m, tag, "<application android:networkSecurityConfig=\"@xml/aiverse_bridge_network\">"));
+        info("Agent Bridge: local CA trusted by the Debug APK only (network security config debug-overrides)");
+    }
     writeText(proj / ".gitignore", ".gradle/\nbuild/\napp/build/\napp/.cxx/\nlocal.properties\n");
     info("Проект: " + proj.string() + "  (можно открыть в Android Studio)");
     if (o.generateOnly) return;
@@ -1179,10 +1251,10 @@ void buildAndroid(const Game& g, Options& o) {
     // no APK possible here: the Gradle project is then the result, so it moves into Builds/android
     auto keepProject = [&] {
         std::error_code ec;
-        fs::remove_all(out / g.exe, ec);
+        removeTree(out / g.exe, ec);
         fs::create_directories(out, ec);
         fs::rename(proj, out / g.exe, ec);
-        if (ec) { copyDir(proj, out / g.exe); fs::remove_all(proj, ec); }
+        if (ec) { copyDir(proj, out / g.exe); removeTree(proj, ec); }
         info("Проект: " + (out / g.exe).string() + "  (можно открыть в Android Studio)");
     };
     if (sdk.empty()) { info("APK не собран: нет Android SDK"); keepProject(); return; }
@@ -1223,6 +1295,11 @@ fs::path findEmcmake() {
 }
 
 void buildWeb(const Game& g, Options& o) {
+    // Resolve before touching generated output; always reset the cached mode.
+    std::string exceptionVars;
+    try { exceptionVars=aiverse::build::webExceptionCmakeVars(o.gameJson); }
+    catch (const std::exception& e) { die(e.what()); }
+    info("Web C++ exceptions: "+exceptionVars.substr(exceptionVars.find('=')+1));
     fs::path emcmake = findEmcmake();
     fs::path out = o.out / "web", bdir = tempDir(o) / "build" / "web";
     step("Web: иконки, PWA manifest, заставка");
@@ -1232,7 +1309,7 @@ void buildWeb(const Game& g, Options& o) {
     std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
     aiverse::build::PluginSet plugins = pluginsFor(o, "web");
     std::string pvar = " -DAIVERSE_PLUGINS_FILE=" + quote(aiverse::build::writePluginsCMake(plugins, bdir / "gen"));
-    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + packVar(o) + pvar);
+    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + packVar(o) + pvar);
     step("Web: сборка");
     mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
     fs::create_directories(out);
@@ -1303,9 +1380,9 @@ void buildWindows(const Game& g, Options& o) {
               "@echo off\r\nrem Requires Visual Studio 2022 (Desktop C++) and CMake.\r\n"
               "cmake -S . -B build -A x64 -DAIVERSE_CONTENT_DIR=%~dp0content -DAIVERSE_GAME_NAME=\"" + g.name + "\" -DAIVERSE_GAME_ID=" + g.id +
               " -DAIVERSE_GAME_EXECUTABLE=" + g.exe + packArg + " -DAIVERSE_GEN_DIR=%~dp0gen" +
-              (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + " || exit /b 1\r\n"
-              "cmake --build build --target aiverse_client --config Release || exit /b 1\r\n"
-              "echo Done: build\\Release\\" + g.exe + ".exe\r\n");
+              (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + bridgeVars(o) + " || exit /b 1\r\n"
+              "cmake --build build --target aiverse_client --config " + o.config + " || exit /b 1\r\n"
+              "echo Done: build\\" + o.config + "\\" + g.exe + ".exe\r\n");
     info("Исходники: " + src.string() + " — на Windows запустите build.bat.");
     info("Или установите кросс-компилятор: brew install mingw-w64");
 }
@@ -1331,6 +1408,8 @@ void buildLinux(const Game& g, Options& o) {
 void usage() {
     std::cout << "usage: aiversebuild --project <project dir or .aiverse> --target <macos|ios|android|web|windows|linux|all>\n"
                  "                [--engine <dir>] [--out <dir>] [--config Debug|Release] [--generate-only] [--team <AppleTeamID>] [--jobs N]\n"
+                 "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH [--bridge-ca CA.pem]] (Debug only)\n"
+                 "                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"
@@ -1384,6 +1463,11 @@ int main(int argc, char** argv) {
         else if (a == "--out") o.out = next();
         else if (a == "--target") o.target = next();
         else if (a == "--config") o.config = next();
+        else if (a == "--bridge-origin") o.bridgeOrigin = next();
+        else if (a == "--bridge-build") o.bridgeBuild = next();
+        else if (a == "--bridge-project") o.bridgeProject = next();
+        else if (a == "--bridge-ca") o.bridgeCa = next();
+        else if (a == "--markup") o.markup = true;
         else if (a == "--team") o.team = next();
         else if (a == "--jobs") { o.jobs = unsigned(std::atoi(next().c_str())); o.jobsGiven = true; }
         else if (a == "--generate-only") o.generateOnly = true;
@@ -1439,11 +1523,45 @@ int main(int argc, char** argv) {
     if (ec || !fs::exists(o.engine / "engine" / "core" / "Fixed.h")) die("папка движка не найдена: " + o.engine.string());
     if (o.out.empty()) o.out = o.project / "Builds";   // inside the project (like Unity); never packed
     o.out = fs::absolute(o.out);
+    if (o.markup) {
+        // MARKUP is a Debug-only development tool: never compiled into Release.
+        if (o.config != "Debug") die("--markup builds Debug only (MARKUP and the Agent Bridge are never in Release): add --config Debug");
+        fs::path home;
+        if (const char* h = std::getenv("AIVERSE_BRIDGE_HOME"); h && *h) home = h;
+#if defined(_WIN32)
+        else if (const char* u = std::getenv("USERPROFILE")) home = fs::path(u) / ".aiverse" / "agent-bridge";
+#else
+        else if (const char* u = std::getenv("HOME")) home = fs::path(u) / ".aiverse" / "agent-bridge";
+#endif
+        Json prof;
+        try { prof = Json::parseFile((home / "build.json").string()); }
+        catch (const std::exception&) { die("--markup: no Agent Bridge profile; start the bridge first (tools/agent_bridge/run_bridge.py start --project <game>)"); }
+        if (o.bridgeOrigin.empty()) o.bridgeOrigin = prof.getStr("origin");
+        if (o.bridgeBuild.empty()) o.bridgeBuild = prof.getStr("build");
+        if (o.bridgeProject.empty()) o.bridgeProject = prof.getStr("project");
+        if (o.bridgeCa.empty() && !prof.getStr("ca").empty()) o.bridgeCa = prof.getStr("ca");
+        std::cout << "  MARKUP: Debug build with Send to Agent via " << o.bridgeOrigin << std::endl;
+    }
+    if (!o.bridgeCa.empty()) {
+        std::error_code cec;
+        const auto size = fs::file_size(o.bridgeCa, cec);
+        if (cec || size == 0 || size > 16384 || o.bridgeOrigin.empty() ||
+            readText(o.bridgeCa).rfind("-----BEGIN CERTIFICATE-----", 0) != 0)
+            die("--bridge-ca: a PEM CA certificate (<=16 KiB) together with --bridge-origin is required");
+    }
+    if(!o.bridgeOrigin.empty()||!o.bridgeBuild.empty()||!o.bridgeProject.empty()) {
+        if(o.config!="Debug"||
+           o.bridgeOrigin.size()>253||
+           !std::regex_match(o.bridgeOrigin,std::regex("https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?"))||
+           !std::regex_match(o.bridgeBuild,std::regex("[0-9a-f]{40}"))||
+           !std::regex_match(o.bridgeProject,std::regex("[0-9a-f]{64}")))
+            die("Agent Bridge requires Debug, HTTPS origin, build SHA and project hash");
+    }
     if (o.config != "Debug" && o.config != "Release") die("--config должен быть Debug или Release");
     {   // intermediates moved to <out>/.temp: drop the old visible ones (caches written by earlier aiversebuild)
         std::error_code ec;
         for (const char* old : {"_build", "_pack", "_audio", "_estimate"})
-            if (fs::is_directory(o.out / old, ec)) { fs::remove_all(o.out / old, ec); std::cout << "  убран старый промежуточный каталог " << (o.out / old).string() << std::endl; }
+            if (fs::is_directory(o.out / old, ec)) { removeTree(o.out / old, ec); std::cout << "  убран старый промежуточный каталог " << (o.out / old).string() << std::endl; }
         fs::create_directories(tempDir(o), ec);
 #if defined(_WIN32)
         SetFileAttributesW(tempDir(o).wstring().c_str(), GetFileAttributesW(tempDir(o).wstring().c_str()) | FILE_ATTRIBUTE_HIDDEN);   // dot folders aren't hidden by Explorer

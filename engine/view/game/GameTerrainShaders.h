@@ -25,17 +25,19 @@
 //   tex18 height field of the drawn surface (16-bit, traced terrain shadows; Renderer3D::bindTrace)
 //   U3 + tex19 / tex20: baked terrain lightmap + shadow mask (Renderer3D::bindBakedTerrain, BakedShaders.h; agent-lightbake)
 #pragma once
+#include "../../render/WebShaderSource.h"
 #include "../../render/Shaders.h"
 #include "../../render/BakedShaders.h"
 #include "../../render/TerrainPbrShaders.h"
 #include "../../render/GiDynamicShaders.h"
+#include "../../render/StochasticTileSampling.h"
 
 namespace aiverse::game::shaders {
 
 #define AIVERSE_TERRAIN_GLSL_U0 \
     "layout(std140) uniform U0 { vec4 t_lod; vec4 t_mode; vec4 t_scale; vec4 t_cliff; vec4 t_fog; vec4 t_tint[4]; vec4 t_cliffTint; vec4 t_fogColor; vec4 t_fogGrid; vec4 t_detail; vec4 t_rock; vec4 t_blend; vec4 t_pbr; };\n"
 
-inline const char* kTerrainVS =
+AIVERSE_WEB_SHADER_SOURCE(kTerrainVS,
     AIVERSE_TERRAIN_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 uniform highp sampler2D tex2;
@@ -81,9 +83,9 @@ void main() {
     v_dyn = dyn;
     gl_Position = u_viewProj * vec4(p, 1.0);
 }
-)";
+)");
 
-inline const char* kTerrainFS =
+AIVERSE_WEB_SHADER_SOURCE(kTerrainFS,
     // Fallback for callers that omit the define: GLSL ES treats an undefined
     // identifier in #if as an error ("unexpected token after conditional expression").
     "#ifndef TERRAIN_GL_NORMAL_ATLAS\n#define TERRAIN_GL_NORMAL_ATLAS 0\n#endif\n"
@@ -97,6 +99,7 @@ inline const char* kTerrainFS =
     AIVERSE_GLSL_DYNAMIC_GI_AT("tex21")
     "#endif\n"
     AIVERSE_GLSL_TERRAIN_PBR
+    AIVERSE_STOCHASTIC_TILE_GLSL
     R"(
 uniform sampler2D tex4;
 uniform sampler2D tex5;
@@ -170,6 +173,65 @@ vec3 terrainLayerNormal(int layer, vec2 uv) { return unpackN(terrainLayerSample(
 #endif
 #endif
 
+#if TERRAIN_TIER >= 1
+// Splat layer reads. Layers flagged "stochastic" (bit i of t_pbr.z, High tier
+// only) use the shared sub-tile lattice (StochasticTileSampling.h): no
+// tile-period response. Same chart (uv, seed = layer) for albedo and normal.
+bool terrainLayerStochastic(int layer) {
+#if TERRAIN_TIER >= 2
+    return ((int(t_pbr.z+0.5)>>layer)&1)!=0;
+#else
+    return false;
+#endif
+}
+vec4 terrainSplatAlbedo(sampler2D t,int layer,vec2 uv,vec2 dx,vec2 dy) {
+#if TERRAIN_TIER >= 2
+    if(terrainLayerStochastic(layer)) {
+        AvStochasticChart c=avStochasticChart(ivec2(0),uv,max(length(dx),length(dy)),uint(layer));
+        vec4 v=vec4(0.0);
+        for(int i=0;i<3;++i)v+=c.weight[i]*textureGrad(t,c.uv[i],avStochasticTurn(dx,c.turn[i]),avStochasticTurn(dy,c.turn[i]));
+        return clamp(avStochasticResolve(c,v,textureLod(t,vec2(0.5),32.0)),0.0,1.0);
+    }
+#endif
+    return texture(t,uv);
+}
+#endif
+#if TERRAIN_TIER >= 2
+#if TERRAIN_GL_NORMAL_ATLAS
+vec4 terrainLayerSampleGrad(int layer,vec2 uv,vec2 dx,vec2 dy) {
+    float tileScale=t_blend.w;
+    float inset=(0.5-tileScale)*0.5;
+    vec2 quadrant=vec2(float(layer % 2),float(layer / 2))*0.5;
+    return textureGrad(tex9,quadrant+vec2(inset)+fract(uv)*tileScale,dx*tileScale,dy*tileScale);
+}
+#endif
+// xyz: unpacked tangent normal, w: roughness (packed PBR).
+vec4 terrainSplatNormal(sampler2D t,int layer,vec2 uv,vec2 dx,vec2 dy) {
+    if(terrainLayerStochastic(layer)) {
+        AvStochasticChart c=avStochasticChart(ivec2(0),uv,max(length(dx),length(dy)),uint(layer));
+        vec4 v=vec4(0.0);
+        for(int i=0;i<3;++i) {
+            vec2 sdx=avStochasticTurn(dx,c.turn[i]),sdy=avStochasticTurn(dy,c.turn[i]);
+#if TERRAIN_GL_NORMAL_ATLAS
+            vec4 r=terrainLayerSampleGrad(layer,c.uv[i],sdx,sdy);
+#else
+            vec4 r=textureGrad(t,c.uv[i],sdx,sdy);
+#endif
+            vec3 tn=unpackN(r);tn.xy=avStochasticNormalXY(tn.xy,c.turn[i]);
+            v+=c.weight[i]*vec4(tn,r.a);
+        }
+        v.xy*=c.gain;
+        return v;
+    }
+#if TERRAIN_GL_NORMAL_ATLAS
+    vec4 r=terrainLayerSample(layer,uv);
+#else
+    vec4 r=texture(t,uv);
+#endif
+    return vec4(unpackN(r),r.a);
+}
+#endif
+
 void main() {
     vec3 n = normalize(v_nrm);
     vec3 albedoS = v_col;
@@ -205,20 +267,21 @@ void main() {
 #endif
         w /= max(w.r + w.g + w.b + w.a, 0.0001);
         vec2 p = v_wpos.xz;
+        vec2 pdx = dFdx(p), pdy = dFdy(p);   // continuous gradients for stochastic layers
         vec3 s = vec3(0.0);
 #if TERRAIN_DETAIL
         // height-based blending: each layer's brightness acts as its height, the transition band keeps
         // the higher material (pebbles over sand) instead of a linear cross-fade
-        vec3 c0 = texture(tex5, p / t_scale.x).rgb * t_tint[0].rgb, c1 = texture(tex6, p / t_scale.y).rgb * t_tint[1].rgb;
-        vec3 c2 = texture(tex7, p / t_scale.z).rgb * t_tint[2].rgb, c3 = texture(tex8, p / t_scale.w).rgb * t_tint[3].rgb;
+        vec3 c0 = terrainSplatAlbedo(tex5,0,p / t_scale.x,pdx / t_scale.x,pdy / t_scale.x).rgb * t_tint[0].rgb, c1 = terrainSplatAlbedo(tex6,1,p / t_scale.y,pdx / t_scale.y,pdy / t_scale.y).rgb * t_tint[1].rgb;
+        vec3 c2 = terrainSplatAlbedo(tex7,2,p / t_scale.z,pdx / t_scale.z,pdy / t_scale.z).rgb * t_tint[2].rgb, c3 = terrainSplatAlbedo(tex8,3,p / t_scale.w,pdx / t_scale.w,pdy / t_scale.w).rgb * t_tint[3].rgb;
 #if TERRAIN_TIER >= 2
         // second, rotated sample at 1/3.7 scale against visible tiling
         mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
         vec2 q = rot * p / 3.7;
-        c0 = mix(c0, texture(tex5, q / t_scale.x).rgb * t_tint[0].rgb, 0.35);
-        c1 = mix(c1, texture(tex6, q / t_scale.y).rgb * t_tint[1].rgb, 0.35);
-        c2 = mix(c2, texture(tex7, q / t_scale.z).rgb * t_tint[2].rgb, 0.35);
-        c3 = mix(c3, texture(tex8, q / t_scale.w).rgb * t_tint[3].rgb, 0.35);
+        c0 = mix(c0, texture(tex5, q / t_scale.x).rgb * t_tint[0].rgb, terrainLayerStochastic(0) ? 0.0 : 0.35);
+        c1 = mix(c1, texture(tex6, q / t_scale.y).rgb * t_tint[1].rgb, terrainLayerStochastic(1) ? 0.0 : 0.35);
+        c2 = mix(c2, texture(tex7, q / t_scale.z).rgb * t_tint[2].rgb, terrainLayerStochastic(2) ? 0.0 : 0.35);
+        c3 = mix(c3, texture(tex8, q / t_scale.w).rgb * t_tint[3].rgb, terrainLayerStochastic(3) ? 0.0 : 0.35);
 #endif
         vec4 hb = w + t_blend.x * (vec4(dot(c0, vec3(0.33)), dot(c1, vec3(0.33)), dot(c2, vec3(0.33)), dot(c3, vec3(0.33))) - 0.5);
         float hm = max(max(hb.r, hb.g), max(hb.b, hb.a)) - 0.25 * (1.0 - 0.5 * t_blend.x);
@@ -227,54 +290,26 @@ void main() {
         w = mix(w, bw, t_blend.x);
         s = w.r * c0 + w.g * c1 + w.b * c2 + w.a * c3;
 #else
-        if (w.r > 0.002) s += w.r * texture(tex5, p / t_scale.x).rgb * t_tint[0].rgb;
-        if (w.g > 0.002) s += w.g * texture(tex6, p / t_scale.y).rgb * t_tint[1].rgb;
-        if (w.b > 0.002) s += w.b * texture(tex7, p / t_scale.z).rgb * t_tint[2].rgb;
-        if (w.a > 0.002) s += w.a * texture(tex8, p / t_scale.w).rgb * t_tint[3].rgb;
+        if (w.r > 0.002) s += w.r * terrainSplatAlbedo(tex5,0,p / t_scale.x,pdx / t_scale.x,pdy / t_scale.x).rgb * t_tint[0].rgb;
+        if (w.g > 0.002) s += w.g * terrainSplatAlbedo(tex6,1,p / t_scale.y,pdx / t_scale.y,pdy / t_scale.y).rgb * t_tint[1].rgb;
+        if (w.b > 0.002) s += w.b * terrainSplatAlbedo(tex7,2,p / t_scale.z,pdx / t_scale.z,pdy / t_scale.z).rgb * t_tint[2].rgb;
+        if (w.a > 0.002) s += w.a * terrainSplatAlbedo(tex8,3,p / t_scale.w,pdx / t_scale.w,pdy / t_scale.w).rgb * t_tint[3].rgb;
 #endif
 #if TERRAIN_TIER >= 2
         if (t_mode.z > 0.5) {
             vec3 tn = vec3(0.0, 0.0, 0.001);
-            if (w.r > 0.002) tn += w.r * mix(vec3(0.0, 0.0, 1.0), (
-#if TERRAIN_GL_NORMAL_ATLAS
-                terrainLayerNormal(0, p / t_scale.x)
-#else
-                unpackN(texture(tex9, p / t_scale.x))
-#endif
-                ), t_tint[0].w);
-            if (w.g > 0.002) tn += w.g * mix(vec3(0.0, 0.0, 1.0), (
-#if TERRAIN_GL_NORMAL_ATLAS
-                terrainLayerNormal(1, p / t_scale.y)
-#else
-                unpackN(texture(tex10, p / t_scale.y))
-#endif
-                ), t_tint[1].w);
-            if (w.b > 0.002) tn += w.b * mix(vec3(0.0, 0.0, 1.0), (
-#if TERRAIN_GL_NORMAL_ATLAS
-                terrainLayerNormal(2, p / t_scale.z)
-#else
-                unpackN(texture(tex11, p / t_scale.z))
-#endif
-                ), t_tint[2].w);
-            if (w.a > 0.002) tn += w.a * mix(vec3(0.0, 0.0, 1.0), (
-#if TERRAIN_GL_NORMAL_ATLAS
-                terrainLayerNormal(3, p / t_scale.w)
-#else
-                unpackN(texture(tex12, p / t_scale.w))
-#endif
-                ), t_tint[3].w);
+            if (w.r > 0.002) tn += w.r * mix(vec3(0.0, 0.0, 1.0), terrainSplatNormal(tex9,0,p / t_scale.x,pdx / t_scale.x,pdy / t_scale.x).xyz, t_tint[0].w);
+            if (w.g > 0.002) tn += w.g * mix(vec3(0.0, 0.0, 1.0), terrainSplatNormal(tex10,1,p / t_scale.y,pdx / t_scale.y,pdy / t_scale.y).xyz, t_tint[1].w);
+            if (w.b > 0.002) tn += w.b * mix(vec3(0.0, 0.0, 1.0), terrainSplatNormal(tex11,2,p / t_scale.z,pdx / t_scale.z,pdy / t_scale.z).xyz, t_tint[2].w);
+            if (w.a > 0.002) tn += w.a * mix(vec3(0.0, 0.0, 1.0), terrainSplatNormal(tex12,3,p / t_scale.w,pdx / t_scale.w,pdy / t_scale.w).xyz, t_tint[3].w);
             n = planarNormal(n, normalize(tn));
         }
 #endif
 
 #if TERRAIN_TIER >= 2
         if(t_pbr.x>0.5 && t_pbr.w>0.5) {
-            pbrAO=dot(w,vec4(texture(tex5,p/t_scale.x).a,texture(tex6,p/t_scale.y).a,texture(tex7,p/t_scale.z).a,texture(tex8,p/t_scale.w).a));
-#if TERRAIN_GL_NORMAL_ATLAS
-            vec4 roughs=vec4(terrainLayerSample(0,p/t_scale.x).a,terrainLayerSample(1,p/t_scale.y).a,terrainLayerSample(2,p/t_scale.z).a,terrainLayerSample(3,p/t_scale.w).a);
-#else
-            vec4 roughs=vec4(texture(tex9,p/t_scale.x).a,texture(tex10,p/t_scale.y).a,texture(tex11,p/t_scale.z).a,texture(tex12,p/t_scale.w).a);
-#endif
+            pbrAO=dot(w,vec4(terrainSplatAlbedo(tex5,0,p / t_scale.x,pdx / t_scale.x,pdy / t_scale.x).a,terrainSplatAlbedo(tex6,1,p / t_scale.y,pdx / t_scale.y,pdy / t_scale.y).a,terrainSplatAlbedo(tex7,2,p / t_scale.z,pdx / t_scale.z,pdy / t_scale.z).a,terrainSplatAlbedo(tex8,3,p / t_scale.w,pdx / t_scale.w,pdy / t_scale.w).a));
+            vec4 roughs=vec4(terrainSplatNormal(tex9,0,p / t_scale.x,pdx / t_scale.x,pdy / t_scale.x).w,terrainSplatNormal(tex10,1,p / t_scale.y,pdx / t_scale.y,pdy / t_scale.y).w,terrainSplatNormal(tex11,2,p / t_scale.z,pdx / t_scale.z,pdy / t_scale.z).w,terrainSplatNormal(tex12,3,p / t_scale.w,pdx / t_scale.w,pdy / t_scale.w).w);
             pbrRough=dot(w,mix(vec4(t_pbr.y),roughs,vec4(t_tint[0].w,t_tint[1].w,t_tint[2].w,t_tint[3].w)));
         }
 #endif
@@ -385,12 +420,17 @@ void main() {
     }
     o_color = vec4(outc, 1.0);
 }
-)";
+)");
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kTerrainMSL = "";
+#else
 inline const char* kTerrainMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct TU0 { float4 lod; float4 mode; float4 scale; float4 cliff; float4 fog; float4 tint[4]; float4 cliffTint; float4 fogColor; float4 fogGrid; float4 detail; float4 rock; float4 blend; float4 pbr; };\n"
     AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_TRACE AIVERSE_MSL_BAKED_TERRAIN AIVERSE_MSL_TERRAIN_PBR AIVERSE_MSL_DYNAMIC_GI
+    AIVERSE_STOCHASTIC_TILE_MSL
     R"(
 
 #if TERRAIN_TIER >= 1
@@ -462,6 +502,44 @@ static float3 planarNormal(float3 n, float3 tn) {
     return normalize(T * tn.x - B * tn.y + n * tn.z);
 }
 #endif
+#if TERRAIN_TIER >= 1
+// Splat layer reads; see the GLSL twin. mask = bits of stochastic layers (u.pbr.z).
+static bool terrainLayerStochastic(int layer,float mask) {
+#if TERRAIN_TIER >= 2
+    return ((int(mask+0.5)>>layer)&1)!=0;
+#else
+    return false;
+#endif
+}
+static float4 terrainSplatAlbedo(texture2d<float> t,sampler s,int layer,float mask,float2 uv,float2 dx,float2 dy) {
+#if TERRAIN_TIER >= 2
+    if(terrainLayerStochastic(layer,mask)) {
+        AvStochasticChart c=avStochasticChart(int2(0),uv,max(length(dx),length(dy)),uint(layer));
+        float4 v=float4(0.0);
+        for(int i=0;i<3;++i)v+=c.weight[i]*t.sample(s,c.uv[i],gradient2d(avStochasticTurn(dx,c.turn[i]),avStochasticTurn(dy,c.turn[i])));
+        return clamp(avStochasticResolve(c,v,t.sample(s,float2(0.5),level(32.0))),0.0,1.0);
+    }
+#endif
+    return t.sample(s,uv);
+}
+#endif
+#if TERRAIN_TIER >= 2
+static float4 terrainSplatNormal(texture2d<float> t,sampler s,int layer,float mask,float2 uv,float2 dx,float2 dy) {
+    if(terrainLayerStochastic(layer,mask)) {
+        AvStochasticChart c=avStochasticChart(int2(0),uv,max(length(dx),length(dy)),uint(layer));
+        float4 v=float4(0.0);
+        for(int i=0;i<3;++i) {
+            float4 r=t.sample(s,c.uv[i],gradient2d(avStochasticTurn(dx,c.turn[i]),avStochasticTurn(dy,c.turn[i])));
+            float3 tn=unpackN(r);tn.xy=avStochasticNormalXY(tn.xy,c.turn[i]);
+            v+=c.weight[i]*float4(tn,r.a);
+        }
+        v.xy*=c.gain;
+        return v;
+    }
+    float4 r=t.sample(s,uv);
+    return float4(unpackN(r),r.a);
+}
+#endif
 fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], constant U1& f [[buffer(2)]],
                         depth2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]],
                         constant LightU& l [[buffer(3)]], texture2d<float> tex1 [[texture(1)]], sampler s1 [[sampler(1)]],
@@ -509,11 +587,12 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
     geoN = n;
     float macroV = (dn.a - 0.5) * u.blend.y;
     float cavity = mix(1.0, 0.55 + 0.9 * dn.b, u.blend.z);
+)" R"(
     float rockW = smoothstep(u.cliff.z, u.cliff.w, 1.0 - n.y) * u.rock.w;
     albedoS = mix(albedoS, u.rock.rgb * (0.85 + 0.3 * dn.a), rockW);
     albedoS *= (1.0 + macroV) * cavity;
 #endif
-#if TERRAIN_TIER >= 1
+)" R"(#if TERRAIN_TIER >= 1
     if (u.mode.y > 0.5) {
 #if TERRAIN_DETAIL
         float4 w = tex17.sample(s16, in.wpos.xz * u.detail.xy + u.detail.zw, bias(outB));
@@ -522,17 +601,18 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
 #endif
         w /= max(w.r + w.g + w.b + w.a, 0.0001);
         float2 p = in.wpos.xz;
+        float2 pdx = dfdx(p), pdy = dfdy(p);
         float3 s = float3(0.0);
 #if TERRAIN_DETAIL
-        float3 c0 = tex5.sample(s5, p / u.scale.x).rgb * u.tint[0].rgb, c1 = tex6.sample(s6, p / u.scale.y).rgb * u.tint[1].rgb;
-        float3 c2 = tex7.sample(s7, p / u.scale.z).rgb * u.tint[2].rgb, c3 = tex8.sample(s8, p / u.scale.w).rgb * u.tint[3].rgb;
+        float3 c0 = terrainSplatAlbedo(tex5,s5,0,u.pbr.z,p / u.scale.x,pdx / u.scale.x,pdy / u.scale.x).rgb * u.tint[0].rgb, c1 = terrainSplatAlbedo(tex6,s6,1,u.pbr.z,p / u.scale.y,pdx / u.scale.y,pdy / u.scale.y).rgb * u.tint[1].rgb;
+        float3 c2 = terrainSplatAlbedo(tex7,s7,2,u.pbr.z,p / u.scale.z,pdx / u.scale.z,pdy / u.scale.z).rgb * u.tint[2].rgb, c3 = terrainSplatAlbedo(tex8,s8,3,u.pbr.z,p / u.scale.w,pdx / u.scale.w,pdy / u.scale.w).rgb * u.tint[3].rgb;
 #if TERRAIN_TIER >= 2
         float2x2 rot = float2x2(float2(0.8, 0.6), float2(-0.6, 0.8));
         float2 q2 = rot * p / 3.7;
-        c0 = mix(c0, tex5.sample(s5, q2 / u.scale.x).rgb * u.tint[0].rgb, 0.35);
-        c1 = mix(c1, tex6.sample(s6, q2 / u.scale.y).rgb * u.tint[1].rgb, 0.35);
-        c2 = mix(c2, tex7.sample(s7, q2 / u.scale.z).rgb * u.tint[2].rgb, 0.35);
-        c3 = mix(c3, tex8.sample(s8, q2 / u.scale.w).rgb * u.tint[3].rgb, 0.35);
+        c0 = mix(c0, tex5.sample(s5, q2 / u.scale.x).rgb * u.tint[0].rgb, terrainLayerStochastic(0,u.pbr.z) ? 0.0 : 0.35);
+        c1 = mix(c1, tex6.sample(s6, q2 / u.scale.y).rgb * u.tint[1].rgb, terrainLayerStochastic(1,u.pbr.z) ? 0.0 : 0.35);
+        c2 = mix(c2, tex7.sample(s7, q2 / u.scale.z).rgb * u.tint[2].rgb, terrainLayerStochastic(2,u.pbr.z) ? 0.0 : 0.35);
+        c3 = mix(c3, tex8.sample(s8, q2 / u.scale.w).rgb * u.tint[3].rgb, terrainLayerStochastic(3,u.pbr.z) ? 0.0 : 0.35);
 #endif
         float4 hb = w + u.blend.x * (float4(dot(c0, float3(0.33)), dot(c1, float3(0.33)), dot(c2, float3(0.33)), dot(c3, float3(0.33))) - 0.5);
         float hm = max(max(hb.r, hb.g), max(hb.b, hb.a)) - 0.25 * (1.0 - 0.5 * u.blend.x);
@@ -541,26 +621,26 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
         w = mix(w, bw4, u.blend.x);
         s = w.r * c0 + w.g * c1 + w.b * c2 + w.a * c3;
 #else
-        if (w.r > 0.002) s += w.r * tex5.sample(s5, p / u.scale.x).rgb * u.tint[0].rgb;
-        if (w.g > 0.002) s += w.g * tex6.sample(s6, p / u.scale.y).rgb * u.tint[1].rgb;
-        if (w.b > 0.002) s += w.b * tex7.sample(s7, p / u.scale.z).rgb * u.tint[2].rgb;
-        if (w.a > 0.002) s += w.a * tex8.sample(s8, p / u.scale.w).rgb * u.tint[3].rgb;
+        if (w.r > 0.002) s += w.r * terrainSplatAlbedo(tex5,s5,0,u.pbr.z,p / u.scale.x,pdx / u.scale.x,pdy / u.scale.x).rgb * u.tint[0].rgb;
+        if (w.g > 0.002) s += w.g * terrainSplatAlbedo(tex6,s6,1,u.pbr.z,p / u.scale.y,pdx / u.scale.y,pdy / u.scale.y).rgb * u.tint[1].rgb;
+        if (w.b > 0.002) s += w.b * terrainSplatAlbedo(tex7,s7,2,u.pbr.z,p / u.scale.z,pdx / u.scale.z,pdy / u.scale.z).rgb * u.tint[2].rgb;
+        if (w.a > 0.002) s += w.a * terrainSplatAlbedo(tex8,s8,3,u.pbr.z,p / u.scale.w,pdx / u.scale.w,pdy / u.scale.w).rgb * u.tint[3].rgb;
 #endif
 #if TERRAIN_TIER >= 2
         if (u.mode.z > 0.5) {
             float3 tn = float3(0.0, 0.0, 0.001);
-            if (w.r > 0.002) tn += w.r * mix(float3(0.0, 0.0, 1.0), unpackN(tex9.sample(s9, p / u.scale.x)), u.tint[0].w);
-            if (w.g > 0.002) tn += w.g * mix(float3(0.0, 0.0, 1.0), unpackN(tex10.sample(s10, p / u.scale.y)), u.tint[1].w);
-            if (w.b > 0.002) tn += w.b * mix(float3(0.0, 0.0, 1.0), unpackN(tex11.sample(s11, p / u.scale.z)), u.tint[2].w);
-            if (w.a > 0.002) tn += w.a * mix(float3(0.0, 0.0, 1.0), unpackN(tex12.sample(s12, p / u.scale.w)), u.tint[3].w);
+            if (w.r > 0.002) tn += w.r * mix(float3(0.0, 0.0, 1.0), terrainSplatNormal(tex9,s9,0,u.pbr.z,p / u.scale.x,pdx / u.scale.x,pdy / u.scale.x).xyz, u.tint[0].w);
+            if (w.g > 0.002) tn += w.g * mix(float3(0.0, 0.0, 1.0), terrainSplatNormal(tex10,s10,1,u.pbr.z,p / u.scale.y,pdx / u.scale.y,pdy / u.scale.y).xyz, u.tint[1].w);
+            if (w.b > 0.002) tn += w.b * mix(float3(0.0, 0.0, 1.0), terrainSplatNormal(tex11,s11,2,u.pbr.z,p / u.scale.z,pdx / u.scale.z,pdy / u.scale.z).xyz, u.tint[2].w);
+            if (w.a > 0.002) tn += w.a * mix(float3(0.0, 0.0, 1.0), terrainSplatNormal(tex12,s12,3,u.pbr.z,p / u.scale.w,pdx / u.scale.w,pdy / u.scale.w).xyz, u.tint[3].w);
             n = planarNormal(n, normalize(tn));
         }
 #endif
 
 #if TERRAIN_TIER >= 2
         if(u.pbr.x>0.5 && u.pbr.w>0.5) {
-            pbrAO=dot(w,float4(tex5.sample(s5,p/u.scale.x).a,tex6.sample(s6,p/u.scale.y).a,tex7.sample(s7,p/u.scale.z).a,tex8.sample(s8,p/u.scale.w).a));
-            float4 roughs=float4(tex9.sample(s9,p/u.scale.x).a,tex10.sample(s10,p/u.scale.y).a,tex11.sample(s11,p/u.scale.z).a,tex12.sample(s12,p/u.scale.w).a);
+            pbrAO=dot(w,float4(terrainSplatAlbedo(tex5,s5,0,u.pbr.z,p / u.scale.x,pdx / u.scale.x,pdy / u.scale.x).a,terrainSplatAlbedo(tex6,s6,1,u.pbr.z,p / u.scale.y,pdx / u.scale.y,pdy / u.scale.y).a,terrainSplatAlbedo(tex7,s7,2,u.pbr.z,p / u.scale.z,pdx / u.scale.z,pdy / u.scale.z).a,terrainSplatAlbedo(tex8,s8,3,u.pbr.z,p / u.scale.w,pdx / u.scale.w,pdy / u.scale.w).a));
+            float4 roughs=float4(terrainSplatNormal(tex9,s9,0,u.pbr.z,p / u.scale.x,pdx / u.scale.x,pdy / u.scale.x).w,terrainSplatNormal(tex10,s10,1,u.pbr.z,p / u.scale.y,pdx / u.scale.y,pdy / u.scale.y).w,terrainSplatNormal(tex11,s11,2,u.pbr.z,p / u.scale.z,pdx / u.scale.z,pdy / u.scale.z).w,terrainSplatNormal(tex12,s12,3,u.pbr.z,p / u.scale.w,pdx / u.scale.w,pdy / u.scale.w).w);
             pbrRough=dot(w,mix(float4(u.pbr.y),roughs,float4(u.tint[0].w,u.tint[1].w,u.tint[2].w,u.tint[3].w)));
         }
 #endif
@@ -665,5 +745,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
     return float4(outc, 1.0);
 }
 )";
+#endif
 
 } // namespace aiverse::game::shaders

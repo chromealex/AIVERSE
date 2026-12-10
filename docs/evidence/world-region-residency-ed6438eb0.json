@@ -1,0 +1,15 @@
+{
+  "sha": "ed6438eb0c0e4136db02084a5e596deb75df9bf7",
+  "argv": [
+    "ctest",
+    "--test-dir",
+    "$BUILD_ROOT/w1-regions",
+    "--no-tests=error",
+    "--output-on-failure",
+    "-R",
+    "^(world_persistence_mcp_stdio|actor_region_residency_test|actor_region_lifecycle_test|actor_region_position_test|actor_vehicle_region_group_test|actor_region_admission_test|region_cold_store_test|region_ecs_bridge_test|region_entity_ledger_test|vehicle_region_group_test|race_region_respawn_gate_test|region_dirty_queue_test|actor_navigation_stream_gate_test|authority_world_persistence|fps|world_streaming|world_async)$"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/world-region-residency-ed6438eb0.log.txt",
+  "sha256": "45a111a7da43684309a324bc74142cdd402e409b63e8627762cbc05391d39bb5"
+}

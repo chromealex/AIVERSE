@@ -78,3 +78,53 @@ void raceMode() {
     auto plain=map;plain.erase("race");auto free=simulation(rules,plain);
     CHECK(!fpsModule(*free).racing()&&!vehicles::VehicleRace::state(static_cast<const World&>(free->world())));
 }
+// V1 through the FPS host: typed cars collide with each other only with actor.vehicleCollisions (shared pair rule), a
+// suspended type pitches under throttle, map "surfaces" zones and colliders tagged "surface" change the grip / rolling
+// resistance under the wheels; twins stay bit-identical and a mid-run save restores into the same continuation.
+void vehicleContactsAndSurfaces(const std::string& root) {
+    auto types=Json::parseFile(root+"/../../libraries/mechanics/vehicles-sports/vehicles.json");
+    Json car=types["vehicles"][0];car.member("wheeled").set("suspension",Json::parse(R"({"stiffness":40000,"dampingMilli":4000000,"antiRoll":8000})"));
+    Json only=Json::object();Json list=Json::array();list.push(car);only.set("vehicles",list);
+    auto rulesFor=[&](bool collide){
+        auto r=Json::parse(R"({"actor":{"tickRate":20,"mode":"deathmatch","mechanics":{"enabled":true}}})");r.member("actor").set("vehicleTypes",only);
+        if(collide)r.member("actor").set("vehicleCollisions",Json::parse(R"({"restitution":0.1})"));return r;
+    };
+    const char* base=R"({"players":[{"team":1},{"team":2}],"spawns":[[-1.5,0.01,5],[1.5,0.01,35]],
+      "colliders":[{"id":1,"min":[-200,-2,-200],"max":[200,0,200]}],
+      "vehicles":[{"pos":[0,0.01,5],"type":1},{"pos":[0,0.01,35],"type":1,"yaw":0.5}]})";
+    struct Run { Fixed minGap, endGap, speedA, maxPitch; };
+    auto drive=[&](const Json& rules,const Json& map,bool both,int ticks){
+        auto sim=simulation(rules,map),twin=simulation(rules,map);uint32_t seq=0;Run out{1000_fx,{},{},{}};
+        auto send=[&](uint8_t slot,actor::Input i){i.sequence=++seq;i.viewTick=sim->tick();auto c=actor::command(slot,i);c.tick=sim->tick();sim->inject(c);twin->inject(c);};
+        auto step=[&]{sim->step();twin->step();CHECK(sim->checksum()==twin->checksum());};
+        actor::Input enter;enter.action=actor::Action::Interact;send(1,enter);send(2,enter);step();
+        CHECK(character(*sim,1).vehicle==vehiclesOf(*sim)[0].id&&character(*sim,2).vehicle==vehiclesOf(*sim)[1].id);
+        for(int i=0;i<ticks;++i){
+            actor::Input d;d.forward=1000;send(1,d);if(both)send(2,d);step();
+            auto v=vehiclesOf(*sim);out.minGap=fxMin(out.minGap,v[1].pos.z-v[0].pos.z);
+            sim->world().eachExistingConst<vehicles::VehicleDrive>([&](Entity,const vehicles::VehicleDrive& c){out.maxPitch=fxMax(out.maxPitch,fxAbs(lib::mechanics::vehicleBody(c.controller).pitch));});
+            if(i==ticks/2){auto bytes=sim->serialize();auto copy=simulation(rules,map);CHECK(copy->deserialize(bytes)&&copy->checksum()==sim->checksum());
+                auto all=[&](uint8_t slot,actor::Input e){e.sequence=++seq;e.viewTick=sim->tick();auto c=actor::command(slot,e);c.tick=sim->tick();sim->inject(c);twin->inject(c);copy->inject(c);};
+                for(int k=0;k<10;++k){actor::Input e;e.forward=1000;all(1,e);if(both)all(2,e);sim->step();twin->step();copy->step();}
+                CHECK(copy->checksum()==sim->checksum()&&twin->checksum()==sim->checksum());}
+        }
+        auto v=vehiclesOf(*sim);out.endGap=v[1].pos.z-v[0].pos.z;out.speedA=v[0].velocity.length();return out;
+    };
+    // Head-on: without the option the cars drive through each other (the old behaviour), with it they stop at their bodies.
+    auto ghost=drive(rulesFor(false),Json::parse(base),true,120);
+    auto solid=drive(rulesFor(true),Json::parse(base),true,120);
+    CHECK(ghost.endGap<Fixed{});
+    CHECK(solid.minGap>2_fx&&solid.endGap>2_fx);
+    CHECK(solid.maxPitch>Fixed{});                                           // the suspended body pitches (squat, dive, impact)
+    // Surfaces: the same 40 ticks of throttle on the plain map, under an "ice" zone and on a ground collider tagged "gravel".
+    auto plain=drive(rulesFor(false),Json::parse(base),false,40);
+    auto icy=Json::parse(base);icy.set("surfaces",Json::parse(R"([{"surface":"ice","min":[-200,-200],"max":[200,200]}])"));
+    auto gravel=Json::parse(base);gravel.member("colliders").at(0).set("surface",Json::string("gravel"));
+    auto onIce=drive(rulesFor(false),icy,false,40),onGravel=drive(rulesFor(false),gravel,false,40);
+    CHECK(plain.speedA>onGravel.speedA+1_fx&&onGravel.speedA>onIce.speedA);
+    // Data errors.
+    auto bad=Json::parse(base);bad.set("surfaces",Json::parse(R"([{"surface":"lava","min":[0,0],"max":[1,1]}])"));
+    try{simulation(rulesFor(false),bad);CHECK(false);}catch(const JsonError& e){CHECK(std::string(e.what()).find("actor map surfaces[0].surface: unknown surface 'lava'")!=std::string::npos);}
+    auto knob=rulesFor(false);knob.member("actor").set("vehicleCollisions",Json::parse(R"({"bounce":1})"));
+    try{simulation(knob,Json::parse(base));CHECK(false);}catch(const JsonError& e){CHECK(std::string(e.what()).find("actor.vehicleCollisions: unknown key 'bounce'")!=std::string::npos);}
+}

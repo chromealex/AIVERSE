@@ -17,6 +17,7 @@
 #include <utility>
 #include "../../platform/Platform.h"
 #include "GameTerrainShaders.h"
+#include "GameTerrainSamplerBudget.h"
 #include "GameTerrainSurface.h"
 #include "engine/render/RtScene.h"
 
@@ -25,6 +26,11 @@ namespace aiverse::game {
 using namespace render;
 
 namespace {
+int capTerrainTier(const gfx::Device* dev, int tier, bool detail) {
+    return dev && dev->info().backend == gfx::Backend::GLES3
+        ? terrainGlesSamplerTier(tier, dev->hardwareFragmentSamplerLimit(), detail)
+        : tier;
+}
 constexpr int kChunk = 32;
 constexpr int kApron = 12;
 constexpr int kMaxLod = 5;            // steps 1, 2, 4, 8, 16 cells
@@ -218,6 +224,8 @@ void TerrainRenderer::shutdown(gfx::Device& dev) {
     retiredMeshes_.retireBuffer(dev,water_.ib);
     water_={};
     nereidWater_.reset();
+    authoredWater_.reset();
+    authoredWaterHash_=0;
     if(!retiredMeshes_.completeForShutdown(dev))
         throw std::runtime_error("TerrainRenderer: pending GPU mesh retirement could not reach idle");
     for (auto t : {cellTex_, dynTex_, splatTex_, visionTex_, detailNrmTex_, detailSplatTex_, white_, flatN_, gray_, heightField_.tex}) if (t.valid()) dev.destroyTexture(t);
@@ -422,6 +430,8 @@ std::shared_ptr<TerrainRenderer::PreparedMap> TerrainRenderer::prepareMap(
     staged.gpuDeviceLease_=gpuDeviceLease_;
     staged.rules_=rules_;
     staged.look_=look_;
+    staged.authoredWater_=authoredWater_;
+    staged.authoredWaterHash_=authoredWaterHash_;
     staged.mapSurfaceEnabled_=mapSurfaceEnabled_;
     staged.materialLayer_=materialLayer_;
     staged.hasFileDetail_=hasFileDetail_;
@@ -568,6 +578,7 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
     Hasher gh;
     gh.add(uint64_t(g.w)); gh.add(uint64_t(g.h)); gh.add(uint64_t(heightfield_)); gh.add(uint64_t(detail ? 99 : lodLevels_));
     uint32_t lhBits; std::memcpy(&lhBits, &lh_, 4); gh.add(lhBits);
+    if (authoredWater_) gh.add(authoredWaterHash_);
     bool all = gh.h != globalHash_ || !built_;
     // Detail rebuilds are staged as one visual publication. The old CPU
     // surface, normal/splat images, coarse LOD meshes and water remain live
@@ -615,6 +626,8 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
         try {
             staged.rules_=rules_;
             staged.look_=look_;
+            staged.authoredWater_=authoredWater_;
+            staged.authoredWaterHash_=authoredWaterHash_;
             staged.lh_=lh_;
             staged.heightfield_=heightfield_;
             staged.lodLevels_=lodLevels_;
@@ -744,6 +757,8 @@ bool TerrainRenderer::buildInternal(gfx::Device& dev,
         try {
             staged.rules_=rules_;
             staged.look_=look_;
+            staged.authoredWater_=authoredWater_;
+            staged.authoredWaterHash_=authoredWaterHash_;
             staged.materialLayer_=materialLayer_;
             staged.lh_=lh_;
             staged.heightfield_=heightfield_;
@@ -1234,12 +1249,29 @@ LegacyWaterLayout TerrainRenderer::legacyWaterLayout(const MapGrid& g, bool flat
         [&](int x, int z) { return terrain::gridCorner(g, lh_, x, z, flatDig); });
 }
 
+void TerrainRenderer::setMapWater(const Json& map) {
+    std::shared_ptr<const Json> next;
+    Hasher hash;
+    try {
+        if (auto root=authoredTerrainWater(map)) {
+            for (unsigned char byte:root->dump()) hash.add(byte);
+            next=std::make_shared<const Json>(std::move(*root));
+        }
+    } catch (const std::exception& e) {
+        std::fprintf(stderr,"[water] Invalid authored surfaces, using cell layout: %s\n",e.what());
+    }
+    if (!next && !authoredWater_) return;
+    authoredWater_=std::move(next);
+    authoredWaterHash_=authoredWater_?hash.h:0;
+    ++publicationRevision_;
+}
+
 TerrainLook::WaterRenderer TerrainRenderer::waterRenderer() const {
     if (const char* forced = std::getenv("AIVERSE_WATER_RENDERER")) {
         if (std::strcmp(forced, "nereid") == 0) return TerrainLook::WaterRenderer::Nereid;
         if (std::strcmp(forced, "legacy") == 0) return TerrainLook::WaterRenderer::Legacy;
     }
-    return look_.waterRenderer;
+    return authoredWater_ ? TerrainLook::WaterRenderer::Nereid : look_.waterRenderer;
 }
 
 float TerrainRenderer::waterGroundAt(const MapGrid& g, float x, float z) const {
@@ -1261,6 +1293,12 @@ void TerrainRenderer::buildWater(gfx::Device& dev, const MapGrid& g, bool flatDi
         hasWater_=has;
         waterSheet_=sheet;
     };
+    if (authoredWater_ && waterRenderer()==TerrainLook::WaterRenderer::Nereid) {
+        nereidWater_=authoredWater_;
+        nereidWaterStatus_.clear();
+        publish({},false,false);
+        return;
+    }
     const LegacyWaterLayout layout = legacyWaterLayout(g, flatDig);
     const bool nextWaterSheet = layout.sheet;
     nereidWater_.reset();
@@ -1442,29 +1480,29 @@ void TerrainRenderer::updateVision(gfx::Device& dev, const std::vector<uint8_t>&
 // ------------------------------------------------------------------ draw
 
 int TerrainRenderer::tierFor0() const {
-    if (const char* e = std::getenv("AIVERSE_TERRAIN")) { std::string v = e; return v == "low" ? 0 : v == "medium" ? 1 : 2; }
+    if (const char* e = std::getenv("AIVERSE_TERRAIN")) { std::string v = e; return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_); }
     if (!dev_) return 2;
     const MaterialQuality q = Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice());
-    return q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2;
+    return capTerrainTier(dev_, q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2, detailOn_);
 }
 
 int TerrainRenderer::tierFor(const Renderer3D& r) const {
     if (const char* e = std::getenv("AIVERSE_TERRAIN")) {
         std::string v = e;
-        return v == "low" ? 0 : v == "medium" ? 1 : 2;
+        return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_);
     }
     // the renderer's model material tier, capped by the device default (weak Mali / Adreno / PowerVR
     // get vertex colours, other phones splat without normal maps) - one quality switch for both
     auto tier = [](MaterialQuality q) { return q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2; };
     const int deviceTier = dev_ ? tier(Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice())) : 2;
-    return std::min(tier(r.materialQuality()), deviceTier);
+    return capTerrainTier(dev_, std::min(tier(r.materialQuality()), deviceTier), detailOn_);
 }
 
 gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, bool dynamicGi, bool compactGi) {
     if(compactGi && (!dynamicGi || variant!=0 ||
          dev.info().backend!=gfx::Backend::GLES3))return {};
     const int dbase = variant >= 3 ? 3 : 0;
-    for (int tier = variant - dbase; tier >= 0; --tier) {
+    for (int tier = capTerrainTier(&dev, variant - dbase, dbase != 0); tier >= 0; --tier) {
         const int slot = compactGi ? 12 : (dynamicGi ? 6 : 0) + dbase + tier;
         if (pipes_[slot].valid()) return pipes_[slot];
         if (shaderFailed_[slot]) continue;
@@ -1729,10 +1767,21 @@ TerrainRenderer::prepareFrameVisible(
             sd.requireLinkedProgram=true;
             pending->shader_=dev_->createShader(sd);
             if(!pending->shader_.valid()) {
-                // A link rejection is deterministic for this device and variant.
-                // Leave allocation/context failures retryable.
+                // Every backend: name the variant and the compiler log before
+                // falling back (the owner throws when no tier is left).
+                const std::string& err=dev_->lastError();
+                std::fprintf(stderr,"[terrain] staged tier %d%s shader: %s\n",tier,
+                             detailOn_?" detail":"",err.c_str());
+                // A link rejection, or a compile rejection with a log, is deterministic
+                // for this device and variant: stop rebuilding (and printing) it every
+                // frame. Leave allocation/context failures (no log) retryable.
+                const auto rejected=[&err](const char* prefix,bool needLog) {
+                    const size_t n=std::char_traits<char>::length(prefix);
+                    return err.rfind(prefix,0)==0 && (!needLog || err.size()>n);
+                };
                 if(dev_->info().backend==gfx::Backend::GLES3 &&
-                   dev_->lastError().rfind("link: ",0)==0)
+                   (rejected("link: ",false) || rejected("vertex shader: ",true) ||
+                    rejected("fragment shader: ",true)))
                     shaderFailed_[slot]=true;
                 continue;
             }
@@ -2124,6 +2173,8 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         u.scale[i] = L ? L->scale : 4.0f;
         u.tint[i][0] = L ? L->tint.x : 1; u.tint[i][1] = L ? L->tint.y : 1; u.tint[i][2] = L ? L->tint.z : 1;
         u.tint[i][3] = layerNrm_[i].valid() ? 1.0f : 0.0f;
+        // High tier only: Medium/Low keep one fetch per layer (mobile budget).
+        if (L && L->stochastic && effectiveTier >= 2) u.pbr[2] += float(1 << i);
     }
     u.cliff[0] = look_.cliffScale; u.cliff[1] = look_.splatStrength;
     u.cliff[2] = cliffTex_.valid() ? look_.slopeStart : 2.0f; u.cliff[3] = cliffTex_.valid() ? look_.slopeEnd : 3.0f; // no cliff texture: never

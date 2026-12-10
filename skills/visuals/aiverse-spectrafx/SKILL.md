@@ -25,6 +25,13 @@ optionally `fx_graph_bake`. Invalid edits must leave the published graph intact.
 Display-space effects use CPU presentation; GPU admission reports the reason,
 and RequireGpu must reject rather than silently change the authored blend.
 Do not infer GPU simulation parity from a successful graph compile.
+In native Studio every `fx_graph_*` result also carries the Scene runtime status:
+`sceneErrors` (`{effect: error}`), `sceneError` (general) and `effectSceneError`
+for the requested `name`. A graph that validates can still fail in the Scene
+(definition, admission, shader/pipeline compile, HDR draw); check these fields
+after the next frame (e.g. call `fx_graph_get` again) before claiming it renders.
+The same errors appear in the Console (source `spectrafx`) and as the read-only
+"Runtime error" field of the VFX Renderer inspector.
 
 Example: `demos/material-effects`. Actual Metal/WebGL captures and the v1/v2
 MCP validate/save/bake/reopen/rejection evidence are under
@@ -2086,3 +2093,258 @@ Only animated/varied crystal emitters allocate one nearest, linear RGBA8 identit
 The updated `examples/spectrafx/crystals/snowflake.gpu.json` enables variation .9, 2.5 nominal turns per lifetime, seed 42 and four-ray AA. Authors can disable AA for dense effects. Existing GPU-emitter JSON v1 and shared-pool admission validate the new fields; typed Studio controls remain pending. Still unlit alpha/additive presentation, not physical ice scattering, rigid-body dynamics, accumulation, or exact per-sample occlusion.
 
 Verification: standalone Clang C++17 compiled the exact repository `SpectraFxCrystalIdentity.h` (blob c2baad5db021a78521861586d5ece94cd9c20ce1) with strict warnings; 1,000,000 sequential and mixed ID round trips, deterministic range/hash and wrap checks PASS. 18 source/JSON checks PASS. Authored `spectrafx_contract` and `spectrafx_metal_rhi` regressions for variation, birth recycling, sorting, same-frame CPU-twin opposite-view repacks, silhouette tumble and AA/LOD. Full engine compile, CTest, shader compilation, physical Metal/Vulkan, Studio, catalog, visual and performance acceptance NOT RUN. See `docs/handoffs/macro-stage20h2-crystal-identity-2026-12-01.md`.
+
+## Functional volumes — Stage 3R adaptive quality (2026-12-05)
+
+Use the existing genre-neutral SpectraFX functional field and shared HDR volume
+renderer; do not introduce a second gas solver or renderer. The native
+`functional::Definition` supports time-addressed parts, optional local/global
+masks, `PartShape::IsoFront`, `BranchSheet`, `Plume`, shared transport and grey
+absorption/scattering. `examples::fireNetwork()` is a compact reference preset,
+not an accepted photorealistic effect. See `docs/spectrafx-functional-volumes.md`
+for the staged API and limitations.
+
+Use `volume::RenderSettings::adaptiveHotWeight=4` to opt in to fixed-bin ray
+scheduling, `screenQuality=ScreenQualityPolicy::mobile()` for an explicit
+mobile budget, and `screenQuality.continuous=true` only if measured cost permits
+adjacent-tier blending (up to two field evaluations). For timing adaptation,
+set `timingQuality.enabled=true`, `timingQuality.targetMs` to the intended GPU
+volume-compute scope budget (default 2 ms), and a unique stable nonzero
+`timingQualityKey` per effect/view. Keep distinct caller-owned screen quality
+hysteresis states. Call `releaseTimingQuality(key)` on the render owner
+outside an active draw when a view/effect is retired or reset; shutdown cancels
+all owned tickets. `timingQualityStats(key)` is an optional borrowed diagnostic
+valid until reset/release. Maximum eight tracked contexts per renderer, one
+outstanding scope each. Unsupported scope timers or exhausted slots do not
+fabricate timings or block rendering. Completed and fresh samples only;
+hysteretic down/up control never exceeds screen or authored ceilings, and
+does not guarantee target milliseconds. Whole-frame timing is not used as
+isolated pass time. Native GPU parity, timing availability, scene/Studio
+integration and A05s measurement remain NOT RUN. Standalone controller/router
+contract test with fake backend: 8126 assertions PASS. Native fixture source
+registered, not executed. See Stage 3R handoff; do not claim readiness.
+
+## Functional volumes — Stage 3S filtered continuous LOD (2026-12-05)
+
+`RenderSettings::filteredContinuousLod=true` opts into one field traversal
+for fractional LOD >=1 (continuous screen policy still needs to be enabled).
+The original two-tier optical interpolation remains the default/reference and
+is used below level 1 even when filtered mode is enabled. Experimental
+`filteredFirstTransition=true` together with filteredContinuousLod enables
+the approximation at all levels; do not enable by default. Fractional
+amplitudes activate noise octaves, transport, morphological deformation
+and higher-tier parts smoothly. CPU `Field::sampleFiltered` and
+`marchContinuous(...,light,true)` expose the approximation. Integer tiers
+share a single path. Conservative upper-tier bounds remain in force;
+existing 128-byte part stride, header mask bits 0..15 plus opt-in bit16.
+No new GPU buffers or duplicate renderer. Continuous morphology is not
+equivalent to optical crossfade, particularly at .5; normalized velocity
+need not interpolate continuously as a new support appears. Standalone
+473386 checks passed, CPU field sampling median approximately 1.93x
+faster at 1.5, 1.90x at 2.5. Native shader compilation, GPU performance,
+Studio and Android A05s NOT RUN. See Stage 3S handoff for exact metrics.
+
+## Functional volumes — Stage 3T spatial function culling (2026-12-05)
+
+Set `RenderSettings::spatialFunctionCulling=true` to opt into conservative
+packed-part 4x4x4 spatial masks. The default is disabled. Normal admission
+requires at least 24 active packed functions and mean cell occupancy <=50%
+of the active count (heuristic, not a measured GPU cost threshold). Set
+`forceSpatialFunctionCulling=true` together with spatialFunctionCulling for
+A/B diagnostics only. Indexed evaluation is after shared transport and
+hybrid backtrace, retaining original accumulation order, masks and exact
+normalized bounds tests. Uncertain/out-of-grid lookup uses full traversal.
+One 1,056-byte table is appended to the existing part buffer when active;
+persistent slot capacity grows by 1,056 bytes (3,168 across three slots).
+Part stride stays 128 bytes; no extra buffer binding, voxel field or texture.
+Standalone CPU contracts: 2,023,611 assertions PASS. CPU diagnostic with
+per-cell subsets: 1,043,786 optical comparisons exact and display bytes
+identical for one fireNetwork camera/time. CPU broad-phase microbenchmarks
+show improvement for sparse64 (~3.4x) and regressions for fire13/dense64;
+do not infer GPU timing or mobile FPS. Native GPU shader compile/execution,
+hybrid optical parity, scene/Studio, Android A05s and skill catalog NOT RUN.
+See Stage 3T handoff. Preserve optional fallback until actual GPU validation.
+
+## Functional volumes — Stage 3U multi-effect batch (2026-12-05)
+
+Use `GpuVolumeRenderer::drawFunctionalBatch` with an array of
+`functional::BatchSource{&definition, seconds, detailLevel, filtered}`.
+Definitions are borrowed only during submission; packets own resolved values.
+Limits: 8 sources, 128 active packed parts, 64 packed masks total. Reject
+invalid or excessive requests atomically; no silently dropped active effects.
+Each source retains its independent time, transport, soot controls, masks and
+LOD. The shared material, lights and RenderSettings define one HDR ray
+integral, with effect bounds rejection and optional adaptiveHotWeight ray
+bins. Shared GPU scope feedback can lower primary/shadow budgets but not
+individual source LOD. Use a distinct timingQualityKey for the batch.
+Batch path currently rejects enabled screenQuality, spatialFunctionCulling
+and global filtered LOD flags; choose LOD/filter explicitly in BatchSource.
+No scene tile grid, per-source spatial table, mixed gas/functional batch,
+automatic per-effect quality or scene/Studio integration yet. Existing
+single Functional/Hybrid/Grid paths retained. Separate lazily allocated
+fence-gated batch slots, no additional shader resource binding.
+CPU reference BatchField sums independent field coefficients before ray
+integration; it uses common full-detail shadow samples, not the existing
+single-field CPU shadow-tier cap. Standalone 44608 assertions PASS, actual
+CPU previews compare 3-effect shared and independent composition. Native
+Metal/Vulkan source compilation and execution, GPU timing, GLES/A05s,
+skill catalog and full CTest NOT RUN; no FPS or production readiness claim.
+
+## Functional volumes — Stage 3V batch screen tiles (2026-12-05)
+
+Set `RenderSettings::batchTileCulling=true` to opt into camera-local
+16x16 normalized screen tiles for drawFunctionalBatch. Each tile has an
+8-bit compacted source mask, packed as 64 float4 rows (1024 bytes)
+appended to the batch part buffer. Existing source/part/mask limits
+remain 8/128/64. Conservative projected directory boxes with guard
+bands; uncertain projections include all tiles, ill-conditioned
+inverse disables tile culling. Primary field evaluation alone uses
+the tile mask; shadow and receiver paths retain all sources, receiver
+shadow processing precedes empty-tile early-out. Original ray-bin
+schedule is unchanged for nonempty tiles. No new resource binding.
+Batch slot capacity 21536 bytes, max three slots (64608 bytes), excluding
+HDR/RHI overhead.
+
+Stage 3V supersedes Stage 3U's rejection of enabled screenQuality:
+batch accepts the existing screen policy for stateless per-source LOD
+selection, never exceeds each authored BatchSource level. Shared step
+and shadow caps use maximum selected per-source request, optionally
+reduced by the existing batch timing governor. Caller must leave
+screenQualityState null; no per-source history yet. Explicit source
+filter flag retained. Global filtered LOD flags and spatialFunctionCulling
+still rejected for batch. Do not equate source visits with GPU FPS.
+CPU tests 256562 new assertions and 44608 previous batch assertions PASS.
+6-effect 144x96 CPU A/B with 96 steps and 2 shadow taps had exact
+radiance/alpha and identical display bytes; source visits fell 72.46%
+in that diagnostic. Native shader compilation/device pixels, GPU
+timing, scene/Studio, GLES/A05s and skill catalog NOT RUN.
+
+## Functional volumes — Stage 3W scene scheduler (2026-12-05)
+
+Use the existing SceneVolumeWorld rather than a second scene renderer.
+Native hosts can call ClientFx/StudioSpectraSources::registerFunctionalVolume
+(name, functional::SceneFunctionalAsset{definition,priority,level,filtered})
+before collecting visible SpectraSource rows. Use a distinct authored name;
+registered names take precedence over graph loading. Functional definitions
+are native-only in this stage; named graph parameter overrides are not
+supported. No project JSON loader, graph node or inspector authoring yet.
+Native registry definitions persist across source snapshot clear/reset;
+unregister explicitly for a retired definition. Snapshot identity/revision
+and effect name preserve/restart presentation age; hide/detach removes
+the instance. Translation and uniform scale only, no rotation.
+SceneFunctionalScheduler is render-owner-thread only, supports up to 4096
+visible snapshot sources and 256 native definitions; invalid/oversized
+snapshots clear entries fail-closed. It caches active bounds in 32-unit
+world cells until sync or positive tick, ranks visible bounds first by
+priority, projected coverage/extent and distance, then reserves space
+for offscreen candidates if available. Maximum 8 admitted effects,
+128 parts and 64 masks per camera; deferred sources are retained and age
+normally but contribute neither density nor shadows in that camera.
+Admission can starve low-priority sources; no fairness guarantee.
+Per-source stateless screen LOD, shared primary/shadow cap; optional
+timing feedback uses caller-owned stable key, batchMinPrimarySteps
+preserves the floor. Optional tile masks and ray bins via shared settings.
+Functional batch is composed after existing gas volumes and before
+depth-aware particles, so gas/functional overlap remains approximate.
+No implicit LENS secondary-camera callback wiring. Diagnostic stats
+represent last composed view. Existing client flat-map and Medium+
+admission gates and Studio flat-map gate retained.
+Standalone CPU: 64 scheduler and 301170 batch/tile assertions PASS,
+4096-source two-camera preview, independent sets of 8. Native host/GPU
+build, actual ECS rendering, shaders, skill catalog and A05s NOT RUN.
+
+## Functional volumes — Stage 3X asset/graph authoring (2026-12-05)
+
+Use `functional::readFunctionalAsset` / `writeFunctionalAsset` for
+aiverse.spectrafx.functional-volume v1: root format/version/asset, asset
+contains definition, priority, level, filtered. Definition contains parts
+(max64), masks (max16), transform, temporal envelope and transport; all
+authored fields preserved, named shapes, strict unknown/duplicate/type/
+range/reference validation, atomic candidate replacement. The existing
+Json parser allows comments and trailing commas; this codec validates
+numeric token grammar and uses round-trip float precision, not Fixed.
+Use `functional::writeFunctionalGraph` / `compileFunctionalGraph` for
+pure Graph v2 with one FunctionalVolumeOutput node holding the asset
+as properties, no links and exactly one output. Mixed gas/particle
+graphs and named overrides rejected; legacy particle bake rejects output.
+`fx_graph_edit` action newFunctional with preset fire/smoke/explosion/
+fog/cloud/magic creates editable graph; existing setProperty/draft/set
+routes and catalog support the node. Specialized part/mask/timeline
+visual inspector and web UI controls still pending.
+Client and Studio load registered native name first, then
+fx/functional/<name>.functional.json or fx/graphs/<name>.vfx.json
+on first use (512 KiB limit); file cache clears per match/project reset,
+no hot reload or package closure guarantee. Existing SpectraSource
+identity/pose/quality rules remain. Native Studio preview uses shared
+HDR batch renderer, existing timeline with authored time, play/pause/
+step/seek/restart/clear; no simulation checkpoints or parameter overrides.
+Preview uses shared material/settings, no separate GPU engine.
+Six native starting definitions in SpectraFunctionalPresets.h, existing
+fire example aliases them. Export/CPU preview examples available.
+Standalone exact JSON parser + minimal dependency subset: 1262504 new
+assertions PASS; six serialized-graph CPU previews. 301234 scene/batch/
+tile regression assertions PASS. Native client/Studio build, web inspector,
+GPU shader compile/device pixels, Android A05s, skill catalog NOT RUN.
+Do not claim production or photorealistic acceptance.
+
+## Functional volumes — Stage 3Y Studio authoring inspector (2026-12-05)
+
+In the existing SpectraFX Graph Nodes & Links panel, New functional graph
+creates one of six native presets. A pure FunctionalVolumeOutput graph
+opens SpectraFunctionalInspector instead of the generic node canvas.
+Global, Functions and Masks tabs edit the v1 asset draft. Add/duplicate/
+delete with 64/16 limits; mask deletion remaps global and per-part mask
+bits; shape, numeric, vector, boolean fields and mask reference toggles.
+Curve previews use the native three-value smoothstep envelope, with
+editable begin/peak/end/peakAt and peak slider. XY/XZ/ZY local support
+schematic supports center drag and zoom, radii via numeric fields;
+not a 3D density render or world transform gizmo. Authored activity
+slider estimates temporal/tier eligibility, not actual GPU workload.
+Apply validated changes uses fx_graph_edit replaceFunctionalProperties,
+native compileFunctionalGraph on a candidate, no mutation on rejection;
+normal graph history/save/draft paths still own publication.
+Reload / Auto-reload and existing native dock Play/Pause/Step/Seek
+show applied graph; no new renderer. Native status includes packed parts,
+masks, authored level and 96/2 preview primary/shadow caps, not GPU timing.
+Node 22 five model tests passed, including exhaustive 1048576 mask
+remaps; strict standalone TS model typecheck passed. Native standalone
+codec/transaction 1262511 assertions PASS with minimal dependencies.
+CPU edited-mask before/after render from serialized graph; not a Studio
+UI screenshot. Full Studio TS build, native host, GPU preview execution,
+A05s and skill catalog NOT RUN. See Stage 3Y handoff.
+
+## Functional volumes — Stage 3Z feature closure (2026-12-05)
+
+Graph v2 may combine one independent FunctionalVolumeOutput with existing
+gas and/or particle branches. splitFunctionalGraph validates the functional
+asset and preserves the remaining graph; compilePresentationGraph delegates
+remaining branches to existing compilers. No execution/data link into/out
+of the functional output. fx_graph_edit addFunctional/addParticleBranch,
+existing addVolume and replaceFunctionalProperties support mixed drafts.
+Full native validation before publishing inspector edits. Client and Studio
+collect all branches through existing visible SpectraSource identity.
+Colocated functional + gas instances use VolumeInstance::drawMixed and
+drawHybridContinuous, independent authored coefficients with unity gains,
+no heat gate/backtrace by default, shared gas material/lighting. Other
+sources and particle presentation still use existing runtimes. Gas instance
+attachment policy controls the colocated functional transform; functional
+age advances with accepted gas ticks. No cross-effect unified gas integral.
+
+Studio inspector supports local orbitable 3-axis translation/radius guides,
+orthographic editing, debounced opt-in live apply and existing native HDR
+Auto-reload. Guides are not overlays on the actual native 3D viewport.
+Auto-reload preserveTime swaps validated functional definitions without
+resetting the clock or unchanged other branches when split remainders and
+GPU options match; changed gas/particle branches still reload normally.
+Actual native preview and React UI behavior remain unverified.
+
+LENS unrestricted views reuse the prepared primary visibility snapshot
+without ticking simulation again; each volume renderer owns primary plus
+up to four secondary isolated renderer resources, retired via existing
+ledger. Restricted visibility masks and depth-aware particle contributions
+are not added for secondary views. HDR must be available; no forced
+camera settings. Per-camera scheduler capacity unchanged, deferred effects
+do not contribute. No GPU/FPS claims. Standalone C++ codec/graph helper
+1262522 assertions PASS and TS model six tests PASS; new full-engine mixed
+graph and view owner fixture registered not executed. Native client,
+Studio, LENS, Metal/Vulkan, Android A05s and skill catalog NOT RUN.

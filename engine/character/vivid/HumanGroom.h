@@ -5,6 +5,7 @@
 #include "HumanDNA.h"
 #include "HumanMaterials.h"
 #include "engine/render/Model.h"
+#include "engine/spatial/SortedCellEntries.h"
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -51,18 +52,9 @@ struct GroomParticleWorkspace {
         std::uint32_t guide=0,segment=0;
         render::float3 point{};
     };
-    struct Entry {
-        Cell cell{};
-        std::size_t particle=0;
-        bool operator<(const Entry& rhs) const noexcept {
-            if(cell<rhs.cell)return true;
-            if(rhs.cell<cell)return false;
-            return particle<rhs.particle;
-        }
-    };
     std::vector<Particle> particles;
     std::vector<Cell> cells;
-    std::vector<Entry> entries;
+    spatial::SortedCellEntries<3,std::size_t> entries;   // SPATIUM (cell, particle) list
     std::vector<render::float3> corrections;
     std::vector<std::uint16_t> counts;
     void reset() noexcept {
@@ -79,22 +71,13 @@ struct GroomSegmentWorkspace {
             return z<b.z;
         }
     };
-    struct Entry {
-        Cell cell{};
-        std::size_t segment=0;
-        bool operator<(const Entry& b)const noexcept {
-            if(cell<b.cell)return true;
-            if(b.cell<cell)return false;
-            return segment<b.segment;
-        }
-    };
     // Reusable owner-local segment snapshot, avoiding per-substep allocation.
     struct Segment {
         std::size_t guide=0, first=0;
         render::float3 a{}, b{};
     };
     std::vector<Segment> segments;
-    std::vector<Entry> cells;
+    spatial::SortedCellEntries<3,std::size_t> cells;   // SPATIUM (cell, segment) list
     std::vector<std::pair<std::size_t,std::size_t>> pairs;
     std::vector<std::size_t> offsets;
     std::vector<render::float3> displacements;
@@ -123,6 +106,10 @@ struct GroomShape {
                std::isfinite(cardHalfWidthMeters)&&cardHalfWidthMeters>=0.0005f&&cardHalfWidthMeters<=0.05f;
     }
 };
+struct GroomCapsule {
+    render::float3 a{},b{};
+    float radius=0;
+};
 class HumanGroomRuntime {
 public:
     // Distributes root guides across an ellipsoidal scalp cap using a
@@ -132,6 +119,10 @@ public:
     // Fixed-bounded verlet + constraint projection and coarse scalp
     // collision. Steps at most 1/20 second and never mutates simulation ECS.
     bool step(float dt,render::float3 wind={});
+    // Contiguous root-to-tip curves in model metres. Use a dedicated runtime
+    // for this mode and resubmit animated rest points and contacts each tick.
+    bool stepAttached(float dt,std::span<const render::float3> rest,
+                      std::size_t points,std::span<const GroomCapsule> contacts);
     bool setSelfCollision(GroomSelfCollisionConfig config) noexcept;
     GroomSelfCollisionConfig selfCollision() const noexcept {return selfCollision_;}
     GroomSelfCollisionStats selfCollisionStats() const noexcept {
@@ -159,6 +150,8 @@ public:
     const std::vector<GroomGuide>& guides() const noexcept {return guides_;}
     GroomStats stats() const noexcept {return {guides_.size(),segments_,triangleCount(),lastStepMs_};}
 private:
+    bool attached_=false;
+    bool integrate(float dt,render::float3 wind,std::span<const GroomCapsule> contacts);
     std::vector<GroomGuide> guides_;
     std::size_t segments_=0;
     GroomSelfCollisionConfig selfCollision_{};

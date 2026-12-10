@@ -1,0 +1,30 @@
+{
+  "id": "2026-12-03-physics-time-series",
+  "date": "2026-12-03",
+  "system": "physics",
+  "branch": "feature/medical_sdk",
+  "status": "in-progress",
+  "title": "Два датчика на одной шкале времени",
+  "titleEn": "Two sensors on one timeline",
+  "summary": "В профилировщике Studio можно сопоставить записи с разной частотой отсчётов. Общий курсор показывает, где есть измерение, где значение вычислено между точками и где данные отсутствуют.",
+  "summaryEn": "Compare recordings sampled at different rates in Studio. A shared cursor distinguishes observed values, interpolated readings and gaps.",
+  "body": [
+    "Откройте проект и выберите Simulation Profiler → Time series → Load example. В примере камера записывает высоту дважды в секунду, а второй источник передаёт скорость раз в секунду. Время каждого канала учитывает смещение его часов.",
+    "Передвиньте курсор на полсекунды. Высота измерена напрямую, а скорость вычислена по соседним отсчётам. На второй секунде одно измерение скорости потеряно. Линия здесь прерывается, а график высоты продолжается.",
+    "Свои записи можно вставить в формате AITS1. В разделе Export recording доступен текст с исходными отметками времени и значениями для повторного просмотра."
+  ],
+  "bodyEn": [
+    "Open a project and choose Simulation Profiler → Time series → Load example. The example records height twice per second and speed once per second. Each channel has its own clock offset.",
+    "At half a second, height comes from a measurement and speed from interpolation. A missing speed sample at two seconds breaks the speed trace while the height trace continues.",
+    "Paste an AITS1 recording to inspect your own data. Export recording exposes the original timestamps and values for replay."
+  ],
+  "verified": "Компонент Studio открыт на Mac в Chrome с нативным обработчиком C++ и синтетической записью. Показаны широкая и узкая панели.",
+  "verifiedEn": "The Studio component ran in Chrome on macOS with the native C++ projection and synthetic inputs. The captures show wide and narrow panels.",
+  "limits": "Это инструмент редактора. Для него нет отдельной веб-игры. Просмотр принимает до 64 КиБ текста. Подключение устройств в этот пример не входит.",
+  "limitsEn": "This editor tool has no separate web game. The preview accepts up to 64 KiB of text. The example does not connect to hardware.",
+  "links": [{"label":"AITS1","href":"docs/time-series.md"}],
+  "media": [
+    {"src":"docs/devlog/media/2026-12-03-physics-time-series/series.png","caption":"На отметке 0,5 с высота равна 13 мм, а скорость между соседними измерениями составляет 5 мм/с.","captionEn":"At 0.5 s, height is 13 mm and interpolated speed is 5 mm/s."},
+    {"src":"docs/devlog/media/2026-12-03-physics-time-series/dock.png","caption":"Те же каналы в панели шириной 240 пикселей.","captionEn":"The same channels in a 240-pixel dock."}
+  ]
+}

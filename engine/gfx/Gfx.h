@@ -37,6 +37,8 @@
 #include <vector>
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/gfx/GpuAllocationBudget.h"
+#include "engine/gfx/GpuBackgroundWorkBudget.h"
+#include "engine/gfx/GpuPresentationWorkBudget.h"
 
 namespace aiverse::gfx {
 
@@ -239,6 +241,10 @@ struct BufferDesc {
     // GPU-safe version. Clients must only read the freshly written prefix.
     // This does NOT relax snapshotUpdates or in-flight GPU lifetime rules.
     bool discardOnUpdate = false;
+    // Optional static-lifetime hint for immutable vertex-fetch-only data.
+    // No raw updates, readback, copies or storage use. Pipelines must use
+    // whole fields of the declared record. Backends may ignore this hint.
+    const struct VertexPlanes* vertexPlanes = nullptr;
 };
 
 // Read-only diagnostics for one dynamic indexed-indirect buffer, accumulated
@@ -595,7 +601,9 @@ struct ShaderDesc {
     // Native Direct3D source with vs_main and ps_main. Input TEXCOORDn maps to attribute location n.
     const char* hlsl9 = nullptr;  // vs_3_0 / ps_3_0
     const char* hlsl11 = nullptr; // vs_4_0 / ps_4_0
-    bool requireLinkedProgram = false; // GL tier selection must see link failures before publishing a variant.
+    // GL: linked at creation, so tier selection sees link failures before publishing a variant; a bind of it
+    // (or of its HDR variant) never skips draws while a deferred build is pending.
+    bool requireLinkedProgram = false;
 };
 
 // Vulkan shader resource ABI. Other backends keep their native slot contracts.
@@ -686,6 +694,9 @@ struct PassDesc {
     bool clearColorEnabled = true;
     bool clearDepthEnabled = true;
     float clearDepth = 1.0f;
+    // The pass draws once into a texture it keeps (capture, bake, cached field): no draw in it is skipped
+    // because its program is still building (GL deferred builds wait instead). See PendingProgramBind.h.
+    bool requireLinkedPrograms = false;
 };
 
 
@@ -713,6 +724,7 @@ struct RenderTargetPassDesc {
     int colorCount = 0;
     RenderTargetAttachment depth; // texture invalid = no depth attachment
     float clearDepth = 1.0f;
+    bool requireLinkedPrograms = false; // as PassDesc::requireLinkedPrograms
 };
 
 // CPU-only structural validation; actual image formats, flags, extents, subresources
@@ -851,6 +863,10 @@ struct RayTracingStats {
     size_t accelBytes = 0, scratchBytes = 0, instanceBytes = 0;
 };
 
+// Compute timing provenance, independent of ray-tracing acceleration.
+// Unknown/virtual adapters must not be used for physical GPU calibration.
+enum class GpuExecutionKind : uint8_t { Unknown, Physical, Software, Virtual };
+
 struct DeviceInfo {
     Backend backend = Backend::GLES3;
     bool clipDepthZeroToOne = false;
@@ -863,6 +879,7 @@ struct DeviceInfo {
     bool rayTracing = false;
     bool rayTracingHardware = false;
     RayTracingLimits rayTracingLimits{};
+    GpuExecutionKind executionKind = GpuExecutionKind::Unknown;
 };
 
 struct Rect { int x = 0, y = 0, w = 0, h = 0; };
@@ -932,6 +949,9 @@ public:
     // portable Vulkan default to 16. Backends with larger binding tables
     // override this (Metal textures 0..31, samplers only 0..15).
     virtual int maxFragmentTextureSlots() const { return 16; }
+    // Raw hardware fragment sampler limit, when known. Distinct from the
+    // engine's addressable binding table; zero means not reported.
+    virtual int hardwareFragmentSamplerLimit() const { return 0; }
 
     // Resources
     virtual BufferHandle createBuffer(const BufferDesc& d) = 0;
@@ -1014,7 +1034,14 @@ public:
     // Opt-in: createShader returns at once and the backend compiles the program when a pipeline using it is
     // first bound or warmed (GL backend; others ignore it). Compile errors then surface at that point: the draw
     // is skipped, lastError() and stderr name the shader, warmPipelineColorStatus reports Failed.
+    // With KHR_parallel_shader_compile a bind does not wait: draws are skipped while the program builds, except
+    // for requireLinkedProgram shaders and inside requireLinkedPrograms passes (PendingProgramBind.h).
     virtual void setDeferredShaderBuild(bool on) { (void)on; }
+    // Interactive loading only: a synchronous WebGL link cannot be preempted.
+    // Backends with parallel builds and native backends ignore this scope.
+    virtual bool needsSlicedLoadingShaderWarmup() const { return false; }
+    virtual void beginLoadingShaderWarmup(unsigned maxBlockingLinks) { (void)maxBlockingLinks; }
+    virtual void endLoadingShaderWarmup() {}
     virtual ShaderHandle createShader(const ShaderDesc& d) = 0;   // returns invalid handle on failure (see lastError())
     // Start on the device thread, then poll on that same thread. Jobs must not outlive
     // the device. Dropping a job cancels publication; backend callbacks own their data.
@@ -1066,6 +1093,14 @@ public:
     // an RGBA8 target, or a matching RGBA16F HDR target where supported. Only between passes. False when the backend can't (the screen is not
     // readable: see setScreenReadable, sizes differ); the caller then takes another path.
     virtual bool copyColor(TextureHandle from, TextureHandle to) { (void)from; (void)to; return false; }
+    // Optional exact same-size, same-format, single-sample color + depth
+    // transfer between distinct offscreen attachments, outside passes.
+    // False means destination contents are unspecified: callers must
+    // fully restore both attachments by their ordinary fallback.
+    virtual bool copyColorDepth(TextureHandle srcColor,TextureHandle srcDepth,
+                                TextureHandle dstColor,TextureHandle dstDepth) {
+        (void)srcColor;(void)srcDepth;(void)dstColor;(void)dstDepth;return false;
+    }
     // Optional diagnostics only: synchronously read a completed RGBA8 render
     // target into top-down RGBA bytes. Must be called BETWEEN frames (never
     // during gameplay rendering); unsupported backends return false.
@@ -1094,6 +1129,11 @@ public:
     // Shared-device clients must route scope results instead of draining
     // raw backend results. The legacy editor still receives its raw tags.
     GpuScopeTimingRouter& gpuScopeTimingRouter(){return gpuScopeTimingRouter_;}
+    // Shared device-local admission for opt-in background GPU compute.
+    GpuBackgroundWorkBudget& gpuBackgroundWorkBudget(){return backgroundWorkBudget_;}
+    const GpuBackgroundWorkBudget& gpuBackgroundWorkBudget()const{return backgroundWorkBudget_;}
+    GpuPresentationWorkBudget& gpuPresentationWorkBudget(){return presentationWorkBudget_;}
+    const GpuPresentationWorkBudget& gpuPresentationWorkBudget()const{return presentationWorkBudget_;}
     std::vector<GpuTiming> takeLegacyGpuScopeTimings(){
         gpuScopeTimingRouter_.poll(*this);
         std::vector<GpuTiming> out;
@@ -1499,6 +1539,8 @@ protected:
 private:
     GpuTimingRouter gpuTimingRouter_{};
     GpuScopeTimingRouter gpuScopeTimingRouter_{};
+    GpuBackgroundWorkBudget backgroundWorkBudget_{};
+    GpuPresentationWorkBudget presentationWorkBudget_{};
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     GpuAllocationBudget transferBudget_{};
 };

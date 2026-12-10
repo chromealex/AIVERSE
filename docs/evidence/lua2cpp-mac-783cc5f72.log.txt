@@ -1,0 +1,180 @@
+From https://github.com/chromealex/AIVERSE
+ * branch                feature/lua-to-cpp-dec05 -> FETCH_HEAD
+ * [new branch]          feature/lua-to-cpp-dec05 -> origin/feature/lua-to-cpp-dec05
+Preparing worktree (detached HEAD 783cc5f72)
+Updating files:  14% (2481/17684)Updating files:  15% (2653/17684)Updating files:  16% (2830/17684)Updating files:  17% (3007/17684)Updating files:  18% (3184/17684)Updating files:  19% (3360/17684)Updating files:  20% (3537/17684)Updating files:  21% (3714/17684)Updating files:  22% (3891/17684)Updating files:  23% (4068/17684)Updating files:  24% (4245/17684)Updating files:  24% (4284/17684)Updating files:  25% (4421/17684)Updating files:  25% (4486/17684)Updating files:  26% (4598/17684)Updating files:  27% (4775/17684)Updating files:  28% (4952/17684)Updating files:  29% (5129/17684)Updating files:  29% (5167/17684)Updating files:  30% (5306/17684)Updating files:  31% (5483/17684)Updating files:  32% (5659/17684)Updating files:  33% (5836/17684)Updating files:  34% (6013/17684)Updating files:  34% (6047/17684)Updating files:  35% (6190/17684)Updating files:  36% (6367/17684)Updating files:  37% (6544/17684)Updating files:  38% (6720/17684)Updating files:  39% (6897/17684)Updating files:  40% (7074/17684)Updating files:  41% (7251/17684)Updating files:  42% (7428/17684)Updating files:  42% (7466/17684)Updating files:  43% (7605/17684)Updating files:  44% (7781/17684)Updating files:  45% (7958/17684)Updating files:  46% (8135/17684)Updating files:  47% (8312/17684)Updating files:  48% (8489/17684)Updating files:  49% (8666/17684)Updating files:  50% (8842/17684)Updating files:  51% (9019/17684)Updating files:  52% (9196/17684)Updating files:  53% (9373/17684)Updating files:  54% (9550/17684)Updating files:  55% (9727/17684)Updating files:  56% (9904/17684)Updating files:  56% (9961/17684)Updating files:  57% (10080/17684)Updating files:  58% (10257/17684)Updating files:  59% (10434/17684)Updating files:  60% (10611/17684)Updating files:  61% (10788/17684)Updating files:  62% (10965/17684)Updating files:  63% (11141/17684)Updating files:  64% (11318/17684)Updating files:  65% (11495/17684)Updating files:  66% (11672/17684)Updating files:  67% (11849/17684)Updating files:  68% (12026/17684)Updating files:  69% (12202/17684)Updating files:  70% (12379/17684)Updating files:  71% (12556/17684)Updating files:  72% (12733/17684)Updating files:  73% (12910/17684)Updating files:  74% (13087/17684)Updating files:  74% (13254/17684)Updating files:  75% (13263/17684)Updating files:  76% (13440/17684)Updating files:  77% (13617/17684)Updating files:  78% (13794/17684)Updating files:  78% (13880/17684)Updating files:  79% (13971/17684)Updating files:  80% (14148/17684)Updating files:  81% (14325/17684)Updating files:  82% (14501/17684)Updating files:  82% (14582/17684)Updating files:  83% (14678/17684)Updating files:  84% (14855/17684)Updating files:  85% (15032/17684)Updating files:  86% (15209/17684)Updating files:  87% (15386/17684)Updating files:  88% (15562/17684)Updating files:  88% (15569/17684)Updating files:  89% (15739/17684)Updating files:  90% (15916/17684)Updating files:  91% (16093/17684)Updating files:  92% (16270/17684)Updating files:  93% (16447/17684)Updating files:  94% (16623/17684)Updating files:  95% (16800/17684)Updating files:  95% (16801/17684)Updating files:  96% (16977/17684)Updating files:  97% (17154/17684)Updating files:  97% (17246/17684)Updating files:  98% (17331/17684)Updating files:  99% (17508/17684)Updating files: 100% (17684/17684)Updating files: 100% (17684/17684), done.
+HEAD is now at 783cc5f72 Gameplay Lua to C++: rule in docs, skills and READMEs; feature manifest and policy entry
+HEAD 783cc5f72
+[ 29%] Built target aiverse_fx
+[ 29%] Built target aiverse_net_server
+[ 35%] Built target aiverse_models
+[ 35%] Built target aiverse_splash
+[ 35%] Built target aiverse_fps
+[ 41%] Built target aiverse_battle_load
+[ 41%] Built target aiverse_strata_model_adapter
+[ 41%] Built target aiverse_bake
+[ 47%] Built target aiverse_vivid_human
+[ 47%] Built target aiverse_branding
+[ 47%] Built target aiverse_voxelgame
+[ 47%] Built target aiverse_strata_disk
+[ 52%] Built target aiverse_modeling
+[ 82%] Built target aiverse_game
+[ 82%] Built target aiverse_game_fx
+[ 82%] Built target aiverse_overlay_data
+[ 82%] Built target aiverse_authority
+[ 82%] Built target aiverse_i18n
+[ 82%] Built target aiverse_terrain_detail
+[100%] Built target aiverse_editor_core
+[100%] Building CXX object CMakeFiles/aiversemcp.dir/tools/mcp/main.cpp.o
+[100%] Building CXX object CMakeFiles/aiversemcp.dir/apps/studio-native/StudioAssetTransfers.cpp.o
+[100%] Building CXX object CMakeFiles/aiversemcp.dir/apps/studio-native/StudioAssetCatalog.cpp.o
+[100%] Linking CXX executable aiversemcp
+[100%] Built target aiversemcp
+[  0%] Built target aiverse_zstd
+[  0%] Built target aiverse_native_registry
+[ 14%] Built target aiverse_lua
+[ 14%] Built target aiverse_engine
+[ 14%] Built target aiverse_pack
+[ 14%] Built target aiverse_roads
+[ 14%] Built target aiverse_vehicles
+[ 28%] Built target aiverse_net
+[ 28%] Built target aiverse_world
+[ 28%] Built target aiverse_fps
+[ 28%] Built target aiverse_voxelgame
+[100%] Built target aiverse_game
+[100%] Building CXX object CMakeFiles/aiverse_ecs_native_rts_integration_test.dir/tests/ecs_native_rts_integration_test.cpp.o
+[100%] Linking CXX executable aiverse_ecs_native_rts_integration_test
+[100%] Built target aiverse_ecs_native_rts_integration_test
+=== LUA BASELINE (record)
+baseline rc=0
+idle seed 1 tick=621 result=1 messages=0 digest=c344398c49f87c0c
+idle seed 2 tick=581 result=1 messages=0 digest=bc343804563ab755
+idle seed 3 tick=601 result=1 messages=0 digest=ee6fb83b0ee8ec2a
+city-builder seed 1 tick=1801 result=1 messages=0 digest=45799b61d7251141
+city-builder seed 2 tick=1801 result=1 messages=0 digest=3025ea241aa4e742
+city-builder seed 3 tick=1801 result=1 messages=0 digest=8d1fc58588ef6a6b
+colony seed 1 tick=1801 result=1 messages=0 digest=baaf2a17ccac0994
+colony seed 2 tick=1801 result=1 messages=0 digest=5c03ba3aa5a2385c
+colony seed 3 tick=1801 result=1 messages=0 digest=20c6f34132f0f3f7
+survival seed 1 tick=541 result=1 messages=0 digest=117befd0cff8d974
+survival seed 2 tick=541 result=1 messages=0 digest=fbac21802e5c4b41
+survival seed 3 tick=541 result=1 messages=0 digest=ad6c6e4e1be072e2
+tower-defense seed 1 tick=1801 result=1 messages=0 digest=7c939d2aa4377bd1
+tower-defense seed 2 tick=1801 result=1 messages=0 digest=4c4a7079fc80f41c
+tower-defense seed 3 tick=1801 result=1 messages=0 digest=3be6c3266e752f35
+moba seed 1 tick=971 result=1 messages=0 digest=d6209a5d3f911cdb
+moba seed 2 tick=821 result=2 messages=0 digest=16e700f3140e55f9
+moba seed 3 tick=791 result=2 messages=0 digest=f9be75bf0051ffc2
+action-rpg seed 1 tick=941 result=1 messages=0 digest=c72de25111f1eb5a
+action-rpg seed 2 tick=961 result=1 messages=0 digest=2e301db8335e4b0c
+action-rpg seed 3 tick=941 result=1 messages=0 digest=3fbd3a734f290f53
+survivors seed 1 tick=941 result=1 messages=0 digest=c5e836f88d6c83f3
+survivors seed 2 tick=961 result=1 messages=0 digest=95c7b9811268215e
+survivors seed 3 tick=941 result=1 messages=0 digest=cc9e13ac5f1b578f
+order-upgrade seed 1 tick=900 result=0 messages=1 digest=d3f8d9440840e7d1
+order-upgrade seed 2 tick=900 result=0 messages=1 digest=d3f8d9440840e7d1
+order-upgrade seed 3 tick=900 result=0 messages=1 digest=d3f8d9440840e7d1
+selection-targeting seed 1 tick=400 result=0 messages=0 digest=a80b467687400d0a
+selection-targeting seed 2 tick=400 result=0 messages=0 digest=a80b467687400d0a
+selection-targeting seed 3 tick=400 result=0 messages=0 digest=a80b467687400d0a
+campaign-encounter seed 1 tick=600 result=0 messages=3 digest=19a2c38e8efd1c15
+campaign-encounter seed 2 tick=600 result=0 messages=3 digest=19a2c38e8efd1c15
+campaign-encounter seed 3 tick=600 result=0 messages=3 digest=19a2c38e8efd1c15
+PASS lua_port_parity: 0 outcome(s) compared with the Lua baseline
+=== C++ PORT vs baseline
+idle seed 1 tick=621 result=1 messages=0 digest=c344398c49f87c0c
+idle seed 2 tick=581 result=1 messages=0 digest=bc343804563ab755
+idle seed 3 tick=601 result=1 messages=0 digest=ee6fb83b0ee8ec2a
+city-builder seed 1 tick=1801 result=1 messages=0 digest=45799b61d7251141
+city-builder seed 2 tick=1801 result=1 messages=0 digest=3025ea241aa4e742
+city-builder seed 3 tick=1801 result=1 messages=0 digest=8d1fc58588ef6a6b
+colony seed 1 tick=1801 result=1 messages=0 digest=baaf2a17ccac0994
+colony seed 2 tick=1801 result=1 messages=0 digest=5c03ba3aa5a2385c
+colony seed 3 tick=1801 result=1 messages=0 digest=20c6f34132f0f3f7
+survival seed 1 tick=541 result=1 messages=0 digest=117befd0cff8d974
+survival seed 2 tick=541 result=1 messages=0 digest=fbac21802e5c4b41
+survival seed 3 tick=541 result=1 messages=0 digest=ad6c6e4e1be072e2
+tower-defense seed 1 tick=1801 result=1 messages=0 digest=7c939d2aa4377bd1
+tower-defense seed 2 tick=1801 result=1 messages=0 digest=4c4a7079fc80f41c
+tower-defense seed 3 tick=1801 result=1 messages=0 digest=3be6c3266e752f35
+moba seed 1 tick=971 result=1 messages=0 digest=d6209a5d3f911cdb
+moba seed 2 tick=821 result=2 messages=0 digest=16e700f3140e55f9
+moba seed 3 tick=791 result=2 messages=0 digest=f9be75bf0051ffc2
+action-rpg seed 1 tick=941 result=1 messages=0 digest=c72de25111f1eb5a
+action-rpg seed 2 tick=961 result=1 messages=0 digest=2e301db8335e4b0c
+action-rpg seed 3 tick=941 result=1 messages=0 digest=3fbd3a734f290f53
+survivors seed 1 tick=941 result=1 messages=0 digest=c5e836f88d6c83f3
+survivors seed 2 tick=961 result=1 messages=0 digest=95c7b9811268215e
+survivors seed 3 tick=941 result=1 messages=0 digest=cc9e13ac5f1b578f
+order-upgrade seed 1 tick=900 result=0 messages=1 digest=d3f8d9440840e7d1
+order-upgrade seed 2 tick=900 result=0 messages=1 digest=d3f8d9440840e7d1
+order-upgrade seed 3 tick=900 result=0 messages=1 digest=d3f8d9440840e7d1
+selection-targeting seed 1 tick=400 result=0 messages=0 digest=a80b467687400d0a
+selection-targeting seed 2 tick=400 result=0 messages=0 digest=a80b467687400d0a
+selection-targeting seed 3 tick=400 result=0 messages=0 digest=a80b467687400d0a
+campaign-encounter seed 1 tick=600 result=0 messages=3 digest=19a2c38e8efd1c15
+campaign-encounter seed 2 tick=600 result=0 messages=3 digest=19a2c38e8efd1c15
+campaign-encounter seed 3 tick=600 result=0 messages=3 digest=19a2c38e8efd1c15
+PASS lua_port_parity: 33 outcome(s) compared with the Lua baseline
+=== aiverse_tests script
+[ OK ] script_g1_view_send
+[ OK ] script_g2_view_ui
+[ OK ] script_g12_events_and_hooks
+[ OK ] script_command_map_click
+[ OK ] view_script_ui_call
+[ OK ] view_script_sound_table
+[ OK ] view_entity_fx_script_api
+[ OK ] view_script_log_callback
+[ OK ] world_tree_script_objects_labels_and_groupings
+[ OK ] world_tree_script_blob_decoding
+[ OK ] mapdoc_validate_scripted_players_without_start
+[ OK ] script_command_card_false_hides_the_button
+[ OK ] view_scripts_read_live_game_data_of_neutral_props
+
+401 checks, 0 failed
+=== aiverse_tests lua
+[ OK ] animation_fullbody_lua_definition
+[ OK ] animation_contacts_lua_and_status
+[ OK ] animation_surface_locomotion_lua
+[ OK ] services_lua_tables
+[ OK ] grid_fields_lua_api_and_threshold_hooks
+[ OK ] raid_lua_api_veto_and_commands
+[ OK ] world_tree_lua_peek_is_observation_only
+[ OK ] progression_bot_choices_determinism_save_rollback_and_lua
+[ OK ] progression_lua_api_and_view_cards
+[ OK ] commerce_lua_table_and_games_without_it
+[ OK ] career_lua_table
+    lua: [string "plugins.on("chirp", 5)"]:1: bad argument #2 to 'on' (function expected, got number)
+[ OK ] ui_lua_plugins_on_gets_one_plugins_events
+
+221 checks, 0 failed
+=== checksum fixtures (tests/checksums/baseline.txt)
+lua_lab 1 OK 83641ec906094002
+lua_lab 2 OK 54be03adc4f9c9af
+lua_lab 3 OK 96bd5e21f9a3ef7f
+triggerlab 1 OK befaa01e29864d19
+triggerlab 2 OK 7d0a75bb89849912
+triggerlab 3 OK dec269fd53ddf785
+=== ctest
+Internal ctest changing into directory: $BUILD_ROOT/lua2cpp
+Test project $BUILD_ROOT/lua2cpp
+    Start 195: selection_targeting_mcp
+    Start 259: ecs_native_rts_integration_test
+    Start 515: native_simulation_checks_mcp
+    Start 516: order_upgrade_mcp
+1/4 Test #259: ecs_native_rts_integration_test ...   Passed    2.10 sec
+2/4 Test #515: native_simulation_checks_mcp ......   Passed    5.06 sec
+3/4 Test #516: order_upgrade_mcp .................   Passed    5.23 sec
+4/4 Test #195: selection_targeting_mcp ...........   Passed    5.24 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+MCP    =  10.28 sec*proc (2 tests)
+
+Total Test time (real) =   5.27 sec
+=== python policy tests
+0 error(s), 0 warning(s)
+EXEMPT exempt-project .: checksum fixture of the Lua API kept for UI logic and LivePatch previews (tests lua_lab_prototypes and tests/checksums); not shipped gameplay
+0 error(s), 0 warning(s)
+RESULT: 0

@@ -35,7 +35,7 @@ def _within(root, rel):
     return path
 
 
-def plan(project, imported, game_data=None, model_map=None, strict=False):
+def plan(project, imported, game_data=None, model_map=None, strict=False, native_world=False, type_map=None):
     root = Path(project).resolve(strict=True)
     imported = Path(imported).resolve(strict=True)
     if imported.parent != root / 'content' / 'Warcraft3' or not imported.is_dir():
@@ -54,7 +54,16 @@ def plan(project, imported, game_data=None, model_map=None, strict=False):
     preview = _json(imported / 'studio-map.json')
     if not preview.get('warcraft3', {}).get('previewOnly'):
         raise ValueError('not an imported Warcraft III MapDoc preview')
-    resolved = resolve(imported, game_data, model_map)
+    if type_map is not None:
+        if not isinstance(type_map, dict) or not isinstance(rules.get('types'), dict):
+            raise ValueError('type map and project types must be objects')
+        for key, name in type_map.items():
+            kind, _, code = key.partition(':')
+            if (kind not in ('unit', 'doodad') or len(code) != 4 or
+                    not isinstance(name, str) or not name or
+                    not isinstance(rules['types'].get(name), dict)):
+                raise ValueError('invalid native type binding: ' + key)
+    resolved = resolve(imported, game_data, model_map, type_map, native_world)
     if strict and resolved['unresolvedCount']:
         raise ValueError('%d unresolved WC3 objects (see resolver report)' % resolved['unresolvedCount'])
     slug = imported.name
@@ -88,6 +97,12 @@ def plan(project, imported, game_data=None, model_map=None, strict=False):
     scene['warcraft3']['resolvedCount'] = resolved['resolvedCount']
     scene['warcraft3']['unresolvedCount'] = resolved['unresolvedCount']
     scene['warcraft3']['rawPlacementFile'] = 'content/Warcraft3/%s/placements.json' % slug
+    if native_world:
+        from native_world import attach_world
+        pathing = imported / 'pathing.json'
+        attach_world(scene, _json(imported / 'terrain.json'),
+                     _json(pathing) if pathing.exists() else None)
+        resolved['nativeWorld'] = scene['warcraft3']['nativeWorld']
     types = {'types': resolved['types']}
     game = dict(game)
     game['maps'] = list(game['maps']) + [{'file': map_rel, 'title': scene['name']}]
@@ -125,6 +140,7 @@ def install(project, payloads, copies):
     originals = {rel: (root / rel).read_bytes() for rel in old_paths}
     created = []
     updated = []
+    made_dirs = []  # directories this install created, removed again on rollback
     with tempfile.TemporaryDirectory(prefix='.wc3-install-', dir=str(root)) as tmp:
         stage = Path(tmp)
         for rel, doc in payloads.items():
@@ -140,7 +156,10 @@ def install(project, payloads, copies):
             newfiles = sorted(set(payloads) - old_paths) + sorted(copies)
             for rel in newfiles:
                 target = _within(root, rel)
+                missing = [p for p in [target.parent, *target.parent.parents]
+                           if p != root and root in p.parents and not p.exists()]
                 target.parent.mkdir(parents=True, exist_ok=True)
+                made_dirs.extend(sorted(missing, key=lambda p: len(p.parts)))
                 with target.open('xb') as dst:
                     created.append(target)  # cleanup even if copying this file fails
                     with (stage / rel).open('rb') as src:
@@ -154,6 +173,11 @@ def install(project, payloads, copies):
                 (root / rel).write_bytes(originals[rel])
             for path in reversed(created):
                 path.unlink(missing_ok=True)
+            for path in reversed(made_dirs):
+                try:
+                    path.rmdir()  # only empty directories; user files are never removed
+                except OSError:
+                    pass
             raise
 
 
@@ -165,16 +189,22 @@ def run(argv=None):
     ap.add_argument('--model-map', type=Path, help='optional rawcode -> model path JSON')
     ap.add_argument('--strict', action='store_true', help='fail on any unresolved object')
     ap.add_argument('--dry-run', action='store_true', help='show report without changes')
+    ap.add_argument('--native-world', action='store_true', help='convert water, paths and unit fields')
+    ap.add_argument('--type-map', type=Path, help='unit:CODE or doodad:CODE to native project type')
     args = ap.parse_args(argv)
     try:
         manual = _json(args.model_map) if args.model_map else None
-        docs, copies, report = plan(args.project, args.imported, args.game_data, manual, args.strict)
+        bindings = _json(args.type_map) if args.type_map else None
+        docs, copies, report = plan(args.project, args.imported, args.game_data, manual, args.strict,
+                                    args.native_world, bindings)
         if not args.dry_run:
             install(args.project, docs, copies)
         print(json.dumps({'ok': True, 'dryRun': args.dry_run,
                           'resolved': report['resolvedCount'],
                           'unresolved': report['unresolved'],
                           'types': list(report['types']),
+                          'boundCount': report['boundCount'],
+                          'nativeWorld': report.get('nativeWorld'),
                           'copiedAssets': len(copies)}, ensure_ascii=False))
         return 0
     except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError) as ex:

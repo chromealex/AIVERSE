@@ -194,15 +194,17 @@ P = {
   'Simplified rigid model (no wave slamming, no propeller wash); multi-seat network play is not verified here.',
   'boat ship ferry hull buoyancy rudder sail capsize sink aircraft plane lift drag stall aerodynamics лодка корабль корпус плавучесть руль самолет подъемная сила сваливание аэродинамика', []),
  'secret-state': (L+'mechanics/SecretState.h', 'network', 'K2',
-  'Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, reconnect snapshots and commit/reveal rounds',
+  'Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds',
   'Secret state and commit/reveal',
-  ['Server: `addZone`, `placeObject` (collect RevealEvents), `shuffleZone`; send each seat only `projectForSeat(state, seat)`.',
+  ['Server: `addZone`, `placeObject` (collect RevealEvents), `shuffleZone`; each seat only ever receives `projectForSeat(state, seat)`.',
    'Clients refer to hidden objects by handle; the server maps them with `resolveHandle`.',
-   'Reconnect: send `snapshotForSeat` and continue from its version.',
-   'Simultaneous decisions: `CommitRound` with `submitCommit`, `submitReveal`, `resolveRound`; pass a cryptographic hash when the server is not trusted.',
-   'Persist SecretState (kind 222, server only) and CommitRound (kind 223).'],
-  'Transport and encryption belong to engine/net; the default FNV commitment is not cryptographic.',
-  'hidden information secret cards hand fog commit reveal simultaneous turns anti cheat reconnect server authority скрытая информация карты рука коммит раскрытие одновременные ходы античит переподключение', []),
+   'Transport: `SecretSeatSender::packet(state, seat)` encodes that seat\'s view as an engine/net snapshot-delta packet (send it over `Conn::sendLatest`); the client decodes with `SecretSeatReceiver::receive` and acks the sequence, the server calls `acknowledge(seat, sequence)`.',
+   'Reconnect: server `reconnect(seat)` and client `reconnect()`; the next packet is the full `snapshotForSeat`. Projections never modify SecretState, so RNG input, deck order and version stay unchanged.',
+   'Hidden zones carry a SHA-256 `commitment` in each seat view. Keep the `revealZone(state, zone)` opening (e.g. right after a shuffle) and publish it at match end; clients check it with `verifyZoneReveal`.',
+   'Simultaneous decisions: `CommitRound` (FNV, trusted server) or `SecureCommitRound` (SHA-256 bound to round id and seat, 32-byte client salt from engine/net `secureRandom`) with `submitCommit`, `submitReveal`, `resolveRound`.',
+   'Persist SecretState (kind 222, server only; set `secret` from a cryptographic source), CommitRound (kind 223) and SecureCommitRound (kind 224).'],
+  'Connection encryption belongs to engine/net (SecureUdp); the default FNV CommitRound and the 64-bit handle key are not cryptographic, use SecureCommitRound and zone commitments when the server is not trusted.',
+  'hidden information secret cards hand fog commit reveal simultaneous turns anti cheat reconnect server authority sha256 commitment delta snapshot скрытая информация карты рука коммит раскрытие одновременные ходы античит переподключение', []),
  'lip-sync': ('libraries/include/aiverselib/animation/LipSync.h', 'visuals', 'A3',
   'Lip-sync viseme tracks from recorded speech (loudness, zero crossings, band energy, closed-lip gaps) or from text, with attack/release smoothing and sampling for the face rig',
   'Lip-sync from audio or text',
@@ -234,6 +236,10 @@ def skill_md(pid, spec):
     lines += ['', '## Limits', '', limits, '']
     return '\n'.join(lines)
 
+# Packages that grew after 2026-11-22 keep their version and link dependencies on re-registration.
+VERSION = {'secret-state': '0.2.0'}
+LINK = {'secret-state': ['aiverse_engine', 'aiverse_pack']}
+
 def main():
     cat_path = ROOT/'libraries/catalog.json'
     text = cat_path.read_text()
@@ -245,10 +251,10 @@ def main():
         skill = f'skills/{cat}/aiverse-{pid}/SKILL.md'
         (ROOT/skill).parent.mkdir(parents=True, exist_ok=True)
         (ROOT/skill).write_text(skill_md(pid, spec))
-        entry = {'id': pid, 'version': '0.1.0', 'layer': 'presentation' if pid == 'follow-camera' else 'simulation', 'status': 'cpp-subsystem',
+        entry = {'id': pid, 'version': VERSION.get(pid, '0.1.0'), 'layer': 'presentation' if pid == 'follow-camera' else 'simulation', 'status': 'cpp-subsystem',
                  'source': source, 'skill': skill, 'summary': summary,
                  'notes': f'Capability {area}. {limits} Tests: {TEST}.', 'verifiedPlatforms': [], 'runtime': 'header',
-                 'cmakeTarget': f'AIVERSE::lib_{pid.replace("-", "_")}', 'linkDependencies': ['aiverse_engine'] if pid != 'follow-camera' else [],
+                 'cmakeTarget': f'AIVERSE::lib_{pid.replace("-", "_")}', 'linkDependencies': LINK.get(pid, ['aiverse_engine'] if pid != 'follow-camera' else []),
                  'packageDependencies': deps}
         new_entries.append(entry)
     # Replace or append entries textually so untouched packages keep their formatting.
@@ -278,7 +284,7 @@ def main():
              f'`{TEST}`. Status per capability area: `docs/capability-status.json`.', '']
     for pid, spec in P.items():
         source, cat, area, summary, title, body, limits, aliases, deps = spec
-        parts += [f'### {title} ({pid} 0.1.0, {area})', '', f'`{source}`, target `AIVERSE::lib_{pid.replace("-", "_")}`, skill `skills/{cat}/aiverse-{pid}/SKILL.md`.', '',
+        parts += [f'### {title} ({pid} {VERSION.get(pid, "0.1.0")}, {area})', '', f'`{source}`, target `AIVERSE::lib_{pid.replace("-", "_")}`, skill `skills/{cat}/aiverse-{pid}/SKILL.md`.', '',
                   summary + '.', '', '- ' + '\n- '.join(body), '', f'Limits: {limits}', '']
     parts.append(end)
     section = '\n'.join(parts)

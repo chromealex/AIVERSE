@@ -1,0 +1,9 @@
+# NEREID full-cycle visual acceptance — 2026-12-05
+
+Base 22252306c6902de4f0a96597a04dedca9529afdb. Candidate branch codex/nereid-governor-full-cycle-dec05; existing native CI 47484590215 on the base stays untouched. Base standalone CI 47484590152 completed PASS (governor C++20 UBSan and synthetic live-evidence audit). Native run in progress at inspection.
+
+The previous 16-frame capture gate omitted the reverse transition. Candidate records all 36 logical samples and requires exact capture/sample identity. Normal --sequence stays at 16; only forced governor validation changes. Asynchronous readback waits on owner-thread completion without advancing the simulation, transition or reporting a duplicate timing row; bounded 30-second timeout. Metal uses existing tagged capture and rejects mismatched GPU serial. Direct offscreen readback and synchronous GLES use existing callbacks; no new renderer resource allocation. Python validates the two directions separately, checks recovery at sample 31 plus final endpoint, and requires at least one actual dual frame in each direction for --require-dual. Existing RGB thresholds unchanged. Synthetic regression rejects missing and mislabelled captures. No changes to normal adaptive FPS path.
+
+Candidate source not natively built or run at authoring time; independent standalone policy workflow enabled on candidate branch. Native HDR/replay and actual adaptive admission on base must complete before integration. Actual Metal, mobile GPU, merged Mac quick gate and visual promotion remain outstanding. No main merge.
+
+Changed: apps/renderbench/Bench.h, tests/render/verify_nereid_governor_transition.py, .github/workflows/nereid-governor-policy.yml, docs/features/nereid-ocean-acceptance.json, docs/agent-handoffs/nereid-governor-full-cycle-2026-12-05.md.

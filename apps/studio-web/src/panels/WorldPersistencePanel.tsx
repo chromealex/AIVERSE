@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Database, RefreshCw } from 'lucide-react';
 import { invoke, nativeConnected } from '../bridge';
-import type { StudioWorldOps, StudioWorldStatus, StudioWorldBackup, StudioWorldRetention, StudioWorldPage, StudioWorldJob, StudioSimulationLodConfig, StudioSimulationLodSettings } from '../types';
+import type { StudioWorldOps, StudioWorldStatus, StudioWorldBackup, StudioWorldRetention, StudioWorldPage, StudioWorldJob, StudioSimulationLodConfig, StudioSimulationLodSettings, StudioRegionResidencyConfig, StudioRegionResidencySettings } from '../types';
 import {
   StudioPanel, StudioSection, StudioButton, StudioIconButton, StudioField, StudioInput, StudioSelect,
   StudioBadge, StudioAlert, StudioEmptyState, StudioProgress, StudioTabs
@@ -104,6 +104,51 @@ function SimulationLodSettings({projectPath,disabled,onSaved}:{projectPath:strin
       })}>Save simulation policy</StudioButton>
     </>}
     {pending&&<small>Applying validated project settings…</small>}
+    {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
+    {notice&&<StudioAlert>{notice}</StudioAlert>}
+  </StudioSection>;
+}
+// Region residency (rules.regionOwnership.residency): far regions park their
+// loot and resting vehicles and wake before a player or bot gets close.
+function RegionResidencySettings({projectPath,disabled,onSaved}:{projectPath:string;disabled:boolean;onSaved:()=>void}){
+  const [current,setCurrent]=useState<StudioRegionResidencyConfig|null>(null);
+  const [enabled,setEnabled]=useState(false);
+  const [radius,setRadius]=useState('2'),[budget,setBudget]=useState('4');
+  const [pending,setPending]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const alive=useRef(true),lock=useRef(false);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
+  function adopt(value:StudioRegionResidencySettings){
+    setCurrent({enabled:value.enabled,radius:value.radius,maxTransitionsPerTick:value.maxTransitionsPerTick});
+    setEnabled(value.enabled);setRadius(String(value.radius));setBudget(String(value.maxTransitionsPerTick));
+  }
+  async function run(fn:()=>Promise<void>){
+    if(lock.current||disabled)return;
+    lock.current=true;setPending(true);setError('');setNotice('');
+    try{await fn();}catch(e){if(alive.current)setError(message(e));}
+    finally{lock.current=false;if(alive.current)setPending(false);}
+  }
+  const config:StudioRegionResidencyConfig={enabled,radius:Number(radius),maxTransitionsPerTick:Number(budget)};
+  const valid=/^[1-9][0-9]*$/.test(radius)&&/^[1-9][0-9]*$/.test(budget)&&
+    config.radius>=1&&config.radius<=64&&config.maxTransitionsPerTick>=1&&config.maxTransitionsPerTick<=16;
+  const dirty=current!==null&&JSON.stringify(current)!==JSON.stringify(config);
+  return <StudioSection title="Region residency">
+    <StudioAlert tone="warning">Authored settings only. Save with the server stopped; changing rules can make existing saves incompatible.</StudioAlert>
+    <StudioButton disabled={disabled||pending} onClick={()=>void run(async()=>{
+      const result=await jobOp<StudioRegionResidencySettings>('world_region_residency_get',{},projectPath);
+      if(alive.current)adopt(result);
+    })}>{current?'Reload residency':'Load residency settings'}</StudioButton>
+    {current&&<>
+      <StudioField label="Park far regions" htmlFor="wp-res-enabled"><StudioSelect id="wp-res-enabled" disabled={disabled||pending} value={enabled?'on':'off'} onChange={e=>setEnabled(e.target.value==='on')}><option value="off">Disabled</option><option value="on">Enabled</option></StudioSelect></StudioField>
+      <StudioField label="Resident radius (32 m regions)" htmlFor="wp-res-radius"><StudioInput id="wp-res-radius" type="number" min={1} max={64} step={1} value={radius} disabled={disabled||pending} onChange={e=>setRadius(e.target.value)}/></StudioField>
+      <StudioField label="Regions parked per tick" htmlFor="wp-res-budget"><StudioInput id="wp-res-budget" type="number" min={1} max={16} step={1} value={budget} disabled={disabled||pending} onChange={e=>setBudget(e.target.value)}/></StudioField>
+      <small>The radius is raised to the longest weapon, explosion or interaction reach. Loot and empty, resting vehicles are parked; characters, projectiles and typed vehicles stay resident.</small>
+      {!valid&&<StudioAlert tone="warning">Radius 1–64 and 1–16 regions per tick.</StudioAlert>}
+      <StudioButton variant="primary" disabled={disabled||pending||!valid||!dirty} onClick={()=>void run(async()=>{
+        await jobOp<StudioRegionResidencyConfig>('world_region_residency_validate',{config},projectPath);
+        const result=await jobOp<StudioRegionResidencySettings>('world_region_residency_set',{config,expected:current},projectPath);
+        if(alive.current){adopt(result);setNotice('Saved. Restart required.');onSaved();}
+      })}>Save residency</StudioButton>
+    </>}
     {error&&<StudioAlert tone="danger">{error}</StudioAlert>}
     {notice&&<StudioAlert>{notice}</StudioAlert>}
   </StudioSection>;
@@ -270,6 +315,7 @@ function WorldPersistenceBody({projectPath}:{projectPath:string}) {
         <StudioTabs<Tab> label="World maintenance sections" selected={tab} onChange={setTab}
           items={[{id:'overview',label:'Overview'},{id:'backups',label:'Backups'},{id:'retention',label:'Retention'},{id:'entities',label:'Entities'},{id:'simulation',label:'Simulation LOD'}]}/>
         {tab==='simulation'&&<SimulationLodSettings projectPath={projectPath} disabled={!!busy||!!jobState} onSaved={clearSelectionData}/>}
+        {tab==='simulation'&&<RegionResidencySettings projectPath={projectPath} disabled={!!busy||!!jobState} onSaved={clearSelectionData}/>}
         {tab==='overview'&&<StudioSection title="Finalized state">
           {!status?<StudioEmptyState title="No inspected save" description="Select a world and inspect it."/>:<>
             <dl className="world-persistence-stats">

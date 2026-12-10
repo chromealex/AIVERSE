@@ -252,3 +252,17 @@ checks same-snapshot BLAS/TLAS, controlled evidence and actual GPU decision
 counts, stale fence and malformed-index refusal. The scene-host verify
 script requires the native markers by default on Darwin. An explicit
 `AIVERSE_REQUIRE_NATIVE_AO=0` run is portable-only, not native acceptance.
+
+## Adaptive quality tiers in the client
+
+`render::QualityGovernor` is the one frame-time governor for shadow, light and material tiers; reuse it, never add a
+second. Ladder: lights high->medium, shadows high->medium, materials high->medium, shadows ->low, materials ->low,
+lights ->low (none goes off). A step needs most frames of two 2 s windows slow: slower than 1.35x the best frame and
+18 ms, or slower than `absoluteSlowMs()` on any device: the minimum frame rate (`setMinFps`, default 30 fps, kept
+across `reset`) plus 10 % jitter, 36.7 ms; a steady 30 fps cap never steps. Pass the material tier to
+`reset(shadows, lights, materials)` to include it; a manual menu choice calls `lock()`. Testing: `AIVERSE_ADAPTIVE=off`,
+`AIVERSE_ADAPTIVE_FAKE_MS=<ms>`, `AIVERSE_ADAPTIVE_MIN_FPS=<fps>` (0 = relative bound only), `AIVERSE_MATERIALS=low|medium|high`; the client logs `[quality] down|up:` with the
+window mean and the previous step's gain. #319: above the minimum FPS, restore an exhausted ladder after 70 s
+without at least 5% overall gain; suppress relative-only reductions until a 15% workload change or minimum FPS miss.
+After a failed recovery, require 10% extra headroom at that rung. Absolute overload keeps the ladder active.
+Tests: `aiverse_tests lighting_quality_governor` (CPU only).

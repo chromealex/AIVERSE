@@ -1,0 +1,11 @@
+{
+  "sha": "4e0c712736889d0a642eb09677c9ed93d7cd0565",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -eo pipefail; MTL_DEBUG_LAYER=1 ctest --test-dir \"$Q\" --output-on-failure -R \"^(strata_model_adapter|strata_cooked|strata_portable|render_cpu_device|render_cpu_textured_model|rt_scene_contract|model_batching_policy|additive_blend_frame)$\" | sed -n \"/Start /,$ p\" |tee \"$B/planes-ctest.log\";grep -q \"100% tests passed, 0 tests failed out of 8\" \"$B/planes-ctest.log\";! grep -q \"Skipped\" \"$B/planes-ctest.log\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/strata-shared-render-20261204.log.txt",
+  "sha256": "cb2fb84676437a157966bc38f2be96c1589e92e688f8514bf0a30ac138de4639"
+}

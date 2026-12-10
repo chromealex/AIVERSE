@@ -4491,3 +4491,19 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c7k11a.md` (parent `9
 ## Mobile terrain lighting, 2026-12-04
 
 See docs/agent-handoffs/strata-mobile-light-2026-12-04.md for revision 32394a90a7b1694433dc00c8a526f9dd7311f33d, affected paths, compatibility, measured Android performance and remaining checks.
+
+## Stochastic tiling of terrain PBR maps (PRISMA), 2026-12-05
+
+See `docs/handoffs/prisma-stage-sediment-tiling-1.md`. Opt-in per palette slot
+(`TerrainMaterialSlot::stochasticTiling`, U2 `flags.z`): colour/AO/normal/roughness use the shared
+sub-tile lattice `engine/render/StochasticTileSampling.h`; height keeps the 4-tile detile taps, so
+relief, displacement, GI and CPU queries are unchanged. Default off.
+
+## SPATIUM migration of TerraWeave bucket indices, 2026-12-10
+
+`FallenNavigationSnapshot`, `ForestEcologyCanopyIndex` and `ShoreRecoveryCoverIndex` no longer keep
+private `std::map` cell buckets: they build a SPATIUM `lib::algorithms::SortedCellGrid<2,uint32_t>`
+(`engine/spatial/SortedCellGrid.h`). Results are unchanged: fallen nav keeps its per-object (1024
+cells) and per-bucket (128) budgets, the canopy keeps its 2048-crown saturation rule (first crowns in
+entry order) and the shore index takes the maximum shield. Parity against verbatim legacy copies:
+`tests/libraries/spatium_migrations.cpp` (CTest `spatium_migrations`). See the SPATIUM stage 42 handoff.

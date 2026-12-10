@@ -1,0 +1,391 @@
+{
+  "schema": 1,
+  "id": "time-series",
+  "owner": "physics",
+  "changed_paths": [
+    ".gitattributes",
+    "CMakeLists.txt",
+    "apps/editor/core/TimeSeriesPreview.h",
+    "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/graphs/Inspector.css",
+    "apps/studio-web/src/graphs/Inspector.tsx",
+    "apps/studio-web/src/graphs/ModelGraphPanel.tsx",
+    "apps/studio-web/src/panels/TimeSeriesView.tsx",
+    "apps/studio-web/src/panels/generated/SimulationProfilerPanel.css",
+    "apps/studio-web/src/panels/generated/SimulationProfilerPanel.tsx",
+    "apps/studio-web/src/theme/tokens.css",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/ui/ClinicalWorkspace.css",
+    "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+    "apps/studio-web/tests/clinicalWorkspace.ts",
+    "docs/agent-handoffs/clinical-workspace.md",
+    "docs/agent-handoffs/time-series-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-03-physics-clinical-workspace.json",
+    "docs/devlog/entries/2026-12-03-physics-time-series.json",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
+    "docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
+    "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
+    "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/anatomy-atlas-mac-serial.json",
+    "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+    "docs/evidence/clinical-host.txt",
+    "docs/evidence/clinical-sizing.json",
+    "docs/evidence/clinical-sizing.log.txt",
+    "docs/evidence/clinical-workspace-mac.json",
+    "docs/evidence/clinical-workspace-mac.log.txt",
+    "docs/evidence/medical-hospital-mac.json",
+    "docs/evidence/medical-hospital-mac.log.txt",
+    "docs/evidence/medical-motion-mac.json",
+    "docs/evidence/medical-motion-mac.log.txt",
+    "docs/evidence/medical-patient-mac.json",
+    "docs/evidence/medical-patient-mac.log.txt",
+    "docs/evidence/medical-patient-vivid-mac.json",
+    "docs/evidence/medical-patient-vivid-mac.log.txt",
+    "docs/evidence/medical-plugin-mac.json",
+    "docs/evidence/medical-plugin-mac.log.txt",
+    "docs/evidence/medical-rehab-mac.json",
+    "docs/evidence/medical-rehab-mac.log.txt",
+    "docs/evidence/medical-soft-body-mac.json",
+    "docs/evidence/medical-soft-body-mac.log.txt",
+    "docs/evidence/medical-viewer-mac.json",
+    "docs/evidence/medical-viewer-mac.log.txt",
+    "docs/evidence/studio-plugin-manager-mac.json",
+    "docs/evidence/studio-plugin-manager-mac.log.txt",
+    "docs/evidence/time-series-mac.json",
+    "docs/evidence/time-series-mac.log.txt",
+    "docs/evidence/time-series-stage-zero-serial.json",
+    "docs/evidence/time-series-stage-zero-serial.log.txt",
+    "docs/evidence/time-series-wkwebview.txt",
+    "docs/evidence/timeline-mac.json",
+    "docs/evidence/timeline-mac.log.txt",
+    "docs/evidence/vivid-actors-mac.json",
+    "docs/evidence/vivid-actors-mac.log.txt",
+    "docs/evidence/vivid-aperture-mac.json",
+    "docs/evidence/vivid-aperture-mac.log.txt",
+    "docs/evidence/vivid-brow-mac.json",
+    "docs/evidence/vivid-brow-mac.log.txt",
+    "docs/evidence/vivid-cheek-mac.json",
+    "docs/evidence/vivid-cheek-mac.log.txt",
+    "docs/evidence/vivid-complexion-mac.json",
+    "docs/evidence/vivid-complexion-mac.log.txt",
+    "docs/evidence/vivid-contour-mac.json",
+    "docs/evidence/vivid-contour-mac.log.txt",
+    "docs/evidence/vivid-cornea-mac.json",
+    "docs/evidence/vivid-cornea-mac.log.txt",
+    "docs/evidence/vivid-creator-finish-mac.json",
+    "docs/evidence/vivid-creator-finish-mac.log.txt",
+    "docs/evidence/vivid-dermis-mac.json",
+    "docs/evidence/vivid-dermis-mac.log.txt",
+    "docs/evidence/vivid-enamel-mac.json",
+    "docs/evidence/vivid-enamel-mac.log.txt",
+    "docs/evidence/vivid-face-motion-mac.json",
+    "docs/evidence/vivid-face-motion-mac.log.txt",
+    "docs/evidence/vivid-fibres-mac.json",
+    "docs/evidence/vivid-fibres-mac.log.txt",
+    "docs/evidence/vivid-fold-mac.json",
+    "docs/evidence/vivid-fold-mac.log.txt",
+    "docs/evidence/vivid-framing-mac.json",
+    "docs/evidence/vivid-framing-mac.log.txt",
+    "docs/evidence/vivid-hair-geometry-mac.json",
+    "docs/evidence/vivid-hair-geometry-mac.log.txt",
+    "docs/evidence/vivid-hair-motion-mac.json",
+    "docs/evidence/vivid-hair-motion-mac.log.txt",
+    "docs/evidence/vivid-hairline-mac.json",
+    "docs/evidence/vivid-hairline-mac.log.txt",
+    "docs/evidence/vivid-header-mac.json",
+    "docs/evidence/vivid-header-mac.log.txt",
+    "docs/evidence/vivid-heads-mac.json",
+    "docs/evidence/vivid-heads-mac.log.txt",
+    "docs/evidence/vivid-iris-fibres-mac.json",
+    "docs/evidence/vivid-iris-fibres-mac.log.txt",
+    "docs/evidence/vivid-lid-mac.json",
+    "docs/evidence/vivid-lid-mac.log.txt",
+    "docs/evidence/vivid-locks-mac.json",
+    "docs/evidence/vivid-locks-mac.log.txt",
+    "docs/evidence/vivid-margin-mac.json",
+    "docs/evidence/vivid-margin-mac.log.txt",
+    "docs/evidence/vivid-nasolabial-mac.json",
+    "docs/evidence/vivid-nasolabial-mac.log.txt",
+    "docs/evidence/vivid-ocular-film-mac.json",
+    "docs/evidence/vivid-ocular-film-mac.log.txt",
+    "docs/evidence/vivid-portrait-detail-mac.json",
+    "docs/evidence/vivid-portrait-detail-mac.log.txt",
+    "docs/evidence/vivid-portrait-mac.json",
+    "docs/evidence/vivid-portrait-mac.log.txt",
+    "docs/evidence/vivid-portrait-realism-mac.json",
+    "docs/evidence/vivid-portrait-realism-mac.log.txt",
+    "docs/evidence/vivid-relaxed-mac.json",
+    "docs/evidence/vivid-relaxed-mac.log.txt",
+    "docs/evidence/vivid-roots-mac.json",
+    "docs/evidence/vivid-roots-mac.log.txt",
+    "docs/evidence/vivid-sclera-mac.json",
+    "docs/evidence/vivid-sclera-mac.log.txt",
+    "docs/evidence/vivid-sequence-mac.json",
+    "docs/evidence/vivid-sequence-mac.log.txt",
+    "docs/evidence/vivid-shape-mac.json",
+    "docs/evidence/vivid-shape-mac.log.txt",
+    "docs/evidence/vivid-skin-detail-mac.json",
+    "docs/evidence/vivid-skin-detail-mac.log.txt",
+    "docs/evidence/vivid-skin-mac.json",
+    "docs/evidence/vivid-skin-mac.log.txt",
+    "docs/evidence/vivid-strand-filter-mac.json",
+    "docs/evidence/vivid-strand-filter-mac.log.txt",
+    "docs/evidence/vivid-transition-mac.json",
+    "docs/evidence/vivid-transition-mac.log.txt",
+    "docs/evidence/vivid-window-mac.json",
+    "docs/evidence/vivid-window-mac.log.txt",
+    "docs/features/annotate.json",
+    "docs/features/measure.json",
+    "docs/features/section.json",
+    "docs/features/time-series.json",
+    "docs/features/xray.json",
+    "docs/handoff/studio-html5/clinical-workspace.md",
+    "docs/handoff/studio-html5/time-series.md",
+    "docs/time-series.md",
+    "engine/core/TimeSeries.h",
+    "skills/core/aiverse-math/SKILL.md",
+    "tests/time_series_mcp.py",
+    "tests/time_series_test.cpp",
+    "tools/mcp/audit_registry.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Clock offsets, variable rates, recorded and interpolated values, explicit and implicit gaps, replay and lossless exchange.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "tests/time_series_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Caller-owned recording, no simulation clock or hidden state. Both clients use one read-only C++ projection.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "apps/editor/core/TimeSeriesPreview.h",
+        "apps/studio-web/src/panels/TimeSeriesView.tsx"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Compiled Recording::add, record, replay, encode and restore, Channel::at and quality states.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "tests/time_series_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The existing math skill links to a native recording recipe. Skill routing and catalogs passed.",
+      "evidence": [
+        "skills/core/aiverse-math/SKILL.md",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Built tools/list and mcp_registry matched. Stdio calls verified replay, precise strings, invalid input and repeatability.",
+      "evidence": [
+        "apps/editor/core/Workspace.cpp",
+        "apps/editor/core/TimeSeriesPreview.h",
+        "tests/time_series_mcp.py",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Clinical Workspace scoped to the SDK view. Chrome at seven dock widths and native macOS WKWebView passed layout, collapse and state checks. Minimum field gap 8 px.",
+      "evidence": [
+        "apps/studio-web/src/panels/TimeSeriesView.tsx",
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/time-series-wkwebview.txt",
+        "apps/studio-web/src/ui/ClinicalWorkspace.tsx",
+        "apps/studio-web/tests/clinicalWorkspace.ts",
+        "docs/evidence/clinical-host.txt",
+        "docs/handoff/studio-html5/clinical-workspace.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Read-only channel values belong to the profiler. No scene component or editable inspector field.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "AITS1 round trips through 65536 samples, preserves large raw integers and rejects invalid imports transactionally.",
+      "evidence": [
+        "tests/time_series_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Synchronized signal plots are read-only time charts without an editable node graph.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "CPU-only binary search per channel. Full 65536 sample import/export exercised. UI projection bounded to 8192 readings, 2048 timestamps, 64 KiB source.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "apps/editor/core/TimeSeriesPreview.h",
+        "tests/time_series_test.cpp",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "macOS arm64 AppleClang Debug and optimized UBSan, Chrome, StudioSession and Vite passed. Other platforms untested. Native macOS WKWebView development harness passed playback, gap and rewind.",
+      "evidence": [
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+        "docs/evidence/time-series-wkwebview.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Reuses PhysicalUnits, FixedInterpolation and Studio UI. No new runtime dependency or unconditional engine package.",
+      "evidence": [
+        "engine/core/TimeSeries.h",
+        "CMakeLists.txt",
+        "apps/studio-web/src/panels/TimeSeriesView.tsx"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "C++ replay and standalone MCP both ran with no open project or render context.",
+      "evidence": [
+        "tests/time_series_test.cpp",
+        "tests/time_series_mcp.py",
+        "docs/evidence/inspector-mac.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Two-clock synthetic example in Simulation Profiler, import text and native usage in recording guide.",
+      "evidence": [
+        "apps/studio-web/src/panels/TimeSeriesView.tsx",
+        "docs/time-series.md",
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
+      "evidence": [
+        "tests/time_series_test.cpp",
+        "docs/evidence/inspector-mac.log.txt",
+        "docs/evidence/clinical-workspace-docs.log.txt",
+        "docs/evidence/clinical-workspace-mac.log.txt",
+        "docs/evidence/clinical-sizing.log.txt",
+        "docs/evidence/timeline-mac.log.txt",
+        "docs/evidence/medical-viewer-mac.log.txt",
+        "docs/evidence/anatomy-atlas-mac-serial.log.txt",
+        "docs/evidence/medical-plugin-mac.log.txt",
+        "docs/evidence/studio-plugin-manager-mac.log.txt",
+        "docs/evidence/medical-motion-mac.log.txt",
+        "docs/evidence/medical-rehab-mac.log.txt",
+        "docs/evidence/medical-soft-body-mac.log.txt",
+        "docs/evidence/medical-patient-mac.log.txt",
+        "docs/evidence/medical-patient-vivid-mac.log.txt",
+        "docs/evidence/medical-hospital-mac.log.txt",
+        "docs/evidence/vivid-portrait-mac.log.txt",
+        "docs/evidence/vivid-shape-mac.log.txt",
+        "docs/evidence/vivid-skin-mac.log.txt",
+        "docs/evidence/vivid-heads-mac.log.txt",
+        "docs/evidence/vivid-actors-mac.log.txt",
+        "docs/evidence/vivid-portrait-detail-mac.log.txt",
+        "docs/evidence/vivid-hair-geometry-mac.log.txt",
+        "docs/evidence/vivid-hair-motion-mac.log.txt",
+        "docs/evidence/vivid-skin-detail-mac.log.txt",
+        "docs/evidence/vivid-creator-finish-mac.log.txt",
+        "docs/evidence/vivid-portrait-realism-mac.log.txt",
+        "docs/evidence/vivid-face-motion-mac.log.txt",
+        "docs/evidence/vivid-cheek-mac.log.txt",
+        "docs/evidence/vivid-transition-mac.log.txt",
+        "docs/evidence/vivid-fold-mac.log.txt",
+        "docs/evidence/vivid-roots-mac.log.txt",
+        "docs/evidence/vivid-strand-filter-mac.log.txt",
+        "docs/evidence/vivid-sequence-mac.log.txt",
+        "docs/evidence/vivid-enamel-mac.log.txt",
+        "docs/evidence/vivid-aperture-mac.log.txt",
+        "docs/evidence/vivid-cornea-mac.log.txt",
+        "docs/evidence/vivid-contour-mac.log.txt",
+        "docs/evidence/vivid-dermis-mac.log.txt",
+        "docs/evidence/vivid-fibres-mac.log.txt",
+        "docs/evidence/vivid-sclera-mac.log.txt",
+        "docs/evidence/vivid-lid-mac.log.txt",
+        "docs/evidence/vivid-relaxed-mac.log.txt",
+        "docs/evidence/vivid-brow-mac.log.txt",
+        "docs/evidence/vivid-complexion-mac.log.txt",
+        "docs/evidence/vivid-header-mac.log.txt",
+        "docs/evidence/vivid-window-mac.log.txt",
+        "docs/evidence/vivid-framing-mac.log.txt",
+        "docs/evidence/vivid-hairline-mac.log.txt",
+        "docs/evidence/vivid-locks-mac.log.txt",
+        "docs/evidence/vivid-ocular-film-mac.log.txt",
+        "docs/evidence/vivid-iris-fibres-mac.log.txt",
+        "docs/evidence/vivid-margin-mac.log.txt",
+        "docs/evidence/vivid-nasolabial-mac.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation SHA, scope, checks and integration limits recorded.",
+      "evidence": [
+        "docs/agent-handoffs/time-series-initial.md",
+        "docs/handoff/studio-html5/time-series.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guide specifies clocks, units, recording limits, quality, canonical format and playback.",
+      "evidence": [
+        "docs/time-series.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Editor-only feature with bilingual devlog and real browser captures of the Studio component at two widths. No separate web game. Publication belongs to MAIN.",
+      "evidence": [
+        "docs/devlog/media/2026-12-03-physics-time-series/series.png",
+        "docs/devlog/media/2026-12-03-physics-time-series/dock.png",
+        "docs/devlog/entries/2026-12-03-physics-time-series.json",
+        "docs/devlog/entries/2026-12-03-physics-clinical-workspace.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-math"
+    ],
+    "mcp_tools": [
+      "time_series_preview"
+    ],
+    "studio_panels": [
+      "simulation_profiler"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/vivid-nasolabial-mac.json"
+  ]
+}

@@ -5,6 +5,9 @@
 #pragma once
 namespace aiverse::fx {
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpectraFxComputeMetal = "";
+#else
 inline constexpr const char* kSpectraFxComputeMetal=R"GPU(
 #include <metal_stdlib>
 using namespace metal;
@@ -40,19 +43,22 @@ kernel void cs_main(uint2 tid [[thread_position_in_grid]],
     positionTexture.write(float4(a.xyz,remaining),uint2(i%positionTexture.get_width(),i/positionTexture.get_width()));
 }
 )GPU";
+#endif
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpectraFxComputeGLSL = "";
+#else
 inline constexpr const char* kSpectraFxComputeGLSL=R"GPU(
-#version 430
 layout(local_size_x=64,local_size_y=1) in;
-layout(std430,binding=0) buffer A { vec4 positionAge[]; };
-layout(std430,binding=1) buffer B { vec4 velocityLife[]; };
-layout(std430,binding=2) buffer Events { vec4 impactEvents[]; };
-layout(std140,binding=8) uniform Parameters {
+layout(std430,binding=12) buffer A { vec4 positionAge[]; };
+layout(std430,binding=13) buffer B { vec4 velocityLife[]; };
+layout(std430,binding=14) buffer Events { vec4 impactEvents[]; };
+layout(std140,binding=16) uniform Parameters {
     uint count; float dt; float damping; float pad; vec4 acceleration; vec4 ground;
 } p;
 layout(rgba32f,binding=0) uniform writeonly image2D positionTexture;
 void main() {
-    const uint i=gl_GlobalInvocationID.x;
+    uint i=gl_GlobalInvocationID.x;
     if(i>=p.count || gl_GlobalInvocationID.y!=0u) return;
     vec4 a=positionAge[i];
     vec4 v=velocityLife[i];
@@ -73,9 +79,10 @@ void main() {
     }
     positionAge[i]=a;
     if(p.pad>0.5) impactEvents[i]=vec4(a.xyz,hitGround?1.0:0.0);
-    const ivec2 size=imageSize(positionTexture);
-    const float remaining=v.w>0.0?clamp((v.w-a.w)/v.w,0.0,1.0):0.0;
+    ivec2 size=imageSize(positionTexture);
+    float remaining=v.w>0.0?clamp((v.w-a.w)/v.w,0.0,1.0):0.0;
     imageStore(positionTexture,ivec2(int(i)%size.x,int(i)/size.x),vec4(a.xyz,remaining));
 }
 )GPU";
+#endif
 } // namespace aiverse::fx

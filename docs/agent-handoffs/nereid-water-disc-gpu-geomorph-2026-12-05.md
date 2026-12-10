@@ -1,0 +1,11 @@
+# NEREID GPU disc morph — 2026-12-05
+
+Base 870b077ee6f8b6de07632d6c52a7c7175509f506; branch codex/nereid-water-governor-dec05.
+
+Implemented opt-in shader vertex morph for centered ungraded finite Disc Near/Medium LODs. Fine fan wedge reconstructs odd corner barycentric coefficient from local X/Z; analytic radial contraction matches CPU subdivision positions. GLSL and MSL lit vertex paths, no extra attributes, storage, texture or uniform bytes. Draw state uses reserved 2..3 receive-shadow threshold values (still receives shadow); compact ripple U0 copies the same lane. Camera geometry snapshot preserves morph value for secondary replay. Non-water and zero morph retain original vertex transform. Transparent untiled Disc only, no shadow or reflection caster changes; PRISMA reactive mask conservatively replays full fine silhouette, not exact morphed boundary.
+
+Scene advances logical step independently of static upload key; while Near VB/IB resident, only draw coefficient changes. Medium→Near uploads the ordinary fine mesh once at collapsed coefficient; Near→Medium swaps coarse mesh at endpoint. Existing async/upload admission remains authoritative, source edits use normal rebuild. Bench `nereidDiscGpuGeomorph: true` explicitly enables GPU route; `nereidDiscGeomorph: true` remains CPU reference/fallback when GPU route off. Defaults false. Report `nereidDiscGpuMorphSteps`. No ECS mutation.
+
+Tests extend existing renderer contract to compare analytic CPU reference against all 641 actual subdivided mesh vertices at each step. This is not executed shader parity: test source added, native CI and real GPU captures pending. Shore vertex tint is static on GPU path (not exact CPU foam attribute parity); coarse topology switch can still alter interpolated tint. No ocean ring/Far or reflection crossfade. No merge to main.
+
+Changed: engine/world/nereid/NereidWaterSurfaceMesh.h, engine/render/NereidSurfaceResident.h, engine/render/NereidWaterRenderer.h, engine/render/Renderer3D.h, engine/render/Renderer3D.cpp, engine/render/Shaders.h, engine/render/CameraModelSnapshot.h, engine/world/NereidWaterScene.h, engine/world/NereidManifestHost.h, apps/renderbench/Bench.h, tests/ecs_nereid_renderer_contract_test.cpp, this handoff. Next: native shader parity, frame upload counters, exact reactive silhouette and shore tint continuity.

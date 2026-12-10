@@ -238,3 +238,45 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 - **Several Luma rooms**: `LumaHost` reads `luma.region` as a box or an array of boxes; renderbench reads
   `movingLights` as a block or an array of blocks (own namespace / region / switch / cell each). Museum hall 3
   uses it for its ceiling LED lines (shadowed static pulse groups). Handoff: `docs/handoffs/museum-hall3-shadows-2026-11-30.md`.
+
+## Adaptive quality: absolute slow-frame bound, material tier in the ladder (2026-12-05, issue #312, branch feature/issue312-dec05)
+
+- **One governor**: `render::QualityGovernor` (`engine/render/QualityGovernor.h`) stays the only frame-time governor of
+  shadow / light / material tiers; `RtQualityGovernor` keeps GPU timings for RT reflections. Do not add another.
+- **Absolute bound = minimum frame rate**: a frame over `absoluteSlowMs()` = 1000 / `minFps()` x 1.1 is slow whatever the
+  best frame was, so a device that is slow from its first frame steps down (a 68 ms phone used to keep its start tiers).
+  `setMinFps` (default `kDefaultMinFps` = 30, kept across `reset`, 0 = off; env `AIVERSE_ADAPTIVE_MIN_FPS`) is the floor
+  target the owner set (every scene at least 30 fps on the Galaxy A05s). A steady 30 fps display cap (33.3 ms) and 35 ms
+  never step; 40 ms does (pinned by `lighting_quality_governor_absolute_materials`). When the ladder is exhausted the
+  governor can do nothing more: a device that starts on the floor tiers needs other rungs (resolution, scene budgets).
+- **Ladder**: lights 3->2, shadows 3->2, materials 2->1, shadows 2->1, materials 1->0, lights 2->1; steps up are the
+  exact reverse, never above the start tier. Materials join only when the host passes a tier to `reset()` (the client
+  does; `-1` keeps the old 4-step ladder). The material tier also picks the terrain shader tier, which is why it is
+  placed before low shadows / lights (fill-rate bound phones), and after the top shadow / light tiers.
+- **Whole-ladder no-gain recovery (#319)**: an individual ineffective step never stops further reductions. If the minimum
+  FPS is met and the exhausted ladder produces less than 5% overall gain for 70 seconds, restore one rung per
+  notification and hold relative-only reductions until the mean changes by 15% or the minimum FPS is missed.
+  A failed regular recovery is held at that rung until the lower-tier cost improves by at least 10%.
+  `lastStepGainPct()` / `windowMeanMs()` remain diagnostics; frame time does not identify which pass is costly.
+- **Client**: `apps/client/GameClient.cpp` applies the material tier with `Renderer3D::setMaterialQuality` and syncs the
+  pause menu; a manual material choice now locks the governor like a manual shadow choice; PRISMA follows the applied
+  (net) steps. Handoff: `docs/agent-handoffs/quality-governor-absolute-materials-initial.md`.
+- **Resolution rung (2026-12-05, a05s-30fps, branch feature/a05s-30fps-dec05)**: after the floor tiers, the same governor
+  steps the render resolution (`setResolutionSteps`, `kResolutionScales` 1 / 0.8 / 2/3 relative to the platform default;
+  host opt-in; the client enables it by default, `AIVERSE_RESOLUTION_GOVERNOR=0` turns it off; Galaxy A05s wet ocean: settles at 2/3, 800x360, 38 fps GLES / 37 fps Vulkan). It is the last step down and the first given back, and it goes back up only when the fill-bound estimate
+  at the larger size stays under the bound (no half-minute oscillation). A window 1.4x over the absolute bound takes it
+  after one slow window and jumps to the level that brings the mean under the bound. The client enables it where
+  `platform::setRenderScaleFactor` works (Android: window buffers / Vulkan swapchain, applied between frames, Resized
+  follows; `AIVERSE_RENDER_SCALE` disables it) and resets to 1 on every map. Pinned by `lighting_quality_governor_resolution`.
+- **Mobile GLSL path is per GPU, not per API (2026-12-05, a05s-30fps stage 3)**: `Renderer3D::mobileGlslBackend(dev)` is
+  GLES3, or Vulkan on a mobile GPU family (`gfx::isMobileGpu`). It gates the single shadow compare
+  (`mobileSingleCompare`), the NEREID mobile water programs and their LOD policies, and the client's host prelude
+  (`AIVERSE_NO_LIGHT_GRID`, `AIVERSE_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
+  Do not gate a mobile shading shortcut on `Backend::GLES3` alone: Vulkan on the Galaxy A05s otherwise ran the desktop path.
+
+## Light baker BVH moved to SPATIUM (2026-12-10)
+
+`engine/bake/Bvh.h` is an adapter over `spatial::TriangleBvh` (`engine/spatial/TriangleBvh.h`, header-only;
+`engine/bake/Bvh.cpp` removed from `aiverse_bake`). Build (binned SAH), traversal and hit rules are the former
+baker code verbatim; `intersect`/`occluded` gained an optional `tmin` (default 0 = old behaviour). VIVID garment
+visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTest (see that handoff).

@@ -46,6 +46,23 @@ int main() {
             thread.flush();
             require(frames==2, "kicks during a frame coalesce into one more frame");
         }
+        {   // Independent preview maintenance never renders a Scene frame.
+            std::atomic<int> frames{0},aux{0};
+            std::atomic<bool> started{false},release{false};
+            StudioRenderThread thread([&]{++frames;});
+            thread.kickAux([&]{started=true;while(!release)std::this_thread::yield();++aux;});
+            while(!started)std::this_thread::yield();
+            for(int i=0;i<50;++i)thread.kickAux([&]{if(thread.onWorker())++aux;});
+            release=true;
+            thread.flush();
+            require(aux==2&&frames==0,"preview maintenance must coalesce on the GPU owner");
+            thread.kickAux([]{throw std::runtime_error("maintenance");});
+            thread.flush();
+            thread.kick();thread.flush();
+            require(frames==1,"maintenance exception must not kill Scene worker");
+            thread.stop();thread.kickAux([&]{++aux;});
+            require(aux==2,"no maintenance after stop");
+        }
         {   // Exceptions: a throwing frame keeps the worker; invoke rethrows.
             std::atomic<int> calls{0};
             StudioRenderThread thread([&]{ if (++calls==1) throw std::runtime_error("frame"); });
@@ -76,6 +93,8 @@ int main() {
             thread.kick();
             require(seen==std::this_thread::get_id(), "unthreaded kick off the caller");
             require(thread.invoke([]{ return 5; })==5, "unthreaded invoke");
+            thread.kickAux([&]{seen=std::this_thread::get_id();});
+            require(seen==std::this_thread::get_id(),"unthreaded preview maintenance");
             require(thread.framesRun()==1, "unthreaded frame count");
         }
         std::cout << "studio render thread PASS\n";
