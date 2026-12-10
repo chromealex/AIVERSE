@@ -4789,6 +4789,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "tests-golden-values",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Две проверки стабильного хэша и шума сравнивают с эталонными значениями",
+          "titleEn": "Two stable hash and noise checks compare with golden values",
+          "text": "terrain_control_map_test и spectrafx_functional_volume_test сравнивали вызов чистой функции с ним же, и такая проверка не могла упасть. Теперь terrainControlDetileHash(-1,2,17) сравнивается с 0xe9cbfc67, а sheetNoise(-1.25,2.7,3.8) с 0.649325 (допуск 1e-4).",
+          "textEn": "terrain_control_map_test and spectrafx_functional_volume_test compared a pure function call with itself, so the check could not fail. terrainControlDetileHash(-1,2,17) is now compared with 0xe9cbfc67 and sheetNoise(-1.25,2.7,3.8) with 0.649325 (tolerance 1e-4)."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

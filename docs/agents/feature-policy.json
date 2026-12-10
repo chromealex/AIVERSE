@@ -2158,6 +2158,14 @@
         "id": "unity-vfx-tests-windows"
       },
       "api_paths": []
+    },
+    "tests-golden-values": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "tests-golden-values"
+      },
+      "api_paths": []
     }
   },
   "claims": []
