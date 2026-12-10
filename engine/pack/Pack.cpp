@@ -156,7 +156,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
     // v2: chunk table at the end of the raw TOC.
     if (uint64_t ct = version >= kPackVersionSplit ? rd64(h + 56) : 0; ct) {
         const size_t n = p->toc_.size();
-        if (ct + 4 > n) { fail(error, "corrupt chunk table"); return nullptr; }
+        if (ct > n || n - ct < 4) { fail(error, "corrupt chunk table"); return nullptr; }   // ct + 4 could wrap
         uint32_t cn = rd32(t + ct);
         size_t q = size_t(ct) + 4;
         for (uint32_t i = 0; i < cn; ++i) {

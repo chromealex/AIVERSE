@@ -4920,6 +4920,15 @@
           "textEn": "Pack::open checks the declared sizes of the zstd TOC and of zstd entries against what their compressed bytes can decode to, before allocating. Before, a 400-byte pack could force a 1.5 GiB TOC allocation or up to 1 TiB when reading an entry. Such packs now fail to open with a size error."
         },
         {
+          "id": "pack-v2-toc-bounds",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "Pack: смещение таблицы чанков v2 не переполняет проверку границ",
+          "titleEn": "Pack: a v2 chunk table offset cannot wrap the bounds check",
+          "text": "Pack::open проверяет смещение таблицы чанков без сложения, которое переполнялось при смещении около 2^64. Раньше число чанков читалось из 1-4 байт перед буфером TOC. Такие паки теперь не открываются с ошибкой corrupt chunk table.",
+          "textEn": "Pack::open checks the chunk table offset without a sum that wrapped for offsets near 2^64. Before, the chunk count was read from 1-4 bytes before the TOC buffer. Such packs now fail to open with \"corrupt chunk table\"."
+        },
+        {
           "id": "werror-missing-initializers",
           "status": "done",
           "date": "2026-12-05",

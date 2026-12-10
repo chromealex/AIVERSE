@@ -1043,6 +1043,23 @@ TEST(pack_rejects_sizes_its_data_cannot_hold) {
     CHECK(p && p->find("zeros.bin")->codec == Codec::Zstd && p->read("zeros.bin", out, true) && out == big);
 }
 
+// A v2 chunk table offset near 2^64 must not wrap the bounds check. The TOC holds no entries,
+// 3 zero bytes and 255 valid chunk records, so a wrapped check that reads the chunk count from
+// the byte before the TOC buffer would accept the pack instead of failing.
+TEST(pack_v2_chunk_table_offset_cannot_wrap) {
+    using namespace aiverse::pack;
+    std::string toc(3, '\0');
+    for (int i = 0; i < 255; ++i) toc += std::string(8 + 32, '\0') + "\x01" + std::string(1, '\0') + "c";
+    std::string bytes = "RPAK" + std::string(kHeaderSize - 4, '\0');
+    auto put = [&](size_t at, uint64_t v, int n) { for (int i = 0; i < n; ++i) bytes[at + i] = char(uint8_t(v >> (8 * i))); };
+    put(4, kPackVersionSplit, 4);
+    put(16, kHeaderSize, 8); put(24, toc.size(), 8); put(32, toc.size(), 8); put(40, hashBytes(toc.data(), toc.size()), 8);
+    put(56, ~uint64_t(0), 8);                                       // chunk table offset 2^64 - 1
+    bytes += toc;
+    std::string err;
+    CHECK(!openPackBytes(bytes, &err) && err == "corrupt chunk table");
+}
+
 TEST(pack_paths_and_ignore_rules) {
     using namespace aiverse::pack;
     CHECK(normalizePath("./maps//a.json") == "maps/a.json");
