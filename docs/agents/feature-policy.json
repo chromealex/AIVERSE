@@ -2206,6 +2206,14 @@
         "id": "http-dechunk-overflow"
       },
       "api_paths": []
+    },
+    "unpack-path-traversal": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "unpack-path-traversal"
+      },
+      "api_paths": []
     }
   },
   "claims": []

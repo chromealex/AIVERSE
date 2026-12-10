@@ -4848,6 +4848,15 @@
           "textEn": "terrain_control_map_test and spectrafx_functional_volume_test compared a pure function call with itself, so the check could not fail. terrainControlDetileHash(-1,2,17) is now compared with 0xe9cbfc67 and sheetNoise(-1.25,2.7,3.8) with 0.649325 (tolerance 1e-4)."
         },
         {
+          "id": "unpack-path-traversal",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "assetpipe extract не пишет файлы за пределы папки",
+          "titleEn": "assetpipe extract no longer writes outside the output folder",
+          "text": "Распаковка .rpak (UnpackerRegistry::extract, assetpipe extract) отклоняет запись, путь которой содержит '..', корень или диск, и завершается ошибкой. Раньше такая запись в чужом паке попадала за пределы выходной папки (path traversal).",
+          "textEn": "Extracting a .rpak (UnpackerRegistry::extract, assetpipe extract) refuses an entry whose path has a '..' segment, a root or a drive, and fails. Before, such an entry in a third-party pack was written outside the output folder (path traversal)."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

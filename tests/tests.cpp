@@ -1570,6 +1570,43 @@ TEST(unpacker_manifests_are_validated) {
     tfs::remove_all(d, ec);
 }
 
+TEST(unpacker_extract_refuses_paths_outside_the_output) {
+    // A third-party .rpak is untrusted: an entry path with "..", a root or a drive must not be
+    // written outside the output folder, and extract must fail before it writes anything.
+    using namespace aiverse::pack;
+    tfs::path d = testDir("extract_traversal");
+    UnpackerRegistry reg;
+    const UnpackerInfo* u = reg.byName("rpak");
+    CHECK(u && u->builtin);
+    std::vector<std::pair<std::string, tfs::path>> cases = {
+        {"../escape1.txt", d / "escape1.txt"},
+        {"sub/../../escape2.txt", d / "escape2.txt"},
+    };
+#if defined(_WIN32)
+    cases.push_back({(d / "escape3.txt").string(), d / "escape3.txt"});   // drive-absolute replaces the base
+#endif
+    for (size_t i = 0; u && i < cases.size(); ++i) {
+        PackWriter w;
+        std::string err;
+        CHECK(w.addData("ok.txt", "ok", &err) && w.addData(cases[i].first, "evil", &err));
+        const tfs::path archive = d / ("evil" + std::to_string(i) + ".rpak");
+        CHECK(w.write(archive.string(), WriteOptions{}, nullptr, &err));
+        CHECK(!reg.extract(*u, archive.string(), (d / "out").string(), &err));
+        CHECK(err.find("unsafe entry path") != std::string::npos);
+        CHECK(!tfs::exists(cases[i].second));
+        CHECK(!tfs::exists(d / "out" / "ok.txt"));   // nothing written at all
+        std::error_code rec;
+        tfs::remove_all(d / "out", rec);
+    }
+    PackWriter w;
+    std::string err;
+    CHECK(w.addData("a/b..c.txt", "ok", &err) && w.write((d / "good.rpak").string(), WriteOptions{}, nullptr, &err));
+    CHECK(u && reg.extract(*u, (d / "good.rpak").string(), (d / "out").string(), &err));
+    CHECK(tfs::exists(d / "out" / "a" / "b..c.txt"));
+    std::error_code ec;
+    tfs::remove_all(d, ec);
+}
+
 TEST(unpacker_plugins_import_synthetic_archives) {
     using namespace aiverse::pack;
     if (!havePython()) { std::printf("  (python3 not found: plugin tests skipped)\n"); return; }
