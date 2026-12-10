@@ -2238,6 +2238,14 @@
         "id": "windows-parallel-build"
       },
       "api_paths": []
+    },
+    "windows-output-runtime-only": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-output-runtime-only"
+      },
+      "api_paths": []
     }
   },
   "claims": []

@@ -4778,6 +4778,16 @@
           "textEn": "aiversebuild built a Windows game one file at a time (one cl.exe). Now MultiToolTask, -j and a memory-based cl.exe cap; no MSBuild worker nodes stay after the build. The same in build.bat."
         },
         {
+          "id": "windows-output-runtime-only",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: в папку игры только то, с чем она запускается",
+          "titleEn": "Windows build: only runtime files in the game folder",
+          "text": "Сборка Visual Studio копировала в Builds/windows/<игра> всю папку build/<Config>: около 260 МБ .lib движка и exe прежних имён игры. Теперь, как в MinGW и Linux: exe, рантайм плагинов, THIRD_PARTY_NOTICES.txt и content.",
+          "textEn": "The Visual Studio build copied the whole build/<Config> folder into Builds/windows/<game>: about 260 MB of engine .lib files and the exes of earlier game names. Now, as in the MinGW and Linux paths: the exe, plugin runtime files, THIRD_PARTY_NOTICES.txt and content."
+        },
+        {
           "id": "web-payload-startup",
           "status": "done",
           "target": null,

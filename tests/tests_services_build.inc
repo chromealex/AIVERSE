@@ -61,6 +61,19 @@ TEST(aiversebuild_ios_sdk_plugins_plist_and_skadnetwork) {
 }
 
 // Every folder exportSources copies (iOS / Android exports) must exist: copyTree fails on a missing one.
+// The Visual Studio path of buildWindows ships what the game runs with (exe, plugin runtime, notices, content), as the
+// MinGW path does, not the whole build/<Config> folder with every engine .lib and exes of earlier game names.
+TEST(aiversebuild_windows_output_is_runtime_only) {
+    const std::string code = readText(std::filesystem::path(AIVERSE_SOURCE_DIR) / "tools" / "aiversebuild" / "main.cpp");
+    const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
+    CHECK(from != std::string::npos && to != std::string::npos && from < to);
+    if (from == std::string::npos || to == std::string::npos || from >= to) return;
+    const std::string body = code.substr(from, to - from);
+    CHECK(countOf(body, "copyDir(dir, out / g.exe)") == 0);
+    CHECK(countOf(body, "copyPluginRuntime(o, \"windows\", out / g.exe)") == 2);
+    CHECK(countOf(body, "placeContent(o, out / g.exe / \"content\")") == 2);
+}
+
 TEST(aiversebuild_export_sources_folders_exist) {
     namespace fs = std::filesystem;
     const fs::path engine = AIVERSE_SOURCE_DIR;

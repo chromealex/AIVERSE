@@ -1349,9 +1349,15 @@ void buildWindows(const Game& g, Options& o) {
         aiverse::build::tc::setEnvVar("MSBUILDDISABLENODEREUSE", "1");
         mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " + std::to_string(o.jobs) +
                 " -- /p:CL_MPCount=" + std::to_string(msvcCompileJobs(o)));
+        // Only what the game runs with, as in the MinGW and Linux paths: build/<Config> also holds every engine .lib
+        // (about 260 MB) and the exes of earlier game names built in the same tree.
         fs::path dir = bdir / o.config;
         fs::remove_all(out / g.exe);
-        copyDir(dir, out / g.exe);
+        fs::create_directories(out / g.exe);
+        copyFile(dir / (g.exe + ".exe"), out / g.exe / (g.exe + ".exe"));
+        copyPluginRuntime(o, "windows", out / g.exe);
+        copyFile(out / "THIRD_PARTY_NOTICES.txt", out / g.exe / "THIRD_PARTY_NOTICES.txt");
+        placeContent(o, out / g.exe / "content");
         info("Готово: " + (out / g.exe / (g.exe + ".exe")).string());
         reportSize(o, "windows", out / g.exe);
         return;
