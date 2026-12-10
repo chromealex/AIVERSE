@@ -3802,6 +3802,16 @@
       "essenceEn": "Menus, the HUD, the minimap and pause are RmlUi documents in markup and styles, not code.",
       "includes": [
         {
+          "id": "rmlui-document-destruction",
+          "status": "in-progress",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Закрытие документа интерфейса без неопределённого поведения",
+          "titleEn": "Closing a UI document without undefined behavior",
+          "text": "При уничтожении документа RmlUi деструктор Element вызывал ElementDocument::GetContext у уже разрушенного документа; UBSan сообщал об ошибке vptr в тестах viewport. Перенесено исправление из RmlUi (b744eb855b): документ отсоединяет потомков до выхода из своего деструктора.",
+          "textEn": "When an RmlUi document was destroyed, ~Element called ElementDocument::GetContext on the already destroyed document; UBSan reported a vptr error in the viewport tests. Backported the RmlUi fix (b744eb855b): the document detaches its descendants before its own destructor returns."
+        },
+        {
           "name": "HTML и CSS",
           "text": "Разметка .rml и стили .rcss; игра заменяет любой файл своим.",
           "nameEn": "HTML and CSS",

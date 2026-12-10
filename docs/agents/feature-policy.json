@@ -2174,6 +2174,14 @@
         "id": "motionweave-review-metrics-open"
       },
       "api_paths": []
+    },
+    "rmlui-document-destruction": {
+      "requires": [],
+      "roadmap": {
+        "system": "ui",
+        "id": "rmlui-document-destruction"
+      },
+      "api_paths": []
     }
   },
   "claims": []
