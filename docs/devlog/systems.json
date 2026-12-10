@@ -4769,6 +4769,16 @@
           "textEn": "The chunk fetcher in engine/pack/http/HttpWin.cpp took the size of a partial file through fseek/ftell with long. On Windows long is 32-bit, so for a file of 2 GiB or more ftell returned -1, the request went out with Range: bytes=18446744073709551615-, the server answered 416 and that counted as a finished download. It now uses _fseeki64/_ftelli64, and a failure means a download from the start."
         },
         {
+          "id": "livepatch-test-dangling-schema",
+          "status": "done",
+          "date": "2026-12-08",
+          "target": null,
+          "title": "Тест livepatch_object не читает освобождённую память",
+          "titleEn": "The livepatch_object test no longer reads freed memory",
+          "text": "Цикл range-for в tests/livepatch/object_patch.cpp обходил поля временного Json, который уничтожался до начала цикла. TSan сообщал heap-use-after-free. Схема теперь хранится в локальной переменной.",
+          "textEn": "A range-for loop in tests/livepatch/object_patch.cpp walked the fields of a temporary Json that was destroyed before the loop started. TSan reported heap-use-after-free. The schema is now kept in a local variable."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",

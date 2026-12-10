@@ -2142,6 +2142,14 @@
         "id": "field-view-colors-bounds"
       },
       "api_paths": []
+    },
+    "livepatch-test-dangling-schema": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "livepatch-test-dangling-schema"
+      },
+      "api_paths": []
     }
   },
   "claims": []
