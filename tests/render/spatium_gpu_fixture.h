@@ -7,6 +7,7 @@
 #include "spatium_gpu_temporal_fixture.h"
 #include "spatium_gpu_neighbor_fixture.h"
 #include "spatium_gpu_hzb_fixture.h"
+#include "spatium_gpu_ray_fixture.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -96,6 +97,7 @@ inline int run(gfx::Device& d) {
         runTemporal(d);
         runNeighbor(d);
         runHzb(d);
+        runRays(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';
