@@ -23,7 +23,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | `PathCorridor.h`, `Steering.h` | `GpuNavCorridor.h` |
-| cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | not yet (step rules are CPU callbacks; `GpuGridNavigation.h` covers the same searches on `NavGrid`) |
+| cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | `GpuCellSearch.h` (the caller's step rules are baked into a step table: cell A*, intra-cluster costs, abstract routes, flow values, entrance distances, descent) |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
@@ -450,6 +450,8 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
   `tests/render/nav_gpu_groups_fixture.h`.
 - `aiverse_nav_volume_tests`: 26-neighbour A* with links against a brute-force Dijkstra (no links: golden
   `nav_path_migration` "volume"); GPU: `tests/render/nav_gpu_volume_fixture.h` (search, partial paths, line tests).
+- Caller-rule cell searches on the GPU: `tests/render/nav_gpu_cells_fixture.h` (cell A* with octile and table
+  heuristics and budgets, flat and stitched HPA* costs and routes, flow values, entrance D, descent).
 - `aiverse_nav_scheduler_tests`: completions equal fresh searches under grid edits, budget per tick, priorities, aging,
   cancel, cache modes and LRU, determinism; GPU: `tests/render/nav_gpu_scheduler_fixture.h`.
 - Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests

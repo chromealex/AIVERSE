@@ -177,3 +177,15 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
 - Evidence: `aiverse_nav_volume_tests` PASS (232 routes with links equal Dijkstra, 108 link steps); GPU "volume parity
   PASS (160 26-neighbour searches, 16 partial, 13 link steps; 1683 line tests, 283 clear)" on lavapipe and llvmpipe;
   policy mechanics tests passed. Metal / Android not run.
+
+## GPU twins of the caller-rule cell searches
+
+- `engine/nav/GpuCellSearch.h`: the caller's step rules are baked on the CPU into a step table (per node its steps in
+  the caller's order); kernel Search (one thread per query: keys (f, h, node), settle budget, closest-cell fallback,
+  octile / table / no heuristic, seeds with start costs) twins cellAStar, cellMaskDijkstra / cellClusterCosts,
+  cellHpaRoute / cellClusterHpaRoute, cellFlowLocal and the entrance distances D of hierarchical flow fields; kernel
+  Descent twins cellFlowDescent. Bake helpers for each. No engine/game change.
+- Evidence: `tests/render/nav_gpu_cells_fixture.h` "NAV GPU cell searches parity PASS (144 cell A* paths, 45
+  closest-cell; 8006 intra-cluster costs; 42 flat routes, 39 seam routes; 13824 flow values, 345 entrance D, 5659
+  descents)" on lavapipe and llvmpipe. Metal / Android not run.
+- Next: the map grid on the request scheduler.

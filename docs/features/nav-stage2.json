@@ -38,6 +38,7 @@
     "engine/nav/CompositeRegions.h",
     "engine/nav/Flocking.h",
     "engine/nav/Formations.h",
+    "engine/nav/GpuCellSearch.h",
     "engine/nav/GpuCircleNavigation.h",
     "engine/nav/GpuGridNavigation.h",
     "engine/nav/GpuGridPathQueries.h",
@@ -83,6 +84,7 @@
     "tests/render/nav_gpu_groups_fixture.h",
     "tests/render/nav_gpu_links_fixture.h",
     "tests/render/nav_gpu_scheduler_fixture.h",
+    "tests/render/nav_gpu_cells_fixture.h",
     "tests/render/nav_gpu_volume_fixture.h"
   ],
   "traits": {
