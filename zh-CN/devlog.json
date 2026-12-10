@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-10T21:30:51+00:00",
+ "generated": "2026-12-10T21:58:06+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -209,6 +209,29 @@
    "verified": "Linux: corridor corners equal the path search, the agent reaches its goal, after a sideways push the corridor stays connected, the route onto the platform and back uses exactly one link; 2358 rays checked against rectangle coverage. GPU twins of rays, surface moves, smoothing and steering equal the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).",
    "limits": "Metal and Android not checked yet. Turn anticipation can make agents sway in narrow passages: steer by one corner there.",
    "commit": "f1b495fc",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-10-navigation-nav-composite",
+   "date": "2026-12-10",
+   "system": "navigation",
+   "title": "NAV: composite planner, its own algorithm for every part of a map",
+   "summary": "A map can be split into regions, each using its own NAV algorithm: grid A*, JPS, Theta*, the navigation mesh, circles or your own. The planner stitches them with transitions and off-mesh links. The old hybrid now runs on it.",
+   "body": [
+    "A region answers paths inside itself with its algorithm. Transitions join regions, and jumps and teleports connect any two regions. The planner searches the transition graph; legs inside regions are computed once and cached, and after a region changes only its legs are recomputed.",
+    "Ready-made regions: a cell grid with A*, JPS or Theta*, the navigation mesh, circles; any other algorithm plugs in as a function. Transitions between regions of a cell map are derived automatically, like HPA* entrances.",
+    "The map grid mode movement.pathfinding \"hybrid\" is renamed \"composite\" and runs on the composite planner: open clusters use the navigation mesh, mazes use cells. The old name is still accepted."
+   ],
+   "status": "done",
+   "verified": "Linux: a map of four regions (A*, JPS, Theta*, navigation mesh) is reachable exactly where whole-grid A* is, every segment is walkable, A* over the graph equals Dijkstra; a grid next to a field of circles; links and disabled links; recomputing an edited region equals a fresh planner. The GPU search over the planner graph gives the same cost on Vulkan (lavapipe) and OpenGL ES (llvmpipe). Map grid tests in composite mode pass; the mode's path golden hash was re-recorded.",
+   "limits": "Metal and Android not checked yet. Legs are taken as symmetric; a leg costs at least its length. Composite mode paths differ from the old hybrid.",
+   "commit": "0ce1389f",
    "media": [],
    "links": [
     {
