@@ -188,6 +188,22 @@ TEST(plain_http_server_and_client) {
     CHECK(net::parseUrl("https://host/x", u) && u.scheme == "https" && u.port == 443 && !net::parseUrl("host/x", u));
 }
 
+TEST(plain_http_chunk_size_overflow_is_rejected) {
+    // A chunk size near SIZE_MAX used to wrap pos + n + 2 where unsigned long is 64 bits (hang or
+    // unbounded growth). A size line that is not hex ("", "-1") was read by strtoul as 0 or a huge
+    // value. Each reply must now fail fast instead.
+    const std::string head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    for (const char* size : {"ffffffffffffffec", "fffffffffffffffe", "ffffffffffffffff", "-1", "-a", "99999999999999999999", ""}) {
+        pack::HttpReply parsed;
+        CHECK(!net::parseHttpResponse(head + size + "\r\nabcdefghijklmnopqrstuvwxyz0123456789\r\n0\r\n\r\n", parsed, true));
+        CHECK(parsed.body.size() <= 64);
+    }
+    pack::HttpReply parsed;
+    CHECK(!net::parseHttpResponse(head + "3\r\nabc", parsed, true));        // chunk without its CRLF
+    CHECK(!net::parseHttpResponse(head + "3\r\nabc\r", parsed, true));
+    CHECK(net::parseHttpResponse(head + "3\r\nabc\r\n0\r\n\r\n", parsed, false) && parsed.body == "abc");
+}
+
 TEST(platform_http_request_reaches_a_server) {
     // pack::httpRequest is the platform's HTTP stack (libcurl / NSURLSession / HttpURLConnection /
     // WinHTTP / fetch): request, headers and body out; status, headers and body back.

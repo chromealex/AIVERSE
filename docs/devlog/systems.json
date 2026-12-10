@@ -2403,6 +2403,15 @@
           "textEn": "The admit lambda of the dedicated server and of the listen host called c->close() after Server::attach had taken the connection and refused it: a null dereference. It happened on a map with fewer players than maxPlayers once the map's slots were full. The connection is now closed only when no slot is free, as in apps/fps/server.cpp."
         },
         {
+          "id": "http-dechunk-overflow",
+          "status": "done",
+          "date": "2026-12-09",
+          "title": "HTTP-клиент: огромный размер chunk больше не зацикливает разбор",
+          "titleEn": "HTTP client: a huge chunk size no longer hangs the parser",
+          "text": "Декодер chunked в простом HTTP-клиенте сравнивает размер куска с оставшимися байтами, а не считает pos + n + 2. Размер около SIZE_MAX (например ffffffffffffffec или -1 там, где unsigned long 64-битный: Linux, macOS, Android) больше не переполняет сумму: ответ отклоняется вместо бесконечного цикла или неограниченного роста памяти.",
+          "textEn": "The plain HTTP client's chunked decoder compares a chunk size with the bytes left instead of computing pos + n + 2. A size near SIZE_MAX (for example ffffffffffffffec or -1 where unsigned long is 64 bits: Linux, macOS, Android) no longer wraps the sum: the reply is rejected instead of looping forever or growing memory without bound."
+        },
+        {
           "id": "battle-load-bot-member-order",
           "status": "done",
           "date": "2026-12-06",
