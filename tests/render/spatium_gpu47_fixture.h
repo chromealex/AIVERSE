@@ -2,6 +2,7 @@
 // SPATIUM stage 47 GPU twins: R-tree queries, multi-level hash grid queries and
 // continuous collision (swept contacts), each against its CPU reference.
 #include "spatium_gpu45_common.h"
+#include <algorithm>
 #include "engine/spatial/GpuHierarchicalGrid.h"
 #include "engine/spatial/GpuRTree.h"
 #include "engine/spatial/GpuSweptContacts.h"
@@ -89,10 +90,21 @@ inline void gridCase(gfx::Device& d,GpuHierarchicalGrid& gq,uint32_t n,uint32_t 
         g.query({{qs[q][0][0],qs[q][0][1],qs[q][0][2]},{qs[q][1][0],qs[q][1][1],qs[q][1][2]}},want[q]);
     Buffers bf(d);
     GpuHGridBuffers b{bf.upload(pk.levels),bf.upload(pk.cells),bf.upload(pk.cellEntries),bf.upload(pk.entries),
-                      bf.upload(pk.scan),bf.upload(qs),bf.upload(std::vector<uint32_t>(size_t(queries)*(cap+1),0))};
-    GpuHGridParams p{};p.info={queries,cap,uint32_t(pk.levels.size()),uint32_t(pk.scan.size())};
-    submit(d,[&]{return gq.query(d,b,p);});
-    require(bf.read<uint32_t>(b.rows,size_t(queries)*(cap+1))==rowsFromCpu(want,cap),
+                      bf.upload(pk.scan),{},{}};
+    // Batches keep each submission short: Adreno (Galaxy A05s) resets the GPU
+    // queue when one submission runs ~2 s, and the 2048-query case took that long.
+    const uint32_t kBatch=256;
+    std::vector<uint32_t> rows;rows.reserve(size_t(queries)*(cap+1));
+    for(uint32_t s=0;s<queries;s+=kBatch){
+        const uint32_t m=std::min(kBatch,queries-s);
+        b.queries=bf.upload(std::vector<Box>(qs.begin()+s,qs.begin()+s+m));
+        b.rows=bf.upload(std::vector<uint32_t>(size_t(m)*(cap+1),0));
+        GpuHGridParams p{};p.info={m,cap,uint32_t(pk.levels.size()),uint32_t(pk.scan.size())};
+        submit(d,[&]{return gq.query(d,b,p);});
+        const auto part=bf.read<uint32_t>(b.rows,size_t(m)*(cap+1));
+        rows.insert(rows.end(),part.begin(),part.end());
+    }
+    require(rows==rowsFromCpu(want,cap),
             "GPU multi-level grid equals HierarchicalSpatial::query n="+std::to_string(n),d);
 }
 inline void runHierarchicalGrid(gfx::Device& d){
