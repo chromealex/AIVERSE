@@ -237,7 +237,7 @@ void Traffic::incidents(Simulation& sim, TrafficStore& st) {
     World& w = sim.world();
     GameState& gs = m_->state(sim);
     Driving* drv = m_->driving();
-    TopDown* td = m_->topDown();
+    DirectControl* td = m_->directControl();
     auto* pilots = td && td->active() ? td->store(sim) : nullptr;
     // the hero behind an entity (himself, or the car he drives), null: none
     auto heroBehind = [&](Entity e) -> Entity {

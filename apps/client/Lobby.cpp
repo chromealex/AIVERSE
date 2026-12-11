@@ -281,7 +281,7 @@ void GameClient::startNetMatch() {
         for (auto& g : groups_) g.clear();
         city_.reset(); sim_.reset(); // MatchStart already dropped the previous session
         map = Json::parse(mapText);
-        mapCamera_ = map["camera"];   // per-map top-down framing (topDownConfigure)
+        mapCamera_ = map["camera"];   // per-map top-down framing (directControlConfigure)
         std::string terr; // 2D tile maps: same as offline, or the match desyncs from the server's replay
         if (!applyTilesToMap(map, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); }, &terr)) throw std::runtime_error(terr);
         if (const net::MatchPayloadMsg* pl = net_->matchPayload()) net::applyBattlePayload(map, *pl);   // hosted: per-seat loadouts

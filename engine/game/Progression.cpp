@@ -160,7 +160,7 @@ void Progression::adoptHeroes(Simulation& sim, ProgressionStore& st) {
     World& w = sim.world();
     // forget removed entities (ECS ids are reused with a new generation, so a dead handle never matches again)
     std::erase_if(st.units, [&](const ProgUnit& u) { return !w.alive(Entity::fromPacked(u.entity)); });
-    TopDown* td = m_->topDown();
+    DirectControl* td = m_->directControl();
     for (auto& [player, p] : st.perks.players) {
         const uint8_t slot = uint8_t(player);
         if (heroOf(sim, slot).valid()) continue;
@@ -551,8 +551,8 @@ bool Progression::botGoal(Simulation& sim, uint8_t player, Vec3& goal, Fixed& st
         if (best) { goal = best->position; stand = fxMax(best->radius - Fixed::fromRatio(1, 2), Fixed::fromRatio(1, 4)); return true; }
     }
     const lib::mechanics::XpOrb* orb = nullptr;
-    const TopDown* td = m_->topDown();
-    const bool check = td && td->active() && td->rules().bot.pathCheck;   // rules topDown.bot.pathCheck: skip orbs it cannot walk to
+    const DirectControl* td = m_->directControl();
+    const bool check = td && td->active() && td->rules().bot.pathCheck;   // rules directControl.bot.pathCheck: skip orbs it cannot walk to
     std::vector<const lib::mechanics::XpOrb*> near;
     for (auto& o : st->pickups.orbs) {   // orbs are kept in id order: ties go to the older one
         if (o.owner != 0 && o.owner != player) continue;

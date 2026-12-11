@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "direct-control-naming",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Прямое управление героем названо по возможности, а не по виду сверху",
+          "titleEn": "Direct hero control is named by capability, not by the top-down view",
+          "text": "TopDown в движке стал DirectControl: файлы, типы, пространство имён direct_control и команды. Ключ правил topDown и команды topdown для Lua и MCP не изменились.",
+          "textEn": "TopDown in the engine became DirectControl: files, types, the direct_control namespace and commands. The topDown rules key and the topdown Lua / MCP commands are unchanged."
+        },
+        {
           "id": "game-view-host-queries",
           "status": "in-progress",
           "date": "2026-12-11",

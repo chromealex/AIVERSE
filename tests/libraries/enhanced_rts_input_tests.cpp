@@ -66,9 +66,9 @@ int main() {
     // accidentally enable hero combat while playing ordinary RTS.
     CHECK(!route.system().isContextActive("RTS.TopDown"));
     CHECK(route.system().isContextActive("RTS.Gestures"));
-    route.setTopDownEnabled(true);
+    route.setDirectControlEnabled(true);
     CHECK(route.system().isContextActive("RTS.TopDown"));
-    route.setTopDownEnabled(false);
+    route.setDirectControlEnabled(false);
     CHECK(!route.system().isContextActive("RTS.TopDown"));
     CHECK(!route.system().isContextActive("RTS.Planet"));
     CHECK(!route.system().isContextActive("RTS.Possession"));

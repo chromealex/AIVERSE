@@ -367,7 +367,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     }
     if (fields_ && fields_->active()) fields_->io(sim, a);   // grid fields (games with rules / map fields only)
     if (raid_ && raid_->active()) raid_->io(sim, a);         // extraction raids (games with rules "raid" only)
-    if (topDown_ && topDown_->active()) topDown_->io(sim, a);   // top-down heroes (games with rules "topDown" only)
+    if (directControl_ && directControl_->active()) directControl_->io(sim, a);   // directly controlled heroes (games with rules "topDown" only)
     if (progression_ && progression_->active()) progression_->io(sim, a);   // in-match progression (games with rules "progression" only)
     if (encounters_ && encounters_->active()) encounters_->io(sim, a);   // boss encounters (games with rules "encounters" only)
     if (env_ && env_->active()) env_->io(sim, a);            // map environment (games with one only)

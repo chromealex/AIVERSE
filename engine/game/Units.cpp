@@ -793,7 +793,7 @@ void GameCore::sysMovement(Simulation& sim) {
     });
 
     if (rules_.dungeon) movePossessed(sim);
-    if (topDown_ && topDown_->active()) topDown_->tick(sim);   // top-down heroes: stick movement, aim, auto-fire (TopDown.cpp)
+    if (directControl_ && directControl_->active()) directControl_->tick(sim);   // directly controlled heroes: stick movement, aim, auto-fire (DirectControl.cpp)
     if (traffic_ && traffic_->active()) traffic_->tick(sim);   // traffic cars plan their pedals, pedestrians walk (Traffic.cpp)
     if (driving_ && driving_->active()) driving_->tick(sim);   // vehicles: controller step, collisions, damage (Driving.cpp)
     if (arsenal_ && arsenal_->active()) arsenal_->tick(sim);   // the hero's weapons: crates, free fire along the aim (Arsenal.cpp)

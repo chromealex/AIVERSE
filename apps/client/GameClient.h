@@ -15,8 +15,8 @@
 #include "engine/render/CameraEdgeScroll.h"
 #include "engine/render/CameraBehavior.h"
 #include "UiModel.h"
-#include "engine/view/game/TopDownControls.h"
-#include "engine/view/game/TopDownPrediction.h"
+#include "engine/view/game/DirectControls.h"
+#include "engine/view/game/DirectControlPrediction.h"
 #include <chrono>
 #include "engine/splash/SplashScreen.h"
 #include <array>
@@ -476,24 +476,24 @@ private:
     bool toolMouseDown(const platform::Event& e);
     bool toolMouseUp(const platform::Event& e);
     void steerPossessed();
-    // ClientTopDown.cpp: top-down heroes (rules / game.json "topDown"): sticks, buttons, keys / mouse, follow camera
-    bool topDownActive() const;
-    bool topDownTouchUi() const;
+    // ClientDirectControl.cpp: directly controlled heroes (rules / game.json "topDown"): sticks, buttons, keys / mouse, follow camera
+    bool directControlActive() const;
+    bool directControlTouchUi() const;
     void applyRtsActions(const std::vector<std::string>& actions,bool allowOrders=true);
-    void topDownTimedActions(const std::vector<std::string>& actions);
-    void topDownConfigure();
-    bool topDownEvent(const platform::Event& e, bool uiWants,
+    void directControlTimedActions(const std::vector<std::string>& actions);
+    void directControlConfigure();
+    bool directControlEvent(const platform::Event& e, bool uiWants,
                       const std::vector<std::string>& actions);   // true: consumed
-    void topDownFrame(double dt);    // input -> kCmdTopDown / kCmdTopDownAbility
-    void topDownCamera(double dt);   // after the scene is built (interpolated hero position)
-    void topDownDraw();              // screen canvas: sticks and buttons
-    void topDownPresent(double dt, float alpha);   // after sceneFromSim: local hero prediction + rollback smoothing
-    bool topDownPaused() const;      // single player: the escape preview pauses the match (rules topDown.escape.pause)
-    bool topDownPassable(Entity hero, float x, float z);
-    game::TopDownPrediction::Positions topDownPositions();   // heroes + squads (rollback hook)
-    game::TopDownControls topDown_;
-    game::TopDownPrediction tdPredict_;
-    topdown::Input tdInput_;         // the input composed this frame (prediction)
+    void directControlFrame(double dt);    // input -> kCmdDirectControl / kCmdDirectControlAbility
+    void directControlCamera(double dt);   // after the scene is built (interpolated hero position)
+    void directControlDraw();              // screen canvas: sticks and buttons
+    void directControlPresent(double dt, float alpha);   // after sceneFromSim: local hero prediction + rollback smoothing
+    bool directControlPaused() const;      // single player: the escape preview pauses the match (rules directControl.escape.pause)
+    bool directControlPassable(Entity hero, float x, float z);
+    game::DirectControlPrediction::Positions directControlPositions();   // heroes + squads (rollback hook)
+    game::DirectControls directControl_;
+    game::DirectControlPrediction tdPredict_;
+    direct_control::Input tdInput_;         // the input composed this frame (prediction)
     net::RollbackSession* tdHooked_ = nullptr;
     bool tdMouseHeld_ = false, tdFireHeld_ = false;
     std::vector<bool> tdAbilityKeysHeld_;
@@ -506,7 +506,7 @@ private:
     void commerceTop(std::vector<UiItem>& top);
     bool comMenu_ = false;
     float tdClock_ = 0;                                  // seconds of top-down frames (aim-assist taps, lock marker)
-    std::vector<game::TopDown::AimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
+    std::vector<game::DirectControl::AimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)
     void applyLanguage(const std::string& tag, bool save);

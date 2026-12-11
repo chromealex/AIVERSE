@@ -76,9 +76,9 @@ enum CommandType : uint16_t {
     kCmdRaid,         // extraction raids (Raid.h): param = RaidOp | point index << 8 (call: -1 = nearest)
     // in-match progression (rules "progression", Progression.h)
     kCmdProgression,  // no units; param = ProgressionOp | card index << 8 | offer revision << 16 (choose / reroll / close / open)
-    kCmdTopDownEnter,   // no units (rules "driving", Driving.h): the hero gets into the nearest free vehicle / out of his car
+    kCmdDirectControlEnter,   // no units (rules "driving", Driving.h): the hero gets into the nearest free vehicle / out of his car
     kCmdCommerce,       // no units (rules "commerce", Commerce.h): param = commercePack(op, premises, value)
-    kCmdTopDownWeapon,  // no units (rules "arsenal", Arsenal.h): param kWeaponNext / kWeaponPrev, or kWeaponSlot + slot
+    kCmdDirectControlWeapon,  // no units (rules "arsenal", Arsenal.h): param kWeaponNext / kWeaponPrev, or kWeaponSlot + slot
     kCmdCareer,         // no units (rules "careers", Career.h): param = careerPack(op, career); open careers only
     kCmdPrompt,         // no units (rules "prompts", Prompts.h): param = option picked (0-based), -1 = the interact key
     // field operations (FieldOps.h)
@@ -86,10 +86,10 @@ enum CommandType : uint16_t {
     kCmdReclaim,        // builders; target = resource node (gather) or a unit to take apart (rules "reclaim")
     kCmdSelfDestruct,   // units: arm the countdown (rules "selfDestruct"); again: disarm
     kCmdChat,         // param = UTF-8 byte count; args = little-endian packed text
-    // top-down heroes (rules "topDown", TopDown.h). Engine-reserved hero ids (engine/net/HeroInput.h: net::kCmdHeroInput / kCmdHeroAbility), so hosted battles,
+    // directly controlled heroes (rules "topDown", DirectControl.h). Engine-reserved hero ids (engine/net/HeroInput.h: net::kCmdHeroInput / kCmdHeroAbility), so hosted battles,
     // the battle load test and every top-down game share one command scheme.
-    kCmdTopDown = 0xF100, // no units; param = topdown::pack(Input): sticky move vector / aim / fire of the player's hero
-    kCmdTopDownAbility,   // no units; param = topdown::abilityParam(Ability) (old clients: the ability index = tap);
+    kCmdDirectControl = 0xF100, // no units; param = direct_control::pack(Input): sticky move vector / aim / fire of the player's hero
+    kCmdDirectControlAbility,   // no units; param = direct_control::abilityParam(Ability) (old clients: the ability index = tap);
                           // target / point optional (default: along the button's stick, else the aim); index 255 = escape
 };
 
@@ -223,7 +223,7 @@ enum UnitFlags : uint16_t { kUnitHold = 1, kUnitUnderConstruction = 2, kUnitDisa
                           kUnitInTransit = 64 /*between bodies (set together with kUnitInHand: off every surface)*/,
                           kUnitInCargo = 128 /*inside a transport: off the map (agent-mech)*/,
                           kUnitInfected = 256 /*killed by an infecting unit: rises as the infect type (originals)*/,
-                          kUnitFollower = 512 /*top-down squad member: follows its hero, not RTS orders / AI (TopDown.cpp)*/ };
+                          kUnitFollower = 512 /*top-down squad member: follows its hero, not RTS orders / AI (DirectControl.cpp)*/ };
 constexpr uint16_t kUnitOffMap = kUnitInHand | kUnitInCargo;
 // Mask for clearing unit flags. Clearing used to go through uint8_t masks, which also dropped kUnitInfected; that
 // stays exactly as it was (checksums), while kUnitFollower (and later high flags) survive.

@@ -1,4 +1,4 @@
-// Render-only hero presentation for top-down games (docs/topdown.md § Network): visual prediction of the local hero
+// Render-only hero presentation for top-down games (docs/direct-control.md § Network): visual prediction of the local hero
 // beyond the lockstep input delay, and blending of rollback corrections. Floats only; nothing here feeds the sim.
 //
 // Prediction. Input reaches the simulation `lead` seconds after the player moved the stick (the session's input delay
@@ -23,8 +23,8 @@
 
 namespace aiverse::game {
 
-struct TopDownPredictionConfig {
-    bool enabled = true;           // game.json topDown.prediction.enabled
+struct DirectControlPredictionConfig {
+    bool enabled = true;           // game.json directControl.prediction.enabled
     float maxLead = 0.3f;          // seconds of input in flight that are predicted at most
     float maxOffset = 3.0f;        // world units
     float easeHalfLifeMs = 35.0f;  // the drawn offset follows the predicted one with this half-life
@@ -32,16 +32,16 @@ struct TopDownPredictionConfig {
     float snapDistance = 4.0f;
 };
 
-class TopDownPrediction {
+class DirectControlPrediction {
 public:
     using Positions = std::map<uint64_t, std::pair<float, float>>;   // id -> (x, z)
-    explicit TopDownPrediction(TopDownPredictionConfig c = {}) { configure(c); }
-    void configure(const TopDownPredictionConfig& c) {
+    explicit DirectControlPrediction(DirectControlPredictionConfig c = {}) { configure(c); }
+    void configure(const DirectControlPredictionConfig& c) {
         cfg_ = c;
         smoother_ = net::CorrectionSmoother({c.correctionHalfLifeMs, c.snapDistance});
         reset();
     }
-    const TopDownPredictionConfig& config() const { return cfg_; }
+    const DirectControlPredictionConfig& config() const { return cfg_; }
     void reset() { history_.clear(); ox_ = oz_ = 0; smoother_.clear(); before_.clear(); time_ = 0; }
 
     // Rollback hook halves (positions of every hero / squad member, read from the sim at the same tick).
@@ -102,7 +102,7 @@ public:
 
 private:
     struct Sample { double t0, t1; float vx, vz; };
-    TopDownPredictionConfig cfg_;
+    DirectControlPredictionConfig cfg_;
     net::CorrectionSmoother smoother_;
     std::deque<Sample> history_;
     Positions before_;

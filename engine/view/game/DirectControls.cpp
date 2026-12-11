@@ -1,6 +1,6 @@
-// Top-down hero controls on the client (TopDownControls.h). Floats are fine here: only the quantized integers of
+// directly controlled hero controls on the client (DirectControls.h). Floats are fine here: only the quantized integers of
 // compose() reach the simulation, inside an ordinary Command.
-#include "TopDownControls.h"
+#include "DirectControls.h"
 #include <algorithm>
 #include <cmath>
 #include "../../game/GameData.h"
@@ -34,7 +34,7 @@ int parseKey(const std::string& s) {
 void readPair(const Json& j, float* out) {
     if (j.isArray() && j.items().size() >= 2) { out[0] = float(j[0].toDouble(out[0])); out[1] = float(j[1].toDouble(out[1])); }
 }
-TopDownStickConfig readStick(const Json& j, TopDownStickConfig c) {
+DirectControlStickConfig readStick(const Json& j, DirectControlStickConfig c) {
     if (!j.isObject()) { if (!j.isNull()) c.enabled = j.boolean(c.enabled); return c; }   // "aimStick": true
     c.enabled = j.getBool("enabled", c.enabled);
     c.floating = j.getStr("mode", c.floating ? "floating" : "fixed") != "fixed";
@@ -53,7 +53,7 @@ void screenToWorld(float sx, float sy, float yaw, float& wx, float& wz) {
     wx = rightX * sx - fwdX * sy;
     wz = rightZ * sx - fwdZ * sy;
 }
-int32_t binaryAngle(float wx, float wz) {   // 0 = +z, a quarter turn = +x (TopDown.h)
+int32_t binaryAngle(float wx, float wz) {   // 0 = +z, a quarter turn = +x (DirectControl.h)
     float t = std::atan2(wx, wz) / (2 * kPi);
     if (t < 0) t += 1;
     return int32_t(std::lround(t * 65536.0f)) & 0xFFFF;
@@ -83,17 +83,17 @@ void ring(ViewDrawBatch& b, float cx, float cy, float r, float w, uint32_t col) 
 
 // ================================================================= config
 
-TopDownControlConfig parseTopDownControls(const Json& g, const std::vector<std::string>& heroAbilities, const Json& mapCamera) {
-    TopDownControlConfig c;
+DirectControlControlConfig parseDirectControls(const Json& g, const std::vector<std::string>& heroAbilities, const Json& mapCamera) {
+    DirectControlControlConfig c;
     const Json& j = g["topDown"];
     if (!j.isObject()) return c;
     c.enabled = j.getBool("enabled", true);
     const std::string touch = j.getStr("touchControls", "auto");
-    c.touch = touch == "always" ? TopDownControlConfig::Touch::Always : touch == "never" ? TopDownControlConfig::Touch::Never : TopDownControlConfig::Touch::Auto;
+    c.touch = touch == "always" ? DirectControlControlConfig::Touch::Always : touch == "never" ? DirectControlControlConfig::Touch::Never : DirectControlControlConfig::Touch::Auto;
     const std::string ma = j.getStr("mouseAim", "hold");
-    c.mouseAim = ma == "always" ? TopDownControlConfig::MouseAim::Always : ma == "off" ? TopDownControlConfig::MouseAim::Off : TopDownControlConfig::MouseAim::Hold;
+    c.mouseAim = ma == "always" ? DirectControlControlConfig::MouseAim::Always : ma == "off" ? DirectControlControlConfig::MouseAim::Off : DirectControlControlConfig::MouseAim::Hold;
     c.move = readStick(j["joystick"], c.move);
-    TopDownStickConfig aimDef;
+    DirectControlStickConfig aimDef;
     aimDef.enabled = false;
     aimDef.area[0] = 0.5f; aimDef.area[2] = 1.0f;
     aimDef.center[0] = 0.86f;
@@ -114,13 +114,13 @@ TopDownControlConfig parseTopDownControls(const Json& g, const std::vector<std::
         c.assist.touch = c.assist.pad = true;
     }
     for (auto& bj : j["buttons"].items()) {
-        TopDownButtonConfig b;
+        DirectControlButtonConfig b;
         b.ability = bj.getStr("ability");
         for (size_t i = 0; i < heroAbilities.size(); ++i) if (heroAbilities[i] == b.ability) b.abilityIndex = int(i);
         if (const std::string ws = bj.getStr("weapon"); ws == "next") b.weaponStep = 1; else if (ws == "prev") b.weaponStep = -1;
-        if (b.ability == "escape" && b.abilityIndex < 0) b.abilityIndex = topdown::kEscapeAbility;
+        if (b.ability == "escape" && b.abilityIndex < 0) b.abilityIndex = direct_control::kEscapeAbility;
         const std::string mode = bj.getStr("mode", "tap");
-        b.mode = mode == "aim" ? TopDownButtonConfig::Mode::Aim : mode == "hold" ? TopDownButtonConfig::Mode::Hold : TopDownButtonConfig::Mode::Tap;
+        b.mode = mode == "aim" ? DirectControlButtonConfig::Mode::Aim : mode == "hold" ? DirectControlButtonConfig::Mode::Hold : DirectControlButtonConfig::Mode::Tap;
         b.dragRadius = std::max(16.0f, float(bj["dragRadius"].toDouble(b.dragRadius)));
         b.key = parseKey(bj.getStr("key"));
         b.padButton = int(bj.getInt("gamepad", -1));
@@ -135,12 +135,12 @@ TopDownControlConfig parseTopDownControls(const Json& g, const std::vector<std::
     return c;
 }
 
-void TopDownControls::configure(const Json& gameJson, const TopDownRules& rules, const Rules& rts, const Json& mapCamera) {
+void DirectControls::configure(const Json& gameJson, const DirectControlRules& rules, const Rules& rts, const Json& mapCamera) {
     rules_ = rules;
     std::vector<std::string> abilities;
     if (rules.enabled && !rules.heroTypes.empty() && rules.heroTypes[0] < rts.types.size())
         for (auto& a : rts.types[rules.heroTypes[0]].abilities) abilities.push_back(a.id);
-    cfg_ = parseTopDownControls(gameJson, abilities, mapCamera);
+    cfg_ = parseDirectControls(gameJson, abilities, mapCamera);
     move_.configure(cfg_.move);
     aim_.configure(cfg_.aim);
     buttonPointers_.assign(cfg_.buttons.size(), -1);
@@ -214,13 +214,13 @@ void VirtualStick::geometry(float W, float H, float& bx, float& by, float& kx, f
 
 // ================================================================= pointers
 
-void TopDownControls::buttonCenter(size_t i, float W, float H, float& x, float& y) const {
+void DirectControls::buttonCenter(size_t i, float W, float H, float& x, float& y) const {
     const auto& b = cfg_.buttons[i];
     x = b.anchor[0] * W + b.offset[0];
     y = b.anchor[1] * H + b.offset[1];
 }
 
-int TopDownControls::buttonAt(float x, float y, float W, float H) const {
+int DirectControls::buttonAt(float x, float y, float W, float H) const {
     for (size_t i = 0; i < cfg_.buttons.size(); ++i) {
         float bx, by;
         buttonCenter(i, W, H, bx, by);
@@ -229,7 +229,7 @@ int TopDownControls::buttonAt(float x, float y, float W, float H) const {
     return -1;
 }
 
-bool TopDownControls::pointerDown(int64_t id, float x, float y, float W, float H, bool touchUi) {
+bool DirectControls::pointerDown(int64_t id, float x, float y, float W, float H, bool touchUi) {
     if (!active() || !touchUi) return false;
     if (int b = buttonAt(x, y, W, H); b >= 0) {   // buttons first: they sit inside the aim stick's area
         if (buttonPointers_[size_t(b)] >= 0) return true;   // a second finger on a held button
@@ -245,7 +245,7 @@ bool TopDownControls::pointerDown(int64_t id, float x, float y, float W, float H
     return true;
 }
 
-bool TopDownControls::pointerMove(int64_t id, float x, float y) {
+bool DirectControls::pointerMove(int64_t id, float x, float y) {
     if (!active()) return false;
     bool used = move_.move(id, x, y);
     if (!used && aim_.move(id, x, y)) { used = true; aimMaxDefl_ = std::max(aimMaxDefl_, aim_.rawDeflection()); }
@@ -254,7 +254,7 @@ bool TopDownControls::pointerMove(int64_t id, float x, float y) {
     return used;
 }
 
-bool TopDownControls::pointerUp(int64_t id, float x, float y) {
+bool DirectControls::pointerUp(int64_t id, float x, float y) {
     if (!active()) return false;
     bool used = move_.end(id);
     if (!used && aim_.end(id)) {
@@ -272,34 +272,34 @@ bool TopDownControls::pointerUp(int64_t id, float x, float y) {
     return used;
 }
 
-void TopDownControls::cancelAll() {
+void DirectControls::cancelAll() {
     move_.cancel();
     aim_.cancel();
     for (size_t i = 0; i < buttonPointers_.size(); ++i)   // held aim / hold buttons: nothing is cast
-        if ((buttonPointers_[i] >= 0 || keyHeld_[i]) && cfg_.buttons[i].mode != TopDownButtonConfig::Mode::Tap)
-            events_.push_back({int(i), topdown::Phase::Cancel, false, 0, 0});
+        if ((buttonPointers_[i] >= 0 || keyHeld_[i]) && cfg_.buttons[i].mode != DirectControlButtonConfig::Mode::Tap)
+            events_.push_back({int(i), direct_control::Phase::Cancel, false, 0, 0});
     tapPending_ = false; tapUntil_ = 0;
     std::fill(buttonPointers_.begin(), buttonPointers_.end(), -1);
     std::fill(keyHeld_.begin(), keyHeld_.end(), 0);
 }
 
-void TopDownControls::buttonDown(int b) {
+void DirectControls::buttonDown(int b) {
     if (b < 0 || size_t(b) >= cfg_.buttons.size()) return;
     const auto& bc = cfg_.buttons[size_t(b)];
     if (buttonPointers_[size_t(b)] < 0) keyHeld_[size_t(b)] = 1;
-    if (bc.mode == TopDownButtonConfig::Mode::Tap) events_.push_back({b, topdown::Phase::Tap, false, 0, 0});
-    else events_.push_back({b, topdown::Phase::Press, false, 0, 0});
+    if (bc.mode == DirectControlButtonConfig::Mode::Tap) events_.push_back({b, direct_control::Phase::Tap, false, 0, 0});
+    else events_.push_back({b, direct_control::Phase::Press, false, 0, 0});
 }
 
-void TopDownControls::buttonUp(int b) {
+void DirectControls::buttonUp(int b) {
     if (b < 0 || size_t(b) >= cfg_.buttons.size()) return;
     const auto& bc = cfg_.buttons[size_t(b)];
     const bool touch = buttonPointers_[size_t(b)] >= 0;
     if (!touch && !keyHeld_[size_t(b)]) return;
     keyHeld_[size_t(b)] = 0;
-    if (bc.mode == TopDownButtonConfig::Mode::Tap) return;
-    TopDownButtonEvent e{b, topdown::Phase::Release, false, 0, 0};
-    if (touch && bc.mode == TopDownButtonConfig::Mode::Aim) {   // the drag aims: direction + share of the range
+    if (bc.mode == DirectControlButtonConfig::Mode::Tap) return;
+    DirectControlButtonEvent e{b, direct_control::Phase::Release, false, 0, 0};
+    if (touch && bc.mode == DirectControlButtonConfig::Mode::Aim) {   // the drag aims: direction + share of the range
         const float dx = dragX_[size_t(b)] - downX_[size_t(b)], dy = dragY_[size_t(b)] - downY_[size_t(b)];
         const float len = std::hypot(dx, dy);
         if (len > bc.radius * 0.35f) {
@@ -310,10 +310,10 @@ void TopDownControls::buttonUp(int b) {
     events_.push_back(e);
 }
 
-void TopDownControls::screenToWorldDir(float sx, float sy, float yaw, float& wx, float& wz) { screenToWorld(sx, sy, yaw, wx, wz); }
+void DirectControls::screenToWorldDir(float sx, float sy, float yaw, float& wx, float& wz) { screenToWorld(sx, sy, yaw, wx, wz); }
 
-topdown::Ability TopDownControls::abilityEvent(const TopDownButtonEvent& e, int abilityIndex, float yaw) {
-    topdown::Ability a;
+direct_control::Ability DirectControls::abilityEvent(const DirectControlButtonEvent& e, int abilityIndex, float yaw) {
+    direct_control::Ability a;
     a.index = abilityIndex;
     a.phase = e.phase;
     if (e.hasDir) {
@@ -329,7 +329,7 @@ topdown::Ability TopDownControls::abilityEvent(const TopDownButtonEvent& e, int 
     return a;
 }
 
-bool TopDownEscapePreview::update(float dt, float dirX, float dirZ, const std::function<bool(float, float)>& passable) {
+bool DirectControlEscapePreview::update(float dt, float dirX, float dirZ, const std::function<bool(float, float)>& passable) {
     if (!active) return false;
     const float len = std::hypot(dirX, dirZ);
     float step = std::min(speed * std::min(len, 1.0f) * dt, std::max(0.0f, budget - travelled));
@@ -352,7 +352,7 @@ bool TopDownEscapePreview::update(float dt, float dirX, float dirZ, const std::f
 
 // ================================================================= input
 
-topdown::Input TopDownControls::compose(const TopDownFrameInput& in, float yaw) {
+direct_control::Input DirectControls::compose(const DirectControlFrameInput& in, float yaw) {
     clock_ = in.time;
     // move: the touch stick, else the pad stick, else the keys (screen axes, +y down)
     float sx = 0, sy = 0;
@@ -371,7 +371,7 @@ topdown::Input TopDownControls::compose(const TopDownFrameInput& in, float yaw) 
         const float l = std::hypot(sx, sy);
         if (l > 0) { sx /= l; sy /= l; }
     }
-    topdown::Input q;
+    direct_control::Input q;
     const float mag = std::min(1.0f, std::hypot(sx, sy));
     float wx = 0, wz = 0;
     screenToWorld(sx, sy, yaw, wx, wz);
@@ -390,7 +390,7 @@ topdown::Input TopDownControls::compose(const TopDownFrameInput& in, float yaw) 
         if (alen > cfg_.padDeadzone) { ax = in.padAimX; ay = in.padAimY; assisted = cfg_.assist.pad; }
     }
     if (ax != 0 || ay != 0) { screenToWorld(ax, ay, yaw, awx, awz); aim = true; }
-    else if (in.mouseAim && cfg_.mouseAim != TopDownControlConfig::MouseAim::Off && (in.mouseDirX != 0 || in.mouseDirZ != 0)) {
+    else if (in.mouseAim && cfg_.mouseAim != DirectControlControlConfig::MouseAim::Off && (in.mouseDirX != 0 || in.mouseDirZ != 0)) {
         awx = in.mouseDirX; awz = in.mouseDirZ; aim = true; assisted = cfg_.assist.mouse;
     }
     // aim assist: bend the aim to the target least off it (inside the cone; the locked one inside a wider cone),
@@ -402,7 +402,7 @@ topdown::Input TopDownControls::compose(const TopDownFrameInput& in, float yaw) 
         const float al0 = std::hypot(awx, awz);
         float best = 1e9f, maxD = 1e-3f;
         for (auto& t : in.targets) maxD = std::max(maxD, std::hypot(t.dx, t.dz));
-        const TopDownFrameInput::Target* pick = nullptr;
+        const DirectControlFrameInput::Target* pick = nullptr;
         for (auto& t : in.targets) {
             const float d = std::hypot(t.dx, t.dz);
             if (d <= 1e-4f || al0 <= 0) continue;
@@ -418,12 +418,12 @@ topdown::Input TopDownControls::compose(const TopDownFrameInput& in, float yaw) 
     }
     if (tapPending_) {
         tapPending_ = false;
-        const TopDownFrameInput::Target* near = nullptr;
+        const DirectControlFrameInput::Target* near = nullptr;
         for (auto& t : in.targets) if (!near || std::hypot(t.dx, t.dz) < std::hypot(near->dx, near->dz)) near = &t;
         if (near) { tapId_ = near->id; tapUntil_ = clock_ + cfg_.assist.tapFireTime; }
     }
     if (!aim && tapUntil_ > clock_) {
-        const TopDownFrameInput::Target* t = nullptr;
+        const DirectControlFrameInput::Target* t = nullptr;
         for (auto& c : in.targets) if (c.id == tapId_) t = &c;
         if (t) { awx = t->dx; awz = t->dz; aim = true; tapFire = true; lockId_ = t->id; }
         else tapUntil_ = 0;
@@ -434,17 +434,17 @@ topdown::Input TopDownControls::compose(const TopDownFrameInput& in, float yaw) 
     aiming_ = aim;
     aimDirX_ = al > 0 ? awx / al : 0; aimDirZ_ = al > 0 ? awz / al : 0;
     q.fire = in.fireKey || in.padFire || tapFire;
-    return TopDown::requantize(rules_, q);
+    return DirectControl::requantize(rules_, q);
 }
 
 // ================================================================= camera
 
-void TopDownControls::snapCamera(render::Camera& cam, render::float3 hero, float mapW, float mapH) {
+void DirectControls::snapCamera(render::Camera& cam, render::float3 hero, float mapW, float mapH) {
     follow_.reset();
     updateCamera(cam, hero, true, 0, mapW, mapH);
 }
 
-void TopDownControls::updateCamera(render::Camera& cam, render::float3 hero, bool haveHero, float dt, float mapW, float mapH) {
+void DirectControls::updateCamera(render::Camera& cam, render::float3 hero, bool haveHero, float dt, float mapW, float mapH) {
     render::CameraFollowInput in;
     in.focus = hero; in.haveFocus = haveHero;
     in.moveX = moveDirX_; in.moveZ = moveDirZ_;
@@ -454,11 +454,11 @@ void TopDownControls::updateCamera(render::Camera& cam, render::float3 hero, boo
     follow_.update(cfg_.camera, in, cam);
 }
 
-float TopDownControls::fogScale() const { return render::cameraFogScale(cfg_.camera); }
+float DirectControls::fogScale() const { return render::cameraFogScale(cfg_.camera); }
 
 // ================================================================= drawing
 
-std::vector<ViewDrawBatch> TopDownControls::draw(float W, float H, const std::vector<float>& ready) const {
+std::vector<ViewDrawBatch> DirectControls::draw(float W, float H, const std::vector<float>& ready) const {
     std::vector<ViewDrawBatch> out(1);
     ViewDrawBatch& b = out[0];
     b.layer = 100;
@@ -490,7 +490,7 @@ std::vector<ViewDrawBatch> TopDownControls::draw(float W, float H, const std::ve
             b.verts.push_back({x - s * 0.7f, y - std::abs(s), 0, 0, col});
             b.verts.push_back({x - s * 0.7f, y + std::abs(s), 0, 0, col});
         }
-        if (held && cfg_.buttons[i].mode == TopDownButtonConfig::Mode::Aim) {   // the aim drag: a knob off the button
+        if (held && cfg_.buttons[i].mode == DirectControlButtonConfig::Mode::Aim) {   // the aim drag: a knob off the button
             float dx = dragX_[i] - downX_[i], dy = dragY_[i] - downY_[i];
             const float len = std::hypot(dx, dy), maxLen = cfg_.buttons[i].dragRadius;
             if (len > maxLen) { dx *= maxLen / len; dy *= maxLen / len; }
@@ -502,7 +502,7 @@ std::vector<ViewDrawBatch> TopDownControls::draw(float W, float H, const std::ve
     }
     if (escape_.active) {   // escape preview: the time left fills the escape button
         for (size_t i = 0; i < cfg_.buttons.size(); ++i)
-            if (cfg_.buttons[i].abilityIndex == topdown::kEscapeAbility) {
+            if (cfg_.buttons[i].abilityIndex == direct_control::kEscapeAbility) {
                 float x, y;
                 buttonCenter(i, W, H, x, y);
                 disc(b, x, y, cfg_.buttons[i].radius * 0.86f, rgba(255, 200, 90, 220), 0, std::clamp(escape_.progress(), 0.0f, 1.0f));
@@ -511,7 +511,7 @@ std::vector<ViewDrawBatch> TopDownControls::draw(float W, float H, const std::ve
     return out;
 }
 
-ViewDrawBatch TopDownControls::drawLock(float x, float y, float r, float time) {
+ViewDrawBatch DirectControls::drawLock(float x, float y, float r, float time) {
     ViewDrawBatch b;
     b.layer = 99;
     const float pulse = 1 + 0.08f * std::sin(time * 8);

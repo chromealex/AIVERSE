@@ -227,7 +227,7 @@ void GameCore::sysWeapons(Simulation& sim) {
             if (!m->moving || (sim.tick() + e.index) % 20 == 0) moveTo(sim, e, tp, range);
             return;
         }
-        // in range: stop and shoot; top-down squad followers keep walking to their slot while they fire (TopDown.cpp)
+        // in range: stop and shoot; top-down squad followers keep walking to their slot while they fire (DirectControl.cpp)
         if (c.autoTarget && ord && ord->queue.empty() && m && m->moving && dist <= range && !(u.flags & kUnitFollower)) stopMoving(sim, e);
         Vec3 face = flat(tp - tr.pos);
         if (face.length().raw > 0) u.facing = face / face.length();

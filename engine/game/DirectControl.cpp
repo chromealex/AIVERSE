@@ -1,7 +1,7 @@
-// Top-down direct control (rules "topDown", TopDown.h): hero adoption / respawn, sticky quantized input, movement
+// Top-down direct control (rules "topDown", DirectControl.h): hero adoption / respawn, sticky quantized input, movement
 // with acceleration, wall sliding and unit push-out, facing, aim snap and auto-fire targeting, abilities aimed along
 // the stick, a computer pilot for bots. Integer / Fixed maths only; every loop runs in player-slot or entity order.
-#include "TopDown.h"
+#include "DirectControl.h"
 #include "engine/mechanics/WeaponCadence.h"
 #include "Driving.h"
 #include "Systems.h"
@@ -14,7 +14,7 @@
 
 namespace aiverse::game {
 using namespace detail;
-static_assert(kCmdTopDown == net::kCmdHeroInput && kCmdTopDownAbility == net::kCmdHeroAbility, "one hero command scheme");
+static_assert(kCmdDirectControl == net::kCmdHeroInput && kCmdDirectControlAbility == net::kCmdHeroAbility, "one hero command scheme");
 
 namespace {
 const Fixed kSkin = Fixed::fromRatio(1, 64);   // bodies fit corridors exactly as wide as they are
@@ -40,8 +40,8 @@ Fixed nonNegative(const Json& j, const std::string& key, Fixed def, const std::s
 
 // ================================================================= data
 
-TopDownRules TopDown::parse(const Json& j, const std::vector<std::string>& ids) {
-    TopDownRules r;
+DirectControlRules DirectControl::parse(const Json& j, const std::vector<std::string>& ids) {
+    DirectControlRules r;
     if (!j.isObject()) return r;
     r.enabled = true;
     r.heroTypes = typeList(j["heroes"], ids, "topDown.heroes");
@@ -147,7 +147,7 @@ TopDownRules TopDown::parse(const Json& j, const std::vector<std::string>& ids) 
             const Json& pj = b["pickups"][i];
             const std::string where = "topDown.bot.pickups[" + std::to_string(i) + "]";
             if (!pj.isObject()) throw std::runtime_error(where + ": expected {\"type\": id, \"hurtBelow\": share, \"range\": cells}");
-            TopDownRules::BotPickup p;
+            DirectControlRules::BotPickup p;
             if (pj.has("type")) {
                 auto t = typeList(pj["type"], ids, where + ".type");
                 if (t.size() != 1) throw std::runtime_error(where + ".type: one unit type id");
@@ -165,9 +165,9 @@ TopDownRules TopDown::parse(const Json& j, const std::vector<std::string>& ids) 
 
 // ================================================================= setup / state
 
-TopDownStore* TopDown::store(Simulation& sim) const { return active() ? sim.world().resource<TopDownStore>() : nullptr; }
+DirectControlStore* DirectControl::store(Simulation& sim) const { return active() ? sim.world().resource<DirectControlStore>() : nullptr; }
 
-void TopDown::setup(Simulation& sim, GameHost& m, const Json& rulesJson) {
+void DirectControl::setup(Simulation& sim, GameHost& m, const Json& rulesJson) {
     m_ = &m;
     std::vector<std::string> ids;
     for (auto& t : m.rules().types) ids.push_back(t.id);
@@ -186,13 +186,13 @@ void TopDown::setup(Simulation& sim, GameHost& m, const Json& rulesJson) {
             rules_.extended |= a.castTime.raw > 0;
             for (auto& l : a.levels) rules_.extended |= l.castTime.raw > 0;
         }
-    auto& st = sim.world().setResource<TopDownStore>();
+    auto& st = sim.world().setResource<DirectControlStore>();
     st.pilots.assign(sim.players().size() + 1, {});
     for (auto& p : st.pilots) p.heroType = rules_.heroTypes[0];
     respawnAndAdopt(sim, st);
 }
 
-void TopDown::adopt(Simulation& sim, TopDownPilot& p, Entity e) {
+void DirectControl::adopt(Simulation& sim, DirectControlPilot& p, Entity e) {
     World& w = sim.world();
     Unit& u = w.get<Unit>(e);
     p.hero = e;
@@ -207,11 +207,11 @@ void TopDown::adopt(Simulation& sim, TopDownPilot& p, Entity e) {
     if (auto* c = w.tryGet<Combat>(e)) { c->target = kNullEntity; c->autoTarget = false; }
 }
 
-void TopDown::respawnAndAdopt(Simulation& sim, TopDownStore& st) {
+void DirectControl::respawnAndAdopt(Simulation& sim, DirectControlStore& st) {
     World& w = sim.world();
     const uint32_t tick = sim.tick();
     for (size_t pl = 1; pl < st.pilots.size(); ++pl) {
-        TopDownPilot& p = st.pilots[pl];
+        DirectControlPilot& p = st.pilots[pl];
         if (p.hero.valid()) {
             const Unit* u = w.alive(p.hero) ? w.tryGet<Unit>(p.hero) : nullptr;
             if (u && u->hp.raw > 0) continue;
@@ -237,33 +237,33 @@ void TopDown::respawnAndAdopt(Simulation& sim, TopDownStore& st) {
     }
 }
 
-Entity TopDown::heroOf(Simulation& sim, uint8_t player) const {
+Entity DirectControl::heroOf(Simulation& sim, uint8_t player) const {
     auto* st = store(sim);
     if (!st || player >= st->pilots.size()) return kNullEntity;
     Entity e = st->pilots[player].hero;
     return sim.world().alive(e) ? e : kNullEntity;
 }
 
-bool TopDown::isHero(Simulation& sim, Entity e) const {
+bool DirectControl::isHero(Simulation& sim, Entity e) const {
     auto* st = store(sim);
     if (!st) return false;
     for (auto& p : st->pilots) if (p.hero == e) return true;
     return false;
 }
 
-bool TopDown::heroVelocity(Simulation& sim, Entity e, Vec3& vel) const {
+bool DirectControl::heroVelocity(Simulation& sim, Entity e, Vec3& vel) const {
     auto* st = store(sim);
     if (!st) return false;
     for (auto& p : st->pilots) if (p.hero == e) { vel = p.vel; return true; }
     return false;
 }
 
-void TopDown::hash(Simulation& sim, Hasher& h) const {
+void DirectControl::hash(Simulation& sim, Hasher& h) const {
     auto* st = store(sim);
     if (!st) return;
     for (auto& p : st->pilots) {
         h.u64(p.hero.packed()); h.u32(p.heroType); h.v3(p.home); h.u32(p.respawnAt);
-        h.u64(uint64_t(topdown::pack(p.input))); h.u32(p.inputTick);
+        h.u64(uint64_t(direct_control::pack(p.input))); h.u32(p.inputTick);
         if (p.controlHeld) h.u32(1);
         h.v3(p.vel); h.u64(p.target.packed()); h.u32(p.retargetAt);
         if (!rules_.extended) continue;   // games without squads / escape / holds / windups keep their checksums
@@ -274,16 +274,16 @@ void TopDown::hash(Simulation& sim, Hasher& h) const {
     }
 }
 
-void TopDown::io(Simulation& sim, Archive& a) {
+void DirectControl::io(Simulation& sim, Archive& a) {
     auto* st = store(sim);
     if (!st) return;
     uint32_t n = uint32_t(st->pilots.size());
     aiverse::io(a, n);
     if (!a.writing() && n != st->pilots.size()) { a.fail(); return; }
     for (auto& p : st->pilots) {
-        int64_t in = topdown::pack(p.input);
+        int64_t in = direct_control::pack(p.input);
         a(p.hero, p.heroType, p.home, p.respawnAt, in, p.inputTick, p.controlHeld, p.vel, p.target, p.retargetAt);
-        if (!a.writing()) p.input = topdown::unpack(in);
+        if (!a.writing()) p.input = direct_control::unpack(in);
         if (!rules_.extended) continue;   // the save layout of plain top-down games is unchanged
         a(p.held, p.heldAngle, p.heldDir, p.casting, p.castAt, p.castTarget, p.castPoint, p.escapeReadyAt);
         uint32_t ns = uint32_t(p.squad.size());
@@ -295,62 +295,62 @@ void TopDown::io(Simulation& sim, Archive& a) {
 
 // ================================================================= commands
 
-bool TopDown::command(Simulation& sim, const Command& cmd) {
-    if (cmd.type != kCmdTopDown && cmd.type != kCmdTopDownAbility) return false;
+bool DirectControl::command(Simulation& sim, const Command& cmd) {
+    if (cmd.type != kCmdDirectControl && cmd.type != kCmdDirectControlAbility) return false;
     auto* st = store(sim);
     if (!st || cmd.player == 0 || cmd.player >= st->pilots.size()) return true;
-    TopDownPilot& p = st->pilots[cmd.player];
-    if (cmd.type == kCmdTopDown) {
-        if (p.controlHeld) { p.inputTick = sim.tick(); return true; }   // somebody else moves him (TopDownPilot::controlHeld)
-        p.input = requantize(topdown::unpack(cmd.param));
+    DirectControlPilot& p = st->pilots[cmd.player];
+    if (cmd.type == kCmdDirectControl) {
+        if (p.controlHeld) { p.inputTick = sim.tick(); return true; }   // somebody else moves him (DirectControlPilot::controlHeld)
+        p.input = requantize(direct_control::unpack(cmd.param));
         p.inputTick = sim.tick();
         return true;
     }
-    // kCmdTopDownAbility: topdown::Ability (old clients: param = ability index = a tap); target / point optional
-    const topdown::Ability ab = topdown::unpackAbility(cmd.param);
+    // kCmdDirectControlAbility: direct_control::Ability (old clients: param = ability index = a tap); target / point optional
+    const direct_control::Ability ab = direct_control::unpackAbility(cmd.param);
     if (ab.index < 0) return true;
     World& w = sim.world();
     const bool pointGiven = ab.hasPoint || !(cmd.point == Vec3{});
-    if (ab.index == topdown::kEscapeAbility) {   // the destination the player picked in the escape preview
-        if (!rules_.escape.enabled || !w.alive(p.hero) || (ab.phase != topdown::Phase::Tap && ab.phase != topdown::Phase::Release)) return true;
+    if (ab.index == direct_control::kEscapeAbility) {   // the destination the player picked in the escape preview
+        if (!rules_.escape.enabled || !w.alive(p.hero) || (ab.phase != direct_control::Phase::Tap && ab.phase != direct_control::Phase::Release)) return true;
         Vec3 to = cmd.point;
         if (!pointGiven && ab.hasAngle) {
             const Fixed budget = escapeBudget(sim, cmd.player);
-            to = w.get<Transform>(p.hero).pos + direction(ab.angle) * (ab.distance > 0 ? budget * int64_t(ab.distance) / topdown::kMagMax : budget);
+            to = w.get<Transform>(p.hero).pos + direction(ab.angle) * (ab.distance > 0 ? budget * int64_t(ab.distance) / direct_control::kMagMax : budget);
         } else if (!pointGiven) return true;
         doEscape(sim, p, cmd.player, flat(to));
         return true;
     }
     if (ab.index >= 8 || !w.alive(p.hero)) return true;
-    TopDownCast c;
+    DirectControlCast c;
     c.index = ab.index;
     c.target = w.alive(cmd.target) && w.has<Unit>(cmd.target) ? cmd.target : kNullEntity;
     c.point = cmd.point; c.havePoint = pointGiven;
     c.haveDir = ab.hasAngle; c.angle = ab.angle; c.distance = ab.distance;
     if (!rules_.extended) {   // plain games: every button event that casts is a tap (no hold state to keep)
-        if (ab.phase == topdown::Phase::Tap || ab.phase == topdown::Phase::Release) requestCast(sim, p, c);
+        if (ab.phase == direct_control::Phase::Tap || ab.phase == direct_control::Phase::Release) requestCast(sim, p, c);
         return true;
     }
     switch (ab.phase) {
-    case topdown::Phase::Tap: requestCast(sim, p, c); break;
-    case topdown::Phase::Press:
+    case direct_control::Phase::Tap: requestCast(sim, p, c); break;
+    case direct_control::Phase::Press:
         p.held = int8_t(ab.index); p.heldDir = ab.hasAngle; p.heldAngle = ab.angle;
         if (holds(sim, p.hero, ab.index)) requestCast(sim, p, c);   // hold: the first shot at once, then repeats
         break;
-    case topdown::Phase::Release: {
+    case direct_control::Phase::Release: {
         const bool wasHeld = p.held == ab.index;
         if (wasHeld) { p.held = -1; p.heldDir = false; p.heldAngle = 0; }
         if (!holds(sim, p.hero, ab.index)) requestCast(sim, p, c);   // aimed buttons cast on release, along their stick
         break;
     }
-    case topdown::Phase::Cancel:
+    case direct_control::Phase::Cancel:
         if (p.held == ab.index) { p.held = -1; p.heldDir = false; p.heldAngle = 0; }
         break;
     }
     return true;
 }
 
-bool TopDown::holds(Simulation& sim, Entity hero, int index) const {
+bool DirectControl::holds(Simulation& sim, Entity hero, int index) const {
     if (rules_.holdIds.empty() || index < 0 || !sim.world().alive(hero)) return false;
     const UnitType& t = m_->rules().types[sim.world().get<Unit>(hero).type];
     if (size_t(index) >= t.abilities.size()) return false;
@@ -359,7 +359,7 @@ bool TopDown::holds(Simulation& sim, Entity hero, int index) const {
 
 // Resolves where / at whom an ability goes (button stick, given point / target, aim, current or nearest target),
 // then starts its windup (castTime) or casts at once. false: nothing valid to cast at.
-bool TopDown::requestCast(Simulation& sim, TopDownPilot& p, const TopDownCast& req) {
+bool DirectControl::requestCast(Simulation& sim, DirectControlPilot& p, const DirectControlCast& req) {
     World& w = sim.world();
     const Entity e = p.hero;
     if (!w.alive(e) || p.casting >= 0) return false;   // one windup at a time
@@ -369,7 +369,7 @@ bool TopDown::requestCast(Simulation& sim, TopDownPilot& p, const TopDownCast& r
     if (size_t(idx) >= t.abilities.size()) return false;
     const AbilityDef& a = m_->rules().advancedEffects ? m_->abilityFor(sim, e, idx) : t.abilities[size_t(idx)];
     const Vec3 pos = w.get<Transform>(e).pos;
-    TopDownCast c = req;
+    DirectControlCast c = req;
     if (a.target == TargetKind::None || a.target == TargetKind::Self) { c.target = e; c.point = pos; }
     else {
         const uint8_t owner = w.get<Owner>(e).player;
@@ -393,7 +393,7 @@ bool TopDown::requestCast(Simulation& sim, TopDownPilot& p, const TopDownCast& r
         } else {
             Vec3 point = c.target.valid() ? w.get<Transform>(c.target).pos : c.point;
             if (!c.target.valid() && (c.haveDir || !c.havePoint)) {   // along the stick (or the aim / facing)
-                const Fixed reach = c.haveDir && c.distance > 0 ? a.range * int64_t(c.distance) / topdown::kMagMax : a.range;
+                const Fixed reach = c.haveDir && c.distance > 0 ? a.range * int64_t(c.distance) / direct_control::kMagMax : a.range;
                 point = pos + aimDir * reach;
             }
             Vec3 off = flat(point - pos);
@@ -414,11 +414,11 @@ bool TopDown::requestCast(Simulation& sim, TopDownPilot& p, const TopDownCast& r
     return true;
 }
 
-void TopDown::castNow(Simulation& sim, TopDownPilot& p, const TopDownCast& c) {
+void DirectControl::castNow(Simulation& sim, DirectControlPilot& p, const DirectControlCast& c) {
     m_->castAbility(sim, p.hero, c.index, c.target, c.point);
 }
 
-void TopDown::tickCasts(Simulation& sim, TopDownPilot& p) {
+void DirectControl::tickCasts(Simulation& sim, DirectControlPilot& p) {
     World& w = sim.world();
     const Entity e = p.hero;
     if (p.casting >= 0) {
@@ -437,31 +437,31 @@ void TopDown::tickCasts(Simulation& sim, TopDownPilot& p) {
             point = w.get<Transform>(target).pos;
         }
         p.castTarget = kNullEntity; p.castPoint = {};
-        TopDownCast c; c.index = idx; c.target = target; c.point = point;
+        DirectControlCast c; c.index = idx; c.target = target; c.point = point;
         castNow(sim, p, c);
         return;
     }
     if (p.held >= 0 && holds(sim, e, p.held) && m_->canCast(sim, e, p.held)) {   // hold buttons repeat while held
-        TopDownCast c; c.index = p.held; c.haveDir = p.heldDir; c.angle = p.heldAngle;
+        DirectControlCast c; c.index = p.held; c.haveDir = p.heldDir; c.angle = p.heldAngle;
         requestCast(sim, p, c);
     }
 }
 
 // ================================================================= escape
 
-uint32_t TopDown::escapeReadyAt(Simulation& sim, uint8_t player) const {
+uint32_t DirectControl::escapeReadyAt(Simulation& sim, uint8_t player) const {
     auto* st = store(sim);
     return st && player < st->pilots.size() ? st->pilots[player].escapeReadyAt : 0;
 }
 
-Fixed TopDown::escapeBudget(Simulation& sim, uint8_t player) const {
+Fixed DirectControl::escapeBudget(Simulation& sim, uint8_t player) const {
     if (!rules_.escape.enabled) return {};
     const Entity h = heroOf(sim, player);
     if (!h.valid()) return {};
     return m_->stat(sim, h, Stat::Speed) * rules_.escape.duration;
 }
 
-bool TopDown::escapeAllowed(Simulation& sim, uint8_t player, Vec3 to, std::string* why) const {
+bool DirectControl::escapeAllowed(Simulation& sim, uint8_t player, Vec3 to, std::string* why) const {
     auto fail = [&](const char* w) { if (why) *why = w; return false; };
     if (!rules_.escape.enabled) return fail("escape is off");
     const Entity h = heroOf(sim, player);
@@ -487,7 +487,7 @@ bool TopDown::escapeAllowed(Simulation& sim, uint8_t player, Vec3 to, std::strin
     return true;
 }
 
-void TopDown::doEscape(Simulation& sim, TopDownPilot& p, uint8_t player, Vec3 to) {
+void DirectControl::doEscape(Simulation& sim, DirectControlPilot& p, uint8_t player, Vec3 to) {
     if (!escapeAllowed(sim, player, to)) return;
     World& w = sim.world();
     MapGrid& g = m_->state(sim).grid;
@@ -518,7 +518,7 @@ void TopDown::doEscape(Simulation& sim, TopDownPilot& p, uint8_t player, Vec3 to
 
 // ================================================================= squad
 
-std::vector<Entity> TopDown::squadOf(Simulation& sim, uint8_t player) const {
+std::vector<Entity> DirectControl::squadOf(Simulation& sim, uint8_t player) const {
     auto* st = store(sim);
     std::vector<Entity> out;
     if (!st || player >= st->pilots.size()) return out;
@@ -526,13 +526,13 @@ std::vector<Entity> TopDown::squadOf(Simulation& sim, uint8_t player) const {
     return out;
 }
 
-bool TopDown::isFollower(Simulation& sim, Entity e) const {
+bool DirectControl::isFollower(Simulation& sim, Entity e) const {
     if (!rules_.squad.enabled || !sim.world().alive(e)) return false;
     auto* u = sim.world().tryGet<Unit>(e);
     return u && (u->flags & kUnitFollower);
 }
 
-bool TopDown::walkable(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_t layer, Vec3* stop) const {
+bool DirectControl::walkable(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_t layer, Vec3* stop) const {
     const MapGrid& g = m_->state(sim).grid;
     const Vec3 d = flat(to - from);
     const Fixed len = d.length();
@@ -556,10 +556,10 @@ bool TopDown::walkable(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_
     return true;
 }
 
-Vec3 TopDown::squadSlot(Simulation& sim, Vec3 centre, int32_t facingAngle, int i, int n, Fixed memberRadius) const {
+Vec3 DirectControl::squadSlot(Simulation& sim, Vec3 centre, int32_t facingAngle, int i, int n, Fixed memberRadius) const {
     if (n <= 0) return centre;
     // ring around the hero, member 0 straight behind it (spread over the alive members)
-    const int32_t angle = int32_t((int64_t(facingAngle) + 32768 + int64_t(i) * topdown::kAngleSteps / n) & 0xFFFF);
+    const int32_t angle = int32_t((int64_t(facingAngle) + 32768 + int64_t(i) * direct_control::kAngleSteps / n) & 0xFFFF);
     const Vec3 slot = flat(centre) + direction(angle) * rules_.squad.radius;
     const uint8_t layer = rules_.squad.types.empty() ? uint8_t(kLayerGround) : m_->rules().types[rules_.squad.types[0]].pathLayer;
     Vec3 stop = slot;
@@ -567,10 +567,10 @@ Vec3 TopDown::squadSlot(Simulation& sim, Vec3 centre, int32_t facingAngle, int i
     return stop;
 }
 
-void TopDown::adoptSquad(Simulation& sim, TopDownStore& st) {
+void DirectControl::adoptSquad(Simulation& sim, DirectControlStore& st) {
     World& w = sim.world();
     for (size_t pl = 1; pl < st.pilots.size(); ++pl) {
-        TopDownPilot& p = st.pilots[pl];
+        DirectControlPilot& p = st.pilots[pl];
         // alive members stay in order at the front; the dead drop out (their slots close up)
         p.squad.erase(std::remove_if(p.squad.begin(), p.squad.end(), [&](Entity e) {
             const Unit* u = w.alive(e) ? w.tryGet<Unit>(e) : nullptr;
@@ -591,7 +591,7 @@ void TopDown::adoptSquad(Simulation& sim, TopDownStore& st) {
     }
 }
 
-void TopDown::tickSquad(Simulation& sim, TopDownPilot& p, uint8_t) {
+void DirectControl::tickSquad(Simulation& sim, DirectControlPilot& p, uint8_t) {
     World& w = sim.world();
     if (p.squad.empty() || !w.alive(p.hero)) return;
     const Vec3 centre = w.get<Transform>(p.hero).pos;
@@ -620,7 +620,7 @@ void TopDown::tickSquad(Simulation& sim, TopDownPilot& p, uint8_t) {
 // Aiming (or fire held) with nothing to shoot at: the weapons fire along the aim. A weapon with a flight program
 // flies it (the program stops on bodies / walls); otherwise the shot travels to the first hostile body on the line
 // or the first wall, whichever comes first, within the weapon range.
-void TopDown::freeFire(Simulation& sim, TopDownPilot& p, uint8_t owner) {
+void DirectControl::freeFire(Simulation& sim, DirectControlPilot& p, uint8_t owner) {
     World& w = sim.world();
     const Entity e = p.hero;
     auto* c = w.tryGet<Combat>(e);
@@ -707,14 +707,14 @@ void TopDown::freeFire(Simulation& sim, TopDownPilot& p, uint8_t owner) {
 
 // ================================================================= per tick
 
-void TopDown::tick(Simulation& sim) {
+void DirectControl::tick(Simulation& sim) {
     auto* st = store(sim);
     if (!st) return;
     respawnAndAdopt(sim, *st);
     if (rules_.squad.enabled) adoptSquad(sim, *st);
     World& w = sim.world();
     for (size_t pl = 1; pl < st->pilots.size(); ++pl) {
-        TopDownPilot& p = st->pilots[pl];
+        DirectControlPilot& p = st->pilots[pl];
         if (!w.alive(p.hero) || w.get<Unit>(p.hero).hp.raw <= 0) { p.casting = -1; p.held = -1; continue; }
         if (w.has<InCustody>(p.hero) || w.has<StandIn>(p.hero)) { p.input = {}; p.vel = {}; p.target = kNullEntity; continue; }   // held (ServiceState.h)
         if (m_->driving() && m_->driving()->isDriving(sim, p.hero)) continue;   // at the wheel: Driving.cpp reads the stick
@@ -725,7 +725,7 @@ void TopDown::tick(Simulation& sim) {
     }
 }
 
-void TopDown::moveHero(Simulation& sim, TopDownPilot& p) {
+void DirectControl::moveHero(Simulation& sim, DirectControlPilot& p) {
     World& w = sim.world();
     GameState& gs = m_->state(sim);
     MapGrid& g = gs.grid;
@@ -742,7 +742,7 @@ void TopDown::moveHero(Simulation& sim, TopDownPilot& p) {
     // velocity toward the stick: accelerate up, brake (decel) when slowing down or reversing
     Vec3 wish{};
     const bool castRoot = rules_.rootWhileCasting && p.casting >= 0;
-    if (!rooted && !castRoot && p.input.moveMag > 0) wish = direction(p.input.moveAngle) * (m_->stat(sim, e, Stat::Speed) * p.input.moveMag / topdown::kMagMax);
+    if (!rooted && !castRoot && p.input.moveMag > 0) wish = direction(p.input.moveAngle) * (m_->stat(sim, e, Stat::Speed) * p.input.moveMag / direct_control::kMagMax);
     {
         const Vec3 dv = wish - p.vel;
         const Fixed dl = dv.length();
@@ -870,12 +870,12 @@ void TopDown::moveHero(Simulation& sim, TopDownPilot& p) {
     u.facing = direction(cur + diff);
 }
 
-Fixed TopDown::weaponRange(Simulation& sim, Entity hero) const {
+Fixed DirectControl::weaponRange(Simulation& sim, Entity hero) const {
     const UnitType& t = m_->rules().types[sim.world().get<Unit>(hero).type];
     return maxWeaponRange(t) + m_->stat(sim, hero, Stat::Range);
 }
 
-bool TopDown::lineOfFire(Simulation& sim, Vec3 from, Entity target) const {
+bool DirectControl::lineOfFire(Simulation& sim, Vec3 from, Entity target) const {
     World& w = sim.world();
     const MapGrid& g = m_->state(sim).grid;
     const Vec3 to = w.get<Transform>(target).pos;
@@ -898,7 +898,7 @@ bool TopDown::lineOfFire(Simulation& sim, Vec3 from, Entity target) const {
     return true;
 }
 
-bool TopDown::validTarget(Simulation& sim, Entity hero, uint8_t owner, Entity c, Fixed range, Vec3 coneDir, Fixed coneCos, Fixed* dist) const {
+bool DirectControl::validTarget(Simulation& sim, Entity hero, uint8_t owner, Entity c, Fixed range, Vec3 coneDir, Fixed coneCos, Fixed* dist) const {
     World& w = sim.world();
     if (c == hero || !w.alive(c)) return false;
     const Unit* cu = w.tryGet<Unit>(c);
@@ -927,7 +927,7 @@ bool TopDown::validTarget(Simulation& sim, Entity hero, uint8_t owner, Entity c,
     return true;
 }
 
-std::vector<TopDown::AimCandidate> TopDown::aimCandidates(Simulation& sim, uint8_t player, Fixed range) const {
+std::vector<DirectControl::AimCandidate> DirectControl::aimCandidates(Simulation& sim, uint8_t player, Fixed range) const {
     std::vector<AimCandidate> out;
     World& w = sim.world();
     const Entity e = heroOf(sim, player);
@@ -944,7 +944,7 @@ std::vector<TopDown::AimCandidate> TopDown::aimCandidates(Simulation& sim, uint8
     return out;
 }
 
-void TopDown::aimHero(Simulation& sim, TopDownPilot& p, uint8_t owner) {
+void DirectControl::aimHero(Simulation& sim, DirectControlPilot& p, uint8_t owner) {
     World& w = sim.world();
     const Entity e = p.hero;
     auto* c = w.tryGet<Combat>(e);
@@ -1005,10 +1005,10 @@ void TopDown::aimHero(Simulation& sim, TopDownPilot& p, uint8_t owner) {
 
 // ================================================================= computer pilot
 
-bool TopDown::botCommand(Simulation& sim, uint8_t player, Command& out) {
+bool DirectControl::botCommand(Simulation& sim, uint8_t player, Command& out) {
     auto* st = store(sim);
     if (!st || player == 0 || player >= st->pilots.size()) return false;
-    TopDownPilot& p = st->pilots[player];
+    DirectControlPilot& p = st->pilots[player];
     World& w = sim.world();
     if (!w.alive(p.hero)) return false;
     const Entity e = p.hero;
@@ -1023,7 +1023,7 @@ bool TopDown::botCommand(Simulation& sim, uint8_t player, Command& out) {
         Fixed d = dist2D(ct.pos, pos) + (ty.weapons.empty() ? Fixed::fromInt(4) : Fixed{});
         if (!foe.valid() || d < foeD) { foe = c; foeD = d; }
     });
-    topdown::Input in;
+    direct_control::Input in;
     if (foe.valid()) {
         const Fixed range = weaponRange(sim, e);
         const Fixed d = m_->contactDistance(sim, e, foe);
@@ -1035,18 +1035,18 @@ bool TopDown::botCommand(Simulation& sim, uint8_t player, Command& out) {
         } else if (armed && d < range * Fixed::fromRatio(35, 100)) {
             dir = flat(pos - fp);   // too close to something that shoots back: give ground
         }
-        if (dir.x.raw != 0 || dir.z.raw != 0) { in.moveAngle = angleOf(dir); in.moveMag = int32_t(topdown::kMagMax); }
+        if (dir.x.raw != 0 || dir.z.raw != 0) { in.moveAngle = angleOf(dir); in.moveMag = int32_t(direct_control::kMagMax); }
     }
     in = requantize(in);
     if (in == p.input) return false;
     out = Command{};
-    out.type = kCmdTopDown;
+    out.type = kCmdDirectControl;
     out.player = player;
-    out.param = topdown::pack(in);
+    out.param = direct_control::pack(in);
     return true;
 }
 
-Vec3 TopDown::walkDir(Simulation& sim, Entity e, Vec3 to) const {
+Vec3 DirectControl::walkDir(Simulation& sim, Entity e, Vec3 to) const {
     World& w = sim.world();
     const Vec3 pos = w.get<Transform>(e).pos;
     const UnitType& t = m_->rules().types[w.get<Unit>(e).type];
@@ -1063,7 +1063,7 @@ Vec3 TopDown::walkDir(Simulation& sim, Entity e, Vec3 to) const {
     return {};
 }
 
-bool TopDown::bodyLine(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_t layer) const {
+bool DirectControl::bodyLine(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_t layer) const {
     const MapGrid& g = m_->state(sim).grid;
     const Vec3 d = flat(to - from);
     const Fixed len = d.length();
@@ -1076,7 +1076,7 @@ bool TopDown::bodyLine(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_
     return true;
 }
 
-bool TopDown::reachable(Simulation& sim, Entity e, Vec3 to) const {
+bool DirectControl::reachable(Simulation& sim, Entity e, Vec3 to) const {
     if (!rules_.bot.pathCheck || !sim.world().alive(e)) return true;
     World& w = sim.world();
     const Vec3 pos = w.get<Transform>(e).pos;
@@ -1088,13 +1088,13 @@ bool TopDown::reachable(Simulation& sim, Entity e, Vec3 to) const {
     return g.findPath(pos, flat(to), t.pathLayer, path, 4000, MapGrid::clearanceFor(t.radius));
 }
 
-Fixed TopDown::botOrbRange(Simulation& sim, uint8_t player) const {
+Fixed DirectControl::botOrbRange(Simulation& sim, uint8_t player) const {
     if (!rules_.bot.orbWeapon) return rules_.bot.orbRange;
     const Entity h = heroOf(sim, player);
     return h.valid() ? weaponRange(sim, h) : rules_.bot.orbRange;
 }
 
-bool TopDown::botPickupGoal(Simulation& sim, uint8_t player, Vec3& goal, Fixed& stand) const {
+bool DirectControl::botPickupGoal(Simulation& sim, uint8_t player, Vec3& goal, Fixed& stand) const {
     if (rules_.bot.pickups.empty()) return false;
     const Entity h = heroOf(sim, player);
     if (!h.valid()) return false;
@@ -1118,15 +1118,15 @@ bool TopDown::botPickupGoal(Simulation& sim, uint8_t player, Vec3& goal, Fixed& 
     return false;
 }
 
-bool TopDown::steerCommand(Simulation& sim, uint8_t player, Vec3 goal, Fixed stand, Command& out, Fixed kite) {
+bool DirectControl::steerCommand(Simulation& sim, uint8_t player, Vec3 goal, Fixed stand, Command& out, Fixed kite) {
     auto* st = store(sim);
     if (!st || player == 0 || player >= st->pilots.size()) return false;
-    TopDownPilot& p = st->pilots[player];
+    DirectControlPilot& p = st->pilots[player];
     World& w = sim.world();
     if (!w.alive(p.hero)) return false;
     const Entity e = p.hero;
     const Vec3 pos = w.get<Transform>(e).pos;
-    topdown::Input in;
+    direct_control::Input in;
     Vec3 dir{};
     if (dist2D(pos, flat(goal)) > fxMax(stand, Fixed::fromRatio(1, 4))) dir = walkDir(sim, e, flat(goal));
     // kite: dangerous foes about to reach the hero push the way out (away from all of them, nearer ones weigh more,
@@ -1205,13 +1205,13 @@ bool TopDown::steerCommand(Simulation& sim, uint8_t player, Vec3 goal, Fixed sta
             }
         }
     }
-    if (dir.x.raw != 0 || dir.z.raw != 0) { in.moveAngle = angleOf(dir); in.moveMag = int32_t(topdown::kMagMax); }
+    if (dir.x.raw != 0 || dir.z.raw != 0) { in.moveAngle = angleOf(dir); in.moveMag = int32_t(direct_control::kMagMax); }
     in = requantize(in);
     if (in == p.input) return false;
     out = Command{};
-    out.type = kCmdTopDown;
+    out.type = kCmdDirectControl;
     out.player = player;
-    out.param = topdown::pack(in);
+    out.param = direct_control::pack(in);
     return true;
 }
 

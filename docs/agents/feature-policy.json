@@ -2188,6 +2188,14 @@
       },
       "api_paths": []
     },
+    "direct-control-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "direct-control-naming"
+      },
+      "api_paths": []
+    },
     "game-view-host-queries": {
       "requires": [],
       "roadmap": {

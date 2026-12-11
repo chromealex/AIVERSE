@@ -59,8 +59,8 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     for (const auto& [key, value] : mapIn["initialVars"].members()) state(sim).trig.vars[key] = value.fx();
     fields_ = std::make_unique<GridFields>();   // grid fields (rules "fields", map "gridFields"); nothing without them
     fields_->setup(sim, *this, mapIn);
-    topDown_ = std::make_unique<TopDown>();   // top-down heroes (rules "topDown"); nothing without the block
-    topDown_->setup(sim, *this, rulesJson);
+    directControl_ = std::make_unique<DirectControl>();   // directly controlled heroes (rules "topDown"); nothing without the block
+    directControl_->setup(sim, *this, rulesJson);
     progression_ = std::make_unique<Progression>();   // in-match progression (rules "progression"); nothing without the block
     progression_->setup(sim, *this, mapIn);
     encounters_ = std::make_unique<Encounters>();   // boss encounters (rules "encounters"); nothing without the block
@@ -1182,7 +1182,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
         return;
     }
     if (script_ && (script_->hooks() & ScriptEngine::kHookCommand) && cmd.type != kCmdScript && !script_->allowCommand(sim, cmd)) return;   // before_command (G12)
-    if (topDown_ && topDown_->command(sim, cmd)) return;   // kCmdTopDown, kCmdTopDownAbility = 0xF100 / 0xF101 (TopDown.cpp)
+    if (directControl_ && directControl_->command(sim, cmd)) return;   // kCmdDirectControl, kCmdDirectControlAbility = 0xF100 / 0xF101 (DirectControl.cpp)
     if (cmd.type >= 32768) { native_.command(*this, sim, cmd); return; }   // native modules (never the two hero ids)
     if (cmd.type == kCmdRaid) { if (raid_ && raid_->active()) raid_->command(sim, cmd); return; }   // Raid.cpp
     if (progression_ && progression_->command(sim, cmd)) return;   // kCmdProgression (Progression.cpp)
@@ -1190,8 +1190,8 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     if (fieldOps_ && fieldOps_->command(sim, cmd)) return;   // kCmdRepair / kCmdReclaim / kCmdSelfDestruct (FieldOps.cpp)
     if (career_ && career_->command(sim, cmd)) return;       // kCmdCareer (Career.cpp)
     if (commerce_ && commerce_->command(sim, cmd)) return;   // kCmdCommerce (Commerce.cpp)
-    if (driving_ && driving_->command(sim, cmd)) return;   // kCmdTopDownEnter (Driving.cpp)
-    if (arsenal_ && arsenal_->command(sim, cmd)) return;   // kCmdTopDownWeapon (Arsenal.cpp)
+    if (driving_ && driving_->command(sim, cmd)) return;   // kCmdDirectControlEnter (Driving.cpp)
+    if (arsenal_ && arsenal_->command(sim, cmd)) return;   // kCmdDirectControlWeapon (Arsenal.cpp)
     const bool queue = cmd.flags & kCmdQueue;
     if (cmd.type >= kCmdStance || mechOn(sim) || (cmd.type == kCmdRally && (cmd.flags & kCmdQueue))) { if (applyMechCommand(sim, cmd)) return; }   // agent-mech
     if (cmd.type >= kCmdDig && cmd.type <= kCmdPlayerAbility) { applyDungeonCommand(sim, cmd); return; }
@@ -1839,7 +1839,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     });
     if (raid_ && raid_->active()) raid_->hash(sim, h);   // extraction raids only
     if (fields_ && fields_->active()) fields_->hash(sim, h);   // games with grid fields only (per-chunk cached hashes)
-    if (topDown_ && topDown_->active()) topDown_->hash(sim, h);   // games with rules "topDown" only
+    if (directControl_ && directControl_->active()) directControl_->hash(sim, h);   // games with rules "topDown" only
     if (progression_ && progression_->active()) progression_->hash(sim, h);   // games with rules "progression" only
     if (encounters_ && encounters_->active()) encounters_->hash(sim, h);   // games with rules "encounters" only
     if (env_ && env_->active()) env_->hash(sim, h);            // games with an environment only

@@ -101,9 +101,6 @@
  "engine/fx/SpectraCueScheduler.h": {
   "word": 3
  },
- "engine/fx/SpectraDepthCollision.h": {
-  "ident": 2
- },
  "engine/fx/SpectraFX.h": {
   "word": 1
  },
@@ -143,9 +140,6 @@
  "engine/fx/SpectraGpuFramePlan.h": {
   "word": 1
  },
- "engine/fx/SpectraGpuParticles.cpp": {
-  "ident": 1
- },
  "engine/fx/SpectraGpuPoolWorld.h": {
   "word": 1
  },
@@ -161,41 +155,8 @@
  "engine/fx/VfxGraphAssets.h": {
   "word": 1
  },
- "engine/game/Arsenal.cpp": {
-  "ident": 15
- },
- "engine/game/Avoidance.cpp": {
-  "ident": 3
- },
  "engine/game/Combat.cpp": {
   "word": 1
- },
- "engine/game/Commerce.cpp": {
-  "ident": 6
- },
- "engine/game/Components.h": {
-  "ident": 4
- },
- "engine/game/ComputerPlayer.cpp": {
-  "ident": 3
- },
- "engine/game/Driving.cpp": {
-  "ident": 8
- },
- "engine/game/DrivingApi.cpp": {
-  "ident": 3
- },
- "engine/game/Encounters.cpp": {
-  "ident": 1
- },
- "engine/game/GameCore.cpp": {
-  "ident": 8
- },
- "engine/game/GameCore.h": {
-  "ident": 6
- },
- "engine/game/GameHost.h": {
-  "ident": 3
  },
  "engine/game/HostSystems.cpp": {
   "word": 1
@@ -204,58 +165,16 @@
   "ident": 5
  },
  "engine/game/Progression.cpp": {
-  "ident": 9
+  "ident": 5
  },
  "engine/game/Progression.h": {
   "ident": 2
- },
- "engine/game/RaidBot.cpp": {
-  "ident": 2
- },
- "engine/game/Save.cpp": {
-  "ident": 3
- },
- "engine/game/ScriptApi.cpp": {
-  "ident": 5
  },
  "engine/game/Sensors.cpp": {
   "ident": 6
  },
  "engine/game/Sensors.h": {
   "ident": 2
- },
- "engine/game/ServiceCustody.h": {
-  "ident": 3
- },
- "engine/game/ServiceCustody.inc": {
-  "ident": 2
- },
- "engine/game/ServicesApi.cpp": {
-  "ident": 3
- },
- "engine/game/TopDown.cpp": {
-  "ident": 77
- },
- "engine/game/TopDown.h": {
-  "ident": 24
- },
- "engine/game/TopDownInput.cpp": {
-  "ident": 4
- },
- "engine/game/Traffic.cpp": {
-  "ident": 2
- },
- "engine/game/TrafficCity.cpp": {
-  "ident": 2
- },
- "engine/game/Units.cpp": {
-  "ident": 3
- },
- "engine/game/disabled/Driving.cpp": {
-  "ident": 1
- },
- "engine/game/disabled/TopDown.cpp": {
-  "ident": 27
  },
  "engine/game/gen/MapGen.h": {
   "word": 1
@@ -345,12 +264,6 @@
  },
  "engine/mechanics/WeaponCadence.h": {
   "word": 1
- },
- "engine/net/city/CityMirror.cpp": {
-  "ident": 5
- },
- "engine/net/city/CityNet.cpp": {
-  "ident": 16
  },
  "engine/net/replica/Replica.h": {
   "word": 1
@@ -716,7 +629,7 @@
   "word": 1
  },
  "engine/view/game/GameView.cpp": {
-  "ident": 10,
+  "ident": 6,
   "word": 1
  },
  "engine/view/game/GameView.h": {
@@ -728,15 +641,6 @@
  },
  "engine/view/game/NereidLegacyWaterAdapter.h": {
   "word": 1
- },
- "engine/view/game/TopDownControls.cpp": {
-  "ident": 49
- },
- "engine/view/game/TopDownControls.h": {
-  "ident": 30
- },
- "engine/view/game/TopDownPrediction.h": {
-  "ident": 7
  },
  "engine/world/NereidCascadeManifest.h": {
   "word": 1

@@ -1,9 +1,9 @@
 # Top-down heroes (twin-stick direct control)
 
 One hero per player is steered directly (virtual joystick / WASD / gamepad) instead of with RTS orders, as in
-Drone Fall and other mobile top-down shooters. Simulation: `modules/rts/RtsTopDown.{h,cpp}`; client model
-(sticks, buttons, keys): `engine/view/game/TopDownControls.{h,cpp}`; the camera is the shared LENS follow body
-(`engine/render/CameraBehavior.h`, presets and keys: [camera-behaviors.md](camera-behaviors.md)); client glue: `apps/client/ClientTopDown.cpp`.
+Drone Fall and other mobile top-down shooters. Simulation: `engine/game/DirectControl.{h,cpp}`; client model
+(sticks, buttons, keys): `engine/view/game/DirectControls.{h,cpp}`; the camera is the shared LENS follow body
+(`engine/render/CameraBehavior.h`, presets and keys: [camera-behaviors.md](camera-behaviors.md)); client glue: `apps/client/ClientDirectControl.cpp`.
 Sample: `templates/topdown_arena` ("Scrapyard Arena").
 
 ## How it works
@@ -13,8 +13,8 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
   computer player's army code and automatic target acquisition ignore it. `respawn` (seconds) brings a dead hero
   back where it first stood.
 - **Input = commands.** One wire format for every hero game, the battle server and the load test
-  (`engine/net/HeroInput.h`): `kCmdTopDown` = `net::kCmdHeroInput` (0xF100) and `kCmdTopDownAbility` =
-  `net::kCmdHeroAbility` (0xF101). `kCmdTopDown` carries `topdown::pack(Input)`: move angle in binary turns (0 = +z, 16384 = +x),
+  (`engine/net/HeroInput.h`): `kCmdDirectControl` = `net::kCmdHeroInput` (0xF100) and `kCmdDirectControlAbility` =
+  `net::kCmdHeroAbility` (0xF101). `kCmdDirectControl` carries `direct_control::pack(Input)`: move angle in binary turns (0 = +z, 16384 = +x),
   magnitude per mille, aim angle, aim / fire bits. The sim re-quantizes every command to `topDown.input`
   (`sectors`, `magnitudeSteps`, `deadzone`; Drone Fall: 45 sectors, step 1, dead zone 0.05), so all peers see the
   same integers. Input is **sticky**: clients send on change only. Under rollback netplay (`engine/net/Rollback.h`)
@@ -36,7 +36,7 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
   by more than `switchMargin`, `"keep"` stays on a valid target, `priority` types come first, `preferArmed` prefers
   things that shoot back. Valid = hostile, alive, visible to the owner, a layer the weapons hit, not invulnerable.
   The ordinary weapon system then fires (cooldowns, projectiles, damage, events).
-- **Abilities.** `kCmdTopDownAbility` carries `topdown::abilityParam(Ability)`: ability index of the hero type, a
+- **Abilities.** `kCmdDirectControlAbility` carries `direct_control::abilityParam(Ability)`: ability index of the hero type, a
   phase (tap, press, release, cancel), optionally the button's stick direction (binary turns) and a distance (per
   mille of the range). Older clients send the bare index, which is a tap. Self / none abilities cast on the hero;
   point abilities go to the given point, else along the button's stick (at `distance` of the range), else along the
@@ -60,15 +60,15 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
   ordinary auto-targeting. `repath` (seconds) is the slot refresh period. Respawned heroes keep their squad.
 - **Escape** (`escape`, Drone Fall HeroEscape, PvE). The client starts a preview: for `duration` seconds the move
   stick walks a ghost point at the hero's speed, walls kept (a single-player match pauses meanwhile when `pause`;
-  netplay keeps running), then sends the point as `kCmdTopDownAbility` with index 255. The sim checks it: hero
+  netplay keeps running), then sends the point as `kCmdDirectControlAbility` with index 255. The sim checks it: hero
   alive, not cooling down, within speed * duration in a straight line and as walked (path length), passable; then
   the hero and its squad (in their ring slots) move there, `kEvGroupTeleport` fires per unit at the departure
   (value 2) and the arrival (value 0), and `cooldown` starts (per player, kept across hero replacement). State,
   HP and statuses stay; there is no invulnerability. Losing focus cancels the preview.
-- **Bots.** `ComputerPlayer` steers its hero with the same commands (`TopDown::botCommand`): walk (path around walls) to
+- **Bots.** `ComputerPlayer` steers its hero with the same commands (`DirectControl::botCommand`): walk (path around walls) to
   the nearest hostile, preferring armed ones, stop inside 85% of the weapon range so auto-fire works, give ground
   to armed foes closer than 35%.
-- **Raid bots and other AI** never give a hero move / attack orders (it ignores them): `TopDown::steerCommand(goal,
+- **Raid bots and other AI** never give a hero move / attack orders (it ignores them): `DirectControl::steerCommand(goal,
   stand)` walks the hero there with the stick (straight when walkable, else the next path waypoint; stops inside
   `stand` so channels work) and kites: foes whose single hit is at least 5% of the hero's health (Drone Fall
   guardians' clubs), or, below 60% health, a swarm of 6+, push it away once they are within their weapon range
@@ -79,7 +79,7 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
   it waits for a called point, and re-steers every 3 ticks. With rules `progression` it first walks over xp orbs
   within 14 units and, with a level banked and offers at circles, to the nearest summon circle
   (`Progression::botGoal`). Skirmish bots (`botCommand`) do the same only with `"bot": {"progression": true}`.
-- **State / determinism.** `TopDownStore` world resource (rollback snapshots copy it), hashed, saved after the grid
+- **State / determinism.** `DirectControlStore` world resource (rollback snapshots copy it), hashed, saved after the grid
   fields in `RtsSave`. Games without the block keep their checksums and save layout; so do top-down games that use
   none of squad / escape / hold / windups / free fire (`rules.extended`: only then is the extra pilot state — held
   button, windup, escape cooldown, squad — hashed and saved). Planets are not supported.
@@ -89,13 +89,13 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
 
 ## Network (hosted battles, rollback)
 
-- The battle server lets only the two hero commands through (`allowedCommands = {kCmdTopDown, kCmdTopDownAbility}`).
+- The battle server lets only the two hero commands through (`allowedCommands = {kCmdDirectControl, kCmdDirectControlAbility}`).
   `apps/battle/RtsBattle.h` runs a top-down project through the dedicated server, the secure transport and the
   simulated mobile network (`aiverse_battle load --project templates/topdown_arena`, test
   `hosted_rts_topdown_battle_agrees_on_the_outcome`).
 - **Rollback corrections** of heroes and squad members are blended: the client installs
   `RollbackSession::setRollbackHook`, reads positions before and after the re-simulation and feeds the difference
-  to the correction smoother (`engine/view/game/TopDownPrediction.h`, `net::CorrectionSmoother`); large jumps
+  to the correction smoother (`engine/view/game/DirectControlPrediction.h`, `net::CorrectionSmoother`); large jumps
   (respawn, escape) snap.
 - **Local visual prediction** (render only). Input reaches the sim after the input delay plus the interpolation lag;
   the client draws the local hero where the input already in flight takes it (sim position + integral of the
@@ -175,10 +175,10 @@ The map can change these per map (map `rules`, docs/game-format.md § Per-map ru
 **Aim assist** (`aimAssist`, absent = off; `true` = touch + pad). Client side only: the aim of an assisted source
 (touch aim stick, pad stick, mouse) bends to the target least off it inside `cone` degrees (nearer ones win ties; the
 locked target stays inside `cone * stickiness`), and the sim receives an ordinary aim angle. Targets are
-`TopDown::aimCandidates` — the manual-aim rules of the sim (hostile, visible, hittable layer, line of fire) within
+`DirectControl::aimCandidates` — the manual-aim rules of the sim (hostile, visible, hittable layer, line of fire) within
 `range` (0: rules `aim.range`, else the weapon range). `tapFire`: a touch on the aim stick shorter than `tapTime` that
 barely moves it shoots at the nearest target for `tapFireTime` seconds. The locked target gets a marker
-(`TopDownControls::drawLock`). Tests: `topdown_aim_assist_bends_touch_aim_and_taps_fire`,
+(`DirectControls::drawLock`). Tests: `topdown_aim_assist_bends_touch_aim_and_taps_fire`,
 `topdown_aim_candidates_follow_the_manual_aim_rules`.
 
 **Speed camera** (GTA). The hero's speed is taken from its motion on screen, so it works on foot and at the wheel.
@@ -214,7 +214,7 @@ then the drag away from the button aims it (direction, distance = drag / `dragRa
 finger casts (a drag shorter than a third of the button: along the aim); `hold` sends press / release (hold
 abilities repeat). Keys behave the same (down / up; aimed at the cursor while LMB aims). `"ability": "escape"` is the
 escape button: the preview ghost shows as a move marker and the camera follows it. Desktop: WASD / arrows move (camera-relative), held LMB aims at the
-cursor, RMB / Space fire, button keys cast (aimed at the cursor while aiming). Gamepad: `TopDownFrameInput`
+cursor, RMB / Space fire, button keys cast (aimed at the cursor while aiming). Gamepad: `DirectControlFrameInput`
 takes pad sticks / fire; the platform layer has no gamepad polling yet. The camera follows the interpolated hero
 with exponential smoothing (aiverselib gameplay camera), a look-ahead along the stick / aim and map bounds; the
 wheel / pinch zoom stays inside min / max. `AIVERSE_TOUCH_CONTROLS=1` draws the touch controls on desktop (screenshots).
@@ -231,7 +231,7 @@ wheel / pinch zoom stays inside min / max. `AIVERSE_TOUCH_CONTROLS=1` draws the 
 
 ## Not done (Drone Fall gaps)
 
-Platform gamepad polling (pads feed `TopDownFrameInput` only), an aim-drag indicator drawn in the world (on screen a
+Platform gamepad polling (pads feed `DirectControlFrameInput` only), an aim-drag indicator drawn in the world (on screen a
 knob off the button shows the drag), escape preview effects beyond the move marker (Drone Fall's grayscale camera / telegraph
 circle: game view work), squad members walking as one rigid group (they path to their slots individually),
 planets. Escape per mode / map: map `rules` (`{"topDown": {"escape": null}}` on a PvP map).

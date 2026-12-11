@@ -1,4 +1,4 @@
-// aiverse_tests part 7: top-down heroes, progression, encounters, map rules, client kit, skill
+// aiverse_tests part 7: directly controlled heroes, progression, encounters, map rules, client kit, skill
 // objects, driving, arsenal, commerce, career, BW AI, traffic, city, water, city server, rules
 // split, colliders, UI plugins.on, game.start, graphics, tight atlases (registered last).
 #define AIVERSE_TEST_PART 7
@@ -33,7 +33,7 @@ using namespace aiverse::render;   // as from this point of the former single te
 #include "UnitTestsRaid.h"
 #include "UnitTestsMech.h"
 
-#include "tests_topdown.inc"   // top-down heroes (agent-topdown-control)
+#include "tests_direct_control.inc"   // directly controlled heroes (agent-topdown-control)
 #include "tests_progression.inc"   // in-match progression on real units (agent-df-progression-glue)
 #include "tests_encounters.inc"   // boss encounters (agent-df-encounters-glue)
 #include "tests_maprules.inc"   // per-map overrides of rules blocks (agent-df-engine-sim)

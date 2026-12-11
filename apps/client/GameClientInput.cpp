@@ -210,11 +210,11 @@ void GameClient::event(const Event& incoming) {
     if (e.type == EventType::MouseDown || e.type == EventType::TouchBegin) uiOwnsPointer_ = uiWants;
     if (e.type == EventType::MouseMove || e.type == EventType::TouchMove) uiWants = uiWants && !boxing_ && !sendDrag_ && !panning_;
     if (e.type == EventType::MouseUp || e.type == EventType::TouchEnd || e.type == EventType::TouchCancel) uiWants = uiOwnsPointer_;
-    inputShortcuts_.setTopDownEnabled(screen_==Screen::Playing && topDownActive());
+    inputShortcuts_.setDirectControlEnabled(screen_==Screen::Playing && directControlActive());
     inputShortcuts_.setPlanetEnabled(screen_==Screen::Playing && planet());
     inputShortcuts_.setPossessionEnabled(screen_==Screen::Playing && possessedUnit().valid());
     const auto inputActions=inputShortcuts_.onEvent(e,screen_==Screen::Playing && !uiWants && !howtoOpen_ && sim_);
-    if(!uiWants && screen_==Screen::Playing && !topDownActive() &&
+    if(!uiWants && screen_==Screen::Playing && !directControlActive() &&
        !regionSwipe_->enabled && !planet() && !possessedUnit().valid() &&
        (e.type==EventType::MouseDown||e.type==EventType::MouseUp)) {
         mapped.button=inputShortcuts_.logicalMouseButton(incoming.button);
@@ -313,7 +313,7 @@ void GameClient::event(const Event& incoming) {
     }
     if (planet() && planetCameraEvent(e, uiWants, inputActions)) return;   // orbit camera (ClientPlanet.cpp)
     if (regionEvent(e, uiWants)) return;
-    if (topDownEvent(e, uiWants, inputActions)) return;   // top-down heroes: sticks, buttons, WASD + mouse aim (ClientTopDown.cpp)
+    if (directControlEvent(e, uiWants, inputActions)) return;   // directly controlled heroes: sticks, buttons, WASD + mouse aim (ClientDirectControl.cpp)
     World& w = sim_->world();
     switch (e.type) {
     case EventType::MouseDown:
@@ -592,7 +592,7 @@ void GameClient::event(const Event& incoming) {
 // Hold/Pulse interval. Both paths must send the same validated Commands.
 void GameClient::applyRtsActions(const std::vector<std::string>& actions,bool allowOrders) {
     if(actions.empty() || !sim_ || screen_!=Screen::Playing ||
-       topDownActive() || possessedUnit().valid())return;
+       directControlActive() || possessedUnit().valid())return;
     const auto fired=[&](const char* name){
         return std::find(actions.begin(),actions.end(),name)!=actions.end();
     };

@@ -48,7 +48,7 @@ authoring, TerraWeave and earthworks, overlays, FX preview, map creation, rules 
 `StudioGameLaunch.h:13` "FPS Play requires the FPS host".
 
 ### G3. Capabilities hosted only by `modules/rts` (data-enabled, unavailable to other hosts)
-Direct-control heroes (`RtsTopDown`, rules `topDown`), driving (`RtsDriving`), road traffic and population
+Direct-control heroes (`RtsDirectControl`, rules `topDown`), driving (`RtsDriving`), road traffic and population
 (`RtsTraffic*`), spline roads model + view (moved to `engine/roads` by main; forwarders deleted in stage B), raids
 (`RtsRaid*`), commerce, careers, arsenal, encounters, in-match progression, campaigns (`RtsCampaign`),
 side commander bot (`ComputerPlayer*`, `RtsBwAI*`), sensors / flow economy (`RtsSensors`, `RtsFieldOps`), grid fields,
@@ -133,13 +133,13 @@ F. **Names (G7 rest).** Package ids `bots-rts` -> `bots-commander`, `bots-fps` -
 
 ## Stage C, revised order (2026-11-21, owner: "full refactoring")
 
-Reading `RtsTopDown` showed that no `modules/rts` system can move alone: every one stands on the RTS data model
+Reading `RtsDirectControl` showed that no `modules/rts` system can move alone: every one stands on the RTS data model
 (`UnitType` / `WeaponDef` / `AbilityDef` / `Rules`, components `Unit` / `Combat` / `Mobile` / `Buffs` / `Orders` /
 `Projectile`, `Stat`, status flags, `Progression` shot perks, `MapGrid` paths). And the shared core calls code of two
 concrete games: Kingston (`KingstonPolicePolicy.h`, `KingstonAmbulance.inc`, `KingstonPoliceResponse.inc`,
 `KingstonPedestrianVehicles.inc`, `KingstonPedestrianCrossingPolicy.h`, `KingstonRocketCollision.h` 816 lines,
 `kingston/{CityTrafficAreas,DeckBroadphase,FireResponseDetour,FireResponseRoute,TrafficPriorityPolicy}.h`; trigger vars
-`police_custody_*`, `drive_*_phase` in `RtsTopDown`) and Bunker Wars (`RtsBwAI*`: rules `ai.controller "bw"` parsed in
+`police_custody_*`, `drive_*_phase` in `RtsDirectControl`) and Bunker Wars (`RtsBwAI*`: rules `ai.controller "bw"` parsed in
 `GameData.cpp`, `BwAIHolder` in `ComputerPlayer`, `RtsBwAISim.cpp` compiled into every game, `RtsModes` garrison hook).
 Moving the core into `engine/` with that code would put games into the engine. Order:
 
@@ -201,7 +201,7 @@ Remaining debt, grouped:
    special cases (`engine/game/Traffic*`, `engine/render/Renderer3DModels.cpp`, `Renderer3DReflect.cpp`),
    `Originals*` / `Fidelity*` mechanics documented as copies of named games. Games move to their `native/`; the
    mechanics stay with capability names, enabled by data.
-3. Genre-named mechanics: `engine/mechanics/royale`, `RaceSession` / `RaceCourse` / `RaceBot`, `TopDown*` (direct
+3. Genre-named mechanics: `engine/mechanics/royale`, `RaceSession` / `RaceCourse` / `RaceBot`, `DirectControl*` (direct
    control), `Raid*`, `ShooterBot` / `SportsBot` / `CardBot` / `PuzzleBot`, `bots/Rts.h`, config sections
    `genreBots`, `cardGame`, `sports`, `colony`, `survival`, `engine/strategy`. Rename by capability, results bit-identical.
 4. Ex-RTS simulation core `engine/game` (66k lines on `UnitType` / `MapGrid` / `ComputerPlayer`), `engine/view/game`,

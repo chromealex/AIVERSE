@@ -13,7 +13,7 @@
 #include "../../data/JsonCompose.h"
 #include "../../game/GameCore.h"
 #include "../../game/Arsenal.h"
-#include "../../game/TopDown.h"
+#include "../../game/DirectControl.h"
 #include "imgui.h"
 #if defined(__APPLE__)
 #include <mach/mach.h>
@@ -2205,7 +2205,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     for (size_t type = 0; type < R.types.size(); ++type)
         territoryTeamTypes[type] = uint8_t(R.types[type].view.getBool("teamFromTerritory", false));
     auto* arsenal = m->arsenal();
-    auto* topDown = m->topDown();
+    auto* directControl = m->directControl();
     // radar / sonar contacts of the viewer outside its sight: drawn as blips (Sensors.h)
     std::vector<Entity> blips;
     if (Sensors* sn = m->sensors(); sn && viewer != 0) { blips = sn->blips(sim, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
@@ -2216,7 +2216,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (arsenal) if (auto* hand = arsenal->hand(sim, o.player))
             if (hand->hero == e && hand->current >= 0 && size_t(hand->current) < arsenal->rules().weapons.size()) {
                 so.heldWeapon = arsenal->rules().weapons[hand->current].weapon;
-                if (topDown) if (auto* pilots = topDown->store(sim))
+                if (directControl) if (auto* pilots = directControl->store(sim))
                     if (o.player < pilots->pilots.size())
                         so.weaponAim = pilots->pilots[o.player].input.aim || pilots->pilots[o.player].input.fire;
             }

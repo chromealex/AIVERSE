@@ -148,7 +148,7 @@ WORKFLOWS=[
  ('aiverse-tiles-2d','2D tile games: tilesets, tile layers, painting, sprites, atlases','tools/mcp/main.cpp'),
  ('aiverse-planets','Planet and orbit maps: bodies, generation presets, layouts, orbit fleets','docs/planets.md'),
  ('aiverse-strategic-campaign','Strategic layer: regions, armies, turn orders, bot factions, spawned battles','docs/game-format.md'),
- ('aiverse-special-modes','Top-down heroes, extraction raids and city traffic: data, samples, bots, checks','docs/topdown.md'),
+ ('aiverse-special-modes','Top-down heroes, extraction raids and city traffic: data, samples, bots, checks','docs/direct-control.md'),
  ('aiverse-assets-import','Models, textures, sounds and animations: import, view blocks, Spine, Unity animation','docs/models.md'),
  ('aiverse-shader-graph','Shader Graph materials, post effects, particles and baked lighting with phone cost','docs/shader-graph.md'),
  ('aiverse-localization','Lang keys, translations, consistency checks, fonts and long strings on phones','engine/i18n/README.md'),

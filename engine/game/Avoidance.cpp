@@ -38,9 +38,9 @@ void GameCore::moveAgents(Simulation& sim) {
     std::vector<int32_t> byIndex;
     w.each<Mobile, Unit, Transform>([&](Entity e, Mobile& m, Unit& u, Transform& tr) {
         if (u.flags & kUnitOffMap) return;
-        if (u.flags & kUnitPossessed) {   // top-down heroes (TopDown.cpp) are moving obstacles; other possessed units are ignored
+        if (u.flags & kUnitPossessed) {   // directly controlled heroes (DirectControl.cpp) are moving obstacles; other possessed units are ignored
             Vec3 hv;
-            if (!topDown_ || !topDown_->active() || !topDown_->heroVelocity(sim, e, hv)) return;
+            if (!directControl_ || !directControl_->active() || !directControl_->heroVelocity(sim, e, hv)) return;
             if (byIndex.size() <= e.index) byIndex.resize(e.index + 1, -1);
             byIndex[e.index] = int32_t(agents.size());
             agents.push_back(Agent{e, tr.pos.xz(), hv.xz(), {}, {}, rules_.types[u.type].radius, Fixed{}, rules_.types[u.type].layer, w.get<Owner>(e).player, false, false});

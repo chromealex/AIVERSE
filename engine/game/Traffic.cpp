@@ -706,7 +706,7 @@ void Traffic::scaleLimits(int percent) {
 
 void Traffic::focus(Simulation& sim, std::vector<Vec2>& out) const {
     out.clear();
-    TopDown* td = m_->topDown();
+    DirectControl* td = m_->directControl();
     auto* ts = td && td->active() ? td->store(sim) : nullptr;
     if (!ts) return;
     World& w = sim.world();

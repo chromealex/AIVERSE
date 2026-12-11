@@ -370,7 +370,7 @@ void GameClient::fitCamera() {
         cam_.pitch = std::clamp(v[3], 10.0f, 89.0f) / 57.2958f; cam_.yaw = v[4] / 57.2958f;
         cam_.minDistance = std::min(cam_.minDistance, cam_.distance);
     }
-    topDownConfigure();   // top-down heroes: follow camera on the own hero (ClientTopDown.cpp)
+    directControlConfigure();   // directly controlled heroes: follow camera on the own hero (ClientDirectControl.cpp)
 }
 
 } // namespace aiverse::client

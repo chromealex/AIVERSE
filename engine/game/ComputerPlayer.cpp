@@ -39,7 +39,7 @@ void ComputerPlayer::updateBuiltin(Simulation& sim, GameCore& module) {
     applyRulesConfig(*m);   // before the interval: map players[i].ai may set thinkTicks (same after a load)
     uint32_t think = cfg_.thinkTicks;
     if (Raid* raid = m->raid(); raid && raid->active())   // a raid hero dodges: it re-steers every few ticks
-        if (TopDown* td = m->topDown(); td && td->active() && td->heroOf(sim, player_).valid()) think = std::min<uint32_t>(think, 3);
+        if (DirectControl* td = m->directControl(); td && td->active() && td->heroOf(sim, player_).valid()) think = std::min<uint32_t>(think, 3);
     next_ = sim.tick() + think + rng_.below(think / 2 + 1);
     auto* gs = sim.world().resource<GameState>();
     if (m->rules().mech.turns && !mechTurnAI(sim, *m)) return;   // agent-mech TB: act only on its own turn
@@ -58,11 +58,11 @@ void ComputerPlayer::updateBuiltin(Simulation& sim, GameCore& module) {
     if (m->rules().fidelity && hasOther) fidelity(sim, *m);
     if (hasGarrisons) garrisonPlay(sim, *m);
     if (hasOther) {
-        if (auto* td = m->topDown(); td && td->active()) {   // hero stick (TopDown.cpp); opt-in: progression goals first
+        if (auto* td = m->directControl(); td && td->active()) {   // hero stick (DirectControl.cpp); opt-in: progression goals first
             Command c;
             Vec3 g; Fixed s;
-            Progression* pg = td->rules().botProgression ? m->progression() : nullptr;   // rules topDown.bot.progression
-            if (td->botPickupGoal(sim, player_, g, s)) { if (td->steerCommand(sim, player_, g, s, c)) send(sim, c); }   // hurt: heal pickups (topDown.bot.pickups)
+            Progression* pg = td->rules().botProgression ? m->progression() : nullptr;   // rules directControl.bot.progression
+            if (td->botPickupGoal(sim, player_, g, s)) { if (td->steerCommand(sim, player_, g, s, c)) send(sim, c); }   // hurt: heal pickups (directControl.bot.pickups)
             else if (pg && pg->active() && td->heroOf(sim, player_).valid() && pg->botGoal(sim, player_, g, s, td->botOrbRange(sim, player_))) { if (td->steerCommand(sim, player_, g, s, c)) send(sim, c); }
             else if (td->botCommand(sim, player_, c)) send(sim, c);
         }

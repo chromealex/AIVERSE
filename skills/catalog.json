@@ -6596,7 +6596,7 @@
       "target": null,
       "dependencies": [],
       "backendDependencies": [],
-      "source": "docs/topdown.md",
+      "source": "docs/direct-control.md",
       "keywords": [
         "topdown",
         "twin-stick",

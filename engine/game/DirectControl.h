@@ -1,12 +1,12 @@
-// Top-down direct control (twin-stick heroes): rules "topDown" (docs/game-format.md § Top-down heroes).
+// Top-down direct control (twin-stick heroes): rules "topDown" (docs/game-format.md § directly controlled heroes).
 //
 // One hero per player is steered by a sticky move vector + optional aim direction instead of RTS orders. Input reaches
-// the simulation only as kCmdTopDown commands whose payload is quantized integers (binary-turn angles, per-mille
+// the simulation only as kCmdDirectControl commands whose payload is quantized integers (binary-turn angles, per-mille
 // magnitude, re-quantized by the sim to the rules' sectors / steps), so lockstep, rollback and replays see exactly the
 // same values on every peer. The input is sticky (sent on change only): a rollback client that predicts "no commands"
 // for a remote player keeps that hero moving with its last input, which is the dead reckoning a shooter wants.
 //
-// State lives in the TopDownStore world resource (copied by rollback snapshots, hashed, saved by RtsSave), so games
+// State lives in the DirectControlStore world resource (copied by rollback snapshots, hashed, saved by RtsSave), so games
 // without the block keep their checksums and save layout. Heroes carry kUnitPossessed: RTS orders, the computer
 // player's army code and automatic target acquisition leave them alone; this file moves them (acceleration, wall
 // sliding over the map grid, push-out from other units), turns them and picks their weapon target (aim snap cone,
@@ -26,15 +26,15 @@ namespace aiverse::game {
 
 class GameHost;
 
-// ---- command payloads: the engine's hero wire format (engine/net/HeroInput.h). kCmdTopDown = net::kCmdHeroInput
-// carries topdown::pack(Input) (binary-turn angles: 0 = +Z, 16384 = +X), kCmdTopDownAbility = net::kCmdHeroAbility
-// carries topdown::abilityParam(Ability) (index, tap / press / release / cancel, optional stick direction).
-namespace topdown = ::aiverse::topdown;
+// ---- command payloads: the engine's hero wire format (engine/net/HeroInput.h). kCmdDirectControl = net::kCmdHeroInput
+// carries direct_control::pack(Input) (binary-turn angles: 0 = +Z, 16384 = +X), kCmdDirectControlAbility = net::kCmdHeroAbility
+// carries direct_control::abilityParam(Ability) (index, tap / press / release / cancel, optional stick direction).
+namespace direct_control = ::aiverse::direct_control;
 
 // ---- rules "topDown"
 enum class RetargetMode : uint8_t { Nearest, Keep };
 
-struct TopDownRules {
+struct DirectControlRules {
     bool enabled = false;
     std::vector<uint16_t> heroTypes;      // "heroes": the first own unit of one of these types is the player's hero
     Fixed respawn{};                      // seconds; 0: a dead hero stays dead
@@ -88,7 +88,7 @@ struct TopDownRules {
     } escape;
     bool botProgression = false;          // "bot": {"progression": true}: skirmish bots walk to xp orbs / summon circles
                                           // first (raid bots always do)
-    // computer pilot tuning ("bot", docs/topdown.md § Bots); the defaults are the original fixed values
+    // computer pilot tuning ("bot", docs/direct-control.md § Bots); the defaults are the original fixed values
     struct BotPickup { uint16_t type = 0xFFFF; int64_t hurtBelowMilli = 1000; Fixed range = Fixed::fromInt(20); };
     struct Bot {
         Fixed orbRange = Fixed::fromInt(14);   // "orbRange": xp orbs this close are collected first ("weapon": the hero's weapon range)
@@ -103,12 +103,12 @@ struct TopDownRules {
     bool extended = false;                // any of the blocks above: extra pilot state is hashed / saved
 };
 
-struct TopDownPilot {
+struct DirectControlPilot {
     Entity hero = kNullEntity;
     uint16_t heroType = UINT16_MAX;
     Vec3 home{};                          // respawn point (where the hero started)
     uint32_t respawnAt = 0;               // tick of a pending respawn (0: none)
-    topdown::Input input;                 // sticky, already re-quantized
+    direct_control::Input input;                 // sticky, already re-quantized
     uint32_t inputTick = 0;
     bool controlHeld = false;             // a script / native module moves the hero now (getting into a car): the stick is ignored
     Vec3 vel{};
@@ -126,24 +126,24 @@ struct TopDownPilot {
     std::vector<Entity> squad;            // followers in slot order (alive ones first)
 };
 
-// Ability button event in sim terms (kCmdTopDownAbility after decoding / clamping)
-struct TopDownCast { int index = -1; Entity target = kNullEntity; Vec3 point{}; bool havePoint = false; bool haveDir = false; int32_t angle = 0; int32_t distance = 0; };
+// Ability button event in sim terms (kCmdDirectControlAbility after decoding / clamping)
+struct DirectControlCast { int index = -1; Entity target = kNullEntity; Vec3 point{}; bool havePoint = false; bool haveDir = false; int32_t angle = 0; int32_t distance = 0; };
 
-struct TopDownStore {
-    std::vector<TopDownPilot> pilots;     // by player slot (0 unused)
+struct DirectControlStore {
+    std::vector<DirectControlPilot> pilots;     // by player slot (0 unused)
 };
 
-class TopDown {
+class DirectControl {
 public:
     bool active() const { return rules_.enabled; }
-    const TopDownRules& rules() const { return rules_; }
+    const DirectControlRules& rules() const { return rules_; }
     // parses rules "topDown" (throws readable errors), adopts the heroes placed by the map / faction start
     void setup(Simulation& sim, GameHost& m, const Json& rulesJson);
-    bool command(Simulation& sim, const Command& cmd);   // true: kCmdTopDown / kCmdTopDownAbility handled
+    bool command(Simulation& sim, const Command& cmd);   // true: kCmdDirectControl / kCmdDirectControlAbility handled
     void tick(Simulation& sim);                          // movement + targeting (inside the movement system)
     void hash(Simulation& sim, Hasher& h) const;
     void io(Simulation& sim, Archive& a);
-    TopDownStore* store(Simulation& sim) const;
+    DirectControlStore* store(Simulation& sim) const;
     Entity heroOf(Simulation& sim, uint8_t player) const;
     bool isHero(Simulation& sim, Entity e) const;
     bool heroVelocity(Simulation& sim, Entity e, Vec3& vel) const;   // local avoidance: heroes are moving obstacles
@@ -168,40 +168,40 @@ public:
     // ring slot of member i of n around `centre` (facing `facingAngle`), pulled in front of walls (the view previews it)
     Vec3 squadSlot(Simulation& sim, Vec3 centre, int32_t facingAngle, int i, int n, Fixed memberRadius) const;
     // what the sim makes of raw input (clients use it to avoid sending commands that change nothing)
-    topdown::Input requantize(topdown::Input in) const { return requantize(rules_, in); }
-    static topdown::Input requantize(const TopDownRules& r, topdown::Input in);
+    direct_control::Input requantize(direct_control::Input in) const { return requantize(rules_, in); }
+    static direct_control::Input requantize(const DirectControlRules& r, direct_control::Input in);
     static Vec3 direction(int32_t angle);                // unit vector of a binary-turn angle
     static int32_t angleOf(Vec3 dir);                    // binary-turn angle of a ground direction (0 for a zero vector)
-    // Read-only (client aim assist, docs/topdown.md): what the hero of `player` could shoot now by the manual-aim
+    // Read-only (client aim assist, docs/direct-control.md): what the hero of `player` could shoot now by the manual-aim
     // rules (hostile, alive, visible, a layer its weapons hit, line of fire) within `range` (0: aim range, else the
     // weapon range), sorted by handle. Empty without a hero on the map (dead, at the wheel).
     struct AimCandidate { Entity e; Vec3 pos; Fixed dist; };
     std::vector<AimCandidate> aimCandidates(Simulation& sim, uint8_t player, Fixed range = {}) const;
 
     // rules "topDown" with type names resolved against `typeIds` (throws readable errors)
-    static TopDownRules parse(const Json& j, const std::vector<std::string>& typeIds);
+    static DirectControlRules parse(const Json& j, const std::vector<std::string>& typeIds);
 
 private:
-    void adopt(Simulation& sim, TopDownPilot& p, Entity e);
-    void respawnAndAdopt(Simulation& sim, TopDownStore& st);
-    void moveHero(Simulation& sim, TopDownPilot& p);
-    void tickSquad(Simulation& sim, TopDownPilot& p, uint8_t player);
-    void adoptSquad(Simulation& sim, TopDownStore& st);
-    void tickCasts(Simulation& sim, TopDownPilot& p);
-    bool requestCast(Simulation& sim, TopDownPilot& p, const TopDownCast& c);   // windup or cast now
-    void castNow(Simulation& sim, TopDownPilot& p, const TopDownCast& c);
-    void doEscape(Simulation& sim, TopDownPilot& p, uint8_t player, Vec3 to);
-    void freeFire(Simulation& sim, TopDownPilot& p, uint8_t owner);
+    void adopt(Simulation& sim, DirectControlPilot& p, Entity e);
+    void respawnAndAdopt(Simulation& sim, DirectControlStore& st);
+    void moveHero(Simulation& sim, DirectControlPilot& p);
+    void tickSquad(Simulation& sim, DirectControlPilot& p, uint8_t player);
+    void adoptSquad(Simulation& sim, DirectControlStore& st);
+    void tickCasts(Simulation& sim, DirectControlPilot& p);
+    bool requestCast(Simulation& sim, DirectControlPilot& p, const DirectControlCast& c);   // windup or cast now
+    void castNow(Simulation& sim, DirectControlPilot& p, const DirectControlCast& c);
+    void doEscape(Simulation& sim, DirectControlPilot& p, uint8_t player, Vec3 to);
+    void freeFire(Simulation& sim, DirectControlPilot& p, uint8_t owner);
     Vec3 walkDir(Simulation& sim, Entity hero, Vec3 to) const;   // straight when walkable, else the next path waypoint
     bool bodyLine(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_t layer) const;   // the centre line and both body edges walkable
     bool holds(Simulation& sim, Entity hero, int index) const;   // a hold ability (repeats while pressed)
     bool walkable(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_t layer, Vec3* stop) const;   // straight walk; stop: before the first block
-    void aimHero(Simulation& sim, TopDownPilot& p, uint8_t player);
+    void aimHero(Simulation& sim, DirectControlPilot& p, uint8_t player);
     bool validTarget(Simulation& sim, Entity hero, uint8_t owner, Entity cand, Fixed range, Vec3 coneDir, Fixed coneCos, Fixed* dist) const;
     bool lineOfFire(Simulation& sim, Vec3 from, Entity target) const;
     Fixed weaponRange(Simulation& sim, Entity hero) const;
     GameHost* m_ = nullptr;
-    TopDownRules rules_;
+    DirectControlRules rules_;
 };
 
 } // namespace aiverse::game

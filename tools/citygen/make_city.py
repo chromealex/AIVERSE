@@ -565,7 +565,7 @@ def game_manifest():
                     'buttons': [{'weapon': 'prev', 'anchor': [1, 0.3], 'offset': [-126, -40], 'radius': 30},
                                 # weapon switch on phones, above the aim stick (keys: Z / X, 1..9)
                                 {'weapon': 'next', 'anchor': [1, 0.3], 'offset': [-50, -40], 'radius': 30}],
-                    # phones: the aim stick bends to the nearest target, a tap on it shoots (docs/topdown.md)
+                    # phones: the aim stick bends to the nearest target, a tap on it shoots (docs/direct-control.md)
                     'aimAssist': {'touch': True, 'pad': False, 'mouse': False, 'cone': 30, 'tapFire': True},
                     # GTA camera: close on foot, pulled back and shifted ahead at speed (world units = cells of 4 m)
                     'camera': {'pitch': 90, 'yaw': 0, 'distance': 14, 'minDistance': 8, 'maxDistance': 30, 'smoothing': 6,

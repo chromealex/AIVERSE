@@ -13,7 +13,7 @@ payload per player (SpawnWanderData) and a compatibility key that splits incompa
 | Secure transport | `engine/net/SecureUdp.*`, `Datagram.h` | encrypted UDP with handshake, replay window, NAT rebinding, battle ping |
 | Mobile link simulator | `engine/net/SimNet.*` | loss, bursts, latency, jitter, duplicates, rebinding, app suspend on a virtual clock |
 | Loss tolerance | `ReliableChannel::setRedundancy` (`engine/net/Reliable.*`) | repeats small unacked messages at a growing interval |
-| Hero input | `engine/net/HeroInput.h` | the one hero wire format: `kCmdHeroInput` = RTS `kCmdTopDown`, `kCmdHeroAbility` = `kCmdTopDownAbility` |
+| Hero input | `engine/net/HeroInput.h` | the one hero wire format: `kCmdHeroInput` = RTS `kCmdDirectControl`, `kCmdHeroAbility` = `kCmdDirectControlAbility` |
 | Correction smoothing | `engine/net/Smoothing.h`, `RollbackSession::setRollbackHook` | blends rollback corrections in presentation |
 | Hosted battles | `engine/net/server/ServerHosted.cpp`, `BattleProtocol.*` | allocation, seating by ticket, start payload, result consensus, reports |
 | Control plane | `engine/net/server/BattleControl.*` | signed JSON over TCP: allocate / release / status / reports |
@@ -95,22 +95,22 @@ jitter. Plain `connectUdp` keeps the old behaviour (redundancy off).
 
 The existing `RollbackSession` (server-confirmed input, client prediction, snapshots, re-simulation)
 drives the battle. Hero input travels as **sticky state** (`HeroInput.h`). There is one scheme: the RTS
-module's top-down heroes (docs/topdown.md) use the engine-reserved ids, so games, the server's command filter, the
+module's top-down heroes (docs/direct-control.md) use the engine-reserved ids, so games, the server's command filter, the
 load test and the tools all speak it.
 
-- `kCmdHeroInput` (0xF100) = `kCmdTopDown`: `topdown::pack(Input)` in `Command::param`: move angle in binary
+- `kCmdHeroInput` (0xF100) = `kCmdDirectControl`: `direct_control::pack(Input)` in `Command::param`: move angle in binary
   turns (0 = +z, 16384 = +x) and magnitude (per mille), aim angle and the aim / fire bits. The simulation keeps it
   until the next one and re-quantizes it to its rules (Drone Fall: 45 sectors, full speed or nothing).
-  `HeroInputQuantizer` (or the client's `TopDownControls`) sends a command only when the quantized state
+  `HeroInputQuantizer` (or the client's `DirectControls`) sends a command only when the quantized state
   changes, as Drone Fall's `HandleMovement` does.
 - When a remote player sends nothing, the session predicts "no command". With sticky state, that
   means "same input as before", so remote heroes keep moving and shooting. A misprediction only
   happens when a remote player changes input, and costs a short rollback.
-- `kCmdHeroAbility` (0xF101) = `kCmdTopDownAbility`: one button event, `topdown::abilityParam(Ability)`: ability
+- `kCmdHeroAbility` (0xF101) = `kCmdDirectControlAbility`: one button event, `direct_control::abilityParam(Ability)`: ability
   index (255 = escape), phase (tap, press, release, cancel), optionally the button's stick direction and distance;
   `Command::point` for a cursor / preview point. A bare index (stage-1 clients) is a tap. `net::kCmdHeroAction` is
   kept as an alias of `kCmdHeroAbility`.
-- The simulation decodes with `topdown::unpack` / `unpackAbility` and the fixed-point `moveVector`, `aimVector`,
+- The simulation decodes with `direct_control::unpack` / `unpackAbility` and the fixed-point `moveVector`, `aimVector`,
   `directionXZ`. Hostile bit patterns are clamped or rejected.
 - Hosted allocations restrict a match to these types (`allowedCommands = {kCmdHeroInput, kCmdHeroAbility}`) and to
   `maxCommandsPerTick` per player. Anything else is dropped on the server and counted in the report.
@@ -122,17 +122,17 @@ load test and the tools all speak it.
   `fn(false)` after the re-simulation, both at the same tick. Read hero positions in both calls and
   pass the difference to `CorrectionSmoother::correct()`. Draw at the interpolated sim position plus
   `offset()`, and call `advance(dtMs)` once per frame. The offset halves every 50 ms. Corrections
-  over 4 units snap. The game client does this for heroes and squad members (`TopDownPrediction`,
-  `ClientTopDown.cpp`), and the load test does it for every bot client, reporting corrections and the largest
+  over 4 units snap. The game client does this for heroes and squad members (`DirectControlPrediction`,
+  `ClientDirectControl.cpp`), and the load test does it for every bot client, reporting corrections and the largest
   per-frame jump of the sim position versus the drawn position.
 - Local visual prediction: the client draws its own hero where the input already in flight takes it (input delay
-  plus interpolation lag), render only (docs/topdown.md § Network).
+  plus interpolation lag), render only (docs/direct-control.md § Network).
 - Desync: checksums every `checksumInterval` ticks are compared on the server. `Desync` reaches
   every client (`NetEvent::Kind::Desync`), and the report has `desync = true` and no consensus.
 - The game must freeze outcome state once `result()` is non-zero, as HeroDuel does. Every client's
   result blob is then the same, however far past the result tick it has predicted. `GameCore` does this for
   every RTS game: the `outcome` system latches the first result and its blob (`outcomeBlob()`); see
-  docs/topdown.md § Outcome.
+  docs/direct-control.md § Outcome.
 
 ### Reconnect, late join and app suspend
 

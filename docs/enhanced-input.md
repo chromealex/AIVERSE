@@ -423,7 +423,7 @@ Action-level modifiers run before the final action value determines lifecycle. F
 
 ## Top-down shared Action scheme
 
-RTS sample includes an optional `RTS.TopDown` mapping context (disabled for ordinary RTS) with `TopDownMove` Axis2D, `TopDownFire`, `TopDownAim`, `TopDownEnter`, `TopDownWeaponNext`, `TopDownWeaponPrev`, `TopDownWeapon1` through `TopDownWeapon9`. The client activates it only while controlling a top-down hero. Movement/fire/aim and weapon/enter Actions are evaluated through Enhanced Input, with old key fallback when a custom project schema intentionally omits the TopDown context. Configured game-specific ability buttons and HUD touch sticks remain the specialized `TopDownControls` layer.
+RTS sample includes an optional `RTS.DirectControl` mapping context (disabled for ordinary RTS) with `DirectControlMove` Axis2D, `DirectControlFire`, `DirectControlAim`, `DirectControlEnter`, `DirectControlWeaponNext`, `DirectControlWeaponPrev`, `DirectControlWeapon1` through `DirectControlWeapon9`. The client activates it only while controlling a top-down hero. Movement/fire/aim and weapon/enter Actions are evaluated through Enhanced Input, with old key fallback when a custom project schema intentionally omits the DirectControl context. Configured game-specific ability buttons and HUD touch sticks remain the specialized `DirectControls` layer.
 
 ### Editor/FPS rebinding collision policies
 
@@ -453,7 +453,7 @@ Default `RTS.Gestures` context maps touch slot-zero relative drag to `CameraTouc
 
 ### Generated top-down ability mappings
 
-Top-down's game-specific button definitions in `game.json.topDown.buttons` are registered at runtime as `TopDownAbility0`, `TopDownAbility1`, etc., in the optional `RTS.TopDownAbilities` context. Their press/release is routed through semantic Actions; UI touch-stick buttons and the actual ability Commands remain the responsibility of the top-down module. A project can author a custom context with that name in `input/actions.json` to override generated keys without altering engine code.
+Top-down's game-specific button definitions in `game.json.topDown.buttons` are registered at runtime as `DirectControlAbility0`, `DirectControlAbility1`, etc., in the optional `RTS.DirectControlAbilities` context. Their press/release is routed through semantic Actions; UI touch-stick buttons and the actual ability Commands remain the responsibility of the top-down module. A project can author a custom context with that name in `input/actions.json` to override generated keys without altering engine code.
 
 ### Action updates and timers
 

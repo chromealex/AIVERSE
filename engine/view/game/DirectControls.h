@@ -1,9 +1,9 @@
-// Top-down hero controls on the client (presentation only; the sim side is engine/game/TopDown.h).
+// directly controlled hero controls on the client (presentation only; the sim side is engine/game/DirectControl.h).
 //
 // game.json "topDown" configures a floating or fixed virtual joystick (left), an optional aim stick (right), ability
 // buttons, keyboard / mouse and gamepad equivalents and the follow camera. Every frame the host feeds the pointer
 // events and the held keys / pad axes; compose() turns them into one camera-relative move vector + aim, quantized
-// exactly as the sim re-quantizes it (rules topDown.input), and changed() says when a kCmdTopDown command is due
+// exactly as the sim re-quantizes it (rules directControl.input), and changed() says when a kCmdDirectControl command is due
 // (input is sticky in the sim: commands go out on change only). The camera follows the hero with smoothing,
 // look-ahead along the stick and map bounds (aiverselib gameplay camera maths). draw() returns the sticks and buttons
 // as screen-canvas triangles (ViewCanvas.h). Nothing here touches the simulation.
@@ -13,14 +13,14 @@
 #include <string>
 #include <vector>
 #include "ViewCanvas.h"
-#include "../../game/TopDown.h"
+#include "../../game/DirectControl.h"
 #include "../../render/CameraBehavior.h"
 
 namespace aiverse::game {
 
 struct Rules;
 
-struct TopDownStickConfig {
+struct DirectControlStickConfig {
     bool enabled = true;
     bool floating = true;            // floating: appears where the finger lands inside `area`; fixed: at `center`
     float radius = 64;               // logical points: full deflection
@@ -29,11 +29,11 @@ struct TopDownStickConfig {
     float center[2] = {0.14f, 0.78f};     // fixed stick centre / idle drawing position (normalized)
 };
 
-struct TopDownButtonConfig {
-    std::string ability;             // ability id of the hero type; "escape": the escape mode button (rules topDown.escape)
-    int abilityIndex = -1;           // resolved against the hero type (topdown::kEscapeAbility for "escape")
+struct DirectControlButtonConfig {
+    std::string ability;             // ability id of the hero type; "escape": the escape mode button (rules directControl.escape)
+    int abilityIndex = -1;           // resolved against the hero type (direct_control::kEscapeAbility for "escape")
     // tap: cast on press; aim: press shows the aim, dragging the button aims it (direction + distance), release casts;
-    // hold: press starts, release stops (rules topDown.abilities.hold repeats it while held)
+    // hold: press starts, release stops (rules directControl.abilities.hold repeats it while held)
     enum class Mode { Tap, Aim, Hold } mode = Mode::Tap;
     float dragRadius = 90;           // logical points of drag for the full ability range (aim mode)
     int weaponStep = 0;              // "weapon": "next" (+1) / "prev" (-1): switches the weapon in hand (rules "arsenal")
@@ -45,11 +45,11 @@ struct TopDownButtonConfig {
 };
 
 // The follow camera is the shared LENS follow body (render::CameraFollowSettings / CameraFollow, CameraBehavior.h):
-// game.json topDown.camera, then the map's "camera" block on top; both may name a preset.
+// game.json directControl.camera, then the map's "camera" block on top; both may name a preset.
 
-// game.json topDown "aimAssist": the stick's aim bends toward the target nearest to it (client side: the sim gets an
+// game.json directControl "aimAssist": the stick's aim bends toward the target nearest to it (client side: the sim gets an
 // ordinary aim angle), per input source. Absent: off.
-struct TopDownAimAssistConfig {
+struct DirectControlAimAssistConfig {
     bool touch = false, pad = false, mouse = false;   // which aim sources it helps (true as the block: touch + pad)
     float cone = 30;                 // degrees either side of the stick that a target may be off
     float range = 0;                 // world units (0: the hero's aim / weapon range)
@@ -60,24 +60,24 @@ struct TopDownAimAssistConfig {
     bool any() const { return touch || pad || mouse; }
 };
 
-struct TopDownControlConfig {
+struct DirectControlControlConfig {
     bool enabled = false;
     enum class Touch { Auto, Always, Never } touch = Touch::Auto;   // touch sticks: on touch devices (auto)
     enum class MouseAim { Hold, Always, Off } mouseAim = MouseAim::Hold;   // aim at the cursor while LMB is held
-    TopDownStickConfig move, aim;
-    std::vector<TopDownButtonConfig> buttons;
+    DirectControlStickConfig move, aim;
+    std::vector<DirectControlButtonConfig> buttons;
     render::CameraFollowSettings camera;
-    TopDownAimAssistConfig assist;
+    DirectControlAimAssistConfig assist;
     float padDeadzone = 0.15f;
 };
 
 // game.json "topDown" (absent: enabled = false). Ability ids resolve against `heroAbilities` (missing ids: -1).
-// mapCamera: the map's "camera" block (keys of topDown.camera: pitch, yaw, distance, fov, ...), null: none
-TopDownControlConfig parseTopDownControls(const Json& gameJson, const std::vector<std::string>& heroAbilities, const Json& mapCamera = Json());
+// mapCamera: the map's "camera" block (keys of directControl.camera: pitch, yaw, distance, fov, ...), null: none
+DirectControlControlConfig parseDirectControls(const Json& gameJson, const std::vector<std::string>& heroAbilities, const Json& mapCamera = Json());
 
 class VirtualStick {
 public:
-    void configure(const TopDownStickConfig& c) { cfg_ = c; cancel(); }
+    void configure(const DirectControlStickConfig& c) { cfg_ = c; cancel(); }
     // A pointer press: captured when inside the area (or the fixed ring); returns true when taken.
     bool begin(int64_t id, float x, float y, float screenW, float screenH);
     bool move(int64_t id, float x, float y);
@@ -90,28 +90,28 @@ public:
     void value(float& x, float& y) const;
     // where to draw: base centre and knob (logical points)
     void geometry(float screenW, float screenH, float& bx, float& by, float& kx, float& ky) const;
-    const TopDownStickConfig& config() const { return cfg_; }
+    const DirectControlStickConfig& config() const { return cfg_; }
 
 private:
-    TopDownStickConfig cfg_;
+    DirectControlStickConfig cfg_;
     bool active_ = false;
     int64_t pointer_ = -1;
     float ox_ = 0, oy_ = 0, vx_ = 0, vy_ = 0;   // origin, raw offset (points)
 };
 
-// A button event for the host to send as kCmdTopDownAbility (topdown::Ability). dirX / dirY: the button's drag in
+// A button event for the host to send as kCmdDirectControlAbility (direct_control::Ability). dirX / dirY: the button's drag in
 // screen axes (+y down), length 0..1 of dragRadius; hasDir false: no drag (the sim aims along the aim / facing).
-struct TopDownButtonEvent {
+struct DirectControlButtonEvent {
     int button = -1;
-    topdown::Phase phase = topdown::Phase::Tap;
+    direct_control::Phase phase = direct_control::Phase::Tap;
     bool hasDir = false;
     float dirX = 0, dirY = 0;
 };
 
 // Escape mode preview: for `duration` seconds the move stick walks a ghost point at the hero's
 // speed (walls kept, at most `budget` world units travelled); then the host sends the point as the escape destination
-// (kCmdTopDownAbility, index topdown::kEscapeAbility). The hero stands still meanwhile; a single-player match pauses.
-struct TopDownEscapePreview {
+// (kCmdDirectControlAbility, index direct_control::kEscapeAbility). The hero stands still meanwhile; a single-player match pauses.
+struct DirectControlEscapePreview {
     bool active = false;
     float x = 0, z = 0, speed = 0, timeLeft = 0, duration = 0, travelled = 0, budget = 0;
     void begin(float heroX, float heroZ, float heroSpeed, float seconds) {
@@ -124,25 +124,25 @@ struct TopDownEscapePreview {
 };
 
 // What the host read this frame besides pointer events.
-struct TopDownFrameInput {
+struct DirectControlFrameInput {
     bool up = false, down = false, left = false, right = false;   // keyboard (WASD / arrows)
     float padMoveX = 0, padMoveY = 0, padAimX = 0, padAimY = 0;   // gamepad sticks, screen axes (+y down)
     bool padFire = false, fireKey = false;
     bool mouseAim = false;           // cursor aim valid this frame (host: LMB held / always, cursor over the ground)
     float mouseDirX = 0, mouseDirZ = 0;   // world direction hero -> cursor ground point
-    // aim assist (config().assist): what the hero could shoot, world offsets hero -> target (TopDown::aimCandidates)
+    // aim assist (config().assist): what the hero could shoot, world offsets hero -> target (DirectControl::aimCandidates)
     struct Target { uint64_t id = 0; float dx = 0, dz = 0; };
     std::vector<Target> targets;
     float time = 0;                  // seconds, monotonic: taps on the aim stick
 };
 
-class TopDownControls {
+class DirectControls {
 public:
-    void configure(const Json& gameJson, const TopDownRules& rules, const Rules& rts, const Json& mapCamera = Json());
+    void configure(const Json& gameJson, const DirectControlRules& rules, const Rules& rts, const Json& mapCamera = Json());
     bool active() const { return cfg_.enabled && rules_.enabled; }
-    const TopDownControlConfig& config() const { return cfg_; }
+    const DirectControlControlConfig& config() const { return cfg_; }
     bool touchUi(bool touchDevice) const {
-        return cfg_.touch == TopDownControlConfig::Touch::Always || (cfg_.touch == TopDownControlConfig::Touch::Auto && touchDevice);
+        return cfg_.touch == DirectControlControlConfig::Touch::Always || (cfg_.touch == DirectControlControlConfig::Touch::Auto && touchDevice);
     }
     // pointer events in logical points: true = consumed by a stick / button
     bool pointerDown(int64_t id, float x, float y, float screenW, float screenH, bool touchUi);
@@ -153,20 +153,20 @@ public:
     void buttonDown(int button);
     void buttonUp(int button);
     void pressAbility(int button) { buttonDown(button); buttonUp(button); }   // a click: down + up
-    std::vector<TopDownButtonEvent> takeButtonEvents() { std::vector<TopDownButtonEvent> e; e.swap(events_); return e; }
+    std::vector<DirectControlButtonEvent> takeButtonEvents() { std::vector<DirectControlButtonEvent> e; e.swap(events_); return e; }
     // a button event as the sim's payload; the drag is turned into a world direction for this camera yaw
-    static topdown::Ability abilityEvent(const TopDownButtonEvent& e, int abilityIndex, float cameraYaw);
+    static direct_control::Ability abilityEvent(const DirectControlButtonEvent& e, int abilityIndex, float cameraYaw);
     static void screenToWorldDir(float sx, float sy, float cameraYaw, float& wx, float& wz);
-    TopDownEscapePreview& escape() { return escape_; }
-    const TopDownEscapePreview& escape() const { return escape_; }
+    DirectControlEscapePreview& escape() { return escape_; }
+    const DirectControlEscapePreview& escape() const { return escape_; }
     void worldMove(float& x, float& z) const { x = moveDirX_; z = moveDirZ_; }   // last composed move stick (world)
     int buttonAt(float x, float y, float screenW, float screenH) const;   // -1: none
 
     // The input of this frame, camera-relative (cameraYaw radians, Camera convention), quantized like the sim.
-    topdown::Input compose(const TopDownFrameInput& in, float cameraYaw);
-    // true once per change: the host sends kCmdTopDown with topdown::pack(q) and calls sent(q)
-    bool changed(const topdown::Input& q) const { return !haveSent_ || !(q == sent_); }
-    void sent(const topdown::Input& q) { sent_ = q; haveSent_ = true; }
+    direct_control::Input compose(const DirectControlFrameInput& in, float cameraYaw);
+    // true once per change: the host sends kCmdDirectControl with direct_control::pack(q) and calls sent(q)
+    bool changed(const direct_control::Input& q) const { return !haveSent_ || !(q == sent_); }
+    void sent(const direct_control::Input& q) { sent_ = q; haveSent_ = true; }
     void resetSent() { haveSent_ = false; }
 
     // aim assist: the target the aim is bent to / a tap shoots at (0: none), for a lock marker
@@ -189,15 +189,15 @@ public:
 
 private:
     void buttonCenter(size_t i, float screenW, float screenH, float& x, float& y) const;
-    TopDownControlConfig cfg_;
-    TopDownRules rules_;
+    DirectControlControlConfig cfg_;
+    DirectControlRules rules_;
     VirtualStick move_, aim_;
     std::vector<int64_t> buttonPointers_;   // per button: pointer holding it (-1 none)
     std::vector<float> dragX_, dragY_, downX_, downY_;   // per button: where the finger went down / is now
     std::vector<uint8_t> keyHeld_;          // per button: held by its key / pad button
-    std::vector<TopDownButtonEvent> events_;
-    TopDownEscapePreview escape_;
-    topdown::Input sent_;
+    std::vector<DirectControlButtonEvent> events_;
+    DirectControlEscapePreview escape_;
+    direct_control::Input sent_;
     bool haveSent_ = false;
     float moveDirX_ = 0, moveDirZ_ = 0, aimDirX_ = 0, aimDirZ_ = 0;   // last composed world directions (camera look-ahead)
     bool aiming_ = false;
