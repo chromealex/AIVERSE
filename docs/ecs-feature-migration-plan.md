@@ -217,7 +217,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `balance-lab` | tools / cpp-subsystem | **T** | `libraries/include/aiverselib/app/Balance.h` |
 | `play-scenarios` | tools / cpp-subsystem | **T** | `libraries/include/aiverselib/app/Scenario.h` |
 | `performance-budgets` | tools / cpp-subsystem | **T** | `libraries/include/aiverselib/app/Performance.h` |
-| `template-kits` | tools / cpp-subsystem | **T** | `libraries/include/aiverselib/app/Genre.h` |
+| `template-kits` | tools / Studio data | **T** | `apps/studio-native/template-kits.json` |
 | `change-planner` | tools / cpp-subsystem | **T** | `libraries/include/aiverselib/app/Planner.h` |
 | `native-scaffold` | tools / tool-workflow | **T** | `tools/libraries/native_codegen.py` |
 | `typed-state` | tools / tool-workflow | **T** | `tools/libraries/native_codegen.py` |

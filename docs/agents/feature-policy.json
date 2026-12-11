@@ -2188,6 +2188,14 @@
       },
       "api_paths": []
     },
+    "studio-template-kits": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "studio-template-kits"
+      },
+      "api_paths": []
+    },
     "genre-free-engine-guard": {
       "requires": [],
       "roadmap": {

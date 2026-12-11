@@ -41,7 +41,7 @@ GAMES = re.compile(r"Warcraft|WarCraft|\bWC3\b|Red Alert|StarCraft|Starcraft|\bS
                    r"\bC&C\b|Company of Heroes|Stronghold|Dune II|Tiberian|Knights and Merchants|Northgard|Kingston|"
                    r"Bunker ?Wars|\bGTA ?2?\b|Grand Theft|Civilization|Hearthstone|Diablo|\bDota\b|League of Legends|"
                    r"Counter-Strike|PUBG|Fortnite|Mario|Zelda")
-WORD = re.compile(r"genre", re.I)
+WORD = re.compile(r"(?<![A-Za-z])[Gg]enres?(?![a-z])")
 FORMAT_READERS = {
     "engine/render/Model.h", "engine/render/Model.cpp", "engine/render/ModelMdx.cpp", "engine/render/ModelMdxData.h",
     "engine/render/ModelMdl.cpp", "engine/render/Model3do.cpp", "engine/render/ModelW3d.cpp", "engine/render/ModelVox.cpp",

@@ -1,7 +1,7 @@
 aiverse_native_module(ID library_demo VERSION 8 ENTRY createLibraryDemo SOURCES LibraryDemo.cpp AppConsumer.cpp ToolkitConsumer.cpp SystemsConsumer.cpp BotConsumer.cpp GenreConsumer.cpp PuzzlesConsumer.cpp CardsTurnsConsumer.cpp VehiclesSportsConsumer.cpp ProductionSurvivalConsumer.cpp EncounterConsumer.cpp ProgressionConsumer.cpp)
 aiverse_native_use_libraries(aiverse_native_library_demo
     graphs behavior logistics configuration tutorial
-    ui-binding screens themes app-lifecycle play-scenarios template-kits change-planner
+    ui-binding screens themes app-lifecycle play-scenarios change-planner
     bounded-memory hot-reload work-budget state-diff attribute-modifiers status-effects
     tag-conditions object-interactions progression-curves reservations action-sequences
     loot-tables ai-perception decision-explanations bots-commander bots-combatant navmesh

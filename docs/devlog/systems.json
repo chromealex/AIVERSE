@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "studio-template-kits",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Жанры только в студии: наборы шаблонов стали данными студии",
+          "titleEn": "Genres only in Studio: template kits are Studio data",
+          "text": "Заголовок aiverselib/app/Genre.h и пакет template-kits удалены; шестнадцать наборов теперь apps/studio-native/template-kits.json. Пресеты генератора карт описаны нейтральной подсказкой без жанров и названий игр.",
+          "textEn": "The aiverselib/app/Genre.h header and the template-kits package are removed; the sixteen kits are now apps/studio-native/template-kits.json. Map generator presets carry a neutral hint without genres or game names."
+        },
+        {
           "id": "genre-free-engine-guard",
           "status": "in-progress",
           "date": "2026-12-10",

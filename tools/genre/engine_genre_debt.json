@@ -49,12 +49,6 @@
  "engine/assets/building-styles/ancient-civilizations.json": {
   "game": 1
  },
- "engine/assets/lang/en.json": {
-  "word": 8
- },
- "engine/assets/lang/ru.json": {
-  "word": 6
- },
  "engine/bake/MeshDistanceGrid.h": {
   "word": 1
  },
@@ -415,29 +409,14 @@
  "engine/game/disabled/TopDown.cpp": {
   "ident": 27
  },
- "engine/game/gen/GenCity.cpp": {
-  "word": 1
- },
  "engine/game/gen/GenContent.cpp": {
-  "game": 3,
-  "word": 1
- },
- "engine/game/gen/GenInternal.h": {
-  "word": 3
+  "game": 3
  },
  "engine/game/gen/GenTerrain.cpp": {
   "game": 1
  },
- "engine/game/gen/GenWorld.cpp": {
-  "word": 1
- },
- "engine/game/gen/MapGen.cpp": {
-  "game": 5,
-  "ident": 14,
-  "word": 21
- },
  "engine/game/gen/MapGen.h": {
-  "word": 4
+  "word": 1
  },
  "engine/game/lua/triggers.lua": {
   "game": 1
@@ -477,12 +456,6 @@
   "word": 1
  },
  "engine/gfx/VirtualTexturePrefetchAdapter.h": {
-  "word": 1
- },
- "engine/gfx/gl/GLApi.h": {
-  "word": 1
- },
- "engine/gfx/gl/GfxGL.cpp": {
   "word": 1
  },
  "engine/gfx/vulkan/VkCompute.cpp": {
@@ -533,7 +506,7 @@
   "word": 1
  },
  "engine/mechanics/Namespace.h": {
-  "word": 3
+  "word": 2
  },
  "engine/mechanics/Traffic.h": {
   "game": 1
@@ -803,7 +776,7 @@
   "game": 1
  },
  "engine/render/Renderer3DRayTracing.cpp": {
-  "word": 2
+  "word": 1
  },
  "engine/render/Renderer3DReflect.cpp": {
   "game": 1
@@ -812,16 +785,16 @@
   "word": 1
  },
  "engine/render/RtDeform.h": {
-  "word": 2
+  "word": 1
  },
  "engine/render/RtDenoise.h": {
-  "word": 2
+  "word": 1
  },
  "engine/render/RtReflections.h": {
-  "word": 2
+  "word": 1
  },
  "engine/render/RtScene.h": {
-  "word": 3
+  "word": 2
  },
  "engine/render/StrataIndexResidency.h": {
   "word": 1
@@ -881,7 +854,7 @@
   "word": 3
  },
  "engine/vehicles/Vehicles.h": {
-  "word": 2
+  "word": 1
  },
  "engine/view/AnimatedSceneAttachmentSources.h": {
   "word": 1
@@ -1173,17 +1146,13 @@
  "libraries/include/aiverselib/animation/FacialPreviewSession.h": {
   "word": 1
  },
- "libraries/include/aiverselib/app/Genre.h": {
-  "ident": 64,
-  "word": 55
- },
  "libraries/include/aiverselib/bots/GenreBotConfig.h": {
   "ident": 15,
   "word": 15
  },
  "libraries/include/aiverselib/bots/GenreBotPersistence.h": {
   "ident": 5,
-  "word": 4
+  "word": 2
  },
  "libraries/include/aiverselib/bots/GenreBots.h": {
   "word": 4

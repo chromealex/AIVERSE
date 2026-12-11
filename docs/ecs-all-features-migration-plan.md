@@ -159,7 +159,7 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 | `balance-lab` | `libraries/include/aiverselib/app/Balance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `play-scenarios` | `libraries/include/aiverselib/app/Scenario.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `performance-budgets` | `libraries/include/aiverselib/app/Performance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `template-kits` | `libraries/include/aiverselib/app/Genre.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `template-kits` | `apps/studio-native/template-kits.json` | STUDIO | Studio project-creation data; no engine state |
 | `change-planner` | `libraries/include/aiverselib/app/Planner.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `native-scaffold` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `typed-state` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |

@@ -41,7 +41,7 @@ feature_id,catalog_layer,catalog_status,target_class,source_path,migration_statu
 "balance-lab","tools","cpp-subsystem","T","libraries/include/aiverselib/app/Balance.h","tool-or-service","","","","","","","","","Keep outside simulation ECS"
 "play-scenarios","tools","cpp-subsystem","T","libraries/include/aiverselib/app/Scenario.h","tool-or-service","","","","","","","","","Keep outside simulation ECS"
 "performance-budgets","tools","cpp-subsystem","T","libraries/include/aiverselib/app/Performance.h","tool-or-service","","","","","","","","","Keep outside simulation ECS"
-"template-kits","tools","cpp-subsystem","T","libraries/include/aiverselib/app/Genre.h","tool-or-service","","","","","","","","","Keep outside simulation ECS"
+"template-kits","tools","studio-data","T","apps/studio-native/template-kits.json","tool-or-service","","","","","","","","","Keep outside simulation ECS"
 "change-planner","tools","cpp-subsystem","T","libraries/include/aiverselib/app/Planner.h","tool-or-service","","","","","","","","","Keep outside simulation ECS"
 "native-scaffold","tools","tool-workflow","T","tools/libraries/native_codegen.py","tool-or-service","","","","","","","","","Keep outside simulation ECS"
 "typed-state","tools","tool-workflow","T","tools/libraries/native_codegen.py","tool-or-service","","","","","","","","","Keep outside simulation ECS"
