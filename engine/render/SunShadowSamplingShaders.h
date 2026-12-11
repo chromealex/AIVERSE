@@ -63,8 +63,8 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_FIL
     if(u.source.w!=0.0)return -1.0;
 #endif
     vec4 win=u.windows[level];
-    if(VSM_OUTSIDE(floor(q/win.z)-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
-    vec2 center=q/win.w-.5;
+    if(VSM_OUTSIDE(floor(VSM_DIV(q,win.z))-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
+    vec2 center=VSM_DIV(q,win.w)-.5;
     // Keep absolute texel arithmetic within the float half-texel precision
     // envelope before converting to signed integer coordinates. Distant
     // levels outside this envelope retry coarser or use the cascade.
@@ -177,6 +177,7 @@ inline std::string glslHelpers(bool dualCap=false){
 #define VSM_TEXTURES highp sampler2D atlas,highp sampler2DArray table
 #define VSM_TABLE(p,l) texelFetch(table,ivec3(p,l),0)
 #define VSM_ATLAS(p) texelFetch(atlas,p,0).r
+#define VSM_DIV(a,b) ((a)/(b))
 )";
     s+=dualCap?R"(
 #define VSM_SPLIT_LAYER 1
@@ -202,6 +203,7 @@ inline std::string glslHelpers(bool dualCap=false){
 #undef VSM_SPLIT_LAYER
 #undef VSM_TABLE
 #undef VSM_ATLAS
+#undef VSM_DIV
 )";
     return s;
 }
@@ -224,6 +226,9 @@ inline std::string metalHelpers(bool dualCap=false){
 #define VSM_TABLE(p,l) table.read(uint2(p),uint(l),0)
 #define VSM_ATLAS(p) atlas.sample(sunVsmNearest,(float2(p)+.5)/(u.layoutInfo.xy*128.0),metal::level(0))
 constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter::nearest);
+// MSL '/' is not correctly rounded; texel centres must match GLSL exactly,
+// or a zero-weight PCF tap across a page edge demands a missing page.
+#define VSM_DIV(a,b) metal::precise::divide(a,b)
 )";
     s+=dualCap?R"(
 #define VSM_SPLIT_LAYER 1
@@ -249,6 +254,7 @@ constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter:
 #undef VSM_SPLIT_LAYER
 #undef VSM_TABLE
 #undef VSM_ATLAS
+#undef VSM_DIV
 #undef vec2
 #undef vec3
 #undef vec4

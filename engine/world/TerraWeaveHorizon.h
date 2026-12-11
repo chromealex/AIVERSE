@@ -604,6 +604,10 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
                 const int32_t bottom=low-250;
                 const int32_t top=high+s.canopyHeightCm+500;
                 if (top-bottom>200000)continue; // prevent absurd giant billboard
+                // Set when any crown sample passes ownership/authoring; a
+                // tile owned entirely by another vegetation owner (e.g. the
+                // near forest) publishes no Horizon cluster.
+                bool canopyOwned=false;
                 // Atlas position is derived from the fixed region lattice
                 // rather than the number of visible clusters. Changing a
                 // road mask or biome can no longer move unrelated UV tiles.
@@ -633,6 +637,7 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
                     const int64_t sampleZ=orientation==1 ?
                         gz*cell+axisSample : z;
                     if (!canopyAllowed(sampleX, sampleZ)) continue;
+                    canopyOwned=true;
                     const auto subBiome=biomeSample(sampleX,sampleZ);
                     const bool needleShape=subBiome==Biome::Tundra ||
                         (subBiome==Biome::Forest&&((h>>47)&3ULL)==0);
@@ -731,6 +736,7 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
                     }
                 }
                 }
+                if(source&&source->vegetationOwnership&&!canopyOwned)continue;
                 out.clusters.push_back({x,z,cell,bottom,top,
                     px,py,pxSide,pySide,s.atlasTilePixels,
                     static_cast<uint8_t>(density)});

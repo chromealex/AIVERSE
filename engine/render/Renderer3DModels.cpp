@@ -653,8 +653,15 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Reflection probes take the first slot after MACRO tex13 and the GI
     // atlas (modelMacroUsedTextureSlots), so they only need one more slot.
     const int probeExtraSlot=reflectionProbesBound()?1:0;
+    // Thin-subsurface foliage keeps the previous GI+probe refusal: grass
+    // blades at MACRO1/2 under heavy overdraw tripled the museum frame
+    // (soil-daylight camera 3: 119 -> ~300 ms GPU) while ground materials
+    // cost little. Opaque ground/granular surfaces are admitted.
+    const bool thinFoliage=subsurfaceShaderActive(*it.mat)&&
+        effectiveSubsurface(*it.mat).mode==SubsurfaceMode::Thin;
     const bool macroGiCompatible=!dynamicGi||
-        (dev_->maxFragmentTextureSlots()>=15+probeExtraSlot&&!tileReplay);
+        (dev_->maxFragmentTextureSlots()>=15+probeExtraSlot&&!tileReplay&&
+         !(probeExtraSlot&&thinFoliage));
     // Only the engine-owned wind rig is vertex-only with a known identity
     // fragment output. Do not admit arbitrary graph code or debug graphs.
     // MACRO U6/tex13, wind tables tex14/15 and optional GI U7/tex16

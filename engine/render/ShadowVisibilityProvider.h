@@ -1,5 +1,5 @@
 // Shared direct-shadow visibility contract, independent of lighting/BRDF,
-// renderer, scene, GPU backend and genre. Negative means unavailable.
+// renderer, scene, GPU backend and game. Negative means unavailable.
 #pragma once
 #include "Math3D.h"
 #include <cmath>
