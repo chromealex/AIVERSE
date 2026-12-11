@@ -1525,6 +1525,7 @@ public:
     }
 
     PipelineHandle createPipeline(const PipelineDesc& d) override {
+        if (d.depthAlwaysWrite) { error_ = "GL: depth atlas overwrite unsupported"; return {}; }
         activateWindow();
         if (d.colorAttachmentCount < 1 || d.colorAttachmentCount > kMaxRenderTargetColors) {
             error_ = "GL: pipeline color output count must be 1..4";

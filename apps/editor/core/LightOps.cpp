@@ -1,6 +1,7 @@
 #include "SceneEntityOps.h"
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "LightOps.h"
+#include "engine/render/SunShadowCascadeSettings.h"
 #include <stdexcept>
 #include <string>
 
@@ -68,6 +69,9 @@ void patchMapLighting(Json& document, const Json& patch) {
         if (key == "preset" && value.isString() && value.str().empty()) block.erase(key);
         else if (key != "remove") block.set(key,value);
     }
+    // Validate before committing the new lighting block. Authoring does not
+    // grant the renderer a complete-caster certificate.
+    (void)render::parseSunVsmSettings(block);
     document.set("lighting",std::move(block));
 }
 
@@ -80,7 +84,8 @@ void registerLightOps(Workspace& ws) {
     add("light_list", "Decorative lights of the open map ('lights') and its 'lighting' block (time of day, dayLength, clouds, storm).",
         "{}", [w](const Json&) {
             Json r = okJson();
-            const Json& extra = w->map.data.extra;
+            const Json document=w->map.data.worldSpace?w->map.toJson():Json{};
+            const Json& extra=w->map.data.worldSpace?document:w->map.data.extra;
             r.set("lights", extra["lights"].isArray() ? extra["lights"] : Json::array());
             r.set("lighting", extra["lighting"]);
             return r;
@@ -126,14 +131,32 @@ void registerLightOps(Workspace& ws) {
     add("lighting_set", "Set the map's 'lighting' block (overrides game.json 'lighting', which set_manifest edits): time 0..1 "
         "(0 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk), dayLength = game seconds per day (0 = time stays), nightLevel 0..1, "
         "clouds 0..1, cloudStrength, cloudScale, wind [x,z] cells/s, storm 0..1 (overcast + lightning), preset desert | snow | volcanic | "
-        "overcast | cave (cave = underground: permanent night, only lights). Omitted fields are kept; an empty preset inherits the project palette; remove=true deletes the block.",
+        "overcast | cave (cave = underground: permanent night, only lights). sunVsmMode off|auto|combined|split and sunVsmPageJobs 0..32 request VSM; runtime may fall back until the source is certified. Omitted fields are kept; an empty preset inherits the project palette; remove=true deletes the block.",
         R"({"properties": {"time": {"type": "number"}, "dayLength": {"type": "number"}, "nightLevel": {"type": "number"}, "clouds": {"type": "number"},
             "cloudStrength": {"type": "number"}, "cloudScale": {"type": "number"}, "wind": {"type": "array", "items": {"type": "number"}},
             "storm": {"type": "number"}, "preset": {"type": "string", "enum": ["", "desert", "snow", "volcanic", "overcast", "cave"]},
+            "sunVsmMode": {"type":"string","enum":["off","auto","combined","split"]}, "sunVsmPageJobs":{"type":"integer","minimum":0,"maximum":32},
             "remove": {"type": "boolean"}}})", [w](const Json& p) {
+            if(w->map.data.worldSpace){
+                // The FPS document is serialized through the same validated
+                // actor_set transaction as Studio's world-space light edit.
+                Json draft=w->map.toJson();
+                const Json before=draft["lighting"];
+                patchMapLighting(draft,p);
+                if(draft["lighting"]!=before){
+                    Json input=Json::object();input.set("map",draft);
+                    const auto result=w->call("actor_set",input,"lighting_set");
+                    if(result.has("error"))throw std::runtime_error(result.getStr("error"));
+                }
+                Json r=okJson();r.set("lighting",w->map.toJson()["lighting"]);return r;
+            }
             Json& extra = w->map.data.extra;
+            Json draft=Json::object();
+            if(extra.has("lighting"))draft.set("lighting",extra["lighting"]);
+            patchMapLighting(draft,p); // validation before history or mutation
             w->map.beginEdit();
-            patchMapLighting(extra,p);
+            if(draft.has("lighting"))extra.set("lighting",draft["lighting"]);
+            else extra.erase("lighting");
             w->map.touched();
             Json r = okJson();
             r.set("lighting", extra["lighting"]);

@@ -4,6 +4,7 @@
 #pragma once
 #include "apps/editor/core/LightOps.h"
 #include "StudioActorLightingContract.h"
+#include "engine/render/SunShadowCascadeSettings.h"
 #include <stdexcept>
 #include <string>
 
@@ -52,8 +53,9 @@ inline Json studioMapLightingPatch(const Json& params) {
     const bool preset=key=="preset" && value.isString() &&
         (value.str().empty() || value.str()=="desert" || value.str()=="snow" ||
          value.str()=="volcanic" || value.str()=="overcast" || value.str()=="cave");
+    const bool vsm=key=="sunVsmMode" && value.isString() && render::validSunVsmMode(value.str());
     const bool remove=key=="remove" && value.type()==Json::Type::Bool && value.boolean();
-    if (!preset && !remove && !(value.isNumber() && validLightingScalar(key,value.toDouble())))
+    if (!preset && !vsm && !remove && !(value.isNumber() && validLightingScalar(key,value.toDouble())))
         throw std::runtime_error("Invalid lighting parameter");
     Json patch=Json::object();
     patch.set(key,value);

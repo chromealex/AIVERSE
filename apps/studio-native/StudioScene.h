@@ -342,7 +342,7 @@ public:
     uint64_t fxSubmissionFence() const {return device_?device_->gpuSubmissionFence():0;}
     uint64_t fxCompletedFence() const {return device_?device_->gpuCompletedFence():0;}
     std::string shaderPreviewError() const;
-    const std::string& lightingStatus() const { return lightingStatus_; }
+    std::string lightingStatus() const { return sunVsmPreviewStatus_.empty()?lightingStatus_:lightingStatus_+" · VSM: "+sunVsmPreviewStatus_; }
     // Preview wind for every rigged model (<model>.wind.json) + debug view.
     void setWindPreview(const StudioWindState& state) { wind_ = state; }
     Json windStats() const;
@@ -618,6 +618,9 @@ private:
     render::RenderLightingRuntime lightingRuntime_;
     std::unique_ptr<render::Model> lightingModel_;
     uint64_t lightingRevision_ = std::numeric_limits<uint64_t>::max();
+    uint64_t localShadowWorldEpoch_=0;
+    bool sunVsmPreviewGeometry_=false;
+    std::string sunVsmPreviewStatus_;
     std::string lightingStatus_ = "Preview geometry · GI: off · Direct: standard";
     render::Mesh cube_;
     render::Mesh studioCyclorama_;
