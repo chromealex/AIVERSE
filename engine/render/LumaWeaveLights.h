@@ -1,4 +1,4 @@
-// LumaWeave: stable, genre-independent source registry for mass dynamic direct lighting.
+// LumaWeave: stable, game-independent source registry for mass dynamic direct lighting.
 // This is a PRESENTATION snapshot, not an authoritative ECS/save/replication store.
 // Direct lighting and GI share source identity, but never share accumulated radiance.
 // The old LightSystem is deliberately unchanged; adoption is explicit and opt-in.

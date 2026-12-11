@@ -1,4 +1,4 @@
-// Deterministic non-physical projectile motion for any game genre.
+// Deterministic non-physical projectile motion for any game.
 // Kinematic projectiles do not query collision or integrate rigid-body forces.
 // The host resolves target lifetime and applies damage in a later system.
 #pragma once

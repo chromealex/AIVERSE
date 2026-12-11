@@ -54,7 +54,7 @@ struct GraphGpuEligibility {
 };
 
 // Stateless, strict capability check for the *compiled* graph. Validated
-// EffectDef is the authority, never the graph node names/genre or a heuristic
+// EffectDef is the authority, never the graph node names/game or a heuristic
 // like "contains SpriteOutput". No RHI resources are touched.
 GraphGpuEligibility inspectGraphGpuEligibility(
     const fx::EffectDef& effect, const GraphRuntimeOptions& options = {});

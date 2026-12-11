@@ -1,4 +1,4 @@
-// PHYSIS: genre-independent, authoritative environmental simulation (stage 1).
+// PHYSIS: game-independent, authoritative environmental simulation (stage 1).
 // Uses only the common AIVERSE ECS and deterministic Q47.16 Fixed arithmetic.
 // A game or server drives advance() exactly once per committed fixed simulation tick.
 #pragma once
@@ -14,7 +14,7 @@
 
 namespace aiverse::physis {
 
-// Grid cell coordinates are independent of any game genre, map renderer or camera.
+// Grid cell coordinates are independent of any game, map renderer or camera.
 struct Cell {
     std::int32_t x = 0;
     std::int32_t z = 0;
@@ -435,7 +435,7 @@ inline void advanceWith(World& world, ForcingProvider&& getForcing) {
     advanceWith(world, getForcing, [](const Cell&) { return SurfaceParameters{}; });
 }
 
-// Simple seeded environment: no forcing source or genre-specific behavior.
+// Simple seeded environment: no forcing source or game-specific behavior.
 inline void advance(World& world) {
     advanceWith(world, [](const Cell&, std::uint64_t) { return Forcing{}; });
 }

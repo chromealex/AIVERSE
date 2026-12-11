@@ -5,7 +5,7 @@
 // abilities). They spawn with an entity, follow it, react to its cues and die
 // with it. Hosts only enumerate their presented entities each frame with a
 // list of selector strings and forward named cues; the presenter owns every
-// effect instance. No genre knowledge here: RTS clients, FPS clients and any
+// effect instance. No game knowledge here: RTS clients, FPS clients and any
 // other host use the same table and presenter (docs/spectrafx-entity-effects.md).
 //
 //   "spectraFx": {

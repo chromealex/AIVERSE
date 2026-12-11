@@ -40,7 +40,7 @@ float GameView::heightAt(const MapGrid& g,float x,float z) const {
 }
 
 float GameView::groundAt(const MapGrid& g, float x, float z) const {
-    // Genre-owned height policies projected into one generic,
+    // Game-owned height policies projected into one generic,
     // allocation-free surface composition helper. All GPU and sim
     // entities still use the same ground placement as before.
     return ::aiverse::view::composeSurfaceHeight(x,z,

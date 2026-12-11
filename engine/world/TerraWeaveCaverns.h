@@ -1,5 +1,5 @@
 // TerraWeave Caverns: pure, deterministic 3D cave volumes in integer centimetres.
-// No ECS, renderer, voxel storage, global RNG, mutable caches, or genre dependencies.
+// No ECS, renderer, voxel storage, global RNG, mutable caches, or game-specific dependencies.
 #pragma once
 
 #include <algorithm>

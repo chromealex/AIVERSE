@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "genre-word-scrub",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Слово «жанр» убрано из движка",
+          "titleEn": "The word genre is gone from the engine",
+          "text": "Около 320 комментариев и описаний в engine/ и libraries/ больше не упоминают жанры: вместо «genre-neutral» и «any genre» говорится о независимости от игры.",
+          "textEn": "About 320 comments and descriptions in engine/ and libraries/ no longer mention genres: they say game-independent instead of genre-neutral or any genre."
+        },
+        {
           "id": "ranged-bot-naming",
           "status": "in-progress",
           "date": "2026-12-11",

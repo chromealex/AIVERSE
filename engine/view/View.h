@@ -1,6 +1,6 @@
-// AIVERSE View — genre-independent presentation scene.
+// AIVERSE View — game-independent presentation scene.
 // View owns ONLY rendered scene state. Gameplay modules adapt their entities
-// into ViewObjects; the scene doesn't know what genre produced those objects.
+// into ViewObjects; the scene doesn't know what game produced those objects.
 #pragma once
 #include "engine/animation/MotionWeaveSourceBridge.h"
 #include "engine/animation/MotionWeaveTelemetry.h"
@@ -53,7 +53,7 @@ inline const render::Model* animationSourceModel(const Object& obj) noexcept {
     return obj.animationModel?obj.animationModel:obj.draw.model;
 }
 // Any host may submit geometry without assuming a Model or skeleton.
-// Mesh ownership/lifetime remains external; this packet has no genre data.
+// Mesh ownership/lifetime remains external; this packet has no game-specific data.
 struct MeshObject {
     const render::Mesh* mesh=nullptr;
     render::mat4 world;
@@ -61,7 +61,7 @@ struct MeshObject {
     uint32_t flags=0;
     float specular=.25f,emissive=0.f;
     // Generic selection/hover silhouette: an opt-in visual style, never
-    // a genre-specific selection component. Uses the renderer's existing
+    // a game-specific selection component. Uses the renderer's existing
     // mask/outline pass, preserving native editor parity.
     bool selectionOutline=false;
     render::float4 selectionColor{1,1,1,1};
@@ -186,7 +186,7 @@ public:
         return next;
     }
 
-    // Canonical genre-independent camera entry. Renderer3D keeps ownership
+    // Canonical game-independent camera entry. Renderer3D keeps ownership
     // of the frame and the RHI, View forwards a camera with no game rules.
     void beginScene(render::Renderer3D& renderer,
                     const render::Camera3D& camera,int fbWidth,int fbHeight) const {
@@ -392,7 +392,7 @@ public:
     }
 
     // Call only AFTER update(), before borrowed ModelDraw storage expires.
-    // The renderer does not interpret source identity, movement or genre.
+    // The renderer does not interpret source identity, movement or game.
     // One draw packet from any host. This is the same renderer pipeline
     // used for streamed, procedural, static and animated objects.
     // Camera scope 0 retains legacy behavior; nonzero camera keys isolate LOD hysteresis.
@@ -621,7 +621,7 @@ public:
                              std::span<const MeshObject> objects) {
         for(const auto& object:objects)submitMesh(renderer,object);
     }
-    // Immediate geometry is genre-free: editors, diagnostics, debug
+    // Immediate geometry is game-independent: editors, diagnostics, debug
     // guides and any game host pass the same line/triangle packets.
     static void submitLine(render::Renderer3D& renderer,const LineObject& line) {
         renderer.line(line.start,line.end,line.rgba);

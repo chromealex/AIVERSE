@@ -194,7 +194,7 @@ inline mat4 mat4::inverse() const {
 
 // Generic target-orbit camera: overhead, spectator, orbit,
 // editor and scene previews.
-// LENS camera extends the original orbit API without genre coupling.
+// LENS camera extends the original orbit API without game coupling.
 struct Camera {
     float3 target{0, 0, 0};
     float distance = 30.0f;

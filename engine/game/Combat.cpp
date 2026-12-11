@@ -108,7 +108,7 @@ void GameCore::sysTargeting(Simulation& sim) {
 
 // ================================================================= damage
 
-// Damage from genre-neutral engine hazards (PHYSIS tornadoes call it through GameModule::environmentDamage).
+// Damage from game-independent engine hazards (PHYSIS tornadoes call it through GameModule::environmentDamage).
 // Units off the map (carried, in cargo) are not reached; invulnerable types (trees) are skipped by dealDamage.
 void GameCore::environmentDamage(Simulation& sim, Entity target, Fixed amount, Entity /*source*/) {
     if (systems_) return;

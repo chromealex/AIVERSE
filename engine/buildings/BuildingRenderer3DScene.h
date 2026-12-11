@@ -1,5 +1,5 @@
 #pragma once
-// Genre-free Renderer3D owner for authoritative building apertures.
+// Game-independent Renderer3D owner for authoritative building apertures.
 // The server/Simulation never uploads models or writes renderer state.
 // The existing render::RenderDeviceLifetime and gfx::Device own GPU epochs.
 #include "engine/buildings/BuildingDualLeafGameSession.h"

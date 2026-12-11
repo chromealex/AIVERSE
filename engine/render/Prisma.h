@@ -354,7 +354,7 @@ public:
     void setExternalPresentationAssetsGpuMemory(uint64_t liveKnownBytes) {
         externalPresentationAssetKnownBytes_=liveKnownBytes;
     }
-    // Per-presentation view admission/priority policy; no ECS/genre coupling.
+    // Per-presentation view admission/priority policy; no ECS/game coupling.
     // Priority 0 = yield under known memory pressure first, 255 = last.
     // maxTemporalHistoryMiB=0 means no per-view hard admission limit.
     // Limit applies to camera-private temporal histories (HDR ping-pong

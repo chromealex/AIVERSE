@@ -1,4 +1,4 @@
-// Genre-independent ECS hitscan request -> ordered resolved-hit events.
+// Game-independent ECS hitscan request -> ordered resolved-hit events.
 // Instantaneous raycasts do NOT create flying projectiles. The host supplies
 // candidate snapshots/rewind, target hitboxes and any obstruction cutoff.
 #pragma once
@@ -26,7 +26,7 @@ struct HitscanResolvedEvent {
     Fixed fraction{};
 };
 
-// A direct, synchronous policy shared by the ECS system below and genre
+// A direct, synchronous policy shared by the ECS system below and game
 // adapters that must resolve a shot *inside* their existing gameplay tick.
 // Unlike the scheduled system it preserves the selected immutable pose,
 // which FPS uses for historical head/limb hit-zone calculation.
@@ -69,7 +69,7 @@ auto resolveHitscanIntent(const HitscanIntentComponent& intent,Entity shooter,
 // Hit callbacks run only AFTER stable ECS request traversal, not while the
 // source component pool is being updated. Preserve source dense order.
 // Host-specific rewind and instant-damage callback ordering must be validated
-// before migrating any existing genre's authoritative hit logic.
+// before migrating any existing game's authoritative hit logic.
 template<class Candidates,class Eligible,class Bounds,
          class TargetEntity,class HitSink>
 void addHitscanResolutionSystem(Simulation& sim,std::string name,

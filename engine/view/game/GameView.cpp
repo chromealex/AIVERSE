@@ -1593,7 +1593,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     effects_.clear();
     handleEvents(s);
     // Legacy display adapter -> generic engine View, for simple pure pose
-    // graphs ONLY. All genre-specific intents, contact queries, IK,
+    // graphs ONLY. All game-specific intents, contact queries, IK,
     // procedural effects, attachments and rendering styling stay here.
     // The core View receives only identity, model, graph and named values.
     for(auto& [key,st]:anims_) { (void)key;st.genericViewPose=false; }

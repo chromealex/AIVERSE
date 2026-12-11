@@ -1,4 +1,4 @@
-// A shared ECS mechanic: projectile flight and impact staging for every genre.
+// A shared ECS mechanic: projectile flight and impact staging for every game.
 // The same components and system can be attached to RTS units, FPS weapons,
 // turrets on vehicles, drones, spells or user-defined native game objects.
 //

@@ -43,7 +43,7 @@ GAMES = re.compile(r"Warcraft|WarCraft|\bWC3\b|Red Alert|StarCraft|Starcraft|\bS
                    r"Counter-Strike|PUBG|Fortnite|Mario|Zelda|Close Combat|Rise of Nations|Hearts of Iron|Cities: Skylines|Tropico|"
                    r"Factorio|Mindustry|OpenTTD|Minecraft|XCOM|Homeworld|Clash Royale|Advance Wars|Might and Magic|Tarkov|Drone Fall|"
                    r"Quake 3|Quake III|Unreal Tournament|Half-Life|agent-bw|\bBW\b(?!\*| \+|\))")
-WORD = re.compile(r"(?<![A-Za-z])[Gg]enres?(?![a-z])")
+WORD = re.compile(r"(?<![A-Za-z])(?<!no-)[Gg]enres?(?![a-z])")   # "no-genre-split" names the rule and its docs
 FORMAT_READERS = {
     "engine/render/Model.h", "engine/render/Model.cpp", "engine/render/ModelMdx.cpp", "engine/render/ModelMdxData.h",
     "engine/render/ModelMdl.cpp", "engine/render/Model3do.cpp", "engine/render/ModelW3d.cpp", "engine/render/ModelVox.cpp",

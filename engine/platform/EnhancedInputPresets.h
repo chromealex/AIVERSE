@@ -185,7 +185,7 @@ inline ecfg::Asset rtsReference() {
     result.contexts.push_back({std::move(gestures),0,true});
 
     // The orbital camera and direct-control RTS hero need distinct contexts,
-    // not genre-dependent branches in the Enhanced Input core.
+    // not game-dependent branches in the Enhanced Input core.
     result.actions.push_back({"PlanetRotate",ei::ValueType::Axis1D});
     result.actions.push_back({"PlanetPitch",ei::ValueType::Axis1D});
     result.actions.push_back({"PlanetNextBody",ei::ValueType::Boolean});

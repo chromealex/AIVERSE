@@ -1,4 +1,4 @@
-// TerraWeave -> existing genre-independent nav::Mesh incremental update.
+// TerraWeave -> existing game-independent nav::Mesh incremental update.
 // Uses the SAME Earthworks ground heights as render and collision; walkable
 // columns and links are pure fixed/integer. No RTS/FPS-specific dependencies.
 #pragma once

@@ -1,4 +1,4 @@
-// Streamed virtual base colour for ordinary glTF model materials (any project, any genre).
+// Streamed virtual base colour for ordinary glTF model materials (any project, any game).
 //
 // One VT domain per scene: an immutable page archive with up to 16 equal-sized layers, one per
 // streamed material (looked up by Material::name). The archive is packed once from the material's

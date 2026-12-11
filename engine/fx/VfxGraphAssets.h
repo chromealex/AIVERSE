@@ -1,5 +1,5 @@
 // AIVERSE SpectraFX: versioned visual effect graph assets and CPU hot reload.
-// No genre assumptions; exposed parameters are instance variants of a graph.
+// No game assumptions; exposed parameters are instance variants of a graph.
 // Owns metadata only: ParticleSystem owns compiled runtime effects/handles.
 #pragma once
 

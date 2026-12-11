@@ -1,4 +1,4 @@
-// AIVerse InputFlow — genre-neutral, action-driven input for native C++ games.
+// AIVerse InputFlow — game-independent, action-driven input for native C++ games.
 //
 // Canonical public header and namespace for the successor to Enhanced Input.
 // Old includes, namespaces and InputSystem remain compatible.

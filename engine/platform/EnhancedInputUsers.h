@@ -1,7 +1,7 @@
 // Multi-local-player presentation routing for AIVerse InputFlow.
 // Each local player owns an independent InputFlow and input lifecycles.
 // One platform event or gamepad sample is delivered only to its assigned owner.
-// No game genre, simulation state, network command or ECS dependencies.
+// No games, simulation state, network command or ECS dependencies.
 #pragma once
 
 #include "EnhancedInputAdapter.h"

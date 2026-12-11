@@ -1,6 +1,6 @@
 // Universal ECS timed gameplay building blocks.
 // Works with FPS players, RTS units, vehicles, turrets, spells and project-native
-// entities. The host supplies inputs/config; no genre module dependencies.
+// entities. The host supplies inputs/config; no game-specific module dependencies.
 #pragma once
 #include "engine/mechanics/Namespace.h"
 #include "engine/mechanics/EcsWeaponLaunchSystems.h"
@@ -14,7 +14,7 @@
 
 namespace aiverse::lib::mechanics {
 
-// Mutable state is owned by ECS, not copied into a per-genre state machine.
+// Mutable state is owned by ECS, not copied into a per-game state machine.
 struct WeaponReloadComponent {
     int32_t reserve=0;
     int32_t magazineCapacity=30;

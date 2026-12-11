@@ -321,7 +321,7 @@ void GameView::buildLook(gfx::Device& dev, const UnitType& t, TypeLook& L) {
             lc.lodDistance = num(lj["distance"], 30);
             const Model& base = *L.models[0].model;
             for (const auto& c0 : base.clips) lc.clipMap.push_back(lc.model->findClip(c0.name));
-            // Every genre uses the same name-based authoring helper;
+            // Every game uses the same name-based authoring helper;
             // the resulting explicit source-to-visual map is compiled once.
             auto retarget=std::make_shared<view::ModelPoseRetarget>(
                 view::makeNamedModelPoseRetarget(base,*lc.model));
@@ -1669,7 +1669,7 @@ void GameView::configureChoice(gfx::Device& dev, const UnitType& t, const Json& 
     for (const auto& n : team.items())
         if (m.findMaterial(n.str()) < 0) warn(t, "team: material '" + n.str() + "' not found in " + m.path);
 
-    // Shared genre-independent CPU policy preserves authored "*" then
+    // Shared game-independent CPU policy preserves authored "*" then
     // named material layering, descendant node assignments and variants.
     // GPU texture loading and warnings remain owned by this RTS host.
     const auto appearance=view::AppearanceChoiceAuthoring::resolve(

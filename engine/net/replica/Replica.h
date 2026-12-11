@@ -1,7 +1,7 @@
 // Generic server-authoritative replication (docs/replica.md).
 //
 // The third network model next to the lockstep relay (engine/net/server: every client runs the same
-// deterministic simulation) and the two genre-bound authoritative hosts (engine/net/authority: FPS actors,
+// deterministic simulation) and the two game-bound authoritative hosts (engine/net/authority: FPS actors,
 // engine/net/city: RTS city mirror). Here the server owns an arbitrary set of objects whose fields are
 // described by a Schema; clients never simulate the world, they receive:
 //   - delta snapshots against the newest snapshot they acknowledged (acknowledged-baseline model), over Conn::sendLatest,

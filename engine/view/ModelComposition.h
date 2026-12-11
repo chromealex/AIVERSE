@@ -1,6 +1,6 @@
 // AIVERSE View — model, whole-asset LOD and socket attachment composition.
 // Presentation-only. Models and GPU memory remain owned by the calling host.
-// No game genres, simulation components, animation clock or RHI allocations.
+// No games, simulation components, animation clock or RHI allocations.
 #pragma once
 
 #include "engine/render/Renderer3D.h"

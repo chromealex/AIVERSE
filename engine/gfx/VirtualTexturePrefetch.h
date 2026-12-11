@@ -1,4 +1,4 @@
-// AIVERSE genre-agnostic virtual texture visibility and prefetch planning.
+// AIVERSE game-independent virtual texture visibility and prefetch planning.
 // CPU-only. No camera geometry, ECS, filesystem or gfx::Device dependency:
 // a caller projects visible surfaces to normalized virtual UV rectangles.
 #pragma once

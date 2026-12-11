@@ -16,7 +16,7 @@
 #include "engine/core/Indirect.h"
 // LEGACY compatibility adapter for historical RTS/editor scene presentation.
 // Generic game-agnostic View is now <engine/view/View.h> / aiverse::View.
-// Keep genre-specific authoring/overlays here temporarily; do NOT add new
+// Keep game-specific authoring/overlays here temporarily; do NOT add new
 // common rendering, animation, culling or batching systems to this class.
 // Objects are drawn from their type's "view" block in rules.json, e.g.
 //   "view": { "shape": "soldier", "scale": 1.0, "color": [0.8, 0.7, 0.5] }
@@ -1019,7 +1019,7 @@ private:
 
     // Short-lived, Model-pointer-free presentation clock handoff while a
     // source/graph/visual LOD reimport destroys and rebuilds a TypeLook.
-    // Indexed by full entity generation ID, not genre-specific Model paths.
+    // Indexed by full entity generation ID, not game-specific Model paths.
     // The old Graph/Animator/pose/native solver state never escapes.
     struct ReloadPlayback {
         uint16_t type=0;

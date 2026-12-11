@@ -1,6 +1,6 @@
 // Self-contained cross-backend VT feedback pipeline for position/UV indexed meshes.
 // GLSL ES 3.0 / GL 3.3 and Metal share the same U0 std140/constant-buffer
-// layout and the same fragment page codec. No renderer/genre dependencies.
+// layout and the same fragment page codec. No renderer/game dependencies.
 #pragma once
 #include "Gfx.h"
 #include "VirtualTextureFeedback.h"

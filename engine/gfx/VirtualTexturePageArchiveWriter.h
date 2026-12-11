@@ -1,7 +1,7 @@
 // AIVERSE virtual-texture RGBA8 page archive writer (runtime/offline).
 // Creates the SAME m<MIP>/l<LAYER>/x<X>_y<Y>.rgba layout as the Python
 // tools/virtual_texture_pack.py and gfx::VirtualTextureDiskQueue.
-// Genre independent. No GPU calls. Call on a job worker with immutable
+// Game-independent. No GPU calls. Call on a job worker with immutable
 // source images, then initialize the disk streamer on the render thread.
 // Archives are versioned and atomically published: never mutate an archive
 // while another worker/streamer is reading it.

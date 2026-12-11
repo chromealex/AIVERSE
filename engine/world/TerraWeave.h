@@ -1,4 +1,4 @@
-// TerraWeave: genre-independent, deterministic world generation primitives.
+// TerraWeave: game-independent, deterministic world generation primitives.
 // CPU authoritative data only. No rendering API, global RNG, floats, or platform threads.
 // The caller owns job scheduling and ECS commit order.
 #pragma once

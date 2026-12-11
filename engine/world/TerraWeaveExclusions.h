@@ -1,4 +1,4 @@
-// TerraWeave CPU foliage exclusion geometry shared by every AIVERSE genre.
+// TerraWeave CPU foliage exclusion geometry shared by every game.
 // The authoring/collision host converts roads, buildings and water outlines
 // into immutable masks; no RTS/FPS-specific dependencies or GPU work.
 #pragma once

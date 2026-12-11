@@ -1,4 +1,4 @@
-// Genre-independent ECS reactive targets: hinged plates that react to instant hits by where
+// Game-independent ECS reactive targets: hinged plates that react to instant hits by where
 // they are struck (upper face: knocked down, outer edge: spin on the post, lower face: wobble),
 // score by rings, and stand back up after a delay. Plus a station-held tool policy (pick up a
 // handheld tool at its stand, put it back, auto-return when the holder leaves the zone) and a

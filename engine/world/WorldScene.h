@@ -272,7 +272,7 @@ public:
     bool vegetationHorizonExactWindField() const {
         return vegetationHorizonExactWindField_;
     }
-    // Runtime tuneable, genre-independent Horizon wind RHI bandwidth.
+    // Runtime tuneable, game-independent Horizon wind RHI bandwidth.
     void setVegetationHorizonWindUploadPolicy(
         terraweave::HorizonWindUploadPolicy policy);
     terraweave::HorizonWindUploadPolicy vegetationHorizonWindUploadPolicy() const {
@@ -315,7 +315,7 @@ public:
     bool submitVegetationHorizonFrameTiming(
         terraweave::HorizonFrameTimingSample sample);
     const AsyncChunkStream::Status& status()const{return stream_->status();}
-    // Optional genre-independent presentation forest. Native hosts may feed
+    // Optional game-independent presentation forest. Native hosts may feed
     // a deterministic tick and schedule sparse harvest/regrowth without
     // touching renderer buffers or creating one entity per cosmetic tree.
     // Null when terraweaveForest is absent from the world manifest.

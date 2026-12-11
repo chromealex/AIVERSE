@@ -1,4 +1,4 @@
-// Genre-neutral, owner-thread appearance publication with pinned immutable
+// Game-independent, owner-thread appearance publication with pinned immutable
 // snapshots. Rendering and AnimationGraph clocks remain in a single View.
 #pragma once
 #include "AppearanceAuthoringService.h"

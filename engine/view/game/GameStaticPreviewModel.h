@@ -36,7 +36,7 @@ inline bool buildStaticPreviewPacket(const StaticPreviewModel& spec,
         base=render::mat4::translate(p)*render::mat4::rotateY(yaw)*
              render::mat4::scale({k,k,k});
     // RTS owns *selection* of appearance and the authored object frame;
-    // generic View owns packet field composition shared by all genres.
+    // generic View owns packet field composition shared by all games.
     view::AppearanceSpec appearance;
     appearance.model=spec.model;
     appearance.geometry=spec.geometry;

@@ -1,6 +1,6 @@
 // Shared deterministic hitscan candidate selection.
 // Hitscan performs collision queries, but never integrates projectile physics.
-// Genre adapters provide rewind poses, candidate eligibility and hitboxes;
+// Game adapters provide rewind poses, candidate eligibility and hitboxes;
 // they remain responsible for environment/vehicle occlusion and damage rules.
 #pragma once
 #include "engine/mechanics/Namespace.h"

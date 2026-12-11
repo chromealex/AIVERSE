@@ -728,7 +728,7 @@ private:
         // LOD meshes are not scene nodes; inherit the base skin so they retain palettes.
         for (const auto& n : model_->nodes) if (n.mesh >= 0 && n.mesh < int(meshes.size()) && n.skin >= 0) {
             const Json& meta=meshes[size_t(n.mesh)]["extras"];
-            // Preferred genre-neutral format: extras.aiverseLods.
+            // Preferred game-independent format: extras.aiverseLods.
             // Legacy extras.rtsLods remains readable for old assets.
             const Json& levels=meta.has("aiverseLods")
                 ?meta["aiverseLods"]:meta["rtsLods"];

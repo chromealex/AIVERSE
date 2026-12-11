@@ -1,6 +1,6 @@
 #pragma once
 // CPU-only functional layout graph: exact openings, structural wall segments,
-// movable panels, and semantic sockets. No style/material, genre, editor, ECS
+// movable panels, and semantic sockets. No style/material, game, editor, ECS
 // or renderer dependency. Distances are metres. Side coordinates run +X on
 // front/back and +Z on left/right (building-local axes).
 #include <algorithm>

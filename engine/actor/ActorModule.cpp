@@ -394,7 +394,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     setupLastStanding(sim,map);
     if(!config_.gear.empty())for(const Entity e:world.resourceConst<CharacterIndex>()->bySlot)world.add<lib::systems::GearLoadout>(e);
     setupVehicles(sim,map);
-    // Explicit, genre-independent world capability. No change in the ECS
+    // Explicit, game-independent world capability. No change in the ECS
     // schema or save checksum unless rules.regionOwnership is present.
     // World-space characters and vehicles retain their canonical positions
     // in CharacterBody/Vehicle rather than duplicating them in Transform.

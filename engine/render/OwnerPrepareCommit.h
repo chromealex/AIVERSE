@@ -1,4 +1,4 @@
-// Genre-independent render-owner transaction coordinator.
+// Game-independent render-owner transaction coordinator.
 // Participants stage private CPU/GPU resources during prepare(); prepare may
 // throw. commit() and rollback() MUST be noexcept. This ensures that a late
 // prepare failure never partially commits earlier participants.

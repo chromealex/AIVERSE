@@ -65,7 +65,7 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
             Fixed fraction=1_fx;std::optional<Candidate> victim;
             const Vec3 extent{s.radius,s.radius,s.radius};
             // The same sweep query now serves FPS physical/projectile-program
-            // flight and any other native genre. Endpoint hits and stable
+            // flight and any other native game. Endpoint hits and stable
             // target-ID ties preserve the original resolver semantics.
             const auto swept=lib::mechanics::selectSweptProjectileContact(
                 targets,p.pos,delta,extent,

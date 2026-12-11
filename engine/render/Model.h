@@ -377,7 +377,7 @@ struct BspVisibility;
 struct Model {
     std::shared_ptr<const BspVisibility> bspVisibility;
     // Engine-wide model batching contract. All loaders / editors / games use the same
-    // upload path, regardless of genre or asset naming. Rigid static merging is opt-in:
+    // upload path, regardless of game or asset naming. Rigid static merging is opt-in:
     // a model containing gameplay-controlled nodes cannot safely infer mutability
     // from its GLB alone. The default still prepares compatible material/shadow batches.
     struct Batching {

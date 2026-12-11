@@ -1,8 +1,8 @@
-// SpectraFX — genre-independent, read-only ECS/presentation cue translation.
+// SpectraFX — game-independent, read-only ECS/presentation cue translation.
 //
 // A native game module publishes cue records at an explicit frame boundary.
 // SpectraFxCueBridge resolves the game-defined cue ID to an effect and sends
-// commands to SpectraFxCommandQueue. No ECS mutation, genre or renderer coupling.
+// commands to SpectraFxCommandQueue. No ECS mutation, game or renderer coupling.
 //
 // A game may map SimEvent -> SpectraFxCue via translate() in its presentation
 // adapter; the bridge intentionally does not assume a module's SimEvent type IDs.

@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX: universal ECS-to-VFX presentation bridge, genre-neutral.
+// AIVERSE SpectraFX: universal ECS-to-VFX presentation bridge, game-independent.
 // ECS owns data-only effect declarations; renderer owns FxHandles.
 // Never write renderer state into World or affect gameplay checksums.
 #pragma once
@@ -158,7 +158,7 @@ public:
     }
 
     // A host calls this ONCE after each committed gameplay tick. SimEvent.type
-    // remains module-defined; any genre may supply its own binding map.
+    // remains module-defined; any game may supply its own binding map.
     // Repeated ticks are ignored, preventing duplicate events during multiple
     // render frames per tick. Rollback/replay requires reset() before replay.
     void consumeTickEvents(uint32_t tick, const std::vector<SimEvent>& events,

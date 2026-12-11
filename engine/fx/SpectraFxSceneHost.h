@@ -261,7 +261,7 @@ public:
         playback_->updateGpu(std::clamp(dt,0.0f,0.1f),
                              view.eye,render::normalize(view.forward));
     }
-    // Compatibility for existing camera types, independent of their genre.
+    // Compatibility for existing camera types, independent of their game.
     template<class Camera>
     void prepareGpu(float dt,const Camera& camera) {
         prepareGpu(dt,SpectraFxView::fromCamera(
@@ -294,7 +294,7 @@ public:
         return !playback_ || playback_->prepareRenderView(
             view.eye,render::normalize(view.forward));
     }
-    // Compatibility with any host camera, no genre dependency.
+    // Compatibility with any host camera, no game-specific dependency.
     template<class Camera>
     bool prepareRenderView(const Camera& camera,
                            const render::mat4& viewProj,int width,int height) {

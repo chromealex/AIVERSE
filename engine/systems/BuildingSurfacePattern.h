@@ -1,6 +1,6 @@
 #pragma once
 // Portable deterministic CPU PBR surface textures for the building style
-// grammar. No renderer, platform IO, genre or GPU dependency. A project
+// grammar. No renderer, platform IO, game or GPU dependency. A project
 // texture GUID always overrides the corresponding procedural channel.
 #include <array>
 #include <algorithm>

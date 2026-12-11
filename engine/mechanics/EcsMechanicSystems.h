@@ -1,6 +1,6 @@
-// Genre-agnostic bridge from a World component pool to a deterministic
+// Game-independent bridge from a World component pool to a deterministic
 // gameplay policy. Native RTS, FPS, racing, strategy and hybrid projects can
-// bind their own component types without depending on a genre GameModule.
+// bind their own component types without depending on a game's GameModule.
 //
 // Policies are invoked in the lead pool's stable dense order. Each callback
 // may update only its owned component and other explicitly synchronized state.
