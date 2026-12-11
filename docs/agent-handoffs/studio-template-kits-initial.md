@@ -21,5 +21,6 @@ Tests (Linux cloud container):
 - `tests/libraries` CMake (Ninja, Release): `aiverse_app_tests` "Application package tests passed";
   `python3 tests/libraries/app_tools.py --binary <build>/aiverse_app_tools` "C++ application CLI checks passed".
 - `python3 tools/libraries/catalog.py check`: 164 entries; `python3 tools/skills/catalog.py check`: 317 skills.
+- `python3 tests/libraries/native_consumer.py`: "External game native module compiled with selected per-skill libraries", "Relocated source layout compiled ...".
 - NOT RUN: Mac quick gate on the merged tree; editor/Studio build (GenWindow change is a string field rename).
 Next: H2 (concrete games out of the engine).
