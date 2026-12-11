@@ -532,15 +532,15 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
             const AdditiveSpec& ad = ch.additive[i];
             A.setAdditive(int(i), ad.clip, (ad.when == 0 || (state & ad.when)) ? ad.weight : 0.0f);
         }
-        // Game-provided weapon intent is read-only presentation, before pose evaluation.
-        if(control&&!st.dead){
+        // Game-provided weapon intent is read-only presentation, before pose evaluation: the "weaponClipSet"
+        // parameter picks a suffix of the look's "weaponClipSets"; clips are Hold<suffix>, Aim<suffix>, Shoot<suffix>.
+        if(control&&!st.dead&&!ch.weaponClipSets.empty()){
             auto parameter=[&](const char* name,float fallback){auto it=control->parameters.values.find(name);return it==control->parameters.values.end()?fallback:it->second;};
-            int weapon=int(parameter("kingstonWeapon",-1));
-            if(weapon>=0&&weapon<4){
-                const char* suffix[]={"Pistol","Smg","Shotgun","Rocket"};
-                const bool aiming=parameter("kingstonAiming",0)>0;
+            int weapon=int(parameter("weaponClipSet",-1));
+            if(weapon>=0&&size_t(weapon)<ch.weaponClipSets.size()){
+                const bool aiming=parameter("weaponAiming",0)>0;
                 const bool shooting=st.eventAge[kProcEvAttack]<.22f;
-                std::string clipName=std::string(shooting?"Shoot":aiming?"Aim":"Hold")+suffix[weapon];
+                std::string clipName=std::string(shooting?"Shoot":aiming?"Aim":"Hold")+ch.weaponClipSets[size_t(weapon)];
                 int clip=m.findClip(clipName);
                 if(clip>=0){Animator::Play spec;spec.loop=!shooting;spec.fade=.12f;spec.restart=shooting&&fresh(st.eventAge[kProcEvAttack],dt);
                     A.play(1,clip,spec);A.setMask(1,m.findNode("Spine"));}

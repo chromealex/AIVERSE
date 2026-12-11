@@ -22,6 +22,42 @@ float3 GameView::nodeWorldPos(const EntityAnim& st, const ModelChoice& ch, int n
     return st.drawn.transformPoint(local);
 }
 
+bool GameView::lookModel(uint16_t type, size_t choice, LookModel& out) const {
+    if (type >= looks_.size() || choice >= looks_[type].models.size()) return false;
+    const auto& look = looks_[type];
+    const auto& ch = look.models[choice];
+    if (!ch.model) return false;
+    out.model = ch.model; out.fix = ch.fix; out.scale = look.scale;
+    return true;
+}
+
+bool GameView::heldAttachmentWorld(Entity entity, std::string& weapon, mat4& world) const {
+    if (!entity.valid()) return false;
+    const auto it = anims_.find(entity.packed());
+    if (it == anims_.end() || !it->second.initialized) return false;
+    const auto& st = it->second;
+    if (st.type >= looks_.size() || st.choice < 0 || size_t(st.choice) >= looks_[st.type].models.size()) return false;
+    for (const auto& at : looks_[st.type].models[size_t(st.choice)].attach) {
+        if (at.weapon.empty() || at.weapon != st.last.heldWeapon) continue;
+        const mat4 socket = at.node >= 0 && size_t(at.node) < st.world.size() ? st.world[size_t(at.node)] : mat4{};
+        weapon = at.weapon; world = st.drawn * socket * at.local;
+        return true;
+    }
+    return false;
+}
+
+bool GameView::muzzleWorld(Entity entity, float3 offset, float3& position) const {
+    if (!entity.valid()) return false;
+    const auto it = anims_.find(entity.packed());
+    if (it == anims_.end() || !it->second.initialized) return false;
+    const auto& st = it->second;
+    if (st.type >= looks_.size() || st.choice < 0 || size_t(st.choice) >= looks_[st.type].models.size()) return false;
+    const auto& ch = looks_[st.type].models[size_t(st.choice)];
+    if (ch.muzzle < 0) return false;
+    position = nodeWorldPos(st, ch, ch.muzzle, ch.muzzleOffset + offset);
+    return true;
+}
+
 bool GameView::effectNodeOf(Entity e, const std::string& node, mat4& frame) const {
     if (!e.valid()) return false;
     const auto it=anims_.find(e.packed());

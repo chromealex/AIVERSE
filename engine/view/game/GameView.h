@@ -29,9 +29,6 @@
 //   units:      worker, soldier, ranged, vehicle, tank, flyer, mushroom, generic
 //   structures: hall, house, barracks, workshop, factory, tower, mine, tree, rock, mushroomhouse, structure
 #pragma once
-namespace kingston { class TowHost; }
-namespace kingston { class BulletFxHost; }
-namespace kingston { struct CabinResidentDraw; }
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -233,10 +230,16 @@ namespace aiverse::game {
 class GameShoreView;
 
 class GameView : public view_adapter::ModelResourceProvider {
-    friend class ::kingston::TowHost;
-    friend class ::kingston::BulletFxHost;
-    friend struct ::kingston::CabinResidentDraw;
 public:
+    // Read-only presentation queries for game-side native hosts (current frame, owner thread). They copy or
+    // borrow view data and never change it; game code uses these instead of reaching into the view.
+    struct LookModel { const render::Model* model = nullptr; render::mat4 fix; float scale = 1; };
+    bool lookModel(uint16_t type, size_t choice, LookModel& out) const;
+    // World transform of the attachment that shows the entity's held weapon, and that weapon's id.
+    bool heldAttachmentWorld(Entity entity, std::string& weapon, render::mat4& world) const;
+    // World position of the model's muzzle node plus a node-local offset.
+    bool muzzleWorld(Entity entity, render::float3 offset, render::float3& position) const;
+    const EntityFxStore* entityFx() const { return fx_; }
     // Owner-thread only, outside prepared animation transactions/draw. Copies
     // diagnostic values; never returns an instance, graph or model pointer.
     // The caller must establish the current world/entity generation.
@@ -884,6 +887,7 @@ private:
         int variant = -1;                         // KHR_materials_variants index
         std::vector<Attachment> attach;
         std::vector<WeaponPose> weaponPoses; int weaponMask=-1;
+        std::vector<std::string> weaponClipSets;   // "weaponClipSets": clip suffixes picked by the weaponClipSet parameter
         std::vector<Fx> fx;
         std::vector<AdditiveSpec> additive;
         std::vector<LegIK> legs;

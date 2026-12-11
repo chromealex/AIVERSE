@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "game-view-host-queries",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Вид игры больше не знает о конкретной игре",
+          "titleEn": "The game view no longer knows a specific game",
+          "text": "Из GameView убраны friend-классы одной игры и зашитые в движок имена оружейных клипов. Нативные модули игр читают вид через открытые методы lookModel, heldAttachmentWorld, muzzleWorld и entityFx, а наборы клипов оружия задаются ключом weaponClipSets в данных модели.",
+          "textEn": "GameView drops the friend classes of one game and the weapon clip names hard-coded in the engine. Game native modules read the view through the public lookModel, heldAttachmentWorld, muzzleWorld and entityFx queries; weapon clip sets come from the weaponClipSets key of the model look."
+        },
+        {
           "id": "last-standing-naming",
           "status": "in-progress",
           "date": "2026-12-11",

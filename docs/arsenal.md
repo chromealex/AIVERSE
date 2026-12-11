@@ -67,6 +67,11 @@ Stances: view `"weaponAnimations": {"mask": "Spine", "<weapon id>": {"hold": cli
 plays upper-body clips by the weapon in the hero's hand over the pose: `hold` while it is carried, `aim` while the
 hero aims or holds fire, `attack` once per shot. Clips key only the nodes a stance uses, the rest keeps the walk cycle.
 
+Clip sets driven by a game host: view `"weaponClipSets": ["Pistol", "Rifle"]` lists clip suffixes. A native host sets the
+entity's animation parameters `weaponClipSet` (index into the list, -1 = none) and `weaponAiming` (> 0 = aiming); the
+view plays `Hold<suffix>`, `Aim<suffix>` or, for 0.22 s after an attack event, `Shoot<suffix>` on the layer above
+`Spine`. Read-only queries for such hosts: `GameView::lookModel`, `heldAttachmentWorld`, `muzzleWorld`, `entityFx`.
+
 ## Effects and sounds
 
 - `kEvAttack` of a free-fire shot is reported at the muzzle (the hero's position moved along the aim).
