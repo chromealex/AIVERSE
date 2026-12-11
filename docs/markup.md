@@ -115,7 +115,7 @@ Local authority only (no network, city or playback sessions). Paths are logical 
 Everything that leaves the device (Copy for agent, Copy image, Save bundle, Send to Agent) passes through `engine/markup/MarkupRedact.h`:
 
 - **Redact** mode: drag on the image to add paint-over rectangles (up to 32, shown opaque black in the overlay exactly as exported; **Undo redaction**). Every exported image (original and marked) gets those pixels replaced with opaque black, conservatively covering partially touched pixels. The capture in memory is unchanged.
-- **Scrub words**: comma-separated names or project words (up to 16, 2..128 characters, case-insensitive) become `[redacted]`. Absolute local paths (POSIX home/volume/mount roots, Windows drive and UNC paths, `~/`) become `[path]`; e-mail addresses become `[email]`. Logical ids (`material:1:2:3`), project-relative content paths and URLs are kept.
+- **Scrub words**: comma-separated names or project words (up to 16, 2..128 characters, case-insensitive) become `[redacted]`. Absolute local paths (POSIX home/volume/mount roots, Windows drive and UNC paths, `~/`) become `[path]`; e-mail addresses become `[email]`. Local `file://` URLs are scrubbed after the scheme (`file://[path]`), because they carry the same private path. Logical ids (`material:1:2:3`), project-relative content paths and web URLs (including a `user@host` authority) are kept. A path containing spaces is only scrubbed up to the first space; avoid pasting such paths into comments.
 
 Text scrubbing is best effort and cannot recognise every secret; review the preview before sharing. Redactions reset with each MARKUP session.
 
