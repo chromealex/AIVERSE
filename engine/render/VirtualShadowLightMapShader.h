@@ -28,10 +28,10 @@ inline std::string glsl(){
        !replace(s,"uniform highp sampler2DShadow tex0;",
           "uniform highp sampler2DShadow tex0;\nuniform highp sampler2D tex1;\nuniform highp sampler2DArray tex2;\n"+
           local_vsm_sampling_shader::glslHelpers())||
-       !replace(s,"    if (v_cone.x > -1.5)",R"(    vec3 receiver=vec3(v_src.x+v_uv.x*v_cone.z,v_src.z+0.05,v_src.y+v_uv.y*v_cone.z);
+       !replace(s,"    if (v_cone.x > -1.5)",R"vsm(    vec3 receiver=vec3(v_src.x+v_uv.x*v_cone.z,v_src.z+0.05,v_src.y+v_uv.y*v_cone.z);
     float visibility=-1.0;
     if(f>0.0)visibility=localVsmVisibility(u_local,receiver,0.0,tex1,tex2);
-    if (v_cone.x > -1.5)")||
+    if (v_cone.x > -1.5))vsm")||
        !replace(s,"if (v_src.w > 0.5 && f > 0.0)","if (visibility < 0.0 && v_src.w > 0.5 && f > 0.0)")||
        !replace(s,"    o_color = vec4(v_col * f, 1.0);",
           "    if(visibility>=0.0)f*=visibility;\n    o_color = vec4(v_col * f, 1.0);"))return {};
@@ -44,10 +44,10 @@ inline std::string metal(){
         "\nstruct MapU { float4x4 spotVP; float4 spotInfo; LocalVsmSampleU sampleData; };")||
        !replace(s,"sampler s0 [[sampler(0)]]) {",
           "sampler s0 [[sampler(0)]], depth2d<float> tex1 [[texture(1)]], texture2d_array<float,access::read> tex2 [[texture(2)]]) {")||
-       !replace(s,"    if (in.cone.x > -1.5)",R"(    float3 receiver=float3(in.src.x+in.uv.x*in.cone.z,in.src.z+0.05,in.src.y+in.uv.y*in.cone.z);
+       !replace(s,"    if (in.cone.x > -1.5)",R"vsm(    float3 receiver=float3(in.src.x+in.uv.x*in.cone.z,in.src.z+0.05,in.src.y+in.uv.y*in.cone.z);
     float visibility=-1.0;
     if(f>0.0)visibility=localVsmVisibility(u.sampleData,receiver,0.0,tex1,tex2);
-    if (in.cone.x > -1.5)")||
+    if (in.cone.x > -1.5))vsm")||
        !replace(s,"if (in.src.w > 0.5 && f > 0.0)","if (visibility < 0.0 && in.src.w > 0.5 && f > 0.0)")||
        !replace(s,"    return float4(in.col * f, 1.0);",
           "    if(visibility>=0.0)f*=visibility;\n    return float4(in.col * f, 1.0);"))return {};

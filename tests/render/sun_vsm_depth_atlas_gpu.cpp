@@ -567,6 +567,10 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
     }
 };
 }
+#if defined(AIVERSE_SUN_VSM_TEST_METAL) && defined(__APPLE__)
+// aiverse_client_runtime brings PlatformMac.mm, whose main() calls aiverseMain: the test body becomes aiverseMain.
+#define main() aiverseMain(int,char**)
+#endif
 int main() {
     std::unique_ptr<Device> device;
 #if defined(AIVERSE_SUN_VSM_TEST_METAL)
