@@ -35,3 +35,60 @@ Built-in menu item ids are the `id` fields in `App.tsx` and are part of the plug
 breaking change.
 
 Tests: `npm run test:dock` (includes `tests/contributions.test.mjs`).
+
+## Package format, state and the native loader (P1)
+
+### `aiverse-studio-plugin-1`
+
+`<id>/plugin.json` in the release zip; every file it names is listed in `files` with its SHA-256 and is the only thing
+extracted.
+
+```json
+{
+  "abi": "aiverse-studio-plugin-1", "id": "outline-pro", "version": "1.0.0", "title": "Outline Pro",
+  "studio": ">=3.3.0 <4.0.0",
+  "trust": "trusted",
+  "permissions": ["project.read", "ops:outline_pro_*"],
+  "requires": {"outline": ">=1.0.0"},
+  "entry": {"ui": "main.js", "style": "main.css", "native": {"darwin-arm64": "plugin.dylib"}},
+  "contributes": {"windows": [{"id": "tools", "title": "Outline Tools", "titles": {"ru": "Инструменты"}}]},
+  "files": {"main.js": "<sha256>", "main.css": "<sha256>", "plugin.dylib": "<sha256>"}
+}
+```
+
+- `trust`: `sandboxed` or `trusted`. A native module needs `trusted`. Trusted plugins install only from the
+  AIVERSE-PACKAGES catalog (Dev mode comes in P5); Plugin Manager asks for confirmation before installing one.
+- `permissions`: recorded at installation in `state.json`, shown in Plugin Manager. Enforced by the sandboxed runtime (P3).
+- `requires`: `{id: range}`; ranges are `>=`, `>`, `<=`, `<`, `=` joined by spaces. Legacy
+  `[{"id": ..., "baseline": "1.5.3"}]` means `>=1.5.3`.
+- Catalog builds: `target` is `aiverse-studio-plugin-1` for a portable package or a host target (`darwin-arm64`) for one
+  with a native module.
+- Native module: export `aiverseStudioPluginV1` (the same request signature as before) and, with a native requirement,
+  `aiverseBindV1`, which receives the first required plugin that has a module. Operation names must start with the
+  plugin id with `-` replaced by `_` (`outline_pro_count`). An operation that already exists is not replaced.
+
+### Enable / disable
+
+Plugin Manager → Disable keeps the files and records the id in `<plugin home>/state.json`
+(`{"schema":1,"disabled":[...],"permissions":{...}}`). Disabling is refused while an enabled plugin requires it;
+enabling is refused while a requirement is missing or disabled. Disabled HTML windows disappear at once; native
+plugins load and unload at the next start (`restart` in status). Removing a plugin drops its state entry. A damaged
+state file reads as empty.
+
+### Generic native loader
+
+`apps/editor/core/StudioPlugin.cpp` loads every enabled package with `plugin.json` at start, in dependency order, and
+knows no plugin id. The ABI selects the entry points:
+
+| ABI | Module | Symbol | Windows | Ops |
+| --- | --- | --- | --- | --- |
+| `aiverse-studio-plugin-1` | `entry.native[target]` (optional) | `aiverseStudioPluginV1` | `contributes.windows` | Prefixed, need the open project |
+| `aiverse-studio-1` (legacy) | `plugin.module` | `aiverseStudioV1` + `aiverseBindV1` | `main` | Need the open project |
+| `aiverse-medical-1` (legacy) | `medical.module` | `aiverseMedicalV1` | none; extends Modeling and Simulation Profiler | Modeling tool group |
+
+A plugin that fails to load (damaged file, missing or out-of-range requirement, invalid operation, sandboxed native
+code, circular requirement) keeps its windows in the menu, disabled, with the reason; status reports it as `loadError`.
+The two legacy ABIs stay for 3.3.0 so the published Medical SDK 1.5.3 and Hospital SDK 0.2.0 packages keep working.
+
+Tests: `python3 tests/studio_plugin_manager.py`; CTest `studio_plugin_loader` (`tests/studio_plugins/`, fake legacy and
+current modules).

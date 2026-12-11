@@ -135,6 +135,77 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(not p["installed"] for p in m.manage("status")["plugins"])
     fails("remove", "vision", text="Not installed")
 
+    # aiverse-studio-plugin-1: portable UI plugin and a trusted native plugin that requires it.
+    def publish_plugin(pid, version, trust="sandboxed", native=False, requires=None, permissions=("project.read",), target=None):
+        archive = base / f"{pid}-{version}.zip"
+        files = {"main.js": b"export function activate(){return []}", "main.css": b"/* css */"}
+        entry = {"ui": "main.js", "style": "main.css"}
+        if native:
+            files["plugin.dylib"] = (pid + version).encode()
+            entry["native"] = {m.TARGET: "plugin.dylib"}
+        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=3.3.0 <4.0.0", trust=trust,
+                    permissions=list(permissions), requires=requires or {}, entry=entry,
+                    contributes={"windows": [{"id": "main", "title": pid.title()}]},
+                    files={k: sha(v) for k, v in files.items()})
+        with zipfile.ZipFile(archive, "w") as z:
+            for name, data in files.items():
+                z.writestr(pid + "/" + name, data)
+            z.writestr(pid + "/plugin.json", json.dumps(info))
+        entries[pid] = dict(id=pid, title=pid.title(), requires=list(requires or {}), permissions=list(permissions),
+                            builds=[dict(target=target or ("aiverse-studio-plugin-1" if not native else m.TARGET),
+                                         version=version, archive=archive.name, size=archive.stat().st_size,
+                                         sha256=pkg.sha256_file(archive))])
+        write_index()
+
+    publish_plugin("outline", "1.0.0")
+    publish_plugin("outline-pro", "1.0.0", trust="trusted", native=True, requires={"outline": ">=1.0.0"},
+                   permissions=("project.read", "ops:outline_*"))
+    by = {p["id"]: p for p in m.manage("status")["plugins"]}
+    assert by["outline"]["kind"] == "plugin" and by["outline-pro"]["permissions"] == ["project.read", "ops:outline_*"]
+    by = {p["id"]: p for p in m.manage("install", "outline-pro")["plugins"]}
+    assert by["outline"]["installed"] == "1.0.0" and by["outline-pro"]["kind"] == "plugin"
+    assert by["outline-pro"]["trust"] == "trusted" and by["outline"]["trust"] == "sandboxed"
+    assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
+    assert sorted(f.name for f in (home / "outline-pro").iterdir()) == ["main.css", "main.js", "plugin.dylib", "plugin.json"]
+    assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
+    saved = json.loads((home / "state.json").read_text())
+    assert saved["permissions"]["outline-pro"] == ["project.read", "ops:outline_*"], saved
+
+    # Enable / disable keeps files and respects requirements in both directions.
+    fails("disable", "outline", text="Disable Outline-Pro first")
+    assert not {p["id"]: p for p in m.manage("disable", "outline-pro")["plugins"]}["outline-pro"]["enabled"]
+    assert (home / "outline-pro" / "plugin.dylib").exists()
+    m.manage("disable", "outline")
+    fails("enable", "outline-pro", text="Enable Outline first")
+    m.manage("enable", "outline")
+    by = {p["id"]: p for p in m.manage("enable", "outline-pro")["plugins"]}
+    assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
+    fails("enable", "vision", text="Not installed")
+    fails("disable", "../x", text="Invalid plugin id")
+    m.manage("disable", "outline-pro")
+    m.manage("remove", "outline-pro")
+    saved = json.loads((home / "state.json").read_text())
+    assert "outline-pro" not in saved["disabled"] and "outline-pro" not in saved["permissions"], saved
+    m.manage("remove", "outline")
+
+    # A sandboxed plugin cannot ship native code; entries must be listed files.
+    publish_plugin("bad-native", "1.0.0", trust="sandboxed", native=True)
+    fails("install", "bad-native", text="trust: trusted")
+    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
+        info = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
+                    entry={"ui": "main.js"}, files={"main.js": "0" * 64})
+        info.update(bad)
+        try:
+            m.plugin_files(info)
+            raise AssertionError("accepted " + json.dumps(bad))
+        except ValueError:
+            pass
+    assert not (home / "bad-native").exists()
+
+    # A damaged state file reads as empty instead of blocking Studio.
+    (home / "state.json").write_text("{broken")
+    assert m.read_state(home) == {"schema": 1, "disabled": [], "permissions": {}}
+
     # A relative catalog path is refused.
     os.environ["AIVERSE_STUDIO_PLUGIN_CATALOG"] = "index.json"
     assert "absolute" in m.manage("status")["warning"]
@@ -144,4 +215,4 @@ bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text())
 ids = [p["id"] for p in bundled["plugins"]]
 assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
 assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])
-print("PASS studio plugin manager: catalog listing, panel and native install, dependencies, update, rollback, removal")
+print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal")

@@ -324,9 +324,17 @@ export type StudioPanelInputSettings = {bindings:{id:number;label:string;key:str
 /** One plugin of the package catalog (the site's list), with its local state. Texts are keyed by language. */
 export interface StudioCatalogPlugin {
   id: string; title: string; summary: Record<string, string>; note: Record<string, string>; repository: string;
-  kind: 'panel' | 'native' | ''; requires: string[];
+  kind: 'panel' | 'native' | 'plugin' | ''; requires: string[];
   installed: string; active: string; latest: string; size: number;
   update: boolean; available: boolean; listed: boolean; restart: boolean; warning: string;
+  /** Installed and not disabled in Plugin Manager. */
+  enabled: boolean;
+  /** `trusted` runs inside Studio with full access; `sandboxed` runs isolated with the listed permissions. */
+  trust: 'sandboxed' | 'trusted' | ''; permissions: string[];
+  /** Built-in windows the running plugin extends (`modeling`, ...). */
+  extends?: string[];
+  /** Why an enabled plugin did not load at start. */
+  loadError?: string;
 }
 /** A window an installed plugin adds to the Window menu. `panel` is its dock id. */
 export interface StudioPluginWindow {
@@ -927,7 +935,7 @@ export interface StudioParams {
   'studio.wizardArt': Record<string, never>;
   'studio.wizardCreate': WizardPlanInput;
   'studio.wizardOptions': Record<string, never>;
-  'studio.pluginManager': { action: 'status' | 'refresh' | 'install' | 'update' | 'remove'; id?: string };
+  'studio.pluginManager': { action: 'status' | 'refresh' | 'install' | 'update' | 'remove' | 'enable' | 'disable'; id?: string };
   'studio.pluginWindows': Record<string, never>;
   'studio.pluginWindow': { plugin: string; window: string };
   'studio.wizardPlan': WizardPlanInput;

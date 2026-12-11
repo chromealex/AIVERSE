@@ -87,6 +87,14 @@ const RU: Strings = {
   'Not in the catalog': 'Нет в каталоге', 'Check installation': 'Проверьте установку',
   'No plugins in the catalog yet.': 'В каталоге пока нет плагинов.', 'No newer releases found.': 'Новых версий нет.',
   'Open': 'Открыть', 'Website': 'Сайт',
+  'Enable': 'Включить', 'Disable': 'Выключить', 'Disabled': 'Выключен', 'Enabling…': 'Включаю…', 'Disabling…': 'Выключаю…',
+  'Studio plugin': 'Плагин Studio', 'Access': 'Доступ', 'Permissions': 'Разрешения', 'none': 'нет',
+  'Sandboxed': 'В песочнице', 'Full access': 'Полный доступ',
+  'Plugin did not load': 'Плагин не загрузился',
+  'Full access to Studio and this computer': 'Полный доступ к Studio и к этому компьютеру',
+  'This plugin runs inside Studio and can change any window, project and file your user account can reach. Install it only if you trust its author.':
+    'Плагин работает внутри Studio и может менять любые окна, проекты и файлы, доступные вашей учётной записи. Устанавливайте его, только если доверяете автору.',
+  'Install anyway': 'Всё равно установить',
   // Plugin windows
   'Loading plugin…': 'Загружаю плагин…', 'Plugin window unavailable': 'Окно плагина недоступно',
   'Open a project first': 'Сначала откройте проект',

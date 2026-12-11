@@ -25,9 +25,11 @@ the verified HTML of one window.
   `"windows": [{"id": "review", "title": "Review", "titles": {"ru": "Проверка"}, "file": "review.html", "sha256": "…"}]`.
   The window appears as soon as installation finishes. It runs in a sandboxed frame with an opaque origin: no access
   to Studio, its storage, the project or the native bridge.
-- Native packages load at start. Hospital SDK adds the window `plugin:hospital-sdk/main` (needs an open project).
-  Medical SDK extends the built-in Modeling and Simulation Profiler windows. After installing a native package
-  the menu entry is disabled with the reason until Studio restarts.
+- Native packages load at start through the generic loader (see plugin-extensions.md). An `aiverse-studio-1` package
+  such as Hospital SDK adds the window `plugin:<id>/main` (needs an open project); an `aiverse-medical-1` package such as
+  Medical SDK extends the built-in Modeling and Simulation Profiler windows; an `aiverse-studio-plugin-1` package adds
+  `contributes.windows`. After installing or enabling a native package the menu entry is disabled with the reason
+  until Studio restarts. Disabled plugins add no windows.
 
 ## Language
 

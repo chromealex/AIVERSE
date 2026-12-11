@@ -4403,13 +4403,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                         ops.push(std::move(o));
                     }
             Json out=Json::object();out.set("panel",str(group->panel));out.set("ops",ops);
-            if (params.getBool("includeExtension") && !editor::studioPluginScript().empty() &&
-                (params.getStr("panel")=="modeling" || params.getStr("panel")=="simulation_profiler")) {
-                auto web=Json::object();
-                web.set("script",str(editor::studioPluginScript()));
-                web.set("style",str(editor::studioPluginStyle()));
-                out.set("extension",std::move(web));
-            }
+            if (params.getBool("includeExtension"))
+                if (auto web=editor::studioPluginExtension(params.getStr("panel")); web.isObject()) out.set("extension",std::move(web));
             reply.set("result",std::move(out));
         } } else if (method == "studio.op") {
             const std::string op=params.getStr("op");

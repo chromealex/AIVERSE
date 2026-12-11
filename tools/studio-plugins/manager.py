@@ -8,7 +8,13 @@ Package layouts (each archive holds one top folder named after the plugin id):
   aiverse-panel-1   <id>/panel.json + <id>/panel.html (+ optional extra windows, each with its sha256).
                     Pure HTML window, no native code. Active right after installation.
   native            <id>/plugin.json with a "files" map of SHA-256 digests (Medical SDK, Hospital SDK).
-                    Loaded by the native host at start, so a restart applies the change.
+                    Loaded by the native host at start, so a restart applies the change. Legacy layout.
+  aiverse-studio-plugin-1
+                    <id>/plugin.json with "trust", "permissions", "entry" (ui script, optional style and a native
+                    module per target), "contributes" and a "files" map. Loaded at start. See
+                    docs/handoff/studio-html5/plugin-extensions.md.
+
+Per-user state (enabled flags and the permissions accepted at installation) is kept in <home>/state.json.
 """
 import contextlib
 import hashlib
@@ -30,10 +36,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "pkg"))
 import aiverse_pkg as pkg
 
-ACTIONS = ("status", "refresh", "install", "update", "remove")
+ACTIONS = ("status", "refresh", "install", "update", "remove", "enable", "disable")
+TARGETED = ("install", "update", "remove", "enable", "disable")
 TARGET = platform.system().lower() + "-" + platform.machine().lower()
 PANEL_ABIS = ("aiverse-panel-1",)
 NATIVE_ABIS = ("aiverse-medical-1", "aiverse-studio-1")
+PLUGIN_ABI = "aiverse-studio-plugin-1"
+TRUST = ("sandboxed", "trusted")
+PERMISSION_RE = re.compile(r"[a-z][a-z0-9_.:*-]{0,63}")
+RANGE_RE = re.compile(r"(>=|>|<=|<|=)?\s*(\d+\.\d+\.\d+)")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
 FILE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
 WINDOW_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
@@ -83,6 +94,9 @@ def build_for(entry):
     for build in entry.get("builds") or []:
         if build.get("target") in PANEL_ABIS:
             return build, "panel"
+    for build in entry.get("builds") or []:
+        if build.get("target") == PLUGIN_ABI:
+            return build, "plugin"
     for build in entry.get("builds") or []:
         if build.get("target") == TARGET:
             return build, "native"
@@ -163,6 +177,53 @@ def panel_windows(info):
     return out
 
 
+def plugin_files(info):
+    """{file: sha256} of an aiverse-studio-plugin-1 manifest after validating its fields."""
+    if info.get("trust") not in TRUST:
+        raise ValueError("Plugin trust must be sandboxed or trusted")
+    permissions = info.get("permissions", [])
+    if not isinstance(permissions, list) or not all(isinstance(p, str) and PERMISSION_RE.fullmatch(p) for p in permissions):
+        raise ValueError("Invalid plugin permissions")
+    if "studio" in info and (not isinstance(info["studio"], str)
+                             or not all(RANGE_RE.fullmatch(part.strip()) for part in info["studio"].split())):
+        raise ValueError("Invalid Studio version range")
+    files = info.get("files")
+    if not isinstance(files, dict) or not files:
+        raise ValueError("Invalid file list")
+    for file, sha in files.items():
+        if not FILE_RE.fullmatch(file) or file in ("plugin.json", "panel.json") or not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+            raise ValueError("Invalid file list")
+    entry = info.get("entry")
+    if not isinstance(entry, dict):
+        raise ValueError("Missing plugin entry")
+    native = entry.get("native", {})
+    if not isinstance(native, dict):
+        raise ValueError("Invalid native entry")
+    named = [entry.get("ui"), entry.get("style"), *native.values()]
+    if not entry.get("ui") and not native:
+        raise ValueError("Plugin has no entry")
+    for name in named:
+        if name is not None and name not in files:
+            raise ValueError("Plugin entry is not in the file list")
+    if native and info["trust"] != "trusted":
+        raise ValueError("A native module needs trust: trusted")
+    return files
+
+
+def executables(info):
+    """Files that must keep the executable bit: legacy *.module and the native entry of a plugin."""
+    if info.get("abi") == PLUGIN_ABI:
+        return set(((info.get("entry") or {}).get("native") or {}).values())
+    return {name for name in info.get("files", {}) if name.endswith(".module")}
+
+
+def requirements(info):
+    """Required plugin ids of an installed manifest: ["id"], [{"id": ...}] or {"id": "range"}."""
+    raw = info.get("requires") or []
+    items = raw.keys() if isinstance(raw, dict) else (r.get("id") if isinstance(r, dict) else r for r in raw)
+    return [r for r in items if isinstance(r, str) and ID_RE.fullmatch(r)]
+
+
 def read_manifest(directory):
     """(kind, manifest, {owned file: (sha256, limit)}) of an installed or staged package."""
     if directory.is_symlink() or not directory.is_dir():
@@ -181,6 +242,9 @@ def read_manifest(directory):
             if info.get("abi") not in PANEL_ABIS or not isinstance(info.get("title"), str):
                 raise ValueError("Incompatible panel package")
             files = {w["file"]: (w["sha256"], PANEL_LIMIT) for w in panel_windows(info)}
+        elif info.get("abi") == PLUGIN_ABI:
+            kind = "plugin"
+            files = {file: (sha, NATIVE_LIMIT) for file, sha in plugin_files(info).items()}
         else:
             if info.get("abi") not in NATIVE_ABIS or not isinstance(info.get("files"), dict):
                 raise ValueError("Incompatible native package")
@@ -239,11 +303,13 @@ def installed_packages(root):
             continue
         try:
             kind, info, _ = read_manifest(directory)
-            requires = [r["id"] if isinstance(r, dict) else r for r in info.get("requires") or []]
             out[directory.name] = dict(kind=kind, version=info["version"], title=info.get("title", directory.name),
-                                       requires=[r for r in requires if isinstance(r, str)], warning="")
+                                       requires=requirements(info), warning="",
+                                       trust=info.get("trust", "sandboxed" if kind == "panel" else "trusted"),
+                                       permissions=list(info.get("permissions", [])))
         except Exception as error:  # damaged package: report it, keep the rest working
-            out[directory.name] = dict(kind="", version="unknown", title=directory.name, requires=[], warning=str(error))
+            out[directory.name] = dict(kind="", version="unknown", title=directory.name, requires=[], warning=str(error),
+                                       trust="", permissions=[])
     return out
 
 
@@ -278,6 +344,7 @@ def stage_archive(archive, plugin_id, stage):
                     raise ValueError("Invalid package size")
                 (stage / name).write_bytes(z.read(item))
         kind, info, files = read_manifest(stage)
+        run = executables(info)
         for name, (sha, limit) in files.items():
             item = members.get(prefix + name)
             if item is None or not 0 < item.file_size <= limit:
@@ -286,7 +353,7 @@ def stage_archive(archive, plugin_id, stage):
             if digest(data) != sha:
                 raise ValueError("Checksum mismatch for " + name)
             (stage / name).write_bytes(data)
-            if name.endswith(".module"):
+            if name in run:
                 (stage / name).chmod(stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
     return kind, info
 
@@ -343,9 +410,13 @@ def install(root, catalog, archive_url, plugin_id, chain=()):
         kind, info = stage_archive(archive, plugin_id, stage)
         if info["version"] != build["version"]:
             raise ValueError("Catalog and plugin versions differ")
-        if kind != entry["kind"]:
+        if (kind == "panel") != (entry["kind"] == "panel"):
             raise ValueError("Catalog and package types differ")
         place(root, plugin_id, stage, info["version"])
+    # Permissions shown before installation are the ones accepted; Studio enforces them per plugin.
+    state = read_state(root)
+    state["permissions"][plugin_id] = list(info.get("permissions", []))
+    write_state(root, state)
 
 
 def remove(root, catalog, plugin_id):
@@ -359,6 +430,62 @@ def remove(root, catalog, plugin_id):
         if other != plugin_id and plugin_id in needs:
             raise ValueError("Remove " + title(other) + " first. It requires " + title(plugin_id) + ".")
     retire(target)
+    state = read_state(root)
+    state["disabled"] = [d for d in state["disabled"] if d != plugin_id]
+    state["permissions"].pop(plugin_id, None)
+    write_state(root, state)
+
+
+# ------------------------------------------------------------------ enable / disable
+
+STATE_LIMIT = 256 << 10
+
+
+def read_state(root):
+    """{"schema": 1, "disabled": [id], "permissions": {id: [permission]}}; a damaged file reads as empty."""
+    state = {"schema": 1, "disabled": [], "permissions": {}}
+    path = root / "state.json"
+    try:
+        if path.is_file() and not path.is_symlink() and path.stat().st_size <= STATE_LIMIT:
+            data = json.loads(path.read_bytes())
+            state["disabled"] = sorted({d for d in data.get("disabled", []) if isinstance(d, str) and ID_RE.fullmatch(d)})
+            state["permissions"] = {k: [p for p in v if isinstance(p, str) and PERMISSION_RE.fullmatch(p)]
+                                    for k, v in (data.get("permissions") or {}).items()
+                                    if isinstance(k, str) and ID_RE.fullmatch(k) and isinstance(v, list)}
+    except (OSError, ValueError, AttributeError):
+        pass
+    return state
+
+
+def write_state(root, state):
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / "state.json"
+    if path.is_symlink():
+        raise ValueError("Unexpected link in plugin state")
+    temp = root / "state.json.tmp"
+    temp.write_text(json.dumps(state, indent=1, sort_keys=True))
+    temp.replace(path)
+
+
+def set_enabled(root, catalog, plugin_id, enabled):
+    installed = installed_packages(root)
+    if plugin_id not in installed:
+        raise ValueError("Not installed")
+    state = read_state(root)
+    disabled = set(state["disabled"])
+    title = lambda pid: catalog.get(pid, {}).get("title") or installed.get(pid, {}).get("title", pid)
+    if enabled:
+        for required in installed[plugin_id]["requires"]:
+            if required not in installed or required in disabled:
+                raise ValueError("Enable " + title(required) + " first. " + title(plugin_id) + " requires it.")
+        disabled.discard(plugin_id)
+    else:
+        for other, item in installed.items():
+            if other != plugin_id and other not in disabled and plugin_id in item["requires"]:
+                raise ValueError("Disable " + title(other) + " first. It requires " + title(plugin_id) + ".")
+        disabled.add(plugin_id)
+    state["disabled"] = sorted(disabled)
+    write_state(root, state)
 
 
 # ------------------------------------------------------------------ status
@@ -379,6 +506,7 @@ def status(root, refresh=False):
             raise
         catalog, source, warning = {}, "", str(error)
     installed = installed_packages(root)
+    disabled = set(read_state(root)["disabled"])
     plugins = []
     for plugin_id in [*catalog, *(i for i in installed if i not in catalog)]:
         entry = catalog.get(plugin_id, {})
@@ -394,7 +522,11 @@ def status(root, refresh=False):
             repository=entry.get("repository", "") if str(entry.get("repository", "")).startswith("https://") else "",
             kind=(local or {}).get("kind") or entry.get("kind", ""), requires=entry.get("requires") or (local or {}).get("requires", []),
             installed=version, latest=latest, size=build["size"] if build else 0, update=update,
-            available=bool(build), listed=plugin_id in catalog, warning=(local or {}).get("warning", "")))
+            available=bool(build), listed=plugin_id in catalog, warning=(local or {}).get("warning", ""),
+            enabled=bool(local) and plugin_id not in disabled,
+            trust=(local or {}).get("trust") or entry.get("trust", ""),
+            permissions=(local or {}).get("permissions") or [p for p in entry.get("permissions") or []
+                                                             if isinstance(p, str) and PERMISSION_RE.fullmatch(p)]))
     if any((root / (p["id"] + ".previous")).exists() for p in plugins):
         warning = "Interrupted update. Check for updates to recover."
     return dict(target=TARGET, source=source, warning=warning, plugins=plugins)
@@ -403,7 +535,7 @@ def status(root, refresh=False):
 def manage(action, plugin_id=""):
     if action not in ACTIONS:
         raise ValueError("Unknown plugin action")
-    if action in ("install", "update", "remove") and not ID_RE.fullmatch(plugin_id or ""):
+    if action in TARGETED and not ID_RE.fullmatch(plugin_id or ""):
         raise ValueError("Invalid plugin id")
     root = home()
     if action == "status":
@@ -416,6 +548,12 @@ def manage(action, plugin_id=""):
         with contextlib.suppress(Exception):
             catalog = read_catalog(root, False)[0]
         remove(root, catalog, plugin_id)
+        return status(root)
+    if action in ("enable", "disable"):
+        catalog = {}
+        with contextlib.suppress(Exception):
+            catalog = read_catalog(root, False)[0]
+        set_enabled(root, catalog, plugin_id, action == "enable")
         return status(root)
     catalog, _, archive_url, _ = read_catalog(root, False)
     if action == "update":

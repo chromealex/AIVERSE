@@ -3,20 +3,26 @@
   "id": "studio-plugin-extensions",
   "owner": "build",
   "changed_paths": [
-    "apps/studio-web/package.json",
-    "apps/studio-web/src/App.tsx",
-    "apps/studio-web/src/components/ExtensionSlot.tsx",
-    "apps/studio-web/src/contributions.ts",
-    "apps/studio-web/tests/contributions.test.mjs",
-    "docs/agent-handoffs/studio-plugin-extensions-initial.md",
-    "docs/agent-handoffs/studio-plugin-extensions-p0.md",
-    "docs/agents/feature-policy.json",
-    "docs/devlog/systems.json",
-    "docs/evidence/studio-plugin-extensions-p0-linux.json",
-    "docs/evidence/studio-plugin-extensions-p0-linux.log.txt",
+    "CMakeLists.txt",
+    "apps/editor/core/StudioPlugin.cpp",
+    "apps/editor/core/StudioPlugin.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/src/locale.ts",
+    "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "docs/agent-handoffs/studio-plugin-extensions-p1.md",
+    "docs/evidence/studio-plugin-extensions-p1-linux.json",
+    "docs/evidence/studio-plugin-extensions-p1-linux.log.txt",
     "docs/features/studio-plugin-extensions.json",
     "docs/handoff/studio-html5/plugin-extensions.md",
-    "skills/workflow/aiverse-editor-extension/SKILL.md"
+    "docs/handoff/studio-html5/plugin-windows.md",
+    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "tests/studio_plugin_manager.py",
+    "tests/studio_plugins/fake_modules.cpp",
+    "tests/studio_plugins/loader_test.cpp",
+    "tests/studio_plugins/run_standalone.sh",
+    "tests/studio_plugins/standalone_stubs.cpp",
+    "tools/studio-plugins/manager.py"
   ],
   "traits": {
     "editable": true,
@@ -27,10 +33,11 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "P0 contribution registry (menus, menu overrides, slots, owner disposal) applied to the Studio menu bar. P1-P6 pending.",
+      "note": "P0 contribution registry; P1 package format aiverse-studio-plugin-1, enable/disable state, permissions record, trusted-install consent and a generic native loader without plugin ids. P2-P6 pending.",
       "evidence": [
         "apps/studio-web/src/contributions.ts",
-        "apps/studio-web/src/components/ExtensionSlot.tsx"
+        "apps/editor/core/StudioPlugin.cpp",
+        "tools/studio-plugins/manager.py"
       ]
     },
     "architecture": {
@@ -41,9 +48,11 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Native manifest v1 and generic loader come in P1.",
-      "evidence": []
+      "status": "pass",
+      "note": "manageStudioPlugins adds enable/disable; studioPluginExtension(panel) replaces the medical-only script getters; one loader for all plugin.json packages.",
+      "evidence": [
+        "apps/editor/core/StudioPlugin.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -54,7 +63,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "studio_plugin_contributions comes in P5.",
+      "note": "studio_plugins_status now reports enabled, trust, permissions, extends and loadError; built aiversemcp audit not run. studio_plugin_contributions comes in P5.",
       "evidence": []
     },
     "studio": {
@@ -66,13 +75,18 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Inspector slots come in P4.",
-      "evidence": []
+      "note": "Plugin Manager shows access, permissions, enabled state and load errors; Inspector slots come in P4.",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Enable/disable state file comes in P1.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-user state.json with disabled ids and accepted permissions; damaged file reads as empty.",
+      "evidence": [
+        "tools/studio-plugins/manager.py",
+        "tests/studio_plugin_manager.py"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -98,9 +112,11 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Registry is pure TypeScript and tested under Node.",
+      "note": "Registry under Node; manager lifecycle in Python; loader test with fake modules.",
       "evidence": [
-        "apps/studio-web/tests/contributions.test.mjs"
+        "apps/studio-web/tests/contributions.test.mjs",
+        "tests/studio_plugin_manager.py",
+        "tests/studio_plugins/loader_test.cpp"
       ]
     },
     "examples": {
@@ -110,16 +126,18 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Node tests for the registry; Mac quick gate pending.",
+      "note": "Linux: Python manager test, standalone build of the loader test (also with ASan/UBSan), web tests. CTest target and Mac quick gate not run.",
       "evidence": [
-        "apps/studio-web/tests/contributions.test.mjs"
+        "tests/studio_plugin_manager.py",
+        "tests/studio_plugins/loader_test.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoffs per stage.",
       "evidence": [
-        "docs/agent-handoffs/studio-plugin-extensions-p0.md"
+        "docs/agent-handoffs/studio-plugin-extensions-p0.md",
+        "docs/agent-handoffs/studio-plugin-extensions-p1.md"
       ]
     },
     "documentation": {
@@ -139,13 +157,18 @@
     "skills": [
       "aiverse-editor-extension"
     ],
-    "mcp_tools": [],
+    "mcp_tools": [
+      "studio_plugins_status"
+    ],
     "studio_panels": [
       "plugin_manager"
     ],
-    "studio_methods": []
+    "studio_methods": [
+      "studio.pluginManager",
+      "studio.pluginWindows"
+    ]
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-extensions-p0-linux.json"
+    "docs/evidence/studio-plugin-extensions-p1-linux.json"
   ]
 }
