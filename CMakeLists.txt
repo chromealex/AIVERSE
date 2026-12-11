@@ -102,6 +102,27 @@ if(EMSCRIPTEN)
     endif()
 endif()
 
+# Protected build, Stage 3 (docs/protected-build.md): make a shipped binary harder to read.
+# Set by aiversebuild when protection is on; OFF leaves every build byte-for-byte as before and
+# never touches Debug. Hidden default visibility shrinks the symbol surface a reverse-engineer
+# reads; symbols that must stay exported keep attribute((visibility("default"))) — Android JNI
+# entry points are JNIEXPORT, so they survive. The symbol table is then stripped at link (Windows
+# Release already omits it; web drops the wasm name/debug sections with -g0). Applied before any
+# target so engine, third-party and client objects are built the same way.
+set(AIVERSE_PROTECT_STRIP OFF CACHE BOOL "Protected build: hidden symbol visibility + strip the symbol table")
+if(AIVERSE_PROTECT_STRIP)
+    add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-fvisibility=hidden>"
+                        "$<$<NOT:$<CONFIG:Debug>>:-fvisibility-inlines-hidden>")
+    if(EMSCRIPTEN)
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:-g0>")
+    elseif(APPLE)
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-x>")
+    elseif(NOT MSVC)
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-s>")
+    endif()
+    message(STATUS "AIVERSE protected build: symbol stripping on")
+endif()
+
 set(AIVERSE_DESKTOP OFF)
 if(AIVERSE_PLATFORM MATCHES "^(macos|windows|linux)$")
     set(AIVERSE_DESKTOP ON)

@@ -774,14 +774,18 @@ const aiverse::pack::Key& protectedKey(Options& o) {
     if (!o.keyReady) { o.protectKey = aiverse::pack::randomKey(); o.keyReady = true; }
     return o.protectKey;
 }
-// -DAIVERSE_PROTECTED_KEY=<scrambled byte list> for the native build (empty clears a cached value).
+// -DAIVERSE_PROTECTED_KEY=<scrambled byte list> for the native build (empty clears a cached value),
+// plus -DAIVERSE_PROTECT_STRIP for Stage 3 (hidden symbol visibility + symbol-table strip).
 // The key is generated eagerly in main() before any configure, so this reads it const.
 std::string protectVar(const Options& o) {
-    if (!protectionOn(o) || !o.keyReady) return " -DAIVERSE_PROTECTED_KEY=";
+    // Strip always tracks protection; both are OFF/empty when protection is off so a cached
+    // (unprotected) CMake tree is restored to default behaviour on reconfigure.
+    std::string strip = std::string(" -DAIVERSE_PROTECT_STRIP=") + (protectionOn(o) ? "ON" : "OFF");
+    if (!protectionOn(o) || !o.keyReady) return strip + " -DAIVERSE_PROTECTED_KEY=";
     aiverse::pack::Key s = aiverse::pack::scrambleKey(o.protectKey);
     std::string bytes;
     for (size_t i = 0; i < s.size(); ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", s[i]); bytes += b; }
-    return " -DAIVERSE_PROTECTED_KEY=" + bytes;
+    return strip + " -DAIVERSE_PROTECTED_KEY=" + bytes;
 }
 
 struct AutoModuleEvidence {
