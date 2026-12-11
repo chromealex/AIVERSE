@@ -10,7 +10,8 @@
     "engine/pack/PackWriter.h",
     "engine/pack/PackWriter.cpp",
     "tests/tests_content.cpp",
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "skills/workflow/aiverse-release-build/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -111,7 +112,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-release-build"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
