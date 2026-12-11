@@ -25,7 +25,7 @@ std::string projectDir(Workspace& ws, const Json& p) {
 
 void registerPackageOps(Workspace& ws) {
     ws.registerOp({"studio_plugins_status",
-        "Read local Medical SDK versions, availability and download status without changing installed plugins.",
+        "List every Studio plugin from the package catalog with installed, running and available versions and the windows installed plugins add, without changing anything.",
         Json::parse(R"({"properties":{}})"),
         [&ws](const Json&) { return manageStudioPlugins(ws.engineDir, "status"); }});
     const Json idSchema = Json::parse(R"({"properties":{"id":{"type":"string"},"project":{"type":"string"},"force":{"type":"boolean"}},"required":["id"]})");

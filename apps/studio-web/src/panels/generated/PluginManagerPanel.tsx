@@ -1,102 +1,125 @@
 import { useEffect, useState } from 'react';
-import { Activity, Download, RefreshCw, Trash2 } from 'lucide-react';
+import { AppWindow, Download, ExternalLink, Puzzle, RefreshCw, Trash2 } from 'lucide-react';
 import { invoke, nativeConnected } from '../../bridge';
-import type { StudioParams, StudioResult } from '../../types';
-import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioButton } from '../../ui';
-import {discover,StudioExtension} from '../../StudioExtension';
+import type { StudioCatalogPlugin, StudioParams, StudioResult } from '../../types';
+import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioButton, StudioEmptyState } from '../../ui';
+import { pickText, tr, useLocale, type StudioLocale } from '../../locale';
+import { STUDIO_PANEL_TITLES, type StudioPanel as PanelId } from '../../nestedDock';
+import { setPluginWindows } from '../pluginWindows';
 import './PluginManagerPanel.css';
 
 type Action = StudioParams['studio.pluginManager']['action'];
 type Status = StudioResult['studio.pluginManager'];
-const progress: Record<Action,string> = {
-  status:'Reading plugins…', refresh:'Checking releases…', download:'Downloading and verifying…',
-  install:'Installing…', update:'Updating…', remove:'Removing…', removeDependent:'Removing dependent package…'
+const progress: Record<Action, string> = {
+  status: 'Reading plugins…', refresh: 'Checking the catalog…', install: 'Installing…', update: 'Updating…', remove: 'Removing…',
 };
+/** Native packages that extend built-in windows instead of adding their own. */
+const CONTRIBUTES: Record<string, PanelId[]> = { 'medical-sdk': ['modeling', 'simulation_profiler'] };
 
-export default function PluginManagerPanel({projectPath=''}:{projectPath?:string}={}) {
-  const [plugin,setPlugin]=useState<Awaited<ReturnType<typeof discover>>>();
-  const [state,setState] = useState<Status>();
-  const [busy,setBusy] = useState<Action>();
-  const [error,setError] = useState('');
-  const [message,setMessage] = useState('');
-  const [confirm,setConfirm] = useState(false);
+export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
+  const locale = useLocale();
+  const t = (text: string) => tr(locale, text);
+  const [state, setState] = useState<Status>();
+  const [busy, setBusy] = useState<{ action: Action; id?: string }>();
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [confirm, setConfirm] = useState('');
   const mac = !!window.webkit?.messageHandlers?.aiverse && !window.__aiverseLinux;
-  async function run(action: Action) {
-    setBusy(action);
-    setConfirm(false);
-    setError('');
-    setMessage('');
+  async function run(action: Action, id?: string, quiet = false) {
+    setBusy({ action, id });
+    setConfirm('');
+    if (!quiet) { setError(''); setMessage(''); }
     try {
-      const next = await invoke('studio.pluginManager',{action});
+      const next = await invoke('studio.pluginManager', id ? { action, id } : { action });
       setState(next);
-      if (action === 'refresh' && !next.update && next.latest) setMessage('No newer release found.');
-      if (action === 'removeDependent') setMessage('Hospital SDK removed. Restart Studio and MCP. Projects and Medical SDK are unchanged.');
-      if (action === 'remove') setMessage('Medical SDK removed. Project files are unchanged.');
+      setPluginWindows(next.windows);
+      const plugin = next.plugins.find(p => p.id === id);
+      if ((action === 'install' || action === 'update') && plugin) setMessage(installedMessage(plugin, next, locale));
+      if (action === 'remove' && plugin) setMessage(plugin.title + (locale === 'ru' ? ' удалён. ' : ' removed. ') + t('Project files are kept.'));
+      if (action === 'refresh' && !quiet && !next.plugins.some(p => p.update)) setMessage(t('No newer releases found.'));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!quiet) setError(e instanceof Error ? e.message : String(e));
     } finally { setBusy(undefined); }
   }
-  useEffect(() => { if (nativeConnected()) void run('status'); },[]);
+  useEffect(() => {
+    if (!nativeConnected()) return;
+    // Local state first, then the live catalog so the list matches the website.
+    void run('status').then(() => run('refresh', undefined, true));
+  }, []);
   const s = state;
-  const restart = s && s.installed !== (s.active || '');
-  const item=s?.dependent;
-  if(plugin) return <div style={{height:'100%',display:'grid',gridTemplateRows:'auto minmax(0,1fr)'}}>
-    <StudioButton size="sm" onClick={()=>setPlugin(undefined)}>‹ Plugin Manager</StudioButton>
-    <StudioExtension plugin={plugin} slot="package" projectPath={projectPath}/>
-  </div>;
-  return <StudioPanel title="Plugin Manager" className="plugin-manager" data-mac-window={mac || undefined}
-    eyebrow="STUDIO" subtitle="Installed for this user across all projects">
+  return <StudioPanel title={t('Plugin Manager')} className="plugin-manager" data-mac-window={mac || undefined}
+    eyebrow="STUDIO" subtitle={t('Installed for this user across all projects')}>
     <div className="pm-stack">
-      {!nativeConnected() ? <StudioAlert title="Desktop Studio required">Open this panel in the desktop app to manage native plugins.</StudioAlert> :
+      {!nativeConnected() ? <StudioAlert title={t('Desktop Studio required')}>{t('Open this panel in the desktop app to manage plugins.')}</StudioAlert> :
         <div className="pm-row">
-          <StudioButton disabled={!!busy} onClick={()=>run(s?'refresh':'status')}><RefreshCw size={14}/>{s?'Check for updates':'Reload'}</StudioButton>
-          <span role="status">{busy ? progress[busy] : message}</span>
+          <StudioButton disabled={!!busy} onClick={() => run(s ? 'refresh' : 'status')}><RefreshCw size={14}/>{s ? t('Check for updates') : t('Reload')}</StudioButton>
+          <span role="status">{busy ? t(progress[busy.action]) : message}</span>
         </div>}
-      {error && <StudioAlert tone="danger" title="Plugin operation failed">{error}</StudioAlert>}
-      {item && <StudioSection title={item.name}>
-        <div className="pm-stack"><span>{item.active} · Requires {item.requires}</span>
-          {item.active ? <StudioButton variant="primary" disabled={!projectPath}
-            onClick={()=>discover('modeling',item.id,projectPath).then(setPlugin).catch(e=>setError(String(e)))}>
-            {projectPath?'Open '+item.name:'Open a project first'}</StudioButton> : <StudioAlert>{item.reason}</StudioAlert>}
-          <StudioButton disabled={!!busy} onClick={()=>{if(window.confirm('Remove '+item.name+'? Project files will be kept.')) void run('removeDependent')}}>Remove {item.name}</StudioButton>
-        </div>
-      </StudioSection>}
-      {s && <StudioSection title="Medical SDK">
-        <div className="pm-stack" aria-busy={!!busy}>
-          <div className="pm-row"><Activity size={20} className="pm-icon"/>
-            <StudioBadge tone={s.update?'accent':s.installed?'success':'neutral'}>
-              {s.update?'Update available':s.installed?'Installed':s.cached?'Downloaded':'Not installed'}
-            </StudioBadge>
-            <span>{s.target}</span>
+      {error && <StudioAlert tone="danger" title={t('Plugin operation failed')}>{error}</StudioAlert>}
+      {s?.warning && <StudioAlert tone="warning" title={t('Check installation')}>{s.warning}</StudioAlert>}
+      {s && !s.plugins.length && <StudioEmptyState title={t('No plugins in the catalog yet.')}/>}
+      {s?.plugins.map(p => <StudioSection key={p.id} title={p.title}>
+        <div className="pm-stack" aria-busy={busy?.id === p.id}>
+          <div className="pm-row">
+            <Puzzle size={18} className="pm-icon"/>
+            <StatusBadge plugin={p} locale={locale}/>
+            {p.kind && <span>{t(p.kind === 'panel' ? 'HTML window' : 'Native code')}</span>}
+            {!p.listed && <span>{t('Not in the catalog')}</span>}
           </div>
-          <p>Explore the Anatomy Atlas, inspect medical volumes and review simulation timelines.</p>
+          {pickText(p.summary, locale) && <p>{pickText(p.summary, locale)}</p>}
           <dl>
-            <dt>Installed</dt><dd>{s.installed || '—'}</dd>
-            <dt>Running</dt><dd>{s.active || '—'}</dd>
-            <dt>Available</dt><dd>{s.latest || '—'} {s.size>0 && ' · '+(s.size/1048576).toFixed(1)+' MB'}</dd>
-            {s.source && <><dt>Source</dt><dd>{s.source}</dd></>}
+            <dt>{t('Installed version')}</dt><dd>{p.installed || '—'}</dd>
+            {p.kind === 'native' && <><dt>{t('Running')}</dt><dd>{p.active || '—'}</dd></>}
+            <dt>{t('Available')}</dt><dd>{p.latest || '—'}{p.size > 0 && ' · ' + (p.size / 1048576).toFixed(1) + ' MB'}</dd>
+            {p.requires.length > 0 && <><dt>{t('Requires')}</dt><dd>{p.requires.map(id => s.plugins.find(o => o.id === id)?.title ?? id).join(', ')}</dd></>}
+            {p.installed && <><dt>{t('Windows')}</dt><dd>{windowList(p, s, locale)}</dd></>}
           </dl>
-          {s.warning && <StudioAlert tone="warning" title="Check installation">{s.warning}</StudioAlert>}
-          {!s.latest && !s.warning && <StudioAlert>No compatible release for this platform.</StudioAlert>}
-          {restart && <StudioAlert tone="warning" title="Restart required">Restart Studio and any running MCP servers to apply the change.</StudioAlert>}
-          {confirm ? <StudioAlert tone="warning" title="Remove Medical SDK?">
-            All projects will lose access after restart. Project files and downloaded archives will be kept.
+          {p.warning && <StudioAlert tone="warning" title={t('Check installation')}>{p.warning}</StudioAlert>}
+          {!p.available && !p.installed && <StudioAlert>{t('Not available for this platform')} ({s.target})</StudioAlert>}
+          {p.restart && <StudioAlert tone="warning" title={t('Restart required')}>{t('Restart Studio and any running MCP servers to apply the change.')}</StudioAlert>}
+          {confirm === p.id ? <StudioAlert tone="warning" title={t('Remove') + ' ' + p.title + '?'}>
+            {t('Project files are kept.')}
             <div className="pm-row pm-confirm">
-              <StudioButton onClick={()=>setConfirm(false)}>Cancel</StudioButton>
-              <StudioButton variant="danger" onClick={()=>run('remove')}>Confirm removal</StudioButton>
+              <StudioButton onClick={() => setConfirm('')}>{t('Cancel')}</StudioButton>
+              <StudioButton variant="danger" onClick={() => run('remove', p.id)}>{t('Confirm removal')}</StudioButton>
             </div>
           </StudioAlert> : <div className="pm-row">
-            {s.latest && (!s.installed || s.update) && <>
-              <StudioButton disabled={!!busy} variant="primary" onClick={()=>run(s.update?'update':'install')}>
-                {s.update?'Update to '+s.latest:s.cached?'Install':'Download and install'}
-              </StudioButton>
-              {!s.cached && <StudioButton disabled={!!busy} onClick={()=>run('download')}><Download size={14}/>Download</StudioButton>}
-            </>}
-            {s.installed && <StudioButton disabled={!!busy} onClick={()=>setConfirm(true)}><Trash2 size={14}/>Remove</StudioButton>}
+            {p.available && !p.installed && <StudioButton disabled={!!busy || !nativeConnected()} variant="primary" onClick={() => run('install', p.id)}>
+              <Download size={14}/>{t('Install')}</StudioButton>}
+            {p.update && <StudioButton disabled={!!busy} variant="primary" onClick={() => run('update', p.id)}>
+              {(locale === 'ru' ? 'Обновить до ' : 'Update to ') + p.latest}</StudioButton>}
+            {p.installed && <StudioButton disabled={!!busy} onClick={() => setConfirm(p.id)}><Trash2 size={14}/>{t('Remove')}</StudioButton>}
+            {p.repository && <a className="pm-link" href={p.repository} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{t('Website')}</a>}
           </div>}
-          <small>Educational use only. This plugin runs native code.</small>
+          {pickText(p.note, locale) && <small>{pickText(p.note, locale)}</small>}
         </div>
-      </StudioSection>}
+      </StudioSection>)}
+      {s?.source && <small>{t('Source')}: {s.source} · {s.target}</small>}
     </div>
   </StudioPanel>;
+}
+
+function StatusBadge({ plugin: p, locale }: { plugin: StudioCatalogPlugin; locale: StudioLocale }) {
+  const [tone, text] = p.restart ? ['accent', 'Restart required'] as const : p.update ? ['accent', 'Update available'] as const :
+    p.installed ? ['success', 'Installed'] as const : p.available ? ['neutral', 'Not installed'] as const : ['neutral', 'Not available for this platform'] as const;
+  return <StudioBadge tone={tone}>{tr(locale, text)}</StudioBadge>;
+}
+
+function windowList(p: StudioCatalogPlugin, s: Status, locale: StudioLocale) {
+  const own = s.windows.filter(w => w.plugin === p.id).map(w => w.titles?.[locale] || w.title);
+  const extended = (CONTRIBUTES[p.id] ?? []).map(id => STUDIO_PANEL_TITLES[id]);
+  const window = tr(locale, 'Window');
+  const parts = [
+    ...own.map(title => window + ' → ' + title),
+    ...(extended.length ? [(locale === 'ru' ? 'Дополняет: ' : 'Extends: ') + extended.join(', ')] : []),
+  ];
+  return parts.length ? <span className="pm-windows"><AppWindow size={13}/>{parts.join(' · ')}</span> : '—';
+}
+
+function installedMessage(p: StudioCatalogPlugin, s: Status, locale: StudioLocale) {
+  const own = s.windows.filter(w => w.plugin === p.id).map(w => w.titles?.[locale] || w.title);
+  const name = p.title + (locale === 'ru' ? ' установлен.' : ' installed.');
+  if (p.restart) return name + ' ' + tr(locale, 'Restart Studio and any running MCP servers to apply the change.');
+  if (!own.length) return name;
+  return name + (locale === 'ru' ? ' Откройте его в меню Окно → ' : ' Open it from Window → ') + own.join(', ') + '.';
 }

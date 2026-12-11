@@ -1,0 +1,449 @@
+"""Per-user Studio plugins from the package catalog (AIVERSE-PACKAGES index.json, the same list as the site).
+
+Only trusted host configuration selects a catalog: AIVERSE_STUDIO_PLUGIN_CATALOG (HTTPS URL or absolute
+path), otherwise the catalog the package tool uses. No URL, path or archive member comes from a project
+or from the web UI: the UI sends one of the fixed actions and a plugin id that must be in the catalog.
+
+Package layouts (each archive holds one top folder named after the plugin id):
+  aiverse-panel-1   <id>/panel.json + <id>/panel.html (+ optional extra windows, each with its sha256).
+                    Pure HTML window, no native code. Active right after installation.
+  native            <id>/plugin.json with a "files" map of SHA-256 digests (Medical SDK, Hospital SDK).
+                    Loaded by the native host at start, so a restart applies the change.
+"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import ssl
+import stat
+import sys
+import tempfile
+from urllib.parse import urljoin
+import zipfile
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "pkg"))
+import aiverse_pkg as pkg
+
+ACTIONS = ("status", "refresh", "install", "update", "remove")
+TARGET = platform.system().lower() + "-" + platform.machine().lower()
+PANEL_ABIS = ("aiverse-panel-1",)
+NATIVE_ABIS = ("aiverse-medical-1", "aiverse-studio-1")
+ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
+FILE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+WINDOW_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+MANIFEST_LIMIT = 64 << 10
+PANEL_LIMIT = 64 << 20
+NATIVE_LIMIT = 256 << 20
+ARCHIVE_LIMIT = 300 << 20
+
+
+def home():
+    override = os.environ.get("AIVERSE_STUDIO_PLUGIN_HOME")
+    if override is not None:
+        path = Path(override)
+        if not path.is_absolute():
+            raise ValueError("Plugin home must be absolute")
+        return path
+    base = Path(os.environ["LOCALAPPDATA"]) / "AIVERSE" if os.name == "nt" else Path.home() / ".aiverse"
+    return base / "StudioPlugins"
+
+
+@contextlib.contextmanager
+def exclusive(root):
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".manager.lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("Plugin Manager is busy. Retry shortly.") from exc
+        yield
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+# ------------------------------------------------------------------ catalog
+
+def build_for(entry):
+    """The build this machine can run: a portable HTML panel or a native build for this target."""
+    for build in entry.get("builds") or []:
+        if build.get("target") in PANEL_ABIS:
+            return build, "panel"
+    for build in entry.get("builds") or []:
+        if build.get("target") == TARGET:
+            return build, "native"
+    return None, ""
+
+
+def valid_build(build):
+    pkg.parse_version(build["version"])
+    if (not SHA_RE.fullmatch(build["sha256"]) or not FILE_RE.fullmatch(build["archive"])
+            or not build["archive"].endswith(".zip") or not 0 < build["size"] <= ARCHIVE_LIMIT):
+        raise ValueError("Invalid plugin release")
+
+
+def catalog_source():
+    return os.environ.get("AIVERSE_STUDIO_PLUGIN_CATALOG") or pkg.index_source()
+
+
+def read_catalog(root, refresh):
+    """Returns (plugins by id, source label, archive URL resolver, warning)."""
+    source = catalog_source()
+    local = "://" not in source
+    if local and not Path(source).is_absolute():
+        raise ValueError("Use an HTTPS catalog or an absolute catalog path")
+    if not local and not source.startswith("https://"):
+        raise ValueError("Use an HTTPS catalog or an absolute catalog path")
+    saved = root / ".downloads" / ("catalog-" + digest(source.encode())[:16] + ".json")
+    warning = ""
+    if local or refresh:
+        index = json.loads(pkg.fetch_bytes(source))
+        if not local:
+            pkg.write_json(saved, index)
+    elif saved.is_file():
+        index = json.loads(saved.read_bytes())
+    elif source == pkg.DEFAULT_INDEX:
+        index = json.loads((HERE / "catalog.json").read_bytes())
+    else:
+        index, warning = {"plugins": []}, "Check for updates to read the plugin catalog."
+    plugins = {}
+    for entry in index.get("plugins") or []:
+        try:
+            if not ID_RE.fullmatch(entry["id"]) or not isinstance(entry.get("title"), str):
+                raise ValueError("Invalid plugin entry")
+            build, kind = build_for(entry)
+            if build:
+                valid_build(build)
+            requires = [r for r in entry.get("requires") or [] if isinstance(r, str) and ID_RE.fullmatch(r)]
+            plugins[entry["id"]] = dict(entry, requires=requires, build=build, kind=kind)
+        except (KeyError, TypeError, ValueError, pkg.PkgError):
+            warning = "Some catalog entries were skipped as invalid."
+
+    def archive_url(build):
+        url = build.get("url", "")
+        if local:
+            return str(Path(source).parent / build["archive"])
+        if url.startswith("https://"):
+            return url
+        return urljoin(source, build["archive"])
+    label = (str(Path(source).parent) if local else
+             "GitHub · " + pkg.CATALOG_REPO if source == pkg.DEFAULT_INDEX else source.split("/")[2])
+    return plugins, label, archive_url, warning
+
+
+# ------------------------------------------------------------------ installed packages
+
+def panel_windows(info):
+    windows = info.get("windows")
+    if windows is None:
+        return [dict(id="main", title=info["title"], file="panel.html", sha256=info["sha256"])]
+    out = []
+    for window in windows:
+        if (not WINDOW_RE.fullmatch(window["id"]) or not FILE_RE.fullmatch(window["file"])
+                or not window["file"].endswith(".html") or not SHA_RE.fullmatch(window["sha256"])
+                or not isinstance(window["title"], str)):
+            raise ValueError("Invalid window in panel.json")
+        out.append(window)
+    if not out or len({w["id"] for w in out}) != len(out) or len({w["file"] for w in out}) != len(out):
+        raise ValueError("Invalid windows in panel.json")
+    return out
+
+
+def read_manifest(directory):
+    """(kind, manifest, {owned file: (sha256, limit)}) of an installed or staged package."""
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Unexpected installation path")
+    for name, kind in (("panel.json", "panel"), ("plugin.json", "native")):
+        manifest = directory / name
+        if manifest.is_symlink() or not manifest.exists():
+            continue
+        if not manifest.is_file() or manifest.stat().st_size > MANIFEST_LIMIT:
+            raise ValueError("Invalid " + name)
+        info = json.loads(manifest.read_bytes())
+        if info.get("id") != directory.name.removesuffix(".previous"):
+            raise ValueError("Package id and folder differ")
+        pkg.parse_version(info["version"])
+        if kind == "panel":
+            if info.get("abi") not in PANEL_ABIS or not isinstance(info.get("title"), str):
+                raise ValueError("Incompatible panel package")
+            files = {w["file"]: (w["sha256"], PANEL_LIMIT) for w in panel_windows(info)}
+        else:
+            if info.get("abi") not in NATIVE_ABIS or not isinstance(info.get("files"), dict):
+                raise ValueError("Incompatible native package")
+            if info.get("target", TARGET) != TARGET:
+                raise ValueError("Package built for " + str(info.get("target")))
+            files = {}
+            for file, sha in info["files"].items():
+                if not FILE_RE.fullmatch(file) or file in ("plugin.json", "panel.json") or not SHA_RE.fullmatch(sha):
+                    raise ValueError("Invalid file list")
+                files[file] = (sha, NATIVE_LIMIT)
+        return kind, info, files
+    raise ValueError("Missing package manifest")
+
+
+def verify(directory):
+    kind, info, files = read_manifest(directory)
+    for name, (sha, limit) in files.items():
+        file = directory / name
+        if file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= limit:
+            raise ValueError("Invalid " + name)
+        if pkg.sha256_file(file) != sha:
+            raise ValueError("Checksum mismatch for " + name)
+    return kind, info, files
+
+
+def owned_names(directory):
+    kind, _, files = read_manifest(directory)
+    return {*files, "panel.json" if kind == "panel" else "plugin.json"}
+
+
+def check_owned(directory):
+    # Never recursively delete a user-controlled directory or unrelated files.
+    names = owned_names(directory)
+    if any(f.name not in names or f.is_symlink() or not f.is_file() for f in directory.iterdir()):
+        raise ValueError("Unrecognized files in " + directory.name)
+    return names
+
+
+def retire(directory):
+    """Move a package out of the plugin folder, then delete only its own files."""
+    names = check_owned(directory)
+    with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
+        moved = Path(temp) / directory.name
+        directory.rename(moved)
+        for name in names:
+            (moved / name).unlink(missing_ok=True)
+        moved.rmdir()
+
+
+def installed_packages(root):
+    out = {}
+    if not root.is_dir():
+        return out
+    for directory in sorted(root.iterdir()):
+        if not ID_RE.fullmatch(directory.name) or not directory.is_dir():
+            continue
+        try:
+            kind, info, _ = read_manifest(directory)
+            requires = [r["id"] if isinstance(r, dict) else r for r in info.get("requires") or []]
+            out[directory.name] = dict(kind=kind, version=info["version"], title=info.get("title", directory.name),
+                                       requires=[r for r in requires if isinstance(r, str)], warning="")
+        except Exception as error:  # damaged package: report it, keep the rest working
+            out[directory.name] = dict(kind="", version="unknown", title=directory.name, requires=[], warning=str(error))
+    return out
+
+
+def recover(root):
+    """Finish or roll back an update that stopped between the two renames."""
+    if not root.is_dir():
+        return
+    for backup in root.glob("*.previous"):
+        target = root / backup.name[:-len(".previous")]
+        if not ID_RE.fullmatch(target.name):
+            continue
+        check_owned(backup)
+        if target.exists():
+            verify(target)
+            retire(backup)
+        else:
+            verify(backup)
+            backup.rename(target)
+
+
+# ------------------------------------------------------------------ install
+
+def stage_archive(archive, plugin_id, stage):
+    """Extract only the manifest and the files it lists, after size and digest checks."""
+    with zipfile.ZipFile(archive) as z:
+        members = {i.filename: i for i in z.infolist() if not i.is_dir()}
+        prefix = plugin_id + "/"
+        for name in ("panel.json", "plugin.json"):
+            item = members.get(prefix + name)
+            if item:
+                if not 0 < item.file_size <= MANIFEST_LIMIT:
+                    raise ValueError("Invalid package size")
+                (stage / name).write_bytes(z.read(item))
+        kind, info, files = read_manifest(stage)
+        for name, (sha, limit) in files.items():
+            item = members.get(prefix + name)
+            if item is None or not 0 < item.file_size <= limit:
+                raise ValueError("Invalid package file " + name)
+            data = z.read(item)
+            if digest(data) != sha:
+                raise ValueError("Checksum mismatch for " + name)
+            (stage / name).write_bytes(data)
+            if name.endswith(".module"):
+                (stage / name).chmod(stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+    return kind, info
+
+
+def place(root, plugin_id, stage, version):
+    target = root / plugin_id
+    if target.is_symlink():
+        raise ValueError("Unexpected link in installation")
+    if not target.exists():
+        stage.rename(target)
+        return
+    check_owned(target)
+    backup = root / (plugin_id + ".previous")
+    if backup.exists() or backup.is_symlink():
+        raise ValueError("Previous installation needs recovery")
+    target.rename(backup)
+    try:
+        stage.rename(target)
+    except BaseException:
+        backup.rename(target)
+        raise
+    retire(backup)
+
+
+def install(root, catalog, archive_url, plugin_id, chain=()):
+    entry = catalog.get(plugin_id)
+    if entry is None:
+        raise ValueError("Unknown plugin " + plugin_id)
+    if plugin_id in chain:
+        raise ValueError("Circular plugin requirement")
+    build = entry["build"]
+    if not build:
+        raise ValueError(entry["title"] + " has no build for " + TARGET)
+    installed = installed_packages(root)
+    for required in entry["requires"]:
+        if required not in installed:
+            install(root, catalog, archive_url, required, chain + (plugin_id,))
+    current = installed.get(plugin_id)
+    if current and current["version"] != "unknown" and pkg.parse_version(current["version"]) >= pkg.parse_version(build["version"]):
+        return
+    cache = root / ".downloads"
+    archive = cache / (build["sha256"] + ".zip")
+    if not (archive.is_file() and archive.stat().st_size == build["size"] and pkg.sha256_file(archive) == build["sha256"]):
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            staged = Path(temp) / "download.zip"
+            pkg.download(archive_url(build), staged, build["sha256"], build["size"], lambda _: None)
+            if staged.stat().st_size != build["size"]:
+                raise ValueError("Unexpected download size")
+            staged.replace(archive)
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        stage = Path(temp) / plugin_id
+        stage.mkdir()
+        kind, info = stage_archive(archive, plugin_id, stage)
+        if info["version"] != build["version"]:
+            raise ValueError("Catalog and plugin versions differ")
+        if kind != entry["kind"]:
+            raise ValueError("Catalog and package types differ")
+        place(root, plugin_id, stage, info["version"])
+
+
+def remove(root, catalog, plugin_id):
+    target = root / plugin_id
+    if not target.exists():
+        raise ValueError("Not installed")
+    installed = installed_packages(root)
+    title = lambda pid: catalog.get(pid, {}).get("title") or installed[pid]["title"]
+    for other, item in installed.items():
+        needs = set(item["requires"]) | set(catalog.get(other, {}).get("requires", []))
+        if other != plugin_id and plugin_id in needs:
+            raise ValueError("Remove " + title(other) + " first. It requires " + title(plugin_id) + ".")
+    retire(target)
+
+
+# ------------------------------------------------------------------ status
+
+def text(value):
+    """Localized catalog text: {language: text} or a plain string."""
+    if isinstance(value, dict):
+        return {k: v for k, v in value.items() if isinstance(k, str) and isinstance(v, str)}
+    return {"en": value} if isinstance(value, str) else {}
+
+
+def status(root, refresh=False):
+    warning = ""
+    try:
+        catalog, source, _, warning = read_catalog(root, refresh)
+    except Exception as error:
+        if refresh:
+            raise
+        catalog, source, warning = {}, "", str(error)
+    installed = installed_packages(root)
+    plugins = []
+    for plugin_id in [*catalog, *(i for i in installed if i not in catalog)]:
+        entry = catalog.get(plugin_id, {})
+        local = installed.get(plugin_id)
+        build = entry.get("build")
+        version = local["version"] if local else ""
+        latest = build["version"] if build else ""
+        update = bool(local and build and version != "unknown"
+                      and pkg.parse_version(latest) > pkg.parse_version(version))
+        plugins.append(dict(
+            id=plugin_id, title=entry.get("title") or (local or {}).get("title", plugin_id),
+            summary=text(entry.get("summary")), note=text(entry.get("note")),
+            repository=entry.get("repository", "") if str(entry.get("repository", "")).startswith("https://") else "",
+            kind=(local or {}).get("kind") or entry.get("kind", ""), requires=entry.get("requires") or (local or {}).get("requires", []),
+            installed=version, latest=latest, size=build["size"] if build else 0, update=update,
+            available=bool(build), listed=plugin_id in catalog, warning=(local or {}).get("warning", "")))
+    if any((root / (p["id"] + ".previous")).exists() for p in plugins):
+        warning = "Interrupted update. Check for updates to recover."
+    return dict(target=TARGET, source=source, warning=warning, plugins=plugins)
+
+
+def manage(action, plugin_id=""):
+    if action not in ACTIONS:
+        raise ValueError("Unknown plugin action")
+    if action in ("install", "update", "remove") and not ID_RE.fullmatch(plugin_id or ""):
+        raise ValueError("Invalid plugin id")
+    root = home()
+    if action == "status":
+        return status(root)
+    recover(root)
+    if action == "refresh":
+        return status(root, refresh=True)
+    if action == "remove":
+        catalog = {}
+        with contextlib.suppress(Exception):
+            catalog = read_catalog(root, False)[0]
+        remove(root, catalog, plugin_id)
+        return status(root)
+    catalog, _, archive_url, _ = read_catalog(root, False)
+    if action == "update":
+        local = installed_packages(root).get(plugin_id)
+        build = catalog.get(plugin_id, {}).get("build")
+        if not local or not build or (local["version"] != "unknown"
+                                      and pkg.parse_version(build["version"]) <= pkg.parse_version(local["version"])):
+            raise ValueError("No newer compatible release")
+    elif plugin_id in installed_packages(root):
+        raise ValueError("Already installed")
+    root.mkdir(parents=True, exist_ok=True)
+    install(root, catalog, archive_url, plugin_id)
+    return status(root)
+
+
+if __name__ == "__main__":
+    try:
+        # Python.org macOS builds may have no CA bundle until Install Certificates runs.
+        if (sys.platform == "darwin" and not ssl.get_default_verify_paths().cafile
+                and Path("/etc/ssl/cert.pem").is_file()):
+            os.environ.setdefault("SSL_CERT_FILE", "/etc/ssl/cert.pem")
+        if len(sys.argv) not in (3, 4) or sys.argv[1] != "--json" or sys.argv[2] not in ACTIONS:
+            raise ValueError("Invalid plugin operation")
+        action, plugin = sys.argv[2], (sys.argv[3] if len(sys.argv) == 4 else "")
+        lock = contextlib.nullcontext() if action == "status" else exclusive(home())
+        with lock, contextlib.redirect_stdout(io.StringIO()):
+            result = manage(action, plugin)
+        print(json.dumps({"result": result}))
+    except Exception as error:
+        print(json.dumps({"error": str(error)}))
+        sys.exit(1)

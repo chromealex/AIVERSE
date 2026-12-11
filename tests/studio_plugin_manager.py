@@ -1,88 +1,147 @@
-"""Offline manager lifecycle, release selection and interrupted replacement."""
+"""Offline Studio plugin manager: whole catalog, HTML panels, native packages, dependencies, rollback."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
-from unittest.mock import patch
 import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/medical-sdk"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/studio-plugins"))
 import manager as m
-from manager import sdk, pkg
+from manager import pkg
 
 
-def fails(action):
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def fails(*args, text=""):
     try:
-        m.manage(action)
-    except (OSError, ValueError, pkg.PkgError):
+        m.manage(*args)
+    except (OSError, ValueError, pkg.PkgError) as error:
+        assert text in str(error), error
         return
-    raise AssertionError(action + " should fail")
+    raise AssertionError(str(args) + " should fail")
 
 
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
     home = base / "plugins"
-    index = base / "catalog.json"
-    target = home / sdk.ID
-    os.environ.update(AIVERSE_STUDIO_PLUGIN_HOME=str(home), AIVERSE_STUDIO_PLUGIN_CATALOG=str(index),
+    index_file = base / "index.json"
+    os.environ.update(AIVERSE_STUDIO_PLUGIN_HOME=str(home), AIVERSE_STUDIO_PLUGIN_CATALOG=str(index_file),
                       AIVERSE_PACKAGES_OFFLINE="1")
+    entries = {}
 
-    def publish(version, inner=None):
-        archive = base / ("plugin-" + version + ".zip")
-        data = {name: (name + version).encode() for name in sdk.FILES}
-        info = dict(id=sdk.ID, target=sdk.TARGET, abi=sdk.ABI, version=inner or version,
-                    files={name: sdk.digest(value) for name, value in data.items()})
+    def write_index():
+        index_file.write_text(json.dumps({"schema": 2, "plugins": list(entries.values())}))
+
+    def publish_panel(pid, version, html=b"<p>panel</p>", inner=None, extra=None):
+        archive = base / f"{pid}-{version}.zip"
+        info = dict(id=pid, title=pid.title(), version=inner or version, abi="aiverse-panel-1", sha256=sha(html))
         with zipfile.ZipFile(archive, "w") as z:
-            for name, value in data.items():
-                z.writestr(sdk.ID + "/" + name, value)
-            z.writestr(sdk.ID + "/plugin.json", json.dumps(info))
-        item = dict(version=version, size=archive.stat().st_size, archive=archive.name,
-                    sha256=pkg.sha256_file(archive))
-        catalog = dict(id=sdk.ID, abi=sdk.ABI, builds={sdk.TARGET: item})
-        index.write_text(json.dumps(catalog))
-        return catalog
+            z.writestr(pid + "/panel.json", json.dumps(info))
+            z.writestr(pid + "/panel.html", html)
+            for name, data in (extra or {}).items():
+                z.writestr(name, data)
+        entries[pid] = dict(id=pid, title=pid.title(), summary={"en": "Panel " + pid, "ru": "Панель"}, requires=[],
+                            builds=[dict(target="aiverse-panel-1", version=version, archive=archive.name,
+                                         size=archive.stat().st_size, sha256=pkg.sha256_file(archive))])
+        write_index()
 
-    first = publish("1.0.0")
-    assert not m.manage("status")["installed"] and not home.exists()
-    assert m.manage("download")["cached"] and not target.exists()
-    (base / "plugin-1.0.0.zip").unlink()
-    assert m.manage("install")["installed"] == "1.0.0"
-    fails("update")
-    publish("1.1.0", "1.0.0")
-    fails("update")
-    publish("1.1.0")
-    (base / "plugin-1.1.0.zip").write_bytes(b"damaged")
-    fails("update")
-    assert sdk.check(target)["version"] == "1.0.0"
-    newer = publish("1.1.0")
-    assert m.manage("refresh")["update"]
-    extra = target / "notes.txt"
-    extra.write_text("user file")
-    fails("update")
-    fails("remove")
-    assert extra.read_text() == "user file"
-    extra.unlink()
-    rename = Path.rename
+    def publish_native(pid, version, requires=(), abi="aiverse-studio-1"):
+        archive = base / f"{pid}-{version}.zip"
+        files = {"plugin.module": (pid + version).encode(), "panel.js": b"export function mount(){}", "panel.css": b""}
+        files["panel.css"] = b"/* css */"
+        info = dict(id=pid, version=version, abi=abi, requires=[{"id": r} for r in requires],
+                    files={k: sha(v) for k, v in files.items()})
+        with zipfile.ZipFile(archive, "w") as z:
+            for name, data in files.items():
+                z.writestr(pid + "/" + name, data)
+            z.writestr(pid + "/plugin.json", json.dumps(info))
+            z.writestr("package.py", "print('not extracted')")
+        entries[pid] = dict(id=pid, title=pid.title(), requires=list(requires),
+                            builds=[dict(target=m.TARGET, version=version, archive=archive.name,
+                                         size=archive.stat().st_size, sha256=pkg.sha256_file(archive))])
+        write_index()
 
-    def fail_stage(path, dest):
-        if dest == target and path.name == sdk.ID:
-            raise OSError("simulated rename failure")
-        return rename(path, dest)
+    # Every catalog plugin is listed, including ones without a build for this machine.
+    publish_panel("vision", "0.7.38", extra={"README.txt": b"ignored"})
+    publish_native("medical", "1.5.3", abi="aiverse-medical-1")
+    publish_native("hospital", "0.1.0", requires=["medical"])
+    entries["windows-only"] = dict(id="windows-only", title="Windows only", requires=[],
+                                   builds=[dict(target="windows-x86_64", version="1.0.0", archive="w.zip", size=1, sha256="0" * 64)])
+    write_index()
+    state = m.manage("status")
+    assert [p["id"] for p in state["plugins"]] == ["vision", "medical", "hospital", "windows-only"], state
+    assert not home.exists(), "status must not write"
+    by = {p["id"]: p for p in state["plugins"]}
+    assert by["vision"]["kind"] == "panel" and by["hospital"]["kind"] == "native" and not by["windows-only"]["available"]
+    assert by["vision"]["summary"]["ru"] == "Панель"
 
-    with patch.object(Path, "rename", fail_stage):
-        fails("update")
-    assert sdk.check(target)["version"] == "1.0.0"
-    target.rename(home / (sdk.ID + ".previous"))
-    assert m.manage("refresh")["installed"] == "1.0.0"
-    assert m.manage("update")["installed"] == "1.1.0"
-    index.write_text(json.dumps(first))
-    fails("update")
-    assert not m.manage("status")["update"]
-    assert not m.manage("remove")["installed"] and not target.exists()
-    rows = [dict(tag_name=tag, draft=False, prerelease=preview) for tag, preview in
-            [("v9.0.0", False), ("plugin-medical-sdk-v1.2.0", True), ("plugin-medical-sdk-v1.1.0", False)]]
-    with patch.object(pkg, "fetch_bytes", side_effect=[json.dumps(rows), json.dumps(newer)]) as fetch:
-        assert m.github_catalog(first) == newer
-        assert fetch.call_args.args == (m.RELEASES + "1.1.0/catalog.json",)
-    print("PASS download, offline install, checksums, rollback, crash recovery, update, downgrade refusal, removal, GitHub tags")
+    # HTML panel: only the listed files are extracted.
+    by = {p["id"]: p for p in m.manage("install", "vision")["plugins"]}
+    assert by["vision"]["installed"] == "0.7.38"
+    assert sorted(f.name for f in (home / "vision").iterdir()) == ["panel.html", "panel.json"]
+    fails("install", "vision", text="Already installed")
+    fails("install", "windows-only", text="no build")
+    fails("install", "../evil", text="Invalid plugin id")
+    fails("install", "missing", text="Unknown plugin")
+    fails("bogus", text="Unknown plugin action")
+
+    # A native package installs its requirement first.
+    by = {p["id"]: p for p in m.manage("install", "hospital")["plugins"]}
+    assert by["hospital"]["installed"] == "0.1.0" and by["medical"]["installed"] == "1.5.3"
+    assert os.access(home / "hospital" / "plugin.module", os.X_OK)
+    assert not (home / "hospital" / "package.py").exists()
+    fails("remove", "medical", text="Remove Hospital first")
+
+    # Update: wrong inner version and damaged archives leave the installed version in place.
+    fails("update", "vision", text="No newer")
+    publish_panel("vision", "0.8.0", html=b"<p>new</p>", inner="0.7.38")
+    fails("update", "vision", text="versions differ")
+    publish_panel("vision", "0.8.0", html=b"<p>new</p>")
+    (base / "vision-0.8.0.zip").write_bytes(b"damaged")
+    fails("update", "vision")
+    assert json.loads((home / "vision/panel.json").read_text())["version"] == "0.7.38"
+    publish_panel("vision", "0.8.0", html=b"<p>new</p>")
+    assert {p["id"]: p for p in m.manage("refresh")["plugins"]}["vision"]["update"]
+    assert {p["id"]: p for p in m.manage("update", "vision")["plugins"]}["vision"]["installed"] == "0.8.0"
+    assert (home / "vision/panel.html").read_bytes() == b"<p>new</p>"
+
+    # A tampered panel fails verification and blocks nothing else.
+    (home / "vision/panel.html").write_bytes(b"<script>tampered</script>")
+    try:
+        m.verify(home / "vision")
+        raise AssertionError("tampered panel accepted")
+    except ValueError as error:
+        assert "Checksum" in str(error)
+
+    # Interrupted update: the backup is restored when the new folder is missing.
+    (home / "vision").rename(home / "vision.previous")
+    (home / "vision.previous/panel.html").write_bytes(b"<p>new</p>")
+    assert m.manage("status")["warning"].startswith("Interrupted")
+    m.manage("refresh")
+    assert (home / "vision/panel.html").read_bytes() == b"<p>new</p>" and not (home / "vision.previous").exists()
+
+    # Foreign files block removal; removal deletes only the package's own files.
+    (home / "vision/notes.txt").write_text("mine")
+    fails("remove", "vision", text="Unrecognized")
+    (home / "vision/notes.txt").unlink()
+    m.manage("remove", "hospital")
+    m.manage("remove", "medical")
+    m.manage("remove", "vision")
+    assert not any(p.name in ("vision", "medical", "hospital") for p in home.iterdir())
+    assert all(not p["installed"] for p in m.manage("status")["plugins"])
+    fails("remove", "vision", text="Not installed")
+
+    # A relative catalog path is refused.
+    os.environ["AIVERSE_STUDIO_PLUGIN_CATALOG"] = "index.json"
+    assert "absolute" in m.manage("status")["warning"]
+
+# The bundled catalog matches the site index layout and lists every plugin.
+bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text())
+ids = [p["id"] for p in bundled["plugins"]]
+assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
+assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])
+print("PASS studio plugin manager: catalog listing, panel and native install, dependencies, update, rollback, removal")

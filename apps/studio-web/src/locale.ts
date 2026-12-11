@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react';
+
+/** Studio interface language. One setting for every Studio window and every plugin window. */
+export type StudioLocale = 'en' | 'ru';
+export const STUDIO_LOCALES: ReadonlyArray<{ id: StudioLocale; label: string }> = [
+  { id: 'en', label: 'English' },
+  { id: 'ru', label: 'Русский' },
+];
+const KEY = 'aiverse.studio.locale';
+const EVENT = 'aiverse:locale-change';
+
+export function isLocale(value: unknown): value is StudioLocale {
+  return value === 'en' || value === 'ru';
+}
+
+export function readLocale(): StudioLocale {
+  try {
+    const stored = window.localStorage.getItem(KEY);
+    return isLocale(stored) ? stored : 'en';
+  } catch { return 'en'; }
+}
+
+export function saveLocale(locale: StudioLocale): void {
+  try { window.localStorage.setItem(KEY, locale); } catch { /* private mode: this window only */ }
+  document.documentElement.lang = locale;
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: locale }));
+}
+
+/** Calls back when this window or another Studio window (same origin, `storage` event) changes the language. */
+export function observeLocale(callback: (locale: StudioLocale) => void): () => void {
+  const local = (event: Event) => { const value = (event as CustomEvent).detail; if (isLocale(value)) callback(value); };
+  const other = (event: StorageEvent) => { if (event.key === KEY) { const value = readLocale(); document.documentElement.lang = value; callback(value); } };
+  window.addEventListener(EVENT, local);
+  window.addEventListener('storage', other);
+  return () => { window.removeEventListener(EVENT, local); window.removeEventListener('storage', other); };
+}
+
+export function useLocale(): StudioLocale {
+  const [locale, setLocale] = useState(readLocale);
+  useEffect(() => observeLocale(setLocale), []);
+  return locale;
+}
+
+/** Catalog text keyed by language: the Studio language, then English, then any. */
+export function pickText(texts: Record<string, string> | undefined, locale: StudioLocale, fallback = ''): string {
+  if (!texts) return fallback;
+  return texts[locale] || texts.en || Object.values(texts)[0] || fallback;
+}
+
+/** Plugin locale protocol (aiverse-panel-1 windows, see docs/handoff/studio-html5/plugin-windows.md):
+ * the panel posts {type:'aiverse:get-locale'} to its parent; Studio answers {type:'aiverse:locale', locale}
+ * and sends the same message again on every change. A panel that gets no answer uses 'en'. */
+export const LOCALE_REQUEST = 'aiverse:get-locale';
+export const LOCALE_MESSAGE = 'aiverse:locale';
+export function localeMessage(locale: StudioLocale) { return { type: LOCALE_MESSAGE, locale } as const; }
+export function isLocaleRequest(data: unknown): boolean {
+  return !!data && typeof data === 'object' && (data as { type?: unknown }).type === LOCALE_REQUEST;
+}
+
+type Strings = Record<string, string>;
+/** Shell strings. Missing Russian entries fall back to English. */
+const RU: Strings = {
+  'File': 'Файл', 'Edit': 'Правка', 'Window': 'Окно',
+  'Project Hub…': 'Центр проектов…', 'Open Project…': 'Открыть проект…', 'New / Open Map…': 'Создать / открыть карту…',
+  'Save': 'Сохранить', 'Save As…': 'Сохранить как…', 'Undo': 'Отменить', 'Redo': 'Повторить',
+  'Duplicate': 'Дублировать', 'Delete': 'Удалить', 'Frame Selected': 'Показать выделенное', 'Frame All': 'Показать всё',
+  'Align': 'Выравнивание', 'Preferences…': 'Настройки…', 'Find Window…': 'Найти окно…', 'Appearance': 'Оформление',
+  'Light theme': 'Светлая тема', 'Dark theme': 'Тёмная тема', 'Workspaces': 'Рабочие области',
+  'Command Palette…': 'Палитра команд…', 'Welcome Tour…': 'Знакомство со Studio…', 'Language': 'Язык',
+  'Plugins': 'Плагины', 'Plugin Manager': 'Менеджер плагинов',
+  'Editor settings': 'Настройки редактора', 'UI scale': 'Масштаб интерфейса', 'Reset scale to 100%': 'Сбросить масштаб до 100%',
+  'Search or run…': 'Поиск и команды…',
+  // Plugin Manager
+  'Installed for this user across all projects': 'Устанавливаются для пользователя во все проекты',
+  'Desktop Studio required': 'Нужна настольная Studio',
+  'Open this panel in the desktop app to manage plugins.': 'Откройте эту панель в настольном приложении, чтобы управлять плагинами.',
+  'Check for updates': 'Проверить обновления', 'Reload': 'Обновить',
+  'Reading plugins…': 'Читаю плагины…', 'Checking the catalog…': 'Проверяю каталог…', 'Installing…': 'Устанавливаю…',
+  'Updating…': 'Обновляю…', 'Removing…': 'Удаляю…', 'Plugin operation failed': 'Операция с плагином не удалась',
+  'Install': 'Установить', 'Remove': 'Удалить', 'Cancel': 'Отмена', 'Confirm removal': 'Подтвердить удаление',
+  'Installed': 'Установлен', 'Not installed': 'Не установлен', 'Update available': 'Есть обновление',
+  'Restart required': 'Нужен перезапуск', 'Not available for this platform': 'Нет сборки для этой платформы',
+  'Installed version': 'Установлена', 'Running': 'Запущена', 'Available': 'Доступна', 'Source': 'Источник', 'Requires': 'Требует',
+  'Windows': 'Окна', 'HTML window': 'HTML-окно', 'Native code': 'Нативный код',
+  'Restart Studio and any running MCP servers to apply the change.': 'Перезапустите Studio и запущенные MCP-серверы, чтобы применить изменения.',
+  'Project files are kept.': 'Файлы проектов сохранятся.',
+  'Not in the catalog': 'Нет в каталоге', 'Check installation': 'Проверьте установку',
+  'No plugins in the catalog yet.': 'В каталоге пока нет плагинов.', 'No newer releases found.': 'Новых версий нет.',
+  'Open': 'Открыть', 'Website': 'Сайт',
+  // Plugin windows
+  'Loading plugin…': 'Загружаю плагин…', 'Plugin window unavailable': 'Окно плагина недоступно',
+  'Open a project first': 'Сначала откройте проект',
+};
+
+export function tr(locale: StudioLocale, text: string): string {
+  return locale === 'ru' ? RU[text] ?? text : text;
+}

@@ -15,3 +15,5 @@
 .plugin-manager dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; padding: 12px; background: var(--au-canvas); border-radius: 6px; }
 .plugin-manager dd { margin: 0; font-variant-numeric: tabular-nums; }
 .plugin-manager dt, .plugin-manager small, .plugin-manager .pm-row > span:not(.au-badge) { color: var(--au-text-muted); }
+.plugin-manager .pm-link { display: inline-flex; align-items: center; gap: 6px; color: var(--au-accent); }
+.plugin-manager .pm-windows { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }

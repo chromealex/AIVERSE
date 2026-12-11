@@ -6,7 +6,7 @@ import { menuShortcut, shortcutKey } from './keyboard';
 import { ChevronDown, Search, Settings2 } from 'lucide-react';
 import { invoke, nativeConnected, nativeWindowAction, nativeWindowResize, onNativeEvent } from './bridge';
 import {
-  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
+  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
 } from './nestedDock';
 import {
   WORKSPACES, WORKSPACE_INFO, readActiveWorkspace, readWorkspaceDock, saveActiveWorkspace,
@@ -51,8 +51,7 @@ const broadcast = (event: string, payload: unknown) =>
   void invoke('studio.windowBroadcast', { event, payload }).catch(console.warn);
 /** Tell every other Studio window that this one now shows `panel`. */
 const announceTaken = (panel: StudioPanel) => broadcast('ui.panelTaken', { panel, by: WINDOW_KEY });
-const knownPanel = (value: unknown): value is StudioPanel =>
-  typeof value === 'string' && (STUDIO_PANELS as readonly string[]).includes(value);
+const knownPanel = (value: unknown): value is StudioPanel => isStudioPanel(value);
 const showPanelEvent = (panel: StudioPanel) =>
   window.dispatchEvent(new CustomEvent('studio:show-panel', { detail: panel }));
 
@@ -60,6 +59,17 @@ function hierarchyRows(nodes: StudioEntity[], parentId?: string, depth = 0):
   Array<{ node: StudioEntity; depth: number }> {
   return nodes.filter(node => node.parentId === parentId)
     .flatMap(node => [{ node, depth }, ...hierarchyRows(nodes, node.id, depth + 1)]);
+}
+
+import { STUDIO_LOCALES, saveLocale, tr, useLocale, type StudioLocale } from './locale';
+import { setPluginWindowLocale, usePluginWindows } from './panels/pluginWindows';
+import type { StudioMenuItem } from './ui';
+
+/** Menu labels in the Studio language; labels without a translation stay in English. */
+function localizeMenus(menus: StudioMenu[], locale: StudioLocale): StudioMenu[] {
+  const item = (entry: StudioMenuItem): StudioMenuItem =>
+    ({ ...entry, label: tr(locale, entry.label), children: entry.children?.map(item) });
+  return menus.map(menu => ({ ...menu, label: tr(locale, menu.label), items: () => menu.items().map(item) }));
 }
 
 import { modes, accents, readAppearance, applyAppearance, saveAppearance, observeAppearance, type Appearance } from './theme/appearance';
@@ -70,6 +80,9 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
+  const locale = useLocale();
+  const pluginWindows = usePluginWindows();
+  useEffect(() => { document.documentElement.lang = locale; setPluginWindowLocale(locale); }, [locale]);
   const changeAppearance = (patch: Partial<Appearance>) => {
     const next = {...readAppearance(), ...patch};
     saveAppearance(next);
@@ -575,7 +588,7 @@ export default function App() {
     else if (floatOwner(floating, panel)) broadcast('ui.closePanel', { panel });
     else setDock(tree => panelStack(tree, panel) !== null ? closeTab(tree, panel) : tree);
   }), [workspace, switchWorkspace, floating]);
-  const menus: StudioMenu[] = [
+  const menus: StudioMenu[] = localizeMenus([
     { id: 'file', label: 'File', items: () => [
       { id: 'hub', label: 'Project Hub…', disabled: !connected || busy, onSelect: () => setHubOpen(true) },
       { id: 'open', label: 'Open Project…', shortcut: menuShortcut('O'), disabled: !connected || busy, onSelect: () => void openProject() },
@@ -614,8 +627,15 @@ export default function App() {
       return [
       { id: 'find-window', label: 'Find Window…', onSelect: () => setPalette('/ ') },
       { id: 'panel-plugin_manager', label: STUDIO_PANEL_TITLES.plugin_manager, onSelect: () => showPanel('plugin_manager') },
-      ...openPanels.filter(panel => panel !== 'plugin_manager').map(panel => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
-        onSelect: () => showPanel(panel) })),
+      // Every window of every installed plugin, open or not: installing a plugin is how it reaches this menu.
+      ...(pluginPanels().length ? [{ id: 'plugins-caption', label: 'Plugins', caption: true, separator: true, onSelect: () => {} },
+        ...pluginPanels().map(panel => {
+          const info = pluginWindows?.find(w => w.panel === panel);
+          return { id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel], checked: isOpen(panel),
+            disabled: !!info && !info.ready, onSelect: () => showPanel(panel) };
+        })] : []),
+      ...openPanels.filter(panel => panel !== 'plugin_manager').map((panel, i) => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
+        separator: i === 0 && pluginPanels().length > 0, onSelect: () => showPanel(panel) })),
       { id: 'appearance', label: 'Appearance', onSelect: () => {}, children: [
         ...modes.map(mode => ({id: mode, label: mode === 'light' ? 'Light theme' : 'Dark theme',
           checked: appearance.mode === mode, onSelect: () => changeAppearance({mode})})),
@@ -630,8 +650,10 @@ export default function App() {
         onSelect: () => { for (const item of floating) void invoke('studio.windowClose', { window: item.key }).catch(console.warn); } }] : []),
       { id: 'palette', label: 'Command Palette…', shortcut: menuShortcut('K'), onSelect: () => setPalette('') },
       { id: 'tour', label: 'Welcome Tour…', onSelect: () => setTourOpen(true) },
+      { id: 'language', label: 'Language', separator: true, onSelect: () => {}, children:
+        STUDIO_LOCALES.map(({ id, label }) => ({ id: 'lang-' + id, label, checked: locale === id, onSelect: () => saveLocale(id) })) },
     ]; } },
-  ];
+  ], locale);
 
   useEffect(() => {
     if (palette === null || !project) return;
@@ -651,7 +673,7 @@ export default function App() {
     for (const id of WORKSPACES) out.push({ id: 'ws:' + id, kind: 'workspace', title: WORKSPACE_INFO[id].title + ' workspace',
       hint: WORKSPACE_INFO[id].purpose, shortcut: menuShortcut(WORKSPACE_INFO[id].key), run: () => switchWorkspace(id) });
     // Same order as the Window menu (by title): an empty palette query keeps entry order for ties.
-    for (const panel of [...STUDIO_PANELS].sort((x, y) => STUDIO_PANEL_TITLES[x].localeCompare(STUDIO_PANEL_TITLES[y]))) out.push({ id: 'panel:' + panel, kind: 'window', title: STUDIO_PANEL_TITLES[panel],
+    for (const panel of [...STUDIO_PANELS, ...pluginPanels()].sort((x, y) => STUDIO_PANEL_TITLES[x].localeCompare(STUDIO_PANEL_TITLES[y]))) out.push({ id: 'panel:' + panel, kind: 'window', title: STUDIO_PANEL_TITLES[panel],
       hint: floatOwner(floating, panel) ? 'Floating window · focus' : panelStack(dock, panel) ? 'Open · focus' : 'Open in ' + WORKSPACE_INFO[workspace].title, run: () => showPanel(panel) });
     if (connected) for (const stack of dockStacks(dock)) if (stack.active) {
       const panel = stack.active;
@@ -668,7 +690,7 @@ export default function App() {
     return out;
     // menus are rebuilt each render from the same state listed here
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, paletteAssets, dock, floating, workspace, busy, connected, switchWorkspace]);
+  }, [snapshot, paletteAssets, dock, floating, workspace, busy, connected, switchWorkspace, locale, pluginWindows]);
 
   const [projectMenuStatus,setProjectMenuStatus]=useState('');
   const projectMenu=useLuaMenu(setSnapshot,showPanel,setProjectMenuStatus,setError);
@@ -719,7 +741,7 @@ export default function App() {
       <div className="header-drag-space"/>
       <WorkspaceTabs value={workspace} onChange={switchWorkspace}/>
       <button type="button" className="command-search-button" onClick={() => setPalette('')} aria-label={'Search or run a command (' + menuShortcut('K') + ')'}>
-        <Search size={13}/><span>Search or run…</span><kbd>{menuShortcut('K')}</kbd>
+        <Search size={13}/><span>{tr(locale, 'Search or run…')}</span><kbd>{menuShortcut('K')}</kbd>
       </button>
       <SceneLoadingStrip state={loading}/>
       <div className="title-actions">
@@ -735,12 +757,17 @@ export default function App() {
       </div>
     </header>
     {settingsOpen && <section ref={settingsRef} className="studio-editor-settings" aria-label="Editor settings">
-      <strong>Editor settings</strong>
-      <label>UI scale <output>{Math.round(uiScale * 100)}%</output>
+      <strong>{tr(locale, 'Editor settings')}</strong>
+      <label>{tr(locale, 'Language')}
+        <select value={locale} onChange={e => saveLocale(e.target.value as StudioLocale)}>
+          {STUDIO_LOCALES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+      <label>{tr(locale, 'UI scale')} <output>{Math.round(uiScale * 100)}%</output>
         <input type="range" min="75" max="200" step="5" value={Math.round(uiScale * 100)}
           onChange={e => setUiScale(Number(e.target.value) / 100)}/>
       </label>
-      <button type="button" onClick={() => setUiScale(1)}>Reset scale to 100%</button>
+      <button type="button" onClick={() => setUiScale(1)}>{tr(locale, 'Reset scale to 100%')}</button>
     </section>}
     {!connected && <div className="demo-banner"><span>Preview mode:</span> interface and edits
       are demonstrated locally. Native C++ Workspace and GPU renderer are not connected yet.</div>}

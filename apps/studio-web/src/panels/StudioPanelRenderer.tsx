@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { StudioEntity, StudioInspector, StudioSnapshot } from '../types';
 import { invoke } from '../bridge';
-import type { StudioPanel } from '../nestedDock';
+import { isPluginPanel, type StudioPanel } from '../nestedDock';
 import ViewportPlaceholder from '../components/ViewportPlaceholder';
 import MovementRoadTool from '../components/MovementRoadTool';
 import SceneToolbar from '../components/SceneToolbar';
@@ -82,6 +82,7 @@ import ProjectDataPanel from './generated/ProjectDataPanel';
 export type InspectorRecord = {kind:"block";key:string;index?:number} | {kind:"player";slot:number} | {kind:"wave"|"trigger";index:number} | {kind:"area"|"region"|"body";key:string};
 
 import PluginManagerPanel from './generated/PluginManagerPanel';
+import PluginWindowPanel from './PluginWindowPanel';
 
 export interface StudioPanelContext {
   snapshot: StudioSnapshot | null;
@@ -213,6 +214,7 @@ function ScenePanel({ctx}: {ctx: StudioPanelContext}) {
 
 export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactNode {
   const {snapshot,select,connected}=ctx;
+    if (isPluginPanel(panel)) return <PluginWindowPanel key={panel} panel={panel} projectPath={snapshot?.project.path ?? ''}/>;
     switch (panel) {
       case 'hierarchy':
         return ctx.playing ? <PlayHierarchy ctx={ctx}/> : <HierarchyPanel {...ctx}/>;
