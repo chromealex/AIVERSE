@@ -267,7 +267,7 @@ export interface StudioAssetResidency {
 }
 export type StudioMarkupPoint = [number,number];
 export type StudioMarkupTool = 'pen'|'rectangle'|'ellipse'|'arrow';
-export interface StudioMarkupStroke {tool:StudioMarkupTool;points:StudioMarkupPoint[]}
+export interface StudioMarkupStroke {tool:StudioMarkupTool;points:StudioMarkupPoint[];note?:string}
 export interface StudioMarkupDraft {epoch:string;serial:string;strokes:StudioMarkupStroke[];comment:string;redactions:[StudioMarkupPoint,StudioMarkupPoint][];terms:string}
 export interface StudioMarkupScope {expectedProject:string;expectedEpoch:string;lease:string;document?:StudioGraphDocumentScope}
 export interface StudioMarkupObjectField {component:string;field:string;kind:'integer'|'number'|'vec3';current:string}

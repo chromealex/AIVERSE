@@ -26,6 +26,7 @@
 #include "engine/platform/Platform.h"
 #include "apps/client/MarkupShortcutInput.h"
 #include "apps/client/MarkupDrawingInput.h"
+#include "apps/client/MarkupView.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
 #include "imgui.h"
 #include <array>
@@ -1461,24 +1462,38 @@ private:
         const ImVec2 area(std::max(1.f,areaMax.x-areaMin.x),std::max(1.f,areaMax.y-areaMin.y));
         const float scale=std::max(0.001f,std::min(area.x/float(key_.width),area.y/float(key_.height)));
         const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
-        const ImVec2 origin(areaMin.x+(area.x-size.x)*.5f,portrait?areaMin.y:areaMin.y+(area.y-size.y)*.5f);
+        const ImVec2 fitOrigin(areaMin.x+(area.x-size.x)*.5f,portrait?areaMin.y:areaMin.y+(area.y-size.y)*.5f);
+        // Frame zoom (wheel, pinch, middle/right or two-finger drag) magnifies the
+        // frozen image inside the same frame box; the game camera never moves.
+        const markup::ViewRect fit{fitOrigin.x,fitOrigin.y,size.x,size.y};
+        if(!(viewKey_==key_)){view_.reset();viewKey_=key_;}
+        if(auto v=drawing_.takeView()) {
+            if(v->zoom!=1.f)view_.zoomAt(fit,v->zoom,v->focusX,v->focusY);
+            if(v->panX!=0||v->panY!=0)view_.pan(fit,v->panX,v->panY);
+        }
+        const auto shown=view_.apply(fit);
+        const ImVec2 origin(float(shown.x),float(shown.y));
+        const ImVec2 fitSize=size;
+        const ImVec2 viewSize(float(shown.width),float(shown.height));
         auto* dl=ImGui::GetWindowDrawList();
-        dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+size.x,origin.y+size.y));
-        ImGui::SetCursorScreenPos(origin);
-        ImGui::Dummy(size);
+        dl->PushClipRect(fitOrigin,ImVec2(fitOrigin.x+fitSize.x,fitOrigin.y+fitSize.y),true);
+        dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+viewSize.x,origin.y+viewSize.y));
+        ImGui::SetCursorScreenPos(fitOrigin);
+        ImGui::Dummy(fitSize);
         const bool surfaceVisible=ImGui::IsItemVisible();
         const auto rectOf=[&](markup::Point a,markup::Point b) {
-            dl->AddRectFilled(ImVec2(origin.x+std::min(a.x,b.x)*size.x,origin.y+std::min(a.y,b.y)*size.y),
-                              ImVec2(origin.x+std::max(a.x,b.x)*size.x,origin.y+std::max(a.y,b.y)*size.y),IM_COL32(0,0,0,255));
+            dl->AddRectFilled(ImVec2(origin.x+std::min(a.x,b.x)*viewSize.x,origin.y+std::min(a.y,b.y)*viewSize.y),
+                              ImVec2(origin.x+std::max(a.x,b.x)*viewSize.x,origin.y+std::max(a.y,b.y)*viewSize.y),IM_COL32(0,0,0,255));
         };
         for(const auto& r:redactions_.rects())rectOf(r.a,r.b);
         if(redactStart_&&redactEnd_)rectOf(*redactStart_,*redactEnd_);
         if(!showPreview_) {
             int n=0;
-            for (const auto& s:session_.strokes()) stroke(dl,s,origin,size,++n);
-            if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size,n+1);
+            for (const auto& s:session_.strokes()) stroke(dl,s,origin,viewSize,++n);
+            if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,viewSize,n+1);
         }
-        dl->AddRect(ImVec2(origin.x-1.5f,origin.y-1.5f),ImVec2(origin.x+size.x+1.5f,origin.y+size.y+1.5f),
+        dl->PopClipRect();
+        dl->AddRect(ImVec2(fitOrigin.x-1.5f,fitOrigin.y-1.5f),ImVec2(fitOrigin.x+fitSize.x+1.5f,fitOrigin.y+fitSize.y+1.5f),
             showPreview_?IM_COL32(130,181,255,255):Accent,0,0,3.f);
         ImGui::End();
         ImGui::PopStyleVar(2);ImGui::PopStyleColor();
@@ -1513,7 +1528,7 @@ private:
                 ImGui::Dummy(ImVec2(r*2,h));ImGui::SameLine();
             };
             if(portrait) {
-                Glass g("##markup-notes",ImVec2(in.left+pad,origin.y+size.y+pad*.6f),ImVec2(0,0),occluders,
+                Glass g("##markup-notes",ImVec2(in.left+pad,fitOrigin.y+fitSize.y+pad*.6f),ImVec2(0,0),occluders,
                         ImVec2(display.x-in.left-in.right-2*pad,notesH-pad));
                 // Newest mark first, so the field for the mark just drawn is always visible.
                 for(std::size_t k=strokes.size();k-->0;){badge(k);noteField(k,-1);}
@@ -1525,8 +1540,10 @@ private:
                     if(!b)continue;
                     const auto& s=strokes[i];
                     const bool corner=s.tool==markup::Tool::Rectangle||s.tool==markup::Tool::Ellipse;
-                    const ImVec2 at=corner?ImVec2(origin.x+float(b->left)*size.x,origin.y+float(b->top)*size.y):
-                        ImVec2(origin.x+s.points.front().x*size.x,origin.y+s.points.front().y*size.y);
+                    const ImVec2 at=corner?ImVec2(origin.x+float(b->left)*viewSize.x,origin.y+float(b->top)*viewSize.y):
+                        ImVec2(origin.x+s.points.front().x*viewSize.x,origin.y+s.points.front().y*viewSize.y);
+                    // A mark zoomed out of view hides its tag until it is visible again.
+                    if(at.x<fitOrigin.x-1||at.y<fitOrigin.y-1||at.x>fitOrigin.x+fitSize.x+1||at.y>fitOrigin.y+fitSize.y+1)continue;
                     const float x=std::clamp(at.x+em*.9f,in.left+pad,display.x-in.right-pad-w-em);
                     const float y=std::max(in.top+ImGui::GetFrameHeight()*2+pad*2,at.y-em*.3f);
                     char id[40];std::snprintf(id,sizeof id,"##markup-note%zu",i);
@@ -1534,6 +1551,16 @@ private:
                     noteField(i,w);
                 }
             }
+        }
+        // Frame zoom level; tapping it fits the frame again. Narrow screens show it on the frame corner.
+        const auto zoomChip=[&] {
+            char zoom[40];std::snprintf(zoom,sizeof zoom,"%d%% \xC3\x97##markup-zoom",int(view_.zoom*100.f+.5f));
+            if(ImGui::SmallButton(zoom))view_.reset();
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("Frame zoom only; the game camera is unchanged. Click to fit.");
+        };
+        if(view_.zoomed()&&narrow) {
+            Glass g("##markup-zoom-chip",ImVec2(fitOrigin.x+pad*.5f,fitOrigin.y+pad*.5f),ImVec2(0,0),occluders);
+            zoomChip();
         }
         // 2) Status pill (top-left): mode, pause, tick, evidence chip.
         bool close=false;
@@ -1558,6 +1585,7 @@ private:
                 for(const auto& [text,on]:ev){dot(on?IM_COL32(111,220,154,255):IM_COL32(107,115,128,255));ImGui::TextUnformatted(text.c_str());}
                 ImGui::EndTooltip();
             }
+            if(view_.zoomed()&&!narrow){ImGui::SameLine(0,em);zoomChip();}
             if(showPreview_)ImGui::TextUnformatted("After image (read-only; marks and copy refer to before)");
         }
         // 3) Frame actions (top-right): refresh, before/after, agent panel, close.
@@ -1721,8 +1749,8 @@ private:
             textInput_=active;
         }
         drawing_.setOccluders(std::move(occluders));
-        applyDrawing(drawing_.surface(key_,{origin.x,origin.y,size.x,size.y},
-            !showPreview_&&!refreshRequested_&&!refreshShot_&&surfaceVisible));
+        applyDrawing(drawing_.surface(key_,shown,
+            !showPreview_&&!refreshRequested_&&!refreshShot_&&surfaceVisible,fit));
         if (close) leave();
     }
     void copyForAgent() {
@@ -1742,6 +1770,9 @@ private:
     Authority authority_;
     MarkupShortcutInput shortcuts_;
     MarkupDrawingInput drawing_;
+    // Zoom/pan of the frozen image only; reset for every new frame.
+    MarkupView view_;
+    markup::FrameKey viewKey_{};
     bool shortcutProfileLoaded_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
