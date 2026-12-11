@@ -34,6 +34,10 @@ description: Extend HTML5 Studio with dockable panels, project Lua widgets, inde
 
 Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Studio host and adds no runtime library.
 
+## Plugin contributions
+
+Menu items, menu overrides and window slots come from the contribution registry in `apps/studio-web/src/contributions.ts`, shared by built-in Studio UI and plugins. Contribute with an owner (`studio` or a plugin id) and keep the returned disposables; `disposeOwner` removes them all. Address built-in menu items by their stable path (`edit/dup`); treat those ids as public API. Place slots with `ExtensionSlot`. See docs/handoff/studio-html5/plugin-extensions.md for the design, trust levels and stages.
+
 ## Optional desktop plugins
 
 Use Window → Plugin Manager to install, update and remove any plugin of the package catalog (AIVERSE-PACKAGES index.json, the same list as the site). Read local versions using `studio_plugins_status`: `plugins[]` has `installed`, `active`, `latest`, `kind` and `restart`; `windows[]` lists what installed plugins add to the Window menu. HTML panel packages (aiverse-panel-1) are active right after installation. For native packages compare `installed` with `active` and restart Studio and MCP after changes. Plugin windows open from Window → Plugins, never from the manager. Plugin windows read the Studio language through the locale protocol in docs/handoff/studio-html5/plugin-windows.md. Keep install, update and confirmed removal in the desktop UI. Never select executable sources from project files. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-sdk-plugin.md for versioned release assets and isolated profiles.

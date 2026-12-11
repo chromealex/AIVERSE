@@ -2427,6 +2427,18 @@
         "id": "gamecore-no-user-scripts-unneeded"
       },
       "api_paths": []
+    },
+    "studio-plugin-extensions": {
+      "requires": [
+        "studio-plugin-manager"
+      ],
+      "roadmap": {
+        "system": "build",
+        "id": "studio-plugin-extensions"
+      },
+      "api_paths": [
+        "apps/studio-web/src/contributions.ts"
+      ]
     }
   },
   "claims": []

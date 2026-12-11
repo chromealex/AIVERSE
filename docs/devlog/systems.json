@@ -5372,6 +5372,15 @@
           "textEn": "Static models with glass and transparent materials open in the Studio scene, with the glass drawn over the opaque parts; checked on Mac with Metal."
         },
         {
+          "id": "studio-plugin-extensions",
+          "status": "in-progress",
+          "target": null,
+          "title": "Плагины, которые расширяют Studio",
+          "titleEn": "Plugins that extend Studio",
+          "text": "Плагины устанавливаются в Studio и добавляют окна, пункты меню, команды и разделы во встроенные окна, а также меняют или скрывают встроенные пункты. Плагины с полным доступом ставятся только из каталога или в режиме разработчика, остальные работают в песочнице.",
+          "textEn": "Plugins install into Studio and add windows, menu items, commands and sections in built-in windows, and change or hide built-in items. Plugins with full access install only from the catalog or in developer mode; the rest run in a sandbox."
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",

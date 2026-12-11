@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "id": "studio-plugin-extensions",
+  "owner": "build",
+  "changed_paths": [
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/App.tsx",
+    "apps/studio-web/src/components/ExtensionSlot.tsx",
+    "apps/studio-web/src/contributions.ts",
+    "apps/studio-web/tests/contributions.test.mjs",
+    "docs/agent-handoffs/studio-plugin-extensions-initial.md",
+    "docs/agent-handoffs/studio-plugin-extensions-p0.md",
+    "docs/evidence/studio-plugin-extensions-p0-linux.json",
+    "docs/evidence/studio-plugin-extensions-p0-linux.log.txt",
+    "docs/features/studio-plugin-extensions.json",
+    "docs/handoff/studio-html5/plugin-extensions.md",
+    "skills/workflow/aiverse-editor-extension/SKILL.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "P0 contribution registry (menus, menu overrides, slots, owner disposal) applied to the Studio menu bar. P1-P6 pending.",
+      "evidence": [
+        "apps/studio-web/src/contributions.ts",
+        "apps/studio-web/src/components/ExtensionSlot.tsx"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One registry for built-in UI and plugins; owners and stable ids; document edits stay in native ops. Design in the handoff doc.",
+      "evidence": [
+        "docs/handoff/studio-html5/plugin-extensions.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Native manifest v1 and generic loader come in P1.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Editor extension skill notes the registry; plugin authoring recipe comes in P5.",
+      "evidence": [
+        "skills/workflow/aiverse-editor-extension/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "studio_plugin_contributions comes in P5.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Typecheck, Vite build and web tests on Linux; desktop WKWebView not run.",
+      "evidence": [
+        "apps/studio-web/src/App.tsx"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Inspector slots come in P4.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Enable/disable state file comes in P1.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Studio UI extension does not create or edit a graph.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Menus apply the registry lazily when opened; not measured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux web tests only.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency; React and the existing Studio UI.",
+      "evidence": [
+        "apps/studio-web/package.json"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Registry is pure TypeScript and tested under Node.",
+      "evidence": [
+        "apps/studio-web/tests/contributions.test.mjs"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Example plugin comes in P5.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Node tests for the registry; Mac quick gate pending.",
+      "evidence": [
+        "apps/studio-web/tests/contributions.test.mjs"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoffs per stage.",
+      "evidence": [
+        "docs/agent-handoffs/studio-plugin-extensions-p0.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Design, trust levels, stages and registry API.",
+      "evidence": [
+        "docs/handoff/studio-html5/plugin-extensions.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No captures yet.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-editor-extension"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [
+      "plugin_manager"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/studio-plugin-extensions-p0-linux.json"
+  ]
+}

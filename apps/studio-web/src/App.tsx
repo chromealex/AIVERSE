@@ -64,6 +64,8 @@ function hierarchyRows(nodes: StudioEntity[], parentId?: string, depth = 0):
 import { STUDIO_LOCALES, saveLocale, tr, useLocale, type StudioLocale } from './locale';
 import { setPluginWindowLocale, usePluginWindows } from './panels/pluginWindows';
 import type { StudioMenuItem } from './ui';
+import { applyMenuContributions } from './contributions';
+import { useContributionRevision } from './components/ExtensionSlot';
 
 /** Menu labels in the Studio language; labels without a translation stay in English. */
 function localizeMenus(menus: StudioMenu[], locale: StudioLocale): StudioMenu[] {
@@ -81,6 +83,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
   const locale = useLocale();
+  // Menus and the palette rebuild when a plugin adds, changes or removes a contribution.
+  const contributions = useContributionRevision();
   const pluginWindows = usePluginWindows();
   useEffect(() => { document.documentElement.lang = locale; setPluginWindowLocale(locale); }, [locale]);
   const changeAppearance = (patch: Partial<Appearance>) => {
@@ -588,7 +592,7 @@ export default function App() {
     else if (floatOwner(floating, panel)) broadcast('ui.closePanel', { panel });
     else setDock(tree => panelStack(tree, panel) !== null ? closeTab(tree, panel) : tree);
   }), [workspace, switchWorkspace, floating]);
-  const menus: StudioMenu[] = localizeMenus([
+  const menus: StudioMenu[] = localizeMenus(applyMenuContributions([
     { id: 'file', label: 'File', items: () => [
       { id: 'hub', label: 'Project Hub…', disabled: !connected || busy, onSelect: () => setHubOpen(true) },
       { id: 'open', label: 'Open Project…', shortcut: menuShortcut('O'), disabled: !connected || busy, onSelect: () => void openProject() },
@@ -653,7 +657,7 @@ export default function App() {
       { id: 'language', label: 'Language', separator: true, onSelect: () => {}, children:
         STUDIO_LOCALES.map(({ id, label }) => ({ id: 'lang-' + id, label, checked: locale === id, onSelect: () => saveLocale(id) })) },
     ]; } },
-  ], locale);
+  ]), locale);
 
   useEffect(() => {
     if (palette === null || !project) return;
@@ -690,7 +694,7 @@ export default function App() {
     return out;
     // menus are rebuilt each render from the same state listed here
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, paletteAssets, dock, floating, workspace, busy, connected, switchWorkspace, locale, pluginWindows]);
+  }, [snapshot, paletteAssets, dock, floating, workspace, busy, connected, switchWorkspace, locale, pluginWindows, contributions]);
 
   const [projectMenuStatus,setProjectMenuStatus]=useState('');
   const projectMenu=useLuaMenu(setSnapshot,showPanel,setProjectMenuStatus,setError);
