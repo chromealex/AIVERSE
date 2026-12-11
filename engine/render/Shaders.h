@@ -548,9 +548,13 @@ namespace aiverse::render::shaders {
     "        // PCSS for a directional area light. shadowSoftness remains the maximum world radius.\n" \
     "        // Search the centre as well as the disk so narrow casters are not missed at contact.\n" \
     "        bool magnified = stablePlane && max(length(dx), length(dy)) < u_shadow.w;\n" \
+    "        // Search within six texels with 16 disk taps: a world-sized search\n" \
+    "        // on a fine local map spaces taps tens of texels apart, so thin\n" \
+    "        // casters (grass blades) are hit or missed in a fixed polygon pattern.\n" \
+    "        float searchR = min(r, u_shadow.w * 6.0);\n" \
     "        float gap = 0.0, blockers = 0.0;\n" \
-    "        for (int i = -1; i < 8; ++i) {\n" \
-    "            vec2 o = i < 0 ? vec2(0.0) : kDisk[i] * r;\n" \
+    "        for (int i = -1; i < 16; ++i) {\n" \
+    "            vec2 o = i < 0 ? vec2(0.0) : kDisk[i] * searchR;\n" \
     "            vec2 tap = uv + o;\n" \
     "            if (magnified) {\n" \
     "                vec2 moments = sunBlockerMoments(tap, d + dot(gradient, o), gradient);\n" \
@@ -779,9 +783,13 @@ namespace aiverse::render::shaders {
     "        // PCSS for a directional area light. shadowSoftness remains the maximum world radius.\n" \
     "        // Search the centre as well as the disk so narrow casters are not missed at contact.\n" \
     "        bool magnified = stablePlane && max(length(dx), length(dy)) < f.shadow.w;\n" \
+    "        // Search within six texels with 16 disk taps: a world-sized search\n" \
+    "        // on a fine local map spaces taps tens of texels apart, so thin\n" \
+    "        // casters (grass blades) are hit or missed in a fixed polygon pattern.\n" \
+    "        float searchR = min(r, f.shadow.w * 6.0);\n" \
     "        float gap = 0.0, blockers = 0.0;\n" \
-    "        for (int i = -1; i < 8; ++i) {\n" \
-    "            float2 o = i < 0 ? float2(0.0) : kDisk[i] * r;\n" \
+    "        for (int i = -1; i < 16; ++i) {\n" \
+    "            float2 o = i < 0 ? float2(0.0) : kDisk[i] * searchR;\n" \
     "            float2 tap = uv + o;\n" \
     "            if (magnified) {\n" \
     "                float2 moments = sunBlockerMoments(sm, tap, d + dot(gradient, o), gradient);\n" \
