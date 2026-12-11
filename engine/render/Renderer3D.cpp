@@ -892,7 +892,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     setMacroSurfaceRayHistory(historyRay&&std::strcmp(historyRay,"1")==0);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
     std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
-    macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
+    macroRefusals_.clear();macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
     macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
     macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
 #if !defined(NDEBUG)
@@ -982,7 +982,7 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
-    macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};
+    macroTileDemandCollector_.clear();macroAutoDetail_=false;macroRefusals_.clear();macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};
     macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
     setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);setMacroSurfaceRayHistory(false);
     macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;

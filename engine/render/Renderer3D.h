@@ -2316,6 +2316,8 @@ public:
     // Actual encoded main-opaque MACRO-authored model members by logical
     // Base/Macro1/2/3 tier; not visibility, pixel coverage or GPU completion.
     const std::array<uint64_t,4>& macroDetailDraws()const noexcept{return macroDetailDraws_;}
+    // First admission refusal per main-pass pipeline request for authored MACRO materials.
+    const std::map<std::string,uint64_t>& macroRefusals()const noexcept{return macroRefusals_;}
     const std::array<uint64_t,4>& macroWindDetailDraws()const noexcept{return macroWindDetailDraws_;}
     const std::array<uint64_t,4>& macroThinDetailDraws()const noexcept{return macroThinDetailDraws_;}
     // Optional per-material counters for the inspected model, using the same
@@ -3670,6 +3672,7 @@ private:
     bool macroAutoDetail_=false;
     const Model* macroInspectedModel_=nullptr;
     std::vector<std::array<uint64_t,4>> macroInspectedTiers_;
+    std::map<std::string,uint64_t> macroRefusals_;
     std::array<uint64_t,4> macroDetailDraws_{},macroThinDetailDraws_{},macroGranularDetailDraws_{},macroWindDetailDraws_{};
     bool macroSlabCaptureReady_=false;
     uint64_t macroSlabDraws_=0;
