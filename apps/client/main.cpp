@@ -158,6 +158,11 @@ int aiverseMain(int argc, char** argv) {
         ,[] { return g_client->takeMarkupUiCoverage(); }
         ,[] { return g_client->takeMarkupReactiveCoverage(); }
         ,[] { return g_client->takeMarkupPostExecution(); }
+        ,[] { return g_client->markupCameraAvailable(); }
+        ,[] { return g_client->markupCameraSnapshot(); }
+        ,[](float panX,float panY,float zoom,float focusX,float focusY) {
+            return g_client->markupCameraNavigate(panX,panY,zoom,focusX,focusY);
+        }
     });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;

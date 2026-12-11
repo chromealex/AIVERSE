@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as tmp:
     publish_panel("vision", "0.8.0", html=b"<p>new</p>")
     (base / "vision-0.8.0.zip").write_bytes(b"damaged")
     fails("update", "vision")
-    assert json.loads((home / "vision/panel.json").read_text())["version"] == "0.7.38"
+    assert json.loads((home / "vision/panel.json").read_text(encoding="utf-8"))["version"] == "0.7.38"
     publish_panel("vision", "0.8.0", html=b"<p>new</p>")
     assert {p["id"]: p for p in m.manage("refresh")["plugins"]}["vision"]["update"]
     assert {p["id"]: p for p in m.manage("update", "vision")["plugins"]}["vision"]["installed"] == "0.8.0"
@@ -168,7 +168,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
     assert sorted(f.name for f in (home / "outline-pro").iterdir()) == ["main.css", "main.js", "plugin.dylib", "plugin.json"]
     assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
-    saved = json.loads((home / "state.json").read_text())
+    saved = json.loads((home / "state.json").read_text(encoding="utf-8"))
     assert saved["permissions"]["outline-pro"] == ["project.read", "ops:outline_*"], saved
 
     # Enable / disable keeps files and respects requirements in both directions.
@@ -184,7 +184,7 @@ with tempfile.TemporaryDirectory() as tmp:
     fails("disable", "../x", text="Invalid plugin id")
     m.manage("disable", "outline-pro")
     m.manage("remove", "outline-pro")
-    saved = json.loads((home / "state.json").read_text())
+    saved = json.loads((home / "state.json").read_text(encoding="utf-8"))
     assert "outline-pro" not in saved["disabled"] and "outline-pro" not in saved["permissions"], saved
     m.manage("remove", "outline")
 
@@ -211,7 +211,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "absolute" in m.manage("status")["warning"]
 
 # The bundled catalog matches the site index layout and lists every plugin.
-bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text())
+bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text(encoding="utf-8"))
 ids = [p["id"] for p in bundled["plugins"]]
 assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
 assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])

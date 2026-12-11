@@ -72,6 +72,21 @@ int main() {
     check(!agentClipboardText(*packet, {b, 123, {}}));
     check(!agentClipboardText(*packet, {a, {}, "invalid"}));
     check(agentClipboardText(*packet, {a, {}, {}})->find("Tick: unknown") != std::string::npos);
+    // Per-mark notes: one bounded printable line, exported under its region; a note alone
+    // is enough instruction, and undo drops the note with its mark.
+    check(!s.setNote(a, 1, "out of range") && !s.setNote(b, 0, "wrong frame"));
+    check(!s.setNote(a, 0, "two\nlines") && !s.setNote(a, 0, std::string(MaxNoteBytes + 1, 'x')));
+    check(s.setNote(a, 0, "Move the scout to [10,8]"));
+    check(s.setComment(a, " "));
+    auto noted = s.snapshot(a);
+    check(noted && noted->strokes[0].note == "Move the scout to [10,8]");
+    const auto notedText = agentClipboardText(*noted, {a, 1, {}});
+    check(notedText && notedText->find("Region 1 (ellipse)") < notedText->find("  note: Move the scout to [10,8]\n"));
+    check(notedText->find("(none; see region notes)") != std::string::npos);
+    check(s.setNote(a, 0, "   ") && !s.snapshot(a));
+    auto forged = *noted; forged.strokes[0].note = "bad\x01";
+    check(!agentClipboardText(forged, {a, 1, {}}));
+    check(s.setNote(a, 0, {}) && s.setComment(a, "Fix shoreline"));
     check(s.beginFrame(a) && s.strokes().size() == 1);
     check(s.undo(a) && !s.snapshot(a));
     check(packet->strokes.size() == 1);

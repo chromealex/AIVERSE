@@ -26,6 +26,7 @@
 #include "engine/platform/Platform.h"
 #include "apps/client/MarkupShortcutInput.h"
 #include "apps/client/MarkupDrawingInput.h"
+#include "apps/client/MarkupView.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
 #include "imgui.h"
 #include <array>
@@ -69,6 +70,12 @@ public:
         std::function<std::optional<markup::UiCoverage>()> takeUiCoverage{};
         std::function<std::shared_ptr<markup::ReactiveCoverage>()> takeReactiveCoverage{};
         std::function<std::optional<markup::PostExecution>()> takePostExecution{};
+        // Live camera inside MARKUP (presentation only, match stays paused). The snapshot
+        // returns a restorer; navigate pans by a screen delta anchored at the focus and
+        // divides the camera distance by zoom.
+        std::function<bool()> cameraAvailable{};
+        std::function<std::function<bool()>()> cameraSnapshot{};
+        std::function<bool(float,float,float,float,float)> cameraNavigate{};
     };
     void bind(Authority a) {
         authority_=std::move(a);
@@ -133,6 +140,7 @@ public:
         if(!modal||showPreview_||refreshRequested_||refreshShot_||!key_.valid())
             applyDrawing(drawing_.clear());
         if(!routed.consumed)applyDrawing(drawing_.route(e));
+        if(cameraMode_)applyCameraView();
         if(routed.consumed)return true;
         if(!modal)return false;
         if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
@@ -183,6 +191,13 @@ public:
                     shot_.reset();
                     if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4 ||
                         !gate_.frameReady(ready,true)) { leave(); return false; }
+                    // Recapture after camera mode: retire the previous frozen frame first.
+                    if (texture_.valid()||previewTexture_.valid()) {
+                        if (!dev.waitForResourceIdle()) { leave(); return false; }
+                        if (texture_.valid()) dev.destroyTexture(texture_);
+                        if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
+                        texture_={};previewTexture_={};previewKey_={};showPreview_=false;
+                    }
                     // Capture is straight RGBA8; screenshot alpha is not UI coverage.
                     for (std::size_t i=3;i<pixels.size();i+=4) pixels[i]=255;
                     gfx::TextureDesc desc;
@@ -209,6 +224,8 @@ public:
             return false;
         }
         if(refreshRequested_)return false;
+        // Camera mode: the paused game renders live frames; the bar is drawn after them.
+        if(cameraMode_)return false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(clipIndex_<0){
             bridge_.update(key_,authority_.tick());
@@ -244,6 +261,10 @@ public:
         if (!gate_.blocksGameplayInput()) {
             if (touchButtonVisible()) drawTouchButton(dev);
             requestClipFrame(dev);
+            return;
+        }
+        if (cameraMode_) {
+            if (gate_.canDraw(epoch_,authority_.paused())) drawCameraBar(dev);
             return;
         }
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ || clipShot_ ||
@@ -329,6 +350,16 @@ private:
         if(!gesture)return;
         using Phase=MarkupDrawingInput::Phase;
         const auto& g=*gesture;
+        if(cameraMode_) {
+            // One-finger / left drag moves the live camera; screen = normalized point x display.
+            const ImVec2 at(float(cameraRect_.x+g.point.x*cameraRect_.width),float(cameraRect_.y+g.point.y*cameraRect_.height));
+            if(g.phase==Phase::Begin)cameraDrag_=at;
+            else if(g.phase==Phase::Move&&cameraDrag_) {
+                if(authority_.cameraNavigate)(void)authority_.cameraNavigate(at.x-cameraDrag_->x,at.y-cameraDrag_->y,1.f,at.x,at.y);
+                cameraDrag_=at;
+            } else cameraDrag_.reset();
+            return;
+        }
         if(g.phase==Phase::Cancel){
             session_.cancelStroke(g.frame);redactStart_.reset();redactEnd_.reset();return;
         }
@@ -432,6 +463,9 @@ private:
             status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
             return;
         }
+        // The camera goes back to where it was before MARKUP, then the match resumes.
+        if (cameraHome_) {(void)cameraHome_();cameraHome_={};}
+        cameraBack_={};cameraMode_=false;cameraDrag_.reset();
         const auto action=gate_.leave(epoch_,authority_.paused());
         if (action==markup::PauseGate::Action::Resume) {
             if (!authority_.setPaused(false) || !gate_.resumeConfirmed(epoch_,authority_.paused())) {
@@ -908,34 +942,51 @@ private:
         }
         fs::remove_all(temp,ec);return false;
     }
-    static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size) {
+    // Overlay presentation only; exported images keep the shared rasterizer.
+    static constexpr ImU32 Accent=IM_COL32(254,111,3,255);
+    static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size,int number=0) {
         if (s.points.empty()) return;
         const auto map=[&](markup::Point p){return ImVec2(origin.x+p.x*size.x,origin.y+p.y*size.y);};
         const auto a=map(s.points.front()),b=map(s.points.back());
-        constexpr ImU32 color=IM_COL32(255,66,66,255);
-        if (s.tool==markup::Tool::Pen) {
-            for (std::size_t i=1;i<s.points.size();++i)
-                dl->AddLine(map(s.points[i-1]),map(s.points[i]),color,3.f);
-        } else if (s.tool==markup::Tool::Rectangle) {
-            dl->AddRect(ImVec2(std::min(a.x,b.x),std::min(a.y,b.y)),
-                        ImVec2(std::max(a.x,b.x),std::max(a.y,b.y)),color,0,0,3.f);
-        } else if (s.tool==markup::Tool::Ellipse) {
-            const ImVec2 center((a.x+b.x)*.5f,(a.y+b.y)*.5f);
-            const float rx=std::abs(a.x-b.x)*.5f,ry=std::abs(a.y-b.y)*.5f;
-            ImVec2 last(center.x+rx,center.y);
-            for (int i=1;i<=48;++i) {
-                const float t=6.283185307f*float(i)/48.f;
-                const ImVec2 next(center.x+rx*std::cos(t),center.y+ry*std::sin(t));
-                dl->AddLine(last,next,color,3.f);last=next;
+        const float w=ImGui::GetFontSize()*.17f;
+        // Two passes: soft glow, then the crisp accent line.
+        for (int pass=0;pass<2;++pass) {
+            const ImU32 color=pass?Accent:IM_COL32(254,111,3,70);
+            const float t=pass?w:w*3.2f;
+            if (s.tool==markup::Tool::Pen) {
+                for (std::size_t i=1;i<s.points.size();++i)
+                    dl->AddLine(map(s.points[i-1]),map(s.points[i]),color,t);
+            } else if (s.tool==markup::Tool::Rectangle) {
+                const ImVec2 lo(std::min(a.x,b.x),std::min(a.y,b.y)),hi(std::max(a.x,b.x),std::max(a.y,b.y));
+                if(!pass)dl->AddRectFilled(lo,hi,IM_COL32(254,111,3,26),w*2.5f);
+                dl->AddRect(lo,hi,color,w*2.5f,0,t);
+            } else if (s.tool==markup::Tool::Ellipse) {
+                const ImVec2 center((a.x+b.x)*.5f,(a.y+b.y)*.5f);
+                const ImVec2 r(std::abs(a.x-b.x)*.5f,std::abs(a.y-b.y)*.5f);
+                if(!pass)dl->AddEllipseFilled(center,r,IM_COL32(254,111,3,26),0,64);
+                dl->AddEllipse(center,r,color,0,64,t);
+            } else {
+                const float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);
+                if (len>1.f) {
+                    const float ux=dx/len,uy=dy/len,head=w*5.f;
+                    const ImVec2 base(b.x-head*ux,b.y-head*uy);
+                    dl->AddLine(a,base,color,t);
+                    dl->AddTriangleFilled(b,ImVec2(base.x+head*.45f*uy,base.y-head*.45f*ux),
+                        ImVec2(base.x-head*.45f*uy,base.y+head*.45f*ux),color);
+                }
             }
-        } else {
-            dl->AddLine(a,b,color,3.f);
-            const float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);
-            if (len>1.f) {
-                const float ux=dx/len,uy=dy/len;
-                dl->AddTriangleFilled(b,ImVec2(b.x-14*ux+6*uy,b.y-14*uy-6*ux),
-                    ImVec2(b.x-14*ux-6*uy,b.y-14*uy+6*ux),color);
-            }
+        }
+        if (number>0) {
+            // Numbered badge at the mark's top-left corner (the agent text numbers regions the same way).
+            const ImVec2 at=s.tool==markup::Tool::Rectangle||s.tool==markup::Tool::Ellipse?
+                ImVec2(std::min(a.x,b.x),std::min(a.y,b.y)):a;
+            const float r=ImGui::GetFontSize()*.62f;
+            dl->AddCircleFilled(ImVec2(at.x+1,at.y+2),r+1,IM_COL32(0,0,0,110));
+            dl->AddCircleFilled(at,r+1.5f,IM_COL32_WHITE);
+            dl->AddCircleFilled(at,r,Accent);
+            char label[16];std::snprintf(label,sizeof label,"%d",number);
+            const auto ts=ImGui::CalcTextSize(label);
+            dl->AddText(ImVec2(at.x-ts.x*.5f,at.y-ts.y*.5f),IM_COL32_WHITE,label);
         }
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -1221,9 +1272,9 @@ private:
             // Primary action: a full-width button above everything else.
             const bool canSend=!bridge_.busy()&&!patchUsed_&&patchSession_.resumeAllowed()&&
                                !bridge_.receiptPending()&&!bridge_.proposalReady();
-            ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.16f,.45f,.85f,1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.22f,.52f,.92f,1));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.12f,.38f,.75f,1));
+            ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.996f,.435f,.012f,1));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(1.f,.53f,.17f,1));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.85f,.37f,0,1));
             if(!canSend)ImGui::BeginDisabled();
             const bool send=ImGui::Button(bridge_.lastFeedback().empty()?"Send to Agent":"Send again (new feedback)",
                                           ImVec2(-1,platform::isTouchDevice()?56.f:34.f));
@@ -1296,156 +1347,574 @@ private:
         }
     }
 #endif
+    // ---- Presentation (variant B: full-bleed frame, floating glass controls) ----
+    struct Glass {
+        // Floating translucent panel; its rectangle blocks stroke admission under it.
+        Glass(const char* id,ImVec2 pos,ImVec2 pivot,std::vector<markup::ViewRect>& occluders,
+              ImVec2 size={0,0},float alpha=.86f,ImGuiWindowFlags extra=0):occ(occluders) {
+            ImGui::SetNextWindowPos(pos,ImGuiCond_Always,pivot);
+            if(size.x>0||size.y>0)ImGui::SetNextWindowSize(size);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg,ImVec4(.07f,.08f,.105f,alpha));
+            ImGui::PushStyleColor(ImGuiCol_Border,ImVec4(1,1,1,.09f));
+            ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(1,1,1,.08f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(1,1,1,.16f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(1,1,1,.24f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,ImGui::GetFontSize()*.5f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,ImGui::GetFontSize()*.9f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,1.f);
+            const float p=ImGui::GetFontSize()*.45f;
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(p,p));
+            ImGui::Begin(id,nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|
+                ImGuiWindowFlags_NoFocusOnAppearing|(size.x>0||size.y>0?0:ImGuiWindowFlags_AlwaysAutoResize)|extra);
+        }
+        ~Glass() {
+            const auto p=ImGui::GetWindowPos(),s=ImGui::GetWindowSize();
+            occ.push_back({p.x,p.y,s.x,s.y});
+            ImGui::End();ImGui::PopStyleVar(4);ImGui::PopStyleColor(5);
+        }
+        std::vector<markup::ViewRect>& occ;
+    };
+    static bool accentButton(const char* label,ImVec2 size={0,0}) {
+        ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.996f,.435f,.012f,1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(1.f,.53f,.17f,1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.85f,.37f,0,1));
+        ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1,1,1,1));
+        const bool hit=ImGui::Button(label,size);
+        ImGui::PopStyleColor(4);
+        return hit;
+    }
+    enum class Icon { Pen, Box, Oval, Arrow, Redact, Undo, Clip, Refresh, Camera };
+    // Tool button with a vector icon (no icon font dependency).
+    static bool iconButton(const char* id,Icon icon,bool on,const char* tip,float side=0) {
+        if(side<=0)side=ImGui::GetFrameHeight()*1.35f;
+        const bool hit=ImGui::InvisibleButton(id,ImVec2(side,side));
+        const auto lo=ImGui::GetItemRectMin(),hi=ImGui::GetItemRectMax();
+        auto* dl=ImGui::GetWindowDrawList();
+        const float rr=side*.26f;
+        if(on)dl->AddRectFilled(lo,hi,Accent,rr);
+        else if(ImGui::IsItemHovered())dl->AddRectFilled(lo,hi,IM_COL32(255,255,255,24),rr);
+        const ImU32 c=on?IM_COL32_WHITE:IM_COL32(214,220,230,255);
+        const float t=std::max(1.5f,side*.055f);
+        const ImVec2 m((lo.x+hi.x)*.5f,(lo.y+hi.y)*.5f);
+        const float k=side*.22f;
+        switch(icon) {
+        case Icon::Pen:
+            dl->AddLine(ImVec2(m.x-k,m.y+k),ImVec2(m.x+k*.75f,m.y-k*.75f),c,t*1.6f);
+            dl->AddTriangleFilled(ImVec2(m.x-k*1.15f,m.y+k*1.15f),ImVec2(m.x-k*.55f,m.y+k*.95f),ImVec2(m.x-k*.95f,m.y+k*.55f),c);break;
+        case Icon::Box: dl->AddRect(ImVec2(m.x-k,m.y-k*.8f),ImVec2(m.x+k,m.y+k*.8f),c,k*.25f,0,t);break;
+        case Icon::Oval: dl->AddEllipse(m,ImVec2(k*1.05f,k*.8f),c,0,32,t);break;
+        case Icon::Arrow:
+            dl->AddLine(ImVec2(m.x-k,m.y+k),ImVec2(m.x+k*.55f,m.y-k*.55f),c,t);
+            dl->AddTriangleFilled(ImVec2(m.x+k,m.y-k),ImVec2(m.x+k*.15f,m.y-k*.85f),ImVec2(m.x+k*.85f,m.y-k*.15f),c);break;
+        case Icon::Redact:
+            dl->AddRectFilled(ImVec2(m.x-k,m.y-k*.55f),ImVec2(m.x+k,m.y+k*.55f),c,k*.15f);
+            dl->AddRectFilled(ImVec2(m.x-k*.7f,m.y-k*.2f),ImVec2(m.x+k*.7f,m.y+k*.2f),on?Accent:IM_COL32(18,21,27,255));break;
+        case Icon::Undo:
+            dl->PathArcTo(m,k*.85f,3.1416f*1.05f,3.1416f*2.35f,16);dl->PathStroke(c,0,t);
+            dl->AddTriangleFilled(ImVec2(m.x-k*1.25f,m.y-k*.05f),ImVec2(m.x-k*.45f,m.y-k*.05f),ImVec2(m.x-k*.85f,m.y+k*.55f),c);break;
+        case Icon::Clip:
+            dl->AddRect(ImVec2(m.x-k,m.y-k*.7f),ImVec2(m.x+k,m.y+k*.7f),c,k*.15f,0,t);
+            dl->AddCircleFilled(m,k*.32f,on?IM_COL32_WHITE:IM_COL32(255,80,80,255));break;
+        case Icon::Refresh:
+            dl->PathArcTo(m,k*.85f,-0.4f,4.6f,18);dl->PathStroke(c,0,t);
+            dl->AddTriangleFilled(ImVec2(m.x+k*.85f,m.y-k*.05f),ImVec2(m.x+k*.4f,m.y-k*.55f),ImVec2(m.x+k*1.3f,m.y-k*.55f),c);break;
+        case Icon::Camera:
+            // Four-way move glyph: the map camera.
+            dl->AddLine(ImVec2(m.x-k,m.y),ImVec2(m.x+k,m.y),c,t);dl->AddLine(ImVec2(m.x,m.y-k),ImVec2(m.x,m.y+k),c,t);
+            for(int d=0;d<4;++d){const float sx=d==0?1.f:d==1?-1.f:0.f,sy=d==2?1.f:d==3?-1.f:0.f;
+                const ImVec2 tip(m.x+sx*k*1.1f,m.y+sy*k*1.1f);
+                dl->AddTriangleFilled(tip,ImVec2(tip.x-sx*k*.45f+sy*k*.35f,tip.y-sy*k*.45f+sx*k*.35f),
+                    ImVec2(tip.x-sx*k*.45f-sy*k*.35f,tip.y-sy*k*.45f-sx*k*.35f),c);}
+            break;
+        }
+        if(tip&&ImGui::IsItemHovered()&&!platform::isTouchDevice())ImGui::SetTooltip("%s",tip);
+        return hit;
+    }
+    // Evidence attached to this frame: honest per-source availability, collapsed into one chip.
+    std::vector<std::pair<std::string,bool>> evidence() const {
+        std::vector<std::pair<std::string,bool>> e;
+        e.push_back({sceneContext_?"Scene objects: projected candidates":"Scene objects: unavailable",bool(sceneContext_)});
+        e.push_back({opaqueReadback_?"GPU opaque ownership: pending":
+            pixelOwnership_?"GPU opaque ownership: available (not final colour)":
+            "GPU opaque ownership: unavailable; projected candidates only",bool(pixelOwnership_)});
+        const bool reactive=reactiveCoverage_&&reactiveCoverage_->available(key_);
+        e.push_back({reactive?"PRISMA reactive mask: available (weights, not IDs)":
+            reactiveCoverage_&&reactiveCoverage_->frame==key_&&!reactiveCoverage_->done?
+            "PRISMA reactive mask: pending":"PRISMA reactive mask: unavailable",reactive});
+        const bool post=postExecution_&&postExecution_->matches(key_);
+        e.push_back({post?"PRISMA effects: frame execution report available":"PRISMA effects: frame execution report unavailable",post});
+        if(uiCoverage_&&uiCoverage_->matches(key_)) {
+            e.push_back({uiCoverage_->fullFrame?"RmlUi bounds: full-frame conservative fallback":"RmlUi bounds: available (possible overlap, not IDs)",true});
+            const auto& alpha=uiCoverage_->alphaEvidence;
+            const bool ok=alpha&&alpha->available(key_);
+            e.push_back({ok?"RmlUi linear layer alpha: available (diagnostic)":
+                alpha&&alpha->frame==key_&&!alpha->done?"RmlUi linear layer alpha: pending":
+                "RmlUi linear layer alpha: unavailable (bounds only)",ok});
+        } else e.push_back({"RmlUi bounds: unavailable",false});
+        e.push_back({perf_?"Frame performance: captured":"Frame performance: unavailable",bool(perf_)});
+        return e;
+    }
+    static void dot(ImU32 color) {
+        const float r=ImGui::GetFontSize()*.24f;
+        const auto p=ImGui::GetCursorScreenPos();
+        const float h=ImGui::GetTextLineHeight();
+        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x+r,p.y+h*.5f),r,color);
+        ImGui::Dummy(ImVec2(r*2.4f,h));ImGui::SameLine(0,ImGui::GetFontSize()*.3f);
+    }
     void draw() {
         const auto display=ImGui::GetIO().DisplaySize;
-        ImGui::SetNextWindowPos(ImVec2(0,0));
-        ImGui::SetNextWindowSize(display);
-        ImGui::Begin("MARKUP##debug",nullptr,ImGuiWindowFlags_NoDecoration|
-            ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings);
-        ImGui::TextUnformatted("MARKUP | PAUSED");
-        ImGui::TextUnformatted(opaqueReadback_?"GPU opaque ownership: pending":
-            pixelOwnership_?"GPU opaque ownership: available (not final colour)":
-            "GPU opaque ownership: unavailable; projected candidates only");
-        ImGui::TextUnformatted(reactiveCoverage_&&reactiveCoverage_->available(key_)?
-            "PRISMA reactive mask: available (weights, not IDs)":
-            reactiveCoverage_&&reactiveCoverage_->frame==key_&&!reactiveCoverage_->done?
-            "PRISMA reactive mask: pending":"PRISMA reactive mask: unavailable");
-        ImGui::TextUnformatted(postExecution_&&postExecution_->matches(key_)?
-            "PRISMA effects: frame execution report available":"PRISMA effects: frame execution report unavailable");
-        if(uiCoverage_&&uiCoverage_->matches(key_)) {
-            ImGui::TextUnformatted(uiCoverage_->fullFrame?"RmlUi bounds: full-frame conservative fallback":"RmlUi bounds: available (possible overlap, not IDs)");
-            const auto& alpha=uiCoverage_->alphaEvidence;
-            ImGui::TextUnformatted(alpha&&alpha->available(key_)?"RmlUi linear layer alpha: available (diagnostic)":
-                alpha&&alpha->frame==key_&&!alpha->done?"RmlUi linear layer alpha: pending":
-                "RmlUi linear layer alpha: unavailable (bounds only)");
+        const bool touch=platform::isTouchDevice();
+        const auto in=platform::safeAreaInsets();
+        const float kb=platform::softKeyboardHeight();
+        const float em=ImGui::GetFontSize(),pad=em*.8f;
+        const bool portrait=display.y>display.x*1.1f;
+        std::vector<markup::ViewRect> occluders;
+        bool active=false;ImVec2 textMin{},textMax{};
+        const auto trackText=[&]{if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}};
+        // Narrow screens (phone portrait) stack the composer and shorten labels.
+        const bool narrow=display.x<em*34;
+        const bool sideTools=touch&&!portrait;
+        // Tool buttons shrink to fit one row on a narrow screen (8 buttons with spacing).
+        const float topH=ImGui::GetFrameHeight()*1.35f+em*1.2f+pad;
+        // Phone landscape: tools become a right rail spanning below the top bar to the bottom.
+        const float toolSide=sideTools?
+            std::min(ImGui::GetFrameHeight()*1.35f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
+            std::min(ImGui::GetFrameHeight()*1.35f,(display.x-in.left-in.right-2*pad-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.x);
+        const float bar=toolSide+em*1.2f;
+        const bool shortScreen=display.y<em*22;
+        const float composerH=narrow?ImGui::GetFrameHeight()*3.4f+em*1.4f:
+            shortScreen?ImGui::GetFrameHeight()*1.6f+em:ImGui::GetFrameHeight()*(touch?2.2f:2.f)+em;
+        // Portrait lists mark notes under the frame. A fixed reservation keeps the frame from
+        // moving while the user draws (the list scrolls past three marks).
+        const std::size_t noteRows=portrait?3:0;
+        const float notesH=noteRows?float(noteRows)*(ImGui::GetFrameHeight()+ImGui::GetStyle().ItemSpacing.y)+em+pad:0;
+        // 1) Canvas: frozen frame, accent border, redactions and marks.
+        ImGui::SetNextWindowPos(ImVec2(0,0));ImGui::SetNextWindowSize(display);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg,ImVec4(.05f,.06f,.07f,1));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(0,0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0);
+        ImGui::Begin("MARKUP##debug",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
+            ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus|ImGuiWindowFlags_NoScrollWithMouse);
+        ImVec2 areaMin(in.left,in.top),areaMax(display.x-in.right,display.y-in.bottom);
+        if(portrait) {
+            areaMin.y+=ImGui::GetFrameHeight()+pad*2.5f;
+            areaMax.y-=bar+composerH+pad*3+kb+notesH;
         }
-        const auto avail=ImGui::GetContentRegionAvail();
-        float controls=platform::isTouchDevice()?325.f:265.f;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-        controls+=160.f;
-#endif
-        const float h=std::max(1.f,avail.y-controls-platform::softKeyboardHeight());
-        const float scale=std::max(0.001f,std::min(avail.x/float(key_.width),h/float(key_.height)));
+        const ImVec2 area(std::max(1.f,areaMax.x-areaMin.x),std::max(1.f,areaMax.y-areaMin.y));
+        const float scale=std::max(0.001f,std::min(area.x/float(key_.width),area.y/float(key_.height)));
         const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
-        const auto cursor=ImGui::GetCursorScreenPos();
-        const ImVec2 origin(cursor.x+std::max(0.f,(avail.x-size.x)*.5f),cursor.y);
-        ImGui::SetCursorScreenPos(origin);
+        const ImVec2 fitOrigin(areaMin.x+(area.x-size.x)*.5f,portrait?areaMin.y:areaMin.y+(area.y-size.y)*.5f);
+        // Frame zoom (wheel, pinch, middle/right or two-finger drag) magnifies the
+        // frozen image inside the same frame box; the game camera never moves.
+        const markup::ViewRect fit{fitOrigin.x,fitOrigin.y,size.x,size.y};
+        if(!(viewKey_==key_)){view_.reset();viewKey_=key_;}
+        if(auto v=drawing_.takeView()) {
+            if(v->zoom!=1.f)view_.zoomAt(fit,v->zoom,v->focusX,v->focusY);
+            if(v->panX!=0||v->panY!=0)view_.pan(fit,v->panX,v->panY);
+        }
+        const auto shown=view_.apply(fit);
+        const ImVec2 origin(float(shown.x),float(shown.y));
+        const ImVec2 fitSize=size;
+        const ImVec2 viewSize(float(shown.width),float(shown.height));
         auto* dl=ImGui::GetWindowDrawList();
-        dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+size.x,origin.y+size.y));
-        ImGui::Dummy(size);
-        applyDrawing(drawing_.surface(key_,{origin.x,origin.y,size.x,size.y},
-            !showPreview_&&!refreshRequested_&&!refreshShot_&&ImGui::IsItemVisible()));
-        // Redacted regions shown exactly as exported (opaque black).
+        dl->PushClipRect(fitOrigin,ImVec2(fitOrigin.x+fitSize.x,fitOrigin.y+fitSize.y),true);
+        dl->AddImage(ImTextureID((showPreview_&&previewTexture_.valid()?previewTexture_:texture_).id),origin,ImVec2(origin.x+viewSize.x,origin.y+viewSize.y));
+        ImGui::SetCursorScreenPos(fitOrigin);
+        ImGui::Dummy(fitSize);
+        const bool surfaceVisible=ImGui::IsItemVisible();
         const auto rectOf=[&](markup::Point a,markup::Point b) {
-            dl->AddRectFilled(ImVec2(origin.x+std::min(a.x,b.x)*size.x,origin.y+std::min(a.y,b.y)*size.y),
-                              ImVec2(origin.x+std::max(a.x,b.x)*size.x,origin.y+std::max(a.y,b.y)*size.y),IM_COL32(0,0,0,255));
+            dl->AddRectFilled(ImVec2(origin.x+std::min(a.x,b.x)*viewSize.x,origin.y+std::min(a.y,b.y)*viewSize.y),
+                              ImVec2(origin.x+std::max(a.x,b.x)*viewSize.x,origin.y+std::max(a.y,b.y)*viewSize.y),IM_COL32(0,0,0,255));
         };
         for(const auto& r:redactions_.rects())rectOf(r.a,r.b);
         if(redactStart_&&redactEnd_)rectOf(*redactStart_,*redactEnd_);
         if(!showPreview_) {
-            for (const auto& s:session_.strokes()) stroke(dl,s,origin,size);
-            if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,size);
+            int n=0;
+            for (const auto& s:session_.strokes()) stroke(dl,s,origin,viewSize,++n);
+            if (session_.activeStroke()) stroke(dl,*session_.activeStroke(),origin,viewSize,n+1);
         }
+        dl->PopClipRect();
+        dl->AddRect(ImVec2(fitOrigin.x-1.5f,fitOrigin.y-1.5f),ImVec2(fitOrigin.x+fitSize.x+1.5f,fitOrigin.y+fitSize.y+1.5f),
+            showPreview_?IM_COL32(130,181,255,255):Accent,0,0,3.f);
+        ImGui::End();
+        ImGui::PopStyleVar(2);ImGui::PopStyleColor();
+
+        // 1b) A text field per mark: floating tags beside marks, or a list under the frame in portrait.
+        if(!showPreview_) {
+            const auto& strokes=session_.strokes();
+            noteBuf_.resize(strokes.size());
+            const auto noteField=[&](std::size_t i,float width) {
+                auto& buf=noteBuf_[i];
+                char id[40];std::snprintf(id,sizeof id,"##note%zu",i);
+                char hint[40];std::snprintf(hint,sizeof hint,"What to change at %zu?",i+1);
+                ImGui::SetNextItemWidth(width);
+                // The session owns the text: undo or a new frame resets the field.
+                if(std::string_view(buf.data())!=strokes[i].note)
+                    std::snprintf(buf.data(),buf.size(),"%s",strokes[i].note.c_str());
+                ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(0,0,0,.25f));
+                if(ImGui::InputTextWithHint(id,hint,buf.data(),buf.size())&&!session_.setNote(key_,i,buf.data()))
+                    status_="Mark note: one line, up to 512 bytes.";
+                ImGui::PopStyleColor();
+                trackText();
+            };
+            const auto badge=[&](std::size_t i) {
+                const float r=em*.62f;
+                const auto p=ImGui::GetCursorScreenPos();
+                const float h=ImGui::GetFrameHeight();
+                auto* wdl=ImGui::GetWindowDrawList();
+                wdl->AddCircleFilled(ImVec2(p.x+r,p.y+h*.5f),r,Accent);
+                char label[24];std::snprintf(label,sizeof label,"%zu",i+1);
+                const auto ts=ImGui::CalcTextSize(label);
+                wdl->AddText(ImVec2(p.x+r-ts.x*.5f,p.y+(h-ts.y)*.5f),IM_COL32_WHITE,label);
+                ImGui::Dummy(ImVec2(r*2,h));ImGui::SameLine();
+            };
+            if(portrait) {
+                Glass g("##markup-notes",ImVec2(in.left+pad,fitOrigin.y+fitSize.y+pad*.6f),ImVec2(0,0),occluders,
+                        ImVec2(display.x-in.left-in.right-2*pad,notesH-pad));
+                // Newest mark first, so the field for the mark just drawn is always visible.
+                for(std::size_t k=strokes.size();k-->0;){badge(k);noteField(k,-1);}
+                if(strokes.empty())ImGui::TextDisabled("Draw a mark: each one gets its own note here.");
+            } else {
+                const float w=std::min(em*13,display.x*.3f);
+                for(std::size_t i=0;i<strokes.size();++i) {
+                    const auto b=markup::bounds(strokes[i]);
+                    if(!b)continue;
+                    const auto& s=strokes[i];
+                    const bool corner=s.tool==markup::Tool::Rectangle||s.tool==markup::Tool::Ellipse;
+                    const ImVec2 at=corner?ImVec2(origin.x+float(b->left)*viewSize.x,origin.y+float(b->top)*viewSize.y):
+                        ImVec2(origin.x+s.points.front().x*viewSize.x,origin.y+s.points.front().y*viewSize.y);
+                    // A mark zoomed out of view hides its tag until it is visible again.
+                    if(at.x<fitOrigin.x-1||at.y<fitOrigin.y-1||at.x>fitOrigin.x+fitSize.x+1||at.y>fitOrigin.y+fitSize.y+1)continue;
+                    const float x=std::clamp(at.x+em*.9f,in.left+pad,display.x-in.right-pad-w-em);
+                    const float y=std::max(in.top+ImGui::GetFrameHeight()*2+pad*2,at.y-em*.3f);
+                    char id[40];std::snprintf(id,sizeof id,"##markup-note%zu",i);
+                    Glass g(id,ImVec2(x,y),ImVec2(0,1),occluders,ImVec2(0,0),.82f);
+                    noteField(i,w);
+                }
+            }
+        }
+        // Frame zoom level; tapping it fits the frame again. Narrow screens show it on the frame corner.
+        const auto zoomChip=[&] {
+            char zoom[40];std::snprintf(zoom,sizeof zoom,"%d%% \xC3\x97##markup-zoom",int(view_.zoom*100.f+.5f));
+            if(ImGui::SmallButton(zoom))view_.reset();
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("Frame zoom only; the game camera is unchanged. Click to fit.");
+        };
+        if(view_.zoomed()&&narrow) {
+            Glass g("##markup-zoom-chip",ImVec2(fitOrigin.x+pad*.5f,fitOrigin.y+pad*.5f),ImVec2(0,0),occluders);
+            zoomChip();
+        }
+        // 2) Status pill (top-left): mode, pause, tick, evidence chip.
+        bool close=false;
+        {
+            Glass g("##markup-status",ImVec2(in.left+pad,in.top+pad),ImVec2(0,0),occluders);
+            dot(Accent);
+            if(narrow)ImGui::TextUnformatted("MARKUP");
+            else if(tick_)ImGui::Text("MARKUP \xC2\xB7 paused \xC2\xB7 tick %llu",static_cast<unsigned long long>(*tick_));
+            else ImGui::TextUnformatted("MARKUP \xC2\xB7 paused");
+            const auto ev=evidence();
+            const auto ok=std::count_if(ev.begin(),ev.end(),[](const auto& v){return v.second;});
+            ImGui::SameLine(0,em);
+            dot(ok?IM_COL32(111,220,154,255):IM_COL32(107,115,128,255));
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.67f,.71f,.76f,1));
+            char chip[48];std::snprintf(chip,sizeof chip,narrow?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
+            ImGui::TextUnformatted(chip);
+            ImGui::PopStyleColor();
+            const bool hovered=ImGui::IsItemHovered();
+            if((touch&&ImGui::IsItemClicked())||(!touch&&ImGui::IsItemClicked()))showEvidence_=!showEvidence_;
+            if(hovered||showEvidence_) {
+                ImGui::BeginTooltip();
+                for(const auto& [text,on]:ev){dot(on?IM_COL32(111,220,154,255):IM_COL32(107,115,128,255));ImGui::TextUnformatted(text.c_str());}
+                ImGui::EndTooltip();
+            }
+            if(view_.zoomed()&&!narrow){ImGui::SameLine(0,em);zoomChip();}
+            if(showPreview_)ImGui::TextUnformatted("After image (read-only; marks and copy refer to before)");
+        }
+        // 3) Frame actions (top-right): refresh, before/after, agent panel, close.
+        {
+            Glass g("##markup-frame",ImVec2(display.x-in.right-pad,in.top+pad),ImVec2(1,0),occluders);
+            // Narrow screens: smaller actions so they clear the status pill.
+            const float h=ImGui::GetFrameHeight()*(narrow?1.1f:1.35f);
+            if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",h)&&!refreshShot_&&!session_.activeStroke()
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+               &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
+#endif
+              ) {
+                if(authority_.canRefreshPresentation&&authority_.canRefreshPresentation())refreshRequested_=true;
+                else status_="Paused presentation refresh unavailable in this session.";
+            }
+            ImGui::SameLine();
+            if(previewTexture_.valid()) {
+                if(ImGui::Button(showPreview_?"Before":"After",ImVec2(0,h))){applyDrawing(drawing_.clear());showPreview_=!showPreview_;}
+                ImGui::SameLine();
+            }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+            if(ImGui::Button(agentPanel_?"Agent \xE2\x96\xB4":"Agent \xE2\x96\xBE",ImVec2(0,h)))agentPanel_=!agentPanel_;
+            ImGui::SameLine();
+#endif
+            if(cameraAllowed()) {
+                if(narrow?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
+                if(!narrow&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
+                ImGui::SameLine();
+            }
+            close=ImGui::Button(narrow?"Resume":"Close & resume",ImVec2(0,h));
+        }
+        // 4) Clip scrubber (only when frames were recorded).
+        const float composerBottom=display.y-in.bottom-pad-kb;
+        const float toolbarBottom=composerBottom-composerH-pad;
         if(clip_.size()) {
+            Glass g("##markup-clip",ImVec2(display.x*.5f,(sideTools?toolbarBottom+composerH*0:toolbarBottom-bar-pad)),ImVec2(.5f,1),occluders,
+                    ImVec2(std::min(display.x-2*pad,em*30),0));
             int pick=clipIndex_<0?int(clip_.size()):clipIndex_;
-            if(ImGui::SliderInt("Clip frame (right end = live)",&pick,0,int(clip_.size())))
+            ImGui::SetNextItemWidth(-1);
+            if(ImGui::SliderInt("##clip",&pick,0,int(clip_.size()),pick>=int(clip_.size())?"live":"clip frame %d"))
                 clipSelect_=pick>=int(clip_.size())?-1:pick;
             if(const auto* f=clipIndex_>=0?clip_.at(std::size_t(clipIndex_)):nullptr)
                 ImGui::Text("serial %llu, tick %s, %.2f s before live",static_cast<unsigned long long>(f->serial),
                     f->tick?std::to_string(*f->tick).c_str():"unknown",clip_.at(clip_.size()-1)->seconds-f->seconds);
         }
-        if(ImGui::Checkbox("Record clip##markup-clip",&clipOn_)&&!clipOn_)clipClearPending_=true;
-        if(clip_.size()||clipPerf_.requested){
-            constexpr double MiB=1024.0*1024.0;
-            ImGui::Text("Clip RGBA payload: %.2f / %.2f MiB (peak %.2f), %zu frames",
-                clip_.bytes()/MiB,clip_.limits().maxBytes/MiB,clipPerf_.peakRingBytes/MiB,clip_.size());
-            ImGui::Text("Clip requests %llu, stored %llu, discarded %llu, timeout %llu",
-                static_cast<unsigned long long>(clipPerf_.requested),static_cast<unsigned long long>(clipPerf_.accepted),
-                static_cast<unsigned long long>(clipPerf_.rejected),static_cast<unsigned long long>(clipPerf_.timedOut));
-            ImGui::Text("Readback observed %.2f ms (peak input %.2f MiB); CPU downscale %.2f ms (peak %.2f)",
-                clipPerf_.lastReadbackMs,clipPerf_.peakReadbackBytes/MiB,clipPerf_.lastDownscaleMs,clipPerf_.peakDownscaleMs);
-            ImGui::TextUnformatted("Host wall time and RGBA payload only; not GPU time or process memory.");
-        }
-        if(clipIndex_<0&&ImGui::Button("Refresh paused frame")&&!refreshShot_&&!session_.activeStroke()
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-           &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
-#endif
-          ) {
-            if(authority_.canRefreshPresentation&&authority_.canRefreshPresentation())refreshRequested_=true;
-            else status_="Paused presentation refresh unavailable in this session.";
-        }
-        if(previewTexture_.valid()) {
-            ImGui::SameLine();if(ImGui::Button(showPreview_?"Show before":"Show after")){
-                applyDrawing(drawing_.clear());showPreview_=!showPreview_;
+        // 5) Tools: bottom-centre bar (desktop, portrait) or right rail (touch landscape).
+        {
+            const ImVec2 pos=sideTools?ImVec2(display.x-in.right-pad,in.top+topH):ImVec2(display.x*.5f,toolbarBottom);
+            Glass g("##markup-tools",pos,sideTools?ImVec2(1,0):ImVec2(.5f,1),occluders);
+            const auto next=[&]{if(!sideTools)ImGui::SameLine();};
+            const auto tool=[&](const char* id,Icon icon,markup::Tool t,const char* tip) {
+                if(iconButton(id,icon,!redactMode_&&tool_==t,tip,toolSide)){tool_=t;redactMode_=false;}
+                next();
+            };
+            tool("##pen",Icon::Pen,markup::Tool::Pen,"Pen");
+            tool("##box",Icon::Box,markup::Tool::Rectangle,"Box");
+            tool("##oval",Icon::Oval,markup::Tool::Ellipse,"Oval");
+            tool("##arrow",Icon::Arrow,markup::Tool::Arrow,"Arrow");
+            if(iconButton("##redact",Icon::Redact,redactMode_,"Redact (paint over private pixels)",toolSide))redactMode_=!redactMode_;
+            next();
+            if(iconButton("##undo",Icon::Undo,false,redactMode_?"Undo redaction":"Undo",toolSide)) {
+                if(redactMode_)redactions_.undoRect();else session_.undo(key_);
+            }
+            next();
+            bool clip=clipOn_;
+            if(iconButton("##clip",Icon::Clip,clip,clipOn_?"Stop clip recording":"Record clip",toolSide)) {
+                clipOn_=!clipOn_;if(!clipOn_)clipClearPending_=true;
             }
         }
-        if(showPreview_)ImGui::TextUnformatted("After image (read-only; marks and copy refer to before)");
-        const auto toolButton=[&](const char* label,markup::Tool tool) {
-            if (ImGui::RadioButton(label,tool_==tool)) tool_=tool;
-            ImGui::SameLine();
-        };
-        toolButton("Pen",markup::Tool::Pen);toolButton("Box",markup::Tool::Rectangle);
-        toolButton("Oval",markup::Tool::Ellipse);toolButton("Arrow",markup::Tool::Arrow);
-        if (ImGui::Button("Undo")) session_.undo(key_);
-        ImGui::SameLine();ImGui::Checkbox("Redact",&redactMode_);
-        if(!redactions_.rects().empty()){ImGui::SameLine();if(ImGui::Button("Undo redaction"))redactions_.undoRect();}
-        const bool scrubEdited=ImGui::InputText("Scrub words (comma separated)",scrubTerms_.data(),scrubTerms_.size());
-        const bool scrubActive=ImGui::IsItemActive();
-        const auto scrubMin=ImGui::GetItemRectMin(),scrubMax=ImGui::GetItemRectMax();
-        if(scrubEdited&&!redactions_.setTerms(scrubTerms_.data()))
-            status_="Scrub words: up to 16, each 2..128 characters.";
-        ImGui::InputTextMultiline("##comment",comment_.data(),comment_.size(),ImVec2(-1,55));
-        bool active=ImGui::IsItemActive();
-        auto textMin=ImGui::GetItemRectMin(),textMax=ImGui::GetItemRectMax();
-        if(scrubActive){active=true;textMin=scrubMin;textMax=scrubMax;}
-        session_.setComment(key_,comment_.data());
+        // 6) Composer: the comment and the primary action.
+        {
+            const float railW=sideTools?bar+pad:0;
+            const float w=sideTools?display.x-in.left-in.right-2*pad-railW:
+                std::min(display.x-in.left-in.right-2*pad,portrait?1e9f:std::max(em*28,display.x*.55f));
+            Glass g("##markup-composer",sideTools?ImVec2(in.left+pad,composerBottom):ImVec2(display.x*.5f,composerBottom),
+                    sideTools?ImVec2(0,1):ImVec2(.5f,1),occluders,ImVec2(w,composerH));
+            const float bh=ImGui::GetFrameHeight()*(shortScreen?1.15f:touch?1.6f:1.45f);
+            const char* primary=
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-        if(clipIndex_<0)drawBridge(active,textMin,textMax);
-        else ImGui::TextUnformatted("Historical clip: local copy/save only; return to live frame for Agent Bridge and edits.");
+                bridge_.paired()&&clipIndex_<0?nullptr:
 #endif
-        if (platform::isTouchDevice() && active!=textInput_) {
+                "Copy for agent";
+            const float primaryW=primary?ImGui::CalcTextSize(primary).x+em*2.2f:0;
+            const float moreW=bh;
+            const float spacing=ImGui::GetStyle().ItemSpacing.x;
+            // Wide: [comment][...][primary] in one row. Narrow: comment above, buttons below.
+            const float inputW=narrow?ImGui::GetContentRegionAvail().x:
+                std::max(em*4,ImGui::GetContentRegionAvail().x-primaryW-moreW-spacing*2);
+            const float inputH=narrow?ImGui::GetContentRegionAvail().y-bh-ImGui::GetStyle().ItemSpacing.y:ImGui::GetContentRegionAvail().y;
+            const auto start=ImGui::GetCursorScreenPos();
+            ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(0,0,0,0));
+            ImGui::InputTextMultiline("##comment",comment_.data(),comment_.size(),ImVec2(inputW,inputH));
+            ImGui::PopStyleColor();
+            trackText();
+            if(!comment_[0]&&!ImGui::IsItemActive()) {
+                const char* hint=narrow?"Overall comment (optional)":"Overall comment for the agent (each mark also has its own note)";
+                ImGui::GetWindowDrawList()->AddText(ImVec2(start.x+ImGui::GetStyle().FramePadding.x,start.y+ImGui::GetStyle().FramePadding.y),
+                    IM_COL32(143,153,168,255),hint);
+            }
+            session_.setComment(key_,comment_.data());
+            float y;
+            if(narrow) {
+                y=ImGui::GetCursorPosY();
+                const float pw=primary?ImGui::GetContentRegionAvail().x-moreW-spacing:0;
+                if(ImGui::Button("...##more",ImVec2(moreW,bh)))ImGui::OpenPopup("##markup-more");
+                if(primary){ImGui::SameLine();if(accentButton(primary,ImVec2(pw,bh)))copyForAgent();}
+            } else {
+                ImGui::SameLine();
+                y=ImGui::GetCursorPosY()+(ImGui::GetContentRegionAvail().y-bh)*.5f;
+                ImGui::SetCursorPosY(y);
+                if(ImGui::Button("...##more",ImVec2(moreW,bh)))ImGui::OpenPopup("##markup-more");
+                if(primary){ImGui::SameLine();ImGui::SetCursorPosY(y);if(accentButton(primary,ImVec2(primaryW,bh)))copyForAgent();}
+            }
+            (void)y;
+            if(ImGui::BeginPopup("##markup-more")) {
+                const bool scrubEdited=ImGui::InputTextWithHint("##scrub","Scrub words (comma separated)",scrubTerms_.data(),scrubTerms_.size());
+                trackText();
+                if(scrubEdited&&!redactions_.setTerms(scrubTerms_.data()))
+                    status_="Scrub words: up to 16, each 2..128 characters.";
+                if(ImGui::Selectable("Copy for agent (text)",false,ImGuiSelectableFlags_NoAutoClosePopups))copyForAgent();
+                if(ImGui::Selectable("Copy image",false,ImGuiSelectableFlags_NoAutoClosePopups))copyImage();
+                if(reproPoint_&&clipIndex_<0)ImGui::Checkbox("Include repro (replay to this frame)",&includeRepro_);
+                if(ImGui::Selectable("Save bundle",false,ImGuiSelectableFlags_NoAutoClosePopups)) {
+                    auto a=session_.snapshot(key_);
+                    if (!a) status_="Draw a mark and describe the change (mark note or comment) first.";
+                    else if (!saveBundle(*a)) status_="Bundle export failed.";
+                }
+                if(clip_.size()||clipPerf_.requested){
+                    ImGui::Separator();
+                    constexpr double MiB=1024.0*1024.0;
+                    ImGui::TextDisabled("Clip RGBA payload: %.2f / %.2f MiB (peak %.2f), %zu frames",
+                        clip_.bytes()/MiB,clip_.limits().maxBytes/MiB,clipPerf_.peakRingBytes/MiB,clip_.size());
+                    ImGui::TextDisabled("Clip requests %llu, stored %llu, discarded %llu, timeout %llu",
+                        static_cast<unsigned long long>(clipPerf_.requested),static_cast<unsigned long long>(clipPerf_.accepted),
+                        static_cast<unsigned long long>(clipPerf_.rejected),static_cast<unsigned long long>(clipPerf_.timedOut));
+                    ImGui::TextDisabled("Readback observed %.2f ms (peak input %.2f MiB); CPU downscale %.2f ms (peak %.2f)",
+                        clipPerf_.lastReadbackMs,clipPerf_.peakReadbackBytes/MiB,clipPerf_.lastDownscaleMs,clipPerf_.peakDownscaleMs);
+                    ImGui::TextDisabled("Host wall time and RGBA payload only; not GPU time or process memory.");
+                }
+                const auto p=ImGui::GetWindowPos(),s=ImGui::GetWindowSize();
+                occluders.push_back({p.x,p.y,s.x,s.y});
+                ImGui::EndPopup();
+            }
+        }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        // 7) Agent panel: pairing, Send to Agent, proposals, developer edits and history.
+        if(agentPanel_) {
+            const float top=in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
+            const ImVec2 sz=portrait?ImVec2(display.x-in.left-in.right-2*pad,std::max(em*8,toolbarBottom-bar-pad-top)):
+                ImVec2(std::min(em*24,display.x*.4f),std::max(em*8,(sideTools?composerBottom-composerH:toolbarBottom-bar)-pad-top));
+            Glass g("##markup-agent",ImVec2(display.x-in.right-pad,top),ImVec2(1,0),occluders,sz,.92f);
+            if(clipIndex_<0)drawBridge(active,textMin,textMax);
+            else ImGui::TextWrapped("Historical clip: local copy/save only; return to live frame for Agent Bridge and edits.");
+        }
+#endif
+        // 8) Status toast under the top bar; it fades out after a few seconds (status_ is kept).
+        if(status_!=toastText_){toastText_=status_;toastAt_=std::chrono::steady_clock::now();}
+        if(!status_.empty()&&std::chrono::steady_clock::now()-toastAt_<std::chrono::seconds(5)) {
+            Glass g("##markup-toast",ImVec2(display.x*.5f,in.top+topH),ImVec2(.5f,0),occluders,ImVec2(0,0),.92f);
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+std::min(display.x-4*pad,em*30));
+            ImGui::TextUnformatted(status_.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        if (touch && active!=textInput_) {
             if (active) platform::startTextInput({textMin.x,textMin.y,textMax.x-textMin.x,textMax.y-textMin.y});
             else platform::stopTextInput();
             textInput_=active;
         }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-        // With a paired bridge "Send to Agent" (above) is the primary action; manual copy/save move here.
-        const bool more=clipIndex_>=0||!bridge_.paired()||ImGui::CollapsingHeader("More (copy text / image, save bundle)");
-#else
-        const bool more=true;
-#endif
-        if (more) {
-        if (ImGui::Button("Copy for agent")) {
-            auto a=session_.snapshot(key_);
-            if (a) {
-                const auto text=taskText(*a);
-                if (text) {platform::setClipboardText(*text);status_=std::string(platform::name())=="linux" ? "Linux clipboard may be process-local; external paste is not verified." : "Text copy requested. Paste in your chat."; }
-            } else status_="Draw a region and enter a comment first.";
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Copy image")) {
-            std::vector<std::uint8_t> png;
-            if (session_.strokes().empty() || session_.activeStroke()) status_="Finish a mark first.";
-            else if (!encodeImage(session_.strokes(),png)) status_="Image encoding failed.";
-            else if (platform::setClipboardPng(png)) status_="Image clipboard requested. Paste as an attachment.";
-            else status_="Image clipboard unavailable; use Save bundle.";
-        }
-        if(reproPoint_&&clipIndex_<0)ImGui::Checkbox("Include repro (replay to this frame)",&includeRepro_);
-        if (ImGui::Button("Save bundle")) {
-            auto a=session_.snapshot(key_);
-            if (!a) status_="Draw a region and enter a comment first.";
-            else if (!saveBundle(*a)) status_="Bundle export failed.";
-        }
-        ImGui::SameLine();
-        }
-        const bool close=ImGui::Button("Close / resume");
-        ImGui::TextWrapped("%s",status_.c_str());
-        ImGui::End();
+        drawing_.setOccluders(std::move(occluders));
+        applyDrawing(drawing_.surface(key_,shown,
+            !showPreview_&&!refreshRequested_&&!refreshShot_&&surfaceVisible,fit));
         if (close) leave();
+    }
+    // Live camera mode (presentation only; the match stays paused, the tick never advances).
+    bool cameraAllowed() const {
+        return authority_.cameraAvailable&&authority_.cameraSnapshot&&authority_.cameraNavigate&&
+            authority_.cameraAvailable()&&gate_.canDraw(epoch_,authority_.paused())&&
+            clipIndex_<0&&!refreshRequested_&&!refreshShot_&&!session_.activeStroke()
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+            &&!patchSessionOpen_&&patchAction_==PatchAction::None&&!localProposal_
+#endif
+            ;
+    }
+    void startCamera() {
+        if(!cameraAllowed())return;
+        auto back=authority_.cameraSnapshot();
+        if(!back){status_="Camera unavailable for this map.";return;}
+        if(!cameraHome_)cameraHome_=authority_.cameraSnapshot();
+        cameraBack_=std::move(back);
+        applyDrawing(drawing_.clear());
+        if(textInput_){platform::stopTextInput();textInput_=false;}
+        showPreview_=false;redactStart_.reset();redactEnd_.reset();
+        cameraMode_=true;cameraDrag_.reset();
+    }
+    // Back: the camera returns to where this visit started; the frozen frame and marks stay.
+    void cancelCamera() {
+        applyDrawing(drawing_.clear());
+        cameraMode_=false;cameraDrag_.reset();
+        if(cameraBack_){(void)cameraBack_();cameraBack_={};}
+    }
+    // Capture: a new frozen frame of the paused match from the moved camera.
+    void captureCamera() {
+        applyDrawing(drawing_.clear());
+        if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable; camera kept.";return;}
+        cameraMode_=false;cameraDrag_.reset();cameraBack_={};
+        // Frame-local state belongs to the old image; the comment and scrub words stay.
+        session_.invalidate();key_={};
+        redactions_.clear();redactStart_.reset();redactEnd_.reset();
+        pixelOwnership_.reset();opaqueReadback_.reset();sceneContext_.reset();
+        uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();reproPoint_.reset();perf_.reset();
+        refreshShot_.reset();
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.forgetFrame();
+        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
+#endif
+        status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
+    }
+    void applyCameraView() {
+        auto v=drawing_.takeView();
+        if(!v||!authority_.cameraNavigate)return;
+        const float cx=float(cameraRect_.x+cameraRect_.width*.5),cy=float(cameraRect_.y+cameraRect_.height*.5);
+        const bool focus=v->zoom!=1.f;
+        (void)authority_.cameraNavigate(v->panX,v->panY,v->zoom,focus?v->focusX:cx,focus?v->focusY:cy);
+    }
+    void drawCameraBar(gfx::Device& dev) {
+        ContextScope scope;
+        if(!ensureLayer(dev))return;
+        layer_.newFrame(1./60.);
+        const auto display=ImGui::GetIO().DisplaySize;
+        const auto in=platform::safeAreaInsets();
+        const float em=ImGui::GetFontSize(),pad=em*.8f;
+        const bool touch=platform::isTouchDevice();
+        std::vector<markup::ViewRect> occluders;
+        bool resume=false;
+        auto* fg=ImGui::GetForegroundDrawList();
+        fg->AddRect(ImVec2(1.5f,1.5f),ImVec2(display.x-1.5f,display.y-1.5f),IM_COL32(130,181,255,255),0,0,3.f);
+        {
+            Glass g("##markup-camera",ImVec2(display.x*.5f,display.y-in.bottom-pad),ImVec2(.5f,1),occluders);
+            dot(IM_COL32(130,181,255,255));
+            ImGui::TextUnformatted(touch?"Camera \xC2\xB7 drag, pinch to zoom":"Camera \xC2\xB7 drag, wheel to zoom");
+            const float h=ImGui::GetFrameHeight()*1.35f;
+            const auto marks=session_.strokes().size();
+            if(marks){
+                ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.67f,.71f,.76f,1));
+                ImGui::Text("Capture replaces this frame and its %zu mark%s.",marks,marks==1?"":"s");
+                ImGui::PopStyleColor();
+            }
+            ImGui::PushStyleColor(ImGuiCol_Button,ImGui::ColorConvertU32ToFloat4(Accent));
+            if(ImGui::Button("Capture frame",ImVec2(0,h)))captureCamera();
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if(ImGui::Button("Back",ImVec2(0,h)))cancelCamera();
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("Return to the frozen frame; the camera goes back.");
+            ImGui::SameLine();
+            resume=ImGui::Button("Resume",ImVec2(0,h));
+        }
+        cameraRect_={0,0,display.x,display.y};
+        drawing_.setOccluders(std::move(occluders));
+        if(cameraMode_)applyDrawing(drawing_.surface(key_,cameraRect_,true,cameraRect_));
+        gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+        dev.beginPass(pass);layer_.render();dev.endPass();
+        if(resume)leave();
+    }
+    void copyForAgent() {
+        auto a=session_.snapshot(key_);
+        if (a) {
+            const auto text=taskText(*a);
+            if (text) {platform::setClipboardText(*text);status_=std::string(platform::name())=="linux" ? "Linux clipboard may be process-local; external paste is not verified." : "Text copy requested. Paste in your chat."; }
+        } else status_="Draw a mark and describe the change (mark note or comment) first.";
+    }
+    void copyImage() {
+        std::vector<std::uint8_t> png;
+        if (session_.strokes().empty() || session_.activeStroke()) status_="Finish a mark first.";
+        else if (!encodeImage(session_.strokes(),png)) status_="Image encoding failed.";
+        else if (platform::setClipboardPng(png)) status_="Image clipboard requested. Paste as an attachment.";
+        else status_="Image clipboard unavailable; use Save bundle.";
     }
     Authority authority_;
     MarkupShortcutInput shortcuts_;
     MarkupDrawingInput drawing_;
+    // Zoom/pan of the frozen image only; reset for every new frame.
+    MarkupView view_;
+    markup::FrameKey viewKey_{};
+    // Live camera mode: restorers for the camera before MARKUP (Resume) and before this camera visit (Back).
+    bool cameraMode_=false;
+    std::function<bool()> cameraHome_,cameraBack_;
+    std::optional<ImVec2> cameraDrag_;
+    markup::ViewRect cameraRect_{};
     bool shortcutProfileLoaded_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
@@ -1508,9 +1977,14 @@ private:
     std::chrono::steady_clock::time_point refreshStarted_;
     bool refreshRequested_=false,showPreview_=false;
     render::ImGuiLayer layer_;
-    bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true;
+    bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true,showEvidence_=false;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    bool agentPanel_=true;
+#endif
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
-    std::string status_;
+    std::vector<std::array<char,markup::MaxNoteBytes+1>> noteBuf_;
+    std::string status_,toastText_;
+    std::chrono::steady_clock::time_point toastAt_{};
 };
 } // namespace aiverse::client
 #endif

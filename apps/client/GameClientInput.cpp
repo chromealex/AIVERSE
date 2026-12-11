@@ -67,6 +67,31 @@ bool GameClient::groundAt(float sx, float sy, float3& out) const {
     return cam_.screenToGround(sx, sy, platform::windowWidth(), platform::windowHeight(), out);
 }
 
+bool GameClient::markupCameraAvailable() const {
+    return !planet() && !directControlActive() && !campaignCamera_;
+}
+std::function<bool()> GameClient::markupCameraSnapshot() {
+    if (!markupCameraAvailable()) return {};
+    const float3 target=cam_.target;
+    const float distance=cam_.distance,pitch=cam_.pitch,yaw=cam_.yaw;
+    return [this,target,distance,pitch,yaw] {
+        if (!markupCameraAvailable()) return false;
+        cam_.target=target;cam_.distance=distance;cam_.pitch=pitch;cam_.yaw=yaw;
+        return true;
+    };
+}
+bool GameClient::markupCameraNavigate(float panX,float panY,float zoom,float focusX,float focusY) {
+    if (!markupCameraAvailable() || !std::isfinite(panX) || !std::isfinite(panY) || !std::isfinite(zoom) ||
+        zoom <= 0 || !std::isfinite(focusX) || !std::isfinite(focusY)) return false;
+    // Same ground-anchored drag and distance zoom as ordinary camera input.
+    if (panX != 0 || panY != 0) {
+        float3 a, b;
+        if (groundAt(focusX - panX, focusY - panY, a) && groundAt(focusX, focusY, b)) cam_.target += a - b;
+    }
+    if (zoom != 1.0f) cam_.distance = std::clamp(cam_.distance / zoom, cam_.minDistance, cam_.maxDistance);
+    return true;
+}
+
 Entity GameClient::pick(float sx, float sy) const {
     float3 g;
     if (!groundAt(sx, sy, g)) return kNullEntity;
