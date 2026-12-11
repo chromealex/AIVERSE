@@ -339,4 +339,4 @@ Verified on Linux (Debug, software Vulkan, Xvfb): desktop 1280x760 drag and whee
 
 ## Touch entry button
 
-On touch devices a Debug build shows a translucent glass **MARKUP** pill on the right edge, a little above the middle of the screen (clear of top HUD buttons, inside safe-area insets). Tapping it pauses the game and opens MARKUP; F9 does the same on desktop. Release builds never show it.
+On touch devices a Debug build shows a translucent round glass button with a pencil on the right edge, a little above the middle of the screen (clear of top HUD buttons, inside safe-area insets). Tapping it pauses the game and opens MARKUP; F9 does the same on desktop. Release builds never show it.
