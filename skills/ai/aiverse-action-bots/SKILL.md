@@ -10,9 +10,9 @@ Whole-side economy/army decisions are `aiverse-bots-commander`; the command-driv
 `aiverse-bots-combatant`; all three may run in the same project. These policies are genre-independent and compose `combat-actions` and `weapon-policies`.
 
 1. Read `docs/mechanics-packages.md` (action-bots section) and the catalog entry; inspect
-   `libraries/include/aiverselib/bots/{MeleeBot,ShooterBot,SquadRoles,ObjectivePolicy}.h` for exact behavior.
+   `libraries/include/aiverselib/bots/{MeleeBot,RangedBot,SquadRoles,ObjectivePolicy}.h` for exact behavior.
 2. Responsibility: decisions only. `stepMeleeBot` returns `MeleeInput` (move wish, face yaw, attack request,
-   dodge + direction, guard held, lock command); `stepShooterBot` returns `ShooterInput` (view yaw/pitch, move wish,
+   dodge + direction, guard held, lock command); `stepRangedBot` returns `RangedInput` (view yaw/pitch, move wish,
    `FeedInput` fire/reload, chosen cover); `stepSquad` returns role orders with formation goals; `chooseObjective`
    returns an objective id + stance. Feed them through the SAME authorization path as player input
    (`stepMelee`/`stepDodge`/`stepGuard`/`stepLockOn`, `stepFeed`/`stepRecoil`, navigation, commands). Never let a bot
@@ -29,7 +29,7 @@ Whole-side economy/army decisions are `aiverse-bots-commander`; the command-driv
    `objectiveWeights`, `botDifficulty`; check `actionBotSettingsErrors`. Presets: `difficultyPreset(0|1|2)`.
    Example: `examples/libraries/mechanics/bot-settings.json`. Edit the spec and run
    `python3 tools/libraries/generate_gameplay.py`; never hand-edit generated files.
-6. Persist `MeleeBotState`, `ShooterBotState`, `SquadState` with `genre::save/load` (record kinds 56..58, 59..63
+6. Persist `MeleeBotState`, `RangedBotState`, `SquadState` with `genre::save/load` (record kinds 56..58, 59..63
    reserved) via `storeBytes/loadBytes` in their own NativeState keys; fold `actionBotHash` into the simulation
    checksum. Bind configs/attack sets/weapon definitions in the save envelope.
 7. Example: `examples/native/libraries/ActionBotsConsumer.cpp` (`actionBotConsumerExample`). Tests:

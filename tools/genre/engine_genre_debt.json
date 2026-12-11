@@ -161,9 +161,6 @@
  "engine/game/HostSystems.cpp": {
   "word": 1
  },
- "engine/game/Mech.cpp": {
-  "ident": 5
- },
  "engine/game/Progression.cpp": {
   "ident": 5
  },
@@ -178,9 +175,6 @@
  },
  "engine/game/gen/MapGen.h": {
   "word": 1
- },
- "engine/gameplay/Configuration.h": {
-  "ident": 12
  },
  "engine/gfx/RenderTargetSet.h": {
   "word": 1
@@ -807,17 +801,8 @@
  "libraries/include/aiverselib/animation/FacialPreviewSession.h": {
   "word": 1
  },
- "libraries/include/aiverselib/bots/ActionBotConfig.h": {
-  "ident": 8
- },
- "libraries/include/aiverselib/bots/ActionBotPersistence.h": {
-  "ident": 2
- },
  "libraries/include/aiverselib/bots/Rts.h": {
   "ident": 2
- },
- "libraries/include/aiverselib/bots/ShooterBot.h": {
-  "ident": 26
  },
  "libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h": {
   "word": 1

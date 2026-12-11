@@ -1287,8 +1287,8 @@ MeleeDuel restoreMelee(const std::string& bytes,const std::array<MeleeBotConfig,
 const FeedConfig& duelFeed(){static const FeedConfig c=[]{FeedConfig f;f.capacity=10;f.intervalTicks=5;f.reloadTicks=90;f.heatPerShot=80;f.heatCapacity=1000;f.coolPerTick=4;f.overheatTicks=30;f.recoverHeat=300;return f;}();return c;}
 const RecoilConfig kRecoil{Fixed::fromRatio(1,600),Fixed::fromRatio(1,150),Fixed::fromRatio(1,1500),Fixed::fromRatio(1,16)};
 const std::array<CoverCandidate,2>& duelCover(){static const std::array<CoverCandidate,2> c{{{1,{-4_fx,{},{}},700,true},{2,{4_fx,{},{}},700,true}}};return c;}
-struct Gunner {int64_t id=0,team=0;Vec3 pos{};Fixed yaw{},pitch{};RecoilState recoil{};FeedState feed{};uint32_t reserve=200;int64_t health=1000;ShooterBotState bot{};Vec2 velocity{};};
-struct GunDuel {std::array<Gunner,2> g;std::array<ShooterBotConfig,2> cfg;uint32_t tick=0;Random rng{1};uint64_t hash=0;uint32_t shots=0,hits=0,covered=0;std::array<int64_t,2> dealt{};};
+struct Gunner {int64_t id=0,team=0;Vec3 pos{};Fixed yaw{},pitch{};RecoilState recoil{};FeedState feed{};uint32_t reserve=200;int64_t health=1000;RangedBotState bot{};Vec2 velocity{};};
+struct GunDuel {std::array<Gunner,2> g;std::array<RangedBotConfig,2> cfg;uint32_t tick=0;Random rng{1};uint64_t hash=0;uint32_t shots=0,hits=0,covered=0;std::array<int64_t,2> dealt{};};
 GunDuel makeGunDuel(uint64_t seed,BotDifficulty a,BotDifficulty b){
     GunDuel d;d.rng=Random(seed);d.g[0].id=1;d.g[0].team=1;d.g[0].pos={{},{},-12_fx};d.g[1].id=2;d.g[1].team=2;d.g[1].pos={{},{},12_fx};d.g[1].yaw=Fixed::fromRatio(1,2);
     for(auto& g:d.g)g.feed=makeFeed(duelFeed());
@@ -1299,12 +1299,12 @@ GunDuel makeGunDuel(uint64_t seed,BotDifficulty a,BotDifficulty b){
 Vec3 eyeOf(Vec3 p){return {p.x,p.y+Fixed::fromRatio(8,5),p.z};}
 Vec3 chestOf(Vec3 p){return {p.x,p.y+Fixed::fromRatio(13,10),p.z};}
 bool stepGunDuel(GunDuel& d){
-    uint32_t tick=d.tick;std::array<ShooterInput,2> in{};const auto& feed=duelFeed();
+    uint32_t tick=d.tick;std::array<RangedInput,2> in{};const auto& feed=duelFeed();
     for(std::size_t i=0;i<2;++i){
         const auto& me=d.g[i];const auto& other=d.g[1-i];
         PerceivedTarget seen;seen.id=other.id;seen.team=other.team;seen.position=chestOf(other.pos);seen.velocity={other.velocity.x,{},other.velocity.y};seen.healthMilli=std::clamp<int64_t>(other.health,0,1000);
-        ShooterBotSelf self{me.id,me.team,me.pos,eyeOf(me.pos),me.yaw,me.pitch,me.recoil,me.feed,me.reserve,std::clamp<int64_t>(me.health,0,1000)};
-        auto r=stepShooterBot(d.cfg[i],feed,d.g[i].bot,tick,self,std::span<const PerceivedTarget>(&seen,1),duelCover(),d.rng);if(!r)return false;in[i]=*r;
+        RangedBotSelf self{me.id,me.team,me.pos,eyeOf(me.pos),me.yaw,me.pitch,me.recoil,me.feed,me.reserve,std::clamp<int64_t>(me.health,0,1000)};
+        auto r=stepRangedBot(d.cfg[i],feed,d.g[i].bot,tick,self,std::span<const PerceivedTarget>(&seen,1),duelCover(),d.rng);if(!r)return false;in[i]=*r;
     }
     for(std::size_t i=0;i<2;++i){
         auto& me=d.g[i];const auto& x=in[i];auto turn=Fixed::fromRatio(1,16);
@@ -1339,7 +1339,7 @@ std::string snapshotGun(const GunDuel& d){
     for(auto& g:c.g){auto r=save(g.recoil),f=save(g.feed),b=save(g.bot);CHECK(!r.empty()&&!f.empty()&&!b.empty());a(g.pos,g.yaw,g.pitch,g.reserve,g.health,g.velocity.x,g.velocity.y,r,f,b);}
     return out;
 }
-GunDuel restoreGun(const std::string& bytes,const std::array<ShooterBotConfig,2>& cfg){
+GunDuel restoreGun(const std::string& bytes,const std::array<RangedBotConfig,2>& cfg){
     GunDuel d=makeGunDuel(0,{},{});d.cfg=cfg;Archive a(bytes);uint64_t state=0,inc=0;
     a(d.tick,state,inc,d.hash,d.shots,d.hits,d.covered,d.dealt[0],d.dealt[1]);d.rng.restore(state,inc);
     for(auto& g:d.g){std::string r,f,b;a(g.pos,g.yaw,g.pitch,g.reserve,g.health,g.velocity.x,g.velocity.y,r,f,b);CHECK(load(r,g.recoil)&&load(f,g.feed)&&load(b,g.bot));}
@@ -1427,53 +1427,53 @@ void meleePolicy(){
     PerceivedTarget mate=foe;mate.team=1;CHECK(stepMeleeBot(c,defs,kDodge,kGuard,fresh,0,self,one(mate),rng)&&fresh.target==0);
 }
 void shooterPolicy(){
-    FeedConfig feed=duelFeed();ShooterBotConfig c;c.difficulty={0,2,{},0};c.strafeTicks=0;Random rng(5);auto rngBefore=rng.state();
-    ShooterBotSelf self{1,1,{},{{},Fixed::fromRatio(8,5),{}},Fixed::fromRatio(1,4),{},{},makeFeed(feed),50,1000};
+    FeedConfig feed=duelFeed();RangedBotConfig c;c.difficulty={0,2,{},0};c.strafeTicks=0;Random rng(5);auto rngBefore=rng.state();
+    RangedBotSelf self{1,1,{},{{},Fixed::fromRatio(8,5),{}},Fixed::fromRatio(1,4),{},{},makeFeed(feed),50,1000};
     PerceivedTarget foe;foe.id=2;foe.team=2;foe.position={{},Fixed::fromRatio(8,5),20_fx};
     auto one=[&](const PerceivedTarget& t){return std::span<const PerceivedTarget>(&t,1);};std::span<const CoverCandidate> none;
-    ShooterBotState s;uint32_t firstFire=0;
+    RangedBotState s;uint32_t firstFire=0;
     for(uint32_t t=0;t<40;++t){
-        auto o=stepShooterBot(c,feed,s,t,self,one(foe),none,rng);CHECK(o);
+        auto o=stepRangedBot(c,feed,s,t,self,one(foe),none,rng);CHECK(o);
         CHECK(fxAbs(wrapBotTurns(o->yaw-self.yaw))<=c.turnPerTick);                     // bounded turn rate
         if(o->feed.fire&&!firstFire)firstFire=t;
         self.yaw=o->yaw;
         self.pitch=o->pitch;
     }
     CHECK(firstFire>=15&&fxAbs(self.yaw)<=c.fireTolerance&&rng.state()==rngBefore);   // a quarter turn at 1/64 per tick; no error -> no RNG
-    CHECK(s.decision==ShooterDecision::Engage);
+    CHECK(s.decision==RangedDecision::Engage);
     // Lead: a projectile weapon aims ahead of a target crossing to +X; hitscan aims at the body.
-    {auto lead=c;lead.projectileSpeed=50_fx;lead.turnPerTick=Fixed::fromRatio(1,2);ShooterBotState m;auto moving=foe;moving.velocity={5_fx,{},{}};
-     auto o=stepShooterBot(lead,feed,m,0,self,one(moving),none,rng);CHECK(o);
+    {auto lead=c;lead.projectileSpeed=50_fx;lead.turnPerTick=Fixed::fromRatio(1,2);RangedBotState m;auto moving=foe;moving.velocity={5_fx,{},{}};
+     auto o=stepRangedBot(lead,feed,m,0,self,one(moving),none,rng);CHECK(o);
      auto solution=solveIntercept(lead.aim,self.eye,moving.position,moving.velocity,50_fx,{});CHECK(solution&&solution->found);
      CHECK(o->yaw>Fixed::fromRatio(1,100)&&fxAbs(o->yaw-fxAtan2Turns(solution->launch.velocity.x,solution->launch.velocity.z))<=Fixed::fromRatio(1,1000));
-     lead.projectileSpeed={};ShooterBotState h;auto direct=stepShooterBot(lead,feed,h,0,self,one(moving),none,rng);CHECK(direct&&fxAbs(direct->yaw)<=Fixed::fromRatio(1,1000));}
+     lead.projectileSpeed={};RangedBotState h;auto direct=stepRangedBot(lead,feed,h,0,self,one(moving),none,rng);CHECK(direct&&fxAbs(direct->yaw)<=Fixed::fromRatio(1,1000));}
     // Reload decisions from the feed state.
-    {ShooterBotState m;auto dry=self;dry.feed.loaded=0;auto o=stepShooterBot(c,feed,m,0,dry,one(foe),none,rng);CHECK(o&&o->feed.reload&&!o->feed.fire&&o->decision==ShooterDecision::Reload);
-     dry.reserve=0;ShooterBotState n;o=stepShooterBot(c,feed,n,0,dry,one(foe),none,rng);CHECK(o&&!o->feed.reload&&!o->feed.fire);
-     auto low=self;low.feed.loaded=3;ShooterBotState idle;o=stepShooterBot(c,feed,idle,0,low,{},none,rng);CHECK(o&&o->feed.reload);   // top up with no target
-     ShooterBotState busy;o=stepShooterBot(c,feed,busy,0,low,one(foe),none,rng);CHECK(o&&!o->feed.reload&&o->feed.fire);}         // keep shooting under fire
+    {RangedBotState m;auto dry=self;dry.feed.loaded=0;auto o=stepRangedBot(c,feed,m,0,dry,one(foe),none,rng);CHECK(o&&o->feed.reload&&!o->feed.fire&&o->decision==RangedDecision::Reload);
+     dry.reserve=0;RangedBotState n;o=stepRangedBot(c,feed,n,0,dry,one(foe),none,rng);CHECK(o&&!o->feed.reload&&!o->feed.fire);
+     auto low=self;low.feed.loaded=3;RangedBotState idle;o=stepRangedBot(c,feed,idle,0,low,{},none,rng);CHECK(o&&o->feed.reload);   // top up with no target
+     RangedBotState busy;o=stepRangedBot(c,feed,busy,0,low,one(foe),none,rng);CHECK(o&&!o->feed.reload&&o->feed.fire);}         // keep shooting under fire
     // Heat hysteresis: stop at 900/1000, resume only at or below 400.
-    {ShooterBotState m;auto hot=self;hot.feed.heat=950;uint32_t t=0;
-     for(auto [heat,expect]:std::array<std::pair<uint32_t,bool>,4>{{{950,false},{600,false},{400,true},{700,true}}}){hot.feed.heat=heat;auto o=stepShooterBot(c,feed,m,t++,hot,one(foe),none,rng);CHECK(o&&o->feed.fire==expect);}}
+    {RangedBotState m;auto hot=self;hot.feed.heat=950;uint32_t t=0;
+     for(auto [heat,expect]:std::array<std::pair<uint32_t,bool>,4>{{{950,false},{600,false},{400,true},{700,true}}}){hot.feed.heat=heat;auto o=stepRangedBot(c,feed,m,t++,hot,one(foe),none,rng);CHECK(o&&o->feed.fire==expect);}}
     // Burst control: hold fire until recoil settles under the tolerance.
-    {ShooterBotState m;auto kicked=self;kicked.recoil.pitch=Fixed::fromRatio(1,20);auto o=stepShooterBot(c,feed,m,0,kicked,one(foe),none,rng);CHECK(o&&!o->feed.fire);
-     kicked.recoil.pitch=Fixed::fromRatio(1,100);o=stepShooterBot(c,feed,m,1,kicked,one(foe),none,rng);CHECK(o&&o->feed.fire);}
+    {RangedBotState m;auto kicked=self;kicked.recoil.pitch=Fixed::fromRatio(1,20);auto o=stepRangedBot(c,feed,m,0,kicked,one(foe),none,rng);CHECK(o&&!o->feed.fire);
+     kicked.recoil.pitch=Fixed::fromRatio(1,100);o=stepRangedBot(c,feed,m,1,kicked,one(foe),none,rng);CHECK(o&&o->feed.fire);}
     // Cover: hurt bots choose the best reachable candidate (protection minus travel, ties by id) and move there.
     {const std::array<CoverCandidate,4> spots{{{4,{3_fx,{},{}},900,false},{3,{-4_fx,{},{}},600,true},{1,{4_fx,{},{}},700,true},{2,{-4_fx,{},{}},700,true}}};
-     ShooterBotState m;auto hurt=self;hurt.healthMilli=100;auto o=stepShooterBot(c,feed,m,0,hurt,one(foe),spots,rng);
-     CHECK(o&&o->cover==1&&o->decision==ShooterDecision::Cover&&o->move.x>Fixed::fromRatio(9,10)&&o->feed.fire);
+     RangedBotState m;auto hurt=self;hurt.healthMilli=100;auto o=stepRangedBot(c,feed,m,0,hurt,one(foe),spots,rng);
+     CHECK(o&&o->cover==1&&o->decision==RangedDecision::Cover&&o->move.x>Fixed::fromRatio(9,10)&&o->feed.fire);
      CHECK((chooseCover(c,{},spots)==1&&chooseCover(c,{-1_fx,{},{}},spots)==2));
-     ShooterBotState healthy;o=stepShooterBot(c,feed,healthy,0,self,one(foe),spots,rng);CHECK(o&&o->cover==0);}
+     RangedBotState healthy;o=stepRangedBot(c,feed,healthy,0,self,one(foe),spots,rng);CHECK(o&&o->cover==0);}
     // Aim error is seeded: same seed -> same samples; larger error -> larger misses.
-    {auto noisy=c;noisy.difficulty.aimError=Fixed::fromRatio(1,40);Random x(9),y(9);ShooterBotState a,b;
-     auto oa=stepShooterBot(noisy,feed,a,0,self,one(foe),none,x),ob=stepShooterBot(noisy,feed,b,0,self,one(foe),none,y);
+    {auto noisy=c;noisy.difficulty.aimError=Fixed::fromRatio(1,40);Random x(9),y(9);RangedBotState a,b;
+     auto oa=stepRangedBot(noisy,feed,a,0,self,one(foe),none,x),ob=stepRangedBot(noisy,feed,b,0,self,one(foe),none,y);
      CHECK(oa&&ob&&oa->yaw==ob->yaw&&a.errorYaw==b.errorYaw&&x.state()==y.state()&&save(a)==save(b));}
     // Invalid input.
-    ShooterBotState fresh;auto bad=c;bad.minRange=20_fx;CHECK(!stepShooterBot(bad,feed,fresh,0,self,one(foe),none,rng));
-    bad=c;bad.heatResumeMilli=950;CHECK(!stepShooterBot(bad,feed,fresh,0,self,one(foe),none,rng));
-    bad=c;bad.projectileSpeed=Fixed::fromRatio(1,100);CHECK(!stepShooterBot(bad,feed,fresh,0,self,one(foe),none,rng));
-    auto over=self;over.feed.loaded=11;CHECK(!stepShooterBot(c,feed,fresh,0,over,one(foe),none,rng));
-    const std::array<CoverCandidate,2> dup{{{1,{},500,true},{1,{},500,true}}};CHECK(!stepShooterBot(c,feed,fresh,0,self,one(foe),dup,rng));
+    RangedBotState fresh;auto bad=c;bad.minRange=20_fx;CHECK(!stepRangedBot(bad,feed,fresh,0,self,one(foe),none,rng));
+    bad=c;bad.heatResumeMilli=950;CHECK(!stepRangedBot(bad,feed,fresh,0,self,one(foe),none,rng));
+    bad=c;bad.projectileSpeed=Fixed::fromRatio(1,100);CHECK(!stepRangedBot(bad,feed,fresh,0,self,one(foe),none,rng));
+    auto over=self;over.feed.loaded=11;CHECK(!stepRangedBot(c,feed,fresh,0,over,one(foe),none,rng));
+    const std::array<CoverCandidate,2> dup{{{1,{},500,true},{1,{},500,true}}};CHECK(!stepRangedBot(c,feed,fresh,0,self,one(foe),dup,rng));
     CHECK(!fresh.initialized);
 }
 void squadRoles(){
@@ -1529,11 +1529,11 @@ void objectives(){
 }
 void persistence(){
     MeleeBotState m;m.initialized=true;m.target=2;m.threatAttack=1;m.threatStarted=4;m.lastTick=9;m.threatRead=true;m.defense=MeleeDefense::Guard;m.move=MeleeMove::Strafe;roundtrip(m);
-    ShooterBotState sh;sh.initialized=true;sh.target=3;sh.cover=1;sh.lastTick=5;sh.errorYaw=Fixed::fromRatio(1,300);sh.decision=ShooterDecision::Cover;sh.cooling=true;roundtrip(sh);
-    auto bytes=save(m);ShooterBotState wrong;CHECK(!load(bytes,wrong));                // kinds differ (56 vs 57)
+    RangedBotState sh;sh.initialized=true;sh.target=3;sh.cover=1;sh.lastTick=5;sh.errorYaw=Fixed::fromRatio(1,300);sh.decision=RangedDecision::Cover;sh.cooling=true;roundtrip(sh);
+    auto bytes=save(m);RangedBotState wrong;CHECK(!load(bytes,wrong));                // kinds differ (56 vs 57)
     auto corrupt=bytes;corrupt[4]=char(57);MeleeBotState into;CHECK(!load(corrupt,into));
     MeleeBotState invalid=m;invalid.noticedAt=99;CHECK(save(invalid).empty());
-    ShooterBotState badErr=sh;badErr.errorYaw=1_fx;CHECK(save(badErr).empty());
+    RangedBotState badErr=sh;badErr.errorYaw=1_fx;CHECK(save(badErr).empty());
     SquadState q;q.initialized=true;q.lastTick=3;q.roles={{2,SquadRole::Support},{1,SquadRole::Attacker}};CHECK(save(q).empty()); // unsorted roles
     std::swap(q.roles[0],q.roles[1]);roundtrip(q);
     CHECK(actionBotHash(m)==actionBotHash(m)&&actionBotHash(m)!=actionBotHash(MeleeBotState{}));
@@ -1541,13 +1541,13 @@ void persistence(){
 void settings(const std::string& root){
     auto parsed=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/bot-settings.json"));
     CHECK(parsed.value&&actionBotSettingsErrors(*parsed.value).empty());
-    auto melee=meleeBotConfig(*parsed.value);auto shooter=shooterBotConfig(*parsed.value);auto squad=squadConfig(*parsed.value);auto weights=objectiveWeights(*parsed.value);
+    auto melee=meleeBotConfig(*parsed.value);auto shooter=rangedBotConfig(*parsed.value);auto squad=squadConfig(*parsed.value);auto weights=objectiveWeights(*parsed.value);
     CHECK(valid(melee)&&valid(shooter)&&valid(squad)&&valid(weights));
     CHECK(melee.difficulty.reactionTicks==6&&melee.attackRange==Fixed::fromRatio(19,10)&&melee.dodgeMilli==700&&shooter.projectileSpeed==80_fx&&shooter.aim.maxIterations==6);
     CHECK(squad.attackShape==FormationShape::Line&&squad.offense[3]==300&&weights.stickiness==250&&shooter.difficulty.aimError==Fixed::fromRatio(2000,1000000));
     auto defaults=aiverse::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&actionBotSettingsErrors(*defaults.value).empty());
     auto m=meleeBotConfig(*defaults.value);MeleeBotConfig d;CHECK(m.minRange==d.minRange&&m.maxRange==d.maxRange&&m.attackRange==d.attackRange&&m.strafeTicks==d.strafeTicks);
-    auto sd=shooterBotConfig(*defaults.value);ShooterBotConfig sdef;CHECK(sd.turnPerTick==sdef.turnPerTick&&sd.fireTolerance==sdef.fireTolerance&&sd.recoilTolerance==sdef.recoilTolerance&&sd.maxRange==sdef.maxRange);
+    auto sd=rangedBotConfig(*defaults.value);RangedBotConfig sdef;CHECK(sd.turnPerTick==sdef.turnPerTick&&sd.fireTolerance==sdef.fireTolerance&&sd.recoilTolerance==sdef.recoilTolerance&&sd.maxRange==sdef.maxRange);
     auto read=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto r=read(R"({"schemaVersion":1,"actionBots":{"meleeMinRangeMilli":3000}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.meleeMinRangeMilli: must not exceed meleeMaxRangeMilli");
     r=read(R"({"schemaVersion":1,"actionBots":{"heatResumeMilli":950}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.heatResumeMilli: must not exceed heatStopMilli");

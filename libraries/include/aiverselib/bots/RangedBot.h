@@ -2,13 +2,13 @@
 // Shooter bot policy (action-bots): engagement band, aim with bounded turn rate and seeded aim error, lead via
 // mechanics::solveIntercept for projectile weapons, burst control from the recoil state, reload/overheat decisions
 // from the weapon feed state (mechanics/WeaponMods.h) and cover preference among owner-supplied candidates.
-// The output is ShooterInput: view angles, a locomotion wish and the FeedInput a player's trigger/reload keys
+// The output is RangedInput: view angles, a locomotion wish and the FeedInput a player's trigger/reload keys
 // produce. The owner applies them through stepFeed/stepRecoil and its own fire/command path.
 #include "ActionBotCommon.h"
 #include "../mechanics/Ballistics.h"
 #include "../mechanics/WeaponMods.h"
 namespace aiverse::lib::bots {
-struct ShooterBotConfig {
+struct RangedBotConfig {
     Fixed minRange=5_fx,preferredRange=15_fx,maxRange=40_fx; // retreat below min, strafe up to preferred, approach beyond; no fire past max
     Fixed projectileSpeed{},gravity{};          // projectile weapons lead with solveIntercept; speed 0 = hitscan (aim at the body)
     mechanics::AimConfig aim{};
@@ -26,18 +26,18 @@ struct ShooterBotConfig {
 // protectionMilli: how well this spot hides the bot from its current threats (0..1000), computed by the owner
 // from its LOS/cover data; reachable: the owner's navigation can reach it. Unreachable or 0-protection spots are skipped.
 struct CoverCandidate {int64_t id=0;Vec3 position{};int64_t protectionMilli=1000;bool reachable=true;};
-struct ShooterBotSelf {int64_t id=0,team=0;Vec3 position{},eye{};Fixed yaw{},pitch{};mechanics::RecoilState recoil{};mechanics::FeedState feed{};uint32_t reserve=0;int64_t healthMilli=1000;};
-enum class ShooterDecision:uint8_t {Idle,Engage,Reload,Cool,Cover};
+struct RangedBotSelf {int64_t id=0,team=0;Vec3 position{},eye{};Fixed yaw{},pitch{};mechanics::RecoilState recoil{};mechanics::FeedState feed{};uint32_t reserve=0;int64_t healthMilli=1000;};
+enum class RangedDecision:uint8_t {Idle,Engage,Reload,Cool,Cover};
 // Persisted bot memory (mechanics::save record kind 57).
-struct ShooterBotState {
+struct RangedBotState {
     int64_t target=0,cover=0;uint32_t noticedAt=0,lastDecision=0,lastTick=0;Fixed errorYaw{},errorPitch{};
-    ShooterDecision decision=ShooterDecision::Idle;bool cooling=false,decided=false,initialized=false;
+    RangedDecision decision=RangedDecision::Idle;bool cooling=false,decided=false,initialized=false;
 };
 // Player-equivalent inputs: move -> locomotion wish (world X/Z), yaw/pitch -> view angles (recoil is added by the
 // weapon owner), feed -> stepFeed input (fire is the held trigger level), cover -> chosen candidate id (diagnostic/nav goal).
-struct ShooterInput {Vec2 move{};Fixed yaw{},pitch{};mechanics::FeedInput feed{};int64_t cover=0;ShooterDecision decision=ShooterDecision::Idle;};
+struct RangedInput {Vec2 move{};Fixed yaw{},pitch{};mechanics::FeedInput feed{};int64_t cover=0;RangedDecision decision=RangedDecision::Idle;};
 
-inline bool valid(const ShooterBotConfig& c){
+inline bool valid(const RangedBotConfig& c){
     auto milli=[](int64_t v){return v>=0&&v<=1000;};
     return c.minRange>=Fixed{}&&c.minRange<=c.preferredRange&&c.preferredRange<=c.maxRange&&c.maxRange<=kBotCoordLimit
         &&(c.projectileSpeed==Fixed{}||(c.projectileSpeed>=Fixed::fromRatio(1,16)&&c.projectileSpeed<=1000_fx))&&c.gravity>=Fixed{}&&c.gravity<=1000_fx&&mechanics::valid(c.aim)
@@ -46,14 +46,14 @@ inline bool valid(const ShooterBotConfig& c){
         &&milli(c.heatStopMilli)&&milli(c.heatResumeMilli)&&c.heatResumeMilli<=c.heatStopMilli&&milli(c.retreatHealthMilli)
         &&c.coverDistanceWeight>=0&&c.coverDistanceWeight<=1000000&&c.strafeTicks<=36000&&valid(c.difficulty);
 }
-inline bool valid(const ShooterBotState& s){
+inline bool valid(const RangedBotState& s){
     auto small=[](Fixed v){return v>= -Fixed::fromRatio(1,8)&&v<=Fixed::fromRatio(1,8);};
-    if(uint8_t(s.decision)>uint8_t(ShooterDecision::Cover)||s.target<0||s.cover<0||!small(s.errorYaw)||!small(s.errorPitch))return false;
+    if(uint8_t(s.decision)>uint8_t(RangedDecision::Cover)||s.target<0||s.cover<0||!small(s.errorYaw)||!small(s.errorPitch))return false;
     if(!s.initialized)return s.target==0&&s.cover==0&&s.noticedAt==0&&s.lastDecision==0&&s.lastTick==0&&s.errorYaw==Fixed{}&&s.errorPitch==Fixed{}
-        &&s.decision==ShooterDecision::Idle&&!s.cooling&&!s.decided;
+        &&s.decision==RangedDecision::Idle&&!s.cooling&&!s.decided;
     return s.noticedAt<=s.lastTick&&s.lastDecision<=s.lastTick;
 }
-inline bool valid(const ShooterBotSelf& s){
+inline bool valid(const RangedBotSelf& s){
     auto pitch=[](Fixed v){return v>= -Fixed::fromRatio(1,4)&&v<=Fixed::fromRatio(1,4);};
     return s.id>0&&s.team>=0&&botBounded(s.position,kBotCoordLimit)&&botBounded(s.eye,kBotCoordLimit)&&s.yaw>= -1_fx&&s.yaw<=1_fx&&pitch(s.pitch)
         &&pitch(s.recoil.yaw)&&pitch(s.recoil.pitch)&&s.healthMilli>=0&&s.healthMilli<=1000;
@@ -65,7 +65,7 @@ inline bool validCover(std::span<const CoverCandidate> cover){
     std::sort(ids.begin(),ids.end());return std::adjacent_find(ids.begin(),ids.end())==ids.end();
 }
 // Highest protection minus travel cost wins; ties by smaller id. 0 when no usable candidate.
-inline int64_t chooseCover(const ShooterBotConfig& c,Vec3 from,std::span<const CoverCandidate> cover){
+inline int64_t chooseCover(const RangedBotConfig& c,Vec3 from,std::span<const CoverCandidate> cover){
     int64_t best=0,bestScore=0;
     for(const auto& x:cover){
         if(!x.reachable||x.protectionMilli<=0)continue;
@@ -77,12 +77,12 @@ inline int64_t chooseCover(const ShooterBotConfig& c,Vec3 from,std::span<const C
 
 // Once per bot per tick. nullopt: invalid config/feed/self/targets/cover or repeated/backwards tick (state
 // untouched). Consumes exactly two RNG draws per decision when aimError > 0 (none otherwise).
-inline std::optional<ShooterInput> stepShooterBot(const ShooterBotConfig& c,const mechanics::FeedConfig& feed,ShooterBotState& state,uint32_t tick,
-    const ShooterBotSelf& self,std::span<const PerceivedTarget> seen,std::span<const CoverCandidate> cover,Random& rng){
+inline std::optional<RangedInput> stepRangedBot(const RangedBotConfig& c,const mechanics::FeedConfig& feed,RangedBotState& state,uint32_t tick,
+    const RangedBotSelf& self,std::span<const PerceivedTarget> seen,std::span<const CoverCandidate> cover,Random& rng){
     using mechanics::FeedPhase;
     if(!valid(c)||!mechanics::compatible(feed,self.feed)||!valid(state)||!valid(self)||!validTargets(seen)||!validCover(cover)||(state.initialized&&tick<=state.lastTick))return std::nullopt;
     auto s=state;s.initialized=true;s.lastTick=tick;
-    ShooterInput out;out.yaw=self.yaw;out.pitch=self.pitch;
+    RangedInput out;out.yaw=self.yaw;out.pitch=self.pitch;
     const auto* t=pickTarget(self.position,self.id,self.team,seen,s.target);
     int64_t id=t?t->id:0;if(id!=s.target){s.target=id;s.noticedAt=tick;}
     bool reacted=t&&tick-s.noticedAt>=c.difficulty.reactionTicks;
@@ -137,7 +137,7 @@ inline std::optional<ShooterInput> stepShooterBot(const ShooterBotConfig& c,cons
         fire=solved&&aligned&&settled&&distance<=c.maxRange&&!s.cooling&&hasRound&&!wantReload&&self.feed.phase==FeedPhase::Ready;
     }
     out.feed.fire=fire;
-    s.decision=spot?ShooterDecision::Cover:(wantReload||reloading)?ShooterDecision::Reload:s.cooling&&t?ShooterDecision::Cool:t?ShooterDecision::Engage:ShooterDecision::Idle;
+    s.decision=spot?RangedDecision::Cover:(wantReload||reloading)?RangedDecision::Reload:s.cooling&&t?RangedDecision::Cool:t?RangedDecision::Engage:RangedDecision::Idle;
     out.cover=s.cover;out.decision=s.decision;state=s;return out;
 }
 }

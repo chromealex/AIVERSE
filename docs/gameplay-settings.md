@@ -206,9 +206,9 @@ Generated from `libraries/spec/gameplay.json`. Integer values are literal intege
 | actionBots | useLockOn | boolean | true |  |
 | actionBots | useCombos | boolean | true |  |
 | actionBots | respectGuard | boolean | true |  |
-| actionBots | shooterMinRangeMilli | integer | 5000 | 0..100000 |
-| actionBots | shooterPreferredRangeMilli | integer | 15000 | 0..100000 |
-| actionBots | shooterMaxRangeMilli | integer | 40000 | 0..100000 |
+| actionBots | rangedMinRangeMilli | integer | 5000 | 0..100000 |
+| actionBots | rangedPreferredRangeMilli | integer | 15000 | 0..100000 |
+| actionBots | rangedMaxRangeMilli | integer | 40000 | 0..100000 |
 | actionBots | projectileSpeedMilli | integer | 0 | 0..1000000 |
 | actionBots | projectileGravityMilli | integer | 0 | 0..1000000 |
 | actionBots | turnPerTickMicro | integer | 15625 | 1..500000 |
@@ -220,7 +220,7 @@ Generated from `libraries/spec/gameplay.json`. Integer values are literal intege
 | actionBots | heatStopMilli | integer | 900 | 0..1000 |
 | actionBots | retreatHealthMilli | integer | 300 | 0..1000 |
 | actionBots | coverDistanceWeight | integer | 100 | 0..1000000 |
-| actionBots | shooterStrafeTicks | integer | 40 | 0..36000 |
+| actionBots | rangedStrafeTicks | integer | 40 | 0..36000 |
 | actionBots | squadIntervalTicks | integer | 60 | 1..36000 |
 | actionBots | offenseAttackerMilli | integer | 450 | 0..1000 |
 | actionBots | offenseDefenderMilli | integer | 150 | 0..1000 |
@@ -512,8 +512,8 @@ Constraint: `ammoFeed.coolPerTick <= ammoFeed.heatCapacity` (checked by loader a
 Constraint: `charge.minTicks <= charge.maxTicks` (checked by loader and CLI).
 Constraint: `charge.minScaleMilli <= charge.maxScaleMilli` (checked by loader and CLI).
 Constraint: `actionBots.meleeMinRangeMilli <= actionBots.meleeMaxRangeMilli` (checked by loader and CLI).
-Constraint: `actionBots.shooterMinRangeMilli <= actionBots.shooterPreferredRangeMilli` (checked by loader and CLI).
-Constraint: `actionBots.shooterPreferredRangeMilli <= actionBots.shooterMaxRangeMilli` (checked by loader and CLI).
+Constraint: `actionBots.rangedMinRangeMilli <= actionBots.rangedPreferredRangeMilli` (checked by loader and CLI).
+Constraint: `actionBots.rangedPreferredRangeMilli <= actionBots.rangedMaxRangeMilli` (checked by loader and CLI).
 Constraint: `actionBots.heatResumeMilli <= actionBots.heatStopMilli` (checked by loader and CLI).
 Constraint: `matchRules.roundsToWin <= matchRules.maxRounds` (checked by loader and CLI).
 Constraint: `objectives.zoneDecayPerTick <= objectives.zoneCaptureTicks` (checked by loader and CLI).

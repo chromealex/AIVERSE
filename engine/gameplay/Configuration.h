@@ -257,9 +257,9 @@ struct ActionBotSettings {
     bool useLockOn=true;
     bool useCombos=true;
     bool respectGuard=true;
-    std::int64_t shooterMinRangeMilli=5000;
-    std::int64_t shooterPreferredRangeMilli=15000;
-    std::int64_t shooterMaxRangeMilli=40000;
+    std::int64_t rangedMinRangeMilli=5000;
+    std::int64_t rangedPreferredRangeMilli=15000;
+    std::int64_t rangedMaxRangeMilli=40000;
     std::int64_t projectileSpeedMilli=0;
     std::int64_t projectileGravityMilli=0;
     std::int64_t turnPerTickMicro=15625;
@@ -271,7 +271,7 @@ struct ActionBotSettings {
     std::int64_t heatStopMilli=900;
     std::int64_t retreatHealthMilli=300;
     std::int64_t coverDistanceWeight=100;
-    std::int64_t shooterStrafeTicks=40;
+    std::int64_t rangedStrafeTicks=40;
     std::int64_t squadIntervalTicks=60;
     std::int64_t offenseAttackerMilli=450;
     std::int64_t offenseDefenderMilli=150;
@@ -976,7 +976,7 @@ template<class Json> SettingsResult readGameplaySettings(const Json& root) {
     if(root.has("actionBots")) { const auto& section=root["actionBots"];
         if(!section.isObject()) result.errors.push_back("actionBots: expected object");
         else {
-            for(const auto& entry:section.members()) if(entry.first!="reactionTicks" && entry.first!="decisionTicks" && entry.first!="aimErrorMicro" && entry.first!="misreadMilli" && entry.first!="meleeMinRangeMilli" && entry.first!="meleeMaxRangeMilli" && entry.first!="meleeAttackRangeMilli" && entry.first!="meleeOpener" && entry.first!="meleeStrafeTicks" && entry.first!="dodgeMilli" && entry.first!="useDodge" && entry.first!="useGuard" && entry.first!="useLockOn" && entry.first!="useCombos" && entry.first!="respectGuard" && entry.first!="shooterMinRangeMilli" && entry.first!="shooterPreferredRangeMilli" && entry.first!="shooterMaxRangeMilli" && entry.first!="projectileSpeedMilli" && entry.first!="projectileGravityMilli" && entry.first!="turnPerTickMicro" && entry.first!="fireToleranceMicro" && entry.first!="recoilToleranceMicro" && entry.first!="recoilCompensationMilli" && entry.first!="reloadIdleMilli" && entry.first!="heatResumeMilli" && entry.first!="heatStopMilli" && entry.first!="retreatHealthMilli" && entry.first!="coverDistanceWeight" && entry.first!="shooterStrafeTicks" && entry.first!="squadIntervalTicks" && entry.first!="offenseAttackerMilli" && entry.first!="offenseDefenderMilli" && entry.first!="offenseSupportMilli" && entry.first!="offenseFlankerMilli" && entry.first!="defenseAttackerMilli" && entry.first!="defenseDefenderMilli" && entry.first!="defenseSupportMilli" && entry.first!="defenseFlankerMilli" && entry.first!="formationSpacingMilli" && entry.first!="supportDistanceMilli" && entry.first!="flankDistanceMilli" && entry.first!="defendRadiusMilli" && entry.first!="attackShape" && entry.first!="objectiveValueWeight" && entry.first!="objectiveDistanceWeight" && entry.first!="objectiveNeutralWeight" && entry.first!="objectiveEnemyWeight" && entry.first!="objectiveProgressWeight" && entry.first!="objectiveContestedWeight" && entry.first!="objectiveThreatenedWeight" && entry.first!="objectiveIdleWeight" && entry.first!="objectiveEscortWeight" && entry.first!="objectiveStickiness") result.errors.push_back("actionBots."+entry.first+": unknown field");
+            for(const auto& entry:section.members()) if(entry.first!="reactionTicks" && entry.first!="decisionTicks" && entry.first!="aimErrorMicro" && entry.first!="misreadMilli" && entry.first!="meleeMinRangeMilli" && entry.first!="meleeMaxRangeMilli" && entry.first!="meleeAttackRangeMilli" && entry.first!="meleeOpener" && entry.first!="meleeStrafeTicks" && entry.first!="dodgeMilli" && entry.first!="useDodge" && entry.first!="useGuard" && entry.first!="useLockOn" && entry.first!="useCombos" && entry.first!="respectGuard" && entry.first!="rangedMinRangeMilli" && entry.first!="rangedPreferredRangeMilli" && entry.first!="rangedMaxRangeMilli" && entry.first!="projectileSpeedMilli" && entry.first!="projectileGravityMilli" && entry.first!="turnPerTickMicro" && entry.first!="fireToleranceMicro" && entry.first!="recoilToleranceMicro" && entry.first!="recoilCompensationMilli" && entry.first!="reloadIdleMilli" && entry.first!="heatResumeMilli" && entry.first!="heatStopMilli" && entry.first!="retreatHealthMilli" && entry.first!="coverDistanceWeight" && entry.first!="rangedStrafeTicks" && entry.first!="squadIntervalTicks" && entry.first!="offenseAttackerMilli" && entry.first!="offenseDefenderMilli" && entry.first!="offenseSupportMilli" && entry.first!="offenseFlankerMilli" && entry.first!="defenseAttackerMilli" && entry.first!="defenseDefenderMilli" && entry.first!="defenseSupportMilli" && entry.first!="defenseFlankerMilli" && entry.first!="formationSpacingMilli" && entry.first!="supportDistanceMilli" && entry.first!="flankDistanceMilli" && entry.first!="defendRadiusMilli" && entry.first!="attackShape" && entry.first!="objectiveValueWeight" && entry.first!="objectiveDistanceWeight" && entry.first!="objectiveNeutralWeight" && entry.first!="objectiveEnemyWeight" && entry.first!="objectiveProgressWeight" && entry.first!="objectiveContestedWeight" && entry.first!="objectiveThreatenedWeight" && entry.first!="objectiveIdleWeight" && entry.first!="objectiveEscortWeight" && entry.first!="objectiveStickiness") result.errors.push_back("actionBots."+entry.first+": unknown field");
             if(section.has("reactionTicks")) number(section["reactionTicks"],settings.actionBots.reactionTicks,0,3600,"actionBots.reactionTicks");
             if(section.has("decisionTicks")) number(section["decisionTicks"],settings.actionBots.decisionTicks,1,3600,"actionBots.decisionTicks");
             if(section.has("aimErrorMicro")) number(section["aimErrorMicro"],settings.actionBots.aimErrorMicro,0,125000,"actionBots.aimErrorMicro");
@@ -992,9 +992,9 @@ template<class Json> SettingsResult readGameplaySettings(const Json& root) {
             if(section.has("useLockOn")) boolean(section["useLockOn"],settings.actionBots.useLockOn,"actionBots.useLockOn");
             if(section.has("useCombos")) boolean(section["useCombos"],settings.actionBots.useCombos,"actionBots.useCombos");
             if(section.has("respectGuard")) boolean(section["respectGuard"],settings.actionBots.respectGuard,"actionBots.respectGuard");
-            if(section.has("shooterMinRangeMilli")) number(section["shooterMinRangeMilli"],settings.actionBots.shooterMinRangeMilli,0,100000,"actionBots.shooterMinRangeMilli");
-            if(section.has("shooterPreferredRangeMilli")) number(section["shooterPreferredRangeMilli"],settings.actionBots.shooterPreferredRangeMilli,0,100000,"actionBots.shooterPreferredRangeMilli");
-            if(section.has("shooterMaxRangeMilli")) number(section["shooterMaxRangeMilli"],settings.actionBots.shooterMaxRangeMilli,0,100000,"actionBots.shooterMaxRangeMilli");
+            if(section.has("rangedMinRangeMilli")) number(section["rangedMinRangeMilli"],settings.actionBots.rangedMinRangeMilli,0,100000,"actionBots.rangedMinRangeMilli");
+            if(section.has("rangedPreferredRangeMilli")) number(section["rangedPreferredRangeMilli"],settings.actionBots.rangedPreferredRangeMilli,0,100000,"actionBots.rangedPreferredRangeMilli");
+            if(section.has("rangedMaxRangeMilli")) number(section["rangedMaxRangeMilli"],settings.actionBots.rangedMaxRangeMilli,0,100000,"actionBots.rangedMaxRangeMilli");
             if(section.has("projectileSpeedMilli")) number(section["projectileSpeedMilli"],settings.actionBots.projectileSpeedMilli,0,1000000,"actionBots.projectileSpeedMilli");
             if(section.has("projectileGravityMilli")) number(section["projectileGravityMilli"],settings.actionBots.projectileGravityMilli,0,1000000,"actionBots.projectileGravityMilli");
             if(section.has("turnPerTickMicro")) number(section["turnPerTickMicro"],settings.actionBots.turnPerTickMicro,1,500000,"actionBots.turnPerTickMicro");
@@ -1006,7 +1006,7 @@ template<class Json> SettingsResult readGameplaySettings(const Json& root) {
             if(section.has("heatStopMilli")) number(section["heatStopMilli"],settings.actionBots.heatStopMilli,0,1000,"actionBots.heatStopMilli");
             if(section.has("retreatHealthMilli")) number(section["retreatHealthMilli"],settings.actionBots.retreatHealthMilli,0,1000,"actionBots.retreatHealthMilli");
             if(section.has("coverDistanceWeight")) number(section["coverDistanceWeight"],settings.actionBots.coverDistanceWeight,0,1000000,"actionBots.coverDistanceWeight");
-            if(section.has("shooterStrafeTicks")) number(section["shooterStrafeTicks"],settings.actionBots.shooterStrafeTicks,0,36000,"actionBots.shooterStrafeTicks");
+            if(section.has("rangedStrafeTicks")) number(section["rangedStrafeTicks"],settings.actionBots.rangedStrafeTicks,0,36000,"actionBots.rangedStrafeTicks");
             if(section.has("squadIntervalTicks")) number(section["squadIntervalTicks"],settings.actionBots.squadIntervalTicks,1,36000,"actionBots.squadIntervalTicks");
             if(section.has("offenseAttackerMilli")) number(section["offenseAttackerMilli"],settings.actionBots.offenseAttackerMilli,0,1000,"actionBots.offenseAttackerMilli");
             if(section.has("offenseDefenderMilli")) number(section["offenseDefenderMilli"],settings.actionBots.offenseDefenderMilli,0,1000,"actionBots.offenseDefenderMilli");
@@ -1033,8 +1033,8 @@ template<class Json> SettingsResult readGameplaySettings(const Json& root) {
             if(section.has("objectiveStickiness")) number(section["objectiveStickiness"],settings.actionBots.objectiveStickiness,-1000000,1000000,"actionBots.objectiveStickiness");
         }
         if(settings.actionBots.meleeMinRangeMilli>settings.actionBots.meleeMaxRangeMilli)result.errors.push_back("actionBots.meleeMinRangeMilli: must not exceed meleeMaxRangeMilli");
-        if(settings.actionBots.shooterMinRangeMilli>settings.actionBots.shooterPreferredRangeMilli)result.errors.push_back("actionBots.shooterMinRangeMilli: must not exceed shooterPreferredRangeMilli");
-        if(settings.actionBots.shooterPreferredRangeMilli>settings.actionBots.shooterMaxRangeMilli)result.errors.push_back("actionBots.shooterPreferredRangeMilli: must not exceed shooterMaxRangeMilli");
+        if(settings.actionBots.rangedMinRangeMilli>settings.actionBots.rangedPreferredRangeMilli)result.errors.push_back("actionBots.rangedMinRangeMilli: must not exceed rangedPreferredRangeMilli");
+        if(settings.actionBots.rangedPreferredRangeMilli>settings.actionBots.rangedMaxRangeMilli)result.errors.push_back("actionBots.rangedPreferredRangeMilli: must not exceed rangedMaxRangeMilli");
         if(settings.actionBots.heatResumeMilli>settings.actionBots.heatStopMilli)result.errors.push_back("actionBots.heatResumeMilli: must not exceed heatStopMilli");
     }
     if(root.has("matchRules")) { const auto& section=root["matchRules"];

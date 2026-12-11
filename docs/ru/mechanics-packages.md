@@ -531,7 +531,7 @@ trail*, пороги/приросты/затухание подозрения, a
 
 ## Жанровые боты (action-bots 0.1.0)
 
-Заголовки в `bots/`: `ActionBotCommon.h` (сложность, запись восприятия, выбор цели), `MeleeBot.h`, `ShooterBot.h`,
+Заголовки в `bots/`: `ActionBotCommon.h` (сложность, запись восприятия, выбор цели), `MeleeBot.h`, `RangedBot.h`,
 `ObjectivePolicy.h`, `SquadRoles.h`, `ActionBotPersistence.h`, общий `ActionBots.h`, адаптеры настроек
 `ActionBotConfig.h`. Цель `AIVERSE::lib_action_bots` (зависит от `combat-actions`, `weapon-policies`,
 `configuration`); native OBJECT-модули вызывают `aiverse_native_use_libraries(target action-bots)`. Навык:
@@ -568,7 +568,7 @@ trail*, пороги/приросты/затухание подозрения, a
 первый активный кадр; удержание до конца взмаха), Ignore (ошибочное прочтение) или Retreat (уклонение не готово и удар неблокируемый).
 `dodgeMilli` смещает выбор между уклонением и защитой. Lock-on: переключается на захват после реакции. При оглушении/начатом взмахе бот держит позицию.
 
-**Бот-стрелок.** `stepShooterBot(config, feed, state, tick, self, seen, cover, rng) -> ShooterInput`. Взгляд поворачивается
+**Бот-стрелок.** `stepRangedBot(config, feed, state, tick, self, seen, cover, rng) -> RangedInput`. Взгляд поворачивается
 не более чем на `turnPerTick` по каждой оси к решению плюс ошибка прицела с сидом, минус `recoilCompensationMilli` от текущей
 отдачи. Hitscan целится в сообщённую позицию; оружие со снарядами (`projectileSpeed > 0`) берёт упреждение через
 `genre::solveIntercept` с `aim` (AimConfig) и не стреляет, если решения нет. Стрельба (уровень удержания спуска) только
@@ -606,7 +606,7 @@ allies,enemies,active}`. Целочисленная оценка: ценност
 `actionBotSettingsErrors` добавляет понятные ошибки между полями (дальность атаки ниже полосы, скорость снаряда вне
 0 или 63..1000000, гравитация без скорости, все веса ролей нулевые). Пример: `examples/libraries/genre/bot-settings.json`.
 
-**Состояние.** `MeleeBotState`, `ShooterBotState` и `SquadState` — записи `genre::save/load` (версия 1, виды 56,
+**Состояние.** `MeleeBotState`, `RangedBotState` и `SquadState` — записи `genre::save/load` (версия 1, виды 56,
 57, 58; 59..63 зарезервированы для будущих адаптеров ботов), канонические и проверяемые при загрузке; `actionBotHash` /
 `hashActionBot` сворачивают их в контрольную сумму симуляции. Храните каждое под своим ключом NativeState и привязывайте конфигурации,
 наборы атак и определения оружия в конверте сохранения. `ActionBotsConsumer.cpp` (`actionBotConsumerExample`) выполняет один

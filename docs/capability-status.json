@@ -122,7 +122,7 @@
       ],
       "gameReady": "Есть off-mesh links (прыжок, спрыгивание, лестница, лазание, дверь, телепорт) в общем планировщике с любым навмешем и прохождение связей по тикам, генерация точек укрытий от коробок (nav-links), выбор укрытия ботом, роли отряда, слоистый навмеш. Осталось: автоматическое извлечение связей из геометрии, стриминг навмеша, задачи конкретного режима.",
       "code": [
-        "libraries/include/aiverselib/bots/ShooterBot.h",
+        "libraries/include/aiverselib/bots/RangedBot.h",
         "libraries/include/aiverselib/bots/SquadRoles.h",
         "engine/nav/NavMesh.h",
         "libraries/include/aiverselib/bots/NavLinks.h"

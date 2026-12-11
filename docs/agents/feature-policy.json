@@ -2188,6 +2188,14 @@
       },
       "api_paths": []
     },
+    "ranged-bot-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "ranged-bot-naming"
+      },
+      "api_paths": []
+    },
     "direct-control-naming": {
       "requires": [],
       "roadmap": {

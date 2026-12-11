@@ -4,7 +4,7 @@
 // combines the owner's walking query (mesh distance between two points, or nothing when unreachable) with link edges
 // in one deterministic Dijkstra (cost, then node index) and returns legs: walk to a point / traverse a link.
 // stepLinkTraversal moves an agent along a link tick by tick (jump arcs, ladder and door timing, waiting at closed
-// doors). generateCover samples cover spots around box obstacles for ShooterBot (map GeneratedCover to
+// doors). generateCover samples cover spots around box obstacles for RangedBot (map GeneratedCover to
 // bots::CoverCandidate). Fixed math; persistence of LinkTraversal: mechanics::save/load record kind 201.
 #include <engine/mechanics/PolicyCommon.h>
 #include "engine/world/SpatialWorld.h"

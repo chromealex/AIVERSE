@@ -504,7 +504,7 @@ observers cannot see it (no LOS call) until their search reaches a candidate car
 
 **Outputs for bots.** `PerceivedTarget{observer, target, level, suspicion, lastKnown, lastKnownTick, lastSense,
 sensedNow, visibleNow, strengthNow, searching}` sorted by (observer, target), one per record of present
-observers. This is the contract for genre bot policies: chase/engage on `visibleNow && level==Alert`, investigate
+observers. This is the contract for action bot policies: chase/engage on `visibleNow && level==Alert`, investigate
 `lastKnown` or `searchGoal` when Searching, idle otherwise. `SenseEvent{kind, observer, target, value, extra}`
 lists transitions in tick order. Callers convert records to `ai-perception` observations if they need TTL memory.
 
@@ -531,7 +531,7 @@ driver. Not run: CMake/isolation, `aiverse_tests`, native module export, headles
 
 ## Genre bots (action-bots 0.1.0)
 
-Headers under `bots/`: `ActionBotCommon.h` (difficulty, perception record, target pick), `MeleeBot.h`, `ShooterBot.h`,
+Headers under `bots/`: `ActionBotCommon.h` (difficulty, perception record, target pick), `MeleeBot.h`, `RangedBot.h`,
 `ObjectivePolicy.h`, `SquadRoles.h`, `ActionBotPersistence.h`, umbrella `ActionBots.h`, settings adapters
 `ActionBotConfig.h`. Target `AIVERSE::lib_action_bots` (depends on `combat-actions`, `weapon-policies`,
 `configuration`); native OBJECT modules call `aiverse_native_use_libraries(target action-bots)`. Skill:
@@ -568,7 +568,7 @@ i-frames cover the first active frames), Guard (raise at `activeStart - parryTic
 the first active frame; hold until the swing ends), Ignore (misread) or Retreat (no dodge ready and unblockable).
 `dodgeMilli` biases dodge vs guard. Lock-on: toggles to acquire once reacted. Stagger/committed swings hold position.
 
-**Shooter bot.** `stepShooterBot(config, feed, state, tick, self, seen, cover, rng) -> ShooterInput`. View turns at
+**Shooter bot.** `stepRangedBot(config, feed, state, tick, self, seen, cover, rng) -> RangedInput`. View turns at
 most `turnPerTick` per axis towards the solution plus seeded aim error, minus `recoilCompensationMilli` of the current
 recoil. Hitscan aims at the reported position; projectile weapons (`projectileSpeed > 0`) lead through
 `genre::solveIntercept` with `aim` (AimConfig) and do not fire when no solution exists. Fire (held trigger level) only
@@ -606,7 +606,7 @@ cover distance weight, squad interval, offense/defense role weights, formation s
 `actionBotSettingsErrors` adds readable cross-field errors (attack range below the band, projectile speed outside
 0 or 63..1000000, gravity without speed, all-zero role weights). Example: `examples/libraries/mechanics/bot-settings.json`.
 
-**State.** `MeleeBotState`, `ShooterBotState` and `SquadState` are `genre::save/load` records (version 1, kinds 56,
+**State.** `MeleeBotState`, `RangedBotState` and `SquadState` are `genre::save/load` records (version 1, kinds 56,
 57, 58; 59..63 reserved for later bot adapters), canonical and validated on load; `actionBotHash` /
 `hashActionBot` fold them into the simulation checksum. Store each in its own NativeState key and bind configs,
 attack sets and weapon definitions in the save envelope. `ActionBotsConsumer.cpp` (`actionBotConsumerExample`) runs one
@@ -1701,7 +1701,7 @@ Off-mesh navigation links (jump, drop, ladder, climb, door, teleport) planned to
 - Describe links as data (`NavLink`: from, to, kind, cost, bidirectional, traverseTicks, arcHeight, enabled).
 - `planWithLinks(links, start, goal, meshCost)` - `meshCost(a, b)` returns the walking distance on your mesh (bots/NavMesh.h, engine/nav) or nullopt; the result is a list of Walk/Link legs.
 - Drive a link with `beginLink` + `stepLinkTraversal(links, traversal, tick, doorOpen)`; doors make the agent wait until open.
-- `generateCover(boxes, config, standable)` returns cover spots (half/full by box height) around box obstacles; map them to `bots::CoverCandidate` for ShooterBot.
+- `generateCover(boxes, config, standable)` returns cover spots (half/full by box height) around box obstacles; map them to `bots::CoverCandidate` for RangedBot.
 - Persist LinkTraversal with mechanics::save/load (kind 201).
 
 Limits: Links are not extracted from geometry automatically; the planner calls meshCost for node pairs (fine for hundreds of links).

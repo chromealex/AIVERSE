@@ -24,7 +24,7 @@
       "package": "action-bots",
       "path": "skills/ai/aiverse-action-bots/SKILL.md",
       "domain": "gameplay",
-      "summary": "Deterministic genre bot policies: melee spacing/attack timing/dodge-parry/lock-on, shooter aim/lead/burst/reload/overheat/cover, squad roles with formations and an objective choice hook",
+      "summary": "Deterministic bot policies: melee spacing/attack timing/dodge-parry/lock-on, shooter aim/lead/burst/reload/overheat/cover, squad roles with formations and an objective choice hook",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_action_bots",
