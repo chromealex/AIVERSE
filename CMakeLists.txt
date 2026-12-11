@@ -667,7 +667,14 @@ add_library(aiverse_crypto STATIC third_party/monocypher/monocypher.c)
 set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
 target_include_directories(aiverse_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+# Protected build (docs/protected-build.md): aiversebuild passes the build's scrambled resource key
+# as a comma-separated byte list; the runtime reconstructs it in ProtectedKey.cpp. Empty = ordinary
+# build (no encryption, protectedBuildKey() returns null).
+set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Scrambled per-build resource key (byte list), set by aiversebuild --protect")
+if(AIVERSE_PROTECTED_KEY)
+    target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}")
+endif()
 find_package(Threads)
 if(Threads_FOUND)
     target_link_libraries(aiverse_pack PUBLIC Threads::Threads)

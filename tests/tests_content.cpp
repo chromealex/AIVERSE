@@ -5,6 +5,7 @@
 #include "engine/view/game/MainCameraShake.h"
 #include "engine/i18n/GameLanguage.h"
 #include "engine/pack/PackWriter.h"
+#include "engine/pack/ProtectedKey.h"
 #include "engine/audio/Audio.h"
 #include "engine/audio/AudioMixer.h"
 #include "engine/audio/GameAudio.h"
@@ -585,6 +586,20 @@ TEST(pack_encrypted_round_trip) {
     tampered[kHeaderSize + 8] ^= 0x01;   // first blob is placed right after the 64-byte header
     auto tp = Pack::open(memorySource(tampered), &key);
     CHECK(tp && !tp->read("data/big.txt", out));
+}
+
+TEST(protected_key_scramble) {
+    using namespace aiverse::pack;
+    Key k{};
+    for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
+    Key s = scrambleKey(k);
+    CHECK(s != k);                 // not stored as a usable constant
+    CHECK(scrambleKey(s) == k);    // symmetric: the runtime unscrambles with the same call
+    // An all-zero key still scrambles to the keystream (not zero), and back.
+    Key z{};
+    CHECK(scrambleKey(z) != z && scrambleKey(scrambleKey(z)) == z);
+    // Ordinary (unprotected) build: no key is compiled in.
+    CHECK(protectedBuildKey() == nullptr);
 }
 
 TEST(atlas_texture_library_is_transparent) {

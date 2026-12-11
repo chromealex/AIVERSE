@@ -1,5 +1,6 @@
 #include "ContentReader.h"
 #include "engine/pack/Pack.h"
+#include "engine/pack/ProtectedKey.h"
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -7,7 +8,7 @@
 namespace aiverse::platform {
 ContentReader makeContentReader(const std::string& projectRoot,size_t limit) {
     const auto root=std::filesystem::absolute(projectRoot).lexically_normal();
-    auto pack=std::shared_ptr<aiverse::pack::Pack>(aiverse::pack::Pack::openFile((root/"content.rpak").string()));
+    auto pack=std::shared_ptr<aiverse::pack::Pack>(aiverse::pack::Pack::openFile((root/"content.rpak").string(),aiverse::pack::protectedBuildKey()));
     if(pack){for(size_t i=0;i<pack->chunks().size();++i){const auto& info=pack->chunks()[i];
         if(info.file.find("..")!=std::string::npos||std::filesystem::path(info.file).is_absolute())continue;
         auto source=aiverse::pack::openFileSource((root/info.file).string());if(source)pack->attachChunk(i+1,std::move(source));}}

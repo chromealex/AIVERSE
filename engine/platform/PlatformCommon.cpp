@@ -9,6 +9,7 @@
 
 #include "engine/core/Hash.h"
 #include "engine/data/Json.h"
+#include "engine/pack/ProtectedKey.h"
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -233,7 +234,7 @@ std::mutex& packMutex() { static std::mutex m; return m; }
 
 bool mountSource(std::unique_ptr<pack::Source> src, const std::string& path) {
     std::string err = "cannot open";
-    auto p = src ? pack::Pack::open(std::move(src), &err) : nullptr;
+    auto p = src ? pack::Pack::open(std::move(src), pack::protectedBuildKey(), &err) : nullptr;
     if (!p) {
         std::fprintf(stderr, "[pack] %s: %s\n", path.c_str(), err.c_str());
         return false;

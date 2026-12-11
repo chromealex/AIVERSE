@@ -1,14 +1,56 @@
 #include "PackCrypto.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "third_party/monocypher/monocypher.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+#elif defined(__APPLE__)
+#include <stdlib.h>
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include <sys/random.h>
+#endif
 
 namespace aiverse::pack {
 
 namespace {
 void put64(uint8_t* p, uint64_t v) { for (int i = 0; i < 8; ++i) p[i] = uint8_t(v >> (8 * i)); }
+
+// OS entropy for build-time key generation (host tool). Never seeded from time; fatal on failure,
+// because a weak key would silently undermine the whole protection.
+void secureRandom(void* out, size_t n) {
+    auto* p = static_cast<uint8_t*>(out);
+#if defined(_WIN32)
+    if (BCryptGenRandom(nullptr, p, ULONG(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) std::abort();
+#elif defined(__APPLE__)
+    arc4random_buf(p, n);
+#elif defined(__linux__) && !defined(__ANDROID__)
+    size_t got = 0;
+    while (got < n) {
+        ssize_t r = getrandom(p + got, n - got, 0);
+        if (r > 0) { got += size_t(r); continue; }
+        FILE* f = std::fopen("/dev/urandom", "rb");
+        if (!f || std::fread(p, 1, n, f) != n) std::abort();
+        std::fclose(f);
+        return;
+    }
+#else
+    FILE* f = std::fopen("/dev/urandom", "rb");
+    if (!f || std::fread(p, 1, n, f) != n) std::abort();
+    std::fclose(f);
+#endif
+}
 } // namespace
+
+Key randomKey() {
+    Key k{};
+    secureRandom(k.data(), k.size());
+    return k;
+}
 
 std::array<uint8_t, 24> deriveNonce(uint64_t contentHash, uint8_t chunk, uint64_t offset) {
     // BLAKE2b over (contentHash, chunk, offset) → 24-byte nonce. Structure keeps it unique per

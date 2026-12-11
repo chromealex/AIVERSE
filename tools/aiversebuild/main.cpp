@@ -71,6 +71,7 @@
 #include "engine/data/Json.h"
 #include "engine/pack/FileCopy.h"
 #include "engine/pack/PackWriter.h"
+#include "engine/pack/ProtectedKey.h"
 #include "engine/pack/Unpacker.h"
 #include "tools/atlas/AtlasBuild.h"
 #include "tools/audiopack/AudioPack.h"
@@ -131,6 +132,11 @@ struct Options {
     bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android and the MSVC compiler cap
     bool installMissing = false;   // --install-missing: install what the target needs, then build
     bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
+    bool protect = false;          // --protect: protected build (game.json "protection" also turns it on)
+    // Protected build key, generated once per invocation (lazy, see protectedKey()): the plaintext
+    // key seals the resource pack; the scrambled form is compiled into the game binary.
+    bool keyReady = false;
+    aiverse::pack::Key protectKey{};
 };
 
 // Physical memory in GiB, 0 when unknown.
@@ -524,6 +530,10 @@ fs::path packDir(const Options& o) {
     return split.empty() ? dir : dir / split;
 }
 
+bool protectionOn(const Options& o);
+std::string keySourceOf(const Options& o);
+const aiverse::pack::Key& protectedKey(Options& o);
+
 fs::path contentPack(Options& o) {
     aiverse::atlas::AtlasConfig ac = atlasConfig(o);
     SplitConfig sc = splitConfig(o);
@@ -605,6 +615,7 @@ fs::path contentPack(Options& o) {
     wo.level = o.packLevel ? o.packLevel : (o.config == "Debug" ? 3 : 19);
     wo.threads = o.jobs;
     wo.levelRules = levelRules;
+    if (protectionOn(o)) { wo.encrypt = true; wo.key = protectedKey(o); info("защищённая сборка: ресурсы шифруются (keySource: " + keySourceOf(o) + ")"); }
     aiverse::pack::WriteStats st;
     fs::path dir = packDir(o), out = dir / "content.rpak";
     aiverse::pack::SplitResult sr;
@@ -745,6 +756,31 @@ void reportSize(const Options& o, const std::string& target, const fs::path& art
 }
 
 std::string packVar(Options& o) { return o.pack ? " -DAIVERSE_CONTENT_PACK=" + quote(contentPack(o)) : std::string(" -DAIVERSE_CONTENT_PACK="); }
+
+// Protected build (docs/protected-build.md). On when --protect or game.json "protection.encryptAssets".
+bool protectionOn(const Options& o) {
+    return o.protect || o.gameJson["protection"].getBool("encryptAssets", false);
+}
+// Offline "derived" key source for now; "server" (online activation) is a later stage.
+std::string keySourceOf(const Options& o) {
+    std::string ks = o.gameJson["protection"].getStr("keySource", "derived");
+    return ks.empty() ? "derived" : ks;
+}
+// The build's resource key, generated once from OS entropy and reused for the pack seal and the
+// scrambled copy compiled into the binary.
+const aiverse::pack::Key& protectedKey(Options& o) {
+    if (!o.keyReady) { o.protectKey = aiverse::pack::randomKey(); o.keyReady = true; }
+    return o.protectKey;
+}
+// -DAIVERSE_PROTECTED_KEY=<scrambled byte list> for the native build (empty clears a cached value).
+// The key is generated eagerly in main() before any configure, so this reads it const.
+std::string protectVar(const Options& o) {
+    if (!protectionOn(o) || !o.keyReady) return " -DAIVERSE_PROTECTED_KEY=";
+    aiverse::pack::Key s = aiverse::pack::scrambleKey(o.protectKey);
+    std::string bytes;
+    for (size_t i = 0; i < s.size(); ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", s[i]); bytes += b; }
+    return " -DAIVERSE_PROTECTED_KEY=" + bytes;
+}
 
 struct AutoModuleEvidence {
     bool fx = false, fbx = false, legacyModels = false, obj = false, blp = false;
@@ -1003,7 +1039,7 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DAIVERSE_GAME_BUILD=" + std::to_string(g.build);
     s += " -DAIVERSE_GAME_EXECUTABLE=" + g.exe;
     s += " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o) + bridgeVars(o);
+    s += engineModuleVars(o) + bridgeVars(o) + protectVar(o);
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
     return s;
@@ -1513,6 +1549,7 @@ int main(int argc, char** argv) {
         else if (a == "--audio") o.audio = next();
         else if (a == "--install-missing") o.installMissing = true;
         else if (a == "--precompile-metal") o.precompileMetal = true;
+        else if (a == "--protect") o.protect = true;
         else if (a == "--check-toolchain") checkTarget = next();
         else if (a == "--install-toolchain") installWhat = next();
         else if (a == "--json") json = true;
@@ -1609,6 +1646,16 @@ int main(int argc, char** argv) {
         if (!o.packLevel) o.packLevel = int(m["packaging"]["level"].integer(0));   // Build window setting
     } catch (const std::exception& e) {
         die(std::string("game.json: ") + e.what());
+    }
+
+    // Protected build: generate the resource key up front so the pack seal and the native build
+    // (protectVar / cmakeVars) use the same one. Offline "derived" only for now.
+    if (protectionOn(o)) {
+        if (o.config == "Debug") die("защищённая сборка несовместима с Debug (LivePatch / Agent Bridge); соберите с --config Release");
+        const std::string ks = keySourceOf(o);
+        if (ks != "derived") die("protection.keySource \"" + ks + "\" пока не поддержан; используйте \"derived\" (офлайн-ключ)");
+        protectedKey(o);   // eager: fills o.protectKey / keyReady
+        info("защищённая сборка включена (keySource: derived)");
     }
     g.exe = sanitize(g.name);
     for (char c : g.id) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_')) die("id в game.json может содержать только латиницу, цифры, точки и _");

@@ -9,6 +9,11 @@
     "engine/pack/Pack.cpp",
     "engine/pack/PackWriter.h",
     "engine/pack/PackWriter.cpp",
+    "engine/pack/ProtectedKey.h",
+    "engine/pack/ProtectedKey.cpp",
+    "engine/platform/PlatformCommon.cpp",
+    "engine/platform/ContentReader.cpp",
+    "tools/aiversebuild/main.cpp",
     "tests/tests_content.cpp",
     "CMakeLists.txt",
     "skills/workflow/aiverse-release-build/SKILL.md"

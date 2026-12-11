@@ -19,6 +19,9 @@ namespace aiverse::pack {
 using Key = std::array<uint8_t, 32>;
 constexpr size_t kPackMacSize = 16;   // Poly1305 tag appended after the ciphertext
 
+// A fresh 32-byte key from OS entropy (build tool: one per protected build). Never seeded from time.
+Key randomKey();
+
 // Nonce for the blob at (chunk, offset) of a build identified by contentHash. Deterministic, so the
 // reader reproduces it from the TOC entry alone.
 std::array<uint8_t, 24> deriveNonce(uint64_t contentHash, uint8_t chunk, uint64_t offset);
