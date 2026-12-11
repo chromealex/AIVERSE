@@ -28,24 +28,6 @@ namespace aiverse::nav {
 //    given.
 //  - Descent, one thread per node: cellFlowDescent over a descent table (per node its (neighbour, step + penalty, k)
 //    in k order: bakeFlowDescent) and a value array.
-struct CellStepTable {
-    std::vector<uint32_t> first;                  // nodes + 1 offsets into steps
-    std::vector<std::array<uint32_t, 2>> steps;   // (to, cost)
-    uint32_t nodes() const { return first.empty() ? 0u : uint32_t(first.size() - 1); }
-};
-
-// steps(node, relax) calls relax(to, cost) in the caller's order (the same callback cellAStar takes).
-template <class Steps>
-CellStepTable bakeCellSteps(size_t nodes, Steps&& steps) {
-    CellStepTable t;
-    t.first.assign(nodes + 1, 0);
-    for (size_t v = 0; v < nodes; ++v) {
-        t.first[v] = uint32_t(t.steps.size());
-        steps(int(v), [&](int to, uint32_t cost) { t.steps.push_back({uint32_t(to), cost}); });
-    }
-    t.first[nodes] = uint32_t(t.steps.size());
-    return t;
-}
 // cellMaskDijkstra's graph: local cells of a cwid x rows move mask, 10 / 14.
 inline CellStepTable bakeCellMask(const std::vector<uint8_t>& mask, int cwid, int rows) {
     return bakeCellSteps(size_t(cwid * rows), [&](int li, auto&& relax) {

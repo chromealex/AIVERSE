@@ -202,3 +202,19 @@ spatial-only. Stages land in main one at a time (squash), tests then run on main
   55/0, golden 12/0, path 719/0. Metal / Android not run.
 - Open: no GPU batch backend for the map grid queue (findPath mixes A*, HPA*, composite and string pulling;
   GpuCellSearch covers the searches inside it); gameplay movers still call findPath directly.
+
+## Asynchronous path requests (budget per frame, cache, priorities)
+
+- `engine/nav/CellGridSearch.h`: `CellAStarQuery` (resumable cellAStar, settle budget per step; cellAStar = begin + one
+  unbounded step), `CellStepTable` / `bakeCellSteps` moved here from GpuCellSearch.h (CPU side).
+- `engine/nav/PathRequestQueue.h`: `tickJobs` for resumable jobs (maxActive in flight, budget on the most urgent job
+  first, restart on version change), `status(id)`, cancel / setPriority of running jobs; a copy re-queues jobs in flight.
+- `engine/game/MapGrid.*`: findPath split into `beginPath` / `stepPath` (+ `finishPath`), findPath = begin + unbounded
+  step; `servePathRequests` runs jobs (default 4096 settled cells per tick, 4 in flight), version = grid stamp + reload
+  epoch; GPU batch helpers `pathStepTable` / `finishPathCells`. NAV GPU runners on Linux link aiverse_game and define
+  AIVERSE_NAV_GPU_MAP_GRID for the map grid section (Metal runner does not run that section yet).
+- Evidence: `aiverse_tests map_path_requests` 228/0 (async completions equal direct findPath at completion tick, searches
+  spread over ticks, restart on block, cache, priority / aging order, cancel of a running search); regression hpa
+  191/0, flow 54/0, sphere 55/0, golden 12/0, path 699/0, navmesh 875/0, mech 472/0; ctest ^nav_ (no Metal) 12/12;
+  GPU "map grid requests: 77 A* stages on the GPU, 3 answered before A*" bit-identical on lavapipe and llvmpipe.
+  Metal / Android not run.

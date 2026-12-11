@@ -65,8 +65,10 @@ game rules (`movement.pathfinding`).
   indices). GPU twin `GpuVolumeNavigation.h`.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
-  batch backend). Whole searches of any caller: `PathRequestQueue.h`; the map grid's `requestPath` /
-  `servePathRequests` queue `findPath` calls through it.
+  batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
+  `tickJobs` for resumable ones, `status` / `cancel` / `setPriority`, versioned cache); resumable cell A*
+  `CellAStarQuery`. The map grid's `requestPath` / `servePathRequests` split `findPath` (`beginPath` / `stepPath`)
+  over ticks; GPU batch via `pathStepTable` + `GpuCellSearch` + `finishPathCells`.
 - Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
   (moved from `engine/game`). GPU twin `GpuCellSearch.h`: bake the rules once (`bakeCellSteps`, `bakeCellMask`,
   `bakeClusterSteps`, `bakeFlowSteps`, `bakeFlowEntrances`, `bakeFlowDescent`, `bakeCellHpaRoute`,

@@ -1,6 +1,9 @@
 #pragma once
 #include "nav_gpu_paths_fixture.h"
 #include "engine/nav/GpuCellSearch.h"
+#if AIVERSE_NAV_GPU_MAP_GRID   // runners that link the map grid (Linux Vulkan / GLES)
+#include "engine/game/MapGrid.h"
+#endif
 
 // GPU twins of the caller-rule cell searches: cellAStar (octile and table heuristics, budgets and closest-cell
 // fallbacks), HPA* intra-cluster costs and abstract routes (flat clusters and stitched clusters across a wrapped
@@ -422,10 +425,52 @@ inline void runCells(gfx::Device& d) {
             }
         }
     }
+    // ---- the map grid's asynchronous requests with the A* stage as a GPU batch: begin on the CPU, search on the GPU
+    //      over the grid's own step table, finish (string pulling) on the CPU; must equal findPath bit for bit
+    size_t gridGpu = 0, gridWhole = 0;
+#if AIVERSE_NAV_GPU_MAP_GRID
+    constexpr uint8_t kGround = 1;   // the map grid's walking layer
+    for (int big = 0; big < 2; ++big) {
+        game::MapGrid g;
+        const int W = big ? 260 : 72, H = big ? 70 : 56;
+        g.init(W, H);
+        Rng r(9300 + uint32_t(big));
+        for (int k = 0; k < W * H / 12; ++k) g.flags[size_t(g.index(int(r.next() % uint32_t(W)), int(r.next() % uint32_t(H))))] = game::kCellWater;
+        for (int x = 3; x < W - 3; ++x) if (x % 29) g.flags[size_t(g.index(x, H / 2))] = game::kCellWater;
+        std::vector<game::MapPathJob> jobs;
+        std::vector<CellStepTable> tables;
+        GpuCellData data;
+        std::vector<GpuCellQuery> gq;
+        std::vector<std::vector<Vec3>> want;
+        std::vector<bool> wantFound;
+        for (int k = 0; k < 40; ++k) {
+            const Vec3 a = g.cellCenter(int(r.next() % uint32_t(W)), int(r.next() % uint32_t(H))), b = g.cellCenter(int(r.next() % uint32_t(W)), int(r.next() % uint32_t(H)));
+            game::MapPathJob j;
+            j.from = a; j.to = b; j.layer = kGround; j.maxNodes = k % 7 == 3 ? 60 : 40000; j.clear = k % 3; j.soft = false;
+            std::vector<Vec3> ref;
+            const bool rf = g.findPath(a, b, kGround, ref, j.maxNodes, j.clear, false);
+            if (g.beginPath(j)) { ++gridWhole; require(j.found == rf && j.out == ref, "map grid whole request", d); continue; }
+            tables.push_back(g.pathStepTable(j));
+            GpuCellQuery q;
+            q.first = data.add(tables.back()); q.nodes = uint32_t(W * H); q.start = uint32_t(g.index(j.sx, j.sy)); q.goal = uint32_t(g.index(j.gx, j.gy));
+            q.maxSettled = uint32_t(j.maxNodes); q.heuristic = uint32_t(GpuCellHeuristic::Octile); q.heurArg = uint32_t(W);
+            gq.push_back(q); jobs.push_back(std::move(j)); want.push_back(ref); wantFound.push_back(rf);
+        }
+        if (gq.empty()) continue;
+        uint32_t heap = 64;
+        for (auto& t : tables) heap = std::max(heap, heapFor(t));
+        const Run run = search(d, gs, data, gq, heap);
+        for (size_t i = 0; i < jobs.size(); ++i) {
+            g.finishPathCells(jobs[i], run.cells(i), run.res[i][0] != 0);
+            require(jobs[i].found == wantFound[i] && jobs[i].out == want[i], "map grid GPU request " + std::to_string(i), d);
+            ++gridGpu;
+        }
+    }
+#endif
     gs.shutdown(d);
     std::cout << "NAV GPU cell searches parity PASS (" << astar << " cell A* paths, " << partial << " closest-cell; " << costs << " intra-cluster costs; "
               << routes << " flat routes, " << seamRoutes << " seam routes; " << flowCells << " flow values, " << dNodes << " entrance D, " << descents
-              << " descents)\n";
+              << " descents; map grid requests: " << gridGpu << " A* stages on the GPU, " << gridWhole << " answered before A*)\n";
 }
 
 } // namespace aiverse::nav::test

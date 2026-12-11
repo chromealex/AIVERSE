@@ -96,6 +96,23 @@ struct MapPathKey {
     }
 };
 
+// One findPath split into parts (MapGrid::beginPath / stepPath): the request, then the A* stage in progress.
+struct MapPathJob {
+    Vec3 from{}, to{};
+    uint8_t layer = 0;
+    int maxNodes = 40000, clear = 0;
+    bool soft = false;
+    // filled by beginPath
+    int sx = 0, sy = 0, gx = 0, gy = 0, pathClear = 0, endA = -1, endB = -1;
+    bool goalOk = false, pathSoft = false;
+    nav::CellSearchScratch ownScratch;
+    nav::CellSearchScratch* scratch = nullptr;
+    nav::CellAStarQuery q;
+    // the answer
+    std::vector<Vec3> out;
+    bool found = false;
+};
+
 struct MapGrid {
     int w = 0, h = 0;
     // Planet maps (world block): the cube-sphere faces of every body stacked as rows (Surface.h). Null on flat
@@ -175,18 +192,32 @@ struct MapGrid {
         ++flowStamp_;
         std::fill(flowClusterStamp_.begin(),flowClusterStamp_.end(),flowStamp_);
     }
-    void invalidatePathing() { pathRequests_.clearCache(); clearanceDirty = true; for (auto& G : hpa_) { std::fill(G.dirty.begin(), G.dirty.end(), uint8_t(1)); G.anyDirty = true; } for (auto& n : nav_) n.mesh.markAllDirty(); hybrid_.clear(); }   // after loading a save
+    void invalidatePathing() { pathRequests_.clearCache(); ++pathEpoch_; clearanceDirty = true; for (auto& G : hpa_) { std::fill(G.dirty.begin(), G.dirty.end(), uint8_t(1)); G.anyDirty = true; } for (auto& n : nav_) n.mesh.markAllDirty(); hybrid_.clear(); }   // after loading a save
     bool areaBuildable(int x0, int y0, int fw, int fh) const;  // ground, no-build-free, unblocked, flat
     // clearance: cells needed around the path for a body of that size (0 = any walkable cell); narrower
     // cells cost more instead of being forbidden. soft: also route around cells marked in `soft`.
     bool findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes = 40000, int clearance = 0, bool soft = false);
     void updateClearance();
-    // Path requests (NAV PathRequestQueue): many callers ask at once, servePathRequests(tick) answers them by
-    // priority (with aging) within a per-tick budget of findPath calls and serves repeats from a cache that is valid
-    // for the grid stamp it was filled at (any block / cellChanged / reload drops it), so a completion equals a direct
-    // findPath on the same tick bit for bit. Soft requests (they read per-tick ally cells) are never cached. The
-    // queue is a runtime service, not simulation state: a loaded save starts with an empty queue.
-    using PathRequests = nav::PathRequestQueue<MapPathKey, std::vector<Vec3>>;
+    // findPath in parts (asynchronous paths): beginPath runs everything up to the plain A* stage (straight lines,
+    // navigation mesh, composite, HPA*, planets) and returns true when that already answered; otherwise stepPath
+    // continues the A* with a budget of settled cells per call (true when done, path in j.out / j.found). findPath is
+    // beginPath + one unbounded stepPath, so the parts give the same path bit for bit as long as the grid does not
+    // change in between. scratch: A* state to use (null: the job's own, for jobs kept across ticks).
+    bool beginPath(MapPathJob& j, nav::CellSearchScratch* scratch = nullptr);
+    bool stepPath(MapPathJob& j, size_t budget);
+    // GPU batches of the A* stage (NAV GpuCellSearch): the step table of a begun job (octile heuristic to cell
+    // (j.gx, j.gy) on a w-wide grid, start (j.sx, j.sy), j.maxNodes settles), and the finish from the cells it returns.
+    nav::CellStepTable pathStepTable(const MapPathJob& j);
+    void finishPathCells(MapPathJob& j, const std::vector<int>& cells, bool found);
+    // Path requests (NAV PathRequestQueue): requestPath queues a findPath; servePathRequests(tick) runs the queue:
+    // by priority (with aging), at most maxActive searches in flight, budgetPerTick settled A* cells per tick (a long
+    // search continues next tick, urgent requests overtake it; navigation mesh / HPA* / planet stages run whole when
+    // a request starts), repeats served from a cache. Any block / cellChanged / reload restarts searches in flight and
+    // drops the cache, so every completion equals a direct findPath on the tick it completes, bit for bit. Soft
+    // requests (they read per-tick soft cells) run whole when they start and are never cached. status(id) /
+    // cancel(id) / setPriority(id) on pathRequests(). A runtime service, not simulation state: a loaded save starts
+    // with an empty queue.
+    using PathRequests = nav::PathRequestQueue<MapPathKey, std::vector<Vec3>, MapPathJob>;
     uint32_t requestPath(Vec3 from, Vec3 to, uint8_t layer, int32_t priority, uint64_t tick, int maxNodes = 40000, int clearance = 0, bool soft = false) {
         MapPathKey k;
         k.from[0] = from.x.raw; k.from[1] = from.y.raw; k.from[2] = from.z.raw;
@@ -194,13 +225,31 @@ struct MapGrid {
         k.maxNodes = maxNodes; k.layer = layer; k.clearance = uint8_t(std::clamp(clearance, 0, 255)); k.soft = soft ? 1 : 0;
         return pathRequests_.submit(k, priority, tick, !soft);
     }
+    static MapPathJob pathJobOf(const MapPathKey& k) {
+        MapPathJob j;
+        j.from = {Fixed::fromRaw(k.from[0]), Fixed::fromRaw(k.from[1]), Fixed::fromRaw(k.from[2])};
+        j.to = {Fixed::fromRaw(k.to[0]), Fixed::fromRaw(k.to[1]), Fixed::fromRaw(k.to[2])};
+        j.layer = k.layer; j.maxNodes = k.maxNodes; j.clear = k.clearance; j.soft = k.soft != 0;
+        return j;
+    }
+    uint64_t pathVersion() const { return (uint64_t(pathEpoch_) << 32) | flowStamp_; }
     std::vector<PathRequests::Completion> servePathRequests(uint64_t tick) {
-        return pathRequests_.tick(tick, flowStamp_, [&](const MapPathKey& k, std::vector<Vec3>& out, uint32_t& work) {
-            work = 1;
-            const Vec3 a{Fixed::fromRaw(k.from[0]), Fixed::fromRaw(k.from[1]), Fixed::fromRaw(k.from[2])};
-            const Vec3 b{Fixed::fromRaw(k.to[0]), Fixed::fromRaw(k.to[1]), Fixed::fromRaw(k.to[2])};
-            return findPath(a, b, k.layer, out, k.maxNodes, k.clearance, k.soft != 0);
-        });
+        return pathRequests_.tickJobs(tick, pathVersion(),
+            [&](const MapPathKey& k, MapPathJob& j, uint32_t& work) {
+                const MapPathJob init = pathJobOf(k);
+                j.from = init.from; j.to = init.to; j.layer = init.layer; j.maxNodes = init.maxNodes; j.clear = init.clear; j.soft = init.soft;
+                work = 1;
+                if (beginPath(j)) return true;
+                if (j.soft) { stepPath(j, SIZE_MAX); work += uint32_t(std::min<size_t>(j.q.settled(), UINT32_MAX - 1)); return true; }
+                return false;
+            },
+            [&](MapPathJob& j, uint32_t budget, uint32_t& work) {
+                const size_t before = j.q.settled();
+                const bool done = stepPath(j, budget);
+                work = uint32_t(j.q.settled() - before);
+                return done;
+            },
+            [](MapPathJob& j, std::vector<Vec3>& out) { out = std::move(j.out); return j.found; });
     }
     PathRequests& pathRequests() { return pathRequests_; }
     bool stepAllowed(int cx, int cy, int nx, int ny, uint8_t layer) const { return stepOk(cx, cy, nx, ny, layer); }
@@ -365,7 +414,10 @@ private:
     HpaGraph& hpaFor(uint8_t layer);
     void hpaRefresh(HpaGraph& G);
     std::vector<HpaGraph> hpa_;
-    PathRequests pathRequests_;          // requestPath / servePathRequests
+    PathRequests pathRequests_{nav::PathQueueConfig{4096, 30, 256, 4}};   // requestPath / servePathRequests
+    uint32_t pathEpoch_ = 0;             // bumps on invalidatePathing (reload): restarts queued searches
+    template <class Relax> void flatSteps(int cur, uint8_t layer, Relax&& relax) const;
+    void finishPath(MapPathJob& j, const std::vector<int>& cells, bool found);
     nav::CellSearchScratch cellSearch_;   // NAV cellAStar state, reused across searches
 };
 

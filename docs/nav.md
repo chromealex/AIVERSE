@@ -196,13 +196,22 @@ GPU: `takeBatch(tick, max, hits)` hands the next requests in the same order to a
 `GpuGridPathQueries.h`, one thread per request) and `finishBatch` records each result; the completions equal the CPU
 scheduler's (`tests/render/nav_gpu_scheduler_fixture.h`). Verify: `aiverse_nav_scheduler_tests`.
 
-Searches that run whole (not resumable) use `PathRequestQueue<Key, Result>` (`PathRequestQueue.h`): the same order
-(priority with aging, submit tick, id), a budget of caller work units per tick (the first search of a tick always
-runs) and a cache valid for the world version it was filled at. The map grid uses it: `MapGrid::requestPath(from, to,
-layer, priority, tick, maxNodes, clearance, soft)` queues a `findPath`, `servePathRequests(tick)` answers by priority
-with `budgetPerTick` findPath calls per tick (`pathRequests().configure(...)`), repeats come from the cache, which the
-grid stamp invalidates on any `block` / `cellChanged` / reload, so every completion equals a direct `findPath` at that
-tick. Soft requests are never cached. Verify: `aiverse_tests map_path_requests`.
+Asynchronous requests for any caller use `PathRequestQueue<Key, Result, Job>` (`PathRequestQueue.h`): the same order
+(priority with aging, submit tick, id), `status(id)` (Pending / Running / Unknown), `cancel`, `setPriority`, and a
+cache valid for the world version it was filled at. `tick(tick, version, search)` runs whole searches within a budget
+of caller work units; `tickJobs(tick, version, begin, step, finish)` runs resumable jobs (at most `maxActive` in
+flight, `budgetPerTick` work units per tick spent on the most urgent job first, jobs restart when the version
+changes). The resumable cell A* is `CellAStarQuery` (`CellGridSearch.h`; `cellAStar` is begin + one unbounded step).
+
+The map grid uses it: `MapGrid::requestPath(from, to, layer, priority, tick, maxNodes, clearance, soft)` queues a
+`findPath`, `servePathRequests(tick)` runs the queue (default budget 4096 settled A* cells per tick, 4 searches in
+flight; `pathRequests().configure(...)`). A request starts with `beginPath` (straight lines, navigation mesh,
+composite, HPA*, planets run whole there) and continues its plain A* stage with `stepPath` over later ticks. Any
+`block` / `cellChanged` / reload restarts searches in flight and drops the cache, so every completion equals a direct
+`findPath` on its completion tick, bit for bit. Soft requests run whole when they start and are never cached. GPU
+batch: `pathStepTable(job)` bakes the grid's steps for a begun job, `GpuCellSearch` runs the A* stages, and
+`finishPathCells` pulls the string (`tests/render/nav_gpu_cells_fixture.h`). Verify: `aiverse_tests
+map_path_requests`.
 
 ## Navigation mesh (`NavMesh.h`)
 

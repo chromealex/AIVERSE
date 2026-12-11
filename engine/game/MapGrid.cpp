@@ -325,21 +325,59 @@ bool MapGrid::lineWalkable(int x0, int y0, int x1, int y1, uint8_t layer) const 
 }
 
 bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes, int clear, bool useSoft) {
+    MapPathJob j;
+    j.from = from; j.to = to; j.layer = layer; j.maxNodes = maxNodes; j.clear = clear; j.soft = useSoft;
+    if (!beginPath(j, &cellSearch_)) stepPath(j, SIZE_MAX);
+    out = std::move(j.out);
+    return j.found;
+}
+
+// The steps of the flat grid's A* (pathClear_ / pathSoft_ / pathEndB_ of the search in progress).
+template <class Relax>
+void MapGrid::flatSteps(int cur, uint8_t layer, Relax&& relax) const {
+    const int cx = cur % w, cy = cur / w;
+    for (int k = 0; k < 8; ++k) {
+        const int nx = cx + nav::kCellDx[k], ny = cy + nav::kCellDy[k];
+        if (!canStep(cx, cy, nx, ny, layer)) continue;
+        if (k >= 4 && (!canStep(cx, cy, nx, cy, layer) || !canStep(cx, cy, cx, ny, layer) ||
+                       !canStep(nx, cy, nx, ny, layer) || !canStep(cx, ny, nx, ny, layer))) continue; // no corner cutting
+        const int ni = index(nx, ny);
+        uint32_t c = k >= 4 ? 14u : 10u;
+        if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) c += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]); // tight spot for a big body
+        if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) c += 25u;                                                // route around occupied soft cells
+        relax(ni, c);
+    }
+}
+
+// findPath in two parts: beginPath runs everything up to the plain A* stage (straight lines, navigation mesh,
+// composite, HPA*, planets) and starts that stage; stepPath continues it with a budget of settled cells, then pulls
+// the string. findPath is beginPath + one unbounded stepPath.
+bool MapGrid::beginPath(MapPathJob& j, nav::CellSearchScratch* scratch) {
     struct Timed { MapGrid& g; int64_t t0; ~Timed() { if (g.clockNs) g.pathNs += g.clockNs() - t0; } } timed{*this, clockNs ? clockNs() : 0};
+    const Vec3 from = j.from, to = j.to;
+    const uint8_t layer = j.layer;
+    const int maxNodes = j.maxNodes;
+    int clear = j.clear;
+    std::vector<Vec3>& out = j.out;
+    j.found = false;
+    j.scratch = scratch ? scratch : &j.ownScratch;
     out.clear();
-    if (surf) return findPathSphere(from, to, layer, out, maxNodes, clear, useSoft);
-    if ((layer & 2) && !airSolid) { out.push_back(to); return true; } // air: straight line (rock-bound fliers search like walkers)
+    if (surf) { j.found = findPathSphere(from, to, layer, out, maxNodes, clear, j.soft); return true; }
+    if ((layer & 2) && !airSolid) { out.push_back(to); j.found = true; return true; } // air: straight line (rock-bound fliers search like walkers)
     int sx = cellX(from.x), sy = cellY(from.z), gx = cellX(to.x), gy = cellY(to.z);
-    if (!inside(sx, sy) || w == 0) return false;
+    if (!inside(sx, sy) || w == 0) return true;
     if (!passable(sx, sy, layer)) nearestPassable(sx, sy, layer, 3);
     if (!(layer & 1)) clear = 0;   // clearance is computed for ground cells
     if (clear > 0 && clearanceDirty) updateClearance();
     pathClear_ = clear;
-    pathSoft_ = useSoft && soft.size() == flags.size();
+    pathSoft_ = j.soft && soft.size() == flags.size();
     pathEndA_ = index(sx, sy);
     pathEndB_ = inside(gx, gy) ? index(gx, gy) : -1;
     struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
+    j.sx = sx; j.sy = sy; j.gx = gx; j.gy = gy;
+    j.pathClear = pathClear_; j.pathSoft = pathSoft_; j.endA = pathEndA_; j.endB = pathEndB_;
     bool goalOk = passable(gx, gy, layer);
+    j.goalOk = goalOk;
     if (!goalOk && blockedGoalNearest && inside(gx, gy)) {
         // goal inside a structure / obstacle (attacking a building, walking up to it): aim at the free cell around
         // it nearest to the start instead of letting A* search the whole reachable area for the closest cell.
@@ -356,45 +394,86 @@ bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out
                     if (d < bestD) { bestD = d; best = index(x, y); }
                 }
         if (best >= 0) {
-            const bool ok = findPath(from, cellCenter(best % w, best / w), layer, out, maxNodes, clear, useSoft);
+            const bool ok = findPath(from, cellCenter(best % w, best / w), layer, out, maxNodes, clear, j.soft);
             (void)ok;
-            return false;   // as before: the goal itself is not reachable
+            return true;   // as before: the goal itself is not reachable
         }
     }
-    if (sx == gx && sy == gy) { out.push_back(to); return true; }
-    if (goalOk && lineWalkable(sx, sy, gx, gy, layer)) { out.push_back(to); return true; }
+    if (sx == gx && sy == gy) { out.push_back(to); j.found = true; return true; }
+    if (goalOk && lineWalkable(sx, sy, gx, gy, layer)) { out.push_back(to); j.found = true; return true; }
 
     // navigation mesh (opt-in): any-angle path through merged rectangles; what it can't answer goes to the grid search
     hybridNoRoute_ = false;
     if (pathMode != kPathGrid && goalOk && !pathSoft_) {
         const bool ok = pathMode == kPathHybrid ? hybridPath(from, to, sx, sy, gx, gy, layer, maxNodes, clear, out)
                                                 : navPath(from, to, sx, sy, layer, maxNodes, clear, out);
-        if (ok) { ++navStats[0]; return true; }
+        if (ok) { ++navStats[0]; j.found = true; return true; }
         ++navStats[1];
         out.clear();
     }
 
-    std::vector<int> cells;
-    bool found = false, routed = false;
     // long trips on big maps: HPA* route refined with A* (plain A* would run out of nodes)
-    if (!routed && bigMap() && goalOk && !hybridNoRoute_ && std::max(std::abs(gx - sx), std::abs(gy - sy)) > 2 * HpaGraph::kC) {
-        routed = found = hpaPath(sx, sy, gx, gy, layer, cells);
+    if (bigMap() && goalOk && !hybridNoRoute_ && std::max(std::abs(gx - sx), std::abs(gy - sy)) > 2 * HpaGraph::kC) {
+        std::vector<int> cells;
+        const bool routed = hpaPath(sx, sy, gx, gy, layer, cells);
         ++hpaStats[routed ? 0 : 1];
+        if (routed) { finishPath(j, cells, true); return true; }
     }
-    if (!routed) { cells.clear(); found = astarCells(sx, sy, gx, gy, layer, maxNodes, cells); }
-    // string pulling: keep only cells needed for line of sight
+    // plain A*: resumable (stepPath)
+    j.q.begin(*j.scratch, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, [&](int c) {
+        const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
+        return 10 * (dx + dy) - 6 * std::min(dx, dy);
+    });
+    return false;
+}
+
+bool MapGrid::stepPath(MapPathJob& j, size_t budget) {
+    if (j.q.done()) return true;
+    struct Timed { MapGrid& g; int64_t t0; ~Timed() { if (g.clockNs) g.pathNs += g.clockNs() - t0; } } timed{*this, clockNs ? clockNs() : 0};
+    pathClear_ = j.pathClear; pathSoft_ = j.pathSoft; pathEndA_ = j.endA; pathEndB_ = j.endB;
+    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
+    const int gx = j.gx, gy = j.gy;
+    const uint8_t layer = j.layer;
+    auto heur = [&](int c) {
+        const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
+        return 10 * (dx + dy) - 6 * std::min(dx, dy); // octile, 10/14 costs
+    };
+    if (!j.q.step(budget, heur, [&](int cur, auto&& relax) { flatSteps(cur, layer, relax); })) return false;
+    std::vector<int> cells;
+    const bool found = j.q.result(cells);
+    finishPath(j, cells, found);
+    return true;
+}
+
+// string pulling: keep only cells needed for line of sight (end cells / clearance / soft of the search set)
+void MapGrid::finishPath(MapPathJob& j, const std::vector<int>& cells, bool found) {
+    const uint8_t layer = j.layer;
     std::vector<int> pts;
     const size_t window = bigMap() ? 48 : cells.size(); // bounded look-ahead keeps long paths O(n)
-    for (size_t j : nav::stringPullIndices(cells.size(), window, [&](size_t i, size_t j) {
-             return lineWalkable(cells[i] % w, cells[i] / w, cells[j] % w, cells[j] / w, layer); }))
-        pts.push_back(cells[j]);
+    for (size_t k : nav::stringPullIndices(cells.size(), window, [&](size_t i, size_t k2) {
+             return lineWalkable(cells[i] % w, cells[i] / w, cells[k2] % w, cells[k2] / w, layer); }))
+        pts.push_back(cells[k]);
+    auto& out = j.out;
     for (size_t k = 0; k < pts.size(); ++k) {
         bool last = k + 1 == pts.size();
-        if (last && found && goalOk) out.push_back(to);
+        if (last && found && j.goalOk) out.push_back(j.to);
         else out.push_back(cellCenter(pts[k] % w, pts[k] / w));
     }
-    if (out.empty()) out.push_back(found && goalOk ? to : cellCenter(sx, sy));
-    return found;
+    if (out.empty()) out.push_back(found && j.goalOk ? j.to : cellCenter(j.sx, j.sy));
+    j.found = found;
+}
+
+nav::CellStepTable MapGrid::pathStepTable(const MapPathJob& j) {
+    pathClear_ = j.pathClear; pathSoft_ = j.pathSoft; pathEndA_ = j.endA; pathEndB_ = j.endB;
+    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
+    return nav::bakeCellSteps(size_t(w * h), [&](int cur, auto&& relax) { flatSteps(cur, j.layer, relax); });
+}
+
+void MapGrid::finishPathCells(MapPathJob& j, const std::vector<int>& cells, bool found) {
+    pathClear_ = j.pathClear; pathSoft_ = j.pathSoft; pathEndA_ = j.endA; pathEndB_ = j.endB;
+    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
+    j.out.clear();
+    finishPath(j, cells, found);
 }
 
 bool MapGrid::astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, std::vector<int>& cells) {
@@ -404,21 +483,8 @@ bool MapGrid::astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxN
         const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
         return 10 * (dx + dy) - 6 * std::min(dx, dy); // octile, 10/14 costs
     };
-    auto steps = [&](int cur, auto&& relax) {
-        const int cx = cur % w, cy = cur / w;
-        for (int k = 0; k < 8; ++k) {
-            const int nx = cx + nav::kCellDx[k], ny = cy + nav::kCellDy[k];
-            if (!canStep(cx, cy, nx, ny, layer)) continue;
-            if (k >= 4 && (!canStep(cx, cy, nx, cy, layer) || !canStep(cx, cy, cx, ny, layer) ||
-                           !canStep(nx, cy, nx, ny, layer) || !canStep(cx, ny, nx, ny, layer))) continue; // no corner cutting
-            const int ni = index(nx, ny);
-            uint32_t c = k >= 4 ? 14u : 10u;
-            if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) c += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]); // tight spot for a big body
-            if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) c += 25u;                                                // walk around standing allies
-            relax(ni, c);
-        }
-    };
-    return nav::cellAStar(cellSearch_, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, heur, steps, cells);
+    return nav::cellAStar(cellSearch_, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, heur,
+                          [&](int cur, auto&& relax) { flatSteps(cur, layer, relax); }, cells);
 }
 
 int RoadGraph::nodeOf(Entity e) const {

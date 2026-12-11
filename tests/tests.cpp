@@ -262,7 +262,8 @@ TEST(map_path_requests) {
         auto rnd = [&](uint32_t n) { s = s * 1664525u + 1013904223u; return (s >> 8) % n; };
         for (int k = 0; k < W * H / 40; ++k) g.flags[size_t(g.index(int(rnd(uint32_t(W))), int(rnd(uint32_t(H)))))] = game::kCellWater;
         for (int x = 4; x < W - 4; ++x) if (x % 23) g.flags[size_t(g.index(x, H / 2))] = game::kCellWater;
-        g.pathRequests().configure({3, 4, 64});
+        const uint32_t budget = 150;
+        g.pathRequests().configure({budget, 4, 64, 2});
         struct Q { Vec3 a, b; int32_t pr; bool soft; int clear; };
         std::vector<Q> qs;
         for (int k = 0; k < 30; ++k) {
@@ -272,39 +273,41 @@ TEST(map_path_requests) {
         }
         std::map<uint32_t, size_t> idOf;
         for (size_t i = 0; i < qs.size(); ++i) idOf[g.requestPath(qs[i].a, qs[i].b, game::kLayerGround, qs[i].pr, 0, 40000, qs[i].clear, qs[i].soft)] = i;
-        size_t done = 0, cached = 0, blocked = 0;
-        for (uint64_t tick = 1; done < qs.size() && tick < 200; ++tick) {
+        size_t done = 0, cached = 0, blocked = 0, spread = 0, running = 0;
+        for (uint64_t tick = 1; done < qs.size() && tick < 5000; ++tick) {
             if (tick == 4) { g.block(W / 2 - 3, H / 2 - 6, 6, 12, 1); ++blocked; }
             const auto out = g.servePathRequests(tick);
-            uint32_t work = 0;
+            for (const auto& [id, i] : idOf) running += g.pathRequests().status(id) == nav::PathRequestStatus::Running;
             for (const auto& c : out) {
                 const auto& q = qs[idOf.at(c.id)];
                 std::vector<Vec3> want;
                 const bool found = g.findPath(q.a, q.b, game::kLayerGround, want, 40000, q.clear, q.soft);
-                CHECK(c.found == found && c.result.size() == want.size());
-                bool same = c.result.size() == want.size();
-                for (size_t k = 0; same && k < want.size(); ++k) same = c.result[k].x == want[k].x && c.result[k].y == want[k].y && c.result[k].z == want[k].z;
-                CHECK(same);
-                work += c.work;
+                CHECK(c.found == found && c.result == want);
                 cached += c.cached;
+                spread += c.work > budget && !q.soft;   // a search spread over several ticks
                 CHECK(!(c.cached && q.soft));
+                CHECK(g.pathRequests().status(c.id) == nav::PathRequestStatus::Unknown);
             }
-            CHECK(work <= 3);
             done += out.size();
         }
-        CHECK(done == qs.size() && g.pathRequests().pending() == 0);
-        CHECK(cached > 0 && blocked == 1);
-        // priority order: of two fresh requests the higher priority completes first, the older one after aging
-        g.pathRequests().configure({1, 2, 0});
+        CHECK(done == qs.size() && g.pathRequests().pending() == 0 && g.pathRequests().active() == 0);
+        CHECK(cached > 0 && blocked == 1 && spread > 0 && running > 0);
+        // priority order within a tick and aging across ticks (one search in flight, unlimited budget)
+        g.pathRequests().configure({1u << 30, 2, 0, 1});
         const uint32_t lo = g.requestPath(qs[0].a, qs[0].b, game::kLayerGround, 0, 1000);
         const uint32_t hi = g.requestPath(qs[1].a, qs[1].b, game::kLayerGround, 1, 1000);
         auto first = g.servePathRequests(1000);
-        CHECK(first.size() == 1 && first[0].id == hi);
-        const uint32_t hi2 = g.requestPath(qs[2].a, qs[2].b, game::kLayerGround, 1, 1002);
-        auto second = g.servePathRequests(1002);   // lo waited 2 ticks: 0 + 2 / 2 == 1, older than hi2
-        CHECK(second.size() == 1 && second[0].id == lo);
-        CHECK(g.servePathRequests(1003).size() == 1 && g.pathRequests().pending() == 0);
-        (void)hi2;
+        CHECK(first.size() == 2 && first[0].id == hi && first[1].id == lo);
+        const uint32_t young = g.requestPath(qs[2].a, qs[2].b, game::kLayerGround, 1, 1004);
+        const uint32_t old = g.requestPath(qs[3].a, qs[3].b, game::kLayerGround, 0, 1000);   // 0 + 4 / 2 = 2 > 1
+        auto second = g.servePathRequests(1004);
+        CHECK(second.size() == 2 && second[0].id == old && second[1].id == young);
+        // cancel a running search
+        g.pathRequests().configure({5, 2, 0, 1});
+        const uint32_t far = g.requestPath(g.cellCenter(1, 1), g.cellCenter(W - 2, H - 2), game::kLayerGround, 0, 2000);
+        g.servePathRequests(2000);
+        CHECK(g.pathRequests().status(far) == nav::PathRequestStatus::Running);
+        CHECK(g.pathRequests().cancel(far) && g.pathRequests().status(far) == nav::PathRequestStatus::Unknown);
     }
 }
 
