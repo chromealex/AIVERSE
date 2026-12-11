@@ -1230,7 +1230,7 @@
         }
       }
     },
-    "genreBots": {
+    "actionBots": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

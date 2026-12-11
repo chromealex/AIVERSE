@@ -278,8 +278,7 @@
   "word": 1
  },
  "engine/gameplay/Configuration.h": {
-  "ident": 77,
-  "word": 128
+  "ident": 12
  },
  "engine/gfx/RenderTargetSet.h": {
   "word": 1
@@ -959,35 +958,11 @@
  "libraries/include/aiverselib/animation/FacialPreviewSession.h": {
   "word": 1
  },
- "libraries/include/aiverselib/bots/GenreBotConfig.h": {
-  "ident": 15,
-  "word": 15
- },
- "libraries/include/aiverselib/bots/GenreBotPersistence.h": {
-  "ident": 5,
-  "word": 2
- },
- "libraries/include/aiverselib/bots/GenreBots.h": {
-  "word": 4
- },
- "libraries/include/aiverselib/bots/GenreCommon.h": {
-  "word": 3
- },
- "libraries/include/aiverselib/bots/MeleeBot.h": {
-  "word": 1
- },
- "libraries/include/aiverselib/bots/ObjectivePolicy.h": {
-  "word": 1
- },
  "libraries/include/aiverselib/bots/Rts.h": {
   "ident": 2
  },
- "libraries/include/aiverselib/bots/SensesPerception.h": {
-  "word": 5
- },
  "libraries/include/aiverselib/bots/ShooterBot.h": {
-  "ident": 26,
-  "word": 2
+  "ident": 26
  },
  "libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h": {
   "word": 1

@@ -42,7 +42,7 @@
         "aiverse_world"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/bots/GenreBots.h",
+      "source": "libraries/include/aiverselib/bots/ActionBots.h",
       "keywords": [
         "bot",
         "opponent",

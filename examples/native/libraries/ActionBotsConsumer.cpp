@@ -17,7 +17,7 @@
 #include <aiverselib/mechanics/CinematicConfigured.h>
 #include <aiverselib/mechanics/CinematicData.h>
 #include <aiverselib/mechanics/CinematicPersistence.h>
-#include <aiverselib/bots/GenreBotConfig.h>
+#include <aiverselib/bots/ActionBotConfig.h>
 #include <aiverselib/mechanics/InteractionConfigured.h>
 #include <aiverselib/mechanics/InteractionData.h>
 #include <aiverselib/mechanics/InteractionPersistence.h>
@@ -49,8 +49,8 @@ static bool libraryCombatConsumerExample(aiverse::game::NativeState& state,const
         }
     }
     if(swing.hitTargets!=std::vector<int64_t>{defender.id}||target.lock.target!=attacker.id)return false;
-    state.values["genre.combat_hash"]=int64_t(combatHash(target)&0x7fffffffffffffffull);
-    return storeBytes(state,"genre.combat",save(target))&&storeBytes(state,"genre.combat_swing",save(swing));
+    state.values["mechanics.combat_hash"]=int64_t(combatHash(target)&0x7fffffffffffffffull);
+    return storeBytes(state,"mechanics.combat",save(target))&&storeBytes(state,"mechanics.combat_swing",save(swing));
 }
 // Stealth senses: validated settings + disguise/hiding definitions, one authoritative perception tick for a
 // guard pair and an intruder (owner LOS/occlusion callbacks), then the versioned state in NativeState.
@@ -73,9 +73,9 @@ static bool librarySensesConsumerExample(aiverse::game::NativeState& state,const
     auto occlusion=[](const SenseAgent&,const NoiseEvent&){return int64_t(1000);}; // owner: wall/door attenuation
     auto report=stepSenses(config,defs,senses,0,in,los,occlusion);
     if(!report||report->perceived.empty()||report->perceived.front().target!=intruder.id||!senses.disguises.contains(intruder.id))return false;
-    state.values["genre.senses.config"]=int64_t(sensesConfigHash(config)&0x7FFFFFFFFFFFFFFFull);
-    state.values["genre.senses_hash"]=int64_t(sensesHash(senses)&0x7FFFFFFFFFFFFFFFull);
-    return storeBytes(state,"genre.senses",save(senses));
+    state.values["mechanics.senses.config"]=int64_t(sensesConfigHash(config)&0x7FFFFFFFFFFFFFFFull);
+    state.values["mechanics.senses_hash"]=int64_t(sensesHash(senses)&0x7FFFFFFFFFFFFFFFull);
+    return storeBytes(state,"mechanics.senses",save(senses));
 }
 namespace {
 // Weapon policies from the same validated settings plus project definitions (materials, frame,
@@ -93,7 +93,7 @@ bool weaponConsumerExample(aiverse::game::NativeState& state,const aiverse::lib:
     auto blast=resolveExplosion(explosionConfig(settings),{},{{1,{2_fx,{},{}},{}}},[](const ExplosionTarget&){return 1_fx;});
     auto aim=solveIntercept(aimConfig(settings),{},{20_fx,{},{}},{},50_fx,10_fx);
     if(!stats||!valid(feedRules)||!valid(charge)||!shot||!blast||!aim||!aim->found)return false;
-    return storeBytes(state,"genre.weapon.feed",save(makeFeed(feedRules)))&&storeBytes(state,"genre.weapon.charge",save(ChargeState{}))&&storeBytes(state,"genre.weapon.loadout",save(loadout));
+    return storeBytes(state,"mechanics.weapon.feed",save(makeFeed(feedRules)))&&storeBytes(state,"mechanics.weapon.charge",save(ChargeState{}))&&storeBytes(state,"mechanics.weapon.loadout",save(loadout));
 }
 }
 // Match objectives: validated settings + map layout, one authoritative tick of a capture zone, payload and
@@ -117,16 +117,16 @@ static bool libraryMatchObjectivesConsumerExample(aiverse::game::NativeState& st
     const ObjectiveScoring points{{ObjectiveEventKind::ZoneCaptured,5},{ObjectiveEventKind::ZoneHoldTick,1},{ObjectiveEventKind::PayloadCheckpoint,3},{ObjectiveEventKind::PayloadDelivered,10}};
     if(!stepMatch(matchConfig(settings),*match,0)||!awardObjectiveEvents(*match,points,outcomes,scoreEvent))return false;
     aiverse::Hasher hash;hashObjective(hash,zone);hashObjective(hash,cart);hashObjective(hash,*clock);
-    state.values["genre.objective.hash"]=int64_t(hash.value()&0x7fffffffffffffffull);state.values["genre.objective.score_event"]=int64_t(scoreEvent);
-    return storeBytes(state,"genre.objective.zone",save(zone))&&storeBytes(state,"genre.objective.payload",save(cart))&&storeBytes(state,"genre.objective.clock",save(*clock))
-        &&storeBytes(state,"genre.objective.bomb",save(*bomb))&&storeBytes(state,"genre.objective.spectator",save(*viewer))&&storeBytes(state,"genre.objective.match",save(*match));
+    state.values["mechanics.objective.hash"]=int64_t(hash.value()&0x7fffffffffffffffull);state.values["mechanics.objective.score_event"]=int64_t(scoreEvent);
+    return storeBytes(state,"mechanics.objective.zone",save(zone))&&storeBytes(state,"mechanics.objective.payload",save(cart))&&storeBytes(state,"mechanics.objective.clock",save(*clock))
+        &&storeBytes(state,"mechanics.objective.bomb",save(*bomb))&&storeBytes(state,"mechanics.objective.spectator",save(*viewer))&&storeBytes(state,"mechanics.objective.match",save(*match));
 }
-// Genre bots: validated settings, one tick of each policy against owner-built perception, bot memory in NativeState.
+// Action bots: validated settings, one tick of each policy against owner-built perception, bot memory in NativeState.
 // A real authoritative handler passes sim.rng() and applies the returned inputs through the same stepMelee/
 // stepDodge/stepGuard/stepLockOn/stepFeed path as player commands; bots never write combat or body state.
-static bool genreBotConsumerExample(aiverse::game::NativeState& state,const aiverse::lib::gameplay::GameplaySettings& settings){
+static bool actionBotConsumerExample(aiverse::game::NativeState& state,const aiverse::lib::gameplay::GameplaySettings& settings){
     using namespace aiverse::lib::bots;using aiverse::Fixed;using aiverse::operator""_fx;namespace g=aiverse::lib::mechanics;
-    if(!genreBotSettingsErrors(settings).empty())return false;
+    if(!actionBotSettingsErrors(settings).empty())return false;
     auto melee=meleeBotConfig(settings);auto shooter=shooterBotConfig(settings);auto squad=squadConfig(settings);auto weights=objectiveWeights(settings);
     aiverse::Random rng(0x9e3779b9u);uint32_t tick=0;
     g::AttackSet attacks{{melee.opener,g::attackConfig(settings,melee.opener)}};
@@ -142,9 +142,9 @@ static bool genreBotConsumerExample(aiverse::game::NativeState& state,const aive
     std::optional<SquadPlan> plan;
     if(goal&&goal->id)for(const auto& p:points)if(p.id==goal->id)plan=stepSquad(squad,team,tick,p.position,goal->stance,members);
     if(!action||!shot||!goal||!plan||plan->orders.size()!=members.size())return false;
-    state.values["bots.genre.hash"]=int64_t((genreBotHash(fighter)^genreBotHash(gunner)^genreBotHash(team))&0x7fffffffffffffffull);
-    state.values["bots.genre.objective"]=goal->id;
-    return storeBytes(state,"bots.genre.melee",save(fighter))&&storeBytes(state,"bots.genre.shooter",save(gunner))&&storeBytes(state,"bots.genre.squad",save(team));
+    state.values["bots.action.hash"]=int64_t((actionBotHash(fighter)^actionBotHash(gunner)^actionBotHash(team))&0x7fffffffffffffffull);
+    state.values["bots.action.objective"]=goal->id;
+    return storeBytes(state,"bots.action.melee",save(fighter))&&storeBytes(state,"bots.action.shooter",save(gunner))&&storeBytes(state,"bots.action.squad",save(team));
 }
 bool libraryProgressionConsumerExample(aiverse::game::NativeState& state,const aiverse::lib::gameplay::GameplaySettings& settings); // ProgressionConsumer.cpp
 // Narrative scenes: settings-driven config, a tiny social scene (relationship-gated choice, reveal, deferred
@@ -164,10 +164,10 @@ static bool narrativeSceneConsumerExample(aiverse::game::NativeState& state,cons
     NarrativeInput input{{{1,C::StartScene,1},{2,C::Choose,1}},{{1,1,{}}}};
     auto report=stepNarrative(world,config,*scene,0,input);
     if(!report||report->cues.size()!=2||report->barks.size()!=1||!knows(*scene,0,1)||scene->pending.size()!=1)return false;
-    state.values["genre.narrative.world"]=int64_t(narrativeWorldHash(world)&0x7fffffffffffffffull);
-    state.values["genre.narrative.config"]=int64_t(narrativeConfigHash(config)&0x7fffffffffffffffull);
-    state.values["genre.narrative.cue"]=int64_t(report->cues.back().sequence);
-    return storeBytes(state,"genre.narrative",save(*scene))&&storeBytes(state,"genre.narrative.legacy",save(*old));
+    state.values["mechanics.narrative.world"]=int64_t(narrativeWorldHash(world)&0x7fffffffffffffffull);
+    state.values["mechanics.narrative.config"]=int64_t(narrativeConfigHash(config)&0x7fffffffffffffffull);
+    state.values["mechanics.narrative.cue"]=int64_t(report->cues.back().sequence);
+    return storeBytes(state,"mechanics.narrative",save(*scene))&&storeBytes(state,"mechanics.narrative.legacy",save(*old));
 }
 // Physical interactions: validated `interaction` settings + interactable definitions, one authoritative tick of
 // carry, door, platform and breakable policies against engine/world collision, states in NativeState. These
@@ -193,11 +193,11 @@ static bool physicalInteractionConsumerExample(aiverse::game::NativeState& state
     if(!held||!door||!ride||!broken||hands.held.size()!=1||ride->carry.size()!=1||broken->debris.size()!=1)return false;
     // ride->carry[0].delta goes onto the rider before its stepLocomotion move; debris requests go to presentation.
     aiverse::Hasher hash;hashInteraction(hash,hands);hashInteraction(hash,doors);hashInteraction(hash,platforms);hashInteraction(hash,breakables);
-    state.values["genre.interaction.hash"]=int64_t(hash.value()&0x7fffffffffffffffull);
-    state.values["genre.interaction.config"]=int64_t(interactionConfigHash(config)&0x7fffffffffffffffull);
-    state.values["genre.interaction.defs"]=int64_t(interactionDefinitionsHash(defs)&0x7fffffffffffffffull);
-    return storeBytes(state,"genre.interaction.carry",save(hands))&&storeBytes(state,"genre.interaction.doors",save(doors))
-        &&storeBytes(state,"genre.interaction.platforms",save(platforms))&&storeBytes(state,"genre.interaction.breakables",save(breakables));
+    state.values["mechanics.interaction.hash"]=int64_t(hash.value()&0x7fffffffffffffffull);
+    state.values["mechanics.interaction.config"]=int64_t(interactionConfigHash(config)&0x7fffffffffffffffull);
+    state.values["mechanics.interaction.defs"]=int64_t(interactionDefinitionsHash(defs)&0x7fffffffffffffffull);
+    return storeBytes(state,"mechanics.interaction.carry",save(hands))&&storeBytes(state,"mechanics.interaction.doors",save(doors))
+        &&storeBytes(state,"mechanics.interaction.platforms",save(platforms))&&storeBytes(state,"mechanics.interaction.breakables",save(breakables));
 }
 // Cinematic gameplay: validated settings + scene JSON, a narrative cue id that starts the scene, two authoritative
 // ticks of time domains feeding the scene runner (hit-stop preset on the world domain), versioned state in NativeState.
@@ -218,9 +218,9 @@ static bool libraryCinematicConsumerExample(aiverse::game::NativeState& state,co
         timeIn={};timeIn.add=r->timeAdd;timeIn.cancelTags=r->timeCancelTags;in={};
     }
     if(scene.phase!=ScenePhase::Playing||!inputLocked(scene,1))return false;
-    state.values["genre.cinematic_hash"]=int64_t((cinematicHash(scene)^cinematicHash(time))&0x7fffffffffffffffull);
-    state.values["genre.cinematic.library"]=int64_t(sceneLibraryHash(lib)&0x7fffffffffffffffull);
-    return storeBytes(state,"genre.cinematic.time",save(time))&&storeBytes(state,"genre.cinematic.scene",save(scene));
+    state.values["mechanics.cinematic_hash"]=int64_t((cinematicHash(scene)^cinematicHash(time))&0x7fffffffffffffffull);
+    state.values["mechanics.cinematic.library"]=int64_t(sceneLibraryHash(lib)&0x7fffffffffffffffull);
+    return storeBytes(state,"mechanics.cinematic.time",save(time))&&storeBytes(state,"mechanics.cinematic.scene",save(scene));
 }
 bool libraryPuzzlesConsumerExample(aiverse::game::NativeState& state);   // PuzzlesConsumer.cpp (puzzle-solvers)
 // Cards + turn strategy (card-games, tactics-grid, CardBot/TacticsBot): CardsTurnsConsumer.cpp.
@@ -229,7 +229,7 @@ bool libraryCardsTurnsConsumerExample(aiverse::game::NativeState& state,const ai
 bool vehiclesSportsConsumerExample(aiverse::game::NativeState&,const aiverse::lib::gameplay::GameplaySettings&);
 // settlement-production + survival-ecology: ProductionSurvivalConsumer.cpp.
 bool libraryProductionSurvivalConsumerExample(aiverse::game::NativeState& state,const aiverse::lib::gameplay::GameplaySettings& settings);
-bool libraryGenreConsumerExample(aiverse::game::NativeState& state,const aiverse::Json& settings,const aiverse::Json& story){
+bool libraryActionBotsConsumerExample(aiverse::game::NativeState& state,const aiverse::Json& settings,const aiverse::Json& story){
     using namespace aiverse::lib::mechanics;
     auto parsed=aiverse::lib::gameplay::readGameplaySettings(settings);if(!parsed.value)return false;
     if(!valid(motionConfig(*parsed.value))||!valid(matchConfig(*parsed.value)))return false;
@@ -239,12 +239,12 @@ bool libraryGenreConsumerExample(aiverse::game::NativeState& state,const aiverse
     const auto modes=locomotionModeConfig(*parsed.value);if(!valid(modes))return false;
     LocomotionState body;LocomotionInput spawn;spawn.env.grounded=true;
     if(!stepLocomotion(modes,body,spawn,0,aiverse::Fixed::fromRatio(1,60)))return false;
-    state.values["genre.locomotion.config"]=int64_t(locomotionConfigHash(modes)&0x7FFFFFFFFFFFFFFFull);
-    if(!storeBytes(state,"genre.story",save(*initial))||!storeBytes(state,"genre.motion",save(MotionState{}))||!storeBytes(state,"genre.locomotion",save(body)))return false;
+    state.values["mechanics.locomotion.config"]=int64_t(locomotionConfigHash(modes)&0x7FFFFFFFFFFFFFFFull);
+    if(!storeBytes(state,"mechanics.story",save(*initial))||!storeBytes(state,"mechanics.motion",save(MotionState{}))||!storeBytes(state,"mechanics.locomotion",save(body)))return false;
     if(!libraryCombatConsumerExample(state,*parsed.value))return false;
     if(!libraryMatchObjectivesConsumerExample(state,*parsed.value))return false;
     if(!librarySensesConsumerExample(state,*parsed.value))return false;
-    if(!genreBotConsumerExample(state,*parsed.value))return false;
+    if(!actionBotConsumerExample(state,*parsed.value))return false;
     if(!libraryProgressionConsumerExample(state,*parsed.value))return false;
     if(!narrativeSceneConsumerExample(state,*parsed.value,story))return false;
     if(!physicalInteractionConsumerExample(state,*parsed.value))return false;

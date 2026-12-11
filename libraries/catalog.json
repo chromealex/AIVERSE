@@ -1557,20 +1557,20 @@
       "version": "0.1.1",
       "layer": "simulation",
       "status": "cpp-subsystem",
-      "source": "libraries/include/aiverselib/bots/GenreBots.h",
+      "source": "libraries/include/aiverselib/bots/ActionBots.h",
       "skill": "skills/ai/aiverse-action-bots/SKILL.md",
       "summary": "Deterministic genre bot policies: melee spacing/attack timing/dodge-parry/lock-on, shooter aim/lead/burst/reload/overheat/cover, squad roles with formations and an objective choice hook",
-      "notes": "Read docs/mechanics-packages.md (action-bots) for exact coverage. Bots return player-equivalent inputs (MeleeInput, ShooterInput, role orders, objective choice) for the owner's ordinary command path and never write state. Perception is owner-supplied and must be visibility-authorized. Owner RNG only; repeated/backwards ticks rejected. Persist MeleeBotState/ShooterBotState/SquadState via genre::save/load (record kinds 56-58, 59-63 reserved) and hash them with genreBotHash. bots/SensesPerception.h (perceivedFromSenses) turns stealth-senses PerceivedTarget records into bot input: visible+Alert targets are engageable with owner facts, Searching targets are remembered at lastKnown.",
+      "notes": "Read docs/mechanics-packages.md (action-bots) for exact coverage. Bots return player-equivalent inputs (MeleeInput, ShooterInput, role orders, objective choice) for the owner's ordinary command path and never write state. Perception is owner-supplied and must be visibility-authorized. Owner RNG only; repeated/backwards ticks rejected. Persist MeleeBotState/ShooterBotState/SquadState via genre::save/load (record kinds 56-58, 59-63 reserved) and hash them with actionBotHash. bots/SensesPerception.h (perceivedFromSenses) turns stealth-senses PerceivedTarget records into bot input: visible+Alert targets are engageable with owner facts, Searching targets are remembered at lastKnown.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_action_bots",
       "dependencies": [
-        "libraries/include/aiverselib/bots/GenreCommon.h",
+        "libraries/include/aiverselib/bots/ActionBotCommon.h",
         "libraries/include/aiverselib/bots/MeleeBot.h",
         "libraries/include/aiverselib/bots/ShooterBot.h",
         "libraries/include/aiverselib/bots/SquadRoles.h",
         "libraries/include/aiverselib/bots/ObjectivePolicy.h",
-        "libraries/include/aiverselib/bots/GenreBotPersistence.h",
-        "libraries/include/aiverselib/bots/GenreBotConfig.h",
+        "libraries/include/aiverselib/bots/ActionBotPersistence.h",
+        "libraries/include/aiverselib/bots/ActionBotConfig.h",
         "libraries/include/aiverselib/bots/SensesPerception.h",
         "examples/libraries/mechanics/bot-settings.json",
         "docs/mechanics-packages.md"
@@ -2722,7 +2722,7 @@
       "cmakeTarget": "AIVERSE::lib_ecs_impact_damage",
       "dependencies": [
         "docs/ecs-mechanic-composition.md",
-        "tests/ecs_cross_genre_projectile_test.cpp",
+        "tests/ecs_cross_host_projectile_test.cpp",
         "engine/mechanics/EcsProjectileSystems.h"
       ],
       "runtime": "header",
@@ -2744,7 +2744,7 @@
       "cmakeTarget": "AIVERSE::lib_ecs_weapon_launch",
       "dependencies": [
         "docs/ecs-mechanic-composition.md",
-        "tests/ecs_cross_genre_weapon_pipeline_test.cpp",
+        "tests/ecs_cross_host_weapon_pipeline_test.cpp",
         "engine/mechanics/EcsDamageSystems.h"
       ],
       "runtime": "header",
@@ -2766,7 +2766,7 @@
       "cmakeTarget": "AIVERSE::lib_ecs_timed_mechanics",
       "dependencies": [
         "docs/ecs-all-features-migration-plan.md",
-        "tests/ecs_cross_genre_timed_mechanics_test.cpp",
+        "tests/ecs_cross_host_timed_mechanics_test.cpp",
         "engine/mechanics/FixedRegeneration.h",
         "tests/ecs_fixed_regeneration_policy_test.cpp"
       ],
@@ -2789,7 +2789,7 @@
       "cmakeTarget": "AIVERSE::lib_ecs_locomotion",
       "dependencies": [
         "docs/ecs-all-features-migration-plan.md",
-        "tests/ecs_cross_genre_locomotion_test.cpp",
+        "tests/ecs_cross_host_locomotion_test.cpp",
         "engine/mechanics/Locomotion.h"
       ],
       "runtime": "header",
@@ -2811,7 +2811,7 @@
       "cmakeTarget": "AIVERSE::lib_ecs_inventory",
       "dependencies": [
         "docs/ecs-all-features-migration-plan.md",
-        "tests/ecs_cross_genre_inventory_test.cpp"
+        "tests/ecs_cross_host_inventory_test.cpp"
       ],
       "runtime": "header",
       "linkDependencies": [],
@@ -2831,7 +2831,7 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_ecs_impact_queue",
       "dependencies": [
-        "tests/ecs_cross_genre_impact_queue_test.cpp",
+        "tests/ecs_cross_host_impact_queue_test.cpp",
         "docs/ecs-all-features-migration-plan.md",
         "engine/mechanics/EcsOrderedImpactSystems.h"
       ],

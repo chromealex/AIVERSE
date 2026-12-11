@@ -1,4 +1,4 @@
-// settlement-production + survival-ecology + colony planner bot tests (own CTest: library_genre_production_survival).
+// settlement-production + survival-ecology + colony planner bot tests (own CTest: library_production_survival).
 #include <aiverselib/mechanics/Colony.h>
 #include <aiverselib/mechanics/SurvivalEcology.h>
 #include <aiverselib/bots/ColonyPlannerData.h>
@@ -300,6 +300,6 @@ int main(int argc,char** argv){
         CHECK(argc==2);
         colonyNeedsSchedulesAndMeals();colonyJobsAndReservations();colonyDisasterResponse();colonyMentalBreak();power();
         survival();ecology();animals();resources();planner();data(argv[1]);restoreContinuation();
-        std::cout<<"production/survival genre tests passed\n";return 0;
+        std::cout<<"production/survival tests passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

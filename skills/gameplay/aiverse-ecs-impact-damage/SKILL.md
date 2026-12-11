@@ -42,7 +42,7 @@ Read `AGENTS.md`, `docs/ecs-mechanic-composition.md`,
 6. **Native access.** Link `AIVERSE::lib_ecs_impact_damage` in a native
    project. This transitively selects the public projectile and collision
    libraries; include the package header without changing engine modules.
-7. **Cross-genre proof.** Run `ecs_cross_genre_projectile_test`, which uses
+7. **Cross-genre proof.** Run `ecs_cross_host_projectile_test`, which uses
    the same flight/damage pipeline in shooter and artillery GameModules,
    compares checksums and rollback, and tests optional COW.
    Also run `ecs_projectile_composition_test` for flight-only behavior.

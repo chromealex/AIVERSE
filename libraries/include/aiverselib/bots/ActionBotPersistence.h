@@ -1,5 +1,5 @@
 #pragma once
-// Versioned save/load (mechanics::save/load, version 1) and checksum hashing for genre bot memory.
+// Versioned save/load (mechanics::save/load, version 1) and checksum hashing for action bot memory.
 // Record kinds 56..63 are reserved for action-bots: 56 MeleeBotState, 57 ShooterBotState, 58 SquadState,
 // 59..63 free for later bot adapters. Store each record in its own NativeState key (storeBytes) next to
 // the simulation and bind the immutable bot configs/attack sets/weapon definitions in the save envelope.
@@ -20,7 +20,7 @@ inline uint16_t stateKind(const SquadState&){return 58;}
 using mechanics::save;using mechanics::load;using runtime::storeBytes;using runtime::loadBytes;
 // Folds the canonical record (kind + body, the same bytes as the save body) into the simulation checksum.
 template<class State> requires requires(Archive& a,State& s){stateKind(s);io(a,s);}
-void hashGenreBot(Hasher& h,const State& s){std::string bytes;Archive a(&bytes);auto copy=s;uint16_t kind=stateKind(copy);a(kind,copy);h.str(bytes);}
+void hashActionBot(Hasher& h,const State& s){std::string bytes;Archive a(&bytes);auto copy=s;uint16_t kind=stateKind(copy);a(kind,copy);h.str(bytes);}
 template<class State> requires requires(Archive& a,State& s){stateKind(s);io(a,s);}
-uint64_t genreBotHash(const State& s){Hasher h;hashGenreBot(h,s);return h.value();}
+uint64_t actionBotHash(const State& s){Hasher h;hashActionBot(h,s);return h.value();}
 }

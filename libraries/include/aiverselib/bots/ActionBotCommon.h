@@ -1,5 +1,5 @@
 #pragma once
-// Shared pieces of the genre bot adapters (action-bots): difficulty knobs, the owner-supplied perception
+// Shared pieces of the action bot adapters (action-bots): difficulty knobs, the owner-supplied perception
 // record, target selection and deterministic aim error. Bots never write simulation state: every policy
 // returns the same input struct a player controller produces, and the authoritative owner validates and
 // applies it through its ordinary command path. Fixed math, integer ticks, RNG only through the passed-in
@@ -28,7 +28,7 @@ struct BotDifficulty {
 inline bool valid(const BotDifficulty& d){
     return d.reactionTicks<=3600&&d.decisionTicks>=1&&d.decisionTicks<=3600&&d.aimError>=Fixed{}&&d.aimError<=Fixed::fromRatio(1,8)&&d.misreadMilli>=0&&d.misreadMilli<=1000;
 }
-// 0 easy, 1 normal, 2 hard. Projects may author their own values instead (genreBots settings section).
+// 0 easy, 1 normal, 2 hard. Projects may author their own values instead (actionBots settings section).
 inline std::optional<BotDifficulty> difficultyPreset(int level){
     switch(level){
     case 0:return BotDifficulty{20,8,Fixed::fromRatio(1,40),600};
@@ -71,7 +71,7 @@ inline MeleeThreat meleeThreat(const mechanics::AttackSet& defs,const mechanics:
     const auto& d=defs.at(s.attack);return {s.attack,s.started,d.windup,d.active,reach,unblockable};
 }
 
-// ---- Geometry helpers (yaw convention of genre/CombatActions.h: yaw 0 faces +Z, +X is right).
+// ---- Geometry helpers (yaw convention of mechanics/CombatActions.h: yaw 0 faces +Z, +X is right).
 inline Fixed wrapBotTurns(Fixed t){int64_t r=t.raw%Fixed::kOne;if(r>Fixed::kOne/2)r-=Fixed::kOne;else if(r<= -Fixed::kOne/2)r+=Fixed::kOne;return Fixed::fromRaw(r);}
 inline Vec2 planarUnit(Vec2 v){auto l=v.length();if(l.raw<=0)return {};return {v.x/l,v.y/l};}
 inline Vec2 rightOf(Vec2 forward){return {forward.y,-forward.x};}

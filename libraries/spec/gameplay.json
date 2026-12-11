@@ -1291,8 +1291,8 @@
         }
       }
     },
-    "genreBots": {
-      "type": "GenreBotSettings",
+    "actionBots": {
+      "type": "ActionBotSettings",
       "fields": {
         "reactionTicks": {
           "type": "integer",

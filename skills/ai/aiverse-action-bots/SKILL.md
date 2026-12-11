@@ -24,16 +24,16 @@ Whole-side economy/army decisions are `aiverse-bots-commander`; the command-driv
 4. Determinism: Fixed math, integer ticks, one call per bot per tick (repeated/backwards ticks return nullopt
    without touching state). RNG only through the passed `Random&` (use `sim.rng()` or an RNG saved with the sim);
    draws happen only for aim error, misreads, dodge-vs-guard and openings with chances strictly inside (0,1000).
-5. Data: optional `genreBots` section of `libraries/spec/gameplay.json` (lead uses `aimSolver`). Load with
-   `readGameplaySettings`, then `bots/GenreBotConfig.h`: `meleeBotConfig`, `shooterBotConfig`, `squadConfig`,
-   `objectiveWeights`, `botDifficulty`; check `genreBotSettingsErrors`. Presets: `difficultyPreset(0|1|2)`.
+5. Data: optional `actionBots` section of `libraries/spec/gameplay.json` (lead uses `aimSolver`). Load with
+   `readGameplaySettings`, then `bots/ActionBotConfig.h`: `meleeBotConfig`, `shooterBotConfig`, `squadConfig`,
+   `objectiveWeights`, `botDifficulty`; check `actionBotSettingsErrors`. Presets: `difficultyPreset(0|1|2)`.
    Example: `examples/libraries/mechanics/bot-settings.json`. Edit the spec and run
    `python3 tools/libraries/generate_gameplay.py`; never hand-edit generated files.
 6. Persist `MeleeBotState`, `ShooterBotState`, `SquadState` with `genre::save/load` (record kinds 56..58, 59..63
-   reserved) via `storeBytes/loadBytes` in their own NativeState keys; fold `genreBotHash` into the simulation
+   reserved) via `storeBytes/loadBytes` in their own NativeState keys; fold `actionBotHash` into the simulation
    checksum. Bind configs/attack sets/weapon definitions in the save envelope.
-7. Example: `examples/native/libraries/GenreConsumer.cpp` (`genreBotConsumerExample`). Tests:
-   `tests/libraries/genre_tests.cpp` (`genreBots`: melee and hitscan bot-vs-bot duels with rerun hashes,
+7. Example: `examples/native/libraries/ActionBotsConsumer.cpp` (`actionBotConsumerExample`). Tests:
+   `tests/libraries/action_bots_tests.cpp` (`actionBots`: melee and hitscan bot-vs-bot duels with rerun hashes,
    mid-fight save/restore and difficulty outcomes). Run `python3 tools/libraries/catalog.py check`,
    `generate_gameplay.py --check`, `tests/libraries/run.py`, `native_consumer.py`.
    Not implied: navigation/pathing (feed role goals to navmesh or RTS move commands), match/objective rules,

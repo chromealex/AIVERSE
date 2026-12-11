@@ -253,7 +253,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `tactics-grid` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/TacticsTurns.h` |
 | `cards-turns-bots` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/bots/CardBot.h` |
 | `weapon-policies` | simulation / cpp-subsystem | **A** | `libraries/include/aiverselib/mechanics/Weapons.h` |
-| `action-bots` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/bots/GenreBots.h` |
+| `action-bots` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/bots/ActionBots.h` |
 | `match-rules` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/Match.h` |
 | `battle-royale` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/royale/BattleRoyale.h` |
 | `narrative-graphs` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/mechanics/Narrative.h` |

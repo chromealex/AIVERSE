@@ -282,6 +282,6 @@ int main(int argc,char** argv){
     try{
         CHECK(argc==2);const auto j=levels(argv[1]);
         common();match3Rules();match3Resolution();match3Shuffles();flood(j);pipes(j);tiles(j);blocks(j);packing(j);constraints(j);sokoban(j);data(j);persistence();bot(j);
-        std::cout<<"genre puzzle tests passed\n";return 0;
+        std::cout<<"puzzle tests passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

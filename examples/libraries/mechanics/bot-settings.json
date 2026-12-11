@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "aimSolver": {"maxIterations": 6, "toleranceMilli": 5},
-  "genreBots": {
+  "actionBots": {
     "reactionTicks": 6,
     "decisionTicks": 3,
     "aimErrorMicro": 2000,

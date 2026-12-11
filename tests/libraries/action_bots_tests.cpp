@@ -1196,7 +1196,7 @@ void rejection(const std::string& root){
 void stealthSenses(const std::string& root){senses::coneAndRange();senses::losOrder();senses::hearing();senses::suspicionThresholds();senses::propagation();senses::searchGiveUp();senses::disguises(root);senses::hiding(root);senses::trails();senses::indexedHearingTrailsAlerts();senses::restore();senses::rejection(root);}
 // ---- action-bots: melee/shooter bot policies, squad roles, objective choice (record kinds 56..58) ----
 #include <aiverselib/bots/SensesPerception.h>
-#include <aiverselib/bots/GenreBotConfig.h>
+#include <aiverselib/bots/ActionBotConfig.h>
 namespace gbots {
 using namespace aiverse::lib::bots;using aiverse::lib::bots::PerceivedTarget; // mechanics::PerceivedTarget (stealth-senses) is a different record
 uint64_t mix(uint64_t running,uint64_t value){Hasher h;h.u64(running);h.u64(value);return h.value();}
@@ -1264,7 +1264,7 @@ bool stepMeleeDuel(MeleeDuel& d){
         if(contact==MeleeContact::Hit&&r->stunUntil>tick)interruptMelee(def.melee);
     }
     for(const auto& f:d.f){
-        Hasher h;h.v3(f.pose.position);h.fx(f.pose.yaw);h.i64(f.health);h.u64(combatHash(f.combat));h.str(save(f.melee));h.u64(genreBotHash(f.bot));d.hash=mix(d.hash,h.value());
+        Hasher h;h.v3(f.pose.position);h.fx(f.pose.yaw);h.i64(f.health);h.u64(combatHash(f.combat));h.str(save(f.melee));h.u64(actionBotHash(f.bot));d.hash=mix(d.hash,h.value());
     }
     d.hash=mix(d.hash,d.rng.state());++d.tick;return true;
 }
@@ -1327,7 +1327,7 @@ bool stepGunDuel(GunDuel& d){
         if(!stepRecoil(kRecoil,me.recoil,step->fired))return false;
     }
     for(const auto& g:d.g){
-        Hasher h;h.v3(g.pos);h.fx(g.yaw);h.fx(g.pitch);h.i64(g.health);h.u32(g.reserve);h.str(save(g.recoil));h.str(save(g.feed));h.u64(genreBotHash(g.bot));d.hash=mix(d.hash,h.value());
+        Hasher h;h.v3(g.pos);h.fx(g.yaw);h.fx(g.pitch);h.i64(g.health);h.u32(g.reserve);h.str(save(g.recoil));h.str(save(g.feed));h.u64(actionBotHash(g.bot));d.hash=mix(d.hash,h.value());
     }
     d.hash=mix(d.hash,d.rng.state());++d.tick;return true;
 }
@@ -1536,32 +1536,32 @@ void persistence(){
     ShooterBotState badErr=sh;badErr.errorYaw=1_fx;CHECK(save(badErr).empty());
     SquadState q;q.initialized=true;q.lastTick=3;q.roles={{2,SquadRole::Support},{1,SquadRole::Attacker}};CHECK(save(q).empty()); // unsorted roles
     std::swap(q.roles[0],q.roles[1]);roundtrip(q);
-    CHECK(genreBotHash(m)==genreBotHash(m)&&genreBotHash(m)!=genreBotHash(MeleeBotState{}));
+    CHECK(actionBotHash(m)==actionBotHash(m)&&actionBotHash(m)!=actionBotHash(MeleeBotState{}));
 }
 void settings(const std::string& root){
     auto parsed=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/bot-settings.json"));
-    CHECK(parsed.value&&genreBotSettingsErrors(*parsed.value).empty());
+    CHECK(parsed.value&&actionBotSettingsErrors(*parsed.value).empty());
     auto melee=meleeBotConfig(*parsed.value);auto shooter=shooterBotConfig(*parsed.value);auto squad=squadConfig(*parsed.value);auto weights=objectiveWeights(*parsed.value);
     CHECK(valid(melee)&&valid(shooter)&&valid(squad)&&valid(weights));
     CHECK(melee.difficulty.reactionTicks==6&&melee.attackRange==Fixed::fromRatio(19,10)&&melee.dodgeMilli==700&&shooter.projectileSpeed==80_fx&&shooter.aim.maxIterations==6);
     CHECK(squad.attackShape==FormationShape::Line&&squad.offense[3]==300&&weights.stickiness==250&&shooter.difficulty.aimError==Fixed::fromRatio(2000,1000000));
-    auto defaults=aiverse::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&genreBotSettingsErrors(*defaults.value).empty());
+    auto defaults=aiverse::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&actionBotSettingsErrors(*defaults.value).empty());
     auto m=meleeBotConfig(*defaults.value);MeleeBotConfig d;CHECK(m.minRange==d.minRange&&m.maxRange==d.maxRange&&m.attackRange==d.attackRange&&m.strafeTicks==d.strafeTicks);
     auto sd=shooterBotConfig(*defaults.value);ShooterBotConfig sdef;CHECK(sd.turnPerTick==sdef.turnPerTick&&sd.fireTolerance==sdef.fireTolerance&&sd.recoilTolerance==sdef.recoilTolerance&&sd.maxRange==sdef.maxRange);
     auto read=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
-    auto r=read(R"({"schemaVersion":1,"genreBots":{"meleeMinRangeMilli":3000}})");CHECK(!r.value&&r.errors.at(0)=="genreBots.meleeMinRangeMilli: must not exceed meleeMaxRangeMilli");
-    r=read(R"({"schemaVersion":1,"genreBots":{"heatResumeMilli":950}})");CHECK(!r.value&&r.errors.at(0)=="genreBots.heatResumeMilli: must not exceed heatStopMilli");
-    r=read(R"({"schemaVersion":1,"genreBots":{"aimbot":1}})");CHECK(!r.value&&r.errors.at(0)=="genreBots.aimbot: unknown field");
-    r=read(R"({"schemaVersion":1,"genreBots":{"decisionTicks":0}})");CHECK(!r.value&&r.errors.at(0)=="genreBots.decisionTicks: integer out of range");
-    r=read(R"({"schemaVersion":1,"genreBots":{"useDodge":1}})");CHECK(!r.value&&r.errors.at(0)=="genreBots.useDodge: expected boolean");
-    r=read(R"({"schemaVersion":1,"genreBots":{"projectileSpeedMilli":10,"meleeAttackRangeMilli":500,"offenseAttackerMilli":0,"offenseDefenderMilli":0,"offenseSupportMilli":0,"offenseFlankerMilli":0}})");
-    CHECK(r.value);auto errors=genreBotSettingsErrors(*r.value);
-    CHECK(errors.size()==3&&errors[0]=="genreBots.meleeAttackRangeMilli: must be at least meleeMinRangeMilli"&&errors[1]=="genreBots.projectileSpeedMilli: must be 0 (hitscan) or 63..1000000"
-        &&errors[2]=="genreBots.offense*Milli: at least one role weight must be positive");
-    r=read(R"({"schemaVersion":1,"genreBots":{"projectileGravityMilli":9800}})");CHECK(r.value&&genreBotSettingsErrors(*r.value).at(0)=="genreBots.projectileGravityMilli: requires projectileSpeedMilli");
+    auto r=read(R"({"schemaVersion":1,"actionBots":{"meleeMinRangeMilli":3000}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.meleeMinRangeMilli: must not exceed meleeMaxRangeMilli");
+    r=read(R"({"schemaVersion":1,"actionBots":{"heatResumeMilli":950}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.heatResumeMilli: must not exceed heatStopMilli");
+    r=read(R"({"schemaVersion":1,"actionBots":{"aimbot":1}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.aimbot: unknown field");
+    r=read(R"({"schemaVersion":1,"actionBots":{"decisionTicks":0}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.decisionTicks: integer out of range");
+    r=read(R"({"schemaVersion":1,"actionBots":{"useDodge":1}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.useDodge: expected boolean");
+    r=read(R"({"schemaVersion":1,"actionBots":{"projectileSpeedMilli":10,"meleeAttackRangeMilli":500,"offenseAttackerMilli":0,"offenseDefenderMilli":0,"offenseSupportMilli":0,"offenseFlankerMilli":0}})");
+    CHECK(r.value);auto errors=actionBotSettingsErrors(*r.value);
+    CHECK(errors.size()==3&&errors[0]=="actionBots.meleeAttackRangeMilli: must be at least meleeMinRangeMilli"&&errors[1]=="actionBots.projectileSpeedMilli: must be 0 (hitscan) or 63..1000000"
+        &&errors[2]=="actionBots.offense*Milli: at least one role weight must be positive");
+    r=read(R"({"schemaVersion":1,"actionBots":{"projectileGravityMilli":9800}})");CHECK(r.value&&actionBotSettingsErrors(*r.value).at(0)=="actionBots.projectileGravityMilli: requires projectileSpeedMilli");
 }
 }
-void genreBots(const std::string& root){gbots::meleePolicy();gbots::shooterPolicy();gbots::squadRoles();gbots::objectives();gbots::persistence();gbots::settings(root);gbots::meleeDuels();gbots::gunDuels();}
+void actionBots(const std::string& root){gbots::meleePolicy();gbots::shooterPolicy();gbots::squadRoles();gbots::objectives();gbots::persistence();gbots::settings(root);gbots::meleeDuels();gbots::gunDuels();}
 // ---- senses -> bots bridge: awareness gating, remembered vs visible, owner facts, ordering.
 void sensesBotBridge(){
     using A=aiverse::lib::mechanics::Awareness;namespace sb=aiverse::lib::bots;namespace sg=aiverse::lib::mechanics;
@@ -2339,4 +2339,4 @@ void narrativeCinematicBridge(){
     CHECK((started==std::vector<int64_t>{60,61}));
     NarrativeCueQueue bad;bad.pending={{1,5,7001,0}};bad.lastSequence=2;CHECK(save(bad).empty());
 }
-int main(int argc,char** argv){try{CHECK(argc==2);movement();combat();weapons();matches();narrative(argv[1]);locomotionModes(argv[1]);combatActions(argv[1]);weaponBallistics(argv[1]);matchObjectives(argv[1]);stealthSenses(argv[1]);genreBots(argv[1]);sensesBotBridge();narrativeScenes(argv[1]);physicalInteractions(argv[1]);cinematicGameplay(argv[1]);narrativeCinematicBridge();std::cout<<"Genre policies: locomotion, locomotion modes, melee, combat actions, weapon ballistics, stealth senses, genre bots, projectiles, rounds/capture, match objectives, story, narrative scenes and save/restore, physical interactions, cinematic gameplay: OK\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){try{CHECK(argc==2);movement();combat();weapons();matches();narrative(argv[1]);locomotionModes(argv[1]);combatActions(argv[1]);weaponBallistics(argv[1]);matchObjectives(argv[1]);stealthSenses(argv[1]);actionBots(argv[1]);sensesBotBridge();narrativeScenes(argv[1]);physicalInteractions(argv[1]);cinematicGameplay(argv[1]);narrativeCinematicBridge();std::cout<<"Mechanics policies: locomotion, locomotion modes, melee, combat actions, weapon ballistics, stealth senses, action bots, projectiles, rounds/capture, match objectives, story, narrative scenes and save/restore, physical interactions, cinematic gameplay: OK\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

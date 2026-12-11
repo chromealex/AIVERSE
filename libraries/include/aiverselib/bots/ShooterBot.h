@@ -1,10 +1,10 @@
 #pragma once
 // Shooter bot policy (action-bots): engagement band, aim with bounded turn rate and seeded aim error, lead via
 // mechanics::solveIntercept for projectile weapons, burst control from the recoil state, reload/overheat decisions
-// from the weapon feed state (genre/WeaponMods.h) and cover preference among owner-supplied candidates.
+// from the weapon feed state (mechanics/WeaponMods.h) and cover preference among owner-supplied candidates.
 // The output is ShooterInput: view angles, a locomotion wish and the FeedInput a player's trigger/reload keys
 // produce. The owner applies them through stepFeed/stepRecoil and its own fire/command path.
-#include "GenreCommon.h"
+#include "ActionBotCommon.h"
 #include "../mechanics/Ballistics.h"
 #include "../mechanics/WeaponMods.h"
 namespace aiverse::lib::bots {
