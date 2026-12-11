@@ -32,7 +32,7 @@ std::unique_ptr<Simulation> make(Genre genre,bool cow) {
         map=Json::parseFile(base+"maps/duel.json");
         module=std::make_unique<game::GameCore>();
     } else {
-        const std::string base=root+"/examples/fps/arena/";
+        const std::string base=root+"/examples/actor/arena/";
         rules=Json::parseFile(base+"rules.json");
         map=Json::parseFile(base+"map.json");
         rules.member("actor").set("mode",Json::string("deathmatch"));

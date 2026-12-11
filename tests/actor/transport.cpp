@@ -6,7 +6,7 @@
 using namespace aiverse;
 int main(int argc,char** argv) {
     try {
-        std::string project=argc>1?argv[1]:"examples/fps/arena";
+        std::string project=argc>1?argv[1]:"examples/actor/arena";
         auto rules=Json::parseFile(project+"/rules.json"),map=Json::parseFile(project+"/map.json");
         rules.member("actor").set("mode",Json::string("deathmatch"));
         for(bool websocket:{false,true}) {

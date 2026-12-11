@@ -26,7 +26,7 @@ older instructions saying every new mechanic belongs in
 Component definitions and systems must live in a shared
 `engine/` or `libraries/include/aiverselib/` API (depending on ownership).
 Projects can register systems through public targets, without linking
-`aiverse_game` or `aiverse_fps` merely to call a common mechanic.
+`aiverse_game` or `aiverse_actor` merely to call a common mechanic.
 `AIVERSE::libraries` and `AIVERSE::gameplay_native` are the existing
 public CMake entry points. For a simple generic adapter, see
 `engine/mechanics/EcsMechanicSystems.h`.
@@ -248,7 +248,7 @@ host adapters; authoritative weapon launch and damage apply still need conversio
 ## Acceptance gate for every new or migrated feature
 
 1. Compile a public-header-only test/consumer, *without linking either
-   `aiverse_game` or `aiverse_fps`* for the pure mechanic.
+   `aiverse_game` or `aiverse_actor`* for the pure mechanic.
 2. Run the **same ECS system** in at least two distinct GameModules and on
    different component sets. Include a mixed scenario (e.g. vehicle + weapon,
    strategy unit + projectile, inventory + crafting).

@@ -26,7 +26,7 @@ Files:
 - \`engine/platform/input/EnhancedInputCore.h\`: header-only pure C++20 core, target \`AIVERSE::lib_input\` / native \`aiverse_native_use_libraries(target input)\`.
 - \`engine/platform/EnhancedInputAdapter.h\`: OS event and gamepad conversion; requires platform hosting.
 - \`engine/platform/EnhancedInputConfig.h\`: strict JSON action assets and per-user rebinding profiles; requires the engine \`Json\` type, so native modules link engine interfaces if they need it.
-- \`apps/fps/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.
+- \`apps/actor/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.
 - \`docs/enhanced-input-agent-handoff.md\`: stage-by-stage implementation and continuation record; **read this before modifying**.
 
 ## Unified conditional consumption and deep chord dependencies (Stage 54)
@@ -407,7 +407,7 @@ Action-level modifiers run before the final action value determines lifecycle. F
 
 ## Input-specific CI
 
-`.github/workflows/enhanced-input.yml` checks standalone input core, platform adapter, JSON/profile persistence and RTS routing on Linux, macOS and Windows. It is a focused cross-platform gate, **not** a substitute for full `aiverse_editor`, `aiverse_client`, `aiverse_fps_client`, mobile/web builds or interactive editor validation. Review the workflow run itself before claiming these tests have passed.
+`.github/workflows/enhanced-input.yml` checks standalone input core, platform adapter, JSON/profile persistence and RTS routing on Linux, macOS and Windows. It is a focused cross-platform gate, **not** a substitute for full `aiverse_editor`, `aiverse_client`, `aiverse_client` (AiverseGame), mobile/web builds or interactive editor validation. Review the workflow run itself before claiming these tests have passed.
 
 ## Conflict-aware rebinding
 

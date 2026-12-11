@@ -24,7 +24,7 @@ For the actor host with `rules.locomotion`, mark an existing axis-aligned map bo
 Studio exposes **Allow ledge grab** on Box Collider. For MCP use `actor_get`, change only the
 selected box in the returned map and call `actor_set` with the complete map. Read back before
 `map_save`. Use `world::LocomotionMap::read` once at map load and share immutable contact data with prediction.
-Do not mirror water bounds in actor rules. Check both paths with `aiverse_fps_tests --locomotion-only`.
+Do not mirror water bounds in actor rules. Check both paths with `aiverse_actor_tests --locomotion-only`.
 
 
 Include `engine/mechanics/LocomotionModes.h` (plus `genre/Persistence.h` for save/load). Use it

@@ -283,7 +283,7 @@ and `takeGpuTimings`. Stage41's
 measured CPU callback durations plus asynchronous tagged GPU samples
 to Stage40's optional adaptive `WorldScene` controller. The bridge
 is included in both `apps/client/GameClient` (platform begins/ends
-the RTS frame) and `apps/fps/client.cpp` (FPS explicitly begins/ends
+the RTS frame) and `apps/actor/client.cpp` (FPS explicitly begins/ends
 its device frame). Do not add duplicate `beginFrame/endFrame` calls,
 use simulation `dt` as measured CPU/GPU time, or treat
 `Device::gpuFrameMs()` from an old completed frame as a sample for

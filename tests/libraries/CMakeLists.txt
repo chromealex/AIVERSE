@@ -112,18 +112,18 @@ if(AIVERSE_LIBRARY_FPS_STANDALONE AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../en
     if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/sim/ProjectileData.cpp")
         list(APPEND AIVERSE_LIBRARY_FPS_SOURCES "${CMAKE_CURRENT_LIST_DIR}/../../engine/sim/ProjectileData.cpp")
     endif()
-    add_executable(aiverse_library_fps_bot_tests bots/fps_tests.cpp
+    add_executable(aiverse_library_combatant_bot_tests bots/fps_tests.cpp
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp
         ../../engine/sim/Simulation.cpp ../../engine/sim/ProjectileData.cpp ${AIVERSE_LIBRARY_FPS_SOURCES}
         ${AIVERSE_LIBRARY_WORLD_SOURCES})
-    target_link_libraries(aiverse_library_fps_bot_tests PRIVATE AIVERSE::gameplay_native Threads::Threads)
+    target_link_libraries(aiverse_library_combatant_bot_tests PRIVATE AIVERSE::gameplay_native Threads::Threads)
     if(NOT MSVC)
-        target_compile_options(aiverse_library_fps_bot_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+        target_compile_options(aiverse_library_combatant_bot_tests PRIVATE -Wall -Wextra -Werror -pedantic)
     endif()
-    add_test(NAME library_fps_bots COMMAND aiverse_library_fps_bot_tests)
+    add_test(NAME library_combatant_bots COMMAND aiverse_library_combatant_bot_tests)
 endif()
 
-if(TARGET aiverse_library_fps_bot_tests)
+if(TARGET aiverse_library_combatant_bot_tests)
     add_executable(aiverse_library_navmesh_tests bots/navmesh_tests.cpp
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp
         ../../engine/sim/Simulation.cpp ../../engine/sim/ProjectileData.cpp ${AIVERSE_LIBRARY_FPS_SOURCES}

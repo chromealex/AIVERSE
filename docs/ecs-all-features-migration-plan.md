@@ -280,7 +280,7 @@ impacts to `addOrderedImpactResolutionSystem` is **not** equivalent without
 proving same-tick order.
 
 **Acceptance fixture:** `ecsProjectileProgramStageParity` in
-`tests/fps/projectiles.inc`, called by `aiverse_fps_tests`, exercises a
+`tests/actor/projectiles.inc`, called by `aiverse_actor_tests`, exercises a
 real programmed fly-through shot, compares default/ECS authority checksums
 and health after every tick, cross-loads v9 byte saves in both directions,
 restores a pre-flight `SimSnapshot` and replays, both with deep and COW
@@ -327,9 +327,9 @@ converting these remaining consumers and spawn paths next. Do not remove
 `actor.ecsHydrate`/`actor.ecsMirror` until that work, v9 binary save
 compatibility, network prediction, replay and Editor tests all pass.
 
-**Verification source:** `tests/fps/projectiles.inc` adds live FPS
+**Verification source:** `tests/actor/projectiles.inc` adds live FPS
 `ecsProjectileProgramStageParity` and
-`ecsProjectileBranchAuthorityParity`, called by `aiverse_fps_tests`.
+`ecsProjectileBranchAuthorityParity`, called by `aiverse_actor_tests`.
 These tests compare deep/COW World snapshots and tick checksums, real
 fly-through/branch damage, the in-place `ProjectileRuntime` owner,
 stale legacy projections, `DynamicEntityIndex` mapping, child creation
@@ -374,8 +374,8 @@ through existing FPS compatibility adapters. No save v9 or wire schema
 change was made. Reordering World Entity creation/deletion can alter
 allocator reuse; verify generation-safe lookups and rollback.
 
-**Added built-in FPS test fixtures:** `tests/fps/projectile_spawn.inc`,
-included in `aiverse_fps_tests`, drives actual shooting plus
+**Added built-in FPS test fixtures:** `tests/actor/projectile_spawn.inc`,
+included in `aiverse_actor_tests`, drives actual shooting plus
 Frag/Smoke/Flash Commands in legacy and ECS modes and checks every
 source projectile's ECS Runtime/entity ID/order, save v9 cross-loading
 and replay. `ecsProjectileRoundResetParity` drives real bomb-round
@@ -422,7 +422,7 @@ remain in place. Code must not introduce a new direct
 `State::projectiles` write that expects the mirror to publish it into
 ECS; use a native Runtime command/producer instead.
 
-**Regression source:** `tests/fps/projectile_spawn.inc` deliberately
+**Regression source:** `tests/actor/projectile_spawn.inc` deliberately
 sets `ProjectileRuntime.value.damage=17` while poisoning the
 State compatibility vector with damage 777, invokes the new ECS mirror
 mode, and verifies that Runtime remains authoritative and that the State

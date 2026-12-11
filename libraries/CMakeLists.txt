@@ -20,9 +20,10 @@ target_include_directories(aiverse_gameplay_native INTERFACE "${CMAKE_CURRENT_LI
 add_library(aiverse_aiverse_bots INTERFACE)
 add_library(AIVERSE::aiverse_bots ALIAS aiverse_aiverse_bots)
 target_link_libraries(aiverse_aiverse_bots INTERFACE AIVERSE::gameplay_native aiverse_game)
-add_library(aiverse_fps_bots INTERFACE)
-add_library(AIVERSE::fps_bots ALIAS aiverse_fps_bots)
-target_link_libraries(aiverse_fps_bots INTERFACE AIVERSE::gameplay_native aiverse_game aiverse_fps)
+add_library(aiverse_combatant_bots INTERFACE)
+add_library(AIVERSE::combatant_bots ALIAS aiverse_combatant_bots)
+add_library(AIVERSE::combatant_bots ALIAS aiverse_combatant_bots)   # old name
+target_link_libraries(aiverse_combatant_bots INTERFACE AIVERSE::gameplay_native aiverse_game aiverse_actor)
 
 add_library(aiverse_navmesh_library INTERFACE)
 add_library(AIVERSE::navmesh ALIAS aiverse_navmesh_library)
@@ -39,7 +40,7 @@ function(aiverse_native_use_bots target)
     # COMBATANT (command-driven agent, legacy name FPS), NAVMESH. Not genres: any project may use all.
     foreach(backend IN LISTS ARGN)
         if(backend STREQUAL "COMBATANT" OR backend STREQUAL "FPS")
-            target_link_libraries(aiverse_native_modules INTERFACE aiverse_fps)
+            target_link_libraries(aiverse_native_modules INTERFACE aiverse_actor)
         elseif(backend STREQUAL "NAVMESH")
             target_link_libraries(aiverse_native_modules INTERFACE aiverse_world)
         elseif(NOT backend STREQUAL "COMMANDER" AND NOT backend STREQUAL "RTS")

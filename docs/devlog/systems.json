@@ -5013,6 +5013,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "no-genre-actor-target",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Без жанров H4c-1: цель сборки aiverse_actor, папки apps/tests/examples actor",
+          "titleEn": "No-genre H4c-1: aiverse_actor build target, actor app/test/example folders",
+          "text": "Библиотека персонажей собирается как aiverse_actor (старые имена aiverse_fps и AIVERSE::fps остаются псевдонимами). apps/fps, tests/fps, examples/fps переименованы в actor; сервер aiverse_actor_server, тесты actor, actor_transport, actor_animation_actions; боты AIVERSE::combatant_bots.",
+          "textEn": "The character library builds as aiverse_actor (aiverse_fps and AIVERSE::fps stay as aliases). apps/fps, tests/fps and examples/fps became actor; server aiverse_actor_server, CTest actor, actor_transport, actor_animation_actions; bots AIVERSE::combatant_bots."
+        },
+        {
           "id": "input-contexts-firer",
           "status": "in-progress",
           "date": "2026-12-11",

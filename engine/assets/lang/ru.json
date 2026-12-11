@@ -74,7 +74,7 @@
   "actor.editor.rules": "Правила",
   "actor.editor.map": "Карта",
   "actor.editor.only": "Откройте проект персонажей для изменения этих настроек.",
-  "actor.editor.missing": "Клиент персонажей рядом с редактором не найден. Соберите aiverse_fps_client.",
+  "actor.editor.missing": "Клиент персонажей рядом с редактором не найден. Соберите aiverse_client (AiverseGame).",
   "actor.editor.saved": "Проект персонажей сохранён.",
   "actor.editor.running": "Клиент персонажей запущен.",
   "actor.editor.invalid": "Ошибка проверки проекта персонажей. Подробности в Консоли.",

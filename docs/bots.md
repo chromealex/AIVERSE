@@ -5,7 +5,7 @@
 | Package | Coverage | Target |
 |---|---|---|
 | bots-commander | Full existing ComputerPlayer through a project-local configuration/restore adapter | AIVERSE::aiverse_bots |
-| bots-combatant | Perception, remembered target, reaction, bounded aim, firing/reload, retreat, patrol, safe-zone movement | AIVERSE::fps_bots |
+| bots-combatant | Perception, remembered target, reaction, bounded aim, firing/reload, retreat, patrol, safe-zone movement | AIVERSE::combatant_bots |
 | navmesh | Automatic layered polygon mesh from static AABB collision; agent clearance/erosion, step links, connected regions, bounded routes | AIVERSE::navmesh |
 | bot-matches | Headless actual-engine match runner and deterministic restoration scenarios | aiverse_bot_match |
 | action-bots | Genre-independent melee/shooter bot policies, squad roles + formations, objective choice over owner-supplied perception ([mechanics-packages.md](mechanics-packages.md#action-bots-action-bots-010)) | AIVERSE::lib_action_bots |
@@ -162,7 +162,7 @@ The navmesh exporter refuses to overwrite an existing output. Example FPS region
 edit bounds for training/survival/custom maps instead of silently using those bounds everywhere.
 
 Run catalog checks, tests/libraries/run.py, external native/export consumer checks, root
-aiverse_library_aiverse_bot_tests, aiverse_library_fps_bot_tests and aiverse_library_navmesh_tests. Engine integration
+aiverse_library_aiverse_bot_tests, aiverse_library_combatant_bot_tests and aiverse_library_navmesh_tests. Engine integration
 covers command-only control, firing/reloading, no-shoot through allies, occlusion/memory, actual motor
 navigation around a wall and fresh restore comparisons. The RTS save fix also requires full engine
 checks and every template match. No rendered UI changed. Windows, Metal rendering, mobile and web
