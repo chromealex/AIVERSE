@@ -40,10 +40,6 @@ export function lightProperties(light: LightEntry): FieldDescriptor[] {
   const pattern = light.pattern ?? 'steady';
   const fields: FieldDescriptor[] = [
     {key:'name',label:'Name',type:'text',value:light.name ?? ''},
-    {key:'shadowMode',label:'Luma shadow mode',type:'text',value:light.shadowMode ?? 'auto',options:[
-      {label:'Scene default',value:'auto'},{label:'Virtual maps + fallback',value:'vsm'},
-      {label:'Hybrid',value:'hybrid'},{label:'Ray traced',value:'rayTraced'},{label:'Off',value:'off'}],
-      description:'Luma only; virtual maps require a certified scene and current pages.'},
     {key:'type',label:'Type',type:'text',value:light.type ?? (spot ? 'spot' : 'point'),options:[{label:'Point',value:'point'},{label:'Spot',value:'spot'}]},
     {key:'x',label:'Position X',type:'number',value:light.x ?? 0,min:-1000000,max:1000000,step:.1},
     {key:'z',label:'Position Z',type:'number',value:light.z ?? 0,min:-1000000,max:1000000,step:.1},
@@ -72,6 +68,10 @@ export function lightProperties(light: LightEntry): FieldDescriptor[] {
     {key:'nightOnly',label:'Night only',type:'boolean',value:light.nightOnly ?? false},
     {key:'electric',label:'Electric',type:'boolean',value:light.electric ?? spot},
     {key:'bake',label:'Bake mode',type:'text',value:light.bake ?? 'realtime',options:[
-      {label:'Realtime',value:'realtime'},{label:'Mixed',value:'mixed'},{label:'Baked',value:'baked'}]});
+      {label:'Realtime',value:'realtime'},{label:'Mixed',value:'mixed'},{label:'Baked',value:'baked'}]},
+    {key:'shadowMode',label:'Luma shadow mode',type:'text',value:light.shadowMode ?? 'auto',options:[
+      {label:'Scene default',value:'auto'},{label:'Virtual maps + fallback',value:'vsm'},
+      {label:'Hybrid',value:'hybrid'},{label:'Ray traced',value:'rayTraced'},{label:'Off',value:'off'}],
+      description:'Luma only; virtual maps require a certified scene and current pages.'});
   return fields;
 }
