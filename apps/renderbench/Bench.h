@@ -518,6 +518,7 @@ struct Bench {
     float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
     StaticShadowGeometry reviewShadowSurfaces;
     float3 macroShadowSubject{}; bool macroShadowSubjectSet=false;
+    float4 macroShadowPrecision{2.f,40.f,10.f,1.5f}; // authored or renderer defaults: lateral, near, far, bias
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
@@ -1302,9 +1303,10 @@ struct Bench {
             }
             if(config.has("macroShadowPrecision")){
                 const auto& q=config["macroShadowPrecision"];
-                if(!q.isObject()||!renderer.setShadowPrecision(float(q["lateralMetres"].toDouble(-1)),
-                    float(q["nearMetres"].toDouble(-1)),float(q["farMetres"].toDouble(-1)),
-                    float(q["biasTexels"].toDouble(-1))))throw std::runtime_error("invalid macroShadowPrecision");
+                macroShadowPrecision={float(q["lateralMetres"].toDouble(-1)),float(q["nearMetres"].toDouble(-1)),
+                    float(q["farMetres"].toDouble(-1)),float(q["biasTexels"].toDouble(-1))};
+                if(!q.isObject()||!renderer.setShadowPrecision(macroShadowPrecision.x,macroShadowPrecision.y,
+                    macroShadowPrecision.z,macroShadowPrecision.w))throw std::runtime_error("invalid macroShadowPrecision");
             }
         }
         renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
@@ -2009,30 +2011,47 @@ struct Bench {
             const bool objectClose=!groundClose&&hit<surfaceReach;
             const bool local=groundClose||objectClose;
             const float footHalf=std::max({footHi.x-footLo.x,footHi.y-footLo.y,footHi.z-footLo.z})*.5f;
-            const auto anchor=objectClose?eye+forward*hit:groundClose?(footLo+footHi)*.5f:eye;
+            auto anchor=objectClose?eye+forward*hit:groundClose?(footLo+footHi)*.5f:eye;
             float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
                 altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
+            // Without review ground the map kept its metre-scale radius in
+            // centimetre close-ups: millimetre texels then cover tens of pixels
+            // and blade shadows turn into stepped blocks. Shrink the map in
+            // power-of-two bands to the span actually framed around the target;
+            // the far cascade still covers receivers beyond it.
+            bool viewClose=false;
+            if(!local){
+                const float dist=length(camera.target-eye);
+                const float span=2.f*dist*std::tan(camera.fovY*.5f)*std::max(1.f,float(width)/float(height));
+                float band=r;
+                while(band*.5f>=std::max(span*1.5f,.1f))band*=.5f;
+                if(band<r){r=band;viewClose=true;}
+            }
             // Quantize the enlarged radius so it stays stable between frames.
             if(groundClose&&footHalf*1.25f>r)r=std::min(macroShadowMinRadius,detailRadius*std::ceil(footHalf*1.25f/detailRadius));
             const auto outside=[&](float3 p){return std::abs(p.x-macroShadowAnchor.x)>r*.95f||
                 std::abs(p.z-macroShadowAnchor.z)>r*.95f||std::abs(p.y-macroShadowAnchor.y)>r*.95f;};
             const bool footprintEscaped=groundClose&&macroShadowAnchored&&(outside(footLo)||outside(footHi)||
                 outside({footLo.x,footLo.y,footHi.z})||outside({footHi.x,footLo.y,footLo.z}));
+            if(viewClose)anchor=camera.target;
             // A dolly can cross several shadow cells while the subject stays
             // still. Hold the map on the subject for this shot only.
-            if(macroShadowSubjectSet && !options.walk && !local){
+            if(macroShadowSubjectSet && !options.walk && !local && !viewClose){
                 macroShadowAnchor=macroShadowSubject;
                 macroShadowActiveRadius=r;
                 macroShadowAnchored=false;
             }else if(!macroShadowAnchored||macroShadowActiveRadius!=r||footprintEscaped||
                 std::abs(anchor.x-macroShadowAnchor.x)>r*.45f||
-                std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||(local&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
+                std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||((local||viewClose)&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
                 const float step=r*.25f;
                 macroShadowAnchor={std::round(anchor.x/step)*step,std::round(anchor.y/step)*step,std::round(anchor.z/step)*step};
                 macroShadowActiveRadius=r;macroShadowAnchored=true;
             }
-            const float ylo=local?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
-            const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
+            const float ylo=local||viewClose?macroShadowAnchor.y-std::max(r,.35f):r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
+            const float yhi=local||viewClose?macroShadowAnchor.y+std::max(r,.35f):r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
+            // The fixed lateral padding would otherwise dominate a small map.
+            renderer.setShadowPrecision(viewClose?std::max(.01f,std::min(macroShadowPrecision.x,r*.25f)):macroShadowPrecision.x,
+                macroShadowPrecision.y,macroShadowPrecision.z,macroShadowPrecision.w);
             renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
                 {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
         }
