@@ -70,6 +70,12 @@ public:
         std::function<std::optional<markup::UiCoverage>()> takeUiCoverage{};
         std::function<std::shared_ptr<markup::ReactiveCoverage>()> takeReactiveCoverage{};
         std::function<std::optional<markup::PostExecution>()> takePostExecution{};
+        // Live camera inside MARKUP (presentation only, match stays paused). The snapshot
+        // returns a restorer; navigate pans by a screen delta anchored at the focus and
+        // divides the camera distance by zoom.
+        std::function<bool()> cameraAvailable{};
+        std::function<std::function<bool()>()> cameraSnapshot{};
+        std::function<bool(float,float,float,float,float)> cameraNavigate{};
     };
     void bind(Authority a) {
         authority_=std::move(a);
@@ -134,6 +140,7 @@ public:
         if(!modal||showPreview_||refreshRequested_||refreshShot_||!key_.valid())
             applyDrawing(drawing_.clear());
         if(!routed.consumed)applyDrawing(drawing_.route(e));
+        if(cameraMode_)applyCameraView();
         if(routed.consumed)return true;
         if(!modal)return false;
         if (initialized_) {ContextScope scope;layer_.handleEvent(e);}
@@ -184,6 +191,13 @@ public:
                     shot_.reset();
                     if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4 ||
                         !gate_.frameReady(ready,true)) { leave(); return false; }
+                    // Recapture after camera mode: retire the previous frozen frame first.
+                    if (texture_.valid()||previewTexture_.valid()) {
+                        if (!dev.waitForResourceIdle()) { leave(); return false; }
+                        if (texture_.valid()) dev.destroyTexture(texture_);
+                        if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
+                        texture_={};previewTexture_={};previewKey_={};showPreview_=false;
+                    }
                     // Capture is straight RGBA8; screenshot alpha is not UI coverage.
                     for (std::size_t i=3;i<pixels.size();i+=4) pixels[i]=255;
                     gfx::TextureDesc desc;
@@ -210,6 +224,8 @@ public:
             return false;
         }
         if(refreshRequested_)return false;
+        // Camera mode: the paused game renders live frames; the bar is drawn after them.
+        if(cameraMode_)return false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(clipIndex_<0){
             bridge_.update(key_,authority_.tick());
@@ -245,6 +261,10 @@ public:
         if (!gate_.blocksGameplayInput()) {
             if (touchButtonVisible()) drawTouchButton(dev);
             requestClipFrame(dev);
+            return;
+        }
+        if (cameraMode_) {
+            if (gate_.canDraw(epoch_,authority_.paused())) drawCameraBar(dev);
             return;
         }
         if (gate_.phase()!=markup::PauseGate::Phase::AwaitFrame || shot_ || clipShot_ ||
@@ -330,6 +350,16 @@ private:
         if(!gesture)return;
         using Phase=MarkupDrawingInput::Phase;
         const auto& g=*gesture;
+        if(cameraMode_) {
+            // One-finger / left drag moves the live camera; screen = normalized point x display.
+            const ImVec2 at(float(cameraRect_.x+g.point.x*cameraRect_.width),float(cameraRect_.y+g.point.y*cameraRect_.height));
+            if(g.phase==Phase::Begin)cameraDrag_=at;
+            else if(g.phase==Phase::Move&&cameraDrag_) {
+                if(authority_.cameraNavigate)(void)authority_.cameraNavigate(at.x-cameraDrag_->x,at.y-cameraDrag_->y,1.f,at.x,at.y);
+                cameraDrag_=at;
+            } else cameraDrag_.reset();
+            return;
+        }
         if(g.phase==Phase::Cancel){
             session_.cancelStroke(g.frame);redactStart_.reset();redactEnd_.reset();return;
         }
@@ -433,6 +463,9 @@ private:
             status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
             return;
         }
+        // The camera goes back to where it was before MARKUP, then the match resumes.
+        if (cameraHome_) {(void)cameraHome_();cameraHome_={};}
+        cameraBack_={};cameraMode_=false;cameraDrag_.reset();
         const auto action=gate_.leave(epoch_,authority_.paused());
         if (action==markup::PauseGate::Action::Resume) {
             if (!authority_.setPaused(false) || !gate_.resumeConfirmed(epoch_,authority_.paused())) {
@@ -1350,7 +1383,7 @@ private:
         ImGui::PopStyleColor(4);
         return hit;
     }
-    enum class Icon { Pen, Box, Oval, Arrow, Redact, Undo, Clip, Refresh };
+    enum class Icon { Pen, Box, Oval, Arrow, Redact, Undo, Clip, Refresh, Camera };
     // Tool button with a vector icon (no icon font dependency).
     static bool iconButton(const char* id,Icon icon,bool on,const char* tip,float side=0) {
         if(side<=0)side=ImGui::GetFrameHeight()*1.35f;
@@ -1385,6 +1418,14 @@ private:
         case Icon::Refresh:
             dl->PathArcTo(m,k*.85f,-0.4f,4.6f,18);dl->PathStroke(c,0,t);
             dl->AddTriangleFilled(ImVec2(m.x+k*.85f,m.y-k*.05f),ImVec2(m.x+k*.4f,m.y-k*.55f),ImVec2(m.x+k*1.3f,m.y-k*.55f),c);break;
+        case Icon::Camera:
+            // Four-way move glyph: the map camera.
+            dl->AddLine(ImVec2(m.x-k,m.y),ImVec2(m.x+k,m.y),c,t);dl->AddLine(ImVec2(m.x,m.y-k),ImVec2(m.x,m.y+k),c,t);
+            for(int d=0;d<4;++d){const float sx=d==0?1.f:d==1?-1.f:0.f,sy=d==2?1.f:d==3?-1.f:0.f;
+                const ImVec2 tip(m.x+sx*k*1.1f,m.y+sy*k*1.1f);
+                dl->AddTriangleFilled(tip,ImVec2(tip.x-sx*k*.45f+sy*k*.35f,tip.y-sy*k*.45f+sx*k*.35f),
+                    ImVec2(tip.x-sx*k*.45f-sy*k*.35f,tip.y-sy*k*.45f-sx*k*.35f),c);}
+            break;
         }
         if(tip&&ImGui::IsItemHovered()&&!platform::isTouchDevice())ImGui::SetTooltip("%s",tip);
         return hit;
@@ -1591,7 +1632,9 @@ private:
         // 3) Frame actions (top-right): refresh, before/after, agent panel, close.
         {
             Glass g("##markup-frame",ImVec2(display.x-in.right-pad,in.top+pad),ImVec2(1,0),occluders);
-            if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",ImGui::GetFrameHeight()*1.35f)&&!refreshShot_&&!session_.activeStroke()
+            // Narrow screens: smaller actions so they clear the status pill.
+            const float h=ImGui::GetFrameHeight()*(narrow?1.1f:1.35f);
+            if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",h)&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
 #endif
@@ -1600,7 +1643,6 @@ private:
                 else status_="Paused presentation refresh unavailable in this session.";
             }
             ImGui::SameLine();
-            const float h=ImGui::GetFrameHeight()*1.35f;
             if(previewTexture_.valid()) {
                 if(ImGui::Button(showPreview_?"Before":"After",ImVec2(0,h))){applyDrawing(drawing_.clear());showPreview_=!showPreview_;}
                 ImGui::SameLine();
@@ -1609,6 +1651,11 @@ private:
             if(ImGui::Button(agentPanel_?"Agent \xE2\x96\xB4":"Agent \xE2\x96\xBE",ImVec2(0,h)))agentPanel_=!agentPanel_;
             ImGui::SameLine();
 #endif
+            if(cameraAllowed()) {
+                if(narrow?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
+                if(!narrow&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
+                ImGui::SameLine();
+            }
             close=ImGui::Button(narrow?"Resume":"Close & resume",ImVec2(0,h));
         }
         // 4) Clip scrubber (only when frames were recorded).
@@ -1753,6 +1800,96 @@ private:
             !showPreview_&&!refreshRequested_&&!refreshShot_&&surfaceVisible,fit));
         if (close) leave();
     }
+    // Live camera mode (presentation only; the match stays paused, the tick never advances).
+    bool cameraAllowed() const {
+        return authority_.cameraAvailable&&authority_.cameraSnapshot&&authority_.cameraNavigate&&
+            authority_.cameraAvailable()&&gate_.canDraw(epoch_,authority_.paused())&&
+            clipIndex_<0&&!refreshRequested_&&!refreshShot_&&!session_.activeStroke()
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+            &&!patchSessionOpen_&&patchAction_==PatchAction::None&&!localProposal_
+#endif
+            ;
+    }
+    void startCamera() {
+        if(!cameraAllowed())return;
+        auto back=authority_.cameraSnapshot();
+        if(!back){status_="Camera unavailable for this map.";return;}
+        if(!cameraHome_)cameraHome_=authority_.cameraSnapshot();
+        cameraBack_=std::move(back);
+        applyDrawing(drawing_.clear());
+        if(textInput_){platform::stopTextInput();textInput_=false;}
+        showPreview_=false;redactStart_.reset();redactEnd_.reset();
+        cameraMode_=true;cameraDrag_.reset();
+    }
+    // Back: the camera returns to where this visit started; the frozen frame and marks stay.
+    void cancelCamera() {
+        applyDrawing(drawing_.clear());
+        cameraMode_=false;cameraDrag_.reset();
+        if(cameraBack_){(void)cameraBack_();cameraBack_={};}
+    }
+    // Capture: a new frozen frame of the paused match from the moved camera.
+    void captureCamera() {
+        applyDrawing(drawing_.clear());
+        if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable; camera kept.";return;}
+        cameraMode_=false;cameraDrag_.reset();cameraBack_={};
+        // Frame-local state belongs to the old image; the comment and scrub words stay.
+        session_.invalidate();key_={};
+        redactions_.clear();redactStart_.reset();redactEnd_.reset();
+        pixelOwnership_.reset();opaqueReadback_.reset();sceneContext_.reset();
+        uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();reproPoint_.reset();perf_.reset();
+        refreshShot_.reset();
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        bridge_.forgetFrame();
+        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
+#endif
+        status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
+    }
+    void applyCameraView() {
+        auto v=drawing_.takeView();
+        if(!v||!authority_.cameraNavigate)return;
+        const float cx=float(cameraRect_.x+cameraRect_.width*.5),cy=float(cameraRect_.y+cameraRect_.height*.5);
+        const bool focus=v->zoom!=1.f;
+        (void)authority_.cameraNavigate(v->panX,v->panY,v->zoom,focus?v->focusX:cx,focus?v->focusY:cy);
+    }
+    void drawCameraBar(gfx::Device& dev) {
+        ContextScope scope;
+        if(!ensureLayer(dev))return;
+        layer_.newFrame(1./60.);
+        const auto display=ImGui::GetIO().DisplaySize;
+        const auto in=platform::safeAreaInsets();
+        const float em=ImGui::GetFontSize(),pad=em*.8f;
+        const bool touch=platform::isTouchDevice();
+        std::vector<markup::ViewRect> occluders;
+        bool resume=false;
+        auto* fg=ImGui::GetForegroundDrawList();
+        fg->AddRect(ImVec2(1.5f,1.5f),ImVec2(display.x-1.5f,display.y-1.5f),IM_COL32(130,181,255,255),0,0,3.f);
+        {
+            Glass g("##markup-camera",ImVec2(display.x*.5f,display.y-in.bottom-pad),ImVec2(.5f,1),occluders);
+            dot(IM_COL32(130,181,255,255));
+            ImGui::TextUnformatted(touch?"Camera \xC2\xB7 drag, pinch to zoom":"Camera \xC2\xB7 drag, wheel to zoom");
+            const float h=ImGui::GetFrameHeight()*1.35f;
+            const auto marks=session_.strokes().size();
+            if(marks){
+                ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.67f,.71f,.76f,1));
+                ImGui::Text("Capture replaces this frame and its %zu mark%s.",marks,marks==1?"":"s");
+                ImGui::PopStyleColor();
+            }
+            ImGui::PushStyleColor(ImGuiCol_Button,ImGui::ColorConvertU32ToFloat4(Accent));
+            if(ImGui::Button("Capture frame",ImVec2(0,h)))captureCamera();
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if(ImGui::Button("Back",ImVec2(0,h)))cancelCamera();
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("Return to the frozen frame; the camera goes back.");
+            ImGui::SameLine();
+            resume=ImGui::Button("Resume",ImVec2(0,h));
+        }
+        cameraRect_={0,0,display.x,display.y};
+        drawing_.setOccluders(std::move(occluders));
+        if(cameraMode_)applyDrawing(drawing_.surface(key_,cameraRect_,true,cameraRect_));
+        gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+        dev.beginPass(pass);layer_.render();dev.endPass();
+        if(resume)leave();
+    }
     void copyForAgent() {
         auto a=session_.snapshot(key_);
         if (a) {
@@ -1773,6 +1910,11 @@ private:
     // Zoom/pan of the frozen image only; reset for every new frame.
     MarkupView view_;
     markup::FrameKey viewKey_{};
+    // Live camera mode: restorers for the camera before MARKUP (Resume) and before this camera visit (Back).
+    bool cameraMode_=false;
+    std::function<bool()> cameraHome_,cameraBack_;
+    std::optional<ImVec2> cameraDrag_;
+    markup::ViewRect cameraRect_{};
     bool shortcutProfileLoaded_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;

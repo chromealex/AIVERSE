@@ -275,6 +275,11 @@ public:
     // MARKUP repro bundle (Debug): the marked frame and a replay MatchFile
     // ending exactly there, written with the existing MatchFiles owner.
     std::optional<markup::ReproPoint> markupReproPoint();
+    // MARKUP live camera (Debug): presentation-only moves of the top-down camera while the
+    // match stays paused. The snapshot returns a restorer (Resume puts the camera back).
+    bool markupCameraAvailable() const;
+    std::function<bool()> markupCameraSnapshot();
+    bool markupCameraNavigate(float panX,float panY,float zoom,float focusX,float focusY);
     // CPU render sections and draw calls of the frame just rendered (the
     // paused frame MARKUP captures). Existing Renderer3D statistics only.
     markup::PerfFrame markupPerfSnapshot() const;
