@@ -184,38 +184,6 @@
  "engine/game/Avoidance.cpp": {
   "ident": 3
  },
- "engine/game/BwAI.cpp": {
-  "game": 1,
-  "ident": 139
- },
- "engine/game/BwAI.h": {
-  "game": 3,
-  "ident": 52
- },
- "engine/game/BwAIBots.cpp": {
-  "game": 1,
-  "ident": 97
- },
- "engine/game/BwAIData.cpp": {
-  "game": 1,
-  "ident": 72
- },
- "engine/game/BwAIInternal.h": {
-  "game": 1,
-  "ident": 21
- },
- "engine/game/BwAIScript.cpp": {
-  "game": 1,
-  "ident": 19
- },
- "engine/game/BwAISkills.cpp": {
-  "game": 1,
-  "ident": 132
- },
- "engine/game/BwAIWorld.cpp": {
-  "game": 1,
-  "ident": 65
- },
  "engine/game/Combat.cpp": {
   "word": 1
  },
@@ -242,9 +210,6 @@
  },
  "engine/game/GameCore.h": {
   "ident": 6
- },
- "engine/game/GameExtensions.cpp": {
-  "ident": 1
  },
  "engine/game/GameHost.h": {
   "ident": 3
@@ -302,10 +267,6 @@
  },
  "engine/game/Units.cpp": {
   "ident": 3
- },
- "engine/game/disabled/BwAI.cpp": {
-  "game": 1,
-  "ident": 1
  },
  "engine/game/disabled/Driving.cpp": {
   "ident": 1

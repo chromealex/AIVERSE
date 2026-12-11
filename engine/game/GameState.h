@@ -68,7 +68,7 @@ struct PlayerAbilityState {
     uint32_t pendingAt = 0;            // activation delay: fires at this tick
     Vec3 pendingPoint{}; Entity pendingTarget = kNullEntity;
     uint32_t nextAuto = 0;
-    int8_t slot = -1;                  // loadout slot (BW skill slot; per-slot silence)
+    int8_t slot = -1;                  // loadout slot
 };
 
 // Who / where an effect payload is applied (see Effects.cpp).

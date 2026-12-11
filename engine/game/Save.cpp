@@ -41,13 +41,13 @@ void io(Archive& a, Buffs& x) { a(x.list, x.stunUntil); }
 void io(Archive& a, AbilityState& x) { a(x.readyAt, x.charges, x.chargeAt, x.init, x.busyUntil); }
 void io(Archive& a, StatusInst& x) {
     a(x.def, x.owner, x.source, x.sourceType, x.until, x.nextTick, x.stacks, x.shield, x.acc, x.link, x.revertType, x.revertOwner, x.revertsOwner, x.capturedBy);
-    if (a.formatVersion >= 8) a(x.spent, x.group);   // agent-bw-skills
+    if (a.formatVersion >= 8) a(x.spent, x.group);
 }
 void io(Archive& a, Statuses& x) { a(x.list, x.flags); }
 void io(Archive& a, Area& x) {
     a(x.caster, x.sourceType, x.effList, x.effIndex, x.fireAt, x.nextAt, x.endAt, x.radius, x.triggers, x.touched, x.dir, x.dest, x.lane, x.lanePos,
       x.laneReverse, x.follow, x.scale);
-    if (a.formatVersion >= 7) a(x.goal, x.arrived, x.deaths);   // skill objects (agent-bw-skills)
+    if (a.formatVersion >= 7) a(x.goal, x.arrived, x.deaths);   // skill objects
     if (a.formatVersion >= 8) a(x.spent);
 }
 void io(Archive& a, Transfer& x) { a(x.from, x.to, x.owner, x.toGrab, x.collected, x.acc, x.grabLeft, x.grabVel, x.wait, x.fillLeft, x.fillVel); }
@@ -116,7 +116,7 @@ void io(Archive& a, WaveDef& x) { a(x.tick, x.player, x.spawn, x.at, x.spread, x
 void io(Archive& a, RoomZone& x) { a(x.type, x.owner, x.cells, x.center); }
 void io(Archive& a, PlayerAbilityState& x) {
     a(x.readyAt, x.charges, x.rearm, x.owned, x.level, x.stolenUntil, x.pendingAt, x.pendingPoint, x.pendingTarget, x.nextAuto);
-    if (a.formatVersion >= 8) a(x.slot);   // agent-bw-skills: loadout slot
+    if (a.formatVersion >= 8) a(x.slot);   // loadout slot
 }
 void io(Archive& a, VictoryRules& x) { a(x.mode, x.tickets, x.ticketDrain, x.surviveSeconds, x.keyLoses, x.share); }
 void io(Archive& a, ScriptData& x) { a(x.blob, x.hash); x.serial = 0; }   // scripting: game.data (serial: VM-side only)

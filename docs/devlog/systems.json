@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "games-bunker-wars-ai",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "ИИ Bunker Wars вынесен из движка в games/bunker-wars",
+          "titleEn": "Bunker Wars computer player moved out of the engine into games/bunker-wars",
+          "text": "Код ИИ Bunker Wars стал нативным модулем игры (games/bunker-wars/native/bw-ai) и регистрирует контроллер bw сам; движок больше не знает этот контроллер. Тесты переехали вместе с кодом.",
+          "textEn": "The Bunker Wars computer player is now the game's native module (games/bunker-wars/native/bw-ai) and registers the bw controller itself; the engine no longer knows that controller. Its tests moved with the code."
+        },
+        {
           "id": "engine-game-names-scrub",
           "status": "in-progress",
           "date": "2026-12-11",

@@ -211,7 +211,7 @@ bool GameCore::runLaneWalk(Simulation& sim, Entity e, Order&) {
     // authored routes: every line is walked at the progress of line 0
     if (size_t(lw->lane) < gs.routes.laneScale.size()) step = step * gs.routes.laneScale[size_t(lw->lane)];
     // route walkers (Routes.cpp): walk from the lane position, then add the random offset faded at the route ends
-    // (BW Unit.Move: pos += spawnOffsetRandom * GetMoraleOffsetFactor(alpha); morale level 0 -> factor = alpha)
+
     struct Offset {
         RouteWalk* rw; Transform& tr; const std::vector<Vec3>& pts; Fixed fade;
         ~Offset() {
@@ -220,7 +220,7 @@ bool GameCore::runLaneWalk(Simulation& sim, Entity e, Order&) {
             const Fixed d = fxMin(dist2D(tr.pos, pts.front()), dist2D(tr.pos, pts.back()));
             rw->alpha = fade.raw > 0 ? fxMin(kOne, d / fade) : kOne;
             tr.pos.x += rw->jitter * rw->alpha;
-            tr.pos.z -= rw->jitter * rw->alpha;   // BW (r, r) with z = -y
+            tr.pos.z -= rw->jitter * rw->alpha;   // (r, r) with z = -y
         }
     };
     auto wit = gs.routes.walks.find(e.packed());

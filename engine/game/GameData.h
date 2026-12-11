@@ -35,8 +35,8 @@ enum class Stat : uint8_t {
     Count };
 Stat parseStat(const std::string& s, bool* ok = nullptr);
 
-// lerp (statuses): the final value moves toward 1 by the summed lerp of all statuses (BW Lerp(totalDef, 1, suppress))
-// floor (statuses): the product of the holder's status multipliers on this stat stays >= floor (BW Slowdown2 1/3)
+// lerp (statuses): the final value moves toward 1 by the summed lerp of all statuses
+// floor (statuses): the product of the holder's status multipliers on this stat stays >= floor
 struct StatMod { Stat stat = Stat::Damage; Fixed add{}; Fixed mul = Fixed::fromInt(1); Fixed lerp{}; Fixed floor{}; uint16_t stackingGroup = 0; };
 
 // What a modifier applies to: types with any of `tags`, or one `type`, or everything.

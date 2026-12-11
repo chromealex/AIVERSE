@@ -820,7 +820,6 @@ struct SimModule {
 bool objectBlock(const Json& r, const char* key) { return r[key].isObject() && r[key].getBool("enabled", true); }
 const SimModule kSimModules[] = {
     {"traffic", "AIVERSE_GAME_WITH_TRAFFIC", [](const Json& r) { return objectBlock(r, "traffic"); }, nullptr},
-    {"bw-ai", "AIVERSE_GAME_WITH_BWAI", [](const Json& r) { return r["ai"]["controller"].str() == "bw"; }, nullptr},
     {"encounters", "AIVERSE_GAME_WITH_ENCOUNTERS", [](const Json& r) { return r["encounters"].isObject(); }, nullptr},
     {"commerce", "AIVERSE_GAME_WITH_COMMERCE", [](const Json& r) { return r["commerce"].isObject(); }, nullptr},
     {"careers", "AIVERSE_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},

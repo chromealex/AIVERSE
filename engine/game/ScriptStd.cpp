@@ -737,7 +737,7 @@ int rCastPlayerAbility(lua_State* L, Vm& vm) {
     m.applyPayload(sim, m.playerAbilityFor(sim, p, idx).payload, ctx);
     return 0;
 }
-// agent-bw-ai: bot trigger actions
+// bot trigger actions
 int rResetCooldowns(lua_State* L, Vm& vm) {   // (player): every player ability ready now
     auto& gs = vm.module->state(*vm.sim);
     const size_t p = size_t(intArg(L, 1));

@@ -169,7 +169,7 @@ import using ufbx), `legacy-models` (runtime VOX/VXL, PLY/STL, 3DS,
 DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 (BLP1/BLP2 texture decoding), `city-client` (persistent city server client),
 and the simulation systems that run only when their data asks for them:
-`traffic` (rules `"traffic"`), `bw-ai` (rules `ai.controller: "bw"`),
+`traffic` (rules `"traffic"`),
 `encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
 and `mapgen` (maps or world bodies with a `"generate"` block),
 and `computer-player` (built-in local bot strategy, not registered AI controllers).

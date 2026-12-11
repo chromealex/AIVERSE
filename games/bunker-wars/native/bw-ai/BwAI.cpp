@@ -3,8 +3,8 @@
 // AI6ActionDetector, defeat conditions and the bot save state. Port of MW2Data/Gameplay/Battle/Modules/AIModule;
 // float maths became Fixed, "#AI6FIX" notes mark where a BW crash path (division by zero, -1 routes) is guarded.
 #include "BwAIInternal.h"
-#include "../../engine/core/Archive.h"
-#include "../../engine/game/ComputerPlayer.h"
+#include "engine/core/Archive.h"
+#include "engine/game/ComputerPlayer.h"
 
 namespace aiverse::game {
 
@@ -824,7 +824,7 @@ void BwAI::stateIo(Archive& a) {
     if (!a.writing()) routes_ = BwRoutes{};   // derived: rebuilt from the lanes on the next think
 }
 
-void registerBwAIController() {
+AIControllerKind bwAIControllerKind() {
     AIControllerKind k;
     k.name = "bw";
     k.load = [](const Json& rulesAi, const Json& map, const Rules& r) -> std::shared_ptr<const AIControllerConfig> {
@@ -832,7 +832,13 @@ void registerBwAIController() {
     };
     k.create = [](uint8_t player, uint64_t seed) -> std::unique_ptr<AIController> { return std::make_unique<BwAI>(player, seed); };
     k.pointStats = true;   // the bots read per point produced / kill counters
-    registerAIController(std::move(k));
+    return k;
+}
+
+namespace {
+// Linked only into builds of a project that uses this module (games/bunker-wars/native): the engine core never
+// names the controller.
+const AIControllerRegistrar bwAIRegistrar{bwAIControllerKind()};
 }
 
 } // namespace aiverse::game

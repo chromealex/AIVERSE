@@ -68,7 +68,6 @@ TEST(bw_player_mods_by_count_table) {
 #include "tests_commerce.inc"  // premises, businesses, the bank (agent-gta2)
 #include "tests_career.inc"    // career ladders and perks (agent-gta2)
 
-#include "tests_bwai.inc"   // agent-bw-ai: Bunker Wars computer player
 
 // Static batching (engine/render/ModelMerge): parts that share a material become one primitive in
 // model space; mirrored nodes keep front faces; animated models and kept nodes are left alone.

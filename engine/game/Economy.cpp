@@ -346,7 +346,7 @@ void GameCore::sysGarrison(Simulation& sim) {
     struct Release { Entity from, target; uint16_t unit; uint8_t owner; Fixed radius; uint32_t group = 0; };
     std::vector<Release> releases;
     const bool adv = rules_.advancedEffects;
-    // `collect` statuses (BW PointsRedirectProduction): one receiver per player, the newest; the others hand their pool over
+    // `collect` statuses: one receiver per player, the newest; the others hand their pool over
     std::vector<std::pair<Entity, StatusInst*>> collector(256, {kNullEntity, nullptr});
     if (adv && rules_.anyCollect) {
         std::vector<std::pair<Entity, StatusInst*>> all;
@@ -387,7 +387,7 @@ void GameCore::sysGarrison(Simulation& sim) {
             Fixed nativeRate = kOne;
             if (nativeGrowth) native_.garrisonGrowth(*this, sim, e, o.player, nativeRate, cap);
             if (o.player < collector.size() && collector[o.player].second && collector[o.player].first != e) {
-                // BW RedirectProduction.SendUnits: the normal delta goes to the pool; a growing house adds addUnitsPerSecond instead
+                // the normal delta goes to the pool; a growing house adds addUnitsPerSecond instead
                 StatusInst& pool = *collector[o.player].second;
                 Fixed rate = stat(sim, e, Stat::ProductionSpeed) / t.spawnInterval;
                 rate = rate * nativeRate;
@@ -402,7 +402,7 @@ void GameCore::sysGarrison(Simulation& sim) {
                 }
             } else {
             if (o.player < collector.size() && collector[o.player].first == e) {
-                // ReceiveUnits: the pool joins the receiver's own production (no cap, as BW adds the delta)
+                // ReceiveUnits: the pool joins the receiver's own production (no cap)
                 StatusInst& pool = *collector[o.player].second;
                 g.growth += pool.acc; pool.acc = Fixed{};
                 while (g.growth >= kOne) { ++g.count; g.growth -= kOne; }

@@ -2188,6 +2188,14 @@
       },
       "api_paths": []
     },
+    "games-bunker-wars-ai": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "games-bunker-wars-ai"
+      },
+      "api_paths": []
+    },
     "engine-game-names-scrub": {
       "requires": [],
       "roadmap": {

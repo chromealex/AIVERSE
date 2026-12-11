@@ -435,7 +435,7 @@ struct Area {
     int spent = 0;                        // targets used of an effect `budget`
 };
 // A unit pulled straight into a structure by a magnet (`pull` effect, SkillObjects.cpp).
-// A garrison teleport in progress (BW PointsTeleport): grab from `from`, travel, fill `to`.
+// A garrison teleport in progress: grab from `from`, travel, fill `to`.
 struct Transfer {
     Entity from = kNullEntity, to = kNullEntity;
     uint8_t owner = 0;

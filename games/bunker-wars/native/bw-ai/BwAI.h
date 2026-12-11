@@ -10,8 +10,8 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "../../engine/core/Random.h"
-#include "../../engine/game/GameCore.h"
+#include "engine/core/Random.h"
+#include "engine/game/GameCore.h"
 
 namespace aiverse { class Archive; class Json; }
 
@@ -130,8 +130,8 @@ struct BwAIConfig : AIControllerConfig {
 };
 // rules ai.bw (+ map "ai" block): throws std::runtime_error("ai.bw...: ...") with a readable message.
 std::shared_ptr<const BwAIConfig> loadBwAIConfig(const Json& rulesAi, const Json& map, const Rules& R);
-// Registers the controller "bw" (pointStats on): called by registerGameExtensions().
-void registerBwAIController();
+// The controller kind "bw" (pointStats on); registered at static initialization by BwAI.cpp.
+AIControllerKind bwAIControllerKind();
 
 // ---- one think's view of the battle (points, players, groups in transit); built from the simulation
 struct BwPoint {

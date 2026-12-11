@@ -1,7 +1,7 @@
 // Bunker Wars computer player: data (rules ai.bw, map "ai" block, map players' "bot"), built-in difficulty
 // profiles (BW AI6ComplexityInfo_* / AI6SharedComplexityInfo_* / AIBishopComplexityInfo assets).
 #include "BwAIInternal.h"
-#include "../../engine/data/Json.h"
+#include "engine/data/Json.h"
 #include <stdexcept>
 
 namespace aiverse::game {
