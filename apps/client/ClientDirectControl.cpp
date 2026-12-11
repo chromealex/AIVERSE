@@ -48,9 +48,9 @@ void GameClient::directControlConfigure() {
     // Regenerate engine-created bindings every time the hero/map is
     // configured; a previous level may have a different set of abilities.
     // Authored contexts are never overwritten by this runtime synthesis.
-    if(tdAutoAbilityContext_ || !inputSystem.context("RTS.TopDownAbilities")){
+    if(tdAutoAbilityContext_ || !inputSystem.context("Units.DirectControlAbilities")){
         namespace ei=lib::gameplay::enhanced;
-        ei::MappingContext abilityBindings{"RTS.TopDownAbilities"};
+        ei::MappingContext abilityBindings{"Units.DirectControlAbilities"};
         for(std::size_t i=0;i<directControl_.config().buttons.size();++i) {
             const auto& button=directControl_.config().buttons[i];
             const std::string name="TopDownAbility"+std::to_string(i);
@@ -81,7 +81,7 @@ bool GameClient::directControlEvent(const Event& e, bool uiWants,
     const auto triggered=[&](const std::string& name){
         return std::find(actions.begin(),actions.end(),name)!=actions.end();
     };
-    const bool semantic=inputShortcuts_.system().context("RTS.TopDown")!=nullptr;
+    const bool semantic=inputShortcuts_.system().context("Units.DirectControl")!=nullptr;
     switch (e.type) {
     case EventType::FocusLost:   // held buttons cancel; the escape preview stops (Drone Fall: losing focus stops it)
         directControl_.cancelAll(); directControl_.escape().cancel(); tdMouseHeld_ = tdFireHeld_ = false;

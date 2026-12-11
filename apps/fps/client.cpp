@@ -223,7 +223,7 @@ struct App {
     // These defaults reproduce the reference FPS controls; the network command layout is unchanged.
     void configureInput() {
         std::string error;
-        if(!platform::inputflow_config::installAsset(actions,platform::inputflow_presets::fpsReference(),&error))
+        if(!platform::inputflow_config::installAsset(actions,platform::inputflow_presets::characterReference(),&error))
             throw std::runtime_error("FPS InputFlow preset: "+error);
     }
 

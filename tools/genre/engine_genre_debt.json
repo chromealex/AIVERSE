@@ -1,38 +1,5 @@
 {
- "engine/game/Progression.cpp": {
-  "ident": 5
- },
- "engine/game/Progression.h": {
-  "ident": 2
- },
- "engine/game/Sensors.cpp": {
-  "ident": 6
- },
- "engine/game/Sensors.h": {
-  "ident": 2
- },
- "engine/mechanics/EcsHitscanResolutionSystems.h": {
-  "ident": 8
- },
- "engine/mechanics/EcsReactiveTargets.h": {
-  "ident": 13
- },
- "engine/platform/EnhancedInputPresets.h": {
-  "word": 9
- },
- "engine/view/game/GameLights.cpp": {
-  "ident": 2
- },
- "engine/view/game/GamePlanetView.cpp": {
-  "ident": 5
- },
- "engine/view/game/GameView.cpp": {
-  "ident": 6
- },
- "engine/view/game/GameView.h": {
-  "ident": 1
- },
- "engine/view/game/GameViewDraw.cpp": {
-  "ident": 4
+ "engine/platform/EnhancedInputConfig.h": {
+  "word": 5
  }
 }

@@ -58,27 +58,27 @@ int main() {
     CHECK(route.logicalMouseButton(0)==0);
     CHECK(route.logicalMouseButton(1)==1);
     CHECK(route.logicalMouseButton(2)==2);
-    CHECK(route.system().rebind("RTS.Pointer",1,{ei::Device::MouseButton,3}));
+    CHECK(route.system().rebind("Units.Pointer",1,{ei::Device::MouseButton,3}));
     CHECK(route.logicalMouseButton(0)==-1);
     CHECK(route.logicalMouseButton(3)==0);
-    CHECK(route.system().rebind("RTS.Pointer",1,{ei::Device::MouseButton,0}));
+    CHECK(route.system().rebind("Units.Pointer",1,{ei::Device::MouseButton,0}));
     // Default top-down/gesture contexts are genre-neutral and do not
     // accidentally enable hero combat while playing ordinary RTS.
-    CHECK(!route.system().isContextActive("RTS.TopDown"));
-    CHECK(route.system().isContextActive("RTS.Gestures"));
+    CHECK(!route.system().isContextActive("Units.DirectControl"));
+    CHECK(route.system().isContextActive("Units.Gestures"));
     route.setDirectControlEnabled(true);
-    CHECK(route.system().isContextActive("RTS.TopDown"));
+    CHECK(route.system().isContextActive("Units.DirectControl"));
     route.setDirectControlEnabled(false);
-    CHECK(!route.system().isContextActive("RTS.TopDown"));
-    CHECK(!route.system().isContextActive("RTS.Planet"));
-    CHECK(!route.system().isContextActive("RTS.Possession"));
+    CHECK(!route.system().isContextActive("Units.DirectControl"));
+    CHECK(!route.system().isContextActive("Units.Planet"));
+    CHECK(!route.system().isContextActive("Units.Possession"));
     route.setPlanetEnabled(true);
-    CHECK(route.system().isContextActive("RTS.Planet"));
+    CHECK(route.system().isContextActive("Units.Planet"));
     CHECK(contains(route.onEvent(key(p::Key::Tab),true),"PlanetNextBody"));
     route.onEvent(key(p::Key::Tab,false),true);
     route.setPlanetEnabled(false);
     route.setPossessionEnabled(true);
-    CHECK(route.system().isContextActive("RTS.Possession"));
+    CHECK(route.system().isContextActive("Units.Possession"));
     CHECK(route.onEvent(key(p::Key::W),true).empty() ||
           route.system().state("PossessedMove")->active);
     CHECK(route.system().state("PossessedMove")->value.y>0.0f);

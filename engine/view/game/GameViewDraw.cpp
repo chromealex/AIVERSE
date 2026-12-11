@@ -487,7 +487,7 @@ void GameView::drawProjectile(Renderer3D& r, uint64_t key, const SceneObject& o,
                               float3 up, bool useMuzzle, const MapGrid* grid) {
     EntityAnim& ps = anims_[key];
     ps.seen = frame_;
-    if(o.shooterType<looks_.size())ps.type=o.shooterType;
+    if(o.firerType<looks_.size())ps.type=o.firerType;
     const float step=std::max(0.f,dt);
     ps.phase+=step;
     if (!ps.launched) {
@@ -526,8 +526,8 @@ void GameView::drawProjectile(Renderer3D& r, uint64_t key, const SceneObject& o,
     const float3 direction = sample.direction;
     float size = 1;
     const TypeLook::ProjectileLook* appearance=nullptr;
-    if (o.shooterType < looks_.size()) {
-        const TypeLook& SL = looks_[o.shooterType];
+    if (o.firerType < looks_.size()) {
+        const TypeLook& SL = looks_[o.firerType];
         size = o.shotWeapon >= 0 && size_t(o.shotWeapon) < SL.projectileScale.size() ? SL.projectileScale[size_t(o.shotWeapon)] : SL.projectileScaleDefault;
         if(o.shotWeapon>=0 && size_t(o.shotWeapon)<SL.projectiles.size() &&
            SL.projectiles[size_t(o.shotWeapon)].model)

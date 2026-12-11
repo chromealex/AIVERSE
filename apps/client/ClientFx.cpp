@@ -130,11 +130,11 @@ void ClientFx::presentEntityEffects(Simulation& sim, const game::GameScene& scen
         if(!o.entity.valid() || !o.visible || o.blip || o.type>=types.size()) continue;
         const auto& type=types[o.type];
         std::string weapon;
-        if(o.isProjectile && o.shooterType<types.size() && o.shotWeapon>=0 &&
-           size_t(o.shotWeapon)<types[o.shooterType].weapons.size())
-            weapon=types[o.shooterType].weapons[size_t(o.shotWeapon)].id;
+        if(o.isProjectile && o.firerType<types.size() && o.shotWeapon>=0 &&
+           size_t(o.shotWeapon)<types[o.firerType].weapons.size())
+            weapon=types[o.firerType].weapons[size_t(o.shotWeapon)].id;
         const uint64_t key=(uint64_t(o.type)<<32)|(uint64_t(o.isProjectile)<<31)|
-            (uint64_t(o.shooterType)<<12)|(uint64_t(uint8_t(o.shotWeapon+1))<<4)|uint64_t(o.owner&15);
+            (uint64_t(o.firerType)<<12)|(uint64_t(uint8_t(o.shotWeapon+1))<<4)|uint64_t(o.owner&15);
         std::vector<std::string> selectors{"*",o.isProjectile?"projectile":type.structure?"structure":"unit",
                                            "type:"+type.id,"player:"+std::to_string(o.owner)};
         if(!weapon.empty()) selectors.push_back("weapon:"+weapon);

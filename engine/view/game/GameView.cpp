@@ -1379,13 +1379,13 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         drawTypes_.push_back(o.modelType());
         if (!streamingTypes_) loadType(o.modelType());
     }
-    // A projectile can outlive its shooter. Keep its authored type available
+    // A projectile can outlive its firer. Keep its authored type available
     // even when no unit of that type is in the current scene.
     for (const auto& o : input.objects) {
-        if (!o.isProjectile || !o.visible || o.shooterType>=looks_.size()) continue;
-        if (!streamingTypes_ && !typeLoaded(o.shooterType) &&
-            rules_->types[o.shooterType].view.has("projectiles"))
-            loadType(o.shooterType);
+        if (!o.isProjectile || !o.visible || o.firerType>=looks_.size()) continue;
+        if (!streamingTypes_ && !typeLoaded(o.firerType) &&
+            rules_->types[o.firerType].view.has("projectiles"))
+            loadType(o.firerType);
     }
     // All synchronous Model loads above must finish BEFORE this scope.
     // The cache owns unique_ptr<Model>; the reader guard blocks
@@ -2326,8 +2326,8 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         SceneObject so;
         so.entity = e; so.isProjectile = true; so.source = pr.source;
         so.projectileOrigin = pr.program.enabled ? pr.program.origin : projectile::FlightOrigin::Emission;
-        if(pr.sourceType<R.types.size())so.shooterType=pr.sourceType;
-        else if(auto* su=w.tryGet<Unit>(pr.source))so.shooterType=su->type;
+        if(pr.sourceType<R.types.size())so.firerType=pr.sourceType;
+        else if(auto* su=w.tryGet<Unit>(pr.source))so.firerType=su->type;
         so.shotWeapon=int8_t(view_adapter::projectileAppearanceSlot(R,pr));
         const bool linear = !pr.program.enabled && (pr.effList < 0 ||
             (size_t(pr.effList) < R.payloads.size() && size_t(pr.effIndex) < R.payloads[size_t(pr.effList)].size() &&

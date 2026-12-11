@@ -1131,3 +1131,23 @@ Next: CTest voice cases in apps/studio-native/tests/StudioPanelInputTests.cpp (g
 cancel/unavailable, profile re-apply keeps voice); Mac job; Hospital SDK switches «Склад и очередь» voice to
 `createPanelVoice`.
 
+
+## Stage 68 — preset context names without genres (2026-12-11, no-genre H4a)
+
+Goal: the engine has no genre names (owner rule). Status: implemented.
+
+- `engine/platform/EnhancedInputPresets.h`: `rtsReference()` -> `unitsReference()`, `fpsReference()` ->
+  `characterReference()`; contexts `RTS.Gameplay / Camera / Pointer / Gestures / Planet / Possession` ->
+  `Units.*`, `RTS.TopDown` -> `Units.DirectControl`, `RTS.TopDownAbilities` -> `Units.DirectControlAbilities`,
+  `FPS` -> `Character`. Mapping ids, actions and order unchanged.
+- `engine/platform/EnhancedInputConfig.h`: `canonicalContextName()`; `readAsset` and the rebind profile reader
+  map the old names to the new ones, so existing project assets and user profiles keep working (saved again under
+  the new names).
+- Callers: `apps/client/ClientDirectControl.cpp`, `ClientInputRouting.h`, `ClientPlanet.cpp`,
+  `apps/editor/windows/GameWindow.cpp`, `InputWindow.cpp`, `apps/fps/client.cpp`, `apps/studio-native/StudioSession.cpp`;
+  `docs/enhanced-input.md` updated.
+
+Checks (Linux): `library_enhanced_input`, `library_enhanced_input_adapter`, `library_enhanced_input_config` (new legacy
+name case) and `library_enhanced_rts_input` PASS. NOT RUN: client / editor / Studio builds, Mac quick gate.
+
+Next: none for this rename; rename `tests/libraries/enhanced_rts_input_tests.cpp` with the remaining test names.

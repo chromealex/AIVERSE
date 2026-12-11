@@ -21,8 +21,8 @@ bool warmDuringLoad(float radius) {
 }
 uint16_t appearanceType(const game::SceneObject& o,const game::Rules& rules) {
     if(!o.isProjectile)return o.modelType();
-    return o.shooterType<rules.types.size() && rules.types[o.shooterType].view.has("projectiles") ?
-        o.shooterType : game::kNoType;
+    return o.firerType<rules.types.size() && rules.types[o.firerType].view.has("projectiles") ?
+        o.firerType : game::kNoType;
 }
 float visibleRadius(const render::Camera& camera) {
     const float w = float(platform::windowWidth()), h = float(platform::windowHeight());
@@ -117,7 +117,7 @@ void GameClient::updateBackgroundLoading() {
 }
 
 float GameClient::assetDistance(const SceneObject& o) const {
-    const auto& type = rules_.types[o.isProjectile ? o.shooterType : o.modelType()];
+    const auto& type = rules_.types[o.isProjectile ? o.firerType : o.modelType()];
     // Include large objects whose centres lie outside the loading ring.
     const float extent = std::max({8.0f, float(type.view["streamingRadius"].toDouble()), .5f * std::hypot(float(type.footprintW), float(type.footprintH))});
     return std::max(0.0f, std::hypot(o.pos.x - cam_.target.x, o.pos.z - cam_.target.z) - extent);

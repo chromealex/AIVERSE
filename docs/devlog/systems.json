@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "input-contexts-firer",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Контексты ввода и роли без жанровых имён",
+          "titleEn": "Input contexts and roles without genre names",
+          "text": "Контексты ввода RTS.* и FPS стали Units.* и Character, пресеты unitsReference и characterReference. Старые имена в проектах и профилях игроков загружаются под новыми. Роль shooter в движке стала firer.",
+          "textEn": "Input contexts RTS.* and FPS became Units.* and Character, presets unitsReference and characterReference. Old names in projects and player profiles load under the new ones. The shooter role in the engine became firer."
+        },
+        {
           "id": "rts-fps-words",
           "status": "in-progress",
           "date": "2026-12-11",

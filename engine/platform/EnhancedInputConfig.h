@@ -23,6 +23,16 @@
 namespace aiverse::platform::enhanced_config {
 namespace ei = aiverse::lib::gameplay::inputflow;
 
+// Context names published before the engine dropped genre names. Assets and rebind profiles that still use
+// them load under the current name; saving writes the current name.
+inline std::string canonicalContextName(const std::string& name) {
+    if(name=="FPS")return "Character";
+    if(name=="RTS.TopDown")return "Units.DirectControl";
+    if(name=="RTS.TopDownAbilities")return "Units.DirectControlAbilities";
+    if(name.rfind("RTS.",0)==0)return "Units."+name.substr(4);
+    return name;
+}
+
 struct ContextConfig {
     ei::MappingContext context;
     int priority = 0;
@@ -389,6 +399,7 @@ inline bool readAsset(const Json& json,Asset& out,std::string* error=nullptr) {
         if(!fields(j,{"name","priority","active","mappings"},at,error))return false;
         ContextConfig config;
         if(!text(j["name"],config.context.name,at+".name",error))return false;
+        config.context.name=canonicalContextName(config.context.name);
         if(!contexts.insert(config.context.name).second)return fail(error,at+".name","duplicate context");
         std::int64_t priority=0;
         if(j.has("priority")&&!integer(j["priority"],priority,-10000,10000,at+".priority",error))return false;
@@ -496,6 +507,7 @@ inline bool readProfile(const Json& json,Profile& out,std::string* error=nullptr
         if(!fields(j,{"context","id","control"},at,error))return false;
         Rebind entry;
         if(!text(j["context"],entry.context,at+".context",error))return false;
+        entry.context=canonicalContextName(entry.context);
         std::int64_t id=0;
         if(!integer(j["id"],id,1,1000000000,at+".id",error))return false;
         entry.mappingId=std::uint64_t(id);

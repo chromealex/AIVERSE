@@ -76,8 +76,8 @@ public:
     int16_t hitPayload(Simulation& sim, Entity source) const;                         // perk on-hit payload (rolls the chance)
     void beforeShot(Simulation& sim, Projectile& p) const;                            // bullet variant, splash, on-hit
     void afterShot(Simulation& sim, Projectile& p) const;                             // ricochet / fly-through counts
-    void onShot(Simulation& sim, Entity shooter);                                     // one shot fired (everyNth counters)
-    int fireCount(Simulation& sim, Entity shooter) const;                             // bullets per shot (fireCount stat, 1..8)
+    void onShot(Simulation& sim, Entity firer);                                     // one shot fired (everyNth counters)
+    int fireCount(Simulation& sim, Entity firer) const;                             // bullets per shot (fireCount stat, 1..8)
     bool pausesGameplay(Simulation& sim) const;                                       // pauseOnOffer and an offer is open
     const projectile::ProjectileFlight* variantFlight(int weapon) const;               // Projectile::weapon <= -2
     static int variantIndex(int weapon) { return weapon <= -2 ? -2 - weapon : -1; }

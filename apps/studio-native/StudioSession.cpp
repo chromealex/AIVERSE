@@ -4503,8 +4503,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             }
             Json out=studioInputNames();
             Json presets=Json::object();
-            presets.set("fps",ecfg::writeAsset(platform::enhanced_presets::fpsReference()));
-            presets.set("rts",ecfg::writeAsset(platform::enhanced_presets::rtsReference()));
+            presets.set("fps",ecfg::writeAsset(platform::enhanced_presets::characterReference()));
+            presets.set("rts",ecfg::writeAsset(platform::enhanced_presets::unitsReference()));
             out.set("presets",std::move(presets));
             std::error_code ec;
             const bool exists=std::filesystem::exists(file,ec);

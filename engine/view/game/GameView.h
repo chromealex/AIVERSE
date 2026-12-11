@@ -98,7 +98,7 @@ struct SceneObject {
     float carry = 0;             // > 0: carrying resources
     std::string heldWeapon; bool weaponAim=false; // selected arsenal item
     int16_t carryRes = -1;       // resource index of the cargo
-    int8_t shotWeapon = -1;      // projectiles: weapon index (of the shooter's type) that fired it; -1: unknown
+    int8_t shotWeapon = -1;      // projectiles: weapon index (of the firer's type) that fired it; -1: unknown
     bool selected = false, hovered = false, visible = true, isProjectile = false;
     bool selectable(const Rules& rules) const {
         return visible && !isProjectile && type < rules.types.size() && rules.types[type].selectable;
@@ -122,7 +122,7 @@ struct SceneObject {
     Entity source;               // projectiles: who fired (muzzle point)
     projectile::FlightOrigin projectileOrigin = projectile::FlightOrigin::Emission;
     uint16_t shotTargetType = UINT16_MAX; // eligible straight flight; target holds interpolated ground coordinates
-    uint16_t shooterType = UINT16_MAX; // projectiles: type of the unit that fired it (lights)
+    uint16_t firerType = UINT16_MAX; // projectiles: type of the unit that fired it (lights)
     // planets: body index and pos / facing / target body-local (origin = body centre); -1 = flat map
     // coordinates; kBodyTransit = between bodies: pos is the world position, facing the travel direction
     int16_t body = -1;

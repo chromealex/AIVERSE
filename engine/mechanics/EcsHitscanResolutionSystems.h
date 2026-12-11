@@ -20,7 +20,7 @@ struct HitscanIntentComponent {
 };
 
 struct HitscanResolvedEvent {
-    Entity shooter=kNullEntity, target=kNullEntity;
+    Entity firer=kNullEntity, target=kNullEntity;
     uint32_t shotId=0;
     Vec3 point{};
     Fixed fraction{};
@@ -38,7 +38,7 @@ struct HitscanResolvedCandidate {
 };
 
 template<class CandidateRange,class Eligible,class Bounds,class TargetEntity>
-auto resolveHitscanIntent(const HitscanIntentComponent& intent,Entity shooter,
+auto resolveHitscanIntent(const HitscanIntentComponent& intent,Entity firer,
                           const CandidateRange& targets,Eligible&& eligible,
                           Bounds&& bounds,TargetEntity&& entityOf) {
     using Candidate=std::remove_cv_t<std::remove_reference_t<
@@ -52,7 +52,7 @@ auto resolveHitscanIntent(const HitscanIntentComponent& intent,Entity shooter,
         std::forward<Eligible>(eligible),std::forward<Bounds>(bounds));
     if(!selected)return result;
     result.pose=selected.target;
-    result.event={shooter,entityOf(*selected.target),intent.shotId,
+    result.event={firer,entityOf(*selected.target),intent.shotId,
                   intent.origin+intent.delta*selected.fraction,
                   selected.fraction};
     return result;
@@ -85,8 +85,8 @@ void addHitscanResolutionSystem(Simulation& sim,std::string name,
             std::vector<HitscanResolvedEvent> events;
             const size_t count=requests->size();
             for(size_t i=0;i<count;++i) {
-                const Entity shooter=requests->entityAt(i);
-                if(!world.alive(shooter))continue;
+                const Entity firer=requests->entityAt(i);
+                if(!world.alive(firer))continue;
                 auto& request=requests->dataAt(i);
                 if(!request.requested)continue;
                 // Capture the accepted request before clearing the one-shot
@@ -96,11 +96,11 @@ void addHitscanResolutionSystem(Simulation& sim,std::string name,
                 if(shot.maximumFraction<=Fixed{} ||
                    shot.maximumFraction>1_fx ||
                    shot.delta.lengthSq()<=Fixed{})continue;
-                const auto& targets=candidates(current,shooter,shot);
+                const auto& targets=candidates(current,firer,shot);
                 const auto resolved=resolveHitscanIntent(
-                    shot,shooter,targets,
+                    shot,firer,targets,
                     [&](const auto& candidate) {
-                        return eligible(current,shooter,candidate);
+                        return eligible(current,firer,candidate);
                     },
                     [&](const auto& candidate) {return bounds(current,candidate);},
                     [&](const auto& candidate) {return entityOf(current,candidate);});

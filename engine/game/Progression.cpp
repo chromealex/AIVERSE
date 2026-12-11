@@ -733,16 +733,16 @@ void Progression::afterShot(Simulation& sim, Projectile& pr) const {
     }
 }
 
-void Progression::onShot(Simulation& sim, Entity shooter) {
+void Progression::onShot(Simulation& sim, Entity firer) {
     if (!R_->anyNth) return;
     ProgressionStore* st = store(sim);
-    if (ProgUnit* pu = st ? st->find(shooter) : nullptr) ++pu->shots;
+    if (ProgUnit* pu = st ? st->find(firer) : nullptr) ++pu->shots;
 }
 
-int Progression::fireCount(Simulation& sim, Entity shooter) const {
+int Progression::fireCount(Simulation& sim, Entity firer) const {
     const ProgressionStore* st = store(sim);
-    if (!st || !st->find(shooter)) return 1;
-    const int64_t n = statOf(sim, shooter, lg::perk_stat::FireCount, 1000);   // milli bullets, like every stat
+    if (!st || !st->find(firer)) return 1;
+    const int64_t n = statOf(sim, firer, lg::perk_stat::FireCount, 1000);   // milli bullets, like every stat
     return int(std::clamp<int64_t>(n / 1000, 1, 8));
 }
 
