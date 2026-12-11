@@ -97,6 +97,9 @@ Resolve the owner-designated external build volume privately from local configur
 Use `$BUILD_VOLUME` for its mount point and `$BUILD_ROOT` for the build directory on it.
 Keep actual values out of tracked files, shared commands and logs. Use compiler path mapping
 and relative output names to keep local paths out of distributable builds.
+Repository scripts resolve the volume with `tools/env/build_volume.sh` (`.py` for Python):
+`$BUILD_VOLUME`, then the first line of `~/.config/aiverse/build-volume`, then the only mounted
+volume under `/Volumes` that holds `AIVERSE-builds/`. Never hard-code a drive name in a script.
 
 - Use `$BUILD_ROOT/<worktree-or-task>/<configuration>` for
   CMake build trees, compiler intermediates, test reports, logs, packages and archives.

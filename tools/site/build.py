@@ -493,8 +493,12 @@ def cmd_add(args):
     return 0
 
 
-# Public guides and their translations must be portable between checkouts.
-_LOCAL_PATH = re.compile(r'\bKINGSTON\b|/Volumes/[^/\s]+/|/Users/[\w.-]+/|/private/tmp/')
+# Public guides and their translations must be portable between checkouts. Private drive or account
+# names are never written here (AGENTS.md path privacy): list extra words to reject, separated by
+# commas, in AIVERSE_PRIVATE_PATH_TERMS on the publishing machine.
+_PRIVATE_TERMS = [t.strip() for t in os.environ.get('AIVERSE_PRIVATE_PATH_TERMS', '').split(',') if t.strip()]
+_LOCAL_PATH = re.compile('|'.join([r'\b' + re.escape(t) + r'\b' for t in _PRIVATE_TERMS]
+                                  + [r'/Volumes/[^/\s]+/', r'/Users/[\w.-]+/', r'/private/tmp/']))
 
 
 _INTERNAL_NOTE = re.compile(

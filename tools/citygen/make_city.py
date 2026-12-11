@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a top-down city game project from a folder of source art (agent-gta2).
 
-    python3 tools/citygen/make_city.py --assets /Volumes/KINGSTON/GTA2 --out /Volumes/KINGSTON/GTA2/project [--seed 7]
+    python3 tools/citygen/make_city.py --assets $BUILD_VOLUME/GTA2 --out $BUILD_VOLUME/GTA2/project [--seed 7]
 
 Reads (the user's own art, nothing is taken from another game):
   <assets>/detailed-buildings/{buildings/*.glb, layouts/*.json}   buildings on a 4 x 4 x 3 m grid
