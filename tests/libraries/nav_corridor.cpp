@@ -144,7 +144,8 @@ void raycasts(const Mesh& m) {
     Query qy; qy.yTolerance = fx(1);
     uint32_t reached = 0, blocked = 0;
     for (int it = 0; it < 3000; ++it) {
-        const Vec3 a = at(r.range(4, 156), 0, r.range(4, 156));
+        const auto ax = r.range(4, 156), az = r.range(4, 156);   // one draw order on every compiler
+        const Vec3 a = at(ax, 0, az);
         auto s = m.locate(a, fx(1));
         if (!s) continue;
         const Vec2 bpt{q(r.range(0, 160)), q(r.range(0, 160))};

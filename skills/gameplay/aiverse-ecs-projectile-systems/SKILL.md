@@ -130,5 +130,5 @@ component; there is no `State::projectiles` vector, mirror stage or
   proving identical same-tick effects, and do not conflate nonphysical RTS
   kinematics with FPS physical grenade motion.
 
-Verify with the FPS checksum / save / rollback tests in `aiverse_fps_tests`;
+Verify with the FPS checksum / save / rollback tests in `aiverse_actor_tests`;
 do not claim passes until they are compiled and run natively.

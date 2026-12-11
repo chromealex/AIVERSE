@@ -1,4 +1,4 @@
-// Real RTS NativeModule (not a mock GameModule): persistent ECS regression.
+// Real unit NativeModule (not a mock GameModule): persistent ECS regression.
 #include "engine/data/JsonCompose.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
@@ -68,17 +68,17 @@ int main(){
     Entity e=marker(*sim);
     check(sim->world().has<fixture::Counter>(e),"registered component absent");
     check(sim->world().resourceConst<fixture::Ledger>()!=nullptr,"resource absent");
-    check(sim->checksum()==other->checksum(),"initial RTS native checksum mismatch");
+    check(sim->checksum()==other->checksum(),"initial unit native checksum mismatch");
     for(int i=0;i<8;++i){
         sim->step();other->step();
-        check(sim->checksum()==other->checksum(),"real RTS peer checksum diverged");
+        check(sim->checksum()==other->checksum(),"real unit peer checksum diverged");
     }
     check(sim->world().get<fixture::Counter>(e).ticks==11,"native tick missed");
     const uint64_t expected=sim->checksum();
     const std::string bytes=sim->serialize();
-    check(bytes.size()>8 && uint8_t(bytes[4])==10,"native RTS save not v10");
+    check(bytes.size()>8 && uint8_t(bytes[4])==10,"native unit save not v10");
     auto loaded=make(true);std::string error;
-    check(loaded->deserialize(bytes,&error),"RTS/native reload: "+error);
+    check(loaded->deserialize(bytes,&error),"unit/native reload: "+error);
     check(loaded->checksum()==expected,"reloaded checksum mismatch");
     check(loaded->world().get<fixture::Counter>(e).ticks==11,"reloaded counter mismatch");
     check(loaded->world().resourceConst<fixture::Ledger>()->processed==
@@ -91,20 +91,20 @@ int main(){
     check(sim->checksum()==expected,"COW rollback did not restore native state");
     for(int i=0;i<4;++i){
         sim->step();loaded->step();
-        check(sim->checksum()==loaded->checksum(),"post-load RTS replay diverged");
+        check(sim->checksum()==loaded->checksum(),"post-load unit replay diverged");
     }
     auto rogue=make(true);
     rogue->world().add<fixture::Rogue>(rogue->world().create());
     check(rogue->serialize().empty(),"unregistered native pool was saved");
     auto legacy=make(false);
     const std::string old=legacy->serialize();
-    check(old.size()>8 && uint8_t(old[4])==9,"RTS without native changed v9");
+    check(old.size()>8 && uint8_t(old[4])==9,"unit project without native changed v9");
     check(!loaded->deserialize(old,&error),"native simulation accepted missing v10 state");
     const std::string before=loaded->serialize();
     const uint64_t hash=loaded->checksum();
     auto corrupt=bytes;corrupt.back()=char(uint8_t(corrupt.back())^0x7f);
     check(!loaded->deserialize(corrupt,&error),"accepted corrupted native save");
     check(loaded->checksum()==hash && loaded->serialize()==before,
-          "failed disk load altered running RTS state");
-    std::cout<<"PASS real RTS NativeModule, ECS v9/v10, COW, replay, rogue pool, corruption\n";
+          "failed disk load altered running unit state");
+    std::cout<<"PASS real unit NativeModule, ECS v9/v10, COW, replay, rogue pool, corruption\n";
 }

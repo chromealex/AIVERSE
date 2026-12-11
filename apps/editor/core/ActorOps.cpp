@@ -2,7 +2,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/actor/ActorModule.h"
 namespace aiverse::editor {
-void registerFpsOps(Workspace& ws) {
+void registerActorOps(Workspace& ws) {
     auto schema=Json::parse(R"({"type":"object","properties":{"rules":{"type":"object"},"map":{"type":"object"}},"additionalProperties":false})");
     ws.registerOp({"actor_get","Read the actor-session rules (rules.actor) and the open world-space map.",Json::parse(R"({"type":"object","properties":{}})"),[&ws](const Json&) {
         if(!ws.map.data.worldSpace)throw std::runtime_error("open a project with world-space maps first");

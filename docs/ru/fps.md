@@ -52,15 +52,15 @@
 
 ## Среда выполнения и проверка
 
-Соберите `aiverse_fps_client`, `aiverse_fps_server`, `aiverse_fps_tests`, `aiverse_headless` с помощью CMake.
-Первые три исполняемых файла находятся в `<build>/modules/fps/`.
+Соберите `aiverse_client` (AiverseGame), `aiverse_actor_server`, `aiverse_actor_tests`, `aiverse_headless` с помощью CMake.
+Первые три исполняемых файла находятся в `<build>/engine/actor/`.
 
 ```sh
-<build>/modules/fps/aiverse_fps_client --project templates/fps_training
-<build>/modules/fps/aiverse_fps_client --project templates/fps_arena --listen
-<build>/modules/fps/aiverse_fps_server --project templates/fps_arena --port 27100
-<build>/modules/fps/aiverse_fps_client --project templates/fps_arena --connect udp://127.0.0.1:27100
-<build>/modules/fps/aiverse_fps_tests examples/fps/arena
+<build>/AiverseGame --project templates/fps_training
+<build>/AiverseGame --project templates/fps_arena --listen
+<build>/engine/actor/aiverse_actor_server --project templates/fps_arena --port 27100
+<build>/AiverseGame --project templates/fps_arena --connect udp://127.0.0.1:27100
+<build>/engine/actor/aiverse_actor_tests examples/actor/arena
 <build>/aiverse_headless --project templates/fps_arena --seed 3 --verify-restore-at 1 --verify-restore-ticks 20
 ```
 
@@ -119,8 +119,8 @@ Ricochet, Fly Through и скалярные модификаторы. Это р�
 SimEvents: 5 = лента убийств (`player` = актор, `value` = жертва | kind << 8), 6 = этап зоны
 (`value` = фаза | kind << 8, `pos` = целевой центр), 7 = ящик снабжения (`value` = id | kind << 16, `pos` = точка),
 8 = попадание снаряда (`value` = урон). Версия сохранений FPS 8 хранит забег (версии 3, 6 и 7 по-прежнему загружаются для игр
-без `lastStanding` / `actor.gear`); протокол снимков 5 (старые узлы отклоняются). Тест: `lastStanding` в `tests/fps/last_standing.inc`.
-Клиент (`apps/fps/LastStandingHud.h`) рисует стену зоны рядом с наблюдателем, приземлившиеся ящики, миникарту (текущий и следующий
+без `lastStanding` / `actor.gear`); протокол снимков 5 (старые узлы отклоняются). Тест: `lastStanding` в `tests/actor/last_standing.inc`.
+Клиент (`apps/actor/LastStandingHud.h`) рисует стену зоны рядом с наблюдателем, приземлившиеся ящики, миникарту (текущий и следующий
 круг, бомбардировка, ящики, транспортник, собственная позиция и направление), таймер фазы с игроками / командами / убийствами, подсказки по прыжку /
 парашюту, предупреждение о нахождении вне зоны, ленту убийств (`LastStandingView::feed`, последние шесть строк) и баннер
 результата; строки — `actor.royale.*` в engine/assets/lang. Проверено на снимке экрана во время полёта (Linux, программный
@@ -138,12 +138,12 @@ GL Mesa); стену зоны и баннер на экране ещё не см
 Пассажиры и стрелки сохраняют Fire / Aim / Reload / клавиши оружия; водитель не стреляет. Сбитые, убитые или
 выброшенные находящиеся внутри извлекаются; уничтоженный транспорт убивает всех внутри. Транспорт без `type` сохраняет
 прежнюю машину. Версия сохранений FPS 9 хранит состояние контроллера и мест. В `templates/fps_survival` десять четырёхместных машин
-(`rules/vehicles.json`). Тест: `typedVehicles` в `tests/fps/tests.cpp`.
+(`rules/vehicles.json`). Тест: `typedVehicles` в `tests/actor/tests.cpp`.
 
 ## Гонки
 
 Блок `"race"` карты заставляет типизированный транспорт карты участвовать в гонке: это общая гоночная возможность всех проектов, описанная в
-[races.md](races.md) (данные, поведение, HUD). Адаптер этого модуля — `modules/fps/FpsRace.cpp`: игрок `i` сажается
+[races.md](races.md) (данные, поведение, HUD). Адаптер этого модуля — `engine/actor/FpsRace.cpp`: игрок `i` сажается
 водителем `i`-го типизированного транспорта карты; гонка определяет раунд. `State::race` сохраняется как версия сохранений FPS
 10 только на картах с гонкой; снимки несут `lib::genre::RaceView` игрока (протокол авторитета 6). Клиент
 показывает камеру преследования (rules / карта `"camera": {"chase": {...}}`, вид от первого лица: `"firstPerson"`;
@@ -156,7 +156,7 @@ GL Mesa); стену зоны и баннер на экране ещё не см
 При настройке каждый превращается в статические боксы коллизии (идентификаторы от `kBuildingColliderBase`; перекрытия, стены с дверью и
 окнами, перегородка, лестница с поворотными маршами, крыша) с размерами под мотор FPS (радиус, рост, высота ступени), а его добыча
 лежит в сгенерированных точках комнат (требует `mechanics.enabled`). Клиент рисует их и на чанковых картах.
-В `templates/fps_survival` 25 домов от одного до трёх этажей. Тест: `buildings` в `tests/fps/tests.cpp` (войти
+В `templates/fps_survival` 25 домов от одного до трёх этажей. Тест: `buildings` в `tests/actor/tests.cpp` (войти
 через дверь, подняться на этаж настоящим мотором).
 
 ## Боты из библиотеки (по выбору)
@@ -209,7 +209,7 @@ Interact в зоне досягаемости, Heal при ранении вне
 предсказывает режимы тем же мотором и сверяет их вместе с остальной позой. Сохранения (версия 10) дописывают
 состояние персонажей только при блоке; контрольная сумма включает его только при блоке. Этот хост пока не
 сообщает уступы, лестницы, стены для лазания, воду и односторонние коллайдеры (в формате карты нет для них меток),
-поэтому эти режимы здесь не срабатывают. Тесты: `aiverse_fps_tests` (`locomotionModes`: рывок, бег по стене, крюк,
+поэтому эти режимы здесь не срабатывают. Тесты: `aiverse_actor_tests` (`locomotionModes`: рывок, бег по стене, крюк,
 сохранение посреди рывка, предсказание на клиенте).
 
 ## Ближний бой (по выбору)
@@ -299,7 +299,7 @@ arena, survival и tactical включают этот блок.
 транспорт последних сообщений ограничен 128 КиБ. Снимки сжимаются дельтами (см. выше); что отправлять, по-прежнему решает фильтрация по интересу.
 
 Все новые влияющие на исход поля, объекты и таймеры сохраняются и хешируются.
-`tests/fps/systems.inc` покрывает инвентарь, обвесы, отмену действий, транспорт,
+`tests/actor/systems.inc` покрывает инвентарь, обвесы, отмену действий, транспорт,
 лестницы, положение лёжа, эффекты гранат, области попаданий, пробитие, баллистику, поднятие,
 восстановление, закупку, установку/разминирование, сброс раунда и перелезание.
 

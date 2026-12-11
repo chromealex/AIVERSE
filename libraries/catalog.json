@@ -1204,7 +1204,7 @@
       ],
       "runtime": "header",
       "linkDependencies": [
-        "aiverse_fps",
+        "aiverse_actor",
         "aiverse_world"
       ],
       "packageDependencies": [
@@ -1251,7 +1251,7 @@
       "cmakeTarget": "AIVERSE::lib_building_gen",
       "dependencies": [
         "tests/libraries/building_tests.cpp",
-        "tests/fps/buildings.inc"
+        "tests/actor/buildings.inc"
       ],
       "runtime": "header",
       "linkDependencies": [

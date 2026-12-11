@@ -87,7 +87,7 @@ For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `aiv
 - Canonical `engine/platform/input/InputFlowCore.h`: `aiverse::lib::gameplay::inputflow::InputFlow`, typed Actions and Values, Mapping Contexts, Modifiers, Triggers, lifecycle events and rebind policies. `EnhancedInput.h` and `enhanced::InputSystem` are compatibility aliases.
 - `engine/platform/EnhancedInputAdapter.h`: bridge from `platform::Event` and `GamepadState` into generic Controls. Focus loss cancels pressed state. Host must not poll gamepads twice per frame.
 - `engine/platform/EnhancedInputConfig.h`: validated `Json` project mapping asset `readAsset/installAsset/writeAsset` and per-user `readProfile/applyProfile/writeProfile`. Includes engine `Json` (not standalone lib-only code).
-- FPS reference: `apps/fps/client.cpp` maps Action state/events to existing `fps::Input` network commands, without changing authoritative protocol.
+- FPS reference: `apps/actor/client.cpp` maps Action state/events to existing `fps::Input` network commands, without changing authoritative protocol.
 - For settings read `docs/gameplay-settings.md`; do not invent keys in `libraries/spec/gameplay.json`.
 - 2D Studio Web panels and package panels (plans, schematics, site maps): `createPanelInput` from `studio-ui` forwards DOM samples to `studio.panelInput`; `apps/studio-native/StudioPanelInput.h` resolves select/drag/pan/zoom/hover/rotate/delete/cancel. See `docs/enhanced-input.md` § 2D Studio Web panels. Do not attach raw pointer handlers that decide actions.
 
@@ -124,15 +124,15 @@ Use `Modifier::scale/negate/deadZone/swapXY/normalize`, `Trigger::down/pressed/r
 ## Mandatory validation
 
 ```sh
-cmake -S tests/libraries -B /tmp/aiverse-input-tests -DCMAKE_BUILD_TYPE=Debug
-cmake --build /tmp/aiverse-input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests aiverse_enhanced_rts_input_tests
-ctest --test-dir /tmp/aiverse-input-tests --output-on-failure -R 'library_enhanced_(input|rts_input)'
+cmake -S tests/libraries -B $BUILD_ROOT/input-tests -DCMAKE_BUILD_TYPE=Debug
+cmake --build $BUILD_ROOT/input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests aiverse_enhanced_units_input_tests
+ctest --test-dir $BUILD_ROOT/input-tests --output-on-failure -R 'library_enhanced_(input|rts_input)'
 python3 tools/libraries/catalog.py check
 python3 tests/libraries/run.py
 python3 tests/libraries/native_consumer.py
 ```
 
-For FPS/client integration also build `aiverse_fps_client`, run sample tests and full engine verification per `AGENTS.md`. Run GCC and Clang/MSVC/Apple CI where possible; do not claim a platform has been verified without success. Review `docs/enhanced-input-agent-handoff.md` for current stage and outstanding work.
+For FPS/client integration also build `aiverse_client` (AiverseGame), run sample tests and full engine verification per `AGENTS.md`. Run GCC and Clang/MSVC/Apple CI where possible; do not claim a platform has been verified without success. Review `docs/enhanced-input-agent-handoff.md` for current stage and outstanding work.
 
 
 In addition to the commands above, verify the workflow `.github/workflows/enhanced-input.yml` (Linux/macOS/Windows). Its green status is necessary but not sufficient: editor/FPS/client full builds and a manual hosted-focus/rebinding smoke test are mandatory before merging.

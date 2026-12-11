@@ -86,7 +86,7 @@ bool rayWalk(MB VB uint start,uvec4 from,uvec4 to,uint pbase,uint maxSteps,bool 
             bool useX=pass==0u?!xLt(tz,tx):xLt(tz,tx);
             if(pass==1u&&!corner)break;
             uint side=useX?sx:sz;
-            uvec2 along=side<2u?ez:ex;
+            uvec2 along=side<2u?xMin(vY(b1),xMax(vY(b0),ez)):xMin(vX(b1),xMax(vX(b0),ex));
             for(uint k=0u;k<pr.y;++k){
                 uvec4 pa=mesh[pbase+2u*(pr.x+k)],pb=mesh[pbase+2u*(pr.x+k)+1u];
                 if(pa.x==side&&xLe(vX(pb),along)&&xLe(along,vY(pb))){next=pa.y;pi=k;sideOut=side;break;}

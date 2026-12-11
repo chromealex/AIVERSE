@@ -1,4 +1,4 @@
-// RTS runtime applies the Studio-authored map Transform (components.Transform):
+// The unit runtime applies the Studio-authored map Transform (components.Transform):
 // Y rotation -> unit facing, height / X-Z tilt / per-axis scale -> AuthoredPose,
 // persisted and checksummed; GameView turns it into the same world frame Studio shows.
 #include "engine/data/JsonCompose.h"
@@ -106,19 +106,19 @@ int aiverseMain(int, char**) {
     bool threw = false;
     try { make(bad, base); } catch (const std::exception&) { threw = true; }
     check(threw, "invalid Transform scale accepted");
-    // View frame: matches Studio R = T * Ry(yaw) * Rx * Rz * S on top of the RTS +X-forward model.
+    // View frame: matches Studio R = T * Ry(yaw) * Rx * Rz * S on top of the unit +X-forward model.
     g::SceneObject o; o.posed = true; o.poseRotX = 10; o.poseRotZ = -20; o.poseScale = {2, 1, .5f};
     const float yawDeg = 90, kDeg = 0.017453292f;
     const render::float3 p{3, 1, 4};
-    const render::mat4 rts = g::authoredPoseFrame(o, yawDeg * kDeg + 1.5707963f, p) *
+    const render::mat4 unitFrame = g::authoredPoseFrame(o, yawDeg * kDeg + 1.5707963f, p) *
         render::mat4::translate(p) * render::mat4::rotateY(yawDeg * kDeg + 1.5707963f);
     const render::mat4 studio = render::mat4::translate(p) * render::mat4::rotateY(yawDeg * kDeg) *
         render::mat4::rotateX(10 * kDeg) * render::mat4::rotateZ(-20 * kDeg) * render::mat4::scale({2, 1, .5f}) *
         render::mat4::rotateY(1.5707963f);
-    for (int i = 0; i < 16; ++i) check(std::abs(rts.m[i] - studio.m[i]) < 1e-4f, "view pose frame differs from Studio");
+    for (int i = 0; i < 16; ++i) check(std::abs(unitFrame.m[i] - studio.m[i]) < 1e-4f, "view pose frame differs from Studio");
     g::SceneObject plain;
     const render::mat4 id = g::authoredPoseFrame(plain, 1.0f, p), ident{};
     for (int i = 0; i < 16; ++i) check(id.m[i] == ident.m[i], "unposed object frame not identity");
-    std::cout << "PASS RTS authored Transform: facing, Y, X/Z tilt, scale, save/reload, view frame\n";
+    std::cout << "PASS unit authored Transform: facing, Y, X/Z tilt, scale, save/reload, view frame\n";
     return 0;
 }

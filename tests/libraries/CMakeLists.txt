@@ -112,18 +112,18 @@ if(AIVERSE_LIBRARY_FPS_STANDALONE AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../en
     if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/sim/ProjectileData.cpp")
         list(APPEND AIVERSE_LIBRARY_FPS_SOURCES "${CMAKE_CURRENT_LIST_DIR}/../../engine/sim/ProjectileData.cpp")
     endif()
-    add_executable(aiverse_library_fps_bot_tests bots/fps_tests.cpp
+    add_executable(aiverse_library_combatant_bot_tests bots/combatant_tests.cpp
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp
         ../../engine/sim/Simulation.cpp ../../engine/sim/ProjectileData.cpp ${AIVERSE_LIBRARY_FPS_SOURCES}
         ${AIVERSE_LIBRARY_WORLD_SOURCES})
-    target_link_libraries(aiverse_library_fps_bot_tests PRIVATE AIVERSE::gameplay_native Threads::Threads)
+    target_link_libraries(aiverse_library_combatant_bot_tests PRIVATE AIVERSE::gameplay_native Threads::Threads)
     if(NOT MSVC)
-        target_compile_options(aiverse_library_fps_bot_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+        target_compile_options(aiverse_library_combatant_bot_tests PRIVATE -Wall -Wextra -Werror -pedantic)
     endif()
-    add_test(NAME library_fps_bots COMMAND aiverse_library_fps_bot_tests)
+    add_test(NAME library_combatant_bots COMMAND aiverse_library_combatant_bot_tests)
 endif()
 
-if(TARGET aiverse_library_fps_bot_tests)
+if(TARGET aiverse_library_combatant_bot_tests)
     add_executable(aiverse_library_navmesh_tests bots/navmesh_tests.cpp
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp
         ../../engine/sim/Simulation.cpp ../../engine/sim/ProjectileData.cpp ${AIVERSE_LIBRARY_FPS_SOURCES}
@@ -337,16 +337,16 @@ endif()
 add_test(NAME library_inputflow_voice COMMAND aiverse_inputflow_voice_tests)
 
 # Native RTS client shortcut bridge uses the same action/context core, without simulation.
-add_executable(aiverse_enhanced_rts_input_tests enhanced_rts_input_tests.cpp)
-target_link_libraries(aiverse_enhanced_rts_input_tests PRIVATE AIVERSE::InputFlow)
-target_include_directories(aiverse_enhanced_rts_input_tests PRIVATE ../..)
-target_compile_features(aiverse_enhanced_rts_input_tests PRIVATE cxx_std_20)
+add_executable(aiverse_enhanced_units_input_tests enhanced_units_input_tests.cpp)
+target_link_libraries(aiverse_enhanced_units_input_tests PRIVATE AIVERSE::InputFlow)
+target_include_directories(aiverse_enhanced_units_input_tests PRIVATE ../..)
+target_compile_features(aiverse_enhanced_units_input_tests PRIVATE cxx_std_20)
 if(MSVC)
-    target_compile_options(aiverse_enhanced_rts_input_tests PRIVATE /W4 /WX)
+    target_compile_options(aiverse_enhanced_units_input_tests PRIVATE /W4 /WX)
 else()
-    target_compile_options(aiverse_enhanced_rts_input_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+    target_compile_options(aiverse_enhanced_units_input_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
-add_test(NAME library_enhanced_rts_input COMMAND aiverse_enhanced_rts_input_tests)
+add_test(NAME library_enhanced_units_input COMMAND aiverse_enhanced_units_input_tests)
 
 # Universal AI pure planning policies; full ECS acceptance is tracked separately.
 # This standalone tree has no aiverse_engine target. The behavior package

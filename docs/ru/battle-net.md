@@ -19,7 +19,7 @@
 | Плоскость управления | `engine/net/server/BattleControl.*` | подписанный JSON по TCP: allocate / release / status / reports |
 | Жизненный цикл клиента | `NetClient::suspend / resume / matchPayload / setResultReporter` | фон / передний план, стартовые данные, блоб результата |
 | Инструменты | `apps/battle` (`aiverse_battle`), `aiverse_server --battle-port ...` | ключи, билеты, клиент управления, пинг, headless нагрузочный тест |
-| RTS-бои | `apps/battle/RtsBattle.*` | top-down проект на RtsModule (topdown_arena, extraction, Drone Fall) в нагрузочном стенде |
+| RTS-бои | `apps/battle/UnitBattle.*` | top-down проект на RtsModule (topdown_arena, extraction, Drone Fall) в нагрузочном стенде |
 | Тесты | `tests/net_mobile/battle_tests.cpp` (`aiverse_battle_tests`) | всё перечисленное |
 
 ## Ход одного боя
@@ -221,7 +221,7 @@ aiverse_battle load --matches 50 --players 2 --seconds 30 --profile bad [--suspe
 
 Он запускает один hosted-сервер боёв с N матчами HeroDuel (`apps/battle/HeroDuel.h`, временный
 top-down шутер с героями, снарядами, рывками и снаряжением, говорящий на тех же командах героя) или с
-`--project DIR [--map FILE] [--rules-patch JSON]` N матчей top-down RTS-проекта (`apps/battle/RtsBattle.h`:
+`--project DIR [--map FILE] [--rules-patch JSON]` N матчей top-down RTS-проекта (`apps/battle/UnitBattle.h`:
 симуляции RtsModule, герои под управлением компьютерного пилота, нажатия способностей, замороженный блоб исхода в качестве отчёта). Каждый игрок — клиент-бот
 со своей симуляцией, подключённый по защищённому транспорту через симулированную мобильную сеть, всё
 на виртуальных часах в одном процессе. Он сообщает о завершённых матчах, согласованных результатах, рассинхронах, rollback,

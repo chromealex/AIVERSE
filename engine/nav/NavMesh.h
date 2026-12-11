@@ -570,7 +570,8 @@ public:
                 const bool useX = pass == 0 ? tx <= tz : tx > tz;
                 if (pass == 1 && tx != tz) break;   // only a corner exit tries the other side
                 const uint8_t side = useX ? sx : sz;
-                const Fixed along = side < 2 ? e.y : e.x;
+                // the exit point is rounded; the true one lies on this side, so clamp it to the side's extent
+                const Fixed along = side < 2 ? fxMin(b[3], fxMax(b[1], e.y)) : fxMin(b[2], fxMax(b[0], e.x));
                 const auto& ps = portals(cur);
                 for (uint32_t k = 0; k < ps.size(); ++k)
                     if (ps[k].side == side && ps[k].lo <= along && along <= ps[k].hi) { next = idOf(ps[k].tile, ps[k].rect); pi = k; hit.side = side; break; }

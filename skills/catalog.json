@@ -573,7 +573,7 @@
         "aiverse-navmesh"
       ],
       "backendDependencies": [
-        "aiverse_fps",
+        "aiverse_actor",
         "aiverse_world"
       ],
       "requiresOwner": null,

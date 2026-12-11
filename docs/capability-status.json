@@ -92,7 +92,7 @@
         "ecs_cross_host_locomotion_test",
         "library_policy_mechanics"
       ],
-      "gameReady": "Есть Ground/Air со склонами, Ledge, Ladder, Swim, Climb, Mantle/Vault и (0.3.0) dash с зарядами в воздухе, wall slide, wall run с запретом той же стены, grapple (подтягивание и маятник со сматыванием), планирование и односторонние платформы — всё в LocomotionModes.h; движущиеся платформы (Platforms.h), ступени Box3D-персонажа. В engine/actor режимы включаются блоком rules `locomotion` с предсказанием и сверкой на клиенте (aiverse_fps_tests). Осталось: вращающиеся опоры, камера и анимации новых режимов, уступы/лестницы/вода в отчёте хоста (нет меток в формате карты).",
+      "gameReady": "Есть Ground/Air со склонами, Ledge, Ladder, Swim, Climb, Mantle/Vault и (0.3.0) dash с зарядами в воздухе, wall slide, wall run с запретом той же стены, grapple (подтягивание и маятник со сматыванием), планирование и односторонние платформы — всё в LocomotionModes.h; движущиеся платформы (Platforms.h), ступени Box3D-персонажа. В engine/actor режимы включаются блоком rules `locomotion` с предсказанием и сверкой на клиенте (aiverse_actor_tests). Осталось: вращающиеся опоры, камера и анимации новых режимов, уступы/лестницы/вода в отчёте хоста (нет меток в формате карты).",
       "code": [
         "engine/mechanics/LocomotionModes.h",
         "libraries/include/aiverselib/mechanics/Platforms.h",
@@ -115,7 +115,7 @@
         "stealth-senses"
       ],
       "tests": [
-        "library_fps_bots",
+        "library_combatant_bots",
         "library_navmesh",
         "library_action_bots",
         "library_policy_mechanics"

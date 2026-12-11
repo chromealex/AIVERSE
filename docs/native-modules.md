@@ -133,7 +133,7 @@ is set by the array in rules.json. Modules that are compiled but not listed in r
 `native/CMakeLists.txt` is loaded at the end of the engine's configure (`aiverse_native_configure()` in the top-level
 CMakeLists): every engine target exists by then — `aiverse_net` (sockets, secure battle transport, `NetClient`),
 `aiverse_grpc` / `aiverse_protobuf`, `aiverse_plugins`, the meta libraries, `aiverse_net_server` / `aiverse_server` /
-`aiverse_battle_rts` when the server is built, the executables (`aiverse_client`, `aiverse_headless`, ...) — and so is
+`aiverse_battle_units` when the server is built, the executables (`aiverse_client`, `aiverse_headless`, ...) — and so is
 `aiverse_protobuf_generate()`. Two helpers attach them to a module:
 
 ```cmake

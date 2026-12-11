@@ -90,7 +90,7 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
 ## Network (hosted battles, rollback)
 
 - The battle server lets only the two hero commands through (`allowedCommands = {kCmdDirectControl, kCmdDirectControlAbility}`).
-  `apps/battle/RtsBattle.h` runs a top-down project through the dedicated server, the secure transport and the
+  `apps/battle/UnitBattle.h` runs a top-down project through the dedicated server, the secure transport and the
   simulated mobile network (`aiverse_battle load --project templates/topdown_arena`, test
   `hosted_rts_topdown_battle_agrees_on_the_outcome`).
 - **Rollback corrections** of heroes and squad members are blended: the client installs

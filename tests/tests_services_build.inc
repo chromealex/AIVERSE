@@ -93,7 +93,7 @@ TEST(aiversebuild_export_sources_folders_exist) {
 }
 
 // The Visual Studio build of a game compiles in parallel: MultiToolTask with a global cl.exe cap, -j, and no
-// MSBuild worker nodes left behind. Both the native Windows build and the exported build.bat.
+// MSBuild worker nodes or idle PDB server left behind. Both the native Windows build and the exported build.bat.
 TEST(aiversebuild_windows_build_is_parallel) {
     const std::string code = readText(std::filesystem::path(AIVERSE_SOURCE_DIR) / "tools" / "aiversebuild" / "main.cpp");
     const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
@@ -108,6 +108,7 @@ TEST(aiversebuild_windows_build_is_parallel) {
     CHECK(count("CMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true") == 2);
     CHECK(count("/p:CL_MPCount=") == 2);
     CHECK(count("MSBUILDDISABLENODEREUSE") == 2);
+    CHECK(count("_MSPDBSRV_=-shutdowntime 30") == 1 && count("\"_MSPDBSRV_\", \"-shutdowntime 30\"") == 1);
     CHECK(body.find("msvcCompileJobs(o)") != std::string::npos);
     CHECK(body.find("-j %NUMBER_OF_PROCESSORS%") != std::string::npos);
 }

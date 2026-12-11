@@ -65,4 +65,4 @@ void combatRestore(){
     }a->step();b->step();CHECK(a->checksum()==b->checksum());}
     int kills=0;module(*a).forEachCharacter(*a,[&](actor::CharacterRef actor){kills+=actor.kills;});CHECK(kills>0);
 }
-int main(){try{policies();expandedWeapons();navigation();combatRestore();std::cout<<"FPS bot visibility, reaction, team safety, navigation, combat and 300-tick restore: OK\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{policies();expandedWeapons();navigation();combatRestore();std::cout<<"Combatant bot visibility, reaction, team safety, navigation, combat and 300-tick restore: OK\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

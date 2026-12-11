@@ -29,7 +29,7 @@ int main() {
     AIVERSE_TEST_CHECK(std::fabs(previewFrameDt(9.,5.)-.1f)<.00001f);
     AIVERSE_TEST_CHECK(previewFrameDt(4.,5.)==0.f);
     // A separate host can render the same authored preview without linking
-    // against GameView, its model loaders, or genre-specific renderer code.
+    // against GameView, its model loaders, or game-specific renderer code.
     int readyCalls=0,ghostDraws=0,previewDraws=0;
     bool submitted=GamePreviewRenderProvider::submitGhost(
         17,{2,3,4},false,0.,

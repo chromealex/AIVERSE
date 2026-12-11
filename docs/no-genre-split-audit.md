@@ -161,8 +161,8 @@ Audit of origin/main: the shared render layers (`engine/render`, `gfx`, `view`, 
 include nothing from `modules/` or `apps/`, and genre words there are comments only. The split is one level up:
 - `modules/rts/view` (87 files, ~28k lines, 40 drawing directly): `GameView` is the presentation of grid maps;
   `engine/view/View.h` itself calls it a compatibility adapter;
-- `apps/fps/client.cpp` and `apps/voxel/client.cpp` are separate game executables with their own render loops;
-  `modules/fps/view` holds `FirstPersonCamera`, `FpsAnimationEvents`;
+- `apps/actor/client.cpp` and `apps/voxel/client.cpp` are separate game executables with their own render loops;
+  `engine/actor/view` holds `FirstPersonCamera`, `FpsAnimationEvents`;
 - the editor picks render paths by `isFps()` (play-test render, field preview, planets, overlays) over two scene
   documents (`data.fps` / `data.extra`); `apps/client` + `ClientFx` are built on `game::GameView`.
 Steps:

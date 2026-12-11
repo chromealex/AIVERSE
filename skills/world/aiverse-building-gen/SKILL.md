@@ -26,7 +26,7 @@ directly until the map block is shared (debt G2/G4 in `docs/no-genre-split-audit
    client can regenerate instead of downloading geometry (bind the map content hash).
 6. Check: `tests/libraries/building_tests.cpp` (CTest `library_building_gen`: door and outside clear for the
    agent, supported loot spots, headroom above every tread of every flight, 40 seeded variants, yaw, invalid and
-   JSON cases) and `buildings` in `tests/fps/tests.cpp` (the FPS motor walks in and climbs a floor). Not implied:
+   JSON cases) and `buildings` in `tests/actor/tests.cpp` (the FPS motor walks in and climbs a floor). Not implied:
    meshes / materials (boxes only), rotated walls, furniture, destructible walls.
 
 Build selection: `AIVERSE::lib_building_gen` (depends on `aiverse_engine`); native OBJECT modules call

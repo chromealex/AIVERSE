@@ -9,7 +9,7 @@
 #include "apps/studio-native/StudioMarkupObjectOutcome.h"
 #endif
 #include "StudioPhysisFieldEdit.h"
-#include "apps/fps/HostedActorClient.h"
+#include "apps/actor/HostedActorClient.h"
 #include "apps/client/HostedClient.h"
 #include "apps/studio-native/StudioGameLaunch.h"
 #include "engine/data/Json.h"

@@ -728,6 +728,7 @@ public:
             }
             return 0;
         case WM_DESTROY:
+            s->destroying_ = true;
             KillTimer(h, kTickTimer);
             s->stopBackgroundWork();
             if(s->sceneDrop_) {
@@ -993,6 +994,7 @@ private:
         const std::wstring userData = (studioDataDir() / L"WebView2").wstring();
         auto* envDone = makeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
             IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, [this](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
+                if (destroying_) return S_OK; // window already closed
                 if (FAILED(hr) || !env) {
                     fatal("Microsoft Edge WebView2 Runtime is not installed.\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703");
                     PostQuitMessage(1);
@@ -1002,6 +1004,10 @@ private:
                 env_.reset(env);
                 auto* controllerDone = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
                     IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, [this](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+                        if (destroying_) { // window already closed (E_ABORT), or a controller that arrived too late
+                            if (controller) controller->Close();
+                            return S_OK;
+                        }
                         if (FAILED(result) || !controller) { fatal("The WebView2 control could not be created"); PostQuitMessage(1); return S_OK; }
                         onController(controller);
                         return S_OK;
@@ -1662,6 +1668,7 @@ private:
     bool sceneDrop_=false;
     studio::GameDeviceOverlay gameChrome_;
     HWND main_ = nullptr;
+    bool destroying_ = false; // set in WM_DESTROY; WebView2 callbacks can still run inside DestroyWindow
     HWND surfaces_[int(studio::StudioSurface::Count)] = {}; // Scene, Game, FX
     HWND focus_ = nullptr; // surface that had keyboard focus when the main window was deactivated
     Com<ICoreWebView2Controller> controller_;

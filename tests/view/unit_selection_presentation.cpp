@@ -1,4 +1,4 @@
-// Pure host-adapter regression: RTS selection must not depend on GameView
+// Pure host-adapter regression: unit selection must not depend on GameView
 // residency, renderer initialization or an editor window.
 #include "engine/view/game/GameSelectionPresentation.h"
 #include "../AlwaysCheck.h"

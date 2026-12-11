@@ -74,7 +74,7 @@
   "actor.editor.rules": "Rules",
   "actor.editor.map": "Map",
   "actor.editor.only": "Open a character project to edit these settings.",
-  "actor.editor.missing": "Character client executable was not found next to the editor. Build aiverse_fps_client.",
+  "actor.editor.missing": "Character client executable was not found next to the editor. Build aiverse_client (AiverseGame).",
   "actor.editor.saved": "Character project saved.",
   "actor.editor.running": "Character client is running.",
   "actor.editor.invalid": "Character project validation failed. See Console.",

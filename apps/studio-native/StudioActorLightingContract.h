@@ -1,4 +1,4 @@
-// Contract for authoring light data in a genre-specific document via actor_set.
+// Contract for authoring light data in the actor-project document via actor_set.
 // Only validation here; actual mutation/serialization happens on the engine thread.
 #pragma once
 #include "StudioLightingValidation.h"
@@ -6,7 +6,7 @@
 #include <string_view>
 
 namespace aiverse::studio {
-inline bool validFpsLightingChange(std::string_view method, std::string_view key,
+inline bool validActorLightingChange(std::string_view method, std::string_view key,
                                    double numeric, bool isNumeric, bool isText,
                                    std::string_view text, bool isBool) {
     if (method == "studio.lightingSet")

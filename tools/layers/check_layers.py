@@ -74,7 +74,7 @@ def debt_id(edge):
     src, dst = edge.split(" -> ")
     if "Kingston" in dst or "/kingston/" in dst or "RtsBwAI" in dst:
         return "G3"
-    if dst.startswith("modules/fps/"):
+    if dst.startswith("engine/actor/"):
         return "G4"
     if dst.startswith("modules/rts/"):
         return "G3"
@@ -111,7 +111,7 @@ def cmake_violations():
                 parts.append(x)
         return "/".join(parts)
     engine_targets = {t for t, s in sources.items() if s and all(norm(x).startswith("engine/") for x in s)}
-    engine_targets |= {"aiverse_engine", "aiverse_game", "aiverse_world", "aiverse_fps", "aiverse_vehicles", "aiverse_view",
+    engine_targets |= {"aiverse_engine", "aiverse_game", "aiverse_world", "aiverse_actor", "aiverse_vehicles", "aiverse_view",
                        "aiverse_motionweave_core", "aiverse_net", "aiverse_authority"}   # also INTERFACE and generated-source targets
     out = []
     for f, kind, target, body in calls:

@@ -161,7 +161,7 @@ static void lineAndPullParity(){
 
 static void jumpPoint(){
     Rng r(463);
-    int queries=0,found=0;uint64_t jpsExpanded=0,astarCells=0;
+    int queries=0,found=0;uint64_t jpsExpanded=0;
     for(int it=0;it<60;++it){
         NavGrid g=randomGrid(r,20+r.below(90),20+r.below(70),it%3==0?5:25,false);
         if(it%4==1)for(auto& c:g.cost)if(c)c=3;   // uniform but not 1
@@ -174,7 +174,7 @@ static void jumpPoint(){
                 CHECK(a.cost==j.cost);
                 CHECK(gridPathCost(g,j.cells)==j.cost||(s==t&&j.cells.size()==1));
                 CHECK(j.cells.front()==s&&j.cells.back()==t);
-                jpsExpanded+=j.expanded;astarCells+=a.cells.size();++found;
+                jpsExpanded+=j.expanded;++found;
             }
             ++queries;
         }

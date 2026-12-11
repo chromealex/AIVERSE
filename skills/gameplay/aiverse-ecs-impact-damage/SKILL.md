@@ -74,6 +74,6 @@ checksum/network migration is proven.
 
 Validation: `ecs_integer_health_commit_test` covers old FPS arithmetic for
 all 0..100 HP and 0..1000 incoming damage plus overflow cases.
-Also run `aiverse_fps_tests`, including ECS ON/OFF actor/damage parity
+Also run `aiverse_actor_tests`, including ECS ON/OFF actor/damage parity
 and v9 save/rollback, before accepting the cutover. Native execution
 is not yet verified.

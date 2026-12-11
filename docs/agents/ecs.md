@@ -141,7 +141,7 @@ path remain independently composable; no `isFPS`/`isRTS` motion flag.
 Selects nearest dynamic target with fixed-point swept bounds, endpoint
 fraction=1 and stable semantic-ID ties. It keeps the older wall, penetration,
 damage and projectile-program side effects in the original order. Its
-existing `tests/fps/projectiles.inc::ecsProjectileProgramStageParity` tests
+existing `tests/actor/projectiles.inc::ecsProjectileProgramStageParity` tests
 legacy/ECS actor and projectile state plus save v9 and deep/COW snapshots;
 `ecs_projectile_composition_test` additionally covers swept contact
 selection in independent genre hosts. Neither has been executed in this
@@ -153,7 +153,7 @@ workspace.
 vehicles too. The live FPS damage still commits immediately and uses
 `applyIntegerHitPointDamage` after gear/armor and knockdown rules.
 For any future conversion to queued impacts or scheduled FPS fire, first run
-`tests/fps/tests.cpp::ecsSimultaneousHitscanRollbackParity` and network
+`tests/actor/tests.cpp::ecsSimultaneousHitscanRollbackParity` and network
 rollback/parity tests. The standalone resolution system uses deferred callback
 order and must not silently replace synchronous FPS multi-pellet execution.
 Select physical sweep, non-physical pursuit or instant hitscan per *weapon
@@ -172,12 +172,12 @@ now use direct `Module::spawnProjectile` / `clearProjectiles` ECS
 Entity creation/deletion when `ecsAuthority` is enabled.**
 The State array remains a compatibility workspace for other FPS systems;
 do not reintroduce legacy-only spawns or a second solver. See
-`tests/fps/projectile_spawn.inc` for deep/COW, v9 and reset parity.
+`tests/actor/projectile_spawn.inc` for deep/COW, v9 and reset parity.
 **Do not switch a second projectile solver or reintroduce a writable State
 source into this phase.** Mixed nonprogrammed objects, Entity-generation
 recycling, COW, v9 saves, rewind and synchronous damage order must retain
 parity; see `ecsProjectileProgramStageParity` and
-`ecsProjectileBranchAuthorityParity` in `tests/fps/projectiles.inc`.
+`ecsProjectileBranchAuthorityParity` in `tests/actor/projectiles.inc`.
 Native test execution is still pending.
 
 **Live FPS ordinary projectile ECS stage (2026-11-18):**
@@ -198,7 +198,7 @@ systems migrate. Preserve FPS v9 save/net format and simultaneous-damage
 ordering. Run `ecsOrdinaryProjectileAuthorityParity` (real FPS bullets,
 grenades, timed smoke, ECS-only edits, deep/COW snapshots, cross-v9
 reload), `ecsProjectileProgramStageParity`, `ecs_projectile_composition_test`,
-`fps` and `fps_transport` before merging or enabling by default.
+`fps` and `actor_transport` before merging or enabling by default.
 All these native results are currently unverified.
 
 **Critical FPS projectile single-writer rule (2026-11-18):**
@@ -212,7 +212,7 @@ State values back onto Runtime. Preserve the original
 `syncDynamicEntities(Simulation&)` overload for legacy v9 load/setup,
 which is intentionally State→Runtime. New projectile features must
 write ECS components/commands, not the State vector. Native proof is
-still required; `tests/fps/projectile_spawn.inc` includes a
+still required; `tests/actor/projectile_spawn.inc` includes a
 Runtime=17 / stale-State=777 mirror regression plus deep/COW save and
 round-reset fixtures.
 
@@ -240,7 +240,7 @@ Next migrate direct gameplay systems one by one, verify same-tick side-effect
 ordering and byte-identical checksums to the default mode, then remove the
 temporary State arrays once all uses are gone. Legacy save v9 and network
 format must remain compatible until an explicitly versioned migration.
-Run `aiverse_fps_tests`, `fps_transport`, checksum replay, sanitizer and
+Run `aiverse_actor_tests`, `actor_transport`, checksum replay, sanitizer and
 universal Editor tests on the integrated branch before main merge.
 
 ## ECS 2.0 experimental work (PR #8)

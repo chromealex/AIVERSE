@@ -26,7 +26,7 @@ Files:
 - \`engine/platform/input/EnhancedInputCore.h\`: header-only pure C++20 core, target \`AIVERSE::lib_input\` / native \`aiverse_native_use_libraries(target input)\`.
 - \`engine/platform/EnhancedInputAdapter.h\`: OS event and gamepad conversion; requires platform hosting.
 - \`engine/platform/EnhancedInputConfig.h\`: strict JSON action assets and per-user rebinding profiles; requires the engine \`Json\` type, so native modules link engine interfaces if they need it.
-- \`apps/fps/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.
+- \`apps/actor/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.
 - \`docs/enhanced-input-agent-handoff.md\`: stage-by-stage implementation and continuation record; **read this before modifying**.
 
 ## Unified conditional consumption and deep chord dependencies (Stage 54)
@@ -98,7 +98,7 @@ all bits when gameplay keyboard input is disabled for a presentation frame.
 Semantic InputFlow Actions remain the preferred path; never feed
 `keys_` directly into deterministic ECS simulation.
 
-The focused `enhanced_rts_input_tests.cpp` scenario is authored but not
+The focused `enhanced_units_input_tests.cpp` scenario is authored but not
 executed. Validate real editor-hosted focus and text input in the later
 GUI smoke pass. The separate direct editor GameWindow still uses
 physical mouse-button lookup for Select/Command and does not execute all
@@ -334,9 +334,9 @@ Use \`platform::enhanced_config::readProfile\`, \`applyProfile\`, \`writeProfile
 
 Run:
 \`\`\`bash
-cmake -S tests/libraries -B /tmp/aiverse-input-tests -DCMAKE_BUILD_TYPE=Debug
-cmake --build /tmp/aiverse-input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests
-ctest --test-dir /tmp/aiverse-input-tests --output-on-failure -R 'library_enhanced_input'
+cmake -S tests/libraries -B $BUILD_ROOT/input-tests -DCMAKE_BUILD_TYPE=Debug
+cmake --build $BUILD_ROOT/input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests
+ctest --test-dir $BUILD_ROOT/input-tests --output-on-failure -R 'library_enhanced_input'
 python3 tools/libraries/catalog.py check
 python3 tests/libraries/native_consumer.py
 \`\`\`
@@ -407,7 +407,7 @@ Action-level modifiers run before the final action value determines lifecycle. F
 
 ## Input-specific CI
 
-`.github/workflows/enhanced-input.yml` checks standalone input core, platform adapter, JSON/profile persistence and RTS routing on Linux, macOS and Windows. It is a focused cross-platform gate, **not** a substitute for full `aiverse_editor`, `aiverse_client`, `aiverse_fps_client`, mobile/web builds or interactive editor validation. Review the workflow run itself before claiming these tests have passed.
+`.github/workflows/enhanced-input.yml` checks standalone input core, platform adapter, JSON/profile persistence and RTS routing on Linux, macOS and Windows. It is a focused cross-platform gate, **not** a substitute for full `aiverse_editor`, `aiverse_client`, `aiverse_client` (AiverseGame), mobile/web builds or interactive editor validation. Review the workflow run itself before claiming these tests have passed.
 
 ## Conflict-aware rebinding
 

@@ -84,7 +84,7 @@ BidirectionalPath bidirectionalAStar(uint32_t nodes,uint32_t start,uint32_t goal
         };
         if(side==0)forward(u,relax);else backward(u,relax);
     }
-    if(mu==kGridInfinity)return BidirectionalPath{out.nodes,kGridInfinity,out.expanded,kGridInfinity};
+    if(mu==kGridInfinity)return BidirectionalPath{out.nodes,kGridInfinity,out.expanded,kGridInfinity,{}};
     out.cost=mu;out.meet=meet;
     for(uint32_t c=meet;c!=kGridInfinity;c=s[0].parent[c])out.nodes.push_back(c);
     std::reverse(out.nodes.begin(),out.nodes.end());

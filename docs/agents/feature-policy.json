@@ -2188,6 +2188,22 @@
       },
       "api_paths": []
     },
+    "no-genre-unit-battle": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "no-genre-unit-battle"
+      },
+      "api_paths": []
+    },
+    "no-genre-actor-target": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "no-genre-actor-target"
+      },
+      "api_paths": []
+    },
     "input-contexts-firer": {
       "requires": [],
       "roadmap": {
@@ -2353,6 +2369,54 @@
       "roadmap": {
         "system": "build",
         "id": "emscripten-6-ci-release"
+      },
+      "api_paths": []
+    },
+    "studio-windows-early-close-exit": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "studio-windows-early-close-exit"
+      },
+      "api_paths": []
+    },
+    "windows-build-pdb-server-idle": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-build-pdb-server-idle"
+      },
+      "api_paths": []
+    },
+    "nav-circles-msvc-pi": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-circles-msvc-pi"
+      },
+      "api_paths": []
+    },
+    "nav-werror-vialink": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-werror-vialink"
+      },
+      "api_paths": []
+    },
+    "nav-raycast-corner-exit": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-raycast-corner-exit"
+      },
+      "api_paths": []
+    },
+    "server-dockerfile-templates": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "server-dockerfile-templates"
       },
       "api_paths": []
     }

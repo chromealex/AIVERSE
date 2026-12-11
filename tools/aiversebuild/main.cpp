@@ -1346,6 +1346,8 @@ void buildWindows(const Game& g, Options& o) {
         step("Windows: сборка");
         // -j leaves MSBuild worker nodes running after the build; "-- /nodeReuse:false" does not stop that, this variable does.
         aiverse::build::tc::setEnvVar("MSBUILDDISABLENODEREUSE", "1");
+        // Debug (/Zi) starts the PDB server mspdbsrv.exe, which by default stays 10 minutes after the last compile.
+        if (!std::getenv("_MSPDBSRV_")) aiverse::build::tc::setEnvVar("_MSPDBSRV_", "-shutdowntime 30");
         mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " + std::to_string(o.jobs) +
                 " -- /p:CL_MPCount=" + std::to_string(msvcCompileJobs(o)));
         // Only what the game runs with, as in the MinGW and Linux paths: build/<Config> also holds every engine .lib
@@ -1403,6 +1405,7 @@ void buildWindows(const Game& g, Options& o) {
               (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + bridgeVars(o) + " || exit /b 1\r\n"
               // The target machine is unknown here: cap parallel cl.exe at half its logical processors.
               "set MSBUILDDISABLENODEREUSE=1\r\n"
+              "if not defined _MSPDBSRV_ set _MSPDBSRV_=-shutdowntime 30\r\n"
               "set /a CL_JOBS=%NUMBER_OF_PROCESSORS%/2\r\n"
               "if %CL_JOBS% LSS 1 set CL_JOBS=1\r\n"
               "cmake --build build --target aiverse_client --config " + o.config + " -j %NUMBER_OF_PROCESSORS% -- /p:CL_MPCount=%CL_JOBS% || exit /b 1\r\n"

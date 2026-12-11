@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <numbers>
 
 using namespace aiverse;
 using namespace aiverse::nav;
@@ -36,7 +37,7 @@ double geomLength(const CircleNavigation& nav, const CircleRoute& r) {
         const auto& c = nav.circles()[st.circle];
         double a0 = std::atan2(D(st.from.y) - D(c.c.y), D(st.from.x) - D(c.c.x)), a1 = std::atan2(D(st.to.y) - D(c.c.y), D(st.to.x) - D(c.c.x));
         double d = st.ccw ? a1 - a0 : a0 - a1;
-        while (d < 0) d += 2 * M_PI;
+        while (d < 0) d += 2 * std::numbers::pi;
         L += D(c.r) * d;
     }
     return L;
@@ -53,7 +54,7 @@ void basics() {
     CHECK(nav.build({{{fx(0), fx(0)}, fx(2)}}, cfg));
     r = nav.findPath({fx(-6), fx(0)}, {fx(6), fx(0)});
     CHECK(r.reached && r.steps.size() == 3 && r.steps[1].circle == 0);
-    const double R = 2.5, d = 6, t = std::sqrt(d * d - R * R), arc = R * (M_PI - 2 * std::acos(R / d));
+    const double R = 2.5, d = 6, t = std::sqrt(d * d - R * R), arc = R * (std::numbers::pi - 2 * std::acos(R / d));
     CHECK(std::fabs(r.cost / 256.0 - (2 * t + arc)) < 0.05);
     CHECK(std::fabs(geomLength(nav, r) - (2 * t + arc)) < 0.01);
     CHECK(feasible(nav, r, cfg.skin));

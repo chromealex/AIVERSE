@@ -10,7 +10,7 @@
 #include <vector>
 #include "apps/battle/BattleLoad.h"
 #include "apps/battle/HeroDuel.h"
-#include "apps/battle/RtsBattle.h"
+#include "apps/battle/UnitBattle.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/DirectControl.h"
 #include "engine/net/BattleJoin.h"
@@ -409,7 +409,7 @@ static std::string duelMap() {
 }
 
 TEST(hosted_rts_topdown_battle_agrees_on_the_outcome) {
-    battle::RtsBattleOptions o;
+    battle::UnitBattleOptions o;
     o.project = std::string(AIVERSE_TEMPLATES_DIR) + "/topdown_arena";
     o.mapJson = duelMap();
     o.rulesPatch = R"({"victory": "noUnits", "fogOfWar": {"mode": "off"}, "topDown": {"respawn": 0},
@@ -417,7 +417,7 @@ TEST(hosted_rts_topdown_battle_agrees_on_the_outcome) {
     battle::BattleLoadConfig cfg;
     cfg.matches = 2; cfg.playersPerMatch = 2; cfg.seconds = 40;
     cfg.link = net::linkPreset("bad");
-    cfg.game = battle::rtsBattleGame(o);
+    cfg.game = battle::unitBattleGame(o);
     auto r = battle::runBattleLoad(cfg);
     std::printf("  %s\n", r.summary().c_str());
     CHECK(r.matches == 2 && r.finished == 2 && r.consensus == 2);
@@ -431,11 +431,11 @@ TEST(hosted_rts_topdown_battle_agrees_on_the_outcome) {
 }
 
 TEST(rts_outcome_freezes_at_the_result_tick) {
-    battle::RtsBattleOptions o;
+    battle::UnitBattleOptions o;
     o.project = std::string(AIVERSE_TEMPLATES_DIR) + "/topdown_arena";
     o.mapJson = duelMap();
     o.rulesPatch = R"({"victory": "noUnits", "topDown": {"respawn": 0}, "types": {"drone": {"health": {"max": 120, "regen": 0}}}})";
-    auto g = battle::rtsBattleGame(o);
+    auto g = battle::unitBattleGame(o);
     SimConfig sc; sc.seed = 3;
     auto sim = g->create(sc, nullptr, g->mapJson(2, 0));
     auto& m = *static_cast<game::GameCore*>(&sim->module());

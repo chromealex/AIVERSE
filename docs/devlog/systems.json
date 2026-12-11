@@ -2469,6 +2469,36 @@
           "titleEn": "Asynchronous path requests",
           "text": "Очередь запросов с приоритетами, бюджет поиска на кадр и кэш путей.",
           "textEn": "A request queue with priorities, a search budget per frame and a path cache."
+        },
+        {
+          "id": "nav-raycast-corner-exit",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "NAV raycast проходит через углы прямоугольников",
+          "titleEn": "NAV raycast passes rectangle corners",
+          "text": "Mesh::raycast округлял точку, где луч покидает прямоугольник. Если луч проходил точно через угол прямоугольника, округлённая точка могла оказаться на несколько единиц младшего разряда за концом портала, и луч останавливался, хотя путь лежит на навмеше. Теперь точка выхода прижимается к стороне, через которую луч выходит (CPU и GPU-версия). nav_corridor брал случайную стартовую точку в порядке, зависящем от компилятора; теперь порядок фиксирован.",
+          "textEn": "Mesh::raycast rounds the point where the walk leaves a rectangle. When a ray passes exactly through a rectangle corner, the rounded point could lie a few raw units past the portal end, and the walk stopped there although the ray stays on the mesh. The exit point is now clamped to the side it leaves through (CPU and GPU twin). nav_corridor drew its random start point in a compiler-dependent order; the order is now fixed."
+        },
+        {
+          "id": "nav-werror-vialink",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "NAV снова собирается с -Werror в gcc и clang",
+          "titleEn": "NAV builds again with gcc and clang -Werror",
+          "text": "BidirectionalSearch.h создавал BidirectionalPath без нового поля viaLink, а nav_search.cpp считал счётчик, который нигде не выводился. С -Werror задачи CI для Linux и MinGW падали на тестах NAV; оба места исправлены.",
+          "textEn": "BidirectionalSearch.h built a BidirectionalPath without the new viaLink member, and nav_search.cpp kept a counter it never printed. With -Werror the Linux and MinGW CI jobs failed on the NAV tests; both are fixed."
+        },
+        {
+          "id": "nav-circles-msvc-pi",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Тест NAV circles собирается в MSVC",
+          "titleEn": "NAV circles test builds with MSVC",
+          "text": "tests/libraries/nav_circles.cpp использовал M_PI, который MSVC определяет только с _USE_MATH_DEFINES, поэтому сборка Windows MSVC останавливалась на aiverse_nav_circles_tests. Теперь тест использует std::numbers::pi.",
+          "textEn": "tests/libraries/nav_circles.cpp used M_PI, which MSVC defines only with _USE_MATH_DEFINES, so the Windows MSVC build stopped at aiverse_nav_circles_tests. The test now uses std::numbers::pi."
         }
       ]
     },
@@ -2511,6 +2541,16 @@
           "text": "Метки, браслеты, датчики и шлюзы любых производителей подключаются через профили JSON: стандартные форматы iBeacon, Eddystone и BTHome встроены, комната устройства определяется по силе сигнала с защитой от дрожания.",
           "textEn": "Tags, wristbands, sensors and gateways from any vendor connect through JSON profiles: iBeacon, Eddystone and BTHome are built in, and a device's room comes from signal strength with hysteresis.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "server-dockerfile-templates",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Docker-образ сервера снова собирается",
+          "titleEn": "Server Docker image builds again",
+          "text": "apps/server/Dockerfile копировал папку templates/, которой нет в репозитории с тех пор, как образцовые игры перешли в каталог пакетов, поэтому docker build останавливался с ошибкой \"/templates\": not found. Теперь стадия сборки устанавливает skirmish и mushrooms через tools/pkg/fetch_templates.py, и образ берёт их оттуда с правами на чтение для пользователя сервера.",
+          "textEn": "apps/server/Dockerfile copied the templates/ folder, which left the repository when the sample games moved to the package catalog, so docker build stopped with \"/templates\": not found. The build stage now installs skirmish and mushrooms with tools/pkg/fetch_templates.py and the image takes them from there, readable by the server user."
         }
       ],
       "name": "Сеть и сервер",
@@ -3226,7 +3266,8 @@
         "caption": "Запечённый свет: отражения на стенах и земле",
         "captionEn": "Baked light: bounces on the walls and the ground",
         "approved": false
-      }
+      },
+      "roadmap": []
     },
     {
       "id": "world",
@@ -3809,7 +3850,8 @@
         "Make a Minecraft-like game on the ready module and the voxel_sandbox template.",
         "Dig and build in a networked game.",
         "Save big mutable worlds by region."
-      ]
+      ],
+      "roadmap": []
     },
     {
       "id": "inputflow",
@@ -3969,7 +4011,8 @@
         "caption": "HUD шаблона «Грибная битва»: счёт, таймер, миникарта и кнопки на RmlUi",
         "captionEn": "The HUD of the Mushroom Battle template: score, timer, minimap and buttons in RmlUi",
         "approved": false
-      }
+      },
+      "roadmap": []
     },
     {
       "id": "audio",
@@ -4023,7 +4066,8 @@
         "Give a game sound with one audio.json file.",
         "Make music that builds up with the battle.",
         "Shrink the build with per-platform compression."
-      ]
+      ],
+      "roadmap": []
     },
     {
       "id": "studio",
@@ -4387,6 +4431,16 @@
           "titleEn": "Update Windows project file labels",
           "text": "Проводник Windows показывает тип файла проекта и приложение, которое его зарегистрировало.",
           "textEn": "Windows Explorer shows the project file type and the application that registered it."
+        },
+        {
+          "id": "studio-windows-early-close-exit",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Закрытие Studio до готовности WebView2 завершается с кодом 0",
+          "titleEn": "Closing Studio before WebView2 is ready exits with code 0",
+          "text": "Если закрыть окно Studio на Windows до готовности WebView2, процесс писал в журнал ошибку создания WebView2 и завершался с кодом 1. Теперь такое закрытие считается обычным: без ошибки в журнале, код выхода 0.",
+          "textEn": "Closing the Studio window on Windows before WebView2 was ready logged a WebView2 creation error and exited with code 1. Such a close now counts as a normal close: no error in the log, exit code 0."
         },
         {
           "status": "in-progress",
@@ -4869,6 +4923,16 @@
           "textEn": "aiversebuild built a Windows game one file at a time (one cl.exe). Now MultiToolTask, -j and a memory-based cl.exe cap; no MSBuild worker nodes stay after the build. The same in build.bat."
         },
         {
+          "id": "windows-build-pdb-server-idle",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: сервер PDB не остаётся после сборки",
+          "titleEn": "Windows build: the PDB server does not linger after the build",
+          "text": "Debug-сборка игры под Windows запускает сервер PDB mspdbsrv.exe, который оставался ещё 10 минут после сборки и занимал около 290 МБ памяти. Теперь aiversebuild и build.bat задают ему выход через 30 секунд простоя.",
+          "textEn": "A Debug Windows game build starts the PDB server mspdbsrv.exe, which stayed for 10 minutes after the build and held about 290 MB of memory. aiversebuild and build.bat now make it exit after 30 idle seconds."
+        },
+        {
           "id": "windows-output-runtime-only",
           "status": "done",
           "date": "2026-12-10",
@@ -4947,6 +5011,26 @@
           "titleEn": "Unity VFX importer tests run on Windows",
           "text": "Проверка python3 в двух тестах импорта Unity VFX перенаправляла вывод в /dev/null; под cmd.exe такого пути нет, проверка не проходила, и оба теста пропускались на Windows. Новая функция havePython38() в tests/UnitTestsFiles.h использует NUL на Windows и /dev/null на других системах.",
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
+        },
+        {
+          "id": "no-genre-unit-battle",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Без жанров H4c-2: UnitBattle, тесты unit_*, пресеты ботов, свет проекта персонажей",
+          "titleEn": "No-genre H4c-2: UnitBattle, unit_* tests, bot presets, actor-project lighting",
+          "text": "apps/battle/RtsBattle стал UnitBattle (библиотека aiverse_battle_units), EditorGenreUi.h — EditorEngineText.h, StudioFpsLighting* — StudioActorLighting*. Тесты rts_* стали unit_*, enhanced_rts_input — enhanced_units_input, bots/fps_tests — combatant_tests. Пресеты ботов fps-* и rts-* стали combatant-* и commander-*.",
+          "textEn": "apps/battle/RtsBattle became UnitBattle (library aiverse_battle_units), EditorGenreUi.h became EditorEngineText.h, StudioFpsLighting* became StudioActorLighting*. Tests rts_* became unit_*, enhanced_rts_input became enhanced_units_input, bots/fps_tests became combatant_tests. Bot presets fps-* and rts-* became combatant-* and commander-*."
+        },
+        {
+          "id": "no-genre-actor-target",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Без жанров H4c-1: цель сборки aiverse_actor, папки apps/tests/examples actor",
+          "titleEn": "No-genre H4c-1: aiverse_actor build target, actor app/test/example folders",
+          "text": "Библиотека персонажей собирается как aiverse_actor (старые имена aiverse_fps и AIVERSE::fps остаются псевдонимами). apps/fps, tests/fps, examples/fps переименованы в actor; сервер aiverse_actor_server, тесты actor, actor_transport, actor_animation_actions; боты AIVERSE::combatant_bots.",
+          "textEn": "The character library builds as aiverse_actor (aiverse_fps and AIVERSE::fps stay as aliases). apps/fps, tests/fps and examples/fps became actor; server aiverse_actor_server, CTest actor, actor_transport, actor_animation_actions; bots AIVERSE::combatant_bots."
         },
         {
           "id": "input-contexts-firer",
@@ -5529,7 +5613,8 @@
         "Assemble the meta of a mobile game from ready blocks.",
         "Run scheduled events without a client update.",
         "Connect your own backend to ready logic."
-      ]
+      ],
+      "roadmap": []
     },
     {
       "id": "render",
