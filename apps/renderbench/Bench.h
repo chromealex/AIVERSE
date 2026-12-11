@@ -2439,6 +2439,9 @@ struct Bench {
                 Json detail=Json::array();
                 for(auto n:tiers)detail.push(Json::number(int64_t(n)));
                 r.set("macroDetailDraws",detail); // base, macro1, macro2, macro3
+                Json refusals=Json::object();
+                for(const auto& [why,n]:renderer.macroRefusals())refusals.set(why,Json::number(int64_t(n)));
+                r.set("macroRefusals",refusals);
                 Json thin=Json::array(),granular=Json::array(),windTiers=Json::array();
                 for(auto n:renderer.macroThinDetailDraws())thin.push(Json::number(int64_t(n)));
                 for(auto n:renderer.macroGranularDetailDraws())granular.push(Json::number(int64_t(n)));

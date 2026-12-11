@@ -663,6 +663,21 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Initial fused colour route: existing UVs and PBR lighting. It does NOT
     // change source geometry, point coverage or depth. U6 is free only in
     // these permutations; all other paths retain their original material.
+    // Diagnostic: first reason an authored MACRO material stays at base in
+    // the main pass. Counts only; never changes the route.
+    if(allowMacroAppearance&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&
+       it.mat->macro.mode!=macro::MaterialMode::Off){
+        const char* why=aoReplayExecuting_?"aoReplay":drawCallDebug_||studioDebugMode_?"debugView":
+            !normalMap?"noNormalMap":mask?"alphaMask":blend?"blend":lodFade?"lodFade":
+            (gpuInstances&&!macroGpuIcbMaterialEligible(it))?"gpuInstances":it.paletteMaterials?"palette":
+            (skinned||baked||morph)?"animated":it.vertexOverride.valid()?"vertexOverride":
+            (candidateGraph&&!macroWindCompatible)?"graph":availableVirtual?"virtualTexture":
+            !macroGiCompatible?"dynamicGi":environment?"environment":(materialCapture&&!checkedMacro)?"materialCapture":
+            !macroSubsurfaceCompatible?"subsurface":it.mat->shading!=ShadingModel::Pbr?"shading":
+            (it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent)?"transparent":
+            !resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid()?"normalTexture":nullptr;
+        if(why)++macroRefusals_[why];
+    }
     const bool macroEligible=allowMacroAppearance && !aoReplayExecuting_ && phase==1 &&
         geometryMainView_&&(!auxiliaryModelPass_||checkedMacro)&&!drawCallDebug_&&studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&
@@ -708,6 +723,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
     uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
         (colourAllowed&&macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
+    if(macroEligible&&!macroAppearance&&!tileReplay&&geometryMainView_&&!auxiliaryModelPass_)
+        ++macroRefusals_[!colourAllowed?"screenDetail":!macro::appearanceEnabled(it.mat->macro)?"appearanceDisabled":"other"];
     if(checkedMacro&&(!macroDepthEligible||macroAppearance!=uint8_t(forcedMacroMode)||
        graph||dynamicGi||it.particleSide||subsurfaceShaderActive(*it.mat)||it.mat->doubleSided||it.mat->coverageFringe))return {};
     if(tileReplay){
