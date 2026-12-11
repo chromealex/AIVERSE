@@ -1000,7 +1000,13 @@ struct Fixture {
         auto settleCombined=[&](float weight,float bone,bool reference){
             for(int i=0;i<90;++i){
                 auto s=submit(weight,bone,reference?weight:1.f,reference,true,true,false);complete();
-                if(s.ready&&s.pages.depth.pagesRendered==0)return s;
+                // The spot's local VSM fills its pages over several frames
+                // (32 jobs a frame) after the sun converges; pixels change
+                // until it stops rendering too.
+                const auto* localPages=renderer.localVsmCasterPages();
+                const bool localSettled=!local||(localPages&&localPages->stats().complete&&
+                    localPages->stats().depth.pagesRendered==0&&localPages->stats().depth.pendingPages==0);
+                if(s.ready&&s.pages.depth.pagesRendered==0&&localSettled)return s;
             }
             throw std::runtime_error("combined VIVID VSM did not converge");
         };
