@@ -1311,6 +1311,13 @@ struct Bench {
             renderer.setSunShadowCascadeRefresh(int(refresh));
             if(!renderer.setSunShadowCascade(float(radius),int(size)))
                 std::fprintf(stderr,"[bench] sun shadow cascade unavailable on this device\n");}
+        // A MACRO local sun map covers only metres around the subject. Without
+        // a far cascade every receiver outside it was shaded as fully lit, so
+        // supply a fallback cascade unless the look authors its own.
+        else if(macroShadowRadius>0.f&&options.profile!="low"&&!view.has("sunShadowCascade")){
+            const float radius=std::max(macroShadowRadius*8.f,24.f);
+            if(renderer.setSunShadowCascade(radius,4096))report.set("macroShadowFallbackCascade",Json::number(double(radius)));
+            else std::fprintf(stderr,"[bench] MACRO fallback sun cascade unavailable on this device\n");}
         PrismaSettings s;s.hdr=options.profile=="low"?HdrMode::Off:HdrMode::On;
         if(options.profile=="hdr"||options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25},{"type":"fxaa"}]})"),Json());
         if(options.profile=="full")s=parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"bloom","threshold":1.5,"intensity":0.25}]})"),Json());
@@ -1865,13 +1872,22 @@ struct Bench {
             const float reach=detailRadius*(macroShadowActiveRadius==detailRadius?.68f:.46f);
             const auto forward=normalize(camera.target-eye);
             bool groundClose=forward.y<0.f&&!reviewFly.terrain.triangles.empty();
+            // Ground footprint actually seen: eye plus the four corner hits.
+            // The local map must contain all of it; a receiver outside the
+            // near map is otherwise shaded as fully lit (hard bright
+            // parallelograms where the map square meets the ground).
+            float3 footLo=eye,footHi=eye;
             if(groundClose){
                 const auto right=normalize(cross(forward,float3{0,1,0}));
                 const auto up=cross(right,forward);
                 const float sy=std::tan(camera.fovY*.5f),sx=sy*float(width)/float(height);
                 for(float x:{-sx,sx})for(float y:{-sy,sy}){
                     const auto ray=normalize(forward+right*x+up*y);
-                    if(reviewFly.terrain.distance(eye,ray,reach)>=reach)groundClose=false;
+                    const float d=reviewFly.terrain.distance(eye,ray,reach);
+                    if(d>=reach){groundClose=false;continue;}
+                    const auto p=eye+ray*d;
+                    footLo={std::min(footLo.x,p.x),std::min(footLo.y,p.y),std::min(footLo.z,p.z)};
+                    footHi={std::max(footHi.x,p.x),std::max(footHi.y,p.y),std::max(footHi.z,p.z)};
                 }
             }
             const float surfaceRadius=macroShadowMinRadius*.4f;
@@ -1880,16 +1896,23 @@ struct Bench {
                 reviewShadowSurfaces.distance(eye,forward,surfaceReach);
             const bool objectClose=!groundClose&&hit<surfaceReach;
             const bool local=groundClose||objectClose;
-            const auto anchor=objectClose?eye+forward*hit:eye;
-            const float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
+            const float footHalf=std::max({footHi.x-footLo.x,footHi.y-footLo.y,footHi.z-footLo.z})*.5f;
+            const auto anchor=objectClose?eye+forward*hit:groundClose?(footLo+footHi)*.5f:eye;
+            float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
                 altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
+            // Quantize the enlarged radius so it stays stable between frames.
+            if(groundClose&&footHalf*1.25f>r)r=std::min(macroShadowMinRadius,detailRadius*std::ceil(footHalf*1.25f/detailRadius));
+            const auto outside=[&](float3 p){return std::abs(p.x-macroShadowAnchor.x)>r*.95f||
+                std::abs(p.z-macroShadowAnchor.z)>r*.95f||std::abs(p.y-macroShadowAnchor.y)>r*.95f;};
+            const bool footprintEscaped=groundClose&&macroShadowAnchored&&(outside(footLo)||outside(footHi)||
+                outside({footLo.x,footLo.y,footHi.z})||outside({footHi.x,footLo.y,footLo.z}));
             // A dolly can cross several shadow cells while the subject stays
             // still. Hold the map on the subject for this shot only.
             if(macroShadowSubjectSet && !options.walk && !local){
                 macroShadowAnchor=macroShadowSubject;
                 macroShadowActiveRadius=r;
                 macroShadowAnchored=false;
-            }else if(!macroShadowAnchored||macroShadowActiveRadius!=r||
+            }else if(!macroShadowAnchored||macroShadowActiveRadius!=r||footprintEscaped||
                 std::abs(anchor.x-macroShadowAnchor.x)>r*.45f||
                 std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||(local&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
                 const float step=r*.25f;
