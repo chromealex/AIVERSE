@@ -262,6 +262,22 @@ inline bool once(std::string& s,std::string_view from,std::string_view to){
     if(pos==std::string::npos||s.find(from,pos+from.size())!=std::string::npos)return false;
     s.replace(pos,from.size(),to);return true;
 }
+// Exactly one model sun-shadow call, at the ordinary or MACRO-refined
+// receiver position, becomes the VSM call with the same arguments.
+inline bool onceModelShadowCall(std::string& s,bool metal){
+    const char* positions[]={metal?"in.wpos":"v_wpos","macroHit.position"};
+    std::string found,to;size_t count=0;
+    for(const char* position:positions)for(const char* displaced:{"false","true"}){
+        const std::string args=metal?
+            std::string("f, ")+position+", shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, "+displaced+", thin > 0.0f":
+            std::string(position)+", shadowNormal, m_emissive.w, "+displaced+", thin > 0.0";
+        const std::string from="shadowCascadeAt("+args+")";
+        for(size_t pos=s.find(from);pos!=std::string::npos;pos=s.find(from,pos+from.size())){
+            ++count;found=from;to="sunVsmCascadeAt("+args+(metal?", tex25, tex26)":")");
+        }
+    }
+    return count==1&&once(s,found,to);
+}
 inline bool extendFrame(std::string& s,bool model,bool metal){
     const std::string far=metal?"float4 sunFar; };":"vec4 u_sunFar; };";
     const std::string base=metal?"float4 sunFar; float4 vsmProbePadding[25]; SunVsmSampleU vsm; };":
@@ -329,10 +345,10 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
         "                        texture2d_array<float,access::read> tex26 [[texture(26)]]";
     if(!once(m,"depth2d<float> tex24 [[texture(24)]]",nativeArgs))return false;
     if(model){
-        if(!once(g,"shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0)",
-            "sunVsmCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0)")||
-           !once(m,"shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f)",
-            "sunVsmCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f, tex25, tex26)"))return false;
+        // MACRO appearance/relief variants move the receiver to the refined
+        // hit (macroHit.position) and analytic grains mark a displaced plane;
+        // sunVsmCascadeAt keeps the conventional result for displaced planes.
+        if(!onceModelShadowCall(g,false)||!onceModelShadowCall(m,true))return false;
     }else{
         // Two branches of the lit mesh (mobile single-compare is never
         // admitted by the host, but keep the injected source complete).

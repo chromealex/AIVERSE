@@ -782,7 +782,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
        !vsmGeometry||(it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||
        it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||materialPalette||materialCapture||gbufferMrt||
-       aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
+       aoReplayExecuting_||it.gi||vtSampling||subsurface||(macroAppearance&&localSurfaceReceiver)||
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
@@ -4782,8 +4782,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     const bool residentReceiver=exactResidentReceiver||coarseResidentReceiver;
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
+    // Ordinary main-pass MACRO appearance/relief receivers are admitted: the
+    // injector rewrites their refined-position shadow call. Tile replay,
+    // checked receivers, surface rays and slabs keep the conventional map.
     if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
-       !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
+       !gpuInstances&&!instancePalette&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        (!it.model->hasPortableImageAlias()||residentReceiver)&&!it.materialRole&&!it.particleSide&&
        (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
@@ -4794,7 +4797,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto savedError=modelError_;
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
-        if(!residentReceiver&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
+        if(!residentReceiver&&!macroApplied&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
             const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
             if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
@@ -4805,9 +4808,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
         if(!virtualReceiver){
-            const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
+            // Same MACRO mode as the ordinary pipeline, or no VSM at all.
+            uint8_t vsmMacro=0;
+            const auto candidate=modelPipeline(it,phase,instanced,false,false,macroApplied!=0,&vsmMacro,analyticBatch,
                 0,-1,screenDetail,nullptr,{},false,true);
-            if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
+            if(candidate.valid()&&vsmMacro==macroApplied&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
                 ph=candidate;virtualReceiver=true;
             }else{
                 ++sunVsmLightingStats_.pipelineFallbacks;
