@@ -1,5 +1,5 @@
 // Opt-in local shadow bank raster owner. The host supplies a complete,
-// immutable caster roster and a checked depth encoder; no camera/genre
+// immutable caster roster and a checked depth encoder; no camera/game
 // dependency, no second allocator and no hidden scene traversal.
 #pragma once
 #include "VirtualShadowLocalProjection.h"
