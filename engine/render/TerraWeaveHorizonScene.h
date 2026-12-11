@@ -825,7 +825,7 @@ public:
             if(!catalog.plan(sourceRevision_,rebase,std::span<const uint64_t>{},envelope,omitted))return false;
             receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
                 sourceRevision_,model_->geometryRevision,model_->materialRevision,
-                lumaPresentationRevision_,origin,{},std::move(omitted),true};
+                lumaPresentationRevision_,origin,{},std::move(omitted),true,false,{}};
             return true;
         }
         if(!sunVsmResidentCasterBounds(origin,actual)||
@@ -836,7 +836,7 @@ public:
             return false;
         receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
             sourceRevision_,model_->geometryRevision,model_->materialRevision,
-            lumaPresentationRevision_,origin,actual,std::move(omitted)};
+            lumaPresentationRevision_,origin,actual,std::move(omitted),false,false,{}};
         return true;
     }
     // The WorldScene supplies potential bounds from its coherent immutable

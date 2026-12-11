@@ -209,6 +209,14 @@ int aiverseMain(int argc, char** argv) {
             if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { cfg.width = w; cfg.height = h; sizeFromArgs = true; }
         }
         if (a == "--map" && i + 1 < argc) autostartMap = size_t(std::stoul(argv[++i]));
+        // --shader-warmup all|visible|after-first-frame (web URL ?shader-warmup=visible): overrides the build option
+        if (a == "--shader-warmup" && i + 1 < argc) {
+#ifdef _WIN32
+            _putenv_s("AIVERSE_SHADER_WARMUP", argv[++i]);
+#else
+            setenv("AIVERSE_SHADER_WARMUP", argv[++i], 1);
+#endif
+        }
         // --gfx vulkan|gl: RHI backend on Windows, Linux, Android (game.json "graphics", GraphicsSettings.h)
         if (a == "--gfx" && i + 1 < argc) cfg.graphics = argv[++i];
     }

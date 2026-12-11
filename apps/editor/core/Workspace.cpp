@@ -2126,12 +2126,18 @@ void Workspace::registerCoreOps() {
     // ---------------------------------------------------------------- build
     add("build_start", "Package the open game for a platform in the background: macos, ios, android, web, windows, linux, all. Poll build_status. "
         "A missing toolchain ends the build with exit code 3 and a log line AIVERSE_MISSING_TOOLCHAIN <target>: <ids> (toolchain_check / toolchain_install).",
-        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "markup": {"type": "boolean", "description": "Debug build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); refused for Release"}}, "required": ["target"]})",
+        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "markup": {"type": "boolean", "description": "Debug build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); refused for Release"}, "shaderWarmup": {"type": "string", "enum": ["all", "visible", "after-first-frame"], "description": "web only: which model shaders link before the first map frame in browsers without KHR_parallel_shader_compile (Android Chrome); overrides game.json packaging.targets.web.shaderWarmup (default all)"}}, "required": ["target"]})",
         [this](const Json& p) {
             const bool markup = p.getBool("markup");
             if (markup && ps(p, "config", "Debug") != "Debug") throw std::runtime_error("markup: MARKUP is Debug-only, never in Release");
             std::string extra = p.getBool("installMissing") ? "--install-missing" : "";
             if (markup) extra += std::string(extra.empty() ? "" : " ") + "--markup";
+            if (p.has("shaderWarmup")) {
+                const std::string w = ps(p, "shaderWarmup");
+                if (w != "all" && w != "visible" && w != "after-first-frame")
+                    throw std::runtime_error("shaderWarmup: expected all, visible or after-first-frame");
+                extra += std::string(extra.empty() ? "" : " ") + "--shader-warmup " + w;
+            }
             startBuild(ps(p, "target"), markup ? "Debug" : ps(p, "config", "Release"), extra);
             Json r = ok();
             r.set("summary", str("Сборка " + ps(p, "target") + " запущена"));

@@ -1196,8 +1196,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if(r3d_->pendingTargetRetirements()!=0)
         r3d_->collectRetiredTargets();
     // Sliced Web loading polls inside its own one-link scope below.
-    if(r3d_->hasPendingModelPipelineJobs()&&!(mapLoading_&&dev.needsSlicedLoadingShaderWarmup()))
+    if(r3d_->hasPendingModelPipelineJobs()&&!(mapLoading_&&dev.needsSlicedLoadingShaderWarmup())&&
+       !(postLoadWarming_||!postLoadWarmTypes_.empty()))
         r3d_->pollPendingModelPipelineJobs();
+    framePostLoadWarm(dev); // budgeted: one program link per frame
     if(inMatch()&&view_->automaticGraphImageCollectionEnabled()&&!runtimeTextureTask_
 #if !defined(NDEBUG)
        &&!livePatchAppearanceActive_

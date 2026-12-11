@@ -4903,6 +4903,16 @@
           "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying. First layer: an encrypted codec in the .rpak container — assets are sealed at pack time (XChaCha20-Poly1305) and decrypted into memory on demand; the pack stores no key. Off by default."
         },
         {
+          "id": "client-markup-camera-release",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Клиент снова собирается в Release: камера MARKUP только в Debug",
+          "titleEn": "The game client builds in Release again: MARKUP camera hooks are Debug-only",
+          "text": "Клиент снова собирается в Release: камера MARKUP только в Debug.",
+          "textEn": "The three MARKUP camera methods of GameClient are declared only in Debug builds; their definitions are now under the same `#if !defined(NDEBUG)`, so Release clients compile again on every platform."
+        },
+        {
           "id": "msvc-interest-iterator",
           "status": "done",
           "date": "2026-12-10",
@@ -5597,6 +5607,16 @@
           "titleEn": "Less memory to compile the engine",
           "text": "Тяжёлые части клиента и игрового вида больше не тянутся в каждый файл через заголовки, а отладочная информация в тестовых сборках по умолчанию только построчная. На Mac в отладочной сборке 72 затронутых файла требуют на 28% меньше пиковой памяти (135 → 98 ГиБ в сумме) и на 37% меньше времени процессора; часть файлов клиента требует 1,0 ГиБ вместо 2,9, остальные 1,6–1,9 ГиБ. Число параллельных задач не ограничивается. Полный прогон тестов на Mac проходит.",
           "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. The full Mac test run passes."
+        },
+        {
+          "id": "web-shader-warmup-option",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Web: выбор, какие шейдеры линковать до первого кадра",
+          "titleEn": "Web: build option for which shaders link before the first frame",
+          "text": "Опция сборки packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup и build_start shaderWarmup. В браузерах без KHR_parallel_shader_compile (Android Chrome) модели вне выбранного набора линкуются после первого кадра по одной программе за кадр (issue #427).",
+          "textEn": "Build option packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup and build_start shaderWarmup. In browsers without KHR_parallel_shader_compile (Android Chrome) models outside the chosen set link after the first frame, one program per frame (issue #427)."
         }
       ]
     },

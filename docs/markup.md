@@ -336,3 +336,7 @@ The standalone overlay has a **Camera** action (a move icon on narrow screens). 
 `Authority::cameraSnapshot` returns a restorer. The first camera visit stores the camera from before MARKUP; leaving MARKUP restores it before the match resumes, so after Resume the camera is exactly where it was. Camera mode is offered only for the flat top-down camera (not planet, direct control or campaign camera), outside clip browsing and refresh, and in bridge builds only with no LivePatch session or local proposal.
 
 Verified on Linux (Debug, software Vulkan, Xvfb): desktop 1280x760 drag and wheel zoom, capture at the unchanged tick, a mark on the new frame, camera identical after Close & resume; Back keeps the frame and marks; phone portrait 430x900 one-finger drag and capture. Bridge-enabled `main.cpp` passes `-fsyntax-only`. Pinch on a real device, Mac/Metal and Android were not run.
+
+## Touch entry button
+
+On touch devices a Debug build shows a translucent round glass button with a pencil on the right edge, a little above the middle of the screen (clear of top HUD buttons, inside safe-area insets). Tapping it pauses the game and opens MARKUP; F9 does the same on desktop. Release builds never show it.

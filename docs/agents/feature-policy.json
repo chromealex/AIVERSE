@@ -12,6 +12,7 @@
         "engine/pack/Pack.h"
       ]
     },
+    "client-markup-camera-release": {"requires": [], "roadmap": {"system": "build", "id": "client-markup-camera-release"}, "api_paths": []},
     "virtual-sun-shadow-maps": {
       "requires": [],
       "roadmap": {
@@ -2489,6 +2490,14 @@
       "roadmap": {
         "system": "studio",
         "id": "studio-close-during-build"
+      },
+      "api_paths": []
+    },
+    "web-shader-warmup-option": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-shader-warmup-option"
       },
       "api_paths": []
     }

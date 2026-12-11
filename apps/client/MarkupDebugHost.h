@@ -393,9 +393,11 @@ private:
             !std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
     }
     static markup::ViewRect touchButtonRect() {
+        // Right edge, a little above the middle: clear of the game's top HUD (menu buttons).
         const auto insets=platform::safeAreaInsets();
-        return {std::max(0.f,platform::windowWidth()-insets.right-120.f),
-                insets.top+8.f,112,42};
+        const float d=48.f,top=insets.top,bottom=platform::windowHeight()-insets.bottom;
+        return {std::max(0.f,platform::windowWidth()-insets.right-d-10.f),
+                std::max(top+8.f,top+(bottom-top)*.42f-d*.5f),d,d};
     }
     static bool containsTouchButton(float x,float y) {
         return markup::imagePoint(touchButtonRect(),x,y).has_value();
@@ -407,10 +409,19 @@ private:
         const auto r=touchButtonRect();
         const ImVec2 a(float(r.x),float(r.y)),b(float(r.x+r.width),float(r.y+r.height));
         auto* dl=ImGui::GetForegroundDrawList();
-        dl->AddRectFilled(a,b,IM_COL32(32,32,36,225),6);
-        const auto size=ImGui::CalcTextSize("MARKUP");
-        dl->AddText(ImVec2(a.x+(float(r.width)-size.x)*.5f,
-                          a.y+(float(r.height)-size.y)*.5f),IM_COL32_WHITE,"MARKUP");
+        // Translucent round glass button with a pencil (Debug only); the game stays visible beneath it.
+        const ImVec2 m((a.x+b.x)*.5f,(a.y+b.y)*.5f);
+        const float R=float(r.width)*.5f,k=R*.56f;
+        dl->AddCircleFilled(m,R,IM_COL32(18,20,27,92),48);
+        dl->AddCircle(m,R-.5f,IM_COL32(255,255,255,46),48,1.f);
+        // Pencil, tip down-left: body, accent band, tip.
+        const ImVec2 u(.7071f,-.7071f),n(.7071f,.7071f);   // along the pencil / across it
+        const float w=k*.36f;
+        const auto at=[&](float along,float across){return ImVec2(m.x+u.x*along+n.x*across,m.y+u.y*along+n.y*across);};
+        const ImU32 body=IM_COL32(255,255,255,200),accent=IM_COL32(254,111,3,215);
+        dl->AddQuadFilled(at(-k*.45f,-w),at(k*.85f,-w),at(k*.85f,w),at(-k*.45f,w),body);
+        dl->AddQuadFilled(at(k*.85f,-w),at(k*1.15f,-w),at(k*1.15f,w),at(k*.85f,w),accent);
+        dl->AddTriangleFilled(at(-k*.45f,-w),at(-k*.45f,w),at(-k*1.15f,0),body);
         gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
         dev.beginPass(pass);layer_.render();dev.endPass();
     }

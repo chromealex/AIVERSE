@@ -84,6 +84,7 @@
 #include "tools/aiversebuild/ToolchainUtil.h"
 #include "tools/aiversebuild/SimModuleEvidence.h"
 #include "tools/aiversebuild/WebExceptions.h"
+#include "tools/aiversebuild/WebShaderWarmup.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -110,6 +111,7 @@ constexpr char kPathSep = ':';
 struct Options {
     fs::path project, engine, out;
     std::string target, config = "Release", team;
+    std::string shaderWarmup; // --shader-warmup: overrides packaging.targets.web.shaderWarmup
     std::string bridgeOrigin,bridgeBuild,bridgeProject; // nonsecret opt-in Debug identity
     fs::path bridgeCa;      // --bridge-ca: local bridge CA (PEM) trusted by the Android Debug variant only
     bool markup = false;    // --markup: Debug + the bridge profile written by tools/agent_bridge/run_bridge.py
@@ -1345,6 +1347,10 @@ void buildWeb(const Game& g, Options& o) {
     try { exceptionVars=aiverse::build::webExceptionCmakeVars(o.gameJson); }
     catch (const std::exception& e) { die(e.what()); }
     info("Web C++ exceptions: "+exceptionVars.substr(exceptionVars.find('=')+1));
+    std::string warmupVars;
+    try { warmupVars=aiverse::build::webShaderWarmupCmakeVars(o.gameJson,o.shaderWarmup); }
+    catch (const std::exception& e) { die(e.what()); }
+    info("Web shader warmup: "+warmupVars.substr(warmupVars.find('=')+1));
     fs::path emcmake = findEmcmake();
     fs::path out = o.out / "web", bdir = tempDir(o) / "build" / "web";
     step("Web: иконки, PWA manifest, заставка");
@@ -1354,7 +1360,7 @@ void buildWeb(const Game& g, Options& o) {
     std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
     aiverse::build::PluginSet plugins = pluginsFor(o, "web");
     std::string pvar = " -DAIVERSE_PLUGINS_FILE=" + quote(aiverse::build::writePluginsCMake(plugins, bdir / "gen"));
-    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + packVar(o) + pvar);
+    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + warmupVars + packVar(o) + pvar);
     step("Web: сборка");
     mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
     fs::create_directories(out);
@@ -1474,6 +1480,7 @@ void usage() {
                  "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH [--bridge-ca CA.pem]] (Debug only)\n"
                  "                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
+                 "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"
                  "                [--estimate]  (content pack + size-report.json per target only, for the editor)\n"
@@ -1526,6 +1533,7 @@ int main(int argc, char** argv) {
         else if (a == "--out") o.out = next();
         else if (a == "--target") o.target = next();
         else if (a == "--config") o.config = next();
+        else if (a == "--shader-warmup") o.shaderWarmup = next();
         else if (a == "--bridge-origin") o.bridgeOrigin = next();
         else if (a == "--bridge-build") o.bridgeBuild = next();
         else if (a == "--bridge-project") o.bridgeProject = next();

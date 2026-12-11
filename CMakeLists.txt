@@ -30,6 +30,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
 endif()
 project(AIVERSE VERSION 3.2.0 LANGUAGES C CXX)
 include(platform/cmake/WebExceptions.cmake)
+include(platform/cmake/WebShaderWarmup.cmake)
 if(EMSCRIPTEN AND AIVERSE_BUILD_RENDERBENCH)
     # Museum model preparation, streaming and shadow baking use native background jobs.
     add_compile_options(-pthread)

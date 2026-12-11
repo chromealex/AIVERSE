@@ -2825,7 +2825,7 @@ bool RoadView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D
         uint64_t expectedRevision,const PreparedRebuild* weatherCandidate)const{
     const RoadView* weather=weatherCandidate?weatherCandidate->staged.get():nullptr;
     if(weatherCandidate&&(!weather||weatherCandidate->replaceGeometry||
-       weatherCandidate->replaceGhost&&weather->ghostModel_))return false;
+       (weatherCandidate->replaceGhost&&weather->ghostModel_)))return false;
     if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
        !sunVsmBuildComplete_||dirty_||ghost_.on||
        (weatherCandidate&&weatherCandidate->replaceGhost?bool(weather->ghostModel_):bool(ghostModel_))||
