@@ -7085,7 +7085,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             set_source_files_properties(tests/render/nav_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             # same core sources as the Vulkan / GLES runners (aiverse_engine: Fixed, FixedMath, ...), so a new core
             # dependency of a NAV twin cannot break only the Metal build
-            target_link_libraries(aiverse_nav_gpu_metal PRIVATE aiverse_engine Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(aiverse_nav_gpu_metal PRIVATE aiverse_engine aiverse_game Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_compile_definitions(aiverse_nav_gpu_metal PRIVATE AIVERSE_NAV_GPU_MAP_GRID=1)   # map grid request batches, as on Vulkan / GLES
             add_test(NAME nav_gpu_metal COMMAND aiverse_nav_gpu_metal)
             set_tests_properties(nav_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
         endif()
