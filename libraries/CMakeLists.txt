@@ -22,7 +22,7 @@ add_library(AIVERSE::aiverse_bots ALIAS aiverse_aiverse_bots)
 target_link_libraries(aiverse_aiverse_bots INTERFACE AIVERSE::gameplay_native aiverse_game)
 add_library(aiverse_combatant_bots INTERFACE)
 add_library(AIVERSE::combatant_bots ALIAS aiverse_combatant_bots)
-add_library(AIVERSE::combatant_bots ALIAS aiverse_combatant_bots)   # old name
+add_library(AIVERSE::fps_bots ALIAS aiverse_combatant_bots)   # old name
 target_link_libraries(aiverse_combatant_bots INTERFACE AIVERSE::gameplay_native aiverse_game aiverse_actor)
 
 add_library(aiverse_navmesh_library INTERFACE)
