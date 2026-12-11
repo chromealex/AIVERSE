@@ -146,4 +146,4 @@ Traceback (most recent call last):
     directory.mkdir(parents=True, exist_ok=True)
   File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py", line 1175, in mkdir
     self._accessor.mkdir(self, mode)
-FileExistsError: [Errno 17] File exists: '/Volumes/KINGSTON/AIVERSE-builds/aiv292/scene299/oak/oak.gltf'
+FileExistsError: [Errno 17] File exists: '$BUILD_VOLUME/AIVERSE-builds/aiv292/scene299/oak/oak.gltf'

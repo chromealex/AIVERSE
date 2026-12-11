@@ -329,6 +329,6 @@ reveal volumes. Zero defaults preserve compatibility. Native fixtures now expose
 bank surfaces at low/elevated angles and A/B self-shadowing. PASS 7/7 CTests,
 GLSL/MSL, Metal/GL, full reveal exact-pixel and shadow/wind difference checks.
 See `docs/handoffs/prisma-stage-fog-billows-2026-11-20.md` for evidence/limits.
-**All future builds/caches/compiler temporary files on KINGSTON**, per user:
-`/Volumes/KINGSTON/AIVERSE-builds/physical-sky-clouds/sky`; local build/sky is only
+**All future builds/caches/compiler temporary files on BUILD_VOLUME**, per user:
+`$BUILD_VOLUME/AIVERSE-builds/physical-sky-clouds/sky`; local build/sky is only
 an alias. Internal duplicate removed after external compilation. No main merge.

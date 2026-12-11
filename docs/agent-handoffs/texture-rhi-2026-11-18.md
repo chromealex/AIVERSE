@@ -12742,7 +12742,7 @@ Vulkan/GLES/WebGL/indexed-anisotropic GPU validation from these tests.
 Code `ed1a427a61960b02a658e1c46f29dc1ac4261ee7`, branch
 `codex/texture-completion`: 18 indexed mip/anisotropic GPU color probes
 plus 136 preserved bilinear probes PASS (7.28 s) through the unified runner,
-Debug build entirely on KINGSTON. Runtime/API/save formats unchanged.
+Debug build entirely on BUILD_VOLUME. Runtime/API/save formats unchanged.
 [Exact commands, limitations and next step](texture-rhi-indexed-metal-2026-11-20.md).
 Prior focused Linux/GLES/Vulkan CI remains queued; no CI PASS claimed.
 
@@ -12751,7 +12751,7 @@ Prior focused Linux/GLES/Vulkan CI remains queued; no CI PASS claimed.
 Code `a6d32f7b8eb02302eb0242ba656c1c7b52defe8b`: 1330 low-level GPU
 color probes and six shader/packer tests pass. New indexed Renderer3D
 fixture fails because unsupported ICB submission is attempted every frame;
-pixels still match direct rendering. Full build is in progress on KINGSTON.
+pixels still match direct rendering. Full build is in progress on BUILD_VOLUME.
 [Failure evidence and exact next action](texture-rhi-final-gates-2026-11-20.md).
 
 ## 2026-11-20 — indexed VT early admission fix
@@ -12768,7 +12768,7 @@ Runtime code `b17dba1a02066fd23d9764a5e07fbc16b9e27e63`: full Debug
 editor/test build and **300/300 registered CTests PASS**, 0 skipped/failures,
 949.78 s, including all eight serial Metal texture tests and 1330 canonical
 GPU color probes. Indexed ICB admission bug fixed; legacy ICB remains intact.
-All local build/cache/report output is on KINGSTON. PR #96 targets main.
+All local build/cache/report output is on BUILD_VOLUME. PR #96 targets main.
 [Final evidence, hashes and external CI/release boundary](texture-rhi-indexed-admission-fix-2026-11-20.md).
 Cross-backend runtime CI remains queued; Windows/macOS republish is due
 from the integrator per AGENTS §8. No unsupported parity/performance claims.

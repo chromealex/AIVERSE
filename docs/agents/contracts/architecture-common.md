@@ -243,7 +243,7 @@ the *engine* add mechanics generically — never a special case for one game.
   Even the engine's own sample games are template packages in AIVERSE-PACKAGES (see §4 for how
   tests get them); only small test fixtures live in `tests/` (e.g. `tests/checksums/games`). A game lives in its own folder with its
   own git repository outside the engine checkout (the owner's projects: on the external drive,
-  e.g. `/Volumes/KINGSTON/<Project>/games/<game>`); scratch and test games go next to it, not here.
+  e.g. `$BUILD_VOLUME/<Project>/games/<game>`); scratch and test games go next to it, not here.
 - Game-specific code lives only in the game project: C++ in `<project>/native/` as native modules
   (`docs/native-modules.md`, `aiverse_native_module`, rules.json `nativeModules`,
   `aiverse_native_use_meta` for a meta backend), platform SDKs as plugins (`docs/plugins.md`).

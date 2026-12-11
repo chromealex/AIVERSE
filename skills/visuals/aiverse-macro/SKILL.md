@@ -513,7 +513,7 @@ and host timing acceptance remain pending.
 ### Stage 18A — strict focused acceptance
 
 Run python3 tools/macro/acceptance.py from a clean checkout with mounted
-KINGSTON (default macOS build path) or provide an external build path.
+BUILD_VOLUME (default macOS build path) or provide an external build path.
 Default macOS run includes Studio and Metal; select --backend vulkan
 or cpu, --no-studio when appropriate. Each run records separate compile,
 CTest and exact JUnit evidence results. Missing, duplicate, skipped,
@@ -562,7 +562,7 @@ native PASS claim before execution.
 
 Run macro_reference, macro_material, macro_scene, macro_virtual_points, macro_screen, macro_appearance, macro_appearance_shaders, macro_analytic, macro_gpu_screen and the skill catalog check before claiming a verified CPU
 stage. Real Metal/Vulkan draws, captures, mobile/web fallback and native
-Studio/MCP integration are separate pending delivery gates. Use KINGSTON for
+Studio/MCP integration are separate pending delivery gates. Use BUILD_VOLUME for
 Mac builds. Record exact SHA, checks and limitations in a separate handoff.
 
 

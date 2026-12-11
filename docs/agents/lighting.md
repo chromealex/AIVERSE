@@ -14,7 +14,7 @@ Stage 24 adds automatic native animated snapshots. Shared pose extraction:
 Compute is bounded and fence-backed; larger scenes use explicit CPU fallback.
 Metal/desktop GL pixels and native glTF host are checked. Vulkan SPIR-V compiles;
 Vulkan/mobile GPU acceptance and production performance remain separate gates.
-All builds for this task must stay on KINGSTON, as required by the owner.
+All builds for this task must stay on BUILD_VOLUME, as required by the owner.
 
 
 ## Agent lighting/entity tools (2026-11-20)
@@ -51,7 +51,7 @@ paint/field providers. `lens_metal_frame` requires explicit
 `AIVERSE_LENS_METAL_VALIDATE=1`; a skipped test is not GPU validation.
 Preserve the native failure/retry, temporary Mesh lifetime and pixel parity
 fixtures, and record actual platform coverage in the handoff. Build/cache/log
-paths for this integration are on KINGSTON, per the user's instruction.
+paths for this integration are on BUILD_VOLUME, per the user's instruction.
 
 
 ## LENS authoring tools and engine skills

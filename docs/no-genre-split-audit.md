@@ -153,7 +153,7 @@ Moving the core into `engine/` with that code would put games into the engine. O
   commerce / careers / arsenal, encounters / progression, sensors / flow economy, map generator / city planner,
   campaign, side commander bot) - each now a move onto `engine/game` types plus ECS state, module copy deleted.
 - Then D (one simulation), E (one scene document), F (names).
-Each step: merge origin/main, KINGSTON build, CTest, template checksums, handoff, audit row, commit, push.
+Each step: merge origin/main, BUILD_VOLUME build, CTest, template checksums, handoff, audit row, commit, push.
 
 ## Stage G, one presentation (2026-11-21, owner: "fix everything")
 

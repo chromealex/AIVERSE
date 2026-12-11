@@ -106,7 +106,7 @@ renderbench recipe `"vivid"` (`apps/renderbench/VividHumans.h`, museum hall 6).
 - Imported characters (scans, wardrobes, appearance looks) use the "VIVID Appearance" window and `studio.humanAppearance*`.
 
 ## Validation
-- `ctest -R '^studio_human_(creator|appearance_session)$'` (native, Mac/KINGSTON build).
+- `ctest -R '^studio_human_(creator|appearance_session)$'` (native, Mac/BUILD_VOLUME build).
 - `cd apps/studio-web && npm run test:human && npx tsc --noEmit`.
 - After a change: `python3 tools/skills/catalog.py generate` and `python3 tools/skills/audit.py --strict`.
 

@@ -1973,7 +1973,7 @@ rejection is not an acceptable steady-state fallback. Preserve this
 guard, legacy ICB execution checks and serial native GPU tests.
 The final verifier requires an absolute `--build-root`, supports
 `--expected-ref` (default HEAD), and builds Debug. On the owner's machine
-all builds, logs, module cache and temporary fixtures belong on KINGSTON.
+all builds, logs, module cache and temporary fixtures belong on BUILD_VOLUME.
 Focused CI triggers for main as well as the historical feature branch.
 
 ## Custom texture compute (Stage 38BF, source implementation)

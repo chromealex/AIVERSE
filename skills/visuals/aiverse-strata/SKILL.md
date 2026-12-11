@@ -48,7 +48,7 @@ Use `engine/render/StrataModelAdapter.h`, `engine/render/StrataView.h`, `engine/
 
 Before batching or renderer edits read `docs/metal-batching-agent-handoff.md`. Keep experimental flags and GPU parity gates default OFF. CPU hierarchy/seam validation is distinct from backend execution, visual parity and same-scene CPU/GPU A/B/A measurements. Vulkan compile-only success is not GPU execution; unavailable runtime is SKIP, strict device acceptance must fail when unavailable.
 
-For this workspace, place builds, temporary files, caches and evidence on KINGSTON under /Volumes/KINGSTON/AIVERSE-builds. Run focused STRATA CTests and skill catalog/audit checks; run real backend fixtures only where devices are available. Report architecture, backend, skips and NOT RUN coverage explicitly. Do not infer speedups from fewer nodes, commands or copied bytes.
+For this workspace, place builds, temporary files, caches and evidence on BUILD_VOLUME under $BUILD_VOLUME/AIVERSE-builds. Run focused STRATA CTests and skill catalog/audit checks; run real backend fixtures only where devices are available. Report architecture, backend, skips and NOT RUN coverage explicitly. Do not infer speedups from fewer nodes, commands or copied bytes.
 
 ## Metal and Vulkan model LOD chains
 
