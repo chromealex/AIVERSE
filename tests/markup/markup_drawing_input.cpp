@@ -52,5 +52,15 @@ int main(){
     check(is(mouse(EventType::MouseDown,30,40),Phase::Begin,b));
     check(is(input.clear(),Phase::Cancel,b));check(!input.clear());
     check(!mouse(EventType::MouseUp,50,60));
+    // Floating controls over the frame own presses under them; strokes may pass beneath.
+    check(!input.surface(b,rect,true));
+    input.setOccluders({{10,20,30,30}});
+    check(!mouse(EventType::MouseDown,25,35));check(!mouse(EventType::MouseMove,60,70));check(!mouse(EventType::MouseUp,60,70));
+    check(!touch(EventType::TouchBegin,25,35,11));check(!touch(EventType::TouchEnd,25,35,11));
+    g=mouse(EventType::MouseDown,60,70);check(is(g,Phase::Begin,b));
+    g=mouse(EventType::MouseMove,25,35);check(is(g,Phase::Move,b));
+    check(is(mouse(EventType::MouseUp,25,35),Phase::End,b));
+    input.setOccluders({});
+    check(is(mouse(EventType::MouseDown,25,35),Phase::Begin,b));check(is(mouse(EventType::MouseUp,25,35),Phase::End,b));
     std::cout<<"MARKUP drawing input: "<<checks<<" checks passed\n";
 }

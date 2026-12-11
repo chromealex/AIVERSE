@@ -5,6 +5,7 @@
 #include "engine/platform/EnhancedInputAdapter.h"
 #include <optional>
 #include <stdexcept>
+#include <vector>
 
 namespace aiverse::client {
 namespace mdi = aiverse::lib::gameplay::inputflow;
@@ -42,6 +43,10 @@ public:
         return old;
     }
     std::optional<Gesture> clear(){return surface({}, {},false);}
+    // Floating controls drawn over the frame (window coordinates). A press that
+    // lands on one belongs to that control and never begins a stroke; a stroke
+    // already in progress may pass under them. Updating them cancels nothing.
+    void setOccluders(std::vector<markup::ViewRect> rects){occluders_=std::move(rects);}
     std::optional<Gesture> route(const Event& e) {
         using E=platform::EventType;
         if(e.type==E::FocusLost){
@@ -87,6 +92,7 @@ public:
             const bool hitMouse=mouse&&a.action=="Markup.DrawMouse";
             const bool hitTouch=touch&&a.action=="Markup.DrawTouch";
             if(!hitMouse&&!hitTouch)continue;
+            if(occluded(e.x,e.y))return {};
             if(auto p=markup::imagePoint(rect_,e.x,e.y)){
                 owner_=hitMouse?Source::Mouse:Source::Touch;last_=*p;
                 return Gesture{Phase::Begin,frame_,last_};
@@ -103,7 +109,13 @@ private:
     markup::FrameKey frame_{};
     markup::ViewRect rect_{};
     markup::Point last_{};
+    std::vector<markup::ViewRect> occluders_;
     bool focused_=true;
+    bool occluded(float x,float y)const{
+        for(const auto& r:occluders_)
+            if(x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height)return true;
+        return false;
+    }
     static bool sameRect(markup::ViewRect a,markup::ViewRect b){
         return a.x==b.x&&a.y==b.y&&a.width==b.width&&a.height==b.height;
     }
