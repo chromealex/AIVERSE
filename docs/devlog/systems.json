@@ -4949,6 +4949,26 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "rts-fps-words",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Аббревиатуры RTS, FPS, MOBA и RPG убраны из движка",
+          "titleEn": "RTS, FPS, MOBA and RPG are gone from the engine",
+          "text": "RtsBot стал CommanderBot, bots/Fps.h стал bots/Combatant.h, старые ссылки на файлы Rts*.cpp заменены текущими. Около 200 комментариев и сообщений говорят о модуле юнитов и хосте акторов вместо RTS и FPS. Страж genre_free_engine теперь ловит и эти аббревиатуры (кроме FPS в смысле кадров в секунду).",
+          "textEn": "RtsBot became CommanderBot, bots/Fps.h became bots/Combatant.h, stale Rts*.cpp file references point at current files. About 200 comments and messages say unit module and actor host instead of RTS and FPS. The genre_free_engine guard now also catches these acronyms (except FPS as frames per second)."
+        },
+        {
+          "id": "genre-word-scrub",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Слово «жанр» убрано из движка",
+          "titleEn": "The word genre is gone from the engine",
+          "text": "Около 320 комментариев и описаний в engine/ и libraries/ больше не упоминают жанры: вместо «genre-neutral» и «any genre» говорится о независимости от игры.",
+          "textEn": "About 320 comments and descriptions in engine/ and libraries/ no longer mention genres: they say game-independent instead of genre-neutral or any genre."
+        },
+        {
           "id": "ranged-bot-naming",
           "status": "in-progress",
           "date": "2026-12-11",

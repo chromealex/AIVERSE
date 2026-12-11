@@ -1,5 +1,5 @@
 #pragma once
-// FPS host simulation state on ECS (owner rule "Everything runs on ECS", AGENTS.md; design
+// Actor host simulation state on ECS (owner rule "Everything runs on ECS", AGENTS.md; design
 // docs/handoffs/no-genre-split-stage-03-design.md). There is no Actor object model any more:
 //
 // * Characters: one entity per player slot, created at setup and never destroyed. Components

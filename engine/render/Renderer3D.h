@@ -1,4 +1,4 @@
-// Forward renderer for RTS scenes: lit meshes with real-time sun shadows, plus immediate-mode
+// Forward renderer for unit scenes: lit meshes with real-time sun shadows, plus immediate-mode
 // colored lines/triangles for overlays (selection, roads, fog). Built only on the RHI, so it runs on
 // every backend unchanged.
 //
@@ -524,7 +524,7 @@ enum DrawFlags : uint32_t {
     // the light baker captures (Renderer3D::setModelCapture). Dynamic objects get light probes instead.
     kDrawStatic = 32,
     kDrawKeepShadow = 64, // preserve opaque shadow casting while the camera image fades
-    kDrawWaterSurface = 256, // opt-in NEREID water shader at arbitrary world Y; not a genre flag
+    kDrawWaterSurface = 256, // opt-in NEREID water shader at arbitrary world Y; not a game flag
     kDrawNereidCascade = 512, // opt-in vertically flowing water; never a planar reflection source
     // Ray tracing source class Foliage (grass, flowers, dense small plants): traced only with
     // Renderer3D::setRayTracingFoliage(true). No effect on rasterization.
@@ -699,7 +699,7 @@ public:
     uint64_t programRetirementOrphanBatches() const noexcept {
         return programRetirement_?programRetirement_->orphanBatches():0;
     }
-    // Optional fixed scene bounds for interior/model viewers; clear to use RTS ground fitting.
+    // Optional fixed scene bounds for interior/model viewers; clear to use unit ground fitting.
     void setShadowBounds(float3 lo, float3 hi) { shadowBoundsMin_=lo; shadowBoundsMax_=hi; hasShadowBounds_=true; }
     void clearShadowBounds() { hasShadowBounds_=false; }
     // Optional small-world directional-shadow projection. Defaults retain
@@ -1331,7 +1331,7 @@ public:
         uint32_t reactiveAnimatedDraws = 0;
         uint32_t reactiveCallbacks = 0; // invoked by the current-frame mask pass
         uint32_t reactiveCallbacksDropped = 0; // scene/post/depth or pipeline unavailable
-        uint32_t reactiveMeshDraws = 0; // includes RTS water sheets
+        uint32_t reactiveMeshDraws = 0; // includes unit water sheets
         uint32_t cutoutReactiveDraws = 0; // per-pixel alpha cutout on rigid/animated
         uint32_t dissolveReactiveDraws = 0; // current-deformed object-space discard
         uint32_t actorRevealReactiveDraws = 0; // camera-local aperture mask
@@ -2159,7 +2159,7 @@ public:
     bool staticCrossModelBatchesEnabled() const {
         return staticCrossModelBatchesEnabled_;
     }
-    // Runtime CPU MDI policies shared by every genre/host. Environment
+    // Runtime CPU MDI policies shared by every game/host. Environment
     // preserves existing defaults and flags; Enabled/Forbid affect the
     // renderer's next beginScene only, never global process settings.
     enum class CpuMdiPolicyMode : uint8_t {
@@ -2183,7 +2183,7 @@ public:
     double cpuMdiAdaptiveBudgetOverrideUs() const {
         return cpuMdiAdaptiveBudgetOverrideUs_;
     }
-    // Reusable genre-neutral context namespace: two independent camera
+    // Reusable game-independent context namespace: two independent camera
     // hosts may share a GPU geometry page yet have different CPU costs.
     // Zero preserves legacy behavior. Used only in the per-page adaptive
     // feedback key; never in a shader or actual draw command.
@@ -2213,7 +2213,7 @@ public:
         setCpuMdiAdaptiveBudgetOverrideUs(value.adaptiveBudgetUs);
         setCpuMdiAdaptiveScope(value.adaptiveScope);
     }
-    // Scoped policy override for any native render host (RTS/FPS/editor/etc).
+    // Scoped policy override for any native render host (game-module/editor/etc).
     // Snapshot only CPU batching configuration, not transient GPU/scene state.
     // Nested scopes restore in LIFO order, including on an exception or an
     // early return. The host must not outlive the referenced Renderer3D.

@@ -1,11 +1,11 @@
-// `fps.bots`: map players with "bot": true run the bots-combatant controller (libraries/.../bots/Fps.h) inside the
+// `fps.bots`: map players with "bot": true run the bots-combatant controller (libraries/.../bots/Combatant.h) inside the
 // authoritative tick instead of the reference fallback bot. Navigation: a navmesh per generated building
 // (doors, stairs, floors) plus straight steering in the open; outside a building a goal inside it is
 // replaced by its door. Goals besides fighting: the last-standing zone (inside the controller), wanted
 // loot nearby (weapons not owned, better gear, medkits / ammo), healing when hurt and out of combat.
 // Bot state is the BotMemory component (ActorState bytes, saved and hashed); meshes are derived from collision at setup.
 #include "ActorModule.h"
-#include "engine/bots/Fps.h"
+#include "engine/bots/Combatant.h"
 #include "engine/bots/Persistence.h"
 #include <algorithm>
 namespace aiverse::actor {
@@ -35,7 +35,7 @@ void ActorHost::setupBots(Simulation& sim,const Json&) {
     navigationCollisionRevision_=UINT64_MAX;
     navigationRebuilds_=0;
     if(config_.bots.isNull())return;
-    auto host=std::make_shared<BotHost>();host->config=lib::bots::fpsConfig(config_.bots);
+    auto host=std::make_shared<BotHost>();host->config=lib::bots::combatantConfig(config_.bots);
     botHost_=host;
     // Streamed collision is not yet available at setup. Defer derived mesh
     // construction until readyToStep has published all required chunks.
@@ -180,7 +180,7 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
             Input step;step.yaw=yaw;step.forward=1000;step.viewTick=now;a.input=step;a.lastInputTick=now;return true;
         }
     }
-    auto command=lib::bots::fpsCommand(sim,*this,a.slot,host.config,{},bot,objective,mesh);
+    auto command=lib::bots::combatantCommand(sim,*this,a.slot,host.config,{},bot,objective,mesh);
     if(!command)return true;   // keep the previous input this tick
     Input input;if(!decodeInput(*command,input))return true;
     // Pick up when the wanted item is in reach; heal when hurt and nobody is in sight.

@@ -1,4 +1,4 @@
-// Opt-in native model-material VT colour sampling, independent of genre.
+// Opt-in native model-material VT colour sampling, independent of the game.
 // Slots 13/14 are free ONLY for built-in non-graph material variants;
 // custom shader graphs already allocate tex13 and upwards.
 // No effect on shadow, selection, postprocess or other shader pipelines.

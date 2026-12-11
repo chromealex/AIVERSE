@@ -1,4 +1,4 @@
-// Genre-independent ECS hitscan request -> ordered resolved-hit events.
+// Game-independent ECS hitscan request -> ordered resolved-hit events.
 // Instantaneous raycasts do NOT create flying projectiles. The host supplies
 // candidate snapshots/rewind, target hitboxes and any obstruction cutoff.
 #pragma once
@@ -26,10 +26,10 @@ struct HitscanResolvedEvent {
     Fixed fraction{};
 };
 
-// A direct, synchronous policy shared by the ECS system below and genre
+// A direct, synchronous policy shared by the ECS system below and game
 // adapters that must resolve a shot *inside* their existing gameplay tick.
 // Unlike the scheduled system it preserves the selected immutable pose,
-// which FPS uses for historical head/limb hit-zone calculation.
+// which the actor host uses for historical head/limb hit-zone calculation.
 template<class Candidate>
 struct HitscanResolvedCandidate {
     const Candidate* pose=nullptr;
@@ -69,7 +69,7 @@ auto resolveHitscanIntent(const HitscanIntentComponent& intent,Entity shooter,
 // Hit callbacks run only AFTER stable ECS request traversal, not while the
 // source component pool is being updated. Preserve source dense order.
 // Host-specific rewind and instant-damage callback ordering must be validated
-// before migrating any existing genre's authoritative hit logic.
+// before migrating any existing game's authoritative hit logic.
 template<class Candidates,class Eligible,class Bounds,
          class TargetEntity,class HitSink>
 void addHitscanResolutionSystem(Simulation& sim,std::string name,
@@ -90,7 +90,7 @@ void addHitscanResolutionSystem(Simulation& sim,std::string name,
                 auto& request=requests->dataAt(i);
                 if(!request.requested)continue;
                 // Capture the accepted request before clearing the one-shot
-                // flag; the pure policy can also run synchronously in FPS.
+                // flag; the pure policy can also run synchronously in the actor host.
                 const HitscanIntentComponent shot=request;
                 request.requested=false;
                 if(shot.maximumFraction<=Fixed{} ||

@@ -1,4 +1,4 @@
-// VIVID semantic facial animation. Presentation only, no renderer/genre dependencies.
+// VIVID semantic facial animation. Presentation only, no renderer/game dependencies.
 // SPDX-License-Identifier: MIT
 #pragma once
 

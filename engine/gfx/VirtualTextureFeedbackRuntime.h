@@ -1,7 +1,7 @@
 // AIVERSE opt-in virtual texture GPU feedback runtime coordinator.
 // Requests a completed RGBA8 feedback render target through the existing
 // async Device readback contract and forwards decoded tile visibility into
-// the genre-agnostic file-backed prefetch planner. Render-thread only.
+// the game-independent file-backed prefetch planner. Render-thread only.
 #pragma once
 
 #include "VirtualTextureFeedback.h"

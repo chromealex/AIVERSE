@@ -235,7 +235,7 @@ inline void validateHorizonSettings(const HorizonSettings& s) {
 }
 
 // Opt-in quality presets retain the same two-primitive render path,
-// shared canopy atlas and genre-independent generator. Callers may override
+// shared canopy atlas and game-independent generator. Callers may override
 // individual settings after selecting a preset.
 enum class HorizonQualityPreset : uint8_t {
     Minimal, Mobile, Balanced, High
@@ -320,7 +320,7 @@ inline HorizonBudget estimateHorizonBudget(const HorizonSettings& s) {
             terrainTriangles+clusters*4,clusters};
 }
 
-// Public, genre-independent world-lattice coordinate contract. Other
+// Public, game-independent world-lattice coordinate contract. Other
 // terrain producers and offline asset bakers can sample precisely the same
 // far-grid coordinates without building a full HLOD forest atlas.
 struct HorizonTerrainLattice {

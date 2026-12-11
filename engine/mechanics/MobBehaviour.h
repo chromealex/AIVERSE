@@ -5,7 +5,7 @@
 // personal boss's hero > keep the current one within loseRange > nearest within aggroRange), flee at low HP,
 // leash return home, and swarm pressure (crowd separation + look-ahead side-stepping,
 // in fixed point). Output is a desired XZ direction (length <= 1) and a goal point: feed it to
-// the owner's steering, flow field (RTS move orders) or navmesh; this never moves bodies itself.
+// the owner's steering, flow field (unit move orders) or navmesh; this never moves bodies itself.
 #include "engine/mechanics/Telegraphs.h"
 #include "engine/core/Random.h"
 #include <algorithm>

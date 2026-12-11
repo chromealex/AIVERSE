@@ -157,7 +157,7 @@ private:
         for (const auto& e : doc_["extensionsRequired"].items())
             if (!supported.count(e.str())) fail("required extension " + e.str() + " is not supported (re-export without it" +
                 std::string(e.str() == "KHR_draco_mesh_compression" ? " or decode it offline: tools/vivid-dna-import/decompress_draco.cjs)" : ")"));
-        // optional refinements that don't change how a model reads in an RTS view (assimp's exporter
+        // optional refinements that don't change how a model reads in an unit view (assimp's exporter
         // writes the first three for every material): ignored without a warning
         static const std::set<std::string> quiet = {"KHR_materials_specular", "KHR_materials_ior", "FB_ngon_encoding",
                                                     "KHR_materials_volume", "KHR_materials_sheen", "KHR_materials_clearcoat"};
@@ -728,7 +728,7 @@ private:
         // LOD meshes are not scene nodes; inherit the base skin so they retain palettes.
         for (const auto& n : model_->nodes) if (n.mesh >= 0 && n.mesh < int(meshes.size()) && n.skin >= 0) {
             const Json& meta=meshes[size_t(n.mesh)]["extras"];
-            // Preferred genre-neutral format: extras.aiverseLods.
+            // Preferred game-independent format: extras.aiverseLods.
             // Legacy extras.rtsLods remains readable for old assets.
             const Json& levels=meta.has("aiverseLods")
                 ?meta["aiverseLods"]:meta["rtsLods"];

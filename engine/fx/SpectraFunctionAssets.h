@@ -1,6 +1,6 @@
 // SpectraFX reusable function libraries for typed graph v2.
 // A pure graph compiler remains responsible for function validation.
-// Library I/O is injected by native hosts; no filesystem, RHI or genre code.
+// Library I/O is injected by native hosts; no filesystem, RHI or game-specific code.
 #pragma once
 #include "VfxGraph.h"
 #include <cstdint>

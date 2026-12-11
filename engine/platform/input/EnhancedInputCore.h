@@ -1,5 +1,5 @@
 // Moved from libraries/include/aiverselib/gameplay/EnhancedInput.h (2026-11-21); old include still works.
-// AIVERSE Enhanced Input: presentation-side action mapping, independent of game genres.
+// AIVERSE Enhanced Input: presentation-side action mapping, independent of games.
 // See docs/enhanced-input-agent-handoff.md. No simulation or platform dependencies.
 #pragma once
 

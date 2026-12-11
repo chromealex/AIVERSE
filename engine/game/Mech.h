@@ -1,4 +1,4 @@
-// Components of the agent-mech mechanics (RtsMech*.cpp). Optional: an object carries them only when
+// Components of the agent-mech mechanics (Mech*.cpp). Optional: an object carries them only when
 // its game uses the mechanic, and they are hashed only when present.
 #pragma once
 #include <string>

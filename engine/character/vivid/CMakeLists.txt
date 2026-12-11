@@ -1,4 +1,4 @@
-# VIVID is a pure C++20 presentation module, independent of any genre and RHI.
+# VIVID is a pure C++20 presentation module, independent of any game and RHI.
 # Later render/DNA adapters link to it, not the other way round.
 add_library(aiverse_vivid STATIC Face.cpp SparseMorph.cpp FaceShapeBinding.cpp)
 add_library(AIVERSE::vivid ALIAS aiverse_vivid)
@@ -203,7 +203,7 @@ if(AIVERSE_BUILD_TESTS)
         COMMAND aiverse_vivid_human_retirement_tests)
 
     # Headless token/failure/idle actor GPU retirement test. Uses the same
-    # genre-neutral AsyncResourceRetirementQueue as the renderer.
+    # game-independent AsyncResourceRetirementQueue as the renderer.
     # GLES3/WebGL2 CPU fallback: no compute shader or frame serial required.
     add_executable(aiverse_vivid_cpu_actor_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/cpu_actor.cpp)

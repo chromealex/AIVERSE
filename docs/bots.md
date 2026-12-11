@@ -25,7 +25,7 @@ the parallel FPS engine work; pin that engine revision together with this packag
 ## Host ownership and commands
 
 Run bot controllers on the authoritative host **before** `sim.step()`. RTS bots call `sim.submit`
-internally. FPS `fpsCommand` returns an ordinary `fps::command` for the host to submit via its existing
+internally. FPS `combatantCommand` returns an ordinary `fps::command` for the host to submit via its existing
 command/network route. Do not write Actor positions, health or weapon fields to drive a bot.
 Do not run the same controller on every network client. Replay recorded commands without re-running
 host AI. Bot difficulty never changes damage, health, resource balances or weapon fire rate.
@@ -38,7 +38,7 @@ not an automatic FPS NativeModule lifecycle. Connect FPS controllers in the proj
 
 ## RTS profiles and knowledge
 
-Use `RtsBot(player, seed, settings)` with a project-owned JSON object:
+Use `CommanderBot(player, seed, settings)` with a project-owned JSON object:
 
 ```json
 {"preset":"rush","thinkTicks":6,"firstAttackArmy":4,"maxAttackArmy":16}
@@ -58,7 +58,7 @@ competitive behavior. FPS LOS/FOV guarantees below do not apply to ComputerPlaye
 command production and restoration rather than claiming human-level play or competitive strength.
 ComputerPlayer retains its existing seeded host RNG, saved by its own serializer; the adapter adds no RNG.
 
-`RtsBot::save/load` binds player, seed and exact settings JSON. Load is transactional through a
+`CommanderBot::save/load` binds player, seed and exact settings JSON. Load is transactional through a
 candidate AI object. Save/restore the simulation and every bot together. The terrain-cache snapshot
 fix preserves its saved walkability mask if a loaded bot is immediately saved before thinking.
 
@@ -73,7 +73,7 @@ and **turns** (one turn = 360 degrees). Reaction and sensor cadence therefore de
  "preferredRange":15,"retreatHealth":25,"strafe":250,"navigationBudget":2048}
 ```
 
-`fpsConfig` validates all fields. `fpsCommand(sim,module,slot,config,waypoints,state,objective,mesh)`
+`combatantConfig` validates all fields. `combatantCommand(sim,module,slot,config,waypoints,state,objective,mesh)`
 returns at most one command per increasing tick. Target selection is stable by distance then slot.
 Targets must be alive enemies within FOV/range and unobstructed by collision. Current stance height,
 weapon range and temporary blindness are read from the expanded FPS module. Lost targets retain
@@ -124,7 +124,7 @@ config.height = module.config().motor.height;
 config.stepHeight = module.config().motor.stepHeight;
 auto built = buildNavMesh(module.collision(), config);
 // Handle built.error if !built.mesh; keep the mesh immutable for this collision revision.
-auto command = fpsCommand(sim, module, slot, fpsConfig(settings), {}, botState, {}, &*built.mesh);
+auto command = combatantCommand(sim, module, slot, combatantConfig(settings), {}, botState, {}, &*built.mesh);
 if (command) sim.submit(*command);
 ```
 

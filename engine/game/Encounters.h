@@ -1,4 +1,4 @@
-// Boss encounters in the RTS simulation: rules "encounters" (docs/encounters.md, docs/game-format.md § Boss encounters).
+// Boss encounters in the unit simulation: rules "encounters" (docs/encounters.md, docs/game-format.md § Boss encounters).
 //
 // Glue between the `boss-encounters` library package (libraries/include/aiverselib/mechanics: Telegraphs, StatusEffects,
 // BossEncounter, BossSchedule, MobBehaviour) and real units: the library makes the decisions (which attack, which
@@ -8,14 +8,14 @@
 //    apply the game's own rules "statuses" (slow / root / stun / burn are ordinary statuses: mods, flags, tick damage).
 //  - bosses: unit types with phases (hp / time), patterns by range band, enrage, add waves. A boss unit of a monster
 //    player gets a brain; it walks to its target with ordinary move orders and stands still while an attack winds up.
-//  - mobs: wander / hunt / flee / return / swarm pressure per unit type; decisions become ordinary RTS orders (attack,
+//  - mobs: wander / hunt / flee / return / swarm pressure per unit type; decisions become ordinary unit orders (attack,
 //    attack-move along a shared flow field when far, move), so pathing, crowds and weapons are the engine's.
 //  - schedule: encounter windows that spawn a (personal) boss near each participant's hero, rotation, breathers.
 // Monster players are the map players with "monsters": true: the computer player leaves them alone (ComputerPlayer.cpp) and
 // this file drives their boss / mob units. Telegraph attacks themselves work for every unit.
 //
 // State: the EncounterStore world resource, present only in games with the block (rollback snapshots copy it, hashState
-// hashes it, RtsSave saves it), so other games keep their checksums and saves. Integer / Fixed maths only; every loop
+// hashes it, Save.cpp saves it), so other games keep their checksums and saves. Integer / Fixed maths only; every loop
 // runs in entity order or sorted vectors; randomness via sim.rng() in that order.
 #pragma once
 #include <cstdint>

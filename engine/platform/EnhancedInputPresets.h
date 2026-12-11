@@ -128,8 +128,8 @@ inline ecfg::Asset rtsReference() {
     for(auto& mapping:pointer.mappings) mapping.id=id++;
     result.contexts.push_back({std::move(pointer),0,true});
 
-    // Disabled in regular RTS. The client enables this context only for
-    // top-down possession, keeping every existing RTS mapping ID stable.
+    // Disabled in regular unit control. The client enables this context only for
+    // top-down possession, keeping every existing mapping ID stable.
     result.actions.push_back({"TopDownMove",ei::ValueType::Axis2D});
     result.actions.push_back({"TopDownFire",ei::ValueType::Boolean});
     result.actions.push_back({"TopDownAim",ei::ValueType::Boolean});
@@ -184,8 +184,8 @@ inline ecfg::Asset rtsReference() {
     for(auto& mapping:gestures.mappings)mapping.id=id++;
     result.contexts.push_back({std::move(gestures),0,true});
 
-    // The orbital camera and direct-control RTS hero need distinct contexts,
-    // not genre-dependent branches in the Enhanced Input core.
+    // The orbital camera and directly controlled hero need distinct contexts,
+    // not game-dependent branches in the Enhanced Input core.
     result.actions.push_back({"PlanetRotate",ei::ValueType::Axis1D});
     result.actions.push_back({"PlanetPitch",ei::ValueType::Axis1D});
     result.actions.push_back({"PlanetNextBody",ei::ValueType::Boolean});

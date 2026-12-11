@@ -379,7 +379,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
     planetSeconds_ = s.seconds;
     const float blend = std::max(planetCam_.planetBlend(), planetCam_.systemBlend());
     planetNoShadow_ = blend > 0.5f;
-    // fog of war per body: the viewer's vision of the stacked grid, faded by RtsFog and blurred over the
+    // fog of war per body: the viewer's vision of the stacked grid, faded by GameFog and blurred over the
     // cube-sphere neighbourhood (setSimWorld), then cut per body
     const PlanetWorld& Wd = planets_->world();
     planetVision_.resize(Wd.bodies.size());

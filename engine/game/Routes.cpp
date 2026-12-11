@@ -1,4 +1,4 @@
-// Authored routes, row groups and the multiscreen view of the RTS module (docs/game-format.md § Routes):
+// Authored routes, row groups and the multiscreen view of the unit module (docs/game-format.md § Routes):
 // - map "routes" replace the generated lanes: each route becomes `lanes.routes.lines` lanes between
 //   its two garrisons; pairs without a route cannot send; blockers close a route.
 // - rules "lanes.groups": sends become row groups: rows spawn as the row in front walks

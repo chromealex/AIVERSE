@@ -1,5 +1,5 @@
 // AIVERSE LENS: optional offscreen camera integration for native app clients.
-// Does not depend on FPS/RTS, platform filesystem or any gameplay scene type.
+// Does not depend on game-module, platform filesystem or any gameplay scene type.
 // The client controls the gfx frame, scene submission and GPU-idle shutdown.
 #pragma once
 #include "CameraRuntimeHost.h"

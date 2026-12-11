@@ -5090,7 +5090,7 @@ void Renderer3D::prepareGpuModelDraws() {
         !modelMultiDrawEnabled_ || !dev_ || !GpuDrawPolicy::current().available(*dev_) || !dev_->frameSerial()) return;
 
     // The original static-only GPU route was useful for validating Metal
-    // ICB but covered very few RTS objects. Rigid non-static primitives can
+    // ICB but covered very few unit objects. Rigid non-static primitives can
     // use the same code: draw records and uniforms are refreshed each frame.
     static const bool includeRigidDynamic = [] {
         const char* value = std::getenv("AIVERSE_GPU_ICB_RIGID");
@@ -7488,7 +7488,7 @@ void Renderer3D::renderModels(int phase) {
             autoCpuBatch_.observe(size_t(phase), order_.size(),
                                   autoCpuPermit, cpuMs);
             // Explicitly opt-in cost audit: record comparable wall boundaries
-            // for CPU AUTO decisions, not GPU time or FPS. Existing stage
+            // for CPU AUTO decisions, not GPU time or actor. Existing stage
             // profiling already accounts for the same passBegin boundary.
             static const bool traceAutoCosts = [] {
                 const char* flag = std::getenv("AIVERSE_BATCH_AUTO_COST_TRACE");

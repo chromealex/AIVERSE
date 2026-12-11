@@ -577,7 +577,7 @@
         "aiverse_world"
       ],
       "requiresOwner": null,
-      "source": "engine/bots/Fps.h",
+      "source": "engine/bots/Combatant.h",
       "keywords": [
         "fps",
         "bot",
@@ -598,7 +598,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": "aiverse_game",
-      "source": "libraries/include/aiverselib/bots/Rts.h",
+      "source": "libraries/include/aiverselib/bots/Commander.h",
       "keywords": [
         "rts",
         "bot",

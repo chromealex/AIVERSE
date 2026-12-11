@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace aiverse::physics {
-// Optional host/authoritative physics, independent of RTS Fixed lockstep.
+// Optional host/authoritative physics, independent of the Fixed lockstep simulation.
 // Keep one owner thread per World. Do not advance it from rendering or wall-clock decisions.
 struct Object {
     std::string id,shape;

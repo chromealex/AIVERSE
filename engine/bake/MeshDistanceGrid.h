@@ -1,4 +1,4 @@
-// Offline, genre-independent triangle mesh signed-distance baker.
+// Offline, game-independent triangle mesh signed-distance baker.
 // Distances at grid nodes are Euclidean; interpolated distances are approximate.
 // Exact-position welding handles duplicate vertices at UV/material seams.
 #pragma once

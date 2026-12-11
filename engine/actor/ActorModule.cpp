@@ -303,7 +303,7 @@ Entity ActorHost::vehicleEntity(const Simulation& sim,uint32_t id) const {
 }
 void ActorHost::spawnProjectile(Simulation& sim,Projectile projectile) {
     World& w=sim.world();
-    if(w.countExisting<Projectile>()>=kMaxProjectiles)throw std::logic_error("FPS projectile limit exceeded at spawn");
+    if(w.countExisting<Projectile>()>=kMaxProjectiles)throw std::logic_error("Actor projectile limit exceeded at spawn");
     const Entity e=w.create();w.add<Projectile>(e,std::move(projectile));
 }
 void ActorHost::spawnLoot(Simulation& sim,Loot loot) {
@@ -394,7 +394,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     setupLastStanding(sim,map);
     if(!config_.gear.empty())for(const Entity e:world.resourceConst<CharacterIndex>()->bySlot)world.add<lib::systems::GearLoadout>(e);
     setupVehicles(sim,map);
-    // Explicit, genre-independent world capability. No change in the ECS
+    // Explicit, game-independent world capability. No change in the ECS
     // schema or save checksum unless rules.regionOwnership is present.
     // World-space characters and vehicles retain their canonical positions
     // in CharacterBody/Vehicle rather than duplicating them in Transform.
@@ -579,7 +579,7 @@ void ActorHost::tick(Simulation& sim) {
         a.input.buttons&=~uint32_t(WeaponMask);
         const auto& weapon=config_.weapons[a.weaponIndex];
         const int capacity=weapon.magazine+((a.attachments[a.weaponIndex]&4)?weapon.magazine/2:0);
-        // Generic ECS hosts and the FPS host share the same reload algorithm.
+        // Generic ECS hosts and the actor host share the same reload algorithm.
         lib::mechanics::WeaponStateComponent reloadWeapon{a.ammo,a.nextFire};
         lib::mechanics::WeaponReloadComponent reloadState{a.reserve,capacity,weapon.reloadTicks,a.reloadUntil};
         lib::mechanics::stepWeaponReload(reloadWeapon,reloadState,sim.tick(),(input.buttons&Reload)!=0);
@@ -615,11 +615,11 @@ void ActorHost::tick(Simulation& sim) {
 // ---------------------------------------------------------------- checksum and save
 void ActorHost::hashState(Simulation& sim,Hasher& hash) {
     // Read-only: const World access never detaches copy-on-write snapshot pools. The byte layout is the one of
-    // the former FPS state stream (characters / projectiles / loot / vehicles in slot / id order), so match
+    // the former actor state stream (characters / projectiles / loot / vehicles in slot / id order), so match
     // checksums do not depend on the storage.
     const Simulation& view=sim;const World& w=view.world();
     const State* stored=w.resourceConst<State>();
-    if(!stored)throw std::logic_error("FPS State missing during checksum");
+    if(!stored)throw std::logic_error("Actor state missing during checksum");
     State& s=const_cast<State&>(*stored);   // Archive writes only read their arguments
     auto characters=snapshots(view);auto shots=projectiles(view);auto items=loot(view);auto cars=vehicles(view);
     hash.u64(contentHash_);
@@ -639,7 +639,7 @@ void ActorHost::hashState(Simulation& sim,Hasher& hash) {
     if(botHost_)for(const Entity e:w.resourceConst<CharacterIndex>()->bySlot)if(const auto* m=w.tryGetConst<BotMemory>(e))hash.str(m->bytes);
     if(config_.locomotion)for(const Entity e:w.resourceConst<CharacterIndex>()->bySlot)if(const auto* l=w.tryGetConst<LocomotionBody>(e))hashLocomotionBody(hash,*l);
 }
-// FPS save version 10: written from the components (characters in slot order, dynamic objects in id order,
+// Actor save version 10: written from the components (characters in slot order, dynamic objects in id order,
 // each with its entity handle); older versions are not readable. Typed vehicles write the shared VehicleDrive record
 // (engine/vehicles); maps with a race (map "race") append the shared RaceState; other maps write no race bytes.
 // Validate the content-specific invariants before a reconstructed ECS world
@@ -840,7 +840,7 @@ bool ActorHost::serializeState(Simulation& sim,Archive& archive) {
     std::sort(handles.begin(),handles.end(),[](Entity a,Entity b){return a.index<b.index;});
     if(std::adjacent_find(handles.begin(),handles.end(),[](Entity a,Entity b){return a.index==b.index;})!=handles.end())return false;
     if(archive.writing())return true;
-    // Load: replace every FPS component pool with the saved contents.
+    // Load: replace every actor component pool with the saved contents.
     world.pool<CharacterId>().clear();world.pool<CharacterBody>().clear();world.pool<CharacterHealth>().clear();
     world.pool<CharacterWeapons>().clear();world.pool<CharacterInventory>().clear();world.pool<CharacterControl>().clear();
     world.pool<CharacterAction>().clear();world.pool<CharacterMelee>().clear();world.pool<lib::systems::GearLoadout>().clear();

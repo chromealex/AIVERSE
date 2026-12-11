@@ -148,7 +148,7 @@ public:
     uint8_t cellFlags(int face, int x, int y) const;
     void setFlags(const std::vector<uint8_t>& flags) { flags_ = flags; }   // then resynthDetail over the changed cells
 
-    // Continuous maps (same tangent warp as RtsSphere, in float).
+    // Continuous maps (same tangent warp as Sphere, in float).
     render::float3 dirFromFace(int face, float a, float b) const;
     void faceFromDir(render::float3 d, int& face, float& a, float& b) const;
     // Surface along a direction (exactly the mesh triangles: diagonal (0,0)-(1,1) per cell).

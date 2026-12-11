@@ -1,4 +1,4 @@
-// TerraWeave opt-in forest scene host for every AIVERSE genre.
+// TerraWeave opt-in forest scene host for every game.
 // CPU placement streaming is deterministic and bounded. GPU upload and
 // draw submission use the existing Renderer3D/gfx::Device render thread.
 // Does not create one ECS entity per cosmetic tree or mutate game state.
@@ -337,7 +337,7 @@ public:
         return adapter_.generatedRootPrototypes();
     }
     // Global, presentation-only canopy appearance. PHYSIS or a game calendar
-    // may translate its weather/season state into this genre-free POD.
+    // may translate its weather/season state into this game-independent POD.
     // Material overrides are updated once; resident scatter and async
     // generation revisions are untouched.
     void setPhenology(CanopyPhenology state) {

@@ -1,4 +1,4 @@
-// Planet shaders (RtsPlanetRender): cube-sphere terrain + ocean, atmosphere shell, sky (starfield + star
+// Planet shaders (GamePlanetRender): cube-sphere terrain + ocean, atmosphere shell, sky (starfield + star
 // glow). GLSL ES 3.00 bodies (backend adds #version) and MSL with the same uniform layouts.
 //
 // Terrain ("#define PLANET_TIER n" prepended: 0 vertex colours, 1+ triplanar splat + slope cliff texture):

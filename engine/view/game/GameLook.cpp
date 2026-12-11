@@ -321,7 +321,7 @@ void GameView::buildLook(gfx::Device& dev, const UnitType& t, TypeLook& L) {
             lc.lodDistance = num(lj["distance"], 30);
             const Model& base = *L.models[0].model;
             for (const auto& c0 : base.clips) lc.clipMap.push_back(lc.model->findClip(c0.name));
-            // Every genre uses the same name-based authoring helper;
+            // Every game uses the same name-based authoring helper;
             // the resulting explicit source-to-visual map is compiled once.
             auto retarget=std::make_shared<view::ModelPoseRetarget>(
                 view::makeNamedModelPoseRetarget(base,*lc.model));
@@ -835,7 +835,7 @@ bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
                           render::ModelResourceCache::ModelMap& models)
             :enabled(flag),activeImages(targetImages),activeModels(targetModels) {
             if(enabled || activeImages || activeModels)
-                throw std::logic_error("nested RTS appearance transaction");
+                throw std::logic_error("nested unit appearance transaction");
             enabled=true;
             activeImages=&images;
             activeModels=&models;
@@ -957,7 +957,7 @@ bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
                 }
             }
             // The prepared snapshot publishes copies of EXACTLY the
-            // material/node/variant data already authored for the RTS choice.
+            // material/node/variant data already authored for the unit choice.
             // It performs no second texture upload or graph compilation.
             size_t packetOrdinal=0;
             const auto stageChoice=[&](ModelChoice& choice,const std::string& kind) {
@@ -1669,9 +1669,9 @@ void GameView::configureChoice(gfx::Device& dev, const UnitType& t, const Json& 
     for (const auto& n : team.items())
         if (m.findMaterial(n.str()) < 0) warn(t, "team: material '" + n.str() + "' not found in " + m.path);
 
-    // Shared genre-independent CPU policy preserves authored "*" then
+    // Shared game-independent CPU policy preserves authored "*" then
     // named material layering, descendant node assignments and variants.
-    // GPU texture loading and warnings remain owned by this RTS host.
+    // GPU texture loading and warnings remain owned by this unit host.
     const auto appearance=view::AppearanceChoiceAuthoring::resolve(
         m,v,[this,&t](const std::string& message) {warn(t,message);});
     if(strictAppearanceReload_) {
@@ -1700,7 +1700,7 @@ void GameView::configureChoice(gfx::Device& dev, const UnitType& t, const Json& 
         Material material;
         material.name=extra.name;
         // Name/reference defaults and GPU texture side effects match the
-        // pre-existing RTS choice path; only the rule resolution moved.
+        // pre-existing unit choice path; only the rule resolution moved.
         const Json resolved=resolveMaterial(t,extra.reference);
         apply(material,resolved);
         c.materials.push_back(std::move(material));

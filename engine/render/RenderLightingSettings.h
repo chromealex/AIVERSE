@@ -62,7 +62,7 @@ inline hybrid::SceneAoPolicy sceneAoPolicy(const Json& input) {
     return p;
 }
 // Versioned presentation settings, shared by native hosts and authoring tools.
-// No gameplay authority, GPU handles, or genre-specific serialization.
+// No gameplay authority, GPU handles, or game-specific serialization.
 inline Json renderLightingSettings(const Json& input) {
     Json result=Json::parse(R"({"version":1,"indirect":"off","direct":"legacy","quality":"high","probes":8,"layers":4,"spacing":4,"samples":32,"distance":32,"cpuBudgetMs":2})");
     result.set("hybridAo",renderHybridAoSettings({}));

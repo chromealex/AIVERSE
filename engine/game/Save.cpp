@@ -1,4 +1,4 @@
-// Save states of the RTS module (Simulation::serialize): every component pool in dense order and the dynamic
+// Save states of the unit module (Simulation::serialize): every component pool in dense order and the dynamic
 // part of GameState, field by field (engine/core/Archive.h). Rules, triggers, the planet surface and derived
 // pathing caches come from setup on the loading side. Format rule: append fields at the end of a type's list
 // and bump kSaveVersion in Simulation.cpp; a component type missing from kPools makes saving fail loudly.

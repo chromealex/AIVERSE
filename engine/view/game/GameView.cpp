@@ -419,7 +419,7 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     if (dev_ && dev_ != &dev)
         throw std::logic_error("GameView reload: presentation resources belong to another GPU device");
     if(gpuDeviceLease_.device() && !gpuDeviceLease_.validFor(dev))
-        throw std::logic_error("RTS view stale GPU device generation");
+        throw std::logic_error("unit view stale GPU device generation");
     if (pendingSpriteRecovery_) {
         if (!pendingSpriteRecovery_->shutdownAfterGpuIdle(dev))
             throw std::runtime_error("GameView reload: staged sprite GPU recovery pending");
@@ -761,7 +761,7 @@ void GameView::shutdown(gfx::Device& dev) {
     // full-device idle may drain unresolved/failed markers at shutdown.
     // Do not destroy the Device or Model cache while retirement is pending.
     if(!imageRollback_.drain(dev))
-        throw std::runtime_error("RTS staged image rollback: GPU idle barrier failed");
+        throw std::runtime_error("unit staged image rollback: GPU idle barrier failed");
     // All model GPU buffers and textures are now released by the same
     // per-host resource owner, after any asynchronous preparation joined.
     resources_.shutdown(dev);
@@ -794,7 +794,7 @@ bool GameView::spriteHit(const Camera& cam, const SceneObject& o, const MapGrid&
 }
 
 float GameView::selectionRadius(uint16_t type) const {
-    // Source compatibility only; clients/editor should call the RTS
+    // Source compatibility only; clients/editor should call the unit
     // presentation adapter without constructing a legacy renderer.
     return view_adapter::selectionRadius(*rules_,type);
 }
@@ -1593,7 +1593,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     effects_.clear();
     handleEvents(s);
     // Legacy display adapter -> generic engine View, for simple pure pose
-    // graphs ONLY. All genre-specific intents, contact queries, IK,
+    // graphs ONLY. All game-specific intents, contact queries, IK,
     // procedural effects, attachments and rendering styling stay here.
     // The core View receives only identity, model, graph and named values.
     for(auto& [key,st]:anims_) { (void)key;st.genericViewPose=false; }
@@ -1647,7 +1647,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 uint32_t(st.choice);
             packet.draw.model=ch.model;
             // Preserve the authored asset-publication epoch across graph
-            // edits; a new Model upload receives a fresh epoch in RtsLook.
+            // edits; a new Model upload receives a fresh epoch in GameLook.
             packet.animationModelGeneration=ch.modelGeneration;
             packet.graph=ch.graph;
             packet.parameters=ch.graph->defaults();
@@ -2231,7 +2231,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             ft.tick = sim.tick(); ft.seen = out.facingFrame;
             // Stationary structures and unchanged facings already have the
             // correct direction. Avoid interpolation, sqrt and division for
-            // the common static RTS path, without changing turning behaviour.
+            // the common static unit path, without changing turning behaviour.
             if (ft.prev.x != ft.cur.x || ft.prev.y != ft.cur.y || ft.prev.z != ft.cur.z) {
                 const float3 f{ft.prev.x + (ft.cur.x - ft.prev.x) * alpha, ft.prev.y + (ft.cur.y - ft.prev.y) * alpha, ft.prev.z + (ft.cur.z - ft.prev.z) * alpha};
                 const float fl = std::sqrt(f.x * f.x + f.z * f.z);

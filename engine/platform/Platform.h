@@ -95,7 +95,7 @@ int framebufferWidth();   // pixels
 int framebufferHeight();
 float dpiScale();         // framebuffer pixels per logical point
 bool isTouchDevice();
-// Desktop FPS input; web requests must originate from a user gesture. Mobile returns false.
+// Desktop mouse-look input; web requests must originate from a user gesture. Mobile returns false.
 bool setPointerLock(bool enabled);
 bool pointerLocked();
 // Top-down straight RGBA8. Passing nullptr restores the window's default cursor.

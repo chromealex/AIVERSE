@@ -1,4 +1,4 @@
-// Terrain renderer of the RTS view (GameView owns one). Static geometry in 32x32-cell chunks,
+// Terrain renderer of the unit view (GameView owns one). Static geometry in 32x32-cell chunks,
 // frustum-culled, rebuilt only when the cells a chunk depends on change (editor painting: a per-chunk
 // hash of the visual inputs). What changes during a match is read by the shader from small per-cell
 // textures instead of rebuilding the mesh: resource field amounts and creep (tint), fog of war on
@@ -195,7 +195,7 @@ public:
     // The drawn surface (detail when active, otherwise GameTerrainSurface.h) - GameView::heightAt.
     float surfaceAt(const MapGrid& g, float x, float z) const;
     const terrain::DetailSurface* detail() const { return detailOn_ ? &detail_ : nullptr; }
-    // Fog of war look + processed field from RtsFog (fade, blur); null = raw vision, default look.
+    // Fog of war look + processed field from GameFog (fade, blur); null = raw vision, default look.
     void setFog(const std::vector<uint8_t>* field, const FogLook& look, bool changed) { fogField_ = field; fogLook_ = look; fogFieldChanged_ = fogFieldChanged_ || changed; }
     const TerrainLook& look() const { return look_; }
     const render::HeightField& heightField() const { return heightField_; }   // valid after draw() on the trace tier

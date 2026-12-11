@@ -354,7 +354,7 @@ public:
     void setExternalPresentationAssetsGpuMemory(uint64_t liveKnownBytes) {
         externalPresentationAssetKnownBytes_=liveKnownBytes;
     }
-    // Per-presentation view admission/priority policy; no ECS/genre coupling.
+    // Per-presentation view admission/priority policy; no ECS/game coupling.
     // Priority 0 = yield under known memory pressure first, 255 = last.
     // maxTemporalHistoryMiB=0 means no per-view hard admission limit.
     // Limit applies to camera-private temporal histories (HDR ping-pong
@@ -372,7 +372,7 @@ public:
 
     // An actual completed GPU-query interval for one view, NOT a whole
     // frame metric. The host owns polling, never block for a query result.
-    // Unsupported backends leave this map empty. No FPS/RTS dependency.
+    // Unsupported backends leave this map empty. No game-module dependency.
     struct ViewGpuTiming {
         uint64_t viewId = 0;
         uint64_t sampleSequence = 0; // increments only on a finished GPU query

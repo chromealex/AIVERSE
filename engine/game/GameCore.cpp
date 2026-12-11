@@ -1,4 +1,4 @@
-// Setup, commands, shared queries and state hashing for the generic RTS module.
+// Setup, commands, shared queries and state hashing for the generic unit module.
 #include "Internal.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "MatchChat.h"
@@ -174,7 +174,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     // big maps: build the hierarchical pathing graph now (it is derived data, so this only moves the cost
     // from the first long path of the match to the loading screen)
     MapGrid& g = state(sim).grid;
-    g.airSolid = !rules_.movement.airOverRock;   // rock-bound fliers path like walkers (RtsMap passable / findPath)
+    g.airSolid = !rules_.movement.airOverRock;   // rock-bound fliers path like walkers (MapGrid passable / findPath)
     if (g.bigMap())
         for (auto& t : rules_.types)
             if (t.speed.raw > 0 && (!(t.layer & kLayerAir) || g.airSolid)) g.prepareHpa(t.pathLayer);

@@ -1,4 +1,4 @@
-// Data model of the generic RTS layer. A game is described entirely by JSON:
+// Data model of the generic unit layer. A game is described entirely by JSON:
 //   rules.json  - resources, damage tables, unit/structure types, techs, factions, game-wide rules
 //   maps/*.json - terrain (types, cliff levels, ramps, resource fields, regions), players,
 //                 placed objects, roads, waves, victory overrides

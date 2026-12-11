@@ -1,6 +1,6 @@
 // AIVERSE LENS screen compositor: split-screen, overlays and picture-in-picture.
 // All sources are previously finished offscreen color targets. One screen pass,
-// one clear, ordered sub-viewport rasterization. No RTS/FPS/editor dependencies.
+// one clear, ordered sub-viewport rasterization. No game-module/editor dependencies.
 #pragma once
 #include "../gfx/Gfx.h"
 #include "../sim/CameraViewportComponents.h"

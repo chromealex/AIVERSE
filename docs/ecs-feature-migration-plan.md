@@ -239,7 +239,7 @@ Classification is a **migration destination**, not a claim of existing ECS integ
 | `progression-curves` | simulation / cpp-subsystem | **A** | `engine/systems/Curves.h` |
 | `ai-perception` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/systems/Perception.h` |
 | `decision-explanations` | presentation / cpp-subsystem | **P** | `libraries/include/aiverselib/systems/Decisions.h` |
-| `bots-commander` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/bots/Rts.h` |
+| `bots-commander` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/bots/Commander.h` |
 | `bots-combatant` | simulation / cpp-subsystem | **S** | `libraries/include/aiverselib/bots/Fps.h` |
 | `navmesh` | simulation / cpp-subsystem | **D** | `libraries/include/aiverselib/bots/NavMesh.h` |
 | `building-gen` | simulation / cpp-subsystem | **D** | `libraries/include/aiverselib/systems/BuildingGen.h` |

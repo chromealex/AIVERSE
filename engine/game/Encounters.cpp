@@ -1,5 +1,5 @@
 // Boss encounters at run time (rules "encounters", Encounters.h): parsing into the boss-encounters library
-// definitions, unit discovery, boss brains, mob behaviour -> RTS orders, telegraph resolution -> damage + statuses,
+// definitions, unit discovery, boss brains, mob behaviour -> unit orders, telegraph resolution -> damage + statuses,
 // the encounter schedule, hashing and saving. Integer / Fixed maths only; loops in entity order or sorted vectors.
 #include "Encounters.h"
 #include "engine/mechanics/EncounterPacing.h"

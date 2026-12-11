@@ -14,9 +14,9 @@
 #include "engine/render/RenderTexture.h"
 #include "engine/render/PaintLayer.h"
 #include "engine/core/Indirect.h"
-// LEGACY compatibility adapter for historical RTS/editor scene presentation.
+// LEGACY compatibility adapter for historical unit/editor scene presentation.
 // Generic game-agnostic View is now <engine/view/View.h> / aiverse::View.
-// Keep genre-specific authoring/overlays here temporarily; do NOT add new
+// Keep game-specific authoring/overlays here temporarily; do NOT add new
 // common rendering, animation, culling or batching systems to this class.
 // Objects are drawn from their type's "view" block in rules.json, e.g.
 //   "view": { "shape": "soldier", "scale": 1.0, "color": [0.8, 0.7, 0.5] }
@@ -145,7 +145,7 @@ struct Production;
 void projectProductionAppearance(SceneObject& object, const Rules& rules, const Production& production);
 
 // World-space premultiplier for SceneObject's authored pose. `facingYaw` is the
-// RTS draw yaw (models face +X: yaw = authored Y rotation + 90 degrees), `p`
+// unit draw yaw (models face +X: yaw = authored Y rotation + 90 degrees), `p`
 // the object's pivot. Identity when the object has no tilt / scale.
 inline render::mat4 authoredPoseFrame(const SceneObject& o, float facingYaw, render::float3 p) {
     using render::mat4;
@@ -154,7 +154,7 @@ inline render::mat4 authoredPoseFrame(const SceneObject& o, float facingYaw, ren
     const bool scaled = o.poseScale.x != 1.0f || o.poseScale.y != 1.0f || o.poseScale.z != 1.0f;
     if (!tilt && !scaled) return mat4{};
     // Studio order R = Ry(yaw) * Rx * Rz with yaw the authored Y rotation; the
-    // RTS draw already applies Ry(facingYaw) = Ry(yaw + 90 deg), so tilt/scale
+    // unit draw already applies Ry(facingYaw) = Ry(yaw + 90 deg), so tilt/scale
     // are expressed in the authored frame and conjugated by the authored yaw.
     constexpr float kDeg = 0.017453292f;
     const float yaw = facingYaw - 1.5707963f;
@@ -298,7 +298,7 @@ public:
     // Safe migration switch for legacy authored whole-model LODs without
     // a validated compiled bone map. Preserve historical visual behavior
     // until native GPU parity is established, or opt into bind-pose fallback
-    // immediately. This affects only RTS adapter presentation, not sim ECS.
+    // immediately. This affects only unit adapter presentation, not sim ECS.
     enum class LegacyLodFallbackMode : uint8_t {
         PreserveWorldMatrices, BindPose
     };
@@ -316,7 +316,7 @@ public:
     LegacyLodFallbackStats legacyLodFallbackStats() const noexcept {
         return legacyLodFallbackStats_;
     }
-    // Legacy RTS renderer holds one cache read scope during draw().
+    // Legacy unit renderer holds one cache read scope during draw().
     // The counter is normally zero after the draw has returned;
     // use for host frame-lifetime and teardown diagnostics only.
     size_t activeModelReadLeases() const noexcept {
@@ -1019,7 +1019,7 @@ private:
 
     // Short-lived, Model-pointer-free presentation clock handoff while a
     // source/graph/visual LOD reimport destroys and rebuilds a TypeLook.
-    // Indexed by full entity generation ID, not genre-specific Model paths.
+    // Indexed by full entity generation ID, not game-specific Model paths.
     // The old Graph/Animator/pose/native solver state never escapes.
     struct ReloadPlayback {
         uint16_t type=0;

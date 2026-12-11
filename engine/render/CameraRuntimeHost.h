@@ -1,5 +1,5 @@
 // AIVERSE LENS: optional native runtime host for project-authored ECS cameras.
-// The game owns scene submission and gfx frame lifecycle; no genre dependency.
+// The game owns scene submission and gfx frame lifecycle; no game-specific dependency.
 #pragma once
 #include "../sim/CameraSceneAsset.h"
 #include "CameraRenderPipeline.h"

@@ -108,7 +108,7 @@ void GameCore::sysTargeting(Simulation& sim) {
 
 // ================================================================= damage
 
-// Damage from genre-neutral engine hazards (PHYSIS tornadoes call it through GameModule::environmentDamage).
+// Damage from game-independent engine hazards (PHYSIS tornadoes call it through GameModule::environmentDamage).
 // Units off the map (carried, in cargo) are not reached; invulnerable types (trees) are skipped by dealDamage.
 void GameCore::environmentDamage(Simulation& sim, Entity target, Fixed amount, Entity /*source*/) {
     if (systems_) return;
@@ -481,7 +481,7 @@ void GameCore::sysProjectiles(Simulation& sim) {
         const WeaponDef* pwd = projectileWeapon(pr);
         // Shared ECS impact dispatch retains the old per-projectile ordering:
         // direct damage, queued on-hit payload, then in-order splash damage.
-        // RTS-specific armor, shields, factions and callbacks remain policies.
+        // unit-specific armor, shields, factions and callbacks remain policies.
         lib::mechanics::resolveOrderedProjectileImpact(
             {p, pr.source, pr.target, pr.aim, pr.damage, pr.splash},
             [&](Entity target) {

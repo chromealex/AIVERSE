@@ -1,13 +1,13 @@
 // Top-down direct control (twin-stick heroes): rules "topDown" (docs/game-format.md § directly controlled heroes).
 //
-// One hero per player is steered by a sticky move vector + optional aim direction instead of RTS orders. Input reaches
+// One hero per player is steered by a sticky move vector + optional aim direction instead of unit orders. Input reaches
 // the simulation only as kCmdDirectControl commands whose payload is quantized integers (binary-turn angles, per-mille
 // magnitude, re-quantized by the sim to the rules' sectors / steps), so lockstep, rollback and replays see exactly the
 // same values on every peer. The input is sticky (sent on change only): a rollback client that predicts "no commands"
 // for a remote player keeps that hero moving with its last input, which is the dead reckoning a shooter wants.
 //
-// State lives in the DirectControlStore world resource (copied by rollback snapshots, hashed, saved by RtsSave), so games
-// without the block keep their checksums and save layout. Heroes carry kUnitPossessed: RTS orders, the computer
+// State lives in the DirectControlStore world resource (copied by rollback snapshots, hashed, saved by Save.cpp), so games
+// without the block keep their checksums and save layout. Heroes carry kUnitPossessed: unit orders, the computer
 // player's army code and automatic target acquisition leave them alone; this file moves them (acceleration, wall
 // sliding over the map grid, push-out from other units), turns them and picks their weapon target (aim snap cone,
 // auto-fire policy). The ordinary weapon system then fires at that target (cooldowns, projectiles, damage).
