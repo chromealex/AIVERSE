@@ -901,7 +901,7 @@ void GameGroundFx::buildLanes(const GameScene& s, const MapGrid& g, const GameVi
             const UnitType& t = rules_->types[o.type];
             obst.push_back({o.pos.x, o.pos.z, std::max(0.8f, float(std::max(t.footprintW, t.footprintH)) * 0.5f), o.entity});
         }
-    // Mushroom Wars 2 shows paths between neighbouring buildings only: keep a pair a-b unless some
+    // show paths between neighbouring buildings only: keep a pair a-b unless some
     // building c is closer to both ends than they are to each other (relative neighbourhood graph)
     auto neighbours = [&](const Lane& l, const std::vector<float3>& pts) {
         if (lane_.all || pts.size() < 2) return true;
@@ -960,7 +960,7 @@ void GameGroundFx::buildLanes(const GameScene& s, const MapGrid& g, const GameVi
             }
         }
     }
-    // hand-made map roads between buildings (Mushroom Wars): straight ribbons
+    // hand-made map roads between buildings: straight ribbons
     for (auto& [a, bb] : s.roads) {
         std::vector<float3> pts;
         float3 d = bb - a; d.y = 0;

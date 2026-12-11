@@ -111,6 +111,8 @@ endforeach()
 # Old AIVERSE::lib_input remains valid for earlier native projects.
 add_library(AIVERSE::InputFlow ALIAS aiverse_lib_input)
 add_library(AIVERSE::lib_inputflow ALIAS aiverse_lib_input)
+# Legacy link name of the last-standing package (formerly battle-royale).
+add_library(AIVERSE::lib_battle_royale ALIAS aiverse_lib_last_standing)
 
 function(aiverse_native_use_libraries target)
     if(NOT TARGET ${target} OR NOT TARGET aiverse_game OR NOT ARGN)

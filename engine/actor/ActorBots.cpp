@@ -1,7 +1,7 @@
 // `fps.bots`: map players with "bot": true run the bots-combatant controller (libraries/.../bots/Fps.h) inside the
 // authoritative tick instead of the reference fallback bot. Navigation: a navmesh per generated building
 // (doors, stairs, floors) plus straight steering in the open; outside a building a goal inside it is
-// replaced by its door. Goals besides fighting: the battle-royale zone (inside the controller), wanted
+// replaced by its door. Goals besides fighting: the last-standing zone (inside the controller), wanted
 // loot nearby (weapons not owned, better gear, medkits / ammo), healing when hurt and out of combat.
 // Bot state is the BotMemory component (ActorState bytes, saved and hashed); meshes are derived from collision at setup.
 #include "ActorModule.h"
@@ -65,7 +65,7 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
        !bot.target&&!a.vehicle&&!a.downed&&!a.frozen&&!a.fireHeld&&!a.blockHeld&&!a.lockTarget&&
        a.health==100&&a.blindUntil<=now&&a.reloadUntil<=now&&a.switchUntil<=now&&a.staggerUntil<=now&&
        a.activeAction==Action::None&&a.input.action==Action::None&&!a.input.argument&&!a.input.buttons&&
-       !s.royale.enabled&&!s.match.planted&&w.countExisting<Projectile>()==0){
+       !s.lastStanding.enabled&&!s.match.planted&&w.countExisting<Projectile>()==0){
         const World& view=w;
         const world::SpatialWorld cells(32);
         const auto here=cells.cell(a.pos);
@@ -131,7 +131,7 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
         if(useful){best=d;want=l;}
     }
     if(want)objective=want->pos;
-    else if(s.royale.enabled){auto t=lib::mechanics::safeZoneTarget(config_.royale->zone,s.royale.zone);
+    else if(s.lastStanding.enabled){auto t=lib::mechanics::safeZoneTarget(config_.lastStanding->zone,s.lastStanding.zone);
         auto turn=Fixed::fromRatio(int64_t(a.slot)*37%100,100);auto r=t.radius*Fixed::fromRatio(int64_t(a.slot)%5+1,8);
         objective=Vec3{t.center.x+fxSinTurns(turn)*r,a.pos.y,t.center.y+fxCosTurns(turn)*r};}
     // Navigation: the building mesh the bot stands in; a goal inside another building goes through its door.

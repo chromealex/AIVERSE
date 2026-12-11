@@ -102,12 +102,13 @@ ALIASES = {
  'aiverse-bridge-engineering':'bridge bridges viaduct cable-stayed suspension truss arch bascule lift swing pontoon drawbridge span pier cutwater nereid мост мосты виадук вантовый подвесной ферма арочный разводной понтонный пролет опора ледорез балочный рамный консольный',
  'aiverse-gear-tiers':'gear armor helmet vest backpack shield tier level durability wear absorb capacity broken броня шлем жилет рюкзак щит уровень прочность износ вместимость экипировк',
  'aiverse-snapshot-delta':'snapshot delta compression baseline ack bandwidth netcode replication diff дельта снапшот сжатие трафик канал репликац',
- 'aiverse-battle-royale':'battle royale last standing shrinking zone circle storm safe zone phase red zone bombardment airdrop supply drop plane jump skydive parachute knockdown knock revive placement killfeed lobby countdown королевская битва зона сужающ круг фаз красн бомбардир аирдроп сброс самолет прыжок парашют нокдаун нокнут поднять место киллфид лобби отсчет',
+ 'aiverse-last-standing':'battle royale last standing shrinking zone circle storm safe zone phase red zone bombardment airdrop supply drop plane jump skydive parachute knockdown knock revive placement killfeed lobby countdown королевская битва зона сужающ круг фаз красн бомбардир аирдроп сброс самолет прыжок парашют нокдаун нокнут поднять место киллфид лобби отсчет',
  'aiverse-boss-encounters':'boss telegraph windup cone slam phase enrage adds rotation status stun burn slow mob wander hunt flee swarm босс телеграф замах конус фаз ярост призыв ротаци статус оглушен горен замедлен моб блужд охот бегств рой',
 }
 
 # MCP and repository workflows (no runtime library): id, summary, source of truth.
 WORKFLOWS=[
+ ('aiverse-template-kits','Studio template kits: the genre chosen at project creation maps to capability packages and acceptance scenarios','apps/studio-native/template-kits.json'),
  ('aiverse-physical-sky','Configure native map sky, daylight, volumetric clouds and sun with PRISMA','docs/physical-sky.md'),
  ('aiverse-graph-authoring','Shared Studio graph canvas and domain adapters without duplicate graph execution','docs/agents/graph-framework.md'),
  ('aiverse-new-feature','Plan, implement and verify feature evidence and integration readiness','docs/agents/feature-contract.md'),
@@ -147,7 +148,7 @@ WORKFLOWS=[
  ('aiverse-tiles-2d','2D tile games: tilesets, tile layers, painting, sprites, atlases','tools/mcp/main.cpp'),
  ('aiverse-planets','Planet and orbit maps: bodies, generation presets, layouts, orbit fleets','docs/planets.md'),
  ('aiverse-strategic-campaign','Strategic layer: regions, armies, turn orders, bot factions, spawned battles','docs/game-format.md'),
- ('aiverse-special-modes','Top-down heroes, extraction raids and city traffic: data, samples, bots, checks','docs/topdown.md'),
+ ('aiverse-special-modes','Top-down heroes, extraction raids and city traffic: data, samples, bots, checks','docs/direct-control.md'),
  ('aiverse-assets-import','Models, textures, sounds and animations: import, view blocks, Spine, Unity animation','docs/models.md'),
  ('aiverse-shader-graph','Shader Graph materials, post effects, particles and baked lighting with phone cost','docs/shader-graph.md'),
  ('aiverse-localization','Lang keys, translations, consistency checks, fonts and long strings on phones','engine/i18n/README.md'),

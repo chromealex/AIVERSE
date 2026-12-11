@@ -1,26 +1,12 @@
 {
- "engine/actor/ActorBots.cpp": {
-  "ident": 4
- },
  "engine/actor/ActorComponents.h": {
   "word": 1
  },
  "engine/actor/ActorModule.cpp": {
-  "ident": 28,
   "word": 2
- },
- "engine/actor/ActorModule.h": {
-  "ident": 18
  },
  "engine/actor/ActorProjectiles.cpp": {
   "word": 1
- },
- "engine/actor/ActorRoyale.cpp": {
-  "ident": 33,
-  "word": 1
- },
- "engine/actor/ActorSystems.cpp": {
-  "ident": 3
  },
  "engine/animation/AnimationActionEdges.h": {
   "word": 1
@@ -43,23 +29,8 @@
  "engine/assets/building-recipes/vertical-circulation.json": {
   "word": 1
  },
- "engine/assets/building-styles/alien-civilization.json": {
-  "game": 1
- },
- "engine/assets/building-styles/ancient-civilizations.json": {
-  "game": 1
- },
- "engine/assets/lang/en.json": {
-  "word": 8
- },
- "engine/assets/lang/ru.json": {
-  "word": 6
- },
  "engine/bake/MeshDistanceGrid.h": {
   "word": 1
- },
- "engine/bots/Fps.h": {
-  "ident": 2
  },
  "engine/bots/NavMesh.h": {
   "word": 1
@@ -130,9 +101,6 @@
  "engine/fx/SpectraCueScheduler.h": {
   "word": 3
  },
- "engine/fx/SpectraDepthCollision.h": {
-  "ident": 2
- },
  "engine/fx/SpectraFX.h": {
   "word": 1
  },
@@ -172,9 +140,6 @@
  "engine/fx/SpectraGpuFramePlan.h": {
   "word": 1
  },
- "engine/fx/SpectraGpuParticles.cpp": {
-  "ident": 1
- },
  "engine/fx/SpectraGpuPoolWorld.h": {
   "word": 1
  },
@@ -190,163 +155,17 @@
  "engine/fx/VfxGraphAssets.h": {
   "word": 1
  },
- "engine/game/AbilityData.h": {
-  "game": 1
- },
- "engine/game/Arsenal.cpp": {
-  "game": 1,
-  "ident": 15
- },
- "engine/game/Arsenal.h": {
-  "game": 1
- },
- "engine/game/Avoidance.cpp": {
-  "ident": 3
- },
- "engine/game/BwAI.cpp": {
-  "game": 1,
-  "ident": 139
- },
- "engine/game/BwAI.h": {
-  "game": 3,
-  "ident": 52
- },
- "engine/game/BwAIBots.cpp": {
-  "game": 1,
-  "ident": 97
- },
- "engine/game/BwAIData.cpp": {
-  "game": 1,
-  "ident": 72
- },
- "engine/game/BwAIInternal.h": {
-  "game": 1,
-  "ident": 21
- },
- "engine/game/BwAIScript.cpp": {
-  "game": 1,
-  "ident": 19
- },
- "engine/game/BwAISkills.cpp": {
-  "game": 1,
-  "ident": 132
- },
- "engine/game/BwAIWorld.cpp": {
-  "game": 1,
-  "ident": 65
- },
  "engine/game/Combat.cpp": {
-  "game": 2,
   "word": 1
- },
- "engine/game/Commerce.cpp": {
-  "ident": 6
- },
- "engine/game/Components.h": {
-  "game": 4,
-  "ident": 4
- },
- "engine/game/ComputerPlayer.cpp": {
-  "game": 4,
-  "ident": 3
- },
- "engine/game/ComputerPlayer.h": {
-  "game": 1
- },
- "engine/game/ComputerPlayerFidelity.cpp": {
-  "game": 1
- },
- "engine/game/ComputerPlayerTactics.cpp": {
-  "game": 1
- },
- "engine/game/Driving.cpp": {
-  "ident": 8
- },
- "engine/game/DrivingApi.cpp": {
-  "ident": 3
- },
- "engine/game/Dungeon.cpp": {
-  "game": 1
- },
- "engine/game/Economy.cpp": {
-  "game": 8
- },
- "engine/game/Effects.cpp": {
-  "game": 1
- },
- "engine/game/Encounters.cpp": {
-  "ident": 1
- },
- "engine/game/Fidelity.cpp": {
-  "game": 4
- },
- "engine/game/FidelityData.cpp": {
-  "game": 4
- },
- "engine/game/GameCore.cpp": {
-  "game": 5,
-  "ident": 8
- },
- "engine/game/GameCore.h": {
-  "ident": 6
- },
- "engine/game/GameData.cpp": {
-  "game": 1
- },
- "engine/game/GameData.h": {
-  "game": 46
- },
- "engine/game/GameExtensions.cpp": {
-  "ident": 1
- },
- "engine/game/GameHost.h": {
-  "ident": 3
- },
- "engine/game/GameState.h": {
-  "game": 1
  },
  "engine/game/HostSystems.cpp": {
   "word": 1
  },
- "engine/game/Lanes.cpp": {
-  "game": 1
- },
- "engine/game/Mech.cpp": {
-  "ident": 5
- },
- "engine/game/Mech.h": {
-  "game": 2
- },
- "engine/game/MechData.h": {
-  "game": 4
- },
- "engine/game/MechLogistics.cpp": {
-  "game": 2
- },
- "engine/game/MechTactics.cpp": {
-  "game": 1
- },
- "engine/game/Originals.cpp": {
-  "game": 20
- },
- "engine/game/OriginalsData.cpp": {
-  "game": 6
- },
  "engine/game/Progression.cpp": {
-  "ident": 9
+  "ident": 5
  },
  "engine/game/Progression.h": {
   "ident": 2
- },
- "engine/game/RaidBot.cpp": {
-  "ident": 2
- },
- "engine/game/Save.cpp": {
-  "game": 3,
-  "ident": 3
- },
- "engine/game/ScriptApi.cpp": {
-  "ident": 5
  },
  "engine/game/Sensors.cpp": {
   "ident": 6
@@ -354,100 +173,8 @@
  "engine/game/Sensors.h": {
   "ident": 2
  },
- "engine/game/ServiceCustody.h": {
-  "ident": 3
- },
- "engine/game/ServiceCustody.inc": {
-  "ident": 2
- },
- "engine/game/ServicesApi.cpp": {
-  "ident": 3
- },
- "engine/game/Settlers.cpp": {
-  "game": 3
- },
- "engine/game/SkillObjects.cpp": {
-  "game": 1
- },
- "engine/game/Skills.cpp": {
-  "game": 2
- },
- "engine/game/Strategic.h": {
-  "game": 1
- },
- "engine/game/Tiles.h": {
-  "game": 3
- },
- "engine/game/TopDown.cpp": {
-  "ident": 77
- },
- "engine/game/TopDown.h": {
-  "ident": 24
- },
- "engine/game/TopDownInput.cpp": {
-  "ident": 4
- },
- "engine/game/Traffic.cpp": {
-  "game": 1,
-  "ident": 2
- },
- "engine/game/TrafficCity.cpp": {
-  "game": 1,
-  "ident": 2
- },
- "engine/game/TrafficCommute.cpp": {
-  "game": 2
- },
- "engine/game/Units.cpp": {
-  "game": 3,
-  "ident": 3
- },
- "engine/game/World.cpp": {
-  "game": 1
- },
- "engine/game/disabled/BwAI.cpp": {
-  "game": 1,
-  "ident": 1
- },
- "engine/game/disabled/Driving.cpp": {
-  "ident": 1
- },
- "engine/game/disabled/TopDown.cpp": {
-  "ident": 27
- },
- "engine/game/gen/GenCity.cpp": {
-  "word": 1
- },
- "engine/game/gen/GenContent.cpp": {
-  "game": 3,
-  "word": 1
- },
- "engine/game/gen/GenInternal.h": {
-  "word": 3
- },
- "engine/game/gen/GenTerrain.cpp": {
-  "game": 1
- },
- "engine/game/gen/GenWorld.cpp": {
-  "word": 1
- },
- "engine/game/gen/MapGen.cpp": {
-  "game": 5,
-  "ident": 14,
-  "word": 21
- },
  "engine/game/gen/MapGen.h": {
-  "word": 4
- },
- "engine/game/lua/triggers.lua": {
-  "game": 1
- },
- "engine/game/lua/waves.lua": {
-  "game": 1
- },
- "engine/gameplay/Configuration.h": {
-  "ident": 77,
-  "word": 128
+  "word": 1
  },
  "engine/gfx/RenderTargetSet.h": {
   "word": 1
@@ -479,17 +206,8 @@
  "engine/gfx/VirtualTexturePrefetchAdapter.h": {
   "word": 1
  },
- "engine/gfx/gl/GLApi.h": {
-  "word": 1
- },
- "engine/gfx/gl/GfxGL.cpp": {
-  "word": 1
- },
  "engine/gfx/vulkan/VkCompute.cpp": {
   "word": 1
- },
- "engine/mechanics/Diplomacy.h": {
-  "game": 1
  },
  "engine/mechanics/EcsDamageSystems.h": {
   "word": 1
@@ -533,63 +251,13 @@
   "word": 1
  },
  "engine/mechanics/Namespace.h": {
-  "word": 3
- },
- "engine/mechanics/Traffic.h": {
-  "game": 1
- },
- "engine/mechanics/VehicleControllers.h": {
-  "game": 1
+  "word": 2
  },
  "engine/mechanics/VehicleDrive.h": {
   "word": 1
  },
  "engine/mechanics/WeaponCadence.h": {
   "word": 1
- },
- "engine/mechanics/royale/BattleRoyale.h": {
-  "word": 1
- },
- "engine/mechanics/royale/Bombardment.h": {
-  "ident": 11
- },
- "engine/mechanics/royale/Common.h": {
-  "ident": 28,
-  "word": 1
- },
- "engine/mechanics/royale/Data.h": {
-  "ident": 18
- },
- "engine/mechanics/royale/Insertion.h": {
-  "ident": 16
- },
- "engine/mechanics/royale/Lobby.h": {
-  "ident": 35
- },
- "engine/mechanics/royale/Persistence.h": {
-  "ident": 33
- },
- "engine/mechanics/royale/SafeZone.h": {
-  "ident": 23,
-  "word": 1
- },
- "engine/mechanics/royale/Standings.h": {
-  "ident": 71
- },
- "engine/mechanics/royale/SupplyDrops.h": {
-  "ident": 9
- },
- "engine/net/authority/Session.cpp": {
-  "ident": 11
- },
- "engine/net/authority/Session.h": {
-  "ident": 2
- },
- "engine/net/city/CityMirror.cpp": {
-  "ident": 5
- },
- "engine/net/city/CityNet.cpp": {
-  "ident": 16
  },
  "engine/net/replica/Replica.h": {
   "word": 1
@@ -745,7 +413,6 @@
   "word": 1
  },
  "engine/render/Math3D.h": {
-  "game": 2,
   "word": 1
  },
  "engine/render/Model.h": {
@@ -799,29 +466,23 @@
  "engine/render/Renderer3D.h": {
   "word": 3
  },
- "engine/render/Renderer3DModels.cpp": {
-  "game": 1
- },
  "engine/render/Renderer3DRayTracing.cpp": {
-  "word": 2
- },
- "engine/render/Renderer3DReflect.cpp": {
-  "game": 1
+  "word": 1
  },
  "engine/render/ResourceRetirementQueue.h": {
   "word": 1
  },
  "engine/render/RtDeform.h": {
-  "word": 2
+  "word": 1
  },
  "engine/render/RtDenoise.h": {
-  "word": 2
+  "word": 1
  },
  "engine/render/RtReflections.h": {
-  "word": 2
+  "word": 1
  },
  "engine/render/RtScene.h": {
-  "word": 3
+  "word": 2
  },
  "engine/render/StrataIndexResidency.h": {
   "word": 1
@@ -881,7 +542,7 @@
   "word": 3
  },
  "engine/vehicles/Vehicles.h": {
-  "word": 2
+  "word": 1
  },
  "engine/view/AnimatedSceneAttachmentSources.h": {
   "word": 1
@@ -940,21 +601,10 @@
  "engine/view/View.h": {
   "word": 7
  },
- "engine/view/game/GameAnimate.cpp": {
-  "game": 2,
-  "ident": 5
- },
- "engine/view/game/GameGroundFx.cpp": {
-  "game": 2
- },
- "engine/view/game/GameGroundFx.h": {
-  "game": 2
- },
  "engine/view/game/GameLights.cpp": {
   "ident": 2
  },
  "engine/view/game/GameLook.cpp": {
-  "game": 1,
   "word": 2
  },
  "engine/view/game/GameModelPreparationService.h": {
@@ -966,31 +616,18 @@
  "engine/view/game/GamePlanetView.cpp": {
   "ident": 5
  },
- "engine/view/game/GameShapes.cpp": {
-  "game": 1
- },
- "engine/view/game/GameSprites.cpp": {
-  "game": 1
- },
  "engine/view/game/GameStaticPreviewModel.h": {
   "word": 1
  },
  "engine/view/game/GameTerrain.cpp": {
   "word": 1
  },
- "engine/view/game/GameTerrainRender.cpp": {
-  "game": 1
- },
- "engine/view/game/GameTileView.cpp": {
-  "game": 1
- },
  "engine/view/game/GameView.cpp": {
-  "ident": 10,
+  "ident": 6,
   "word": 1
  },
  "engine/view/game/GameView.h": {
-  "game": 1,
-  "ident": 7,
+  "ident": 1,
   "word": 2
  },
  "engine/view/game/GameViewDraw.cpp": {
@@ -998,15 +635,6 @@
  },
  "engine/view/game/NereidLegacyWaterAdapter.h": {
   "word": 1
- },
- "engine/view/game/TopDownControls.cpp": {
-  "ident": 49
- },
- "engine/view/game/TopDownControls.h": {
-  "ident": 30
- },
- "engine/view/game/TopDownPrediction.h": {
-  "ident": 7
  },
  "engine/world/NereidCascadeManifest.h": {
   "word": 1
@@ -1173,48 +801,14 @@
  "libraries/include/aiverselib/animation/FacialPreviewSession.h": {
   "word": 1
  },
- "libraries/include/aiverselib/app/Genre.h": {
-  "ident": 64,
-  "word": 55
- },
- "libraries/include/aiverselib/bots/GenreBotConfig.h": {
-  "ident": 15,
-  "word": 15
- },
- "libraries/include/aiverselib/bots/GenreBotPersistence.h": {
-  "ident": 5,
-  "word": 4
- },
- "libraries/include/aiverselib/bots/GenreBots.h": {
-  "word": 4
- },
- "libraries/include/aiverselib/bots/GenreCommon.h": {
-  "word": 3
- },
- "libraries/include/aiverselib/bots/MeleeBot.h": {
-  "word": 1
- },
- "libraries/include/aiverselib/bots/ObjectivePolicy.h": {
-  "word": 1
- },
  "libraries/include/aiverselib/bots/Rts.h": {
   "ident": 2
- },
- "libraries/include/aiverselib/bots/SensesPerception.h": {
-  "word": 5
- },
- "libraries/include/aiverselib/bots/ShooterBot.h": {
-  "ident": 26,
-  "word": 2
  },
  "libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h": {
   "word": 1
  },
  "libraries/include/aiverselib/mechanics/EcsVfxPresentation.h": {
   "word": 2
- },
- "libraries/include/aiverselib/mechanics/ItemAffixes.h": {
-  "game": 1
  },
  "libraries/include/aiverselib/mechanics/SpectraCueEcsAdapter.h": {
   "word": 1

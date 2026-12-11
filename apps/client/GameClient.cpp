@@ -964,13 +964,13 @@ bool GameClient::hostCanDebug() const {
     return hostCanControl()&&!playback_&&!sim_->hasCommandSink();
 }
 bool GameClient::hostPaused() const {
-    return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || topDownPaused());
+    return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || directControlPaused());
 }
 bool GameClient::hostCanStep() const {
 #if !defined(NDEBUG)
     if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked())return false;
 #endif
-    return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !topDownPaused();
+    return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !directControlPaused();
 }
 bool GameClient::hostCheckpoint(bool restore) {
     if(!hostCanStep())return false;
@@ -1219,7 +1219,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     time_ += dt;
     updateGamepad(float(dt));   // pad input as mouse / key events + camera pan (ClientGamepad.cpp)
     platform::haptics::system().update(float(dt));   // haptic voices -> gamepad motors / phone (presentation only)
-    inputShortcuts_.setTopDownEnabled(screen_==Screen::Playing && topDownActive());
+    inputShortcuts_.setDirectControlEnabled(screen_==Screen::Playing && directControlActive());
     inputShortcuts_.setPlanetEnabled(screen_==Screen::Playing && planet());
     inputShortcuts_.setPossessionEnabled(screen_==Screen::Playing && possessedUnit().valid());
     const bool keyboardAllowed=sim_ && screen_==Screen::Playing &&
@@ -1231,7 +1231,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         std::fill_n(keys_,int(platform::Key::Count),false);
     } else {
         const auto timed=inputShortcuts_.advance(float(dt));
-        if(topDownActive())topDownTimedActions(timed);
+        if(directControlActive())directControlTimedActions(timed);
         else if(!regionSwipe_->enabled && !planet())applyRtsActions(timed);
     }
     bool netAdvanced = false;
@@ -1252,7 +1252,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         const float idleX=idle?idle->value.x:0.0f,idleY=idle?idle->value.y:0.0f;
         float W = platform::windowWidth(), H = platform::windowHeight();
         // edge scrolling only while the cursor is inside the window (macOS reports moves outside it too)
-        const bool panAllowed = !ui_.textInputFocused() && !possessedUnit().valid() && !topDownActive();
+        const bool panAllowed = !ui_.textInputFocused() && !possessedUnit().valid() && !directControlActive();
         const bool edges = panAllowed && !regionSwipe_->enabled && !platform::isTouchDevice() &&
                            std::string(platform::name()) != "web";
         const auto edge = edgePointer_.sample(edgeScroll_, mouseX_, mouseY_, W, H, float(dt), edges);
@@ -1309,7 +1309,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
 
         if (!playback_ && (!hostFrozen || singleStep)) {
             steerPossessed();
-            topDownFrame(singleStep ? 1.0 / sim_->tickRate() : dt);
+            directControlFrame(singleStep ? 1.0 / sim_->tickRate() : dt);
         }
         if (city_) alpha = cityFrame(dt);   // the city runs on a server: nothing is stepped here
         else if (playback_) {
@@ -1325,7 +1325,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 setScreen(Screen::Over);
             }
         }
-        else if (!netMatch_ && !topDownPaused() && (!hostFrozen || singleStep)) {   // single player: the escape preview pauses the match
+        else if (!netMatch_ && !directControlPaused() && (!hostFrozen || singleStep)) {   // single player: the escape preview pauses the match
             for (auto& b : bots_) b.update(*sim_);
             const double simSpeed = simulationSpeed();
             const bool localDebug=hostCanDebug();
@@ -1373,7 +1373,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         scene_->moveMarkers.clear();
         for (auto& [p, until] : markers_) if (until > time_) scene_->moveMarkers.push_back(p);
         markers_.erase(std::remove_if(markers_.begin(), markers_.end(), [&](auto& m) { return m.second < time_; }), markers_.end());
-        if (screen_ == Screen::Playing) { topDownPresent(dt, alpha); topDownCamera(dt); }
+        if (screen_ == Screen::Playing) { directControlPresent(dt, alpha); directControlCamera(dt); }
     }
 
     g_stages.lap(1);   // scene
@@ -1640,7 +1640,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         const float fogBase = r3d_->lighting.fogDensity;   // a narrow top-down lens: fog as a default lens framing it sees
         if (screen_ == Screen::Playing || screen_ == Screen::Paused || screen_ == Screen::Over)
-            if (topDownActive()) r3d_->lighting.fogDensity = fogBase * topDown_.fogScale();
+            if (directControlActive()) r3d_->lighting.fogDensity = fogBase * directControl_.fogScale();
         if(lensCamerasActive_) lensLightingSnapshot=r3d_->lights.capturePrepared();
         g_stages.lap(4);   // fx, scripts, ground, ghosts
         if (geometryOnly) {
@@ -1710,7 +1710,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         if (static const bool hud = geometryOnly || std::getenv("AIVERSE_STRATA_DEBUG"); hud)
             view_->drawStrataHud(platform::windowWidth(), platform::windowHeight());
-        topDownDraw();
+        directControlDraw();
         // races (rules "race" + map "race", docs/races.md): the same HUD as every other client
         if (auto* drv = mod().driving(); drv && drv->racing(*sim_))
             ui::drawRaceHud(loc_, drv->raceView(*sim_, human_), sim_->tick(), sim_->tickRate());

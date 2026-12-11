@@ -75,7 +75,7 @@ public:
     // Top-down possession is a higher-priority, optional context.
     // A project-specific action asset can omit it; in that case legacy buttons
     // remain usable but semantic customization requires a matching Action.
-    void setTopDownEnabled(bool enabled) {
+    void setDirectControlEnabled(bool enabled) {
         for(const char* context:{"RTS.TopDown","RTS.TopDownAbilities"}) {
             if(!input_.context(context))continue;
             if(enabled && !input_.isContextActive(context))

@@ -38,7 +38,7 @@ owner (`engine/game` vision, `aiverse::view::VisibilityField`); do not run both 
    48..52 used) and `storeBytes/loadBytes` in a dedicated NativeState key; feed `sensesHash(state)` into the
    simulation checksum and bind `sensesConfigHash(config)` plus the definition version in the save envelope.
    Call `removeSenseAgent` when an entity is destroyed.
-7. Example: `examples/native/libraries/GenreConsumer.cpp` (`librarySensesConsumerExample`). Run
+7. Example: `examples/native/libraries/ActionBotsConsumer.cpp` (`librarySensesConsumerExample`). Run
    `python3 tools/libraries/catalog.py check`, `generate_gameplay.py --check`, `tests/libraries/run.py`
    (genre tests `stealthSenses`), `native_consumer.py`. Not implied: vision cones rendering, sound propagation
    through geometry (occlusion is the owner's), navmesh search routes, NPC dialogue/barks or RTS fog.

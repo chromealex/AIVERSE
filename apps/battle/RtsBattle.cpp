@@ -7,7 +7,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Script.h"
 #include "engine/game/Tiles.h"
-#include "engine/game/TopDown.h"
+#include "engine/game/DirectControl.h"
 
 namespace aiverse::battle {
 
@@ -56,9 +56,9 @@ public:
     }
     std::vector<uint8_t> resultBlob(Simulation& sim) override { return mod(sim).outcomeBlob(sim); }
     void bot(Simulation& sim, uint8_t slot, BotThumbs& t, uint64_t now, std::vector<Command>& out) override {
-        game::TopDown* td = mod(sim).topDown();
+        game::DirectControl* td = mod(sim).directControl();
         if (!td || !td->active()) return;
-        if (now >= t.nextInput) {   // the computer pilot (ComputerPlayer's hero steering) sends kCmdTopDown on change only
+        if (now >= t.nextInput) {   // the computer pilot (ComputerPlayer's hero steering) sends kCmdDirectControl on change only
             t.nextInput = now + opt_.steerEveryMs;
             Command c;
             if (td->botCommand(sim, slot, c)) out.push_back(c);
@@ -69,13 +69,13 @@ public:
             if (!h.valid()) return;
             const auto& abilities = mod(sim).rules().types[sim.world().get<game::Unit>(h).type].abilities;
             if (abilities.empty()) return;
-            topdown::Ability a;
+            direct_control::Ability a;
             a.index = int(t.rng.below(uint32_t(std::min<size_t>(abilities.size(), 8))));
             out.push_back(net::heroAbilityCommand(slot, a));   // a tap: along the aim / at the nearest target
         }
     }
     void heroPositions(Simulation& sim, std::map<uint64_t, std::pair<float, float>>& out) override {
-        game::TopDown* td = mod(sim).topDown();
+        game::DirectControl* td = mod(sim).directControl();
         if (!td || !td->active()) return;
         World& w = sim.world();
         auto put = [&](uint64_t id, Entity e) {
@@ -88,7 +88,7 @@ public:
         }
     }
     void corrupt(Simulation& sim, uint8_t slot) override {
-        game::TopDown* td = mod(sim).topDown();
+        game::DirectControl* td = mod(sim).directControl();
         Entity h = td ? td->heroOf(sim, slot) : kNullEntity;
         if (h.valid()) sim.world().get<game::Unit>(h).hp -= Fixed::fromInt(1);
     }

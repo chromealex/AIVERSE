@@ -25,7 +25,7 @@
 #include <vector>
 
 #ifdef AIVERSE_MUSEUM_IOS
-#include "engine/view/game/TopDownControls.h"
+#include "engine/view/game/DirectControls.h"
 #endif
 namespace aiverse::bench {
 struct WalkHost {

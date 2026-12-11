@@ -1,7 +1,7 @@
-// RTS-module battles on the hosted battle server (docs/battle-net.md, docs/topdown.md): a top-down game project
+// RTS-module battles on the hosted battle server (docs/battle-net.md, docs/direct-control.md): a top-down game project
 // (templates/topdown_arena, templates/extraction, a Drone Fall port) behind the BattleLoad.h BattleGame interface.
 // Every client builds the GameCore simulation from the project's rules + map, bots steer their heroes with the
-// computer pilot (TopDown::botCommand -> kCmdTopDown) and tap hero abilities (kCmdTopDownAbility), the server lets
+// computer pilot (DirectControl::botCommand -> kCmdDirectControl) and tap hero abilities (kCmdDirectControlAbility), the server lets
 // only those two command types through, and the result report is the module's frozen outcome blob
 // (GameCore::outcomeBlob). Rollback corrections of heroes and squad members feed the correction smoother.
 #pragma once

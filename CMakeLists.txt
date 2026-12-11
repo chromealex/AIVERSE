@@ -505,12 +505,12 @@ add_subdirectory(libraries)
 # Prove public shared mechanics can execute in unrelated native genre hosts.
 # The target uses AIVERSE::libraries, never aiverse_game or aiverse_fps.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
-    add_executable(aiverse_ecs_cross_genre_mechanics_test
-        tests/ecs_cross_genre_mechanics_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_mechanics_test PRIVATE
+    add_executable(aiverse_ecs_cross_host_mechanics_test
+        tests/ecs_cross_host_mechanics_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_mechanics_test PRIVATE
         aiverse_engine AIVERSE::libraries)
-    add_test(NAME ecs_cross_genre_mechanics_test
-        COMMAND aiverse_ecs_cross_genre_mechanics_test)
+    add_test(NAME ecs_cross_host_mechanics_test
+        COMMAND aiverse_ecs_cross_host_mechanics_test)
 endif()
 # Shared AI planning acceptance (native independent ECS hosts).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -605,12 +605,9 @@ if(NOT AIVERSE_GAME_WITH_COMPUTER_PLAYER)
     target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
 endif()
 
-# agent-bw-ai: Bunker Wars computer player (rules ai.controller "bw")
-file(GLOB AIVERSE_BWAI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/BwAI*.cpp)
-# Every game: hypnotised sends, per point counters, the controller registry and the registration point.
-target_sources(aiverse_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControllers.cpp engine/game/GameExtensions.cpp)
-aiverse_game_module(AIVERSE_GAME_WITH_BWAI "Include the Bunker Wars computer player (rules ai.controller \"bw\")"
-    engine/game/disabled/BwAI.cpp ${AIVERSE_BWAI_SOURCES})
+# Every game: hypnotised sends, per point counters and the controller registry. Controllers of concrete games
+# register from the game's native modules (games/<game>/native).
+target_sources(aiverse_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControllers.cpp)
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # RtsLocalize maps RTS data (types, resources, maps...) to string keys.
@@ -1974,7 +1971,7 @@ add_library(aiverse_game_view STATIC engine/view/game/GameView.cpp engine/view/g
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
     engine/view/game/GameFieldView.cpp
-    engine/view/game/TopDownControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
+    engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
     engine/view/game/GamePlanetRender.cpp engine/view/game/GamePlanetView.cpp engine/view/game/GamePlanetGroundFx.cpp engine/view/game/GamePlanetFlora.cpp)
 # visual terrain detail surface (agent-terrain): shared by the view and the editor core (sculpt, validate)
@@ -2563,6 +2560,7 @@ if(AIVERSE_BUILD_TESTS)
     target_compile_definitions(aiverse_remote_tests PRIVATE AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME aiverse_remote_tests COMMAND aiverse_remote_tests)
     # One suite in ordered parts (build memory; run order = part order, see tests/UnitTests.h).
+    add_subdirectory(games/bunker-wars/tests)   # a game's own module tests, outside the engine suite
     add_executable(aiverse_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
         tests/tests_world.cpp tests/tests_script_commands.cpp tests/tests_editor.cpp tests/tests_gameplay_kits.cpp)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_i18n aiverse_pack_writer aiverse_models)
@@ -2974,10 +2972,10 @@ aiverse_game_module(AIVERSE_GAME_WITH_COMMERCE "Include city commerce (rules \"c
 aiverse_game_module(AIVERSE_GAME_WITH_CAREERS "Include career ladders (rules \"careers\")"
     engine/game/disabled/Career.cpp engine/game/Career.cpp engine/game/CareerApi.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Sensors.cpp engine/game/FieldOps.cpp)   # radar / sonar / jammers, field operations
-# top-down heroes (agent-topdown-control): rules "topDown", stick input commands, aim / auto-fire (docs/topdown.md)
-target_sources(aiverse_game PRIVATE engine/game/TopDownInput.cpp)
+# top-down heroes (agent-topdown-control): rules "topDown", stick input commands, aim / auto-fire (docs/direct-control.md)
+target_sources(aiverse_game PRIVATE engine/game/DirectControlInput.cpp)
 aiverse_game_module(AIVERSE_GAME_WITH_DIRECT_CONTROL "Include direct character control (rules \"topDown\")"
-    engine/game/disabled/TopDown.cpp engine/game/TopDown.cpp)
+    engine/game/disabled/DirectControl.cpp engine/game/DirectControl.cpp)
 # in-match progression (agent-df-progression-glue): match-progression package on real units, rules "progression" (docs/progression.md)
 aiverse_game_module(AIVERSE_GAME_WITH_PROGRESSION "Include match progression (rules \"progression\")"
     engine/game/disabled/Progression.cpp
@@ -3033,7 +3031,7 @@ option(AIVERSE_CLIENT_WITH_CITY "Include persistent city server client in packag
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_sources(${t} PRIVATE apps/client/ClientRegionInput.cpp)
-        target_sources(${t} PRIVATE apps/client/ClientTopDown.cpp)   # top-down heroes (agent-topdown-control)
+        target_sources(${t} PRIVATE apps/client/ClientDirectControl.cpp)   # top-down heroes (agent-topdown-control)
         target_sources(${t} PRIVATE apps/client/ClientCommerce.cpp)   # city economy (agent-gta2)
         if(AIVERSE_CLIENT_WITH_CITY)
             target_sources(${t} PRIVATE apps/client/ClientCity.cpp)   # a seat in a city on a server
@@ -3172,7 +3170,7 @@ set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLI
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
     apps/client/ClientBaked.cpp   # ClientBaked: the map's baked lighting (agent-lightbake)
-    apps/client/ClientTopDown.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
+    apps/client/ClientDirectControl.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
     apps/client/ClientGameActionsLua.cpp)   # shared sendPercent/useAbility UI Lua; independent of gamepad
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -3382,13 +3380,13 @@ endif()
 # Real genre-adapter validation: both production GameModules, v9 disk states,
 # canonical command order, COW snapshots, replay and FPS ECS authority.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
-    add_executable(aiverse_ecs_real_genre_replay_test
-        tests/ecs_real_genre_replay_test.cpp)
-    target_link_libraries(aiverse_ecs_real_genre_replay_test PRIVATE
+    add_executable(aiverse_ecs_real_host_replay_test
+        tests/ecs_real_host_replay_test.cpp)
+    target_link_libraries(aiverse_ecs_real_host_replay_test PRIVATE
         aiverse_game aiverse_fps)
-    target_compile_definitions(aiverse_ecs_real_genre_replay_test PRIVATE
+    target_compile_definitions(aiverse_ecs_real_host_replay_test PRIVATE
         AIVERSE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME ecs_real_genre_replay_test COMMAND aiverse_ecs_real_genre_replay_test)
+    add_test(NAME ecs_real_host_replay_test COMMAND aiverse_ecs_real_host_replay_test)
 endif()
 # Demonstrate that one ECS projectile/impact mechanic can serve unrelated
 # shooter and strategy hosts. Public libraries + shared collision only;
@@ -3400,30 +3398,30 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         aiverse_engine aiverse_world AIVERSE::libraries)
     add_test(NAME ecs_projectile_composition_test
         COMMAND aiverse_ecs_projectile_composition_test)
-    add_executable(aiverse_ecs_cross_genre_projectile_test
-        tests/ecs_cross_genre_projectile_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_projectile_test PRIVATE
+    add_executable(aiverse_ecs_cross_host_projectile_test
+        tests/ecs_cross_host_projectile_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_projectile_test PRIVATE
         aiverse_engine aiverse_world AIVERSE::libraries)
-    add_test(NAME ecs_cross_genre_projectile_test
-        COMMAND aiverse_ecs_cross_genre_projectile_test)
-    add_executable(aiverse_ecs_cross_genre_weapon_pipeline_test
-        tests/ecs_cross_genre_weapon_pipeline_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_weapon_pipeline_test PRIVATE
+    add_test(NAME ecs_cross_host_projectile_test
+        COMMAND aiverse_ecs_cross_host_projectile_test)
+    add_executable(aiverse_ecs_cross_host_weapon_pipeline_test
+        tests/ecs_cross_host_weapon_pipeline_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_weapon_pipeline_test PRIVATE
         aiverse_engine aiverse_world AIVERSE::libraries)
-    add_test(NAME ecs_cross_genre_weapon_pipeline_test
-        COMMAND aiverse_ecs_cross_genre_weapon_pipeline_test)
+    add_test(NAME ecs_cross_host_weapon_pipeline_test
+        COMMAND aiverse_ecs_cross_host_weapon_pipeline_test)
     add_executable(aiverse_ecs_kinematic_projectile_test
         tests/ecs_kinematic_projectile_test.cpp)
     target_link_libraries(aiverse_ecs_kinematic_projectile_test PRIVATE
         aiverse_engine aiverse_world AIVERSE::libraries)
     add_test(NAME ecs_kinematic_projectile_test
         COMMAND aiverse_ecs_kinematic_projectile_test)
-    add_executable(aiverse_ecs_cross_genre_impact_queue_test
-        tests/ecs_cross_genre_impact_queue_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_impact_queue_test PRIVATE
+    add_executable(aiverse_ecs_cross_host_impact_queue_test
+        tests/ecs_cross_host_impact_queue_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_impact_queue_test PRIVATE
         aiverse_engine AIVERSE::lib_ecs_impact_queue)
-    add_test(NAME ecs_cross_genre_impact_queue_test
-        COMMAND aiverse_ecs_cross_genre_impact_queue_test)
+    add_test(NAME ecs_cross_host_impact_queue_test
+        COMMAND aiverse_ecs_cross_host_impact_queue_test)
     add_executable(aiverse_ecs_integer_health_commit_test
         tests/ecs_integer_health_commit_test.cpp)
     target_link_libraries(aiverse_ecs_integer_health_commit_test PRIVATE
@@ -3710,24 +3708,24 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME terraweave_caverns_planet_authority
         COMMAND aiverse_terraweave_caverns_planet_authority_test)
     set_tests_properties(terraweave_caverns_planet_authority PROPERTIES LABELS "TerraWeave;Caverns;ECS;CPU")
-    add_executable(aiverse_ecs_cross_genre_timed_mechanics_test
-        tests/ecs_cross_genre_timed_mechanics_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_timed_mechanics_test PRIVATE
+    add_executable(aiverse_ecs_cross_host_timed_mechanics_test
+        tests/ecs_cross_host_timed_mechanics_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_timed_mechanics_test PRIVATE
         aiverse_engine aiverse_world AIVERSE::lib_ecs_timed_mechanics)
-    add_test(NAME ecs_cross_genre_timed_mechanics_test
-        COMMAND aiverse_ecs_cross_genre_timed_mechanics_test)
-    add_executable(aiverse_ecs_cross_genre_locomotion_test
-        tests/ecs_cross_genre_locomotion_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_locomotion_test PRIVATE
+    add_test(NAME ecs_cross_host_timed_mechanics_test
+        COMMAND aiverse_ecs_cross_host_timed_mechanics_test)
+    add_executable(aiverse_ecs_cross_host_locomotion_test
+        tests/ecs_cross_host_locomotion_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_locomotion_test PRIVATE
         aiverse_engine AIVERSE::lib_ecs_locomotion)
-    add_test(NAME ecs_cross_genre_locomotion_test
-        COMMAND aiverse_ecs_cross_genre_locomotion_test)
-    add_executable(aiverse_ecs_cross_genre_inventory_test
-        tests/ecs_cross_genre_inventory_test.cpp)
-    target_link_libraries(aiverse_ecs_cross_genre_inventory_test PRIVATE
+    add_test(NAME ecs_cross_host_locomotion_test
+        COMMAND aiverse_ecs_cross_host_locomotion_test)
+    add_executable(aiverse_ecs_cross_host_inventory_test
+        tests/ecs_cross_host_inventory_test.cpp)
+    target_link_libraries(aiverse_ecs_cross_host_inventory_test PRIVATE
         aiverse_engine AIVERSE::lib_ecs_inventory)
-    add_test(NAME ecs_cross_genre_inventory_test
-        COMMAND aiverse_ecs_cross_genre_inventory_test)
+    add_test(NAME ecs_cross_host_inventory_test
+        COMMAND aiverse_ecs_cross_host_inventory_test)
     add_executable(aiverse_ecs_fixed_regeneration_policy_test
         tests/ecs_fixed_regeneration_policy_test.cpp)
     target_link_libraries(aiverse_ecs_fixed_regeneration_policy_test PRIVATE
@@ -3798,9 +3796,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_fps)
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
-    add_executable(aiverse_library_genre_tests tests/libraries/genre_tests.cpp)
-    target_link_libraries(aiverse_library_genre_tests PRIVATE AIVERSE::mechanics)
-    add_test(NAME library_genre COMMAND aiverse_library_genre_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_library_action_bots_tests tests/libraries/action_bots_tests.cpp)
+    target_link_libraries(aiverse_library_action_bots_tests PRIVATE AIVERSE::mechanics)
+    add_test(NAME library_action_bots COMMAND aiverse_library_action_bots_tests ${PROJECT_SOURCE_DIR})
 endif()
 
 # Policy packages added 2026-11-22 (nav-links, volume-nav, structure-destruction, portals-rewind,
@@ -3963,11 +3961,11 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_library_delta_tests PRIVATE AIVERSE::lib_snapshot_delta)
     add_test(NAME library_snapshot_delta COMMAND aiverse_library_delta_tests)
 endif()
-# battle-royale (safe zone phases, bombardment, supply drops, air insertion, standings, lobby).
+# last-standing (safe zone phases, bombardment, supply drops, air insertion, standings, lobby).
 if(AIVERSE_BUILD_TESTS)
-    add_executable(aiverse_library_royale_tests tests/libraries/royale_tests.cpp)
-    target_link_libraries(aiverse_library_royale_tests PRIVATE AIVERSE::lib_battle_royale)
-    add_test(NAME library_royale COMMAND aiverse_library_royale_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_library_last_standing_tests tests/libraries/last_standing_tests.cpp)
+    target_link_libraries(aiverse_library_last_standing_tests PRIVATE AIVERSE::lib_last_standing)
+    add_test(NAME library_last_standing COMMAND aiverse_library_last_standing_tests ${PROJECT_SOURCE_DIR})
 endif()
 # Genre library suites that used to run only in CI through tests/libraries/run.py. They check the acceptance
 # criteria of docs/capability-status.json (D1, P3, Q1, Q2, Q5, I1, T1, C2, ...), so ./run-tests.sh must run them.
@@ -3978,21 +3976,21 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_prestige_layers_tests tests/libraries/prestige_tests.cpp)
     target_link_libraries(aiverse_prestige_layers_tests PRIVATE aiverse_engine AIVERSE::lib_prestige_layers)
     add_test(NAME prestige_layers COMMAND aiverse_prestige_layers_tests)
-    add_executable(aiverse_library_genre_puzzles_tests tests/libraries/genre_puzzles_tests.cpp)
+    add_executable(aiverse_library_puzzles_tests tests/libraries/puzzles_tests.cpp)
     add_executable(aiverse_puzzles_example examples/libraries/mechanics/puzzles/PuzzlesExample.cpp)
-    add_executable(aiverse_library_cards_turns_tests tests/libraries/genre_cards_turns_tests.cpp)
+    add_executable(aiverse_library_cards_turns_tests tests/libraries/cards_turns_tests.cpp)
     add_executable(aiverse_cards_turns_example examples/libraries/mechanics/cards-turns/main.cpp)
-    add_executable(aiverse_library_vehicles_sports_tests tests/libraries/genre_vehicles_sports_tests.cpp)
+    add_executable(aiverse_library_vehicles_sports_tests tests/libraries/vehicles_sports_tests.cpp)
     add_executable(aiverse_vehicles_sports_example examples/libraries/mechanics/vehicles-sports/VehiclesSportsExample.cpp)
-    add_executable(aiverse_library_genre_production_survival_tests tests/libraries/genre_production_survival_tests.cpp)
+    add_executable(aiverse_library_production_survival_tests tests/libraries/production_survival_tests.cpp)
     add_executable(aiverse_library_production_survival_example examples/libraries/mechanics/production-survival/production_survival.cpp)
-    foreach(_aiverse_gt aiverse_library_genre_puzzles_tests aiverse_puzzles_example aiverse_library_cards_turns_tests
+    foreach(_aiverse_gt aiverse_library_puzzles_tests aiverse_puzzles_example aiverse_library_cards_turns_tests
             aiverse_cards_turns_example aiverse_library_vehicles_sports_tests aiverse_vehicles_sports_example
-            aiverse_library_genre_production_survival_tests aiverse_library_production_survival_example)
+            aiverse_library_production_survival_tests aiverse_library_production_survival_example)
         target_link_libraries(${_aiverse_gt} PRIVATE aiverse_engine AIVERSE::gameplay_native)
     endforeach()
-    add_test(NAME library_genre_puzzles COMMAND aiverse_library_genre_puzzles_tests ${PROJECT_SOURCE_DIR})
-    add_test(NAME library_genre_puzzles_example COMMAND ${CMAKE_COMMAND}
+    add_test(NAME library_puzzles COMMAND aiverse_library_puzzles_tests ${PROJECT_SOURCE_DIR})
+    add_test(NAME library_puzzles_example COMMAND ${CMAKE_COMMAND}
         -DEXAMPLE=$<TARGET_FILE:aiverse_puzzles_example>
         -DLEVELS=${PROJECT_SOURCE_DIR}/examples/libraries/mechanics/puzzles/levels.json
         -P ${PROJECT_SOURCE_DIR}/examples/libraries/mechanics/puzzles/run_twice.cmake)
@@ -4004,7 +4002,7 @@ if(AIVERSE_BUILD_TESTS)
         -DEXAMPLE=$<TARGET_FILE:aiverse_vehicles_sports_example>
         -DDATA=${PROJECT_SOURCE_DIR}/examples/libraries/mechanics/vehicles-sports
         -P ${PROJECT_SOURCE_DIR}/tests/libraries/vehicles_sports_example.cmake)
-    add_test(NAME library_genre_production_survival COMMAND aiverse_library_genre_production_survival_tests ${PROJECT_SOURCE_DIR})
+    add_test(NAME library_production_survival COMMAND aiverse_library_production_survival_tests ${PROJECT_SOURCE_DIR})
     add_test(NAME library_production_survival_example COMMAND aiverse_library_production_survival_example
         ${PROJECT_SOURCE_DIR}/examples/libraries/mechanics/production-survival --quiet)
 endif()
@@ -4850,6 +4848,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME skill_audit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/audit.py --strict)
     add_test(NAME skill_audit_parser COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/audit_test.py)
     add_test(NAME genre_free_engine COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/genre/check_engine_genre_free.py ${CMAKE_CURRENT_SOURCE_DIR})   # no genres or game names in the engine; debt in tools/genre/engine_genre_debt.json only shrinks
+    add_test(NAME studio_template_kits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/apps/studio-native/tests/template_kits_check.py ${CMAKE_CURRENT_SOURCE_DIR})   # genres exist only as Studio template kits
     add_test(NAME msvc_string_limits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/msvc/check_string_limits.py ${CMAKE_CURRENT_SOURCE_DIR})   # C2026: no string literal piece over 16380 bytes
     # tools behind workflow skills (skills/ai/aiverse-bots-tune, verification/aiverse-determinism-triage, aiverse-visual-qa)
     add_test(NAME tool_bot_sweep COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bots/test_sweep.py)

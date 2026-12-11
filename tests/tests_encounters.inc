@@ -347,12 +347,12 @@ TEST(encounters_hostile_creeps_are_monsters) {
     CHECK(!sim->world().alive(crawler) || sim->world().get<game::Unit>(crawler).hp == Fixed::fromInt(80));
 }
 
-// A computer-steered top-down hero (agent-df-hero-net) steps out of a hostile telegraph in its windup.
+// A computer-steered directly controlled hero (agent-df-hero-net) steps out of a hostile telegraph in its windup.
 TEST(encounters_bot_hero_dodges_a_telegraph) {
     std::string rules = kEncRules;
     rules.replace(rules.find("\"victory\": \"noUnits\","), 21, "\"victory\": \"noUnits\", \"topDown\": {\"heroes\": [\"hero\"], \"move\": {\"accel\": 0, \"decel\": 0}},");
     auto sim = makeSimJson(rules, encMap(R"({"type":"hero","owner":1,"pos":[10.5,10.5]},{"type":"mage","owner":2,"pos":[16.5,10.5]})"));
-    auto* td = mod(*sim).topDown();
+    auto* td = mod(*sim).directControl();
     auto* en = mod(*sim).encounters();
     Entity hero = td->heroOf(*sim, 1);
     CHECK(hero.valid());

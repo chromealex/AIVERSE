@@ -3,7 +3,7 @@
 //   territory  owner colour on the ground + glowing border along territory edges, room floor tint
 //   dig        diggable rock as raised blocks with walls, gold / gem veins per diggable kind, the local
 //              player's dig marks and digging progress; dug cells disappear
-//   lanes      Mushroom Wars 2 lanes (GameState::lanes) and map roads between buildings as soft ribbons
+//   lanes      garrison lanes (GameState::lanes) and map roads between buildings as soft ribbons
 //   roads      road cells (map '+', player road networks) as road surfaces with joins and curved corners
 // Everything is placed with GameView::heightAt and drawn through Renderer3D's lit pipeline (sun
 // shadows + point lights). Geometry is rebuilt only when the layers it shows change: the territory /
@@ -79,7 +79,7 @@ public:
         bool cobbles = true;
         Tex tex;
     };
-    struct ConcreteLook {              // foundation cells (rules "foundation": Dune II concrete slabs)
+    struct ConcreteLook {              // foundation cells (rules "foundation": concrete slabs)
         bool on = true;
         render::float3 color{0.56f, 0.55f, 0.52f}, seam{0.30f, 0.29f, 0.27f};
         float alpha = 1.0f;

@@ -4,9 +4,9 @@ on:
     paths:
       - 'CMakeLists.txt'
       - 'engine/game/disabled/Progression.cpp'
-      - 'engine/game/disabled/TopDown.cpp'
+      - 'engine/game/disabled/DirectControl.cpp'
       - 'engine/game/TopDown*.cpp'
-      - 'engine/game/TopDown.h'
+      - 'engine/game/DirectControl.h'
       - 'engine/game/ScriptEngine.cpp'
       - 'engine/game/Script.h'
       - 'engine/game/UserScriptEvidence.h'

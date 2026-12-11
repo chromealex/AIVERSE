@@ -489,7 +489,7 @@ lg::TelegraphView Encounters::view(const EncCast& c, uint32_t tick) const { retu
 
 Entity Encounters::anchorOf(Simulation& sim, uint8_t player) const {
     if (player == 0) return kNullEntity;
-    if (auto* td = m_->topDown(); td && td->active()) {
+    if (auto* td = m_->directControl(); td && td->active()) {
         Entity h = td->heroOf(sim, player);
         if (liveUnit(sim.world(), h)) return h;
     }

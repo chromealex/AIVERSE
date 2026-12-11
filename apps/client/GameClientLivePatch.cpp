@@ -186,7 +186,7 @@ bool GameClient::canAcquireStudioObjectPatch() const {
 bool GameClient::studioObjectPatchBarrier() const {
     return sim_&&studioObjectAuthority_.permits(sim_.get(),sim_->tick(),
         platform::hostedView()&&hostCanDebug()&&hostPaused_&&screen_==Screen::Playing&&
-        !topDownPaused()&&canRenderPausedPresentation()&&!runtimeTextureTask_&&!livePatchAppearanceActive_);
+        !directControlPaused()&&canRenderPausedPresentation()&&!runtimeTextureTask_&&!livePatchAppearanceActive_);
 }
 std::unique_ptr<livepatch::Adapter> GameClient::acquireStudioObjectPatch() {
     if(!canAcquireStudioObjectPatch())return {};

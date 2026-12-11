@@ -257,7 +257,7 @@ struct Camera {
         if (usePose)
             return mat4::lookAt(position, position + rotation.rotate({0, 0, -1}),
                                 rotation.rotate({0, 1, 0}));
-        // straight down (pitch 90°, Red Alert / Dune II): world up is degenerate, use the ground
+        // straight down (pitch 90°): world up is degenerate, use the ground
         // direction the camera faces as screen up
         float3 up = std::cos(pitch) < 1e-3f ? float3{-std::sin(yaw), 0, -std::cos(yaw)} : float3{0, 1, 0};
         return mat4::lookAt(eye(), target, up);

@@ -41,13 +41,13 @@ void io(Archive& a, Buffs& x) { a(x.list, x.stunUntil); }
 void io(Archive& a, AbilityState& x) { a(x.readyAt, x.charges, x.chargeAt, x.init, x.busyUntil); }
 void io(Archive& a, StatusInst& x) {
     a(x.def, x.owner, x.source, x.sourceType, x.until, x.nextTick, x.stacks, x.shield, x.acc, x.link, x.revertType, x.revertOwner, x.revertsOwner, x.capturedBy);
-    if (a.formatVersion >= 8) a(x.spent, x.group);   // agent-bw-skills
+    if (a.formatVersion >= 8) a(x.spent, x.group);
 }
 void io(Archive& a, Statuses& x) { a(x.list, x.flags); }
 void io(Archive& a, Area& x) {
     a(x.caster, x.sourceType, x.effList, x.effIndex, x.fireAt, x.nextAt, x.endAt, x.radius, x.triggers, x.touched, x.dir, x.dest, x.lane, x.lanePos,
       x.laneReverse, x.follow, x.scale);
-    if (a.formatVersion >= 7) a(x.goal, x.arrived, x.deaths);   // skill objects (agent-bw-skills)
+    if (a.formatVersion >= 7) a(x.goal, x.arrived, x.deaths);   // skill objects
     if (a.formatVersion >= 8) a(x.spent);
 }
 void io(Archive& a, Transfer& x) { a(x.from, x.to, x.owner, x.toGrab, x.collected, x.acc, x.grabLeft, x.grabVel, x.wait, x.fillLeft, x.fillVel); }
@@ -75,9 +75,9 @@ void io(Archive& a, Transport& x) { a(x.cargo, x.used, x.unloadAt, x.unloading, 
 void io(Archive& a, Boarded& x) { a(x.carrier, x.fires); }
 void io(Archive& a, Veteran& x) { a(x.level, x.xp, x.lastHit); }
 void io(Archive& a, RallyPath& x) { a(x.points); }
-void io(Archive& a, Shield& x) { a(x.value, x.lastHit); }   // StarCraft shields
+void io(Archive& a, Shield& x) { a(x.value, x.lastHit); }   // regenerating shields
 void io(Archive& a, Eater& x) { a(x.kills); }               // originals (sandworm)
-void io(Archive& a, Weathering& x) { a(x.bare); }                 // fidelity (Dune II foundations)
+void io(Archive& a, Weathering& x) { a(x.bare); }                 // fidelity (foundations)
 void io(Archive& a, TrapState& x) { a(x.charges, x.readyAt); }    // fidelity traps
 void io(Archive& a, TeleportBack& x) { a(x.home, x.at, x.caster); }   // fidelity group teleports
 void io(Archive& a, Formation& x) { a(x.group, x.shape, x.offset); }
@@ -116,7 +116,7 @@ void io(Archive& a, WaveDef& x) { a(x.tick, x.player, x.spawn, x.at, x.spread, x
 void io(Archive& a, RoomZone& x) { a(x.type, x.owner, x.cells, x.center); }
 void io(Archive& a, PlayerAbilityState& x) {
     a(x.readyAt, x.charges, x.rearm, x.owned, x.level, x.stolenUntil, x.pendingAt, x.pendingPoint, x.pendingTarget, x.nextAuto);
-    if (a.formatVersion >= 8) a(x.slot);   // agent-bw-skills: loadout slot
+    if (a.formatVersion >= 8) a(x.slot);   // loadout slot
 }
 void io(Archive& a, VictoryRules& x) { a(x.mode, x.tickets, x.ticketDrain, x.surviveSeconds, x.keyLoses, x.share); }
 void io(Archive& a, ScriptData& x) { a(x.blob, x.hash); x.serial = 0; }   // scripting: game.data (serial: VM-side only)
@@ -169,7 +169,7 @@ void ioGrid(Archive& a, MapGrid& g) {
     ioRle(a, g.flags); ioRle(a, g.level); ioRle(a, g.height); ioRle(a, g.corner); ioRle(a, g.slope);
     ioRle(a, g.blocked); ioRle(a, g.creep); ioRle(a, g.fieldRes); ioRle(a, g.fieldAmt); ioRle(a, g.region);
     ioRle(a, g.dig); ioRle(a, g.digHp); ioRle(a, g.digMark); ioRle(a, g.territory); ioRle(a, g.room);
-    ioRle(a, g.foundation);   // fidelity: concrete slabs (Dune II)
+    ioRle(a, g.foundation);   // fidelity: concrete slabs
     ioRle(a, g.wall); a(g.airSolid);   // dungeon walls (territory.fortify), rock-bound fliers (save version 3)
 }
 
@@ -367,7 +367,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     }
     if (fields_ && fields_->active()) fields_->io(sim, a);   // grid fields (games with rules / map fields only)
     if (raid_ && raid_->active()) raid_->io(sim, a);         // extraction raids (games with rules "raid" only)
-    if (topDown_ && topDown_->active()) topDown_->io(sim, a);   // top-down heroes (games with rules "topDown" only)
+    if (directControl_ && directControl_->active()) directControl_->io(sim, a);   // directly controlled heroes (games with rules "topDown" only)
     if (progression_ && progression_->active()) progression_->io(sim, a);   // in-match progression (games with rules "progression" only)
     if (encounters_ && encounters_->active()) encounters_->io(sim, a);   // boss encounters (games with rules "encounters" only)
     if (env_ && env_->active()) env_->io(sim, a);            // map environment (games with one only)

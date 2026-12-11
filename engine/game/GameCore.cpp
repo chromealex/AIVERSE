@@ -59,8 +59,8 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     for (const auto& [key, value] : mapIn["initialVars"].members()) state(sim).trig.vars[key] = value.fx();
     fields_ = std::make_unique<GridFields>();   // grid fields (rules "fields", map "gridFields"); nothing without them
     fields_->setup(sim, *this, mapIn);
-    topDown_ = std::make_unique<TopDown>();   // top-down heroes (rules "topDown"); nothing without the block
-    topDown_->setup(sim, *this, rulesJson);
+    directControl_ = std::make_unique<DirectControl>();   // directly controlled heroes (rules "topDown"); nothing without the block
+    directControl_->setup(sim, *this, rulesJson);
     progression_ = std::make_unique<Progression>();   // in-match progression (rules "progression"); nothing without the block
     progression_->setup(sim, *this, mapIn);
     encounters_ = std::make_unique<Encounters>();   // boss encounters (rules "encounters"); nothing without the block
@@ -730,7 +730,7 @@ bool GameCore::canTrain(Simulation& sim, uint8_t player, uint16_t type) const {
         for (auto o : gs->regionOwner) if (o == player) ++owned;
         if (owned < t.requiresRegions) return false;
     }
-    if (t.factionMask && player != 0 && player < gs->players.size()) {   // house / race units (Dune II houses)
+    if (t.factionMask && player != 0 && player < gs->players.size()) {   // faction-only units
         int fi = rules_.findFaction(gs->players[player].faction);
         if (fi < 0 || !(t.factionMask & (1u << fi))) return false;
     }
@@ -1182,7 +1182,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
         return;
     }
     if (script_ && (script_->hooks() & ScriptEngine::kHookCommand) && cmd.type != kCmdScript && !script_->allowCommand(sim, cmd)) return;   // before_command (G12)
-    if (topDown_ && topDown_->command(sim, cmd)) return;   // kCmdTopDown, kCmdTopDownAbility = 0xF100 / 0xF101 (TopDown.cpp)
+    if (directControl_ && directControl_->command(sim, cmd)) return;   // kCmdDirectControl, kCmdDirectControlAbility = 0xF100 / 0xF101 (DirectControl.cpp)
     if (cmd.type >= 32768) { native_.command(*this, sim, cmd); return; }   // native modules (never the two hero ids)
     if (cmd.type == kCmdRaid) { if (raid_ && raid_->active()) raid_->command(sim, cmd); return; }   // Raid.cpp
     if (progression_ && progression_->command(sim, cmd)) return;   // kCmdProgression (Progression.cpp)
@@ -1190,8 +1190,8 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     if (fieldOps_ && fieldOps_->command(sim, cmd)) return;   // kCmdRepair / kCmdReclaim / kCmdSelfDestruct (FieldOps.cpp)
     if (career_ && career_->command(sim, cmd)) return;       // kCmdCareer (Career.cpp)
     if (commerce_ && commerce_->command(sim, cmd)) return;   // kCmdCommerce (Commerce.cpp)
-    if (driving_ && driving_->command(sim, cmd)) return;   // kCmdTopDownEnter (Driving.cpp)
-    if (arsenal_ && arsenal_->command(sim, cmd)) return;   // kCmdTopDownWeapon (Arsenal.cpp)
+    if (driving_ && driving_->command(sim, cmd)) return;   // kCmdDirectControlEnter (Driving.cpp)
+    if (arsenal_ && arsenal_->command(sim, cmd)) return;   // kCmdDirectControlWeapon (Arsenal.cpp)
     const bool queue = cmd.flags & kCmdQueue;
     if (cmd.type >= kCmdStance || mechOn(sim) || (cmd.type == kCmdRally && (cmd.flags & kCmdQueue))) { if (applyMechCommand(sim, cmd)) return; }   // agent-mech
     if (cmd.type >= kCmdDig && cmd.type <= kCmdPlayerAbility) { applyDungeonCommand(sim, cmd); return; }
@@ -1243,7 +1243,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     const bool armyBlock = rules_.mech.armyBlock && cmd.type == kCmdAttack && !w.alive(cmd.target) && movers > 24;
     const bool flowGroup = rules_.movement.flow.minGroup > 0 && movers >= rules_.movement.flow.minGroup && !armyBlock &&
                            (cmd.type == kCmdMove || cmd.type == kCmdAttack || cmd.type == kCmdPatrol || cmd.type == kCmdSmart);
-    // magic box (rules movement.magicBox, StarCraft II): a compact group ordered to a point outside itself keeps its
+    // magic box (rules movement.magicBox): a compact group ordered to a point outside itself keeps its
     // shape - every unit goes to the goal plus its offset from the group centre. A spread group, or a goal inside the
     // group, converges as before. Ground and air are boxed separately; flow-field groups keep the shared field.
     std::vector<std::pair<Entity, Vec3>> boxed;
@@ -1401,7 +1401,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (std::find(t.researches.begin(), t.researches.end(), k) == t.researches.end()) break;
             auto& eco = gs.players[cmd.player];
             if (int(eco.researched[k]) >= rules_.techs[k].levels || eco.researching[k] || !requirementsMet(sim, cmd.player, rules_.techs[k].requires_)) break;
-            if (rules_.techs[k].requiresAnyCount > 0) {   // AoE ages: N different buildings of the previous age
+            if (rules_.techs[k].requiresAnyCount > 0) {   // ages: N different buildings of the previous age
                 int have = 0;
                 for (uint16_t ty : rules_.techs[k].requiresAny) if (eco.typeCount[ty] > 0) ++have;
                 if (have < rules_.techs[k].requiresAnyCount) break;
@@ -1451,7 +1451,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             std::vector<Amount> ucost = rules_.types[ut].cost;
             if (rules_.advancedEffects) { Fixed mult = stat(sim, e, Stat::UpgradeCost); for (auto& c : ucost) c.value = c.value * mult; }
             for (auto& c : ucost) c.value = c.value * nativeCost;
-            // Mushroom Wars 2: upgrades and conversions are paid with units of the garrison
+            // garrisons: upgrades and conversions are paid with units of the garrison
             const int ug = nativeCost == kOne ? rules_.types[ut].upgradeGarrison : int((nativeCost * int64_t(rules_.types[ut].upgradeGarrison) + Fixed::fromRatio(1, 2)).floorInt());
             auto* ugar = ug > 0 ? w.tryGet<Garrison>(e) : nullptr;
             if (ug > 0 && (!ugar || ugar->count < ug)) break;
@@ -1560,8 +1560,8 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (native_.has(kHookSend) && !native_.allowSend(*this, sim, e, cmd.target)) break;   // native modules (kHookSend)
             if (!canSend(sim, e, cmd.target)) break;   // authored routes: no route, no send
             if (rules_.advancedEffects && skillSend(sim, e, cmd.target, cmd.player)) break;   // teleport (SkillObjects.cpp)
-            const int sendable = std::max(0, g->count - t.garrisonKeep);   // State.io: one soldier stays home
-            // param < 0: exactly -param units (Bunker Wars MoveUnits counts, agent-bw-ai); else a percent
+            const int sendable = std::max(0, g->count - t.garrisonKeep);   // garrisonKeep soldiers stay home
+            // param < 0: exactly -param units (exact unit counts of a controller); else a percent
             int n = cmd.param < 0 ? int(std::min<int64_t>(sendable, -cmd.param))
                                   : int(int64_t(sendable) * std::clamp<int64_t>(cmd.param, 1, 100) / 100);
             if (n <= 0 && sendable > 0) n = 1;
@@ -1839,7 +1839,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     });
     if (raid_ && raid_->active()) raid_->hash(sim, h);   // extraction raids only
     if (fields_ && fields_->active()) fields_->hash(sim, h);   // games with grid fields only (per-chunk cached hashes)
-    if (topDown_ && topDown_->active()) topDown_->hash(sim, h);   // games with rules "topDown" only
+    if (directControl_ && directControl_->active()) directControl_->hash(sim, h);   // games with rules "topDown" only
     if (progression_ && progression_->active()) progression_->hash(sim, h);   // games with rules "progression" only
     if (encounters_ && encounters_->active()) encounters_->hash(sim, h);   // games with rules "encounters" only
     if (env_ && env_->active()) env_->hash(sim, h);            // games with an environment only
@@ -1856,7 +1856,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
 
 namespace aiverse::game {
 // "gameplay_scale" in [0, 1): an accumulator (variable "gameplay_scale_acc") lets that share of ticks through, so
-// 0 freezes the battle and 0.5 runs it at half speed (a tween 1 -> 0 slows it down on the way, as in BW).
+// 0 freezes the battle and 0.5 runs it at half speed (a tween 1 -> 0 slows it down on the way).
 void GameCore::gameplayClock(Simulation& sim) {
     // rules progression.pauseOnOffer: an open level-up offer holds the battle (commands still reach the offer)
     if (progression_ && progression_->active() && progression_->pausesGameplay(sim)) { gameplayRun_ = false; return; }

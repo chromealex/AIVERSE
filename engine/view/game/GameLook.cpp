@@ -898,7 +898,8 @@ bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
                     oldChoice.legs.size()==nextChoice.legs.size() &&
                     oldChoice.attach.size()==nextChoice.attach.size() &&
                     oldChoice.additive.size()==nextChoice.additive.size() &&
-                    oldChoice.weaponPoses.size()==nextChoice.weaponPoses.size();
+                    oldChoice.weaponPoses.size()==nextChoice.weaponPoses.size() &&
+                    oldChoice.weaponClipSets==nextChoice.weaponClipSets;
             };
             bool canPreserve=reloadMaterialLibrary &&
                 candidate.models.size()==previous.models.size() &&
@@ -1487,6 +1488,11 @@ void GameView::configureExtras(gfx::Device& dev, const UnitType& t, const Json& 
             WeaponPose wp;wp.weapon=name;wp.hold=m.findClip(pose.getStr("hold"));wp.aim=m.findClip(pose.getStr("aim"));wp.attack=m.findClip(pose.getStr("attack"));c.weaponPoses.push_back(wp);
         }
     }
+    if(v.has("weaponClipSets")){
+        c.weaponClipSets.clear();
+        if(!v["weaponClipSets"].isArray())warn(t,"weaponClipSets: expected an array of clip suffixes");
+        else for(const auto& suffix:v["weaponClipSets"].items())c.weaponClipSets.push_back(suffix.str());
+    }
     if (v.has("muzzle")) {
         const Json& mz = v["muzzle"];
         c.muzzle = node(mz.isObject() ? mz["node"] : mz, "muzzle");
@@ -1756,7 +1762,7 @@ void GameView::configureChoice(gfx::Device& dev, const UnitType& t, const Json& 
                 for (const char* const* cand = kAuto[k]; *cand && cs.clips.empty(); ++cand)
                     if (ln.find(*cand) != std::string::npos) cs.clips.push_back(ci);
             }
-            // numbered variants of the same action (Warcraft III "Stand", "Stand - 2", "Attack - 1",
+            // numbered variants of the same action ("Stand", "Stand - 2", "Attack - 1",
             // "Attack - 2"): all of them, one picked at random like an explicit list
             if (cs.clips.size() == 1) {
                 auto base = [](std::string n) {

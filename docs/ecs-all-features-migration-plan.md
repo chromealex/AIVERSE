@@ -107,9 +107,9 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 | `card-games` | `libraries/include/aiverselib/mechanics/CardGame.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `tactics-grid` | `libraries/include/aiverselib/mechanics/TacticsTurns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `cards-turns-bots` | `libraries/include/aiverselib/bots/CardBot.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `action-bots` | `libraries/include/aiverselib/bots/GenreBots.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `action-bots` | `libraries/include/aiverselib/bots/ActionBots.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `match-rules` | `libraries/include/aiverselib/mechanics/Match.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `battle-royale` | `libraries/include/aiverselib/mechanics/royale/BattleRoyale.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `last-standing` | `engine/mechanics/laststanding/LastStanding.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `narrative-graphs` | `libraries/include/aiverselib/mechanics/Narrative.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `turn-scheduler` | `libraries/include/aiverselib/strategy/Turns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `card-runtime` | `libraries/include/aiverselib/strategy/Cards.h` | ECS | Extract state+systems; preserve and reuse existing policy |
@@ -159,7 +159,7 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 | `balance-lab` | `libraries/include/aiverselib/app/Balance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `play-scenarios` | `libraries/include/aiverselib/app/Scenario.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `performance-budgets` | `libraries/include/aiverselib/app/Performance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `template-kits` | `libraries/include/aiverselib/app/Genre.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `template-kits` | `apps/studio-native/template-kits.json` | STUDIO | Studio project-creation data; no engine state |
 | `change-planner` | `libraries/include/aiverselib/app/Planner.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `native-scaffold` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `typed-state` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
@@ -214,8 +214,8 @@ splash candidates in stable enqueue order, using injected faction/armor/
 spatial callbacks rather than hardcoded genre branches. Callback-generated
 requests wait for the next barrier; sequence ownership is in ECS World.
 
-**Tests:** `tests/ecs_cross_genre_impact_queue_test.cpp` and CTest
-`ecs_cross_genre_impact_queue_test` exercise shooter/strategy hosts,
+**Tests:** `tests/ecs_cross_host_impact_queue_test.cpp` and CTest
+`ecs_cross_host_impact_queue_test` exercise shooter/strategy hosts,
 callback ordering, friendly-fire filtering, nested submission and COW
 rollback. The standalone experiment suite also references the fixture.
 These fixtures exist in source; their native compilation, execution and

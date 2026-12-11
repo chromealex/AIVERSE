@@ -27,7 +27,7 @@
 #include "GridFields.h"
 #include "Raid.h"
 #include "Native.h"
-#include "TopDown.h"
+#include "DirectControl.h"
 #include "Encounters.h"
 #include "Environment.h"
 #include "Driving.h"
@@ -109,7 +109,7 @@ public:
     Arsenal* arsenal() const override { return arsenal_.get(); }        // the hero's weapons, ammo, crates, money (Arsenal.h); null before setup
     Traffic* traffic() const override { return traffic_.get(); }        // city traffic: AI cars, signals, pedestrians (Traffic.h); null before setup
     Driving* driving() const override { return driving_.get(); }        // vehicles the hero drives (Driving.h); null before setup
-    TopDown* topDown() const override { return topDown_.get(); }        // top-down heroes (TopDown.h); null before setup
+    DirectControl* directControl() const override { return directControl_.get(); }        // directly controlled heroes (DirectControl.h); null before setup
     Progression* progression() const override { return progression_.get(); }   // in-match progression (Progression.h); inactive without rules "progression"
     Encounters* encounters() const override { return encounters_.get(); }   // boss encounters (Encounters.h); null before setup
     Environment* environment() const override { return env_ && env_->active() ? env_.get() : nullptr; }   // map environment (Environment.h); null without one
@@ -581,7 +581,7 @@ private:
     void flushDeathSpawns(Simulation& sim);
     std::unique_ptr<GridFields> fields_;   // grid fields config + kernels (state: GridFieldStore resource)
     std::unique_ptr<Raid> raid_;           // extraction raids (state: RaidStore resource)
-    friend class TopDown;                  // free fire launches weapon projectiles (initProjectileProgram)
+    friend class DirectControl;                  // free fire launches weapon projectiles (initProjectileProgram)
     std::unique_ptr<Prompts> prompts_;     // rules "prompts" (state: PromptStore resource)
     std::unique_ptr<Sensors> sensors_;     // type "radar" / "sonar" / "jammer" ... (no state)
     std::unique_ptr<FieldOps> fieldOps_;   // rules / type field operations (state: FieldOpsStore resource)
@@ -590,7 +590,7 @@ private:
     std::unique_ptr<Arsenal> arsenal_;     // rules "arsenal" (state: ArsenalStore resource)
     std::unique_ptr<Traffic> traffic_;     // rules "traffic" (state: TrafficStore resource)
     std::unique_ptr<Driving> driving_;     // rules "driving": the grid-map host of the vehicle system (engine/vehicles)
-    std::unique_ptr<TopDown> topDown_;     // rules "topDown" (state: TopDownStore resource)
+    std::unique_ptr<DirectControl> directControl_;     // rules "topDown" (state: DirectControlStore resource)
     std::unique_ptr<Progression> progression_;   // rules "progression" (state: ProgressionStore resource)
     std::unique_ptr<Encounters> encounters_;   // rules "encounters" (state: EncounterStore resource)
     std::unique_ptr<Environment> env_;     // map environment (Environment.h; state: EnvState resource)

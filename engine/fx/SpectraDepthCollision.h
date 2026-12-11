@@ -13,7 +13,7 @@ struct DepthCollisionSnapshot {
     render::mat4 viewProj{},inverseViewProj{};
     render::float3 eye{};
     uint64_t fence=0; // submission identity, not CPU frame index
-    bool zeroToOne=true,topDown=true;
+    bool zeroToOne=true,directControl=true;
     float maxSurfaceEdge=2.f; // reject depth discontinuities, metres
     bool valid()const {
         if(!device||!depth.valid()||!fence||!std::isfinite(maxSurfaceEdge)||
@@ -47,7 +47,7 @@ public:
         DepthCollisionSnapshot next;
         next.device=&device;next.viewProj=viewProj;next.inverseViewProj=viewProj.inverse();
         next.eye=eye;next.fence=device.gpuSubmissionFence();
-        next.zeroToOne=device.info().clipDepthZeroToOne;next.topDown=device.info().renderTargetFlipY;
+        next.zeroToOne=device.info().clipDepthZeroToOne;next.directControl=device.info().renderTargetFlipY;
         device_=&device;
         if(!compute_.valid()){
             static constexpr const char* shader=R"MSL(

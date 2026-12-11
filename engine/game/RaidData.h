@@ -1,4 +1,4 @@
-// Extraction raids (rules "raid", map "raid"): the match loop of extraction shooters (Drone Fall, Tarkov-likes).
+// Extraction raids (rules "raid", map "raid"): enter, loot, extract or lose the loadout.
 // Raiders enter the map, open containers and interactables (hold to use), carry loot in their item bags
 // (rules "items" + type "inventory", MechData.h), complete objectives and leave through extraction points
 // (zones with open / sleep cycles, called helicopters with an arrival phase, channel timers, contest and
@@ -49,7 +49,7 @@ struct RaidInteractDef {
     int uses = 1;                        // completions before it is spent (0: unlimited)
     Fixed cooldown{};                    // seconds between uses
     bool consume = true;                 // removed (silently) when spent
-    bool single = true;                  // two players in range: nobody progresses (Drone Fall crates)
+    bool single = true;                  // two players in range: nobody progresses
     bool interruptOnDamage = false;      // the user takes damage: progress resets
     RaidLeave leave = RaidLeave::Reset;
 };

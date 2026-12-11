@@ -2188,6 +2188,70 @@
       },
       "api_paths": []
     },
+    "ranged-bot-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "ranged-bot-naming"
+      },
+      "api_paths": []
+    },
+    "direct-control-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "direct-control-naming"
+      },
+      "api_paths": []
+    },
+    "game-view-host-queries": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "game-view-host-queries"
+      },
+      "api_paths": []
+    },
+    "last-standing-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "last-standing-naming"
+      },
+      "api_paths": []
+    },
+    "action-bots-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "action-bots-naming"
+      },
+      "api_paths": []
+    },
+    "games-bunker-wars-ai": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "games-bunker-wars-ai"
+      },
+      "api_paths": []
+    },
+    "engine-game-names-scrub": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "engine-game-names-scrub"
+      },
+      "api_paths": []
+    },
+    "studio-template-kits": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "studio-template-kits"
+      },
+      "api_paths": []
+    },
     "genre-free-engine-guard": {
       "requires": [],
       "roadmap": {

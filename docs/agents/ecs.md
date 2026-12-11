@@ -75,8 +75,8 @@ mechanic MUST follow the **Components + Systems** model:
 weapon/shot/impact gameplay. Do not implement separate projectile
 trajectory/collision/damage math in `modules/rts` and `modules/fps`.
 The native shooter/artillery cross-genre fixtures are
-`ecs_cross_genre_weapon_pipeline_test` and
-`ecs_cross_genre_projectile_test`. Existing RTS/FPS gameplay has NOT
+`ecs_cross_host_weapon_pipeline_test` and
+`ecs_cross_host_projectile_test`. Existing RTS/FPS gameplay has NOT
 yet been fully redirected to this package: preserve legacy deterministic
 save/replay until actual parity tests pass.
 
@@ -107,7 +107,7 @@ order. The queue swaps pending requests at the barrier: callback-generated
 hits run on the next invocation. Existing RTS immediate projectile damage
 and same-tick shield/script side effects MUST NOT be moved into a single
 end-of-tick queue without a golden parity test. The native cross-genre
-fixture is `ecs_cross_genre_impact_queue_test`; compilation and real
+fixture is `ecs_cross_host_impact_queue_test`; compilation and real
 RTS/FPS integration remain pending.
 
 **Implemented hitscan capability split (2026-11-18):** Use

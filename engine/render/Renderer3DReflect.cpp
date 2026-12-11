@@ -75,7 +75,7 @@ void Renderer3D::renderReflection() {
         dev_->setTexture(6,white_);
         for (const auto& it : items_) {
             if (it.color.w < 0.99f) continue;
-            // Kingston: ground decals are visible through water, never mirrored.
+            // ground decals are visible through water, never mirrored.
             const auto center=(it.mesh->boundsMin+it.mesh->boundsMax)*.5f;
             const auto extent=(it.mesh->boundsMax-it.mesh->boundsMin)*.5f;
             const float top=it.model.transformPoint(center).y + std::abs(it.model.at(1,0))*extent.x + std::abs(it.model.at(1,1))*extent.y + std::abs(it.model.at(1,2))*extent.z;

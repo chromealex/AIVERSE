@@ -172,7 +172,7 @@ local function runActions(di, d, player, unit, wx, wy, wz)
       core.trig_campaign(di, ai, player, unit, ax, ay, az)   -- campaigns (RtsCampaign.cpp)
     elseif k == "script" then
       core.trig_script_action(di, ai, player, unit, ax, ay, az)
-    elseif k == "setResource" then   -- Bunker Wars bot triggers (agent-bw-ai)
+    elseif k == "setResource" then   -- bot triggers
       for _, p in ipairs(players) do core.stock(p, a.index, a.amount) end
     elseif k == "resetCooldowns" then
       for _, p in ipairs(players) do core.reset_cooldowns(p) end

@@ -4949,6 +4949,86 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "ranged-bot-naming",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Бот дальнего боя назван по возможности",
+          "titleEn": "The ranged-combat bot is named by capability",
+          "text": "ShooterBot стал RangedBot, ключи actionBots.shooter* стали actionBots.ranged*.",
+          "textEn": "ShooterBot became RangedBot; the actionBots.shooter* keys became actionBots.ranged*."
+        },
+        {
+          "id": "direct-control-naming",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Прямое управление героем названо по возможности, а не по виду сверху",
+          "titleEn": "Direct hero control is named by capability, not by the top-down view",
+          "text": "TopDown в движке стал DirectControl: файлы, типы, пространство имён direct_control и команды. Ключ правил topDown и команды topdown для Lua и MCP не изменились.",
+          "textEn": "TopDown in the engine became DirectControl: files, types, the direct_control namespace and commands. The topDown rules key and the topdown Lua / MCP commands are unchanged."
+        },
+        {
+          "id": "game-view-host-queries",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Вид игры больше не знает о конкретной игре",
+          "titleEn": "The game view no longer knows a specific game",
+          "text": "Из GameView убраны friend-классы одной игры и зашитые в движок имена оружейных клипов. Нативные модули игр читают вид через открытые методы lookModel, heldAttachmentWorld, muzzleWorld и entityFx, а наборы клипов оружия задаются ключом weaponClipSets в данных модели.",
+          "textEn": "GameView drops the friend classes of one game and the weapon clip names hard-coded in the engine. Game native modules read the view through the public lookModel, heldAttachmentWorld, muzzleWorld and entityFx queries; weapon clip sets come from the weaponClipSets key of the model look."
+        },
+        {
+          "id": "last-standing-naming",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Механика «последний выживший» названа по возможности, а не по жанру",
+          "titleEn": "The last-standing mechanic is named by capability, not genre",
+          "text": "Пакет battle-royale стал last-standing (engine/mechanics/laststanding): сужающаяся зона, высадка, бомбардировка, сброс припасов и таблица мест. Блок правил и режим называются lastStanding; старые имена royale и battleRoyale по-прежнему загружаются.",
+          "textEn": "The battle-royale package became last-standing (engine/mechanics/laststanding): shrinking zone, insertion, bombardment, supply drops and standings. The rules block and mode are named lastStanding; the old names royale and battleRoyale still load."
+        },
+        {
+          "id": "action-bots-naming",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Боты и тесты механик названы по возможностям, а не по жанрам",
+          "titleEn": "Mechanic bots and tests are named by capability, not genre",
+          "text": "GenreBots и раздел настроек genreBots стали ActionBots / actionBots; тесты genre_* и ecs_cross_genre_* переименованы по возможностям.",
+          "textEn": "GenreBots and the genreBots settings section became ActionBots / actionBots; genre_* and ecs_cross_genre_* tests are renamed by capability."
+        },
+        {
+          "id": "games-bunker-wars-ai",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "ИИ Bunker Wars вынесен из движка в games/bunker-wars",
+          "titleEn": "Bunker Wars computer player moved out of the engine into games/bunker-wars",
+          "text": "Код ИИ Bunker Wars стал нативным модулем игры (games/bunker-wars/native/bw-ai) и регистрирует контроллер bw сам; движок больше не знает этот контроллер. Тесты переехали вместе с кодом.",
+          "textEn": "The Bunker Wars computer player is now the game's native module (games/bunker-wars/native/bw-ai) and registers the bw controller itself; the engine no longer knows that controller. Its tests moved with the code."
+        },
+        {
+          "id": "engine-game-names-scrub",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "В коде движка больше нет названий игр",
+          "titleEn": "Engine code no longer names concrete games",
+          "text": "Около 180 комментариев описывали механики через конкретные игры (Warcraft, StarCraft, Mushroom Wars, Drone Fall, Kingston и др.). Теперь механики описаны по тому, что они делают; поведение не изменилось.",
+          "textEn": "About 180 comments described mechanics through concrete games (Warcraft, StarCraft, Mushroom Wars, Drone Fall, Kingston and others). The mechanics are now described by what they do; behaviour is unchanged."
+        },
+        {
+          "id": "studio-template-kits",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Жанры только в студии: наборы шаблонов стали данными студии",
+          "titleEn": "Genres only in Studio: template kits are Studio data",
+          "text": "Заголовок aiverselib/app/Genre.h и пакет template-kits удалены; шестнадцать наборов теперь apps/studio-native/template-kits.json. Пресеты генератора карт описаны нейтральной подсказкой без жанров и названий игр.",
+          "textEn": "The aiverselib/app/Genre.h header and the template-kits package are removed; the sixteen kits are now apps/studio-native/template-kits.json. Map generator presets carry a neutral hint without genres or game names."
+        },
+        {
           "id": "genre-free-engine-guard",
           "status": "in-progress",
           "date": "2026-12-10",

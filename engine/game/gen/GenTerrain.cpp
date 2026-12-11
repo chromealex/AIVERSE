@@ -272,7 +272,7 @@ void classifyCells(Ctx& c) {
     if (c.sym.exact()) { symmetrizeCells(c.cell, W, H, c.sym); symmetrizeCells(c.lvl, W, H, c.sym); symmetrizeCells(c.biome, W, H, c.sym); }
 }
 
-// --------------------------------------------------------------- caves (Dungeon Keeper)
+// --------------------------------------------------------------- caves
 
 void genCavesTerrain(Ctx& c) {
     const int W = c.w, H = c.h, N = W * H;
