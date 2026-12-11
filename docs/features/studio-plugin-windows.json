@@ -131,7 +131,8 @@
       "status": "pass",
       "note": "Offline lifecycle test: catalog listing, panel and native install, dependencies, update, rollback, removal.",
       "evidence": [
-        "tests/studio_plugin_manager.py"
+        "tests/studio_plugin_manager.py",
+        "docs/evidence/studio-plugin-windows-linux.log.txt"
       ]
     },
     "examples": {
@@ -186,5 +187,7 @@
       "studio.pluginWindow"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-plugin-windows-linux.json"
+  ]
 }
