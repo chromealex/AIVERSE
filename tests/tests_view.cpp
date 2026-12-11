@@ -1671,6 +1671,52 @@ TEST(lighting_quality_governor_resolution) {
     }
 }
 
+// The same frame-time governor manages VSM page work only when an actual
+// certified VSM host opts in. No default activation or separate timing controller.
+TEST(lighting_quality_governor_sun_vsm_budget) {
+    using render::QualityGovernor;
+    auto next = [](QualityGovernor& g,double ms,double limit) {
+        for(double t=0;t<limit;t+=ms/1000.0) if(g.update(ms/1000.0))return true;
+        return false;
+    };
+    QualityGovernor g;g.reset(3,3,2,32);
+    CHECK(g.managesSunVsmPageJobs()&&g.sunVsmPageJobs()==32);
+    CHECK(next(g,60,15)&&g.lights()==2&&g.shadows()==3&&g.sunVsmPageJobs()==32);
+    CHECK(next(g,60,15)&&g.shadows()==3&&g.sunVsmPageJobs()==16);
+    CHECK(g.sunVsmPageStepsDown()==1&&g.netNonVsmStepsDown()==1);
+    CHECK(next(g,60,15)&&g.shadows()==3&&g.sunVsmPageJobs()==8);
+    CHECK(g.sunVsmPageStepsDown()==2&&g.netNonVsmStepsDown()==1);
+    CHECK(next(g,60,15)&&g.shadows()==2&&g.sunVsmPageJobs()==8);
+    CHECK(next(g,16.7,100)&&g.shadows()==3&&g.sunVsmPageJobs()==8);
+    CHECK(next(g,16.7,150)&&g.sunVsmPageJobs()==16);
+    CHECK(next(g,16.7,200)&&g.sunVsmPageJobs()==32);
+    CHECK(next(g,16.7,350)&&g.lights()==3&&g.netStepsDown()==0);
+    CHECK(g.sunVsmPageStepsDown()==0&&g.netNonVsmStepsDown()==0);
+
+    // Nonstandard authored ceilings recover exactly, never above the host cap.
+    for(int cap:{9,12,16,17,25,32}){
+        QualityGovernor q;q.reset(3,2,-1,cap);
+        CHECK(next(q,60,15)&&q.sunVsmPageJobs()==(cap>16?16:8));
+        CHECK(next(q,16.7,100)&&q.sunVsmPageJobs()==cap&&q.netStepsDown()==0);
+    }
+    for(int cap:{0,1,7,8}){
+        QualityGovernor q;q.reset(3,2,-1,cap);
+        CHECK(next(q,60,15)&&q.shadows()==2&&q.sunVsmPageJobs()==cap);
+    }
+    QualityGovernor locked;locked.reset(3,2,-1,32);locked.lock();
+    CHECK(!next(locked,60,60)&&locked.sunVsmPageJobs()==32);
+    QualityGovernor medium;medium.reset(2,2,-1,32);
+    CHECK(next(medium,60,15)&&medium.shadows()==1&&medium.sunVsmPageJobs()==32);
+    QualityGovernor legacy;legacy.reset(3,2);
+    CHECK(!legacy.managesSunVsmPageJobs()&&legacy.sunVsmPageJobs()==32);
+    CHECK(next(legacy,60,15)&&legacy.shadows()==2&&legacy.sunVsmPageStepsDown()==0);
+    g.reset(3,2,-1,999);
+    CHECK(g.sunVsmPageJobs()==32&&g.netStepsDown()==0);
+    g.reset(3,2);
+    CHECK(!g.managesSunVsmPageJobs()&&g.sunVsmPageJobs()==32);
+    CHECK(render::clampSunVsmPageJobs(-1)==0&&render::clampSunVsmPageJobs(999)==32);
+}
+
 // ---------------- Native plugins bridge, store and ads services (platforms agent) ----------------
 #include "engine/platform/PluginJson.h"
 #include "engine/platform/Plugins.h"
