@@ -10,6 +10,8 @@
     "apps/studio-web/tests/contributions.test.mjs",
     "docs/agent-handoffs/studio-plugin-extensions-initial.md",
     "docs/agent-handoffs/studio-plugin-extensions-p0.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
     "docs/evidence/studio-plugin-extensions-p0-linux.json",
     "docs/evidence/studio-plugin-extensions-p0-linux.log.txt",
     "docs/features/studio-plugin-extensions.json",
