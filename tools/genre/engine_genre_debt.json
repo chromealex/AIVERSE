@@ -17,6 +17,9 @@
  "engine/mechanics/EcsReactiveTargets.h": {
   "ident": 13
  },
+ "engine/platform/EnhancedInputPresets.h": {
+  "word": 9
+ },
  "engine/view/game/GameLights.cpp": {
   "ident": 2
  },
@@ -31,8 +34,5 @@
  },
  "engine/view/game/GameViewDraw.cpp": {
   "ident": 4
- },
- "libraries/include/aiverselib/bots/Rts.h": {
-  "ident": 2
  }
 }

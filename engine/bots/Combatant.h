@@ -22,7 +22,7 @@ inline bool valid(const ActorConfig& c){
         c.aimError>=Fixed{}&&c.aimError<=Fixed::fromRatio(1,8)&&c.preferredRange>=1_fx&&c.preferredRange<=10000_fx&&
         c.arrivalRadius>=Fixed::fromRatio(1,10)&&c.arrivalRadius<=10_fx&&c.retreatHealth>=0&&c.retreatHealth<=100&&c.strafe>=0&&c.strafe<=1000;
 }
-inline ActorConfig fpsConfig(const Json& j) {
+inline ActorConfig combatantConfig(const Json& j) {
     keys(j,{"preset","navigationBudget","reactionTicks","memoryTicks","sensorTicks","sightRange","halfFov","turnPerTick","aimTolerance","aimError","preferredRange","arrivalRadius","retreatHealth","strafe"});
     ActorConfig c;auto p=preset(j);
     if(p=="easy"){c.reactionTicks=30;c.turnPerTick=Fixed::fromRatio(1,120);c.aimError=Fixed::fromRatio(1,500);c.strafe=0;}
@@ -30,7 +30,7 @@ inline ActorConfig fpsConfig(const Json& j) {
     else if(p=="guard"){c.preferredRange=30_fx;c.strafe=0;c.retreatHealth=40;}
     else if(p=="rusher"){c.preferredRange=5_fx;c.strafe=150;c.retreatHealth=10;}
     else if(p=="survivor"){c.preferredRange=25_fx;c.retreatHealth=60;}
-    else if(p!="normal")throw JsonError("bots.preset: unknown FPS preset '"+p+"'");
+    else if(p!="normal")throw JsonError("bots.preset: unknown combatant preset '"+p+"'");
     c.navigationBudget=uint32_t(integer(j,"navigationBudget",c.navigationBudget,16,8192));
     c.reactionTicks=uint32_t(integer(j,"reactionTicks",c.reactionTicks,0,3600));
     c.memoryTicks=uint32_t(integer(j,"memoryTicks",c.memoryTicks,0,36000));c.sensorTicks=uint32_t(integer(j,"sensorTicks",c.sensorTicks,1,3600));
@@ -73,7 +73,7 @@ template<class A,class Characters> bool friendlyInLine(const A& self,const Chara
 }
 // Run once before the authoritative simulation step; return one ordinary input Command.
 // State is explicit: save it alongside Simulation, or through a game-owned NativeState record.
-inline std::optional<Command> fpsCommand(Simulation& sim,const actor::ActorHost& module,uint8_t slot,const ActorConfig& c,const Waypoints& nodes,ActorState& state,std::optional<Vec3> objective={},const NavMesh* navigation=nullptr) {
+inline std::optional<Command> combatantCommand(Simulation& sim,const actor::ActorHost& module,uint8_t slot,const ActorConfig& c,const Waypoints& nodes,ActorState& state,std::optional<Vec3> objective={},const NavMesh* navigation=nullptr) {
     const Simulation& view=sim;if(!slot||slot>module.characterCount(view)||!valid(c)||!valid(state)||!valid(nodes)||sim.result()!=0)return {};
     if(objective&&(objective->x< -100000_fx||objective->x>100000_fx||objective->y< -100000_fx||objective->y>100000_fx||objective->z< -100000_fx||objective->z>100000_fx))return {};
     // Read-only views of every character in slot order (the same order and fields as the former State::actors).

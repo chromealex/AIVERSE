@@ -1,4 +1,4 @@
-// Generic, data-driven RTS gameplay module. One implementation for every game built on the engine.
+// Generic, data-driven unit gameplay module. One implementation for every game built on the engine.
 // Implementation is split over several files:
 //   GameCore.cpp    setup, commands, queries, hashing
 //   Economy.cpp   resources, capacity/power, fields, production, research, construction, garrisons
@@ -302,7 +302,7 @@ public:
     int gatherersAt(Simulation& sim, Entity node) const;
     bool canCrew(Simulation& sim, Entity unit, Entity vehicle) const;
 
-    // ---- agent-mech mechanics (RtsMech*.cpp)
+    // ---- agent-mech mechanics (Mech*.cpp)
     bool mechOn(Simulation& sim) const { return rules_.mech.any || sim.world().resource<GameState>()->mechActive; }
     bool applyMechCommand(Simulation& sim, const Command& cmd);   // true: handled (kCmdStance...; smart click on a transport)
     void sysMech(Simulation& sim);                                 // stances, retreat, transports
@@ -327,7 +327,7 @@ public:
     bool applyMechCommand2(Simulation& sim, const Command& cmd);    // guard, follow, rally waypoints
     void mechTick(Simulation& sim);                                  // veterans, toggles
     void mechVeteranKill(Simulation& sim, Entity victim);
-    // combat / economy models (RtsMechCombat.cpp)
+    // combat / economy models (Combat.cpp)
     // stage 2 (MechWorld.cpp, MechEconomy.cpp, MechGroups.cpp)
     bool applyMechCommand3(Simulation& sim, const Command& cmd);
     void mechTickWorld(Simulation& sim);          // gates, bridges, hazards, cycles, docks

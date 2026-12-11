@@ -725,7 +725,7 @@ void main() {
         col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
-    // Rim keeps silhouettes readable from the RTS camera. Not on VIVID humans (2..5): with normal maps the
+    // Rim keeps silhouettes readable from the top-down camera. Not on VIVID humans (2..5): with normal maps the
     // shading normal turns away from the viewer at folds and silhouettes (ndv -> 0) and the rim lit those
     // pixels at full strength - bright dots along collars, seams and hems on light garments.
     if (m_uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;

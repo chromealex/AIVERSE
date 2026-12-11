@@ -1,5 +1,5 @@
 // Universal ECS timed gameplay building blocks.
-// Works with FPS players, RTS units, vehicles, turrets, spells and project-native
+// Works with characters, units, vehicles, turrets, spells and project-native
 // entities. The host supplies inputs/config; no game-specific module dependencies.
 #pragma once
 #include "engine/mechanics/Namespace.h"
@@ -24,13 +24,13 @@ struct WeaponReloadComponent {
 struct ReloadIntentComponent {bool requested=false;};
 
 // Deterministic shared one-tick reload policy, also usable from transitional
-// legacy host adapters. The native FPS adapter feeds the CharacterWeapons
+// legacy host adapters. The native actor adapter feeds the CharacterWeapons
 // component values without introducing a second mutable weapon state.
 inline void stepWeaponReload(WeaponStateComponent& weapon,
                              WeaponReloadComponent& reload,
                              uint32_t tick,bool requested) {
     if(reload.finishesAt && tick>=reload.finishesAt) {
-        // Keep the exact pre-existing FPS transfer order and result for
+        // Keep the exact pre-existing actor transfer order and result for
         // valid inventory states (including completion+new request same tick).
         const int32_t transferred=std::min(reload.magazineCapacity-weapon.ammo,
                                            reload.reserve);

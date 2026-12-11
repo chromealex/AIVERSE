@@ -152,7 +152,7 @@ struct ModelAttachment {
 };
 
 // Compose an already evaluated socket pose from any host. This API is
-// usable from native projects, RTS compatibility adapters and View Objects.
+// usable from native projects, unit compatibility adapters and View Objects.
 // nodeWorld is model-space, not absolute scene/world-space. The host must
 // keep model and draw resource pointers alive through submission.
 // Invalid socket indices are errors, never silently parented at root.

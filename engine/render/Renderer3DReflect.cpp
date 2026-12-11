@@ -17,7 +17,7 @@ void Renderer3D::renderReflection() {
     if (!lights.reflectionsWanted()){lights.releaseNereidSecondaryReflection();return;}
     const auto t0 = std::chrono::steady_clock::now();
     // Prefer explicit NEREID water over unrelated translucent glossy surfaces
-    // (glass can also have specular > 0.85). For old RTS maps, preserve the
+    // (glass can also have specular > 0.85). For old unit maps, preserve the
     // original first-glossy-water fallback when no tagged NEREID water exists.
     const DrawItem* water = nullptr;
     for (const auto& it : items_) {

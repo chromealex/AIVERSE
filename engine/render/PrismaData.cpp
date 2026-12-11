@@ -31,7 +31,7 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("intensity", 0.3f, 0, 1, "fringe width", "Сила")}});
     c.push_back({T::Sharpen, "sharpen", "Резкость", "Sharpens the picture (helps on upscaled / blurry renders).", C::Medium, kMed, {
         num("amount", 0.5f, 0, 2, "sharpening strength", "Сила")}});
-    c.push_back({T::TiltShift, "tiltShift", "Тилт-шифт (миниатюра)", "Blurs the top and bottom of the screen, keeps a sharp band: the 'miniature' RTS look.", C::Medium, kMed, {
+    c.push_back({T::TiltShift, "tiltShift", "Тилт-шифт (миниатюра)", "Blurs the top and bottom of the screen, keeps a sharp band: the 'miniature' top-down look.", C::Medium, kMed, {
         num("focus", 0.45f, 0, 1, "height of the sharp band centre (0 bottom, 1 top)", "Центр резкости"),
         num("width", 0.3f, 0, 1, "height of the sharp band (screen share); 0 + falloff 0 = whole screen blurred", "Ширина полосы"),
         num("falloff", 0.25f, 0, 1, "soft transition from sharp to blurred", "Переход"),

@@ -1,7 +1,7 @@
 // Fixed-timestep deterministic simulation.
 //
 //   Simulation = World (ECS) + RNG + tick counter + ordered systems + command buffer.
-//   Gameplay lives in a GameModule (graph-war, free-move RTS, ...), the core knows nothing
+//   Gameplay lives in a GameModule (graph-war, free-move units, ...), the core knows nothing
 //   about buildings or units.
 //
 // Presentation (renderer, audio, UI) never writes into the Simulation. It reads state,

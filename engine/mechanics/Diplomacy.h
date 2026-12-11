@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/mechanics/Namespace.h"
-// diplomacy: relations, treaties, trade deals and diplomatic AI for 4X / grand strategy / RTS campaigns.
+// diplomacy: relations, treaties, trade deals and diplomatic AI for campaign maps.
 // - Relations between faction pairs (-1000..1000) as a sum of decaying modifiers (gifts, insults, border friction,
 //   broken treaties, shared enemies).
 // - Treaties: war, peace with a truce timer, non-aggression, open borders, trade pact, defensive alliance, vassalage;

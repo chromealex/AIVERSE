@@ -553,7 +553,7 @@ public:
     }
 
     // Non-destructive presentation reset for a live running frame, e.g.
-    // FPS floating-origin change or rollback. No old GPU effect is drawn
+    // actor floating-origin change or rollback. No old GPU effect is drawn
     // after this call. GPU buffers are released after completed frame
     // slots, not immediately. Call ONLY outside render/compute encoders.
     // Returns false with NO state changes if the device is not safe.

@@ -244,7 +244,7 @@ void Driving::hash(Simulation& sim, Hasher& h) const {
     if (race_) race_->hash(sim.world(), h);   // maps with a race only
 }
 
-// The vehicles themselves are RTS pools (VehicleDrive, VehicleOccupant: Save.cpp); here the decks and the race.
+// The vehicles themselves are unit pools (VehicleDrive, VehicleOccupant: Save.cpp); here the decks and the race.
 void Driving::io(Simulation& sim, Archive& a) {
     if (!active()) return;
     auto& decks = decksOf(sim);
@@ -377,7 +377,7 @@ void Driving::adoptOne(Simulation& sim, Entity e) {
     const vs::VehicleType& vt = *typeOf(u.type);
     const Vec3 p = w.get<Transform>(e).pos;
     vs::addVehicle(w, e, vt, {p.x * rules_.metersPerCell, Fixed{}, p.z * rules_.metersPerCell}, Fixed::fromRaw(DirectControl::angleOf(u.facing)));
-    w.get<Unit>(e).flags |= kUnitPossessed;          // RTS orders and the movement system leave it to this file
+    w.get<Unit>(e).flags |= kUnitPossessed;          // unit orders and the movement system leave it to this file
     if (auto* o = w.tryGet<Orders>(e)) o->queue.clear();
     if (w.has<Mobile>(e)) m_->stopMoving(sim, e);
 }

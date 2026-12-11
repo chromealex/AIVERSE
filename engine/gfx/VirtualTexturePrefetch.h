@@ -52,7 +52,7 @@ struct VirtualTexturePrefetchStats {
 };
 
 // The caller owns the mapping from 3D visibility, camera, landscape, UI etc.
-// to UV coverage. This planner has no FPS/RTS or engine-world dependencies.
+// to UV coverage. This planner has no game-module or engine-world dependencies.
 // Request plans are stable for identical input, independent of hash order.
 class VirtualTexturePrefetchPlanner {
 public:

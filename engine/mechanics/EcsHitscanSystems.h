@@ -20,7 +20,7 @@ struct HitscanCandidate {
 
 // CandidateRange may be the current ECS-derived actor view or an immutable
 // lag-compensated snapshot. Candidate order is authoritative: exact ties
-// retain the first candidate, preserving deterministic legacy FPS semantics.
+// retain the first candidate, preserving deterministic legacy actor-host semantics.
 // BoundsProvider: world::Bounds(const Candidate&)
 // Eligible: bool(const Candidate&)
 // Caller handles static collider/vehicle occlusion and applies damage only

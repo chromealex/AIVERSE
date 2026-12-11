@@ -224,7 +224,7 @@ public:
 
     // Entry point for any renderer with a visibility queue. Collect first,
     // then validate and render, then request asynchronous readback. No
-    // coupling to the engine's optional terrain, RTS, FPS or editor modules.
+    // coupling to the engine's optional terrain, game or editor modules.
     // The source owns visibility ordering, compatible pipelines and
     // per-material uniforms. Empty visibility is a valid cleared capture.
     bool renderVisibleAndCapture(VirtualTextureFeedbackDrawSource& source) {

@@ -862,7 +862,7 @@ namespace aiverse::render::shaders {
     "#ifdef AIVERSE_NEREID_DUAL_REFLECTION\n" \
     "    if(resolvedNormal && l_interiorInfo.z>0.0) r=mix(r,texture(tex7,uv).rgb,clamp(l_interiorInfo.z,0.0,1.0));\n" \
     "#endif\n" \
-    "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: RTS cameras look down */\n" \
+    "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: top-down cameras look down */\n" \
     "    float planarWeight = resolvedNormal ? 1.0-clamp(l_interiorInfo.y,0.0,1.0) : 1.0;\n" \
     "    return mix(c, r, fres * l_sky.y * planarWeight);\n" \
     "}\n" \
@@ -874,7 +874,7 @@ namespace aiverse::render::shaders {
     "    uv.x = 1.0 - uv.x;\n" \
     "    uv += resolvedNormal ? n.xz*0.012 : float2(sin(wpos.z * 3.0 + l.cloud.x * 11.0), sin(wpos.x * 2.6 - l.cloud.y * 9.0)) * (wpos.y < 0.04 ? 0.0015 : 0.006) + n.xz * (wpos.y < 0.04 ? 0.012 : 0.0);\n" \
     "    float3 r = rt.sample(rs, uv).rgb;\n" \
-    "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: RTS cameras look down */\n" \
+    "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: top-down cameras look down */\n" \
     "    float planarWeight = resolvedNormal ? 1.0-clamp(l.interiorInfo.y,0.0,1.0) : 1.0;\n" \
     "    return mix(c, r, fres * l.sky.y * planarWeight);\n" \
     "}\n" \

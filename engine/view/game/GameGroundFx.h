@@ -1,4 +1,4 @@
-// Ground overlays of the RTS view, drawn as separate passes on top of the terrain (they never touch
+// Ground overlays of the unit view, drawn as separate passes on top of the terrain (they never touch
 // the terrain mesh and only read the simulation):
 //   territory  owner colour on the ground + glowing border along territory edges, room floor tint
 //   dig        diggable rock as raised blocks with walls, gold / gem veins per diggable kind, the local

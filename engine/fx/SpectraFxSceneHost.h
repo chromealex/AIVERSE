@@ -1,5 +1,5 @@
 // SpectraFX reusable opt-in scene presentation host for native games.
-// No FPS/RTS/gameplay dependencies; clients supply a file reader, optional
+// No game-module/gameplay dependencies; clients supply a file reader, optional
 // authored cue events and a camera. Graphics operations stay on the device
 // thread. Does not own gfx::Device or the authoritative game Simulation.
 #pragma once

@@ -1,4 +1,4 @@
-// FPS programmed projectiles (projectile programs: homing, split, bounce, pierce) over Projectile entities.
+// Actor programmed projectiles (projectile programs: homing, split, bounce, pierce) over Projectile entities.
 #include "ActorModule.h"
 #include "engine/mechanics/EcsSweepQuerySystems.h"
 #include <algorithm>
@@ -64,7 +64,7 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
             if(length>s.distanceLeft){auto ratio=s.distanceLeft/length;delta=delta*ratio;dt*=ratio;length=s.distanceLeft;}
             Fixed fraction=1_fx;std::optional<Candidate> victim;
             const Vec3 extent{s.radius,s.radius,s.radius};
-            // The same sweep query now serves FPS physical/projectile-program
+            // The same sweep query now serves actor physical/projectile-program
             // flight and any other native game. Endpoint hits and stable
             // target-ID ties preserve the original resolver semantics.
             const auto swept=lib::mechanics::selectSweptProjectileContact(

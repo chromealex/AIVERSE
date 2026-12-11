@@ -4692,7 +4692,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     }
 
     dev.setGpuPassLabel("post.sunShafts");
-    // ---- sun shafts: from the sun on screen, or (top-down RTS cameras rarely see the sun) from a point
+    // ---- sun shafts: from the sun on screen, or (top-down cameras rarely see the sun) from a point
     // just past the screen edge in the direction the sunlight comes from
     gfx::TextureHandle shaftTex;
     float shaftColor[3] = {0, 0, 0};

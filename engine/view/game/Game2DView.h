@@ -1,4 +1,4 @@
-// 2D presentation for the generic RTS view: sprite-sheet units/buildings and tile maps, drawn with
+// 2D presentation for the generic unit view: sprite-sheet units/buildings and tile maps, drawn with
 // render::SpriteBatch inside Renderer3D's main pass. Used by GameView for every type with a
 // "sprite" block (rules.json) and for maps with a "tiles" layer; everything else keeps the 3D
 // shapes and terrain, so 2D and 3D objects can share one map.
@@ -168,7 +168,7 @@ private:
     uint32_t frame_ = 0;
     SpriteDefaults defaults_;
     render::ShadowQuality quality_ = render::ShadowQuality::Off;
-    render::float3 casterRight_;            // caster quad axis this frame (RtsSpriteShadow casterRight)
+    render::float3 casterRight_;            // caster quad axis this frame (GameSpriteShadow casterRight)
     GroundSurface surface_;
     std::vector<render::float3> surfTris_;
     double cpuMs_ = 0;                      // AIVERSE_SPRITE_STATS

@@ -30,7 +30,7 @@ public:
         for(unsigned char ch:projectId_){hash^=ch;hash*=1099511628211ULL;}
         std::string name="enhanced-input-"+std::to_string(hash);
         if(user!=0)name+="-user-"+std::to_string(user);
-        return root_/(name+".json"); // user 0 keeps the existing FPS path
+        return root_/(name+".json"); // user 0 keeps the existing path
     }
     const Profile* profile(UserId user) const {
         const auto it=profiles_.find(user);

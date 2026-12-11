@@ -309,7 +309,7 @@ public:
         return stats_;
     }
 
-    // Native/FPS hosts with precomputed poses do not call update() here:
+    // Native/actor hosts with precomputed poses do not call update() here:
     // their own presentation World already advanced the animation graph.
     // Begin one host submission frame to prune stale LOD hysteresis IDs,
     // without invoking any ECS animation system or GPU command.
@@ -420,7 +420,7 @@ public:
                     animatedPose=pose;
             }
         }
-        // FPS, native and cinematic hosts may have evaluated this pose
+        // Actor, native and cinematic hosts may have evaluated this pose
         // already in their own presentation World. Do not step the graph
         // twice just because another visual LOD is selected here.
         const render::Pose* sourcePose=nullptr;
@@ -465,7 +465,7 @@ public:
         // Renderer3D::drawModel consumes pose/matrices synchronously and
         // copies the GPU draw items by value. Keep scratch capacity across
         // thousands of draws in the same View, without sharing buffers
-        // between Editor, FPS or native View instances.
+        // between Editor, actor or native View instances.
         //
         // A Model capture callback may reenter submitOne; its nested draw
         // must use independent stack scratch rather than overwrite pointers
@@ -908,6 +908,6 @@ private:
 } // namespace aiverse::view
 
 // Preferred user-facing type: aiverse::View.
-// Legacy game::GameView remains a compatibility adapter until all RTS-specific
+// Legacy game::GameView remains a compatibility adapter until all unit-specific
 // terrain/fog/unit event authoring is moved to the owning game module.
 namespace aiverse {using View=view::View;}

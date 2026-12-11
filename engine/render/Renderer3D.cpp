@@ -1890,7 +1890,7 @@ void Renderer3D::renderCurrentFrameReactiveMask(
         }
 
         // Actual water/transparent immediate mesh submissions. This
-        // includes RTS TerrainRenderer water surfaces, which queue
+        // includes unit TerrainRenderer water surfaces, which queue
         // Renderer3D::drawMesh(water_, ..., waterColor) before render.
         // We reuse exactly the submitted mesh GPU geometry and matrix.
         if (objectMotionReactiveMeshPipeline_.valid()) {

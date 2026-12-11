@@ -1,6 +1,6 @@
 // Messages of hosted battles (dedicated battle server mode, docs/battle-net.md). Additive to
 // Protocol.h: older servers never send MatchPayload and ignore ResultReport / Away, so
-// kProtocolVersion stays the same and lobby / RTS matches are unchanged.
+// kProtocolVersion stays the same and lobby / unit matches are unchanged.
 #pragma once
 #include <string>
 #include <vector>

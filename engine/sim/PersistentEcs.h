@@ -67,7 +67,7 @@ public:
                 }
             },{}
         });
-        world.pool<T>(); // registered empty pools are part of RTS pool accounting
+        world.pool<T>(); // registered empty pools are part of unit pool accounting
     }
 
     template<class T> void registerResource(std::string id,uint32_t version=1) {

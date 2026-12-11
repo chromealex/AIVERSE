@@ -36,7 +36,7 @@ public:
         Json materialLibrary=Json::object();
         std::vector<Json> materialOverrides; // by imported model material index
         // Optional shared rule keys: materials("*"/named), assign(node glob), variant.
-        // Exact same CPU policy is used by the RTS legacy adapter and native FPS.
+        // Exact same CPU policy is used by the unit legacy adapter and the native actor host.
         Json appearance;
         std::vector<int> nodeMaterial;
         Json animationGraph; // null: no graph, string: external asset, object: inline
@@ -472,7 +472,7 @@ public:
 
     // Adopt an ALREADY compiled/validated host appearance without reloading
     // textures or recompiling its AnimationGraph. Useful when a native host
-    // staged multiple RTS/scene choices and must publish them as one outer
+    // staged multiple unit/scene choices and must publish them as one outer
     // frame-boundary transaction. Does not own Model/GPU resources or clocks.
     bool publishPrepared(const std::string& key,const Asset& prepared,
                          std::string* error=nullptr) {

@@ -59,7 +59,7 @@ public:
 
     // Each physical gamepad may belong to one local user; each user accepts one
     // gamepad, mapped to logical deviceIndex 0 in that user's project scheme.
-    // This makes standard FPS/RTS presets reusable in split-screen games.
+    // This makes standard game-module presets reusable in split-screen games.
     bool assignGamepad(int pad,UserId id) {
         if(pad<0 || pad>=kMaxGamepads || !users_.contains(id))return false;
         for(const auto& [assigned,owner]:gamepadOwner_)

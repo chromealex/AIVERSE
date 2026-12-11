@@ -59,7 +59,7 @@ public:
     size_t preparedCount()const{return prepared_.size();}
     size_t geometryCount()const{return geometry_.size();}
     void reserve(size_t count){entries_.reserve(count);}
-    // RTS (or any native presentation adapter) may publish a BEFORE-LOD
+    // A unit view (or any native presentation adapter) may publish a BEFORE-LOD
     // object while its View owns the evaluated animation pose. The packet
     // itself remains borrowed only during this frame's render submissions.
     void recordPrepared(const view::View& source,const view::Object& packet) {

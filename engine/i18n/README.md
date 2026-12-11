@@ -10,7 +10,7 @@ or stored in sim state, and the client localizes its own display copy of `Rules`
 | `Localization.{h,cpp}` | string tables, fallback chain, `{placeholders}`, CLDR plural rules, pseudo-locale, `check()` |
 | `GameLanguage.{h,cpp}` | `game.json` languages, choosing the language (saved → OS → source), loading engine + game tables |
 | `SystemLanguage.cpp` | OS languages: CoreFoundation (macOS/iOS), `GetUserPreferredUILanguages` (Windows), `navigator.languages` (web), system properties (Android), `LANGUAGE`/`LANG` (Linux). `AIVERSE_LANG=de` overrides everywhere |
-| `modules/rts/RtsLocalize.{h,cpp}` | key scheme for RTS data, `localizeRules()`, `collectSourceStrings()` |
+| `engine/game/Localize.{h,cpp}` | key scheme for unit data, `localizeRules()`, `collectSourceStrings()` |
 | `tools/i18n` | `aiverse_i18n check` (tables and `.rml` documents) / `aiverse_i18n extract` |
 | `engine/assets/lang/<tag>.json` | engine/client strings (`en` is the base) |
 | `<project>/lang/<tag>.json` | a game's strings; may also override engine keys |

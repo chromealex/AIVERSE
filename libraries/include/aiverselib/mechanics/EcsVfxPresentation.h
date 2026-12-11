@@ -47,7 +47,7 @@ inline bool resolveSpectraSourceParameters(const SpectraSourceComponent& source,
 }
 
 // Presentation-only mapping: game-specific render pose policy is supplied by
-// the native host. Does NOT assume actors, RTS models, FPS cameras or physics.
+// the native host. Does NOT assume actors, unit models, character cameras or physics.
 struct SpectraEventBinding {
     std::string effect;
     Fixed scale = 1_fx;

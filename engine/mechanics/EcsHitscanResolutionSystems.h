@@ -29,7 +29,7 @@ struct HitscanResolvedEvent {
 // A direct, synchronous policy shared by the ECS system below and game
 // adapters that must resolve a shot *inside* their existing gameplay tick.
 // Unlike the scheduled system it preserves the selected immutable pose,
-// which FPS uses for historical head/limb hit-zone calculation.
+// which the actor host uses for historical head/limb hit-zone calculation.
 template<class Candidate>
 struct HitscanResolvedCandidate {
     const Candidate* pose=nullptr;
@@ -90,7 +90,7 @@ void addHitscanResolutionSystem(Simulation& sim,std::string name,
                 auto& request=requests->dataAt(i);
                 if(!request.requested)continue;
                 // Capture the accepted request before clearing the one-shot
-                // flag; the pure policy can also run synchronously in FPS.
+                // flag; the pure policy can also run synchronously in the actor host.
                 const HitscanIntentComponent shot=request;
                 request.requested=false;
                 if(shot.maximumFraction<=Fixed{} ||

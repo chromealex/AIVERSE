@@ -188,7 +188,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   duplicate effects but cannot guarantee old ACK after server restart.
 - EditorLink under apps/editor/PhysisRemoteEdit.h is opt-in; the host
   attaches an ALREADY AUTHENTICATED net::Conn. No anonymous default
-  PHYSIS endpoint, no FPS/RTS automatic admin permissions.
+  PHYSIS endpoint, no game-module automatic admin permissions.
 - Another agent's RuntimeFieldRegistry/TrackedFromMap is a separate
   opt-in store, NOT interchangeable with Stage 23 FieldRuntimeState.
   Do not enable both without explicit migration.
@@ -578,7 +578,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `c9c7063481b15d9e3d96fc3c8b022e86a32f30ff`.
   Full AIVERSE CMake, `physis_admin_journal` integration and
   macOS/Windows QA remain NOT RUN.
-- Changes are independent of FPS/RTS, Box3D, NEREID and TerraWeave.
+- Changes are independent of game-module, Box3D, NEREID and TerraWeave.
   Handoff:
   `docs/agent-handoffs/physis-stage52-startup-revalidation-fsync-2026-11-19.md`.
 

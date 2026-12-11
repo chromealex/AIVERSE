@@ -41,7 +41,7 @@ struct SpectraFxBinding {
 };
 
 // Per-GameModule bindings can be loaded from authored assets, but are not
-// hard-coded to FPS, RTS or any cue enumeration.
+// hard-coded to a game or any cue enumeration.
 class SpectraFxCueBridge {
 public:
     struct Stats {

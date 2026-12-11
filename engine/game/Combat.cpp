@@ -481,7 +481,7 @@ void GameCore::sysProjectiles(Simulation& sim) {
         const WeaponDef* pwd = projectileWeapon(pr);
         // Shared ECS impact dispatch retains the old per-projectile ordering:
         // direct damage, queued on-hit payload, then in-order splash damage.
-        // RTS-specific armor, shields, factions and callbacks remain policies.
+        // unit-specific armor, shields, factions and callbacks remain policies.
         lib::mechanics::resolveOrderedProjectileImpact(
             {p, pr.source, pr.target, pr.aim, pr.damage, pr.splash},
             [&](Entity target) {

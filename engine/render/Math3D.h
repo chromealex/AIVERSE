@@ -328,7 +328,7 @@ struct Camera {
         return true;
     }
 };
-// Compatibility names kept for existing MotionWeave/RTS callers.
+// Compatibility names kept for existing MotionWeave/unit callers.
 using Camera3D = Camera;
 
 } // namespace aiverse::render

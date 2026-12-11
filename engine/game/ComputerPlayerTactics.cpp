@@ -1,5 +1,5 @@
 // Computer player, agent-ai-terrain: terrain-aware army control on top of ComputerPlayer's economy.
-//   - bases: our anchor and the nearest enemy base; terrain routes between them (RtsAITerrain), recomputed
+//   - bases: our anchor and the nearest enemy base; terrain routes between them (ComputerPlayerTerrain), recomputed
 //     when the enemy base moves or every two minutes;
 //   - rally on high ground in front of the base, waves along waypoints of the route (climbing into the enemy
 //     and cells overlooked by higher ground cost extra), a siege spot on high ground before the target,

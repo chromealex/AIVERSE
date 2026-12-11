@@ -1,6 +1,6 @@
 // One-call opt-in native game HOST presentation barrier for TerraWeave.
 // Consumes a canonical Simulation World snapshot. Does NOT install itself
-// into RTS/FPS, create an ECS World, step Box3D or alter NEREID water bodies.
+// into game-module, create an ECS World, step Box3D or alter NEREID water bodies.
 // The caller still owns the gfx::Device, SpatialWorld and nav::Mesh lifetimes.
 #pragma once
 #include "engine/world/TerraWeaveNativeWorldBinding.h"

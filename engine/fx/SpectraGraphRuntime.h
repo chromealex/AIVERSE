@@ -1,7 +1,7 @@
 // AIVERSE SpectraFX — capability-based graph execution.
 // Conservative GPU eligibility gates the experimental Metal billboard subset.
 // Unsupported graphs preserve the full fx::EffectDef on the established CPU
-// ParticleSystem. No FPS/RTS dependencies or authoritative gameplay writes.
+// ParticleSystem. No game-module dependencies or authoritative gameplay writes.
 #pragma once
 
 #include "VfxGraph.h"

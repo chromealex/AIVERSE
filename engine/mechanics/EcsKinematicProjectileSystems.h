@@ -35,7 +35,7 @@ struct KinematicArrivalEvent {
     Vec3 position{};
 };
 
-// Pure non-physical pursuit step shared by real RTS Projectile/Transform ECS
+// Pure non-physical pursuit step shared by real unit Projectile/Transform ECS
 // and by the generic kinematic component. This intentionally preserves the
 // engine moveTowards rounding and arrival semantics, including a moving aim.
 inline bool advanceKinematicPursuit(Vec3& position,Vec3 destination,

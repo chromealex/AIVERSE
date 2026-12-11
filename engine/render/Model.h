@@ -1,7 +1,7 @@
 // Models: node hierarchy, meshes, PBR materials, textures, skins and animation clips.
 //
 // Sources: glTF 2.0 (.gltf / .glb), Wavefront OBJ (+ .mtl), FBX (.fbx), voxels (.vox, .vxl), PLY, STL,
-// 3DS, Collada (.dae), classic RTS formats (.mdx / .mdl, .3do, .w3d), and procedural meshes built with
+// 3DS, Collada (.dae), classic game formats (.mdx / .mdl, .3do, .w3d), and procedural meshes built with
 // MeshBuilder (the built-in shapes). Every source ends up in the same Model structure, so the
 // renderer, the animation system and the game view treat them identically.
 //
@@ -616,7 +616,7 @@ std::unique_ptr<Model> loadPly(const std::string& path, const std::string& bytes
 std::unique_ptr<Model> loadStl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);
 std::unique_ptr<Model> load3ds(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);
 std::unique_ptr<Model> loadDae(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);
-// Classic RTS formats, read from the user's own copy of a game (never committed): Warcraft III
+// Classic unit formats, read from the user's own copy of a game (never committed): Warcraft III
 // .mdx / .mdl (+ .blp textures), Total Annihilation .3do, C&C Generals .w3d (+ .dds / .tga).
 std::unique_ptr<Model> loadMdx(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);
 std::unique_ptr<Model> loadMdl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);

@@ -8,7 +8,7 @@
 #include <set>
 #include <string>
 namespace aiverse::lib::bots {
-// Static AABB collision is the current FPS geometry source. Polygons are conservative raster cells,
+// Static AABB collision is the current actor-host geometry source. Polygons are conservative raster cells,
 // with separate layers for stacked floors; no floating point or unordered traversal is used.
 struct NavBuildConfig {
     world::Bounds bounds{{-64_fx,-4_fx,-64_fx},{64_fx,16_fx,64_fx}};

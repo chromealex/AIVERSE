@@ -148,7 +148,7 @@ struct VoiceState {
 };
 
 // The ear: position and orientation in the world. `hearing` scales every sound's distances (an
-// RTS raises it when the camera zooms out, so the whole visible battlefield stays audible).
+// The unit view raises it when the camera zooms out, so the whole visible battlefield stays audible).
 struct ListenerPose {
     float pos[3] = {0, 0, 0};
     float forward[3] = {0, 0, -1};
