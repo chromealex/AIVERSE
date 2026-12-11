@@ -3961,11 +3961,11 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_library_delta_tests PRIVATE AIVERSE::lib_snapshot_delta)
     add_test(NAME library_snapshot_delta COMMAND aiverse_library_delta_tests)
 endif()
-# battle-royale (safe zone phases, bombardment, supply drops, air insertion, standings, lobby).
+# last-standing (safe zone phases, bombardment, supply drops, air insertion, standings, lobby).
 if(AIVERSE_BUILD_TESTS)
-    add_executable(aiverse_library_royale_tests tests/libraries/royale_tests.cpp)
-    target_link_libraries(aiverse_library_royale_tests PRIVATE AIVERSE::lib_battle_royale)
-    add_test(NAME library_royale COMMAND aiverse_library_royale_tests ${PROJECT_SOURCE_DIR})
+    add_executable(aiverse_library_last_standing_tests tests/libraries/last_standing_tests.cpp)
+    target_link_libraries(aiverse_library_last_standing_tests PRIVATE AIVERSE::lib_last_standing)
+    add_test(NAME library_last_standing COMMAND aiverse_library_last_standing_tests ${PROJECT_SOURCE_DIR})
 endif()
 # Genre library suites that used to run only in CI through tests/libraries/run.py. They check the acceptance
 # criteria of docs/capability-status.json (D1, P3, Q1, Q2, Q5, I1, T1, C2, ...), so ./run-tests.sh must run them.

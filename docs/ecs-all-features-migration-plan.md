@@ -109,7 +109,7 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 | `cards-turns-bots` | `libraries/include/aiverselib/bots/CardBot.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `action-bots` | `libraries/include/aiverselib/bots/ActionBots.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `match-rules` | `libraries/include/aiverselib/mechanics/Match.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `battle-royale` | `libraries/include/aiverselib/mechanics/royale/BattleRoyale.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `last-standing` | `engine/mechanics/laststanding/LastStanding.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `narrative-graphs` | `libraries/include/aiverselib/mechanics/Narrative.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `turn-scheduler` | `libraries/include/aiverselib/strategy/Turns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `card-runtime` | `libraries/include/aiverselib/strategy/Cards.h` | ECS | Extract state+systems; preserve and reuse existing policy |

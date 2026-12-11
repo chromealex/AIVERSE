@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "last-standing-naming",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Механика «последний выживший» названа по возможности, а не по жанру",
+          "titleEn": "The last-standing mechanic is named by capability, not genre",
+          "text": "Пакет battle-royale стал last-standing (engine/mechanics/laststanding): сужающаяся зона, высадка, бомбардировка, сброс припасов и таблица мест. Блок правил и режим называются lastStanding; старые имена royale и battleRoyale по-прежнему загружаются.",
+          "textEn": "The battle-royale package became last-standing (engine/mechanics/laststanding): shrinking zone, insertion, bombardment, supply drops and standings. The rules block and mode are named lastStanding; the old names royale and battleRoyale still load."
+        },
+        {
           "id": "action-bots-naming",
           "status": "in-progress",
           "date": "2026-12-11",

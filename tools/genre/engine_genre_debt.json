@@ -1,26 +1,12 @@
 {
- "engine/actor/ActorBots.cpp": {
-  "ident": 4
- },
  "engine/actor/ActorComponents.h": {
   "word": 1
  },
  "engine/actor/ActorModule.cpp": {
-  "ident": 28,
   "word": 2
- },
- "engine/actor/ActorModule.h": {
-  "ident": 18
  },
  "engine/actor/ActorProjectiles.cpp": {
   "word": 1
- },
- "engine/actor/ActorRoyale.cpp": {
-  "ident": 33,
-  "word": 1
- },
- "engine/actor/ActorSystems.cpp": {
-  "ident": 3
  },
  "engine/animation/AnimationActionEdges.h": {
   "word": 1
@@ -45,9 +31,6 @@
  },
  "engine/bake/MeshDistanceGrid.h": {
   "word": 1
- },
- "engine/bots/Fps.h": {
-  "ident": 2
  },
  "engine/bots/NavMesh.h": {
   "word": 1
@@ -362,44 +345,6 @@
  },
  "engine/mechanics/WeaponCadence.h": {
   "word": 1
- },
- "engine/mechanics/royale/BattleRoyale.h": {
-  "word": 1
- },
- "engine/mechanics/royale/Bombardment.h": {
-  "ident": 11
- },
- "engine/mechanics/royale/Common.h": {
-  "ident": 28,
-  "word": 1
- },
- "engine/mechanics/royale/Data.h": {
-  "ident": 18
- },
- "engine/mechanics/royale/Insertion.h": {
-  "ident": 16
- },
- "engine/mechanics/royale/Lobby.h": {
-  "ident": 35
- },
- "engine/mechanics/royale/Persistence.h": {
-  "ident": 33
- },
- "engine/mechanics/royale/SafeZone.h": {
-  "ident": 23,
-  "word": 1
- },
- "engine/mechanics/royale/Standings.h": {
-  "ident": 71
- },
- "engine/mechanics/royale/SupplyDrops.h": {
-  "ident": 9
- },
- "engine/net/authority/Session.cpp": {
-  "ident": 11
- },
- "engine/net/authority/Session.h": {
-  "ident": 2
  },
  "engine/net/city/CityMirror.cpp": {
   "ident": 5
@@ -957,6 +902,12 @@
  },
  "libraries/include/aiverselib/animation/FacialPreviewSession.h": {
   "word": 1
+ },
+ "libraries/include/aiverselib/bots/ActionBotConfig.h": {
+  "ident": 8
+ },
+ "libraries/include/aiverselib/bots/ActionBotPersistence.h": {
+  "ident": 2
  },
  "libraries/include/aiverselib/bots/Rts.h": {
   "ident": 2

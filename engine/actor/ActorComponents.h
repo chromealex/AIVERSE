@@ -8,7 +8,7 @@
 //   + BotMemory when `fps.bots` is set). Resource CharacterIndex{bySlot} maps slot 1.. to entities.
 // * Dynamic objects: one entity per projectile / loot item / vehicle with the component Projectile / Loot /
 //   Vehicle (ActorSystems.h) and the shared vehicles::VehicleDrive on typed vehicles. Deterministic order = ascending `id`.
-// * Match-level data: the World resource actor::State (round, winner, nextObject, match, royale, history).
+// * Match-level data: the World resource actor::State (round, winner, nextObject, match, lastStanding, history).
 //
 // Public API of actor::ActorHost (ActorModule.h) for consumers (Session, client, HUD, editor, bots, tools, tests):
 //   size_t            characterCount(const Simulation&) const;

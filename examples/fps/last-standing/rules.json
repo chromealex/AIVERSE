@@ -3,7 +3,7 @@
     "tickRate": 30,
     "snapshotRate": 10,
     "maxPlayers": 100,
-    "mode": "battleRoyale",
+    "mode": "lastStanding",
     "worldLimit": 8192,
     "interestRadius": 500,
     "rewindTicks": 6,

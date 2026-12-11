@@ -600,13 +600,13 @@
       "status": "partial",
       "libraries": [
         "abilities",
-        "battle-royale",
+        "last-standing",
         "hero-match",
         "match-rules"
       ],
       "tests": [
         "library_action_bots",
-        "library_royale",
+        "library_last_standing",
         "library_policy_mechanics"
       ],
       "gameReady": "Есть цели матча, респаун волнами, способности, драфт с пиками и банами, магазин с рецептами, продажа, курьер, recall, ластхиты, денаи, ассисты, награды за серии и таймеры возрождения (hero-match). Осталось: командные роли ИИ, линии и крипы как данные шаблона, честная видимость.",

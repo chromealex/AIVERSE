@@ -1,7 +1,7 @@
 #pragma once
-// Battle-royale presentation for the FPS client: the zone wall in the world, a minimap (circles, carrier, crates,
+// Last-standing presentation for the FPS client: the zone wall in the world, a minimap (circles, carrier, crates,
 // bombardment, own position and facing), the phase timer and counters, skydive hints, an outside-the-zone warning,
-// the kill feed and the result banner. Reads only the snapshot's RoyaleView (presentation never writes the sim).
+// the kill feed and the result banner. Reads only the snapshot's LastStandingView (presentation never writes the sim).
 #include "engine/i18n/Localization.h"
 #include "engine/net/authority/Session.h"
 #include "engine/render/Renderer3D.h"
@@ -12,7 +12,7 @@
 namespace aiverse::actor::view {
 // Wall segments of the current circle within `reach` metres of the viewer (the rest is too far to matter).
 template<class Visual>
-void drawZoneWall(render::Renderer3D& renderer,const render::Mesh& cube,const RoyaleView& v,Vec3 viewer,world::Cell origin,Visual visual,float reach=400){
+void drawZoneWall(render::Renderer3D& renderer,const render::Mesh& cube,const LastStandingView& v,Vec3 viewer,world::Cell origin,Visual visual,float reach=400){
     if(!v.enabled||v.circle.radius<=Fixed{})return;
     double cx=v.circle.center.x.toDouble(),cz=v.circle.center.y.toDouble(),r=v.circle.radius.toDouble();
     double px=viewer.x.toDouble(),pz=viewer.z.toDouble();double base=std::atan2(px-cx,pz-cz);
@@ -29,11 +29,11 @@ void drawZoneWall(render::Renderer3D& renderer,const render::Mesh& cube,const Ro
 }
 inline ImVec2 add(ImVec2 a,float x,float y){return {a.x+x,a.y+y};}
 inline std::string clock(uint32_t ticks,uint32_t rate){auto s=ticks/std::max(1u,rate);char b[16];std::snprintf(b,sizeof b,"%u:%02u",s/60,s%60);return b;}
-inline void drawRoyaleHud(const i18n::Localization& lang,const net::authority::Snapshot& snap,const CharacterSnapshot& self,const Config& config){
-    const auto& v=snap.royale;if(!v.enabled||!config.royale)return;
+inline void drawLastStandingHud(const i18n::Localization& lang,const net::authority::Snapshot& snap,const CharacterSnapshot& self,const Config& config){
+    const auto& v=snap.lastStanding;if(!v.enabled||!config.lastStanding)return;
     auto* draw=ImGui::GetForegroundDrawList();auto size=ImGui::GetIO().DisplaySize;float w=size.x,h=size.y;
     // Minimap (top right): the playable bounds scaled into a square.
-    const auto& b=config.royale->bounds;float side=std::min(220.f,h*0.3f),x0=w-side-16,y0=16;
+    const auto& b=config.lastStanding->bounds;float side=std::min(220.f,h*0.3f),x0=w-side-16,y0=16;
     double bw=(b.max.x-b.min.x).toDouble(),bh=(b.max.y-b.min.y).toDouble();
     auto map=[&](double x,double z){return ImVec2(x0+float((x-b.min.x.toDouble())/bw)*side,y0+float((z-b.min.y.toDouble())/bh)*side);};
     auto scale=[&](Fixed r){return float(r.toDouble()/bw)*side;};

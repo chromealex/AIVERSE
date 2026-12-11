@@ -2188,6 +2188,14 @@
       },
       "api_paths": []
     },
+    "last-standing-naming": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "last-standing-naming"
+      },
+      "api_paths": []
+    },
     "action-bots-naming": {
       "requires": [],
       "roadmap": {

@@ -5,7 +5,7 @@
 #include "engine/actor/Project.h"
 #include "engine/render/CameraBehavior.h"
 #include "engine/render/CameraShoulder.h"
-#include "RoyaleHud.h"
+#include "LastStandingHud.h"
 #include "HostedActorClient.h"
 #include "engine/ui/RaceHud.h"
 #include "engine/roads/RoadView.h"
@@ -1283,7 +1283,7 @@ struct App {
         worldPackets.reserve(
             client->snapshot().loot.size()+client->snapshot().vehicles.size()+
             client->snapshot().projectiles.size()+
-            client->snapshot().royale.crates.size()+1);
+            client->snapshot().lastStanding.crates.size()+1);
         auto box=[&](Vec3 pos,render::float3 size,render::float4 color){
             ::aiverse::view::MeshObject item;
             item.mesh=&cube;
@@ -1340,8 +1340,8 @@ struct App {
         worldPackets.clear();
         // Preserve the original intermediate zone wall ordering. Its host
         // primitive adapter can migrate later without moving this pass.
-        actor::view::drawZoneWall(renderer,cube,client->snapshot().royale,actor.pos,origin,visual);
-        for(const auto& c:client->snapshot().royale.crates)box(c,{1.2f,1.2f,1.2f},{0.95f,0.6f,0.1f,1});
+        actor::view::drawZoneWall(renderer,cube,client->snapshot().lastStanding,actor.pos,origin,visual);
+        for(const auto& c:client->snapshot().lastStanding.crates)box(c,{1.2f,1.2f,1.2f},{0.95f,0.6f,0.1f,1});
         genericSceneView.submitPackets(renderer,worldPackets);
         gfx::PassDesc pass;pass.clearColor[0]=0.2f;pass.clearColor[1]=0.28f;pass.clearColor[2]=0.36f;renderer.render(pass);
         if(fxOriginReady) fxScene.render(renderer.lighting,renderer.viewProj(),cam,&renderer);
@@ -1408,7 +1408,7 @@ struct App {
         for(const auto& cloud:client->snapshot().projectiles)if(cloud.kind==4&&(actor.pos-cloud.pos).lengthSq()<config.systems.smokeRadius*config.systems.smokeRadius)draw->AddRectFilled({0,0},{w,h},IM_COL32(165,170,175,250));
         if(actor.blindUntil>client->snapshot().tick){auto remain=actor.blindUntil-client->snapshot().tick;auto alpha=int(std::min(1.0,double(remain)/std::max(1u,config.systems.flashTicks))*255);draw->AddRectFilled({0,0},{w,h},IM_COL32(255,255,255,alpha));}
         }   // !ride
-        actor::view::drawRoyaleHud(lang,client->snapshot(),actor,config);
+        actor::view::drawLastStandingHud(lang,client->snapshot(),actor,config);
         ui::drawRaceHud(lang,client->snapshot().race,client->snapshot().tick,config.tickRate);
         gui.render();device.endPass();device.endFrame();
         horizonFrameTiming.finish(streamedScene.get(),frameStarted);

@@ -6,7 +6,7 @@
 // or automatically at `autoDeployHeight`, glides and lands. All motion is Fixed kinematics in metres per
 // tick; the owner reports the ground height under the dropper each tick (terrain / collision query) and,
 // after Landed, hands the actor back to its normal motor at the reported position.
-#include "engine/mechanics/royale/Common.h"
+#include "engine/mechanics/laststanding/Common.h"
 namespace aiverse::lib::mechanics {
 struct InsertionFlightDef{
     Fixed speed=Fixed::fromRatio(3,1);      // metres per tick along the path
@@ -17,26 +17,26 @@ struct InsertionFlightDef{
 };
 struct InsertionFlight{Vec3 start,end;uint32_t startTick=0,durationTicks=0;bool initialized=false;bool operator==(const InsertionFlight&)const=default;};
 inline bool valid(const InsertionFlightDef& d){
-    using namespace royaleDetail;
-    return d.speed>Fixed{}&&d.speed<=1000_fx&&radiusOk(d.altitude)&&radiusOk(d.margin)&&radiusOk(d.crossRadius)&&d.doorOpenTicks<=kRoyaleMaxTicks&&d.exitCarry>=Fixed{}&&d.exitCarry<=1_fx;
+    using namespace lastStandingDetail;
+    return d.speed>Fixed{}&&d.speed<=1000_fx&&radiusOk(d.altitude)&&radiusOk(d.margin)&&radiusOk(d.crossRadius)&&d.doorOpenTicks<=kLastStandingMaxTicks&&d.exitCarry>=Fixed{}&&d.exitCarry<=1_fx;
 }
-inline bool valid(const InsertionFlight& s){return !s.initialized||(royaleDetail::pointOk(s.start)&&royaleDetail::pointOk(s.end)&&s.durationTicks>0&&s.durationTicks<=kRoyaleMaxTicks&&s.startTick<=kRoyaleMaxTicks);}
+inline bool valid(const InsertionFlight& s){return !s.initialized||(lastStandingDetail::pointOk(s.start)&&lastStandingDetail::pointOk(s.end)&&s.durationTicks>0&&s.durationTicks<=kLastStandingMaxTicks&&s.startTick<=kLastStandingMaxTicks);}
 // Seeded path: heading uniform over the full turn, crossing point uniform in the crossRadius disc.
-inline std::optional<InsertionFlight> planInsertionFlight(const InsertionFlightDef& d,const RoyaleBounds& b,uint64_t seed,uint32_t startTick){
-    using namespace royaleDetail;
-    if(!valid(d)||!valid(b)||startTick>kRoyaleMaxTicks)return {};
+inline std::optional<InsertionFlight> planInsertionFlight(const InsertionFlightDef& d,const LastStandingBounds& b,uint64_t seed,uint32_t startTick){
+    using namespace lastStandingDetail;
+    if(!valid(d)||!valid(b)||startTick>kLastStandingMaxTicks)return {};
     Random g(seed,0xf11);
     auto heading=g.unit();Vec2 dir{fxSinTurns(heading),fxCosTurns(heading)};
     Vec2 middle{(b.min.x+b.max.x)/2,(b.min.y+b.max.y)/2};auto cross=clampTo(middle+unitDisc(g)*d.crossRadius,b);
     auto half=(b.max-b.min).length()/2+d.margin;
     auto a=cross-dir*half,e=cross+dir*half;
     InsertionFlight f;f.start={a.x,d.altitude,a.y};f.end={e.x,d.altitude,e.y};f.startTick=startTick;
-    auto ticks=((half*2)/d.speed).toInt()+1;if(ticks>int64_t(kRoyaleMaxTicks))return {};
+    auto ticks=((half*2)/d.speed).toInt()+1;if(ticks>int64_t(kLastStandingMaxTicks))return {};
     f.durationTicks=uint32_t(ticks);f.initialized=true;return f;
 }
 inline Vec3 insertionPosition(const InsertionFlight& f,uint32_t tick){
     if(!f.initialized||tick<=f.startTick)return f.start;if(tick>=f.startTick+f.durationTicks)return f.end;
-    return royaleDetail::lerp(f.start,f.end,Fixed::fromRatio(int64_t(tick-f.startTick),int64_t(f.durationTicks)));
+    return lastStandingDetail::lerp(f.start,f.end,Fixed::fromRatio(int64_t(tick-f.startTick),int64_t(f.durationTicks)));
 }
 inline Vec3 insertionVelocity(const InsertionFlight& f){return f.initialized?(f.end-f.start)/Fixed::fromInt(f.durationTicks):Vec3{};}
 inline bool insertionDoorOpen(const InsertionFlightDef& d,const InsertionFlight& f,uint32_t tick){return f.initialized&&tick>=f.startTick+d.doorOpenTicks;}
@@ -60,17 +60,17 @@ struct SkydiveEvent{SkydiveEventKind kind{};Vec3 position;bool operator==(const 
 using SkydiveEvents=std::vector<SkydiveEvent>;
 inline bool valid(const SkydiveDef& d){
     for(auto v:{d.gravity,d.fallSpeed,d.diveFallSpeed,d.glideSpeed,d.diveGlideSpeed,d.chuteFallSpeed,d.chuteSpeed,d.steer})if(v<=Fixed{}||v>1000_fx)return false;
-    return d.diveFallSpeed>=d.fallSpeed&&d.autoDeployHeight>=d.minDeployHeight&&d.minDeployHeight>=Fixed{}&&royaleDetail::radiusOk(d.autoDeployHeight)&&d.chuteDelayTicks<=kRoyaleMaxTicks;
+    return d.diveFallSpeed>=d.fallSpeed&&d.autoDeployHeight>=d.minDeployHeight&&d.minDeployHeight>=Fixed{}&&lastStandingDetail::radiusOk(d.autoDeployHeight)&&d.chuteDelayTicks<=kLastStandingMaxTicks;
 }
 inline bool valid(const SkydiverState& s){
-    return uint8_t(s.phase)<=uint8_t(SkydivePhase::Landed)&&royaleDetail::pointOk(s.position)&&fxAbs(s.velocity.x)<=1000_fx&&fxAbs(s.velocity.y)<=1000_fx&&fxAbs(s.velocity.z)<=1000_fx&&(s.initialized||!s.lastTick);
+    return uint8_t(s.phase)<=uint8_t(SkydivePhase::Landed)&&lastStandingDetail::pointOk(s.position)&&fxAbs(s.velocity.x)<=1000_fx&&fxAbs(s.velocity.y)<=1000_fx&&fxAbs(s.velocity.z)<=1000_fx&&(s.initialized||!s.lastTick);
 }
-namespace royaleDetail {
+namespace lastStandingDetail {
 inline Fixed approach(Fixed v,Fixed target,Fixed step){return v<target?fxMin(v+step,target):fxMax(v-step,target);}
 }
 // One tick of one dropper. ground: terrain / roof height under the dropper this tick.
 inline std::optional<SkydiveEvents> stepSkydiver(const SkydiveDef& d,const InsertionFlightDef& fd,const InsertionFlight& f,SkydiverState& state,const SkydiveInput& in,Fixed ground,uint32_t tick){
-    using namespace royaleDetail;using K=SkydiveEventKind;using P=SkydivePhase;
+    using namespace lastStandingDetail;using K=SkydiveEventKind;using P=SkydivePhase;
     if(!valid(d)||!valid(fd)||!valid(f)||!f.initialized||!valid(state)||!coordOk(ground)||!nextTick(state.initialized,state.lastTick,tick))return {};
     if(fxAbs(in.move.x)>1_fx||fxAbs(in.move.y)>1_fx)return {};
     auto s=state;s.initialized=true;s.lastTick=tick;SkydiveEvents events;

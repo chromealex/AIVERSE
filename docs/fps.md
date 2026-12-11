@@ -13,7 +13,7 @@ Existing copied projects are not overwritten when engine templates change.
 ## Shared blocks at the top level of rules
 
 The actor-session host (game.json `"module": "actor"`, legacy name) reads its settings from `rules.actor`. The blocks
-that describe capabilities rather than this host - `royale`, `gear`, `crate`, `vehicleTypes`, `bots`, `weapons`,
+that describe capabilities rather than this host - `lastStanding` (legacy `royale`), `gear`, `crate`, `vehicleTypes`, `bots`, `weapons`,
 `weapon`, `locomotion` - may also be written at the top level of the rules (`rules.royale`, ...), which is where shared systems
 read them as they are extracted from the legacy hosts (docs/no-genre-split-audit.md, G6). A block may sit in only one
 of the two places; both at once is a load error. Existing projects keep `rules.actor.<block>` unchanged.
@@ -105,11 +105,11 @@ Ricochet, Fly Through and scalar modifiers. This works independently of `mechani
 material penetration, save/rollback and existing snapshot presentation are supported.
 See [projectile programs](projectile-programs.md) for the JSON schema and trajectory semantics.
 
-## Battle royale (opt-in)
+## Last standing (opt-in)
 
-`actor.royale` (mode `battleRoyale`) runs the [battle-royale package](mechanics-packages.md#battle-royale-battle-royale-010)
-on the FPS actors; a map's own `royale` block replaces the rules block. The JSON is the package format
-(`examples/libraries/mechanics/royale/royale.json`): `bounds`, `zone` phases, optional `flight`, `drop`, `bombardment`,
+`lastStanding` (legacy name `royale`; mode `lastStanding`, legacy name `battleRoyale`) runs the [last-standing package](mechanics-packages.md#last-standing-last-standing-010)
+on the FPS actors; a map's own `lastStanding` (or legacy `royale`) block replaces the rules block. The JSON is the package format
+(`examples/libraries/mechanics/last-standing/last-standing.json`): `bounds`, `zone` phases, optional `flight`, `drop`, `bombardment`,
 `supplyDrops`, `standings`. `actor.crate` lists the items a landed supply drop spawns (item IDs as in `loot`; default
 armor, two medkits, magazine, ammo). Without the block the legacy linear `zone` keeps working. `templates/fps_survival`
 uses it (`rules/royale.json`).
@@ -122,15 +122,15 @@ uses it (`rules/royale.json`).
 | Supply drops | Crates announced inside the next circle; `actor.crate` items spawn as loot on landing | Crate is not a physical object |
 | Standings | Downs, knocks (`mechanics.knockdown`), revives and outs are mirrored into the standings each tick; a team with nobody standing has its knocked members finished; the standings decide the winner (or a draw when the last teams fall on the same tick) | Kill credit = last enemy who damaged the victim |
 
-Snapshots carry `RoyaleView` (current and next circle, stage timer, own skydive phase, carrier position, players
+Snapshots carry `LastStandingView` (current and next circle, stage timer, own skydive phase, carrier position, players
 and teams left, own placement and kills, bombardment area, up to 8 falling crates); the client keeps the server pose
 while skydiving. SimEvents: 5 = kill feed (`player` = actor, `value` = victim | kind << 8), 6 = zone stage
 (`value` = phase | kind << 8, `pos` = target centre), 7 = supply drop (`value` = id | kind << 16, `pos` = point),
 8 = shell impact (`value` = damage). FPS save version 8 stores the run (versions 3, 6 and 7 still load for games
-without `actor.royale` / `actor.gear`); snapshot protocol 5 (older peers are rejected). Test: `royale` in `tests/fps/tests.cpp`.
-The client (`apps/fps/RoyaleHud.h`) draws the zone wall near the viewer, landed crates, a minimap (current and next
+without `lastStanding` / `actor.gear`); snapshot protocol 5 (older peers are rejected). Test: `lastStanding` in `tests/fps/last_standing.inc`.
+The client (`apps/fps/LastStandingHud.h`) draws the zone wall near the viewer, landed crates, a minimap (current and next
 circle, bombardment, crates, carrier, own position and facing), the phase timer with players / teams / kills, jump /
-parachute hints, an outside-the-zone warning, the kill feed (`RoyaleView::feed`, the last six lines) and the result
+parachute hints, an outside-the-zone warning, the kill feed (`LastStandingView::feed`, the last six lines) and the result
 banner; strings are `actor.royale.*` in engine/assets/lang. Checked on a screenshot during the flight (Linux, Mesa
 software GL); the zone wall and the banner have not been looked at on screen yet.
 
@@ -193,7 +193,7 @@ through the door, climb a floor with the real motor).
 
 `actor.bots` holds [bots-combatant](../skills/ai/aiverse-bots-combatant/SKILL.md) settings (`{"preset":"normal","sightRange":120}`).
 Map players with `"bot": true` then run that controller inside the authoritative tick instead of the reference
-fallback bot: perception, reaction, bounded aim, reload, retreat and the battle-royale zone (the announced circle).
+fallback bot: perception, reaction, bounded aim, reload, retreat and the last-standing zone (the announced circle).
 On top of it the module adds goals: wanted loot within 25 m (weapons it lacks, better gear, medkits, ammo) and
 Interact when in reach, Heal when hurt and out of combat, and a point inside the next circle otherwise. Navigation:
 one navmesh per generated building (0.5 m cells, built at setup from collision) plus straight steering in the open;

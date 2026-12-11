@@ -1,5 +1,5 @@
-// battle-royale: phased zone, bombardment, supply drops, air insertion, standings, lobby, persistence and JSON.
-#include "engine/mechanics/royale/BattleRoyale.h"
+// last-standing: phased zone, bombardment, supply drops, air insertion, standings, lobby, persistence and JSON.
+#include "engine/mechanics/laststanding/LastStanding.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -8,14 +8,14 @@ using namespace aiverse;using namespace aiverse::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 template<class State> void roundtrip(const State& s){
-    auto bytes=royaleSave(s);CHECK(!bytes.empty());State copy;CHECK(royaleLoad(bytes,copy));CHECK(copy==s);CHECK(royaleHash(copy)==royaleHash(s));
-    CHECK(!royaleLoad(bytes+"x",copy));CHECK(!royaleLoad(bytes.substr(0,bytes.size()-1),copy));
-    auto other=bytes;other[4]=char(other[4]+1);CHECK(!royaleLoad(other,copy));   // another record kind
+    auto bytes=lastStandingSave(s);CHECK(!bytes.empty());State copy;CHECK(lastStandingLoad(bytes,copy));CHECK(copy==s);CHECK(lastStandingHash(copy)==lastStandingHash(s));
+    CHECK(!lastStandingLoad(bytes+"x",copy));CHECK(!lastStandingLoad(bytes.substr(0,bytes.size()-1),copy));
+    auto other=bytes;other[4]=char(other[4]+1);CHECK(!lastStandingLoad(other,copy));   // another record kind
 }
 // Range-for over `*step(...)` would bind to a temporary optional (dangling before C++23): copy the value.
 template<class T> T val(std::optional<T> o){CHECK(o);return std::move(*o);}
 Vec2 v(int64_t x,int64_t z){return {Fixed::fromInt(x),Fixed::fromInt(z)};}
-bool within(const RoyaleCircle& inner,const RoyaleCircle& outer){return (inner.center-outer.center).length()+inner.radius<=outer.radius+Fixed::fromRatio(1,100);}
+bool within(const LastStandingCircle& inner,const LastStandingCircle& outer){return (inner.center-outer.center).length()+inner.radius<=outer.radius+Fixed::fromRatio(1,100);}
 SafeZoneDef safeZoneDef(){
     SafeZoneDef d;d.bounds={v(-1000,-1000),v(1000,1000)};d.initial={v(0,0),1400_fx};d.startTick=10;
     d.phases={{20,40,600_fx,1,10,{}},{10,20,250_fx,2,10,{}},{0,0,100_fx,5,5,{}},{5,10,0_fx,9,5,{}}};return d;
@@ -37,7 +37,7 @@ void zone(){
     CHECK(all.front().kind==SafeZoneEventKind::ShrinkEnded&&all.front().phase==0);
     CHECK(s.stage==SafeZoneStage::Closed&&s.phase==3&&safeZoneCircle(d,s,500).radius==Fixed{});
     CHECK(all.back().kind==SafeZoneEventKind::Closed);
-    RoyaleCircle prev=first;for(auto x:all)if(x.kind==SafeZoneEventKind::Announced){CHECK(within(x.circle,prev));prev=x.circle;}
+    LastStandingCircle prev=first;for(auto x:all)if(x.kind==SafeZoneEventKind::Announced){CHECK(within(x.circle,prev));prev=x.circle;}
     // same seed, one coarse step: identical end state; another seed: another first circle
     auto c=beginSafeZone(7);CHECK(stepSafeZone(d,c,500));CHECK(c.from==s.from&&c.stage==SafeZoneStage::Closed);
     auto o=beginSafeZone(8);stepSafeZone(d,o,10);CHECK(o.to!=first);
@@ -49,7 +49,7 @@ void zone(){
 }
 void bombardment(){
     BombardmentDef d;d.firstTick=100;d.intervalTicks=200;d.durationTicks=50;d.warningTicks=20;d.areaRadius=50_fx;d.shellInterval=5;d.shellsPerVolley=2;d.maxStrikes=2;
-    auto s=beginBombardment(d,9);RoyaleCircle safe{v(10,10),300_fx};std::vector<BombardmentEvent> all;
+    auto s=beginBombardment(d,9);LastStandingCircle safe{v(10,10),300_fx};std::vector<BombardmentEvent> all;
     for(uint32_t t=0;t<=600;++t)for(auto e:val(stepBombardment(d,s,safe,t))){all.push_back(e);if(e.kind==BombardmentEventKind::Shell){CHECK(insideCircle(s.area,e.circle.center));CHECK(t>=100);}}
     CHECK(all[0].kind==BombardmentEventKind::Warning&&within(all[0].circle,safe));
     int shells=0,starts=0,ends=0;for(auto e:all){shells+=e.kind==BombardmentEventKind::Shell;starts+=e.kind==BombardmentEventKind::Started;ends+=e.kind==BombardmentEventKind::Ended;}
@@ -58,16 +58,16 @@ void bombardment(){
 }
 void supply(){
     SupplyDropDef d;d.firstTick=50;d.intervalTicks=100;d.maxDrops=3;d.fallTicks=30;d.edgeMargin=5_fx;
-    auto s=beginSupplyDrops(4);RoyaleCircle area{v(0,0),100_fx};int announced=0,landed=0;
+    auto s=beginSupplyDrops(4);LastStandingCircle area{v(0,0),100_fx};int announced=0,landed=0;
     for(uint32_t t=0;t<=400;++t)for(auto e:val(stepSupplyDrops(d,s,area,t))){
-        if(e.kind==SupplyDropEventKind::Announced){++announced;CHECK(t==50+uint32_t(announced-1)*100&&e.lands==t+30&&insideCircle(RoyaleCircle{{},95_fx},e.point));}
+        if(e.kind==SupplyDropEventKind::Announced){++announced;CHECK(t==50+uint32_t(announced-1)*100&&e.lands==t+30&&insideCircle(LastStandingCircle{{},95_fx},e.point));}
         else{++landed;CHECK(t==e.lands);}
         if(t==60&&!s.falling.empty())CHECK(supplyDropPosition(d,s.falling[0],65,10_fx).y==Fixed::fromInt(10)+d.altitude/2);
     }
     CHECK(announced==3&&landed==3&&s.falling.empty());roundtrip(s);
 }
 void insertion(){
-    InsertionFlightDef fd;fd.crossRadius=100_fx;fd.doorOpenTicks=10;RoyaleBounds b{v(-1000,-1000),v(1000,1000)};
+    InsertionFlightDef fd;fd.crossRadius=100_fx;fd.doorOpenTicks=10;LastStandingBounds b{v(-1000,-1000),v(1000,1000)};
     auto f=*planInsertionFlight(fd,b,11,100);CHECK(f.durationTicks>0&&planInsertionFlight(fd,b,11,100)==f&&!(planInsertionFlight(fd,b,12,100)==f));
     auto mid=(f.start+f.end)/2_fx;CHECK(mid.xz().length()<=101_fx);CHECK(fxAbs(f.start.x)>1000_fx||fxAbs(f.start.z)>1000_fx);
     CHECK(insertionPosition(f,100)==f.start&&insertionPosition(f,100+f.durationTicks)==f.end&&!insertionDoorOpen(fd,f,105)&&insertionDoorOpen(fd,f,110));
@@ -95,12 +95,12 @@ void insertion(){
     roundtrip(f);roundtrip(s);roundtrip(late);
 }
 void standings(){
-    RoyaleStandingsConfig c;RoyaleStandings s;
-    for(int64_t p=1;p<=6;++p)CHECK(addRoyaleCompetitor(s,p,(p+1)/2));   // teams 1:{1,2} 2:{3,4} 3:{5,6}
-    CHECK(!addRoyaleCompetitor(s,1,1));CHECK(!reportDown(c,s,1,3,0,1));CHECK(startRoyaleStandings(s,0));CHECK(!addRoyaleCompetitor(s,7,4));
+    LastStandingStandingsConfig c;LastStandingStandings s;
+    for(int64_t p=1;p<=6;++p)CHECK(addLastStandingCompetitor(s,p,(p+1)/2));   // teams 1:{1,2} 2:{3,4} 3:{5,6}
+    CHECK(!addLastStandingCompetitor(s,1,1));CHECK(!reportDown(c,s,1,3,0,1));CHECK(startLastStandingStandings(s,0));CHECK(!addLastStandingCompetitor(s,7,4));
     auto e=*reportDown(c,s,1,3,100,5);CHECK(e.size()==1&&e[0].kind==KillFeedKind::Knocked&&s.players[3].knocks==1);
     CHECK(reportDamage(s,3,1,50,5)&&!reportDamage(s,3,4,10,5)&&s.players[3].damage==50);
-    e=*reportRevive(s,1,2,6);CHECK(e[0].kind==KillFeedKind::Revived&&s.players[1].life==RoyaleLife::Standing);
+    e=*reportRevive(s,1,2,6);CHECK(e[0].kind==KillFeedKind::Revived&&s.players[1].life==LastStandingLife::Standing);
     CHECK(reportDown(c,s,1,3,100,7));
     e=*reportDown(c,s,2,4,101,8);   // last standing goes down: the knocked mate is finished (credit to its knocker)
     CHECK(e.size()==3&&e[0].kind==KillFeedKind::Eliminated&&e[0].subject==2&&e[1].subject==1&&e[1].actor==3&&e[2].kind==KillFeedKind::TeamOut&&e[2].value==3);
@@ -112,41 +112,41 @@ void standings(){
     CHECK(s.finished&&s.winner==-1&&s.teams[3].placement==1&&s.teams[2].placement==1&&e.back().kind==KillFeedKind::Draw&&s.players[6].kills==0);
     CHECK(!reportOut(c,s,4,0,0,13));
     // three solos: two out on one tick share second place
-    RoyaleStandings t3;for(int64_t p=1;p<=3;++p)addRoyaleCompetitor(t3,p,p);startRoyaleStandings(t3,0);
+    LastStandingStandings t3;for(int64_t p=1;p<=3;++p)addLastStandingCompetitor(t3,p,p);startLastStandingStandings(t3,0);
     CHECK(reportOut(c,t3,1,3,0,5));CHECK(t3.teams[1].placement==3);
-    RoyaleStandings t4;for(int64_t p=1;p<=4;++p)addRoyaleCompetitor(t4,p,p);startRoyaleStandings(t4,0);
+    LastStandingStandings t4;for(int64_t p=1;p<=4;++p)addLastStandingCompetitor(t4,p,p);startLastStandingStandings(t4,0);
     reportOut(c,t4,1,4,0,5);reportOut(c,t4,2,4,0,5);CHECK(t4.teams[1].placement==3&&t4.teams[2].placement==3&&!t4.finished);
     roundtrip(s);
     // solo winner, no knockdowns
-    RoyaleStandingsConfig solo;solo.knockdowns=false;RoyaleStandings w;for(int64_t p=1;p<=3;++p)addRoyaleCompetitor(w,p,p);startRoyaleStandings(w,0);
+    LastStandingStandingsConfig solo;solo.knockdowns=false;LastStandingStandings w;for(int64_t p=1;p<=3;++p)addLastStandingCompetitor(w,p,p);startLastStandingStandings(w,0);
     e=*reportDown(solo,w,1,2,0,1);CHECK(e.size()==2&&e[0].kind==KillFeedKind::Eliminated&&e[1].value==3);
     e=*reportDown(solo,w,3,2,0,2);CHECK(w.finished&&w.winner==2&&e.back().kind==KillFeedKind::Winner);
-    auto r=royaleRanking(w);CHECK(r[0]==std::make_pair(int64_t(2),1u)&&r[2].first==1);
-    RoyaleStandings one;addRoyaleCompetitor(one,1,1);CHECK(startRoyaleStandings(one,0)->size()==1&&one.winner==1);
+    auto r=lastStandingRanking(w);CHECK(r[0]==std::make_pair(int64_t(2),1u)&&r[2].first==1);
+    LastStandingStandings one;addLastStandingCompetitor(one,1,1);CHECK(startLastStandingStandings(one,0)->size()==1&&one.winner==1);
 }
 void lobby(){
-    RoyaleLobbyDef d;d.minPlayers=2;d.fillPlayers=4;d.maxPlayers=4;d.maxWaitTicks=100;d.countdownTicks=10;RoyaleLobbyState s;
-    CHECK(stepRoyaleLobby(d,s,1,0)->empty());CHECK(stepRoyaleLobby(d,s,2,50)->empty());
-    auto e=*stepRoyaleLobby(d,s,2,100);CHECK(e.size()==1&&e[0].kind==RoyaleLobbyEventKind::CountdownStarted);
-    e=*stepRoyaleLobby(d,s,1,105);CHECK(e[0].kind==RoyaleLobbyEventKind::CountdownCancelled);
-    e=*stepRoyaleLobby(d,s,4,106);CHECK(e[0].kind==RoyaleLobbyEventKind::CountdownStarted&&royaleLobbyTicksLeft(d,s,110)==6);
-    e=*stepRoyaleLobby(d,s,3,116);CHECK(e.size()==1&&e[0].kind==RoyaleLobbyEventKind::Started&&e[0].botFill==1);
-    CHECK(!stepRoyaleLobby(d,s,5,117));roundtrip(s);
+    LastStandingLobbyDef d;d.minPlayers=2;d.fillPlayers=4;d.maxPlayers=4;d.maxWaitTicks=100;d.countdownTicks=10;LastStandingLobbyState s;
+    CHECK(stepLastStandingLobby(d,s,1,0)->empty());CHECK(stepLastStandingLobby(d,s,2,50)->empty());
+    auto e=*stepLastStandingLobby(d,s,2,100);CHECK(e.size()==1&&e[0].kind==LastStandingLobbyEventKind::CountdownStarted);
+    e=*stepLastStandingLobby(d,s,1,105);CHECK(e[0].kind==LastStandingLobbyEventKind::CountdownCancelled);
+    e=*stepLastStandingLobby(d,s,4,106);CHECK(e[0].kind==LastStandingLobbyEventKind::CountdownStarted&&lastStandingLobbyTicksLeft(d,s,110)==6);
+    e=*stepLastStandingLobby(d,s,3,116);CHECK(e.size()==1&&e[0].kind==LastStandingLobbyEventKind::Started&&e[0].botFill==1);
+    CHECK(!stepLastStandingLobby(d,s,5,117));roundtrip(s);
 }
 std::string read(const char* p){std::ifstream f(p);std::stringstream ss;ss<<f.rdbuf();return ss.str();}
 void data(const char* path){
-    auto j=Json::parse(read(path));auto r=readRoyale(j);
+    auto j=Json::parse(read(path));auto r=readLastStanding(j);
     CHECK(r.zone.phases.size()==7&&r.flight&&r.flight->exitCarry==Fixed::fromRatio(1,4)&&r.bombardment&&r.supplyDrops&&r.lobby&&r.zone.startTick==3600);
-    CHECK(r.zone.initial.center==Vec2{}&&r.zone.initial.radius==5700_fx&&royaleDataHash(j)==royaleDataHash(Json::parse(read(path))));
+    CHECK(r.zone.initial.center==Vec2{}&&r.zone.initial.radius==5700_fx&&lastStandingDataHash(j)==lastStandingDataHash(Json::parse(read(path))));
     auto fails=[&](const std::string& text,const std::string& needle){
-        try{readRoyale(Json::parse(text));}catch(const JsonError& e){if(std::string(e.what()).find(needle)!=std::string::npos)return true;std::cerr<<e.what()<<"\n";}
+        try{readLastStanding(Json::parse(text));}catch(const JsonError& e){if(std::string(e.what()).find(needle)!=std::string::npos)return true;std::cerr<<e.what()<<"\n";}
         return false;
     };
     std::string head=R"({"bounds":{"min":[-10,-10],"max":[10,10]},)";
-    CHECK(fails(head+R"("zone":{"phases":[{"radius":5,"bogus":1}]}})","royale.zone.phases[0]: unknown key 'bogus'"));
-    CHECK(fails(head+R"("zone":{"phases":[{"radius":5},{"radius":6}]}})","royale.zone.phases[1].radius: must not exceed"));
-    CHECK(fails(head+R"("zone":{"phases":[]}})","royale.zone.phases: expected"));
-    CHECK(fails(R"({"zone":{"phases":[{"radius":1}]}})","royale.bounds: required"));
+    CHECK(fails(head+R"("zone":{"phases":[{"radius":5,"bogus":1}]}})","lastStanding.zone.phases[0]: unknown key 'bogus'"));
+    CHECK(fails(head+R"("zone":{"phases":[{"radius":5},{"radius":6}]}})","lastStanding.zone.phases[1].radius: must not exceed"));
+    CHECK(fails(head+R"("zone":{"phases":[]}})","lastStanding.zone.phases: expected"));
+    CHECK(fails(R"({"zone":{"phases":[{"radius":1}]}})","lastStanding.bounds: required"));
     CHECK(fails(head+R"("zone":{"phases":[{"radius":5}]},"drop":{"fallSpeed":3,"diveFallSpeed":2}})","diveFallSpeed: must be at least"));
     CHECK(fails(head+R"("zone":{"phases":[{"radius":5,"wait":1.5}]}})","wait: expected integer"));
     // the example runs a whole zone schedule
@@ -157,12 +157,12 @@ void data(const char* path){
 void golden(){
     auto d=safeZoneDef();auto s=beginSafeZone(2026);stepSafeZone(d,s,500);
     InsertionFlightDef fd;auto f=*planInsertionFlight(fd,{v(-1000,-1000),v(1000,1000)},2026,0);
-    std::cout<<"golden zone "<<royaleHash(s)<<" flight "<<royaleHash(f)<<"\n";
-    CHECK(royaleHash(s)==13358533664497283348ull);CHECK(royaleHash(f)==5352959581620080163ull);
+    std::cout<<"golden zone "<<lastStandingHash(s)<<" flight "<<lastStandingHash(f)<<"\n";
+    CHECK(lastStandingHash(s)==13358533664497283348ull);CHECK(lastStandingHash(f)==5352959581620080163ull);
 }
 }
 int main(int argc,char** argv){
-    try{zone();bombardment();supply();insertion();standings();lobby();data((std::string(argc>1?argv[1]:".")+"/examples/libraries/mechanics/royale/royale.json").c_str());golden();}
+    try{zone();bombardment();supply();insertion();standings();lobby();data((std::string(argc>1?argv[1]:".")+"/examples/libraries/mechanics/last-standing/last-standing.json").c_str());golden();}
     catch(const std::exception& e){std::cerr<<"royale tests failed: "<<e.what()<<"\n";return 1;}
     std::cout<<"royale tests passed\n";return 0;
 }

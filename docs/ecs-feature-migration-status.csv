@@ -79,7 +79,7 @@ feature_id,catalog_layer,catalog_status,target_class,source_path,migration_statu
 "weapon-policies","simulation","cpp-subsystem","A","libraries/include/aiverselib/mechanics/Weapons.h","algorithm-keep","","","","","","","","","Reuse policy via ECS systems, never duplicate"
 "action-bots","simulation","cpp-subsystem","S","libraries/include/aiverselib/bots/ActionBots.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
 "match-rules","simulation","cpp-subsystem","S","libraries/include/aiverselib/mechanics/Match.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
-"battle-royale","simulation","cpp-subsystem","S","libraries/include/aiverselib/mechanics/royale/BattleRoyale.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
+"last-standing","simulation","cpp-subsystem","S","engine/mechanics/laststanding/LastStanding.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
 "narrative-graphs","simulation","cpp-subsystem","S","libraries/include/aiverselib/mechanics/Narrative.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
 "turn-scheduler","simulation","cpp-subsystem","S","libraries/include/aiverselib/strategy/Turns.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"
 "card-runtime","simulation","cpp-subsystem","S","libraries/include/aiverselib/strategy/Cards.h","needs-host-audit","","","","","","","","","Inspect actual host state; implement shared components and systems"

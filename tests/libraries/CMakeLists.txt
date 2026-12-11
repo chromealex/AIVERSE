@@ -251,13 +251,13 @@ if(NOT MSVC)
     target_compile_options(aiverse_library_delta_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME library_snapshot_delta COMMAND aiverse_library_delta_tests)
-add_executable(aiverse_library_royale_tests royale_tests.cpp
+add_executable(aiverse_library_last_standing_tests last_standing_tests.cpp
     ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp)
-target_link_libraries(aiverse_library_royale_tests PRIVATE AIVERSE::gameplay_native)
+target_link_libraries(aiverse_library_last_standing_tests PRIVATE AIVERSE::gameplay_native)
 if(NOT MSVC)
-    target_compile_options(aiverse_library_royale_tests PRIVATE -Wall -Wextra -Werror -pedantic)
+    target_compile_options(aiverse_library_last_standing_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
-add_test(NAME library_royale COMMAND aiverse_library_royale_tests ${CMAKE_CURRENT_LIST_DIR}/../..)
+add_test(NAME library_last_standing COMMAND aiverse_library_last_standing_tests ${CMAKE_CURRENT_LIST_DIR}/../..)
 
 add_executable(aiverse_library_progression_tests perks_tests.cpp
     ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp)

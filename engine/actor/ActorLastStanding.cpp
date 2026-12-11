@@ -1,4 +1,4 @@
-// Battle-royale wiring of the FPS module over the battle-royale package (libraries/.../genre/royale): air
+// LastStanding-match wiring of the actor module over the last-standing package (engine/mechanics/laststanding): air
 // insertion, phased safe zone, bombardment, supply drops and last-team-standing standings. The package
 // decides and reports; this file owns health, positions, loot and the winner. SimEvents:
 // 5 = kill feed (player = actor, value = victim | kind << 8), 6 = zone (value = phase | kind << 8),
@@ -12,12 +12,14 @@ using namespace lib::mechanics;
 namespace {
 uint64_t seedFrom(Simulation& sim,uint32_t salt){Random g=sim.rng();uint64_t a=g.next(),b=g.next();return (a<<32|b)^(uint64_t(salt)*0x9e3779b97f4a7c15ull);}
 }
-void ActorHost::setupRoyale(Simulation& sim,const Json& map) {
+void ActorHost::setupLastStanding(Simulation& sim,const Json& map) {
     auto& s=state(sim);const size_t count=characterCount(sim);
-    if(map.has("royale"))config_.royale=readRoyale(map["royale"],"map.royale");
-    if(!config_.royale)return;
-    if(config_.mode!="battleRoyale")throw JsonError("actor.royale: requires fps.mode \"battleRoyale\"");
-    auto& r=*config_.royale;auto& run=s.royale;run.enabled=true;
+    if(map.has("royale")&&map.has("lastStanding"))throw JsonError("map.royale and map.lastStanding: keep one of them");
+    const char* key=map.has("lastStanding")?"lastStanding":"royale";   // "royale" is the legacy name
+    if(map.has(key))config_.lastStanding=readLastStanding(map[key],std::string("map.")+key);
+    if(!config_.lastStanding)return;
+    if(config_.mode!="lastStanding")throw JsonError("actor.lastStanding: requires actor.mode \"lastStanding\"");
+    auto& r=*config_.lastStanding;auto& run=s.lastStanding;run.enabled=true;
     run.zone=beginSafeZone(seedFrom(sim,1));
     run.bombardment=beginBombardment(r.bombardment.value_or(BombardmentDef{}),seedFrom(sim,2));
     run.drops=beginSupplyDrops(seedFrom(sim,3));
@@ -26,8 +28,8 @@ void ActorHost::setupRoyale(Simulation& sim,const Json& map) {
         run.flight=*f;run.divers.assign(count,SkydiverState{});
         forEachCharacter(sim,[&](CharacterRef a){a.pos=insertionPosition(run.flight,0);});
     }
-    forEachCharacter(sim,[&](CharacterRef a){addRoyaleCompetitor(run.standings,a.slot,a.team);});
-    if(!startRoyaleStandings(run.standings,0))throw JsonError("actor.royale: invalid standings");
+    forEachCharacter(sim,[&](CharacterRef a){addLastStandingCompetitor(run.standings,a.slot,a.team);});
+    if(!startLastStandingStandings(run.standings,0))throw JsonError("actor.royale: invalid standings");
     run.lastAttacker.assign(count,0);run.lastWeapon.assign(count,0);
 }
 Fixed ActorHost::groundBelow(Vec3 p) const {
@@ -38,10 +40,10 @@ Fixed ActorHost::groundBelow(Vec3 p) const {
 }
 // Moves an actor that has not landed yet. Returns true while it is still in the air (skip the ground motor).
 bool ActorHost::skydive(Simulation& sim,CharacterRef a) {
-    auto& run=state(sim).royale;
-    if(!run.enabled||run.divers.empty()||!config_.royale->flight)return false;
+    auto& run=state(sim).lastStanding;
+    if(!run.enabled||run.divers.empty()||!config_.lastStanding->flight)return false;
     auto& d=run.divers[a.slot-1];if(d.phase==SkydivePhase::Landed)return false;
-    const auto& r=*config_.royale;SkydiveInput in;
+    const auto& r=*config_.lastStanding;SkydiveInput in;
     Input input=a.input;if(sim.tick()-a.lastInputTick>config_.inputTimeout){input.forward=input.right=0;input.buttons=0;}
     Fixed f=Fixed::fromRatio(input.forward,1000),rt=Fixed::fromRatio(input.right,1000);
     Vec2 forward{fxSinTurns(input.yaw),fxCosTurns(input.yaw)},right{forward.y,-forward.x};
@@ -65,16 +67,16 @@ bool ActorHost::skydive(Simulation& sim,CharacterRef a) {
     a.input.buttons&=~uint32_t(Jump);
     return d.phase!=SkydivePhase::Landed;
 }
-void ActorHost::steerRoyaleBot(Simulation& sim,CharacterRef a) {
-    auto& run=state(sim).royale;if(!run.enabled||a.input.buttons||a.input.forward)return;
-    auto target=safeZoneTarget(config_.royale->zone,run.zone);
-    if(insideCircle(RoyaleCircle{target.center,target.radius*Fixed::fromRatio(9,10)},a.pos))return;
+void ActorHost::steerLastStandingBot(Simulation& sim,CharacterRef a) {
+    auto& run=state(sim).lastStanding;if(!run.enabled||a.input.buttons||a.input.forward)return;
+    auto target=safeZoneTarget(config_.lastStanding->zone,run.zone);
+    if(insideCircle(LastStandingCircle{target.center,target.radius*Fixed::fromRatio(9,10)},a.pos))return;
     auto delta=target.center-a.pos.xz();auto yaw=fxAtan2Turns(delta.x,delta.y);if(yaw<Fixed{})yaw+=1_fx;
     a.input.yaw=yaw;a.input.forward=1000;a.input.buttons|=Sprint;
 }
-void ActorHost::tickRoyale(Simulation& sim) {
-    auto& s=state(sim);auto& run=s.royale;if(!run.enabled||run.standings.finished)return;
-    const auto& r=*config_.royale;auto now=sim.tick();
+void ActorHost::tickLastStanding(Simulation& sim) {
+    auto& s=state(sim);auto& run=s.lastStanding;if(!run.enabled||run.standings.finished)return;
+    const auto& r=*config_.lastStanding;auto now=sim.tick();
     if(auto events=stepSafeZone(r.zone,run.zone,now))for(const auto& e:*events)sim.emit({6,0,{},{},int64_t(e.phase)|int64_t(uint8_t(e.kind))<<8,Vec3{e.circle.center.x,{},e.circle.center.y}});
     auto circle=safeZoneCircle(r.zone,run.zone,now);
     auto landed=[&](const CharacterRef& a){return run.divers.empty()||run.divers[a.slot-1].phase==SkydivePhase::Landed;};
@@ -99,15 +101,15 @@ void ActorHost::tickRoyale(Simulation& sim) {
     }
 }
 // Mirrors downs / outs / revives into the standings and applies their verdicts (finished knocked mates, winner).
-void ActorHost::settleRoyale(Simulation& sim) {
-    auto& s=state(sim);auto& run=s.royale;if(!run.enabled||run.standings.finished)return;
-    const auto& cfg=config_.royale->standings;auto now=sim.tick();
+void ActorHost::settleLastStanding(Simulation& sim) {
+    auto& s=state(sim);auto& run=s.lastStanding;if(!run.enabled||run.standings.finished)return;
+    const auto& cfg=config_.lastStanding->standings;auto now=sim.tick();
     std::vector<std::pair<int64_t,int64_t>> outs;std::vector<KillFeedEvent> feed;
     forEachCharacter(sim,[&](CharacterRef a){
         auto& c=run.standings.players[a.slot];auto attacker=int64_t(run.lastAttacker[a.slot-1]),weapon=int64_t(run.lastWeapon[a.slot-1]);
-        if(a.health<=0&&c.life!=RoyaleLife::Out)outs.push_back({a.slot,attacker});
-        else if(a.health>0&&a.downed&&c.life==RoyaleLife::Standing){if(auto e=reportDown(cfg,run.standings,a.slot,attacker,weapon,now))feed.insert(feed.end(),e->begin(),e->end());}
-        else if(a.health>0&&!a.downed&&c.life==RoyaleLife::Knocked){
+        if(a.health<=0&&c.life!=LastStandingLife::Out)outs.push_back({a.slot,attacker});
+        else if(a.health>0&&a.downed&&c.life==LastStandingLife::Standing){if(auto e=reportDown(cfg,run.standings,a.slot,attacker,weapon,now))feed.insert(feed.end(),e->begin(),e->end());}
+        else if(a.health>0&&!a.downed&&c.life==LastStandingLife::Knocked){
             int64_t reviver=0;Fixed best;
             forEachCharacter(sim,[&](CharacterRef m){if(m.team==a.team&&m.slot!=a.slot&&m.health>0&&!m.downed){auto d=(m.pos-a.pos).lengthSq();if(!reviver||d<best){reviver=m.slot;best=d;}}});
             if(reviver)if(auto e=reportRevive(run.standings,a.slot,reviver,now))feed.insert(feed.end(),e->begin(),e->end());
@@ -120,25 +122,25 @@ void ActorHost::settleRoyale(Simulation& sim) {
             sim.emit({5,uint8_t(e.actor),{},{},e.subject|int64_t(uint8_t(e.kind))<<8,character(sim,uint8_t(e.subject)).pos});
         else sim.emit({5,0,{},{},e.subject|int64_t(uint8_t(e.kind))<<8,{}});
     }
-    forEachCharacter(sim,[&](CharacterRef a){if(a.health>0&&run.standings.players[a.slot].life==RoyaleLife::Out){   // finished while knocked
+    forEachCharacter(sim,[&](CharacterRef a){if(a.health>0&&run.standings.players[a.slot].life==LastStandingLife::Out){   // finished while knocked
         a.health=0;a.downed=false;a.bleedUntil=0;sim.emit({2,uint8_t(run.standings.players[a.slot].knockedBy),{},{},a.slot,a.pos});
     }});
     if(run.standings.finished)s.winner=run.standings.winner>0?int32_t(run.standings.winner):-1;
 }
-void io(Archive& a,RoyaleView& v){
+void io(Archive& a,LastStandingView& v){
     a(v.enabled);if(!v.enabled)return;
     a(v.stage,v.phase,v.divePhase,v.ticksLeft,v.alive,v.teamsIn,v.placement,v.kills,v.circle.center.x,v.circle.center.y,v.circle.radius,
       v.target.center.x,v.target.center.y,v.target.radius,v.carrier,v.bombardment,v.bombArea.center.x,v.bombArea.center.y,v.bombArea.radius,v.crates,
       v.feed,v.finished,v.doorOpen,v.outside,v.winner,v.teams);
 }
-RoyaleView ActorHost::royaleView(Simulation& sim,uint8_t slot) const {
-    RoyaleView v;const auto& run=state(sim).royale;if(!run.enabled||!slot||slot>run.lastAttacker.size())return v;
-    const auto& r=*config_.royale;auto now=sim.tick();v.enabled=true;
+LastStandingView ActorHost::lastStandingView(Simulation& sim,uint8_t slot) const {
+    LastStandingView v;const auto& run=state(sim).lastStanding;if(!run.enabled||!slot||slot>run.lastAttacker.size())return v;
+    const auto& r=*config_.lastStanding;auto now=sim.tick();v.enabled=true;
     v.stage=uint8_t(run.zone.stage);v.phase=uint8_t(run.zone.phase);v.ticksLeft=safeZoneTicksLeft(r.zone,run.zone,now);
     v.circle=safeZoneCircle(r.zone,run.zone,now);v.target=safeZoneTarget(r.zone,run.zone);
     if(!run.divers.empty()){v.divePhase=uint8_t(run.divers[slot-1].phase);v.carrier=insertionPosition(run.flight,now);}
-    for(const auto& [id,c]:run.standings.players)v.alive+=c.life!=RoyaleLife::Out;
-    v.teamsIn=uint16_t(royaleTeamsIn(run.standings));
+    for(const auto& [id,c]:run.standings.players)v.alive+=c.life!=LastStandingLife::Out;
+    v.teamsIn=uint16_t(lastStandingTeamsIn(run.standings));
     const auto& own=run.standings.players.at(slot);v.kills=uint16_t(own.kills);v.placement=uint16_t(run.standings.teams.at(own.team).placement);
     v.bombardment=run.bombardment.stage==BombardmentStage::Warned||run.bombardment.stage==BombardmentStage::Active;v.bombArea=run.bombardment.area;
     v.feed=run.feed;v.finished=run.standings.finished;v.winner=int32_t(run.standings.winner);v.teams=uint16_t(run.standings.teams.size());
