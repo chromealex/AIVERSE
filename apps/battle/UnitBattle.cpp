@@ -1,4 +1,4 @@
-#include "RtsBattle.h"
+#include "UnitBattle.h"
 #include "engine/data/JsonCompose.h"
 #include <algorithm>
 #include <fstream>
@@ -25,7 +25,7 @@ void merge(Json& into, const Json& patch) {   // objects merge recursively, anyt
 
 class RtsBattleGame final : public BattleGame {
 public:
-    explicit RtsBattleGame(const RtsBattleOptions& o) : opt_(o) {
+    explicit RtsBattleGame(const UnitBattleOptions& o) : opt_(o) {
         const std::string dir = o.project;
         auto read = [dir](const std::string& p, std::string& out) {
             std::ifstream f(dir + "/" + p, std::ios::binary);
@@ -95,11 +95,11 @@ public:
 
 private:
     static GameCore& mod(Simulation& sim) { return *static_cast<GameCore*>(&sim.module()); }
-    RtsBattleOptions opt_;
+    UnitBattleOptions opt_;
     std::string map_, rules_, id_;
 };
 } // namespace
 
-std::unique_ptr<BattleGame> rtsBattleGame(const RtsBattleOptions& options) { return std::make_unique<RtsBattleGame>(options); }
+std::unique_ptr<BattleGame> unitBattleGame(const UnitBattleOptions& options) { return std::make_unique<RtsBattleGame>(options); }
 
 } // namespace aiverse::battle

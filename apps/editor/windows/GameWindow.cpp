@@ -7,7 +7,7 @@
 #include <cmath>
 #include "../Devices.h"
 #include "../Editor.h"
-#include "../EditorGenreUi.h"
+#include "../EditorEngineText.h"
 #include "../EditorUtil.h"
 #include "../GameHud.h"
 #include "engine/view/game/RegionSwipe.h"

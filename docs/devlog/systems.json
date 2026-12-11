@@ -5013,6 +5013,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "no-genre-unit-battle",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Без жанров H4c-2: UnitBattle, тесты unit_*, пресеты ботов, свет проекта персонажей",
+          "titleEn": "No-genre H4c-2: UnitBattle, unit_* tests, bot presets, actor-project lighting",
+          "text": "apps/battle/RtsBattle стал UnitBattle (библиотека aiverse_battle_units), EditorGenreUi.h — EditorEngineText.h, StudioFpsLighting* — StudioActorLighting*. Тесты rts_* стали unit_*, enhanced_rts_input — enhanced_units_input, bots/fps_tests — combatant_tests. Пресеты ботов fps-* и rts-* стали combatant-* и commander-*.",
+          "textEn": "apps/battle/RtsBattle became UnitBattle (library aiverse_battle_units), EditorGenreUi.h became EditorEngineText.h, StudioFpsLighting* became StudioActorLighting*. Tests rts_* became unit_*, enhanced_rts_input became enhanced_units_input, bots/fps_tests became combatant_tests. Bot presets fps-* and rts-* became combatant-* and commander-*."
+        },
+        {
           "id": "no-genre-actor-target",
           "status": "in-progress",
           "date": "2026-12-11",

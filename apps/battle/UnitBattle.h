@@ -1,4 +1,4 @@
-// RTS-module battles on the hosted battle server (docs/battle-net.md, docs/direct-control.md): a top-down game project
+// Unit-module battles on the hosted battle server (docs/battle-net.md, docs/direct-control.md): a top-down game project
 // (templates/topdown_arena, templates/extraction, a Drone Fall port) behind the BattleLoad.h BattleGame interface.
 // Every client builds the GameCore simulation from the project's rules + map, bots steer their heroes with the
 // computer pilot (DirectControl::botCommand -> kCmdDirectControl) and tap hero abilities (kCmdDirectControlAbility), the server lets
@@ -11,7 +11,7 @@
 
 namespace aiverse::battle {
 
-struct RtsBattleOptions {
+struct UnitBattleOptions {
     std::string project;        // directory with game.json (rules, maps, scripts)
     std::string map;            // map file relative to the project (empty: the first map of game.json)
     std::string mapJson;        // inline map (instead of a file; tile maps are applied either way)
@@ -21,6 +21,6 @@ struct RtsBattleOptions {
 };
 
 // Throws std::runtime_error with a readable message when the project cannot be loaded.
-std::unique_ptr<BattleGame> rtsBattleGame(const RtsBattleOptions& options);
+std::unique_ptr<BattleGame> unitBattleGame(const UnitBattleOptions& options);
 
 } // namespace aiverse::battle

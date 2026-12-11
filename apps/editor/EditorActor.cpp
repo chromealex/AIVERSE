@@ -1,6 +1,6 @@
 #include "Editor.h"
 #include "engine/game/GameCore.h"
-#include "EditorGenreUi.h"
+#include "EditorEngineText.h"
 #include "SceneRenderable.h"
 #include "EditorEntityAdapter.h"
 #include "EditorSceneNodes.h"

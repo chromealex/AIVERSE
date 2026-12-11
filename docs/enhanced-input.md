@@ -98,7 +98,7 @@ all bits when gameplay keyboard input is disabled for a presentation frame.
 Semantic InputFlow Actions remain the preferred path; never feed
 `keys_` directly into deterministic ECS simulation.
 
-The focused `enhanced_rts_input_tests.cpp` scenario is authored but not
+The focused `enhanced_units_input_tests.cpp` scenario is authored but not
 executed. Validate real editor-hosted focus and text input in the later
 GUI smoke pass. The separate direct editor GameWindow still uses
 physical mouse-button lookup for Select/Command and does not execute all
@@ -334,9 +334,9 @@ Use \`platform::enhanced_config::readProfile\`, \`applyProfile\`, \`writeProfile
 
 Run:
 \`\`\`bash
-cmake -S tests/libraries -B /tmp/aiverse-input-tests -DCMAKE_BUILD_TYPE=Debug
-cmake --build /tmp/aiverse-input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests
-ctest --test-dir /tmp/aiverse-input-tests --output-on-failure -R 'library_enhanced_input'
+cmake -S tests/libraries -B $BUILD_ROOT/input-tests -DCMAKE_BUILD_TYPE=Debug
+cmake --build $BUILD_ROOT/input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests
+ctest --test-dir $BUILD_ROOT/input-tests --output-on-failure -R 'library_enhanced_input'
 python3 tools/libraries/catalog.py check
 python3 tests/libraries/native_consumer.py
 \`\`\`

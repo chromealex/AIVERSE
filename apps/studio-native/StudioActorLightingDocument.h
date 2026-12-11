@@ -1,21 +1,21 @@
 #include "apps/editor/core/DocumentLightIdentity.h"
-// FPS authoring lighting adapter: modify a COPY and commit it via actor_set.
-// Do not use MapDoc.extra for FPS lighting: MapDoc::toJson() serializes fps instead.
+// Actor-project lighting adapter: modify a COPY and commit it via actor_set.
+// Do not use MapDoc.extra for actor-project lighting: MapDoc::toJson() serializes fps instead.
 #pragma once
 #include "apps/editor/core/LightOps.h"
-#include "StudioFpsLightingContract.h"
+#include "StudioActorLightingContract.h"
 #include <stdexcept>
 #include <string>
 
 namespace aiverse::studio {
-inline Json fpsLightingView(const Json& document) {
+inline Json actorLightingView(const Json& document) {
     Json result = Json::object();
     result.set("ok", Json::fromBool(true));
     result.set("lights", document["lights"].isArray() ? document["lights"] : Json::array());
     result.set("lighting", document["lighting"]);
     return result;
 }
-inline int64_t fpsLightingIndex(const Json& params, const Json& items) {
+inline int64_t actorLightingIndex(const Json& params, const Json& items) {
     const Json& raw = params["index"];
     if (!raw.isNumber() || raw.toDouble() != double(raw.integer()))
         throw std::runtime_error("Light index must be an integer");
@@ -32,7 +32,7 @@ inline bool validStudioLightProperty(const std::string& key,const Json& value) {
                 channel.toDouble()<0 || channel.toDouble()>1) return false;
         return true;
     }
-    return validFpsLightingChange("studio.lightUpdate",key,value.toDouble(),value.isNumber(),
+    return validActorLightingChange("studio.lightUpdate",key,value.toDouble(),value.isNumber(),
                                   value.isString(),value.str(),value.type()==Json::Type::Bool);
 }
 inline Json studioMapLightingPatch(const Json& params) {
@@ -71,8 +71,8 @@ inline Json studioLightPosition(const Json& params,double defaultX,double defaul
     }
     return result;
 }
-inline Json editFpsLighting(Json document, const std::string& method, const Json& params) {
-    if (!document.isObject()) throw std::runtime_error("FPS project document unavailable");
+inline Json editActorLighting(Json document, const std::string& method, const Json& params) {
+    if (!document.isObject()) throw std::runtime_error("actor project document unavailable");
     if (method=="studio.lightingSet") {
         editor::patchMapLighting(document,studioMapLightingPatch(params));
     } else if (method=="studio.lightAdd") {
@@ -83,7 +83,7 @@ inline Json editFpsLighting(Json document, const std::string& method, const Json
         if (!document["lights"].isArray()) document.set("lights",Json::array());
         document.member("lights").push(std::move(item));
     } else if (method=="studio.lightUpdate" || method=="studio.lightDelete") {
-        const int64_t index=fpsLightingIndex(params,document["lights"]);
+        const int64_t index=actorLightingIndex(params,document["lights"]);
         if (method=="studio.lightDelete") document.member("lights").eraseAt(size_t(index));
         else {
             const std::string key=params.getStr("key");

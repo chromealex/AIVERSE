@@ -52,7 +52,7 @@
 #include "apps/studio-native/StudioDocumentVisuals.h"
 #include "apps/studio-native/StudioLightingValidation.h"
 #include "engine/render/RenderLightingSettings.h"
-#include "apps/studio-native/StudioFpsLightingDocument.h"
+#include "apps/studio-native/StudioActorLightingDocument.h"
 #include "apps/studio-native/StudioMaterialValidation.h"
 #include "apps/studio-native/StudioMacroMaterialPatch.h"
 #include "engine/view/AppearanceAuthoringService.h"
@@ -4304,7 +4304,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 // then validate/commit the full candidate through actor_set.
                 const Json currentDocument = ws_.map.toJson();
                 if (method != "studio.lighting") {
-                    const Json proposed = editFpsLighting(currentDocument,method,params);
+                    const Json proposed = editActorLighting(currentDocument,method,params);
                     if (!(proposed == currentDocument)) {
                         Json input=Json::object();
                         input.set("map",proposed);
@@ -4312,7 +4312,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                         if (updated.has("error")) throw std::runtime_error(updated.getStr("error"));
                     }
                 }
-                reply.set("result",fpsLightingView(ws_.map.toJson()));
+                reply.set("result",actorLightingView(ws_.map.toJson()));
                 return reply;
             }
             if (method == "studio.lightingSet") {

@@ -153,9 +153,9 @@ and steps actual simulation/commands. FPS uses automatic navmesh; no hand-author
 With no navmesh settings it infers a bounded region around the spawns. For large worlds specify a region.
 
 ```sh
-aiverse_bot_match templates/skirmish examples/libraries/bots/rts-rush.json 36000
-aiverse_bot_match templates/fps_arena examples/libraries/bots/fps-normal.json 7200
-aiverse_navmesh templates/fps_arena examples/libraries/bots/fps-normal.json /tmp/arena-navmesh.json
+aiverse_bot_match templates/skirmish examples/libraries/bots/commander-rush.json 36000
+aiverse_bot_match templates/fps_arena examples/libraries/bots/combatant-normal.json 7200
+aiverse_navmesh templates/fps_arena examples/libraries/bots/combatant-normal.json arena-navmesh.json
 ```
 
 The navmesh exporter refuses to overwrite an existing output. Example FPS regions target the arena;

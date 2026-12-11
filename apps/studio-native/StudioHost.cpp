@@ -12,7 +12,7 @@
 #include "apps/editor/core/GeometryOps.h"
 #include "StudioDocumentIds.h"
 #include "engine/view/game/GameLights.h"
-#include "StudioFpsLightingDocument.h"
+#include "StudioActorLightingDocument.h"
 #include "apps/editor/core/LegacyCameraBookmarks.h"
 #include "StudioNetworkPlay.h"
 #include "apps/editor/core/NativeBuildOps.h"

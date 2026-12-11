@@ -2188,6 +2188,14 @@
       },
       "api_paths": []
     },
+    "no-genre-unit-battle": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "no-genre-unit-battle"
+      },
+      "api_paths": []
+    },
     "no-genre-actor-target": {
       "requires": [],
       "roadmap": {

@@ -19,7 +19,7 @@ payload per player (SpawnWanderData) and a compatibility key that splits incompa
 | Control plane | `engine/net/server/BattleControl.*` | signed JSON over TCP: allocate / release / status / reports |
 | Client lifecycle | `NetClient::suspend / resume / matchPayload / setResultReporter` | background / foreground, payload, result blob |
 | Tools | `apps/battle` (`aiverse_battle`), `aiverse_server --battle-port ...` | keys, tickets, control client, ping, headless load test |
-| RTS battles | `apps/battle/RtsBattle.*` | a top-down GameCore project (topdown_arena, extraction, Drone Fall) on the load harness |
+| RTS battles | `apps/battle/UnitBattle.*` | a top-down GameCore project (topdown_arena, extraction, Drone Fall) on the load harness |
 | Tests | `tests/net_mobile/battle_tests.cpp` (`aiverse_battle_tests`) | everything above |
 
 ## Flow of one battle
@@ -221,7 +221,7 @@ aiverse_battle load --matches 50 --players 2 --seconds 30 --profile bad [--suspe
 
 This runs one hosted battle server with N HeroDuel matches (`apps/battle/HeroDuel.h`, a stand-in
 top-down shooter with heroes, projectiles, dashes and loadouts, speaking the same hero commands), or with
-`--project DIR [--map FILE] [--rules-patch JSON]` N matches of an RTS top-down project (`apps/battle/RtsBattle.h`:
+`--project DIR [--map FILE] [--rules-patch JSON]` N matches of an RTS top-down project (`apps/battle/UnitBattle.h`:
 GameCore simulations, heroes steered by the computer pilot, ability taps, the frozen outcome blob as the report). Every player is a bot client with
 its own simulation, connected over the secure transport through the simulated mobile network, all
 on a virtual clock in one process. It reports finished matches, agreed results, desyncs, rollbacks,

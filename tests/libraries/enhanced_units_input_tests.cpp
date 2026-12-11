@@ -8,7 +8,7 @@
 namespace p = aiverse::platform;
 namespace ei = aiverse::lib::gameplay::inputflow;
 using aiverse::client::ClientInputRouting;
-#define CHECK(x) do { if(!(x)){std::cerr<<"RTS input test line "<<__LINE__<<": " #x "\n";std::abort();} } while(false)
+#define CHECK(x) do { if(!(x)){std::cerr<<"Units input test line "<<__LINE__<<": " #x "\n";std::abort();} } while(false)
 static bool contains(const std::vector<std::string>& actions,const char* key) {
     return std::find(actions.begin(),actions.end(),key)!=actions.end();
 }
@@ -62,8 +62,8 @@ int main() {
     CHECK(route.logicalMouseButton(0)==-1);
     CHECK(route.logicalMouseButton(3)==0);
     CHECK(route.system().rebind("Units.Pointer",1,{ei::Device::MouseButton,0}));
-    // Default top-down/gesture contexts are genre-neutral and do not
-    // accidentally enable hero combat while playing ordinary RTS.
+    // Default top-down/gesture contexts are game-independent and do not
+    // accidentally enable hero combat while commanding units.
     CHECK(!route.system().isContextActive("Units.DirectControl"));
     CHECK(route.system().isContextActive("Units.Gestures"));
     route.setDirectControlEnabled(true);
@@ -102,15 +102,15 @@ int main() {
     route.onEvent(key(p::Key::A,false),true);
     // Higher-priority context wins on the same control, as in Unreal Mapping Contexts.
     CHECK(route.system().defineAction({"ModalAccept",ei::ValueType::Boolean}));
-    ei::MappingContext modal{"RTS.Modal"};
+    ei::MappingContext modal{"Units.Modal"};
     modal.bind("ModalAccept",{ei::Device::Keyboard,int(p::Key::A)},{},{ei::Trigger::pressed()});
     CHECK(route.system().registerContext(modal));
-    CHECK(route.system().activateContext("RTS.Modal",100));
+    CHECK(route.system().activateContext("Units.Modal",100));
     auto triggered=route.onEvent(key(p::Key::A),true);
     CHECK(contains(triggered,"ModalAccept"));
     CHECK(!contains(triggered,"AttackMove"));
     route.onEvent(key(p::Key::A,false),true);
-    route.system().deactivateContext("RTS.Modal");
+    route.system().deactivateContext("Units.Modal");
     CHECK(contains(route.onEvent(key(p::Key::A),true),"AttackMove"));
-    std::cout<<"RTS InputFlow semantic input / context routing passed\n";
+    std::cout<<"Units InputFlow semantic input / context routing passed\n";
 }

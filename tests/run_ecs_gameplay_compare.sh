@@ -32,7 +32,7 @@ for mode in off on; do
   if [[ "$FULL" == 1 ]]; then
     targets+=(aiverse_tests aiverse_net_tests
               aiverse_ecs_native_persistence_test
-              aiverse_ecs_native_rts_integration_test)
+              aiverse_ecs_native_unit_integration_test)
   fi
   cmake --build "$build" --parallel "${AIVERSE_ECS_BUILD_JOBS:-4}" --target "${targets[@]}"
   echo "=== RTS headless: $mode ==="

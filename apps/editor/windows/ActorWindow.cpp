@@ -1,6 +1,6 @@
 #include "../Editor.h"
 #include "../EditorUtil.h"
-#include "../EditorGenreUi.h"
+#include "../EditorEngineText.h"
 namespace aiverse::editor {
 class ActorWindow : public EditorWindow {
 public:

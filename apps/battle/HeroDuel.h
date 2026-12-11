@@ -1,10 +1,10 @@
 // HeroDuel: a minimal direct-control top-down shooter used to test and load-test battle
 // networking (rollback with sticky hero input, desync checks, reconnect, hosted battles).
-// It is a stand-in shooter, not a game. It speaks the same hero commands as the RTS module's directly controlled heroes
+// It is a stand-in shooter, not a game. It speaks the same hero commands as the unit module's directly controlled heroes
 // (engine/net/HeroInput.h: net::kCmdHeroInput = kCmdDirectControl with direct_control::Input, net::kCmdHeroAbility =
 // kCmdDirectControlAbility): heroes move with the stick, shoot while aiming with fire held, dash with ability 0;
-// first team to `killsToWin` kills or the most kills after `ticks` wins. RTS-module battles (templates/
-// direct_control_arena, extraction) run through the same server with apps/battle/RtsBattle.h. Map JSON:
+// first team to `killsToWin` kills or the most kills after `ticks` wins. Unit-module battles (templates/
+// direct_control_arena, extraction) run through the same server with apps/battle/UnitBattle.h. Map JSON:
 //   {"players":[{"team":1},{"team":2}], "heroDuel":{"size":30,"hp":100,"killsToWin":10,"ticks":2400}}
 // Loadouts from the hosted start payload set per-slot hp / damage (2 bytes: hp, damage).
 #pragma once
