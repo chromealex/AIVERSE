@@ -393,9 +393,11 @@ private:
             !std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
     }
     static markup::ViewRect touchButtonRect() {
+        // Right edge, a little above the middle: clear of the game's top HUD (menu buttons).
         const auto insets=platform::safeAreaInsets();
-        return {std::max(0.f,platform::windowWidth()-insets.right-120.f),
-                insets.top+8.f,112,42};
+        const float h=40.f,top=insets.top,bottom=platform::windowHeight()-insets.bottom;
+        return {std::max(0.f,platform::windowWidth()-insets.right-112.f),
+                std::max(top+8.f,top+(bottom-top)*.42f-h*.5f),104,h};
     }
     static bool containsTouchButton(float x,float y) {
         return markup::imagePoint(touchButtonRect(),x,y).has_value();
@@ -407,10 +409,15 @@ private:
         const auto r=touchButtonRect();
         const ImVec2 a(float(r.x),float(r.y)),b(float(r.x+r.width),float(r.y+r.height));
         auto* dl=ImGui::GetForegroundDrawList();
-        dl->AddRectFilled(a,b,IM_COL32(32,32,36,225),6);
+        // Translucent glass pill so the game stays visible beneath it (Debug only).
+        const float round=float(r.height)*.5f;
+        dl->AddRectFilled(a,b,IM_COL32(18,20,27,92),round);
+        dl->AddRect(a,b,IM_COL32(255,255,255,40),round,0,1.f);
         const auto size=ImGui::CalcTextSize("MARKUP");
-        dl->AddText(ImVec2(a.x+(float(r.width)-size.x)*.5f,
-                          a.y+(float(r.height)-size.y)*.5f),IM_COL32_WHITE,"MARKUP");
+        const float dotR=ImGui::GetFontSize()*.22f,gap=ImGui::GetFontSize()*.35f;
+        const float x=a.x+(float(r.width)-(size.x+dotR*2+gap))*.5f,cy=a.y+float(r.height)*.5f;
+        dl->AddCircleFilled(ImVec2(x+dotR,cy),dotR,IM_COL32(254,111,3,190));
+        dl->AddText(ImVec2(x+dotR*2+gap,cy-size.y*.5f),IM_COL32(255,255,255,190),"MARKUP");
         gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
         dev.beginPass(pass);layer_.render();dev.endPass();
     }
