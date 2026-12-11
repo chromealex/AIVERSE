@@ -650,16 +650,19 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Ordinary forward GI + MACRO have disjoint bindings only when the
     // renderer can borrow U7 and tex14 for the atlas. VT, graphs, probes,
     // tile replay and external material capture keep their existing routes.
+    // Reflection probes take the first slot after MACRO tex13 and the GI
+    // atlas (modelMacroUsedTextureSlots), so they only need one more slot.
+    const int probeExtraSlot=reflectionProbesBound()?1:0;
     const bool macroGiCompatible=!dynamicGi||
-        (!reflectionProbesBound()&&dev_->maxFragmentTextureSlots()>=15&&!tileReplay);
+        (dev_->maxFragmentTextureSlots()>=15+probeExtraSlot&&!tileReplay);
     // Only the engine-owned wind rig is vertex-only with a known identity
     // fragment output. Do not admit arbitrary graph code or debug graphs.
     // MACRO U6/tex13, wind tables tex14/15 and optional GI U7/tex16
     // are disjoint. The existing per-fragment metric checks reject locally
     // stretched/nonorthogonal charts; temporal/tile proof remains rigid-only.
     const bool macroWindCompatible=candidateGraph&&selectedGraph==wind::windRigGraph()&&
-        !availableVirtual&&!reflectionProbesBound()&&!gbufferMrt&&!tileReplay&&
-        dev_->maxFragmentTextureSlots()>=(dynamicGi?17:16);
+        !availableVirtual&&!gbufferMrt&&!tileReplay&&
+        dev_->maxFragmentTextureSlots()>=(dynamicGi?17:16)+probeExtraSlot;
     // Initial fused colour route: existing UVs and PBR lighting. It does NOT
     // change source geometry, point coverage or depth. U6 is free only in
     // these permutations; all other paths retain their original material.
@@ -718,8 +721,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool macroAnalytic=grainAllowed&&macroDepthEligible&&macro::analyticSurfaceEnabled(it.mat->macro);
     // Height uses spare tex13 only in the non-probe ordinary PBR permutation.
     // The existing Model owns and retires the image; no per-draw upload.
-    const bool macroHeight=heightAllowed&&macroDepthEligible&&!reflectionProbesBound()&&
-        dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
+    const bool macroHeight=heightAllowed&&macroDepthEligible&&
+        dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots+probeExtraSlot&&
         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
     uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
         (colourAllowed&&macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
@@ -767,7 +770,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         modelError_="dynamic GI exceeds base PBR fragment texture budget";
         return {};
     }
-    const int usedTextureSlots=modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment);
+    const int usedTextureSlots=std::max(modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment),
+        modelMacroUsedTextureSlots(macroAppearance,macroGi,macroWind,graph?graph->textures.size():0));
     const int probeSlot=modelReflectionProbeSlot(usedTextureSlots,giPhase,shadow,materialCapture);
     // Only a single plain colour draw can prove that no fragment is discarded.
     // Mixed batches, auxiliary outputs and authored effects keep the general shader.
@@ -4915,8 +4919,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if((phase==1||phase==2)&&reflectionProbesBound()){
         // Same slot rule as modelPipeline (one free slot after every other sampler of the permutation).
         const bool capture=lumaMaterialCapture_||lumaSurfaceCapture_;
-        const int used=modelUsedTextureSlots(sampling,activeGraph?activeGraph->textures.size():0,false,dynamicGi,
-                                             modelEnvironment_.valid());
+        const int used=std::max(modelUsedTextureSlots(sampling,activeGraph?activeGraph->textures.size():0,false,dynamicGi,
+                                             modelEnvironment_.valid()),
+            modelMacroUsedTextureSlots(macroApplied,dynamicGi&&macroApplied!=0,
+                macroApplied!=0&&activeGraph==wind::windRigGraph().get(),activeGraph?activeGraph->textures.size():0));
         const int slot=modelReflectionProbeSlot(used,true,false,capture);
         if(slot>=0)dev_->setTexture(slot,probeAtlas_);
     }
