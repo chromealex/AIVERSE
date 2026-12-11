@@ -271,7 +271,7 @@ bool Arsenal::take(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t player,
         int32_t& have = h.ammo[size_t(p.weapon)];
         const bool fresh = have == 0;
         if (have >= 0) have = std::min(rules_.weapons[size_t(p.weapon)].max, have + p.ammo);
-        if (fresh) h.current = p.weapon;   // a weapon you did not have goes into your hand (GTA2)
+        if (fresh) h.current = p.weapon;   // a weapon you did not have goes into your hand
     }
     return true;
 }

@@ -132,7 +132,7 @@ struct GameState {
     // settlers economy
     std::vector<int32_t> roadComp;           // per cell: road network component (-1 none)
     bool roadsDirty = true;
-    // lanes (Mushroom Wars 2): every lane from a to b (offset lanes around the main spline), for the view
+    // lanes: every lane from a to b (offset lanes around the main spline), for the view
     std::vector<Lane> lanes;
     bool lanesDirty = true;
     uint32_t laneSignature = 0;              // garrisons/obstacles the lanes were built for

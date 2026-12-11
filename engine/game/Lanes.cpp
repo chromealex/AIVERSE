@@ -1,4 +1,4 @@
-// Mushroom Wars 2 style movement lanes: for every pair of garrison buildings an A* path around
+// Movement lanes: for every pair of garrison buildings an A* path around
 // obstacles and buildings is smoothed into a fixed-point Catmull-Rom spline and sampled into a
 // polyline; parallel lanes are offset left/right of it (pulled back where they would hit an
 // obstacle). Units sent between buildings are spread over the lanes round-robin and follow their

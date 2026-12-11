@@ -6198,7 +6198,7 @@ void Renderer3D::renderModels(int phase) {
                                                  sceneW_, sceneH_, dev_->info().clipDepthZeroToOne);
             if (px < reflectionCullPixels_) take = false;
         }
-        // Kingston water: ground models must not cover the mirrored city.
+        // mirrored water: ground models must not cover the mirrored city.
         // This flat city puts the rainwater at y=.045. Fully submerged primitives
         // are omitted only from the reflection, retaining normal and shadow draws.
         // Planar mirrors (any orientation) clip at their own plane instead.

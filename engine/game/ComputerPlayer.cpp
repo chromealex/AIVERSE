@@ -252,7 +252,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
                 break;
             }
     }
-    // regions (Northgard): claim the cheapest neighbouring region we can afford
+    // regions: claim the cheapest neighbouring region we can afford
     if (R.regions.enabled && gs.regionCount > 0) {
         for (int ri = 0; ri < gs.regionCount; ++ri) {
             if (!m.canClaim(sim, player_, ri)) continue;
@@ -533,7 +533,7 @@ void ComputerPlayer::economy(Simulation& sim, GameCore& m) {
         bool any = false;
         for (auto& g : t.gathers) {
             Fixed have = eco.stock[g.res];
-            // short of workers: what workers cost comes first (AoE: food for villagers, not the gold we have least of)
+            // short of workers: what workers cost comes first (the workers' own cost resource, not the one we have least of)
             if (workers < cfg_.workersPerBase)
                 for (auto& c : t.cost) if (c.res == g.res && c.value.raw > 0) have -= Fixed::fromInt(400);
             if (R.resources[g.res].field) {
@@ -641,7 +641,7 @@ void ComputerPlayer::economy(Simulation& sim, GameCore& m) {
         if (armyProducer(true)) return;
         holdForArmy = waitForArmyProducer(sim, m, count, workers);
     }
-    // 1c) upkeep: a stock resource the population eats (Northgard food) runs dry with a negative net income ->
+    // 1c) upkeep: a stock resource the population eats (food) runs dry with a negative net income ->
     //     no more housing (every new mouth makes it worse), a producer of it instead
     bool starving = false;
     for (size_t r = 0; r < R.resources.size() && canBuildNow; ++r) {
@@ -963,7 +963,7 @@ void ComputerPlayer::dungeon(Simulation& sim, GameCore& m) {
             if (!endless) ++marked;
         }
         if (marked < 4) {
-            // tunnel to a portal nobody owns first; the enemy keep only once the dungeon can fight (a Dungeon Keeper
+            // tunnel to a portal nobody owns first; the enemy keep only once the dungeon can fight (a
             // computer player digs for gold and rooms early, and breaks into the enemy later)
             const auto& eco = gs.players[player_];
             const bool aggressive = sim.tick() >= uint32_t(8 * 60 * sim.tickRate()) || eco.supplyUsed >= Fixed::fromInt(10);

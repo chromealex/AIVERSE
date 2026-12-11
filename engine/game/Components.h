@@ -32,7 +32,7 @@ enum CommandType : uint16_t {
     kCmdDeploy,       // units with deploysTo
     kCmdAbility,      // units, param = ability index, target or point
     kCmdReinforce,    // squads
-    kCmdClaim,        // point inside a region (Northgard)
+    kCmdClaim,        // point inside a region
     kCmdAutoBuild,    // no units; param = type or -1 (random from rules.autoBuild pool); spot chosen by the sim
     kCmdUpgrade,      // structures, param = target type from `upgrades`
     kCmdSurrender,    // no units: the issuing player is defeated (kEvPlayerDefeated with value kDefeatSurrendered)
@@ -370,9 +370,9 @@ struct Projectile {
 };
 
 struct Hero { int level = 1; Fixed xp{}; uint8_t skill[8] = {}; uint8_t points = 0; };   // skill / points: rules heroes.skills
-struct Shield { Fixed value{}; uint32_t lastHit = 0; };       // StarCraft shields (health.shields)
+struct Shield { Fixed value{}; uint32_t lastHit = 0; };       // regenerating shields (health.shields)
 struct Eater { int kills = 0; };                              // neutral eats (sandworm)
-struct Weathering { Fixed bare{}; };                          // share of the footprint off the owner's foundation (Dune II)
+struct Weathering { Fixed bare{}; };                          // share of the footprint off the owner's foundation
 struct TrapState { int charges = 0; uint32_t readyAt = 0; };  // traps (Fidelity.cpp)
 struct TeleportBack { Vec3 home{}; uint32_t at = 0; Entity caster = kNullEntity; }; // group teleport with a return trip
 // Interplanetary transfer (kCmdTransit): leaves the shell of `from` at depart, arrives on the shell of `to`.
@@ -471,7 +471,7 @@ struct Inventory { std::vector<Fixed> have, incoming, reserved; };   // per reso
 struct Workshop { Fixed progress{}; bool running = false; };
 struct Carrier { Entity from = kNullEntity, to = kNullEntity; int16_t res = -1; Fixed amount{}, loaded{}; };
 
-// Mushroom Wars 2 lanes
+// generated lanes between garrison buildings
 struct Lane { Entity a = kNullEntity, b = kNullEntity; int offset = 0; std::vector<Vec3> points; }; // offset: <0 left, >0 right
 // Per-entity Lua data (game.data(h)): canonical serialization of the entity's table, written when the
 // table changed (flush), hashed through `hash`, saved with the world, gone with the entity.

@@ -730,7 +730,7 @@ bool GameCore::canTrain(Simulation& sim, uint8_t player, uint16_t type) const {
         for (auto o : gs->regionOwner) if (o == player) ++owned;
         if (owned < t.requiresRegions) return false;
     }
-    if (t.factionMask && player != 0 && player < gs->players.size()) {   // house / race units (Dune II houses)
+    if (t.factionMask && player != 0 && player < gs->players.size()) {   // faction-only units
         int fi = rules_.findFaction(gs->players[player].faction);
         if (fi < 0 || !(t.factionMask & (1u << fi))) return false;
     }
@@ -1243,7 +1243,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     const bool armyBlock = rules_.mech.armyBlock && cmd.type == kCmdAttack && !w.alive(cmd.target) && movers > 24;
     const bool flowGroup = rules_.movement.flow.minGroup > 0 && movers >= rules_.movement.flow.minGroup && !armyBlock &&
                            (cmd.type == kCmdMove || cmd.type == kCmdAttack || cmd.type == kCmdPatrol || cmd.type == kCmdSmart);
-    // magic box (rules movement.magicBox, StarCraft II): a compact group ordered to a point outside itself keeps its
+    // magic box (rules movement.magicBox): a compact group ordered to a point outside itself keeps its
     // shape - every unit goes to the goal plus its offset from the group centre. A spread group, or a goal inside the
     // group, converges as before. Ground and air are boxed separately; flow-field groups keep the shared field.
     std::vector<std::pair<Entity, Vec3>> boxed;
@@ -1401,7 +1401,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (std::find(t.researches.begin(), t.researches.end(), k) == t.researches.end()) break;
             auto& eco = gs.players[cmd.player];
             if (int(eco.researched[k]) >= rules_.techs[k].levels || eco.researching[k] || !requirementsMet(sim, cmd.player, rules_.techs[k].requires_)) break;
-            if (rules_.techs[k].requiresAnyCount > 0) {   // AoE ages: N different buildings of the previous age
+            if (rules_.techs[k].requiresAnyCount > 0) {   // ages: N different buildings of the previous age
                 int have = 0;
                 for (uint16_t ty : rules_.techs[k].requiresAny) if (eco.typeCount[ty] > 0) ++have;
                 if (have < rules_.techs[k].requiresAnyCount) break;
@@ -1451,7 +1451,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             std::vector<Amount> ucost = rules_.types[ut].cost;
             if (rules_.advancedEffects) { Fixed mult = stat(sim, e, Stat::UpgradeCost); for (auto& c : ucost) c.value = c.value * mult; }
             for (auto& c : ucost) c.value = c.value * nativeCost;
-            // Mushroom Wars 2: upgrades and conversions are paid with units of the garrison
+            // garrisons: upgrades and conversions are paid with units of the garrison
             const int ug = nativeCost == kOne ? rules_.types[ut].upgradeGarrison : int((nativeCost * int64_t(rules_.types[ut].upgradeGarrison) + Fixed::fromRatio(1, 2)).floorInt());
             auto* ugar = ug > 0 ? w.tryGet<Garrison>(e) : nullptr;
             if (ug > 0 && (!ugar || ugar->count < ug)) break;
@@ -1560,8 +1560,8 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (native_.has(kHookSend) && !native_.allowSend(*this, sim, e, cmd.target)) break;   // native modules (kHookSend)
             if (!canSend(sim, e, cmd.target)) break;   // authored routes: no route, no send
             if (rules_.advancedEffects && skillSend(sim, e, cmd.target, cmd.player)) break;   // teleport (SkillObjects.cpp)
-            const int sendable = std::max(0, g->count - t.garrisonKeep);   // State.io: one soldier stays home
-            // param < 0: exactly -param units (Bunker Wars MoveUnits counts, agent-bw-ai); else a percent
+            const int sendable = std::max(0, g->count - t.garrisonKeep);   // garrisonKeep soldiers stay home
+            // param < 0: exactly -param units (exact unit counts of a controller); else a percent
             int n = cmd.param < 0 ? int(std::min<int64_t>(sendable, -cmd.param))
                                   : int(int64_t(sendable) * std::clamp<int64_t>(cmd.param, 1, 100) / 100);
             if (n <= 0 && sendable > 0) n = 1;

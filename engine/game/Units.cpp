@@ -312,7 +312,7 @@ bool GameCore::runGather(Simulation& sim, Entity e, Order& o) {
             if (full) {
                 if (once) return false; // exact lease: never switch to an unreserved node
                 if ((sim.tick() + e.index) % 8 != 0) return false;   // wait; look for another node a few times a second
-                // node full (WC3 mine: 5 inside, SC patch: one at a time): try a free node close by, else wait
+                // node full (e.g. 5 inside, or one at a time): try a free node close by, else wait
                 Vec3 at = w.get<Transform>(e).pos;
                 Entity alt;
                 Fixed bd = Fixed::fromInt(7);
@@ -553,7 +553,7 @@ bool GameCore::runOrder(Simulation& sim, Entity e, Order& o) {
             return false;
         }
         if (m && m->moving) stopMoving(sim, e);
-        // repairing costs a share of the build cost (Warcraft/StarCraft style): 30% of the cost for a full repair
+        // repairing costs a share of the build cost : 30% of the cost for a full repair
         Fixed step = t.buildPower * sim.dt() / fxMax(tt.buildTime, kOne);
         const uint8_t owner = w.get<Owner>(e).player;
         std::vector<Amount> cost = tt.cost;

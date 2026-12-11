@@ -1,4 +1,4 @@
-// Skill primitives for garrison games (Mushroom Wars / Bunker Wars style) and player-level skills:
+// Skill primitives for garrisons and player-level skills:
 // garrison kill/add/convert/panic, temporary capture, swap, transform, level change, equalise,
 // links and production redirects; group effects (send back, clone, formation, convert); player
 // effects (resources, statuses, equalise, steal skill, cooldowns); player skill casting with

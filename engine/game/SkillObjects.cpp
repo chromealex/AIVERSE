@@ -1,5 +1,5 @@
 // Skill objects: things a skill turns units into or sends across the map, as generic delivery keys
-// (docs/game-format.md "Skill objects"). Bunker Wars uses them for rolling stones (spline walkers),
+// (docs/game-format.md "Skill objects"). Used for rolling stones (spline walkers),
 // jumping heads (line walkers), mines left by units (standing objects), souls flying into a structure,
 // magnets pulling groups into a structure and death traps that collect the dead.
 //

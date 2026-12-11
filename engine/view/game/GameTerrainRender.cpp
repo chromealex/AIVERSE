@@ -1341,7 +1341,7 @@ void TerrainRenderer::buildWater(gfx::Device& dev, const MapGrid& g, bool flatDi
                 size_t j = i + 1;
                 while (j < cells.size() && cells[j] == cells[j - 1] + 1 && cells[j] / W == cells[i] / W) ++j;
                 float x0f = float(cells[i] % W), x1f = float(cells[j - 1] % W + 1), z0 = float(cells[i] / W), z1 = z0 + 1;
-                // Kingston shoreline depth tint v1
+                // shoreline depth tint v1
                 auto vertex = [&](float x, float z) {
                     float distance = 3.0f;
                     for (int dz = -3; dz <= 2; ++dz) for (int dx = -3; dx <= 2; ++dx) {

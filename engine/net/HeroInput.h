@@ -60,7 +60,7 @@ inline int32_t quantizeAngle(int64_t angle, int sectors) {
     int64_t s = (angle * sectors * 2 + kAngleSteps) / (kAngleSteps * 2);   // round to the nearest sector
     return int32_t((s % sectors) * kAngleSteps / sectors);
 }
-// Magnitude rounded up to `steps` levels (Drone Fall: ceil(m / step) * step); at or below the dead zone: 0.
+// Magnitude rounded up to `steps` levels (ceil(m / step) * step); at or below the dead zone: 0.
 inline int32_t quantizeMag(int64_t mag, int steps, int64_t deadzone) {
     if (mag <= deadzone || mag <= 0) return 0;
     if (mag > kMagMax) mag = kMagMax;
@@ -139,7 +139,7 @@ inline Command heroAbilityCommand(uint8_t player, const topdown::Ability& a, Vec
 // only when it changed (send it as heroInputCommand). Hysteresis is not needed: a sector boundary costs one tiny
 // command. The simulation re-quantizes every command with its rules, so these settings only save bandwidth.
 struct HeroInputQuantizer {
-    int sectors = 45;                // Drone Fall GD_Input
+    int sectors = 45;                // input sectors
     int magnitudeSteps = 1;
     float deadzone = 0.05f;          // stick length at or below this = not moving / aim released
     topdown::Input last;

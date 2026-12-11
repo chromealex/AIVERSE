@@ -281,7 +281,7 @@ struct AbilityDef {
     Json cardSlot;
 };
 
-// Player-level abilities (not tied to a unit): nukes, air strikes, Bunker Wars style skills.
+// Player-level abilities (not tied to a unit): nukes, air strikes, energy-paid skills.
 struct PlayerAbilityDef {
     std::string id, name;
     std::vector<Amount> cost;

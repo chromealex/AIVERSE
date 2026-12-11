@@ -1,5 +1,5 @@
 // Strategic layer (agent-mech stage 5, TB): a turn-based campaign map of provinces and armies that launches RTS
-// battles on the same game data and takes their result back (Total War, Company of Heroes 3, Empire at War).
+// battles on the same game data and takes their result back.
 //
 // Deterministic like the simulation (Fixed math, seeded RNG, fixed iteration order); the whole state is JSON
 // (toJson / fromJson) so it can be saved, shown through MCP and hashed. Battles are either auto-resolved

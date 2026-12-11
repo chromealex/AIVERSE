@@ -6,7 +6,7 @@
 // vehicles (VehicleControllers.h) and calls these functions.
 //
 // Coordinates are map cells: cell (x, z) covers [x, x + 1) x [z, z + 1); a point is Vec2{x, z} (Vec2::y is world z).
-// Roads are axis-aligned bands of road cells (grid cities: GTA 1/2, Manhattan, SimCity). A road cell is
+// Roads are axis-aligned bands of road cells (grid cities). A road cell is
 //   - a junction cell when its horizontal and vertical runs are both longer than maxRoadWidth,
 //   - a piece cell of an X road (runs along x) when only its horizontal run is longer, of a Z road likewise,
 //   - a junction cell too when both runs are short (a square, a plaza, the bulb of a dead end).

@@ -99,7 +99,7 @@ struct SceneObject {
     float build = 1;             // construction progress 0..1
     int garrison = -1;           // shown when >= 0
     float carry = 0;             // > 0: carrying resources
-    std::string heldWeapon; bool weaponAim=false; // Kingston selected arsenal item
+    std::string heldWeapon; bool weaponAim=false; // selected arsenal item
     int16_t carryRes = -1;       // resource index of the cargo
     int8_t shotWeapon = -1;      // projectiles: weapon index (of the shooter's type) that fired it; -1: unknown
     bool selected = false, hovered = false, visible = true, isProjectile = false;

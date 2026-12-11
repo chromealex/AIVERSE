@@ -4949,6 +4949,16 @@
           "textEn": "The python3 probe of two Unity VFX importer tests redirected to /dev/null; cmd.exe has no such path, the probe failed and both tests were skipped on Windows. A new havePython38() in tests/UnitTestsFiles.h uses NUL on Windows and /dev/null elsewhere."
         },
         {
+          "id": "engine-game-names-scrub",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "В коде движка больше нет названий игр",
+          "titleEn": "Engine code no longer names concrete games",
+          "text": "Около 180 комментариев описывали механики через конкретные игры (Warcraft, StarCraft, Mushroom Wars, Drone Fall, Kingston и др.). Теперь механики описаны по тому, что они делают; поведение не изменилось.",
+          "textEn": "About 180 comments described mechanics through concrete games (Warcraft, StarCraft, Mushroom Wars, Drone Fall, Kingston and others). The mechanics are now described by what they do; behaviour is unchanged."
+        },
+        {
           "id": "studio-template-kits",
           "status": "in-progress",
           "date": "2026-12-11",

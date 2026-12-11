@@ -108,7 +108,7 @@ struct TopDownButtonEvent {
     float dirX = 0, dirY = 0;
 };
 
-// Escape mode preview (Drone Fall HeroEscape): for `duration` seconds the move stick walks a ghost point at the hero's
+// Escape mode preview: for `duration` seconds the move stick walks a ghost point at the hero's
 // speed (walls kept, at most `budget` world units travelled); then the host sends the point as the escape destination
 // (kCmdTopDownAbility, index topdown::kEscapeAbility). The hero stands still meanwhile; a single-player match pauses.
 struct TopDownEscapePreview {

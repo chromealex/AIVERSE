@@ -346,7 +346,7 @@ void GameCore::sysWeapons(Simulation& sim) {
             }
             auto fireAt = [&](Entity victim, Vec3 victimPos, Fixed victimAdv, Fixed victimMult,
                               Vec3 victimFace, int bulletCount) {
-            // shooting uphill can miss (StarCraft); the roll uses the shared deterministic RNG
+            // shooting uphill can miss; the roll uses the shared deterministic RNG
             // (a full level or more below: the whole chance; less on a heightfield slope: proportionally less)
             if (victimAdv.raw < 0 && rules_.heights.missUphill.raw > 0 && sim.rng().unit() < rules_.heights.missUphill * fxMin(kOne, -victimAdv)) {
                 sim.emit({kEvMiss, o.player, e, victim, 0, victimPos});
@@ -354,7 +354,7 @@ void GameCore::sysWeapons(Simulation& sim) {
             }
             Fixed dmg = wd.damage * victimMult;
             uint16_t dtype = wd.damageType;
-            if (rules_.armor.model == ArmorModel::Classes) classDamage(sim, e, i, victim, dmg, dtype);   // AoE II class attacks
+            if (rules_.armor.model == ArmorModel::Classes) classDamage(sim, e, i, victim, dmg, dtype);   // class attacks
             const int16_t enchant = statusOnHit(e);
             const bool proc = wd.onHit >= 0 && (wd.onHitChance >= kOne || sim.rng().unit() < wd.onHitChance);
             if (wd.projectileSpeed.raw <= 0) {

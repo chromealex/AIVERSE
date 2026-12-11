@@ -336,13 +336,13 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
         if (found != fx_->animations.end()) control = &found->second;
     }
     float locomotionSpeed = -1.f;
-    float kingstonStride = 1.f;
+    float strideScale = 1.f;
     if (control) {
         const auto& values = control->parameters.values;
         auto locomotion = values.find("locomotionSpeed");
         if (locomotion != values.end()) locomotionSpeed = locomotion->second;
         auto stride = values.find("strideScale");
-        if (stride != values.end()) kingstonStride = std::clamp(stride->second, .7f, 1.f);
+        if (stride != values.end()) strideScale = std::clamp(stride->second, .7f, 1.f);
     }
     if (locomotionSpeed >= 0.f) st.speed = locomotionSpeed;
     const bool moving = !st.dead && (locomotionSpeed >= 0.f ? st.speed > .015f : (o.moving || st.speed > .15f));
@@ -520,9 +520,9 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
                     if (A.clip(0) != a.clip) { Animator::Play p; p.fade = cs.fade; A.play(0, a.clip, p); }
                     A.setBlend(0, b.clip, w);
                     const float ref = a.speed + (b.speed - a.speed) * w;
-                    A.setSpeed(0, cs.speed / kingstonStride * (locomotionSpeed >= 0.f ? std::max(0.f, st.speed / std::max(ref, 1e-3f)) : std::clamp(st.speed / std::max(ref, 1e-3f), 0.3f, 2.5f)));
+                    A.setSpeed(0, cs.speed / strideScale * (locomotionSpeed >= 0.f ? std::max(0.f, st.speed / std::max(ref, 1e-3f)) : std::clamp(st.speed / std::max(ref, 1e-3f), 0.3f, 2.5f)));
                 } else if (cs.speedRef > 0) {
-                    A.setSpeed(0, cs.speed / kingstonStride * (locomotionSpeed >= 0.f ? std::max(0.f, st.speed / cs.speedRef) : std::clamp(st.speed / cs.speedRef, 0.3f, 2.5f)));
+                    A.setSpeed(0, cs.speed / strideScale * (locomotionSpeed >= 0.f ? std::max(0.f, st.speed / cs.speedRef) : std::clamp(st.speed / cs.speedRef, 0.3f, 2.5f)));
                 }
             } else {
                 A.setBlend(0, -1, 0);
@@ -553,7 +553,7 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
         bindPose(m, st.pose);
     }
 
-    // Kingston weapon overlay follows the selected arsenal item, including fists.
+    // weapon overlay follows the selected arsenal item, including fists.
     if(!st.dead&&!st.pose.empty())for(const auto&wp:ch.weaponPoses)if(wp.weapon==o.heldWeapon){
         int clip=o.weaponAim&&wp.aim>=0?wp.aim:wp.hold;float age=0;
         if(wp.attack>=0&&st.eventAge[kProcEvAttack]<m.clips[wp.attack].duration){clip=wp.attack;age=st.eventAge[kProcEvAttack];}
@@ -601,10 +601,10 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
         applyProcedural(ch.procs, in, st.rt, ch.needsPose && updatePose ? st.pose : none, st.objXf);
     }
     if (ch.needsPose && updatePose) {
-        // Kingston corner stride: shorten leg excursion without slowing the actor.
+        // corner stride: shorten leg excursion without slowing the actor.
         // The animation entry was already resolved above; reuse the same
         // stride override for pose correction rather than searching again.
-        const float stride = kingstonStride;
+        const float stride = strideScale;
         if(moving&&stride<1.f)for(const auto&leg:ch.legs)for(int node:{leg.hip,leg.knee})st.pose[node].r=slerp(m.nodes[node].r,st.pose[node].r,stride);
         if(!st.genericViewPose)
             worldMatrices(m, st.pose, st.world);

@@ -1756,7 +1756,7 @@ void GameView::configureChoice(gfx::Device& dev, const UnitType& t, const Json& 
                 for (const char* const* cand = kAuto[k]; *cand && cs.clips.empty(); ++cand)
                     if (ln.find(*cand) != std::string::npos) cs.clips.push_back(ci);
             }
-            // numbered variants of the same action (Warcraft III "Stand", "Stand - 2", "Attack - 1",
+            // numbered variants of the same action ("Stand", "Stand - 2", "Attack - 1",
             // "Attack - 2"): all of them, one picked at random like an explicit list
             if (cs.clips.size() == 1) {
                 auto base = [](std::string n) {

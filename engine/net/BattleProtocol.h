@@ -8,8 +8,8 @@
 
 namespace aiverse::net {
 
-// One player as the orchestrator allocated them. loadout is game-defined bytes (Drone Fall:
-// SpawnWanderData-like units / weapons / quest progress); the engine only carries it.
+// One player as the orchestrator allocated them. loadout is game-defined bytes (for example
+// units / weapons / quest progress); the engine only carries it.
 struct BattlePlayer {
     uint8_t slot = 0, team = 0;
     SlotKind kind = SlotKind::Human;

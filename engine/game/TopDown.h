@@ -1,4 +1,4 @@
-// Top-down direct control (twin-stick heroes, Drone Fall style): rules "topDown" (docs/game-format.md § Top-down heroes).
+// Top-down direct control (twin-stick heroes): rules "topDown" (docs/game-format.md § Top-down heroes).
 //
 // One hero per player is steered by a sticky move vector + optional aim direction instead of RTS orders. Input reaches
 // the simulation only as kCmdTopDown commands whose payload is quantized integers (binary-turn angles, per-mille
@@ -61,12 +61,12 @@ struct TopDownRules {
     std::vector<uint16_t> priority;       // types preferred over everything else in range (first = highest)
     Fixed movingSpeed = Fixed::fromRatio(1, 10);   // |velocity| above this counts as moving (fireWhileMoving)
     // free fire (aim.freeFire): aiming / fire held with no target fires the weapon along the aim; the shot flies the
-    // weapon range and stops on the first hostile body or wall (Drone Fall). Off: the hero only shoots at targets.
+    // weapon range and stops on the first hostile body or wall. Off: the hero only shoots at targets.
     bool freeFire = false;
     // abilities: "hold" abilities repeat while their button is held; windups (castTime) run in the sim
     std::vector<std::string> holdIds;     // "abilities.hold": ability ids (of any hero type)
     bool rootWhileCasting = false;        // "abilities.rootWhileCasting": no movement during a windup
-    // squad ("squad"): own units of these types follow the hero in a ring (Drone Fall Wander + unit group)
+    // squad ("squad"): own units of these types follow the hero in a ring
     struct Squad {
         bool enabled = false;
         std::vector<uint16_t> types;
@@ -74,11 +74,11 @@ struct TopDownRules {
         Fixed radius = Fixed::fromInt(2); // ring radius around the hero
         Fixed tolerance = Fixed::fromRatio(1, 2);   // closer than this to its slot: a member stops
         bool rotate = true;               // the ring turns with the hero's facing
-        bool fireWhileMoving = false;     // Drone Fall SupressFireOnMove: members hold fire while the hero moves
+        bool fireWhileMoving = false;     // members hold fire while the hero moves
         uint32_t repathTicks = 5;         // "repath" seconds -> ticks: slot refresh period per member
         Fixed repathSeconds = Fixed::fromRatio(1, 4);
     } squad;
-    // escape ("escape"): the player picks a point within speed * duration (client preview, Drone Fall HeroEscape);
+    // escape ("escape"): the player picks a point within speed * duration (client preview);
     // the sim validates it and moves the hero and its squad there, then the ability cools down
     struct Escape {
         bool enabled = false;

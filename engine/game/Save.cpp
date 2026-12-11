@@ -75,9 +75,9 @@ void io(Archive& a, Transport& x) { a(x.cargo, x.used, x.unloadAt, x.unloading, 
 void io(Archive& a, Boarded& x) { a(x.carrier, x.fires); }
 void io(Archive& a, Veteran& x) { a(x.level, x.xp, x.lastHit); }
 void io(Archive& a, RallyPath& x) { a(x.points); }
-void io(Archive& a, Shield& x) { a(x.value, x.lastHit); }   // StarCraft shields
+void io(Archive& a, Shield& x) { a(x.value, x.lastHit); }   // regenerating shields
 void io(Archive& a, Eater& x) { a(x.kills); }               // originals (sandworm)
-void io(Archive& a, Weathering& x) { a(x.bare); }                 // fidelity (Dune II foundations)
+void io(Archive& a, Weathering& x) { a(x.bare); }                 // fidelity (foundations)
 void io(Archive& a, TrapState& x) { a(x.charges, x.readyAt); }    // fidelity traps
 void io(Archive& a, TeleportBack& x) { a(x.home, x.at, x.caster); }   // fidelity group teleports
 void io(Archive& a, Formation& x) { a(x.group, x.shape, x.offset); }
@@ -169,7 +169,7 @@ void ioGrid(Archive& a, MapGrid& g) {
     ioRle(a, g.flags); ioRle(a, g.level); ioRle(a, g.height); ioRle(a, g.corner); ioRle(a, g.slope);
     ioRle(a, g.blocked); ioRle(a, g.creep); ioRle(a, g.fieldRes); ioRle(a, g.fieldAmt); ioRle(a, g.region);
     ioRle(a, g.dig); ioRle(a, g.digHp); ioRle(a, g.digMark); ioRle(a, g.territory); ioRle(a, g.room);
-    ioRle(a, g.foundation);   // fidelity: concrete slabs (Dune II)
+    ioRle(a, g.foundation);   // fidelity: concrete slabs
     ioRle(a, g.wall); a(g.airSolid);   // dungeon walls (territory.fortify), rock-bound fliers (save version 3)
 }
 

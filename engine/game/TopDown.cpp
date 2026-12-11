@@ -476,7 +476,7 @@ bool TopDown::escapeAllowed(Simulation& sim, uint8_t player, Vec3 to, std::strin
     const int cx = g.cellX(to.x), cy = g.cellY(to.z);
     if (!g.inside(cx, cy) || !g.passable(cx, cy, t.pathLayer)) return fail("blocked");
     if ((t.layer & kLayerAir) && !g.airSolid) return true;
-    // the preview walks: the way there must exist and fit the budget (walls are kept, Drone Fall)
+    // the preview walks: the way there must exist and fit the budget (walls are kept)
     if (walkable(sim, from, to, Fixed{}, t.pathLayer, nullptr)) return true;
     std::vector<Vec3> path;
     if (!g.findPath(from, to, t.pathLayer, path, 4000, MapGrid::clearanceFor(t.radius))) return fail("unreachable");
@@ -558,7 +558,7 @@ bool TopDown::walkable(Simulation& sim, Vec3 from, Vec3 to, Fixed radius, uint8_
 
 Vec3 TopDown::squadSlot(Simulation& sim, Vec3 centre, int32_t facingAngle, int i, int n, Fixed memberRadius) const {
     if (n <= 0) return centre;
-    // ring around the hero, member 0 straight behind it (Drone Fall GetCirclePosition over the alive members)
+    // ring around the hero, member 0 straight behind it (spread over the alive members)
     const int32_t angle = int32_t((int64_t(facingAngle) + 32768 + int64_t(i) * topdown::kAngleSteps / n) & 0xFFFF);
     const Vec3 slot = flat(centre) + direction(angle) * rules_.squad.radius;
     const uint8_t layer = rules_.squad.types.empty() ? uint8_t(kLayerGround) : m_->rules().types[rules_.squad.types[0]].pathLayer;
@@ -601,7 +601,7 @@ void TopDown::tickSquad(Simulation& sim, TopDownPilot& p, uint8_t) {
     for (int i = 0; i < n; ++i) {
         const Entity e = p.squad[size_t(i)];
         if (!w.alive(e)) continue;
-        if (heroMoving && !rules_.squad.fireWhileMoving)   // Drone Fall SupressFireOnMove: the group holds fire while it moves
+        if (heroMoving && !rules_.squad.fireWhileMoving)   // squad.fireWhileMoving off: the group holds fire while it moves
             if (auto* c = w.tryGet<Combat>(e)) c->target = kNullEntity;
         auto* m = w.tryGet<Mobile>(e);
         if (!m) continue;
@@ -1131,9 +1131,9 @@ bool TopDown::steerCommand(Simulation& sim, uint8_t player, Vec3 goal, Fixed sta
     if (dist2D(pos, flat(goal)) > fxMax(stand, Fixed::fromRatio(1, 4))) dir = walkDir(sim, e, flat(goal));
     // kite: dangerous foes about to reach the hero push the way out (away from all of them, nearer ones weigh more,
     // still drifting toward the goal); a wall ahead turns the escape by 45 / 90 / 135 degrees to the open side.
-    // Dangerous = a single hit of at least 5% of the hero's health (Drone Fall guardians' telegraphed clubs), or,
+    // Dangerous = a single hit of at least 5% of the hero's health (telegraphed heavy hits), or,
     // below 60% health, a swarm (6+ armed foes in reach). A foe is "about to reach" inside its weapon range + 2.5 (kite > 0: inside
-    // `kite`). Otherwise the hero stands and shoots (Drone Fall heroes only fire standing still) or walks on.
+    // `kite`). Otherwise the hero stands and shoots or walks on.
     const Fixed maxHp = m_->stat(sim, e, Stat::MaxHp);
     Vec3 away{}, swarmAway{};
     int threats = 0, swarm = 0;

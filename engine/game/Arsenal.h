@@ -1,4 +1,4 @@
-// Arsenal (agent-gta2): the top-down hero's weapons, ammo and money, GTA2 style. rules "arsenal" (docs/arsenal.md).
+// Arsenal: a directly controlled unit's weapons, ammo and money. rules "arsenal" (docs/arsenal.md).
 //
 // The hero carries a row of weapon slots (fists, pistol, machine gun, ...), each with its own ammo; one is in hand.
 // Slots name weapons of the hero's unit type, so damage, range, cooldown, projectile speed, splash and the projectile
