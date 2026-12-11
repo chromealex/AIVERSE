@@ -1,5 +1,9 @@
 #include "engine/render/SunShadowSamplingShaders.h"
 #include "engine/render/ModelShaders.h"
+#include "engine/render/MacroAppearanceShaders.h"
+#include "engine/render/MacroAnalyticShaders.h"
+#include "engine/render/MacroReliefShaders.h"
+#include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/Shaders.h"
 #include "engine/view/game/GameTerrainShaders.h"
 #include "tests/AlwaysCheck.h"
@@ -132,6 +136,24 @@ void run(){
                            msl.find("texture(26)")!=std::string::npos);
         AIVERSE_TEST_CHECK((fs.find("sampler2DArray tex28")!=std::string::npos)==split&&
                            (msl.find("texture(28)")!=std::string::npos)==split);
+    }
+    // MACRO appearance (1), analytic grains (2), height (3) and composite (4)
+    // keep exactly one sun shadow call; the VSM injector must take it over in
+    // both languages, at whatever receiver position MACRO chose.
+    for(int mode=1;mode<=4;++mode)for(bool split:{false,true}){
+        std::string vs=kModelVS,fs=kModelFS,msl=kModelMSL;
+        const bool macro=mode==1?aiverse::render::macro::injectAppearanceShaders(fs,msl,true):
+            mode==2?aiverse::render::macro::injectAnalyticShaders(fs,msl,true):
+            mode==3?aiverse::render::macro::injectHeightReliefShaders(fs,msl,true):
+            aiverse::render::macro::injectCompositeReliefShaders(fs,msl,true);
+        AIVERSE_TEST_CHECK(macro);
+        AIVERSE_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,split));
+        AIVERSE_TEST_CHECK(fs.find("shadowCascadeAt(v_wpos, shadowNormal")==std::string::npos&&
+                           fs.find("shadowCascadeAt(macroHit.position, shadowNormal")==std::string::npos&&
+                           fs.find("sunVsmCascadeAt(")!=std::string::npos&&
+                           msl.find("m.emissive.w, tex24, false, thin > 0.0f)")==std::string::npos&&
+                           msl.find("m.emissive.w, tex24, true, thin > 0.0f)")==std::string::npos);
+        AIVERSE_TEST_CHECK((msl.find(", tex25, tex26, tex27, tex28)")!=std::string::npos)==split);
     }
 }
 }

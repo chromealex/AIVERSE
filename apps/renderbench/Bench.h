@@ -169,7 +169,7 @@ struct Bench {
     bool sunVsmSubmitted=false;
     size_t sunVsmSourceInstances=0,sunVsmExpectedGeometryInstances=0;
     SunVsmWorldBounds sunVsmEnvelope{};
-    std::string sunVsmReason;
+    std::string sunVsmReason,sunVsmSourceRefusal;
     Prisma post;
     PrismaScreenLighting screen;
     SceneAssets additions;
@@ -518,7 +518,6 @@ struct Bench {
     float macroShadowRadius=0.f,macroShadowMinRadius=0.f,macroShadowActiveRadius=0.f;
     StaticShadowGeometry reviewShadowSurfaces;
     float3 macroShadowSubject{}; bool macroShadowSubjectSet=false;
-    float4 macroShadowPrecision{2.f,40.f,10.f,1.5f}; // authored or renderer defaults: lateral, near, far, bias
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
@@ -1303,10 +1302,9 @@ struct Bench {
             }
             if(config.has("macroShadowPrecision")){
                 const auto& q=config["macroShadowPrecision"];
-                macroShadowPrecision={float(q["lateralMetres"].toDouble(-1)),float(q["nearMetres"].toDouble(-1)),
-                    float(q["farMetres"].toDouble(-1)),float(q["biasTexels"].toDouble(-1))};
-                if(!q.isObject()||!renderer.setShadowPrecision(macroShadowPrecision.x,macroShadowPrecision.y,
-                    macroShadowPrecision.z,macroShadowPrecision.w))throw std::runtime_error("invalid macroShadowPrecision");
+                if(!q.isObject()||!renderer.setShadowPrecision(float(q["lateralMetres"].toDouble(-1)),
+                    float(q["nearMetres"].toDouble(-1)),float(q["farMetres"].toDouble(-1)),
+                    float(q["biasTexels"].toDouble(-1))))throw std::runtime_error("invalid macroShadowPrecision");
             }
         }
         renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
@@ -1726,13 +1724,12 @@ struct Bench {
         });
     }
     bool sunVsmSourceEligible(const gfx::Device& device,bool terrainVisible,bool forLuma=false){
-        sunVsmSourceInstances=0;sunVsmEnvelope={};
+        sunVsmSourceInstances=0;sunVsmEnvelope={};sunVsmSourceRefusal="scene";
         if(!model||streaming.enabled||
            !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
            !options.tourPath.empty()||options.previewSeconds>0||options.macroReview||
            config.has("streaming")||config.has("vivid")||
-           config.has("virtualTextures")||config.has("modelWindRig")||
-           config.has("macroMode")||config.has("materialGraphs")||
+           config.has("virtualTextures")||config.has("materialGraphs")||
            config.has("walk")||config.has("planarMirrors")||config.has("reflectionProbes")||
            config.has("nereidWater")||lodExhibit.enabled||report["assetWarnings"].size()!=0||
            model->geometry||model->bspVisibility||model->hasPortableImageAlias()||
@@ -1745,8 +1742,10 @@ struct Bench {
 #ifdef AIVERSE_BENCH_RANGE
         if(range.enabled)return false;
 #endif
+        sunVsmSourceRefusal="profile";
         if(options.profile=="low"||options.profile=="full"||(!forLuma&&luma.enabled)||dynamicGi.enabled||
            water.configuredSurfaces()!=0)return false;
+        sunVsmSourceRefusal="envelope";
         SunVsmEnvelopeBuilder proof;
         if(!proof.append({model->boundsMin,model->boundsMax})||
            !additions.appendSunVsmResidentBounds(proof,config["models"].size())||
@@ -1755,7 +1754,7 @@ struct Bench {
         if((config.has("terra")||terra.enabled)&&!terra.appendSunVsmResidentBounds(proof,terrainVisible,&device,renderer.sceneWind()))return false;
 #endif
         if(!proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
-        sunVsmSourceInstances=proof.count();return true;
+        sunVsmSourceInstances=proof.count();sunVsmSourceRefusal.clear();return true;
     }
     bool sunVsmDeviceEligible(const gfx::Device& d)const{
         const auto backend=d.info().backend;
@@ -1789,6 +1788,7 @@ struct Bench {
         j.set("pageJobs",Json::number(int64_t(sunVsm.pageJobs)));
         j.set("requestedSplit",Json::fromBool(sunVsm.split()));
         j.set("sourceInstances",Json::number(int64_t(sunVsmSourceInstances)));
+        if(!sunVsmSourceRefusal.empty())j.set("sourceRefusal",Json::string(sunVsmSourceRefusal));
         if(hasGeometryScene&&sunVsmSubmitted){
             j.set("geometryOriginalCaptureAttempts",Json::number(int64_t(geometryScene.stats().sunVsmOriginalInstances)));
             j.set("strataPortableSources",Json::number(int64_t(geometryScene.stats().strataPortableSources)));
@@ -2011,47 +2011,30 @@ struct Bench {
             const bool objectClose=!groundClose&&hit<surfaceReach;
             const bool local=groundClose||objectClose;
             const float footHalf=std::max({footHi.x-footLo.x,footHi.y-footLo.y,footHi.z-footLo.z})*.5f;
-            auto anchor=objectClose?eye+forward*hit:groundClose?(footLo+footHi)*.5f:eye;
+            const auto anchor=objectClose?eye+forward*hit:groundClose?(footLo+footHi)*.5f:eye;
             float r=objectClose?surfaceRadius:groundClose?detailRadius:std::min(macroShadowRadius,altitude<.07f?macroShadowMinRadius:
                 altitude<.18f?macroShadowMinRadius*2.f:macroShadowRadius);
-            // Without review ground the map kept its metre-scale radius in
-            // centimetre close-ups: millimetre texels then cover tens of pixels
-            // and blade shadows turn into stepped blocks. Shrink the map in
-            // power-of-two bands to the span actually framed around the target;
-            // the far cascade still covers receivers beyond it.
-            bool viewClose=false;
-            if(!local){
-                const float dist=length(camera.target-eye);
-                const float span=2.f*dist*std::tan(camera.fovY*.5f)*std::max(1.f,float(width)/float(height));
-                float band=r;
-                while(band*.5f>=std::max(span*1.5f,.1f))band*=.5f;
-                if(band<r){r=band;viewClose=true;}
-            }
             // Quantize the enlarged radius so it stays stable between frames.
             if(groundClose&&footHalf*1.25f>r)r=std::min(macroShadowMinRadius,detailRadius*std::ceil(footHalf*1.25f/detailRadius));
             const auto outside=[&](float3 p){return std::abs(p.x-macroShadowAnchor.x)>r*.95f||
                 std::abs(p.z-macroShadowAnchor.z)>r*.95f||std::abs(p.y-macroShadowAnchor.y)>r*.95f;};
             const bool footprintEscaped=groundClose&&macroShadowAnchored&&(outside(footLo)||outside(footHi)||
                 outside({footLo.x,footLo.y,footHi.z})||outside({footHi.x,footLo.y,footLo.z}));
-            if(viewClose)anchor=camera.target;
             // A dolly can cross several shadow cells while the subject stays
             // still. Hold the map on the subject for this shot only.
-            if(macroShadowSubjectSet && !options.walk && !local && !viewClose){
+            if(macroShadowSubjectSet && !options.walk && !local){
                 macroShadowAnchor=macroShadowSubject;
                 macroShadowActiveRadius=r;
                 macroShadowAnchored=false;
             }else if(!macroShadowAnchored||macroShadowActiveRadius!=r||footprintEscaped||
                 std::abs(anchor.x-macroShadowAnchor.x)>r*.45f||
-                std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||((local||viewClose)&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
+                std::abs(anchor.z-macroShadowAnchor.z)>r*.45f||(local&&std::abs(anchor.y-macroShadowAnchor.y)>r*.45f)){
                 const float step=r*.25f;
                 macroShadowAnchor={std::round(anchor.x/step)*step,std::round(anchor.y/step)*step,std::round(anchor.z/step)*step};
                 macroShadowActiveRadius=r;macroShadowAnchored=true;
             }
-            const float ylo=local||viewClose?macroShadowAnchor.y-std::max(r,.35f):r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
-            const float yhi=local||viewClose?macroShadowAnchor.y+std::max(r,.35f):r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
-            // The fixed lateral padding would otherwise dominate a small map.
-            renderer.setShadowPrecision(viewClose?std::max(.01f,std::min(macroShadowPrecision.x,r*.25f)):macroShadowPrecision.x,
-                macroShadowPrecision.y,macroShadowPrecision.z,macroShadowPrecision.w);
+            const float ylo=local?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
+            const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
             renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
                 {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
         }
