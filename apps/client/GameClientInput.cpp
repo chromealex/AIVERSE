@@ -67,6 +67,7 @@ bool GameClient::groundAt(float sx, float sy, float3& out) const {
     return cam_.screenToGround(sx, sy, platform::windowWidth(), platform::windowHeight(), out);
 }
 
+#if !defined(NDEBUG)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
 bool GameClient::markupCameraAvailable() const {
     return !planet() && !directControlActive() && !campaignCamera_;
 }
@@ -91,6 +92,7 @@ bool GameClient::markupCameraNavigate(float panX,float panY,float zoom,float foc
     if (zoom != 1.0f) cam_.distance = std::clamp(cam_.distance / zoom, cam_.minDistance, cam_.maxDistance);
     return true;
 }
+#endif
 
 Entity GameClient::pick(float sx, float sy) const {
     float3 g;

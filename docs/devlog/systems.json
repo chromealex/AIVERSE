@@ -4903,6 +4903,16 @@
           "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying. First layer: an encrypted codec in the .rpak container — assets are sealed at pack time (XChaCha20-Poly1305) and decrypted into memory on demand; the pack stores no key. Off by default."
         },
         {
+          "id": "client-markup-camera-release",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Клиент снова собирается в Release: камера MARKUP только в Debug",
+          "titleEn": "The game client builds in Release again: MARKUP camera hooks are Debug-only",
+          "text": "Клиент снова собирается в Release: камера MARKUP только в Debug.",
+          "textEn": "The three MARKUP camera methods of GameClient are declared only in Debug builds; their definitions are now under the same `#if !defined(NDEBUG)`, so Release clients compile again on every platform."
+        },
+        {
           "id": "msvc-interest-iterator",
           "status": "done",
           "date": "2026-12-10",
