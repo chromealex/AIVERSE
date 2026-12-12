@@ -10,7 +10,7 @@
 #include "engine/livepatch/LuaTwinParity.h"
 #include <filesystem>
 #include <fstream>
-#include <unistd.h>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -95,7 +95,7 @@ int main() {
         check(!refusedRun.ok() && refusedRun.refused.size() == 1, "runner: refused twin reported");
         const auto erroring = livepatch::runLuaTwinParity(make1, {{"pulse", "function tick(s) error('x') end"}}, 10);
         check(!erroring.ok() && erroring.errors.count("pulse"), "runner: twin runtime errors fail the parity");
-        const auto dir = std::filesystem::temp_directory_path() / ("aiverse_lua_twin_" + std::to_string(::getpid()));
+        const auto dir = std::filesystem::temp_directory_path() / ("aiverse_lua_twin_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir / "native" / "pulse");
         std::ofstream(dir / "native" / "pulse" / "pulse.twin.lua", std::ios::binary) << twin;
         std::ofstream(dir / "native" / "pulse" / "notes.lua") << "-- not a twin";
