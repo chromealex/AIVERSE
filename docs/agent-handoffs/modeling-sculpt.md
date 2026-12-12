@@ -62,3 +62,12 @@ NOT RUN here: `compute_gpu_metal`, Studio native build and live WebView sculptin
 Mac run through the coordinator (ctest modeling|studio_panel_input|compute_gpu_metal, live Sculpt tool, frames for
 the devlog), then squash into main with the devlog entry and `modeling-sculpt` → done. Later ideas: field (SDF)
 sculpting before meshing, dynamic topology, incremental replay cache for long stroke lists.
+
+## Stage 1b — main merged in (0f85efab)
+
+Merged `origin/main` (asset packs 377b9384, Mac-gate fixes f02db8d1) into the branch; conflicts only in
+`docs/modeling.md` and `docs/agents/feature-policy.json` (both sides kept). Re-recorded on the merged tree:
+`docs/evidence/modeling-sculpt-s1-merged-0f85efab.json` (19/19 PASS incl. the new modeling_asset_pack),
+`modeling-sculpt-s1-mcp-0f85efab.json`, `modeling-sculpt-s1-panel-input-0f85efab.json`. `compute_twin_catalog` fails on
+main for `libraries/modeling/AssetPack.cpp` (exempt marker, no catalog line; asset-pack thread notified via the
+coordinator). Next unchanged: Mac run and frames, then squash with the devlog entry.
