@@ -30,6 +30,12 @@
 //    entrance pairs of their own. Intra-cluster costs: Dijkstra inside the cluster with the real step costs.
 //    Abstract route: cellAStar over bakeClusterHpaRoute's route graph (the GPU twin's table), then each intra
 //    stretch refined with A*. Valid paths, cost >= optimal; unreachable goals are reported unreachable.
+//    Edits refresh the graph incrementally: setCellCost(x) dirties the clusters of every cell whose outgoing steps
+//    depend on x (x itself, cells stepping into x, cube-sphere diagonals with x as a side cell) and of the end cells
+//    of links touching x; setLinkEnabled dirties the clusters of the link's two ends. The refresh recomputes the
+//    entrances of every border touching a dirty cluster, the node lists of the clusters on both sides, and the
+//    intra-cluster costs of the dirty clusters plus any cluster whose node list changed. The result equals a full
+//    rebuild (setCellCosts, setLinks and buildHpa* rebuild in full).
 //  - Flow fields: one reverse multi-source Dijkstra over the step table (integerDijkstra); descent = the step to the
 //    neighbour strictly downhill with the least value + step cost, first in step order on ties (cellFlowDescent's
 //    rule, GpuCellSearch Descent kernel).
@@ -109,6 +115,10 @@ struct SpherePose {
     size_t segment = 0;
     bool end = false;
 };
+struct SphereHpaRefresh {           // what the last HPA* graph refresh recomputed
+    bool full = false;
+    size_t dirtyClusters = 0, borders = 0, costClusters = 0;
+};
 struct SphereHpaStats {
     size_t clusters = 0, entrances = 0, abstractSettled = 0, refineSettled = 0;
     bool usedHierarchy = false;
@@ -170,16 +180,21 @@ public:
     void setCellCost(int cell, uint8_t cost) {
         if (cell < 0 || cell >= cellCount() || cost_[size_t(cell)] == cost) return;
         cost_[size_t(cell)] = cost; dirty_ = true;
+        if (!hpa_.clusters.empty() && !hpaFull_) { hpaCells_.push_back(cell); if (hpaCells_.size() > size_t(cellCount()) / 8) hpaFull_ = true; }
     }
     void setCellCosts(std::vector<uint8_t> costs) {
         if (costs.size() != cost_.size()) throw std::invalid_argument("NAV: sphere cost count");
-        cost_ = std::move(costs); dirty_ = true;
+        cost_ = std::move(costs); dirty_ = true; hpaFull_ = true;
     }
     void setLinks(GridLinks links) {
         if (links.nodes() != uint32_t(cellCount())) throw std::invalid_argument("NAV: sphere link node count");
-        links_ = std::move(links); dirty_ = true;
+        links_ = std::move(links); dirty_ = true; hpaFull_ = true;
     }
-    void setLinkEnabled(uint32_t link, bool on) { links_.setEnabled(link, on); dirty_ = true; }
+    void setLinkEnabled(uint32_t link, bool on) {
+        if (link >= links_.linkCount() || links_.link(link).enabled == on) return;
+        links_.setEnabled(link, on); dirty_ = true;
+        if (!hpa_.clusters.empty() && !hpaFull_) hpaLinks_.push_back(link);
+    }
     const GridLinks& links() const { return links_; }
 
     // Bakes the step tables (called by every query; explicit call after edits keeps query latency flat).
@@ -398,6 +413,9 @@ public:
     }
     const CellClusterTopo& hpaTopology() const { return hpa_; }
     const CellClusterHpaGraph& hpaGraph() { refreshHpa(); return graph_; }
+    // The next refresh rebuilds the whole graph (reference for the incremental refresh).
+    void invalidateHpa() { hpaFull_ = true; hpaDirty_ = true; }
+    const SphereHpaRefresh& lastHpaRefresh() const { return hpaRefresh_; }
     int clusterOf(int cell) const { return hpa_.clusterOfCell.empty() ? -1 : hpa_.clusterOfCell[size_t(cell)]; }
     // Steps of the step table inside cluster c (global ids; reverse: the reversed table), for the GPU twins of the
     // intra-cluster costs.
@@ -586,7 +604,12 @@ private:
     GridLinks links_;
     uint32_t minStepChord_ = 1;
     uint8_t minCost_ = 1;
-    bool dirty_ = true, hpaDirty_ = true;
+    bool dirty_ = true, hpaDirty_ = true, hpaFull_ = true;
+    std::vector<int32_t> hpaCells_;                  // cells whose cost changed since the last HPA* refresh
+    std::vector<uint32_t> hpaLinks_;                 // links toggled since the last HPA* refresh
+    std::vector<uint32_t> inflFirst_, infl_;         // per cell x: cells whose outgoing surface steps depend on x
+    std::vector<std::vector<uint32_t>> clusterLinks_;   // per cluster: link edges with an end in it (ends in two clusters)
+    SphereHpaRefresh hpaRefresh_;
     CellStepTable surface_, table_, reverse_;
     CellSearchScratch scratch_, hpaScratch_;
     CellClusterTopo hpa_;
@@ -620,7 +643,7 @@ private:
             local_[size_t(c)] = int32_t(members_[size_t(k)].size());
             members_[size_t(k)].push_back(c);
         }
-        hpaDirty_ = true;
+        hpaDirty_ = true; hpaFull_ = true;
     }
     // Dijkstra inside cluster c from `src` (reverse: costs to src), local indices.
     void clusterDijkstra(int c, int src, bool reverse, std::vector<uint32_t>& d) {
@@ -635,47 +658,125 @@ private:
             }
         });
     }
+    // Entrance pairs (own cell, cell across or -1) of cluster c: its borders' entrances and the open enabled links
+    // between c and another cluster (edges: candidate link edges; all edges when null).
+    void clusterPairs(size_t c, const std::vector<uint32_t>* edges, std::vector<std::pair<int32_t, int32_t>>& pr) const {
+        pr.clear();
+        for (int32_t bi : hpa_.clusters[c].borders) {
+            const auto& B = hpa_.borders[size_t(bi)];
+            for (const auto& t : graph_.trans[size_t(bi)]) pr.push_back(size_t(B.a) == c ? t : std::pair<int32_t, int32_t>{t.second, t.first});
+        }
+        auto edge = [&](uint32_t e) {
+            const auto& x = links_.edge(e);
+            if (!links_.enabled(e) || !open(int(x.from)) || !open(int(x.to))) return;
+            const int32_t a = hpa_.clusterOfCell[x.from], b = hpa_.clusterOfCell[x.to];
+            if (a == b) return;
+            if (size_t(a) == c) pr.push_back({int32_t(x.from), int32_t(x.to)});
+            if (size_t(b) == c) pr.push_back({int32_t(x.to), -1});
+        };
+        if (edges) for (uint32_t e : *edges) edge(e);
+        else for (uint32_t e = 0; e < links_.edgeCount(); ++e) edge(e);
+        std::sort(pr.begin(), pr.end());
+        pr.erase(std::unique(pr.begin(), pr.end()), pr.end());
+    }
+    // Node list, partners and (when costs) intra-cluster costs of cluster c from its pairs.
+    void clusterNodes(size_t c, const std::vector<std::pair<int32_t, int32_t>>& pr, bool costs) {
+        auto& nodes = graph_.nodes[c];
+        auto& part = graph_.partners[c];
+        nodes.clear(); part.clear();
+        for (const auto& [a, b] : pr) {
+            if (nodes.empty() || nodes.back() != a) { nodes.push_back(a); part.push_back({}); }
+            if (b >= 0) part.back().push_back(b);
+        }
+        graph_.dirty[c] = 0;
+        if (!costs) return;
+        const size_t k = nodes.size();
+        auto& dist = graph_.dist[c];
+        dist.assign(k * k, kSphereNavNone);
+        std::vector<uint32_t> d;
+        for (size_t i = 0; i < k; ++i) {
+            clusterDijkstra(int(c), nodes[i], false, d);
+            for (size_t j = 0; j < k; ++j) dist[i * k + j] = d[size_t(local_[size_t(nodes[j])])];
+        }
+    }
     void refreshHpa() {
         prepare();
-        if (!hpaDirty_ || hpa_.clusters.empty()) return;
+        if (!hpaDirty_ || hpa_.clusters.empty()) { if (hpa_.clusters.empty()) { hpaCells_.clear(); hpaLinks_.clear(); } return; }
         hpaDirty_ = false;
-        graph_.init(hpa_, 0);
         const size_t nc = hpa_.clusters.size();
         auto cross = [&](int a, int b) { return stepCost(a, b) != kSphereNavNone && stepCost(b, a) != kSphereNavNone && !linkOnly(a, b) && !linkOnly(b, a); };
-        for (size_t bi = 0; bi < hpa_.borders.size(); ++bi) cellClusterHpaBorder(graph_, hpa_, int(bi), cross);
-        std::vector<std::vector<std::pair<int32_t, int32_t>>> pairs(nc);   // per cluster: (own cell, across or -1)
+        std::vector<std::pair<int32_t, int32_t>> pr;
+        hpaRefresh_ = {};
+        if (hpaFull_ || graph_.nodes.size() != nc) {
+            hpaFull_ = false; hpaCells_.clear(); hpaLinks_.clear();
+            hpaRefresh_.full = true; hpaRefresh_.dirtyClusters = nc; hpaRefresh_.borders = hpa_.borders.size(); hpaRefresh_.costClusters = nc;
+            graph_.init(hpa_, 0);
+            for (size_t bi = 0; bi < hpa_.borders.size(); ++bi) cellClusterHpaBorder(graph_, hpa_, int(bi), cross);
+            clusterLinks_.assign(nc, {});
+            for (uint32_t e = 0; e < links_.edgeCount(); ++e) {
+                const int32_t a = hpa_.clusterOfCell[links_.edge(e).from], b = hpa_.clusterOfCell[links_.edge(e).to];
+                if (a != b) { clusterLinks_[size_t(a)].push_back(e); clusterLinks_[size_t(b)].push_back(e); }
+            }
+            for (size_t c = 0; c < nc; ++c) { clusterPairs(c, &clusterLinks_[c], pr); clusterNodes(c, pr, true); }
+            graph_.anyDirty = false;
+            return;
+        }
+        // incremental: clusters whose steps (or link ends) depend on an edited cell / link
+        if (inflFirst_.empty()) buildInfluence();
+        std::vector<uint8_t> dirtyC(nc, 0), touched(nc, 0);
+        auto markLinksOf = [&](uint32_t cell) {
+            auto mark = [&](uint32_t e) { dirtyC[size_t(hpa_.clusterOfCell[links_.edge(e).from])] = 1; dirtyC[size_t(hpa_.clusterOfCell[links_.edge(e).to])] = 1; };
+            links_.forOut(cell, mark); links_.forIn(cell, mark);
+        };
+        for (int32_t x : hpaCells_) {
+            for (uint32_t k = inflFirst_[size_t(x)]; k < inflFirst_[size_t(x) + 1]; ++k) dirtyC[size_t(hpa_.clusterOfCell[infl_[k]])] = 1;
+            markLinksOf(uint32_t(x));
+        }
+        for (uint32_t l : hpaLinks_) {
+            dirtyC[size_t(hpa_.clusterOfCell[links_.link(l).from])] = 1;
+            dirtyC[size_t(hpa_.clusterOfCell[links_.link(l).to])] = 1;
+        }
+        hpaCells_.clear(); hpaLinks_.clear();
         for (size_t bi = 0; bi < hpa_.borders.size(); ++bi) {
             const auto& B = hpa_.borders[bi];
-            for (const auto& t : graph_.trans[bi]) { pairs[size_t(B.a)].push_back(t); pairs[size_t(B.b)].push_back({t.second, t.first}); }
+            if (!dirtyC[size_t(B.a)] && !dirtyC[size_t(B.b)]) continue;
+            cellClusterHpaBorder(graph_, hpa_, int(bi), cross);
+            touched[size_t(B.a)] = touched[size_t(B.b)] = 1;
+            ++hpaRefresh_.borders;
         }
-        for (const auto& e : links_.edges()) {
-            if (!links_.enabled(uint32_t(&e - links_.edges().data())) || !open(int(e.from)) || !open(int(e.to))) continue;
-            const int32_t a = hpa_.clusterOfCell[e.from], b = hpa_.clusterOfCell[e.to];
-            if (a == b) continue;
-            pairs[size_t(a)].push_back({int32_t(e.from), int32_t(e.to)});
-            pairs[size_t(b)].push_back({int32_t(e.to), -1});
-        }
-        std::vector<uint32_t> d;
         for (size_t c = 0; c < nc; ++c) {
-            auto& pr = pairs[c];
-            std::sort(pr.begin(), pr.end());
-            pr.erase(std::unique(pr.begin(), pr.end()), pr.end());
-            auto& nodes = graph_.nodes[c];
-            auto& part = graph_.partners[c];
-            for (const auto& [a, b] : pr) {
-                if (nodes.empty() || nodes.back() != a) { nodes.push_back(a); part.push_back({}); }
-                if (b >= 0) part.back().push_back(b);
+            hpaRefresh_.dirtyClusters += dirtyC[c];
+            if (!dirtyC[c] && !touched[c]) continue;
+            clusterPairs(c, &clusterLinks_[c], pr);
+            // a clean cluster keeps its costs when its node list is unchanged (its inner steps did not change)
+            bool same = !dirtyC[c] && pr.size() >= graph_.nodes[c].size();
+            if (same) {
+                size_t k = 0;
+                for (size_t i = 0; i < pr.size() && same; ++i)
+                    if (i == 0 || pr[i].first != pr[i - 1].first) same = k < graph_.nodes[c].size() && graph_.nodes[c][k++] == pr[i].first;
+                same = same && k == graph_.nodes[c].size();
             }
-            const size_t k = nodes.size();
-            auto& dist = graph_.dist[c];
-            dist.assign(k * k, kSphereNavNone);
-            for (size_t i = 0; i < k; ++i) {
-                clusterDijkstra(int(c), nodes[i], false, d);
-                for (size_t j = 0; j < k; ++j) dist[i * k + j] = d[size_t(local_[size_t(nodes[j])])];
-            }
-            graph_.dirty[c] = 0;
+            clusterNodes(c, pr, !same);
+            hpaRefresh_.costClusters += !same;
         }
         graph_.anyDirty = false;
+    }
+    void buildInfluence() {
+        const int n = cellCount();
+        std::vector<std::pair<uint32_t, uint32_t>> e;   // (x, u): u's outgoing steps depend on x
+        for (int u = 0; u < n; ++u) {
+            e.push_back({uint32_t(u), uint32_t(u)});
+            for (uint32_t j = steps_.first[size_t(u)]; j < steps_.first[size_t(u) + 1]; ++j) {
+                e.push_back({steps_.to[j], uint32_t(u)});
+                for (int32_t s : side_[j]) if (s >= 0) e.push_back({uint32_t(s), uint32_t(u)});
+            }
+        }
+        std::sort(e.begin(), e.end());
+        e.erase(std::unique(e.begin(), e.end()), e.end());
+        inflFirst_.assign(size_t(n) + 1, 0);
+        infl_.clear();
+        for (const auto& [x, u] : e) { ++inflFirst_[size_t(x) + 1]; infl_.push_back(u); }
+        for (int c = 0; c < n; ++c) inflFirst_[size_t(c) + 1] += inflFirst_[size_t(c)];
     }
     // u -> v exists only as a link (no legal surface step).
     bool linkOnly(int u, int v) {
