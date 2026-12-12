@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T11:48:26+00:00",
+ "generated": "2026-12-12T12:36:04+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -126,6 +126,35 @@
  ],
  "entries": [
   {
+   "id": "2026-12-12-web-warmup-default",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Web: the map shows sooner by default",
+   "summary": "Web builds now link model shaders after the first map frame by default. In browsers without parallel shader compile (Chrome on Android) the map appears about twice as fast.",
+   "body": [
+    "The default of packaging.targets.web.shaderWarmup is now after-first-frame (issue #427). A project that wants the previous loading without hitches in the first seconds sets shaderWarmup: all.",
+    "In Chromium without KHR_parallel_shader_compile, on the valley map, the first frame came after 3.2 s instead of 6.6 s."
+   ],
+   "status": "done",
+   "verified": "Linux: Emscripten 6.0.13, build with -Werror; Chromium smoke with and without the extension, settings test.",
+   "limits": "Not timed on real phones yet.",
+   "commit": "8486d432",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-web-warmup-default/first-frame.jpg",
+     "caption": "First map frame in Chromium without parallel shader compile",
+     "w": 1280,
+     "h": 760
+    }
+   ],
+   "links": [
+    {
+     "title": "Startup loading",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/startup-loading.md"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-studio-plugin-slots",
    "date": "2026-12-12",
    "system": "studio",
@@ -177,11 +206,12 @@
    "summary": "A sandboxed Studio plugin no longer hangs on start on Mac; a disabled plugin and its tab read clearly, and disabling applies at once.",
    "body": [
     "Studio's web view on Mac and Linux allowed only its main page and cancelled the plugin's isolated frame, so a sandboxed plugin waited 10 seconds and failed. Child frames may now load only the inline sandbox document; everything else stays refused.",
-    "A disabled plugin's tab says the plugin is off, not removed. The version card shows no running version when the plugin is off, skipped in safe mode or failed. The catalog check no longer locks the buttons or the plugin folder, so Disable applies at once."
+    "A disabled plugin's tab says the plugin is off, not removed. The version card shows no running version when the plugin is off, skipped in safe mode or failed. The catalog check no longer locks the buttons or the plugin folder, so Disable applies at once.",
+    "After the second Mac check: the sandbox frame follows Studio's theme, a disabled plugin's tab keeps its window title, agents see when a plugin's activate failed, and tabs of plugin windows and of built-in windows a plugin replaced carry a mark with the plugin's name and version."
    ],
    "status": "in-progress",
-   "verified": "Linux: frame rule, sandbox frame start in Chromium (ready, plugin error, fallback module load), lock-free catalog check, manager and web panel tests.",
-   "limits": "Needs a Mac re-check: WebKit is not available in the cloud.",
+   "verified": "Mac (Studio at e64fab28): sandboxed plugins, slots, disabling, MCP operations passed. Linux: frame rule, sandbox frame and theme in Chromium, manager, loader and web panel tests.",
+   "limits": "The follow-ups after the second Mac check are not re-checked on Mac yet.",
    "commit": null,
    "media": [],
    "links": [
@@ -338,6 +368,108 @@
     {
      "title": "Формат игры",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-macro-shadow-steps",
+   "date": "2026-12-12",
+   "system": "render",
+   "title": "Close-up grass shadows without stair steps",
+   "summary": "In MACRO close-ups, blade shadows on blades and on the soil no longer have stepped edges, and blade bases get a solid contact shadow.",
+   "body": [
+    "The sun shadow softness (PCSS) no longer reaches beyond the blocker search. The search covered six shadow-map texels while the blur went up to shadowSoftness, about 12 times wider, so the shadow edge traced the search pattern around each blade. One change for GLSL and Metal, no scene-specific code.",
+    "Blade shadows on blades are darker and sharper, and the soil at blade bases no longer has lit gaps. GPU time in both museum scenes did not grow."
+   ],
+   "status": "done",
+   "verified": "Metal, Apple M3 Ultra: museum scenes v-r06 and soil-daylight, cameras 0-5 before and after; sun_vsm_renderer_casters_metal and macro_* tests 21 of 21. The web build compiles the GLSL variant.",
+   "limits": "Wide soft penumbrae from distant casters on a fine map are now limited to six texels. Native Vulkan/GL and Android were not run.",
+   "commit": "3a345798",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-macro-shadow-steps/blades-before-after.jpg",
+     "caption": "Blades: before (left) and after",
+     "w": 1604,
+     "h": 602
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-macro-shadow-steps/soil-before-after.jpg",
+     "caption": "Soil: stepped patches before, soft blade shadows after",
+     "w": 1604,
+     "h": 602
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-macro-shadow-steps/contact-before-after.jpg",
+     "caption": "Blade bases from 40 mm: before and after",
+     "w": 1600,
+     "h": 600
+    }
+   ],
+   "links": [
+    {
+     "title": "MACRO",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/macro.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-lockstep-module",
+   "date": "2026-12-12",
+   "system": "network",
+   "title": "Lockstep multiplayer is now a ready module",
+   "summary": "Input rollback, checksum comparison, the desync detector and replays are packaged as the AIVERSE::lockstep module. It runs only in the deterministic numeric mode and, on a desync, shows which part of the world diverged.",
+   "body": [
+    "In a float build the lockstep session, client and server refuse to start with a clear error, and the match compatibility key and the replay header (version 2) carry the numeric mode and build id. game.json gains multiplayer.mode: lockstep needs an explicit simulation.numericMode \"deterministic\", otherwise the project build stops.",
+    "The state hash is now split into named sections without changing the checksums. A desync report and a diff of two reports (aiverse_headless --desync-report and --desync-diff) name the first diverged section, down to a single unit. Clients record the confirmed part of a match, save a replay and a report on a desync, and replay playback can seek by keyframes. All of it is available through the lockstep_* MCP tools, the Studio Lockstep panel and the aiverse-lockstep skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64: aiverse_tests 279,655 checks with no failures; net tests for the float refusal, Replay v2, hash sections, client match recording with seeking and desync detection; the lockstep_mcp MCP test; Studio web tests and build.",
+   "limits": "Mac is covered by the shared gate after all 4.0 merges. The in-client report replays the whole match once; playing a network match back inside the client is not wired yet.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Lockstep",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/lockstep.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-livepatch-lua-twins",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Lua twins of game logic: edit the game on pause without a rebuild",
+   "summary": "A native game logic module can have a Lua twin. In MARKUP it is edited on pause and applied at once, with preview, Accept and rollback, where C++ hot reload is not available.",
+   "body": [
+    "Next to native/<id>/<id>.cpp sits <id>.twin.lua, the same logic in deterministic Lua. The module generator writes the twin together with the C++, and C++ stays the source of truth. The twin keeps no state of its own: everything lives in the module state, so switching back and forth loses nothing.",
+    "In a Debug build every module has a live data owner lua:<id>. The agent in MARKUP finds it in the task text, sends an edited twin, and it applies on pause. The edit goes into replays and saves, and rollback brings back the C++. A headless parity check (--lua-twin-parity) runs C++ and the twin side by side and reports the first tick where they differ."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: tests of twin parity with C++, an edit against rebuilt C++ v2, rollback, replay and saves; headless parity on skirmish + income up to 6000 ticks; end-to-end MARKUP run: the agent edited lua:income on pause and after Accept income grew 10 times (gold 6160 to 8210 in 41 game seconds).",
+   "limits": "Mac, Android, iOS and web are not checked yet. A CI parity job and a friendly UI next to code:<id> come in 4.1.0.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-livepatch-lua-twins/markup-marked-frame.png",
+     "caption": "A frame marked in MARKUP on pause goes to the agent together with the lua:income owner",
+     "w": 640,
+     "h": 400
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-livepatch-lua-twins/after-accept.png",
+     "caption": "After accepting the lua:income twin edit, gold grows 10 times faster",
+     "w": 640,
+     "h": 400
+    }
+   ],
+   "links": [
+    {
+     "title": "Native modules",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/native-modules.md"
+    },
+    {
+     "title": "LivePatch",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/livepatch.md"
     }
    ]
   },
