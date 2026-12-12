@@ -34,7 +34,13 @@
     "tests/neural/fixtures/recurrent.onnx",
     "tests/neural/fixtures/recurrent.ref",
     "tests/neural/fixtures/legacy_fp16.onnx",
-    "tests/neural/fixtures/legacy_fp16.ref"
+    "tests/neural/fixtures/legacy_fp16.ref",
+    "engine/neural/GpuNeural.h",
+    "engine/compute/ComputeTwinCatalog.h",
+    "tests/render/compute_gpu_neural_fixture.h",
+    "tests/render/compute_gpu_fixture.h",
+    "docs/compute-gpu.md",
+    "docs/agent-handoffs/neural-inference-n2.md"
   ],
   "traits": {
     "editable": true,
@@ -94,13 +100,18 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "GPU twins: one thread per output element, inner reductions sequential (Tolerance 1e-4 + 1e-3|cpu|, measured 4.8e-7 on lavapipe / llvmpipe). No device timings yet; profiler integration and benchmarks in N6.",
+      "evidence": [
+        "docs/agent-handoffs/neural-inference-n2.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "CPU: Linux x64 PASS. Vulkan (lavapipe) and GLES 3.1 (llvmpipe) PASS. Metal, Android, web NOT RUN.",
+      "evidence": [
+        "docs/evidence/neural-inference-n2-vulkan.json",
+        "docs/evidence/neural-inference-n2-gles.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -121,9 +132,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest neural_tests passes (8 ONNX fixtures vs onnxruntime, reader/planner unit checks). GPU fixtures pending (N2).",
+      "note": "neural_tests (CPU vs onnxruntime) PASS; compute_gpu_vulkan and compute_gpu_gles neural fixtures PASS. Metal and device runs pending; integer path (N3) pending.",
       "evidence": [
-        "docs/evidence/neural-inference-n1-cpu.json"
+        "docs/evidence/neural-inference-n2-cpu.json",
+        "docs/evidence/neural-inference-n2-vulkan.json",
+        "docs/evidence/neural-inference-n2-gles.json"
       ]
     },
     "handoff": {
@@ -131,7 +144,8 @@
       "note": "N0 and N1 handoffs.",
       "evidence": [
         "docs/agent-handoffs/neural-inference-initial.md",
-        "docs/agent-handoffs/neural-inference-n1.md"
+        "docs/agent-handoffs/neural-inference-n1.md",
+        "docs/agent-handoffs/neural-inference-n2.md"
       ]
     },
     "documentation": {
@@ -154,6 +168,8 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/neural-inference-n1-cpu.json"
+    "docs/evidence/neural-inference-n2-cpu.json",
+    "docs/evidence/neural-inference-n2-vulkan.json",
+    "docs/evidence/neural-inference-n2-gles.json"
   ]
 }
