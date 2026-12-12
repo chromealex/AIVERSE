@@ -100,6 +100,10 @@ Limits, checked by `gpuGenNoiseParams` and `gpuGenNoiseFits`: octaves 0..30, gai
 coordinate inside +-2^32 (Q16, 65536 lattice cells). The generator stays far inside them. `distanceToSources` was
 moved out of `GenTerrain.cpp` unchanged so the reference and the twin share one header.
 
+The domain-warp offsets use their own function (`genFbmWarp`: 3 octaves, exact halving, no ridge) instead of the
+shared octave loop with constant arguments. On Metal the shared form gave warped results as if the warp calls had
+received the outer gain (Mac gate 2026-12-12, "fbm2 ridged warp"); Vulkan and GLES were bit-identical either way.
+
 The generator itself keeps running on the CPU at match start: a map is generated once and every peer must get the
 same bits, which the CPU code already guarantees. The twins let tools, previews and large fields use the GPU with the
 same values.
