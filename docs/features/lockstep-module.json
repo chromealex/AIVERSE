@@ -135,9 +135,13 @@
       ]
     },
     "inspector": {
-      "status": "not_applicable",
-      "note": "No per-entity editable data: the mode is a project setting edited in the Lockstep panel / set_manifest.",
-      "evidence": []
+      "status": "pass",
+      "note": "The setting is project data, not per-entity data: game.json multiplayer.mode / simulation.numericMode are edited in Studio Project settings (set_manifest) and in the Lockstep panel (lockstep_project_set over set_manifest, with validation). lockstep_mcp checks set/get round trip and the explicit-deterministic rule.",
+      "evidence": [
+        "apps/studio-web/src/panels/ProjectSettingsEditor.tsx",
+        "apps/editor/core/LockstepOps.cpp",
+        "docs/evidence/lockstep-module-mcp-2026-12-12.json"
+      ]
     },
     "persistence": {
       "status": "pass",
