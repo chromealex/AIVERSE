@@ -257,6 +257,11 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   FPS is met and the exhausted ladder produces less than 5% overall gain for 70 seconds, restore one rung per
   notification and hold relative-only reductions until the mean changes by 15% or the minimum FPS is missed.
   A failed regular recovery is held at that rung until the lower-tier cost improves by at least 10%.
+  The 70 s are judged on their mean frame time, not window by window: on a vsync-bound phone the 2 s window mean
+  moves by about 5% at unchanged tiers (OnePlus Nord 2, 90 Hz, web: 10 s means of 26-30 ms at the floor tiers), and
+  a per-window check restarted
+  the wait at random. Only a window 10% faster than the ladder baseline (or a missed minimum) restarts it; pinned by the
+  `noisy` case of `lighting_quality_governor_no_gain_and_recovery_hysteresis`.
   `lastStepGainPct()` / `windowMeanMs()` remain diagnostics; frame time does not identify which pass is costly.
 - **Client**: `apps/client/GameClient.cpp` applies the material tier with `Renderer3D::setMaterialQuality` and syncs the
   pause menu; a manual material choice now locks the governor like a manual shadow choice; PRISMA follows the applied
