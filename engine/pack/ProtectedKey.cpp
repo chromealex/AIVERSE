@@ -1,10 +1,26 @@
 #include "ProtectedKey.h"
 
+#include "Pack.h"
 #include "Sha256.h"   // toHex
 #include "http/HttpRequest.h"
 #include "third_party/monocypher/monocypher.h"
 
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -31,18 +47,153 @@ Key scrambleKey(const Key& k) {
     return out;
 }
 
-const Key* protectedBuildKey() {
+namespace {
+constexpr char kLayoutDomain[] = "aiverse-protect-layout-v1";
+Key layoutPad(const Key& share) {
+    uint8_t msg[sizeof kLayoutDomain - 1 + 32];
+    std::memcpy(msg, kLayoutDomain, sizeof kLayoutDomain - 1);
+    std::memcpy(msg + sizeof kLayoutDomain - 1, share.data(), share.size());
+    Key pad{};
+    crypto_blake2b_keyed(pad.data(), pad.size(), kScrambleSecret, sizeof kScrambleSecret, msg, sizeof msg);
+    return pad;
+}
+#if defined(AIVERSE_PROTECTED_KEY)
+#if !defined(AIVERSE_PROTECT_SHARE) || !defined(AIVERSE_PROTECT_PERM)
+#error "AIVERSE_PROTECTED_KEY needs AIVERSE_PROTECT_SHARE and AIVERSE_PROTECT_PERM (aiversebuild sets all three)"
+#endif
+// Compiled-in key material, read through volatile so the bytes stay data the optimizer cannot fold.
+const volatile uint8_t kStored[] = {AIVERSE_PROTECTED_KEY};
+const volatile uint8_t kShare[] = {AIVERSE_PROTECT_SHARE};
+const volatile uint8_t kPerm[] = {AIVERSE_PROTECT_PERM};
+static_assert(sizeof kStored == 32 && sizeof kShare == 32 && sizeof kPerm == 32, "protected key layout must be 32 bytes each");
+bool compiledKey(Key& out) {
+    KeyLayout layout;
+    Key stored{};
+    for (size_t i = 0; i < 32; ++i) { stored[i] = kStored[i]; layout.share[i] = kShare[i]; layout.perm[i] = kPerm[i]; }
+    if (!validKeyLayout(layout)) return false;
+    out = unwrapBuildKey(stored, layout);
+    wipeBytes(stored.data(), stored.size());
+    return true;
+}
+#endif
+} // namespace
+
+KeyLayout randomKeyLayout() {
+    KeyLayout l;
+    l.share = randomKey();
+    for (size_t i = 0; i < 32; ++i) l.perm[i] = uint8_t(i);
+    // Fisher-Yates with unbiased picks (rejection sampling over random bytes).
+    Key r = randomKey();
+    size_t used = 0;
+    for (size_t i = 31; i > 0; --i) {
+        const unsigned n = unsigned(i + 1), limit = 256 - 256 % n;
+        unsigned v;
+        do {
+            if (used == r.size()) { r = randomKey(); used = 0; }
+            v = r[used++];
+        } while (v >= limit);
+        std::swap(l.perm[i], l.perm[v % n]);
+    }
+    return l;
+}
+
+bool validKeyLayout(const KeyLayout& layout) {
+    bool seen[32] = {};
+    for (uint8_t p : layout.perm) { if (p >= 32 || seen[p]) return false; seen[p] = true; }
+    return true;
+}
+
+Key wrapBuildKey(const Key& k, const KeyLayout& layout) {
+    const Key pad = layoutPad(layout.share);
+    Key stored{};
+    for (size_t i = 0; i < 32; ++i) stored[layout.perm[i]] = uint8_t(k[i] ^ layout.share[i] ^ pad[i]);
+    return stored;
+}
+
+Key unwrapBuildKey(const Key& stored, const KeyLayout& layout) {
+    Key pad = layoutPad(layout.share);
+    Key k{};
+    for (size_t i = 0; i < 32; ++i) k[i] = uint8_t(stored[layout.perm[i]] ^ layout.share[i] ^ pad[i]);
+    wipeBytes(pad.data(), pad.size());
+    return k;
+}
+
+void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout) {
+    Key block{};
+    for (size_t i = 0; i < size; ++i) {
+        if (i % 32 == 0) {   // BLAKE2b-256(key = share, "aiverse-protect-mask-v1" | block index)
+            uint8_t msg[24 + 8] = "aiverse-protect-mask-v1";
+            const uint64_t n = i / 32;
+            for (int b = 0; b < 8; ++b) msg[24 + b] = uint8_t(n >> (8 * b));
+            crypto_blake2b_keyed(block.data(), 32, layout.share.data(), 32, msg, sizeof msg);
+        }
+        data[i] ^= block[i % 32];
+    }
+    wipeBytes(block.data(), block.size());
+}
+
+bool protectedBuildKey(Key& out) {
 #if defined(AIVERSE_PROTECTED_KEY) && !defined(AIVERSE_PROTECT_SERVER_URL)
-    static const Key key = [] {
-        const uint8_t scrambled[] = {AIVERSE_PROTECTED_KEY};
-        static_assert(sizeof scrambled == 32, "AIVERSE_PROTECTED_KEY must be 32 bytes");
-        Key s{};
-        for (size_t i = 0; i < s.size(); ++i) s[i] = scrambled[i];
-        return scrambleKey(s);   // XOR is symmetric: unscrambles
-    }();
-    return &key;
+    return compiledKey(out);
 #else
-    return nullptr;
+    (void)out;
+    return false;
+#endif
+}
+
+bool isProtectedBuild() {
+#if defined(AIVERSE_PROTECTED_KEY)
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool acceptProtectedPack(Pack& pack, std::string* why) {
+    if (!isProtectedBuild()) return true;
+    if (!pack.encrypted()) { if (why) *why = "this protected game refuses unencrypted content"; return false; }
+#if defined(AIVERSE_PROTECT_CONTENT)
+    const uint8_t expected[] = {AIVERSE_PROTECT_CONTENT};
+    static_assert(sizeof expected == 32, "AIVERSE_PROTECT_CONTENT must be 32 bytes");
+    if (crypto_verify32(expected, pack.tocDigest().data()) != 0) {
+        if (why) *why = "content does not belong to this build";
+        return false;
+    }
+#endif
+    pack.setVerifyReads(true);
+    return true;
+}
+
+bool protectedAntiDebug() {
+#if defined(AIVERSE_PROTECT_ANTIDEBUG) && defined(AIVERSE_PROTECTED_KEY)
+    return AIVERSE_PROTECT_ANTIDEBUG != 0;
+#else
+    return false;
+#endif
+}
+
+bool debuggerAttached() {
+#if defined(_WIN32)
+    BOOL remote = FALSE;
+    return IsDebuggerPresent() || (CheckRemoteDebuggerPresent(GetCurrentProcess(), &remote) && remote);
+#elif defined(__APPLE__)
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    struct kinfo_proc info {};
+    size_t size = sizeof info;
+    if (sysctl(mib, 4, &info, &size, nullptr, 0) != 0) return false;
+    return (info.kp_proc.p_flag & P_TRACED) != 0;
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)   // Linux and Android
+    std::FILE* f = std::fopen("/proc/self/status", "r");
+    if (!f) return false;
+    char line[256];
+    bool traced = false;
+    while (std::fgets(line, sizeof line, f)) {
+        if (std::strncmp(line, "TracerPid:", 10) == 0) { traced = std::atoi(line + 10) != 0; break; }
+    }
+    std::fclose(f);
+    return traced;
+#else
+    return false;
 #endif
 }
 
@@ -143,15 +294,21 @@ const ServerConfig* protectedServerConfig() {
 #if defined(AIVERSE_PROTECT_SERVER_URL) && defined(AIVERSE_PROTECTED_KEY) && defined(AIVERSE_PROTECT_BUILD_ID) && defined(AIVERSE_PROTECT_KCV)
     static const ServerConfig config = [] {
         ServerConfig c;
-        const uint8_t url[] = {AIVERSE_PROTECT_SERVER_URL};
+        static const volatile uint8_t url[] = {AIVERSE_PROTECT_SERVER_URL};   // masked with the layout
         const uint8_t secret[] = {AIVERSE_PROTECTED_KEY};
         const uint8_t build[] = {AIVERSE_PROTECT_BUILD_ID};
         const uint8_t check[] = {AIVERSE_PROTECT_KCV};
         static_assert(sizeof secret == 32 && sizeof build == 16 && sizeof check == 8, "protected server settings");
-        c.url.assign(reinterpret_cast<const char*>(url), sizeof url);
-        Key s{};
-        std::memcpy(s.data(), secret, 32);
-        c.secret = scrambleKey(s);
+        c.secretInLayout = true;
+        std::memcpy(c.secret.data(), secret, 32);   // stays in the per-build layout until unlockGrant
+        const uint8_t share[] = {AIVERSE_PROTECT_SHARE};
+        const uint8_t perm[] = {AIVERSE_PROTECT_PERM};
+        std::memcpy(c.layout.share.data(), share, 32);
+        std::memcpy(c.layout.perm.data(), perm, 32);
+        std::string u(sizeof url, '\0');
+        for (size_t i = 0; i < sizeof url; ++i) u[i] = char(url[i]);
+        maskWithLayout(reinterpret_cast<uint8_t*>(u.data()), u.size(), c.layout);
+        c.url = std::move(u);
         std::memcpy(c.build.data(), build, 16);
         std::memcpy(c.check.data(), check, 8);
 #ifdef AIVERSE_PROTECT_CACHE
@@ -166,26 +323,34 @@ const ServerConfig* protectedServerConfig() {
 }
 
 namespace {
-Key g_activatedKey{};
+Key g_activatedKey{};    // the key XOR g_activatedMask
+Key g_activatedMask{};
 std::atomic<bool> g_activated{false};
 std::mutex g_activatedMutex;
 } // namespace
 
 void setActivatedContentKey(const Key& key) {
     std::lock_guard<std::mutex> lock(g_activatedMutex);
-    if (g_activated.load(std::memory_order_acquire)) return;   // set once: readers may hold the pointer
-    g_activatedKey = key;
+    if (g_activated.load(std::memory_order_acquire)) return;   // set once
+    g_activatedMask = randomKey();
+    for (size_t i = 0; i < key.size(); ++i) g_activatedKey[i] = uint8_t(key[i] ^ g_activatedMask[i]);
     g_activated.store(true, std::memory_order_release);
 }
 
-const Key* activatedContentKey() {
-    return g_activated.load(std::memory_order_acquire) ? &g_activatedKey : nullptr;
+bool activatedContentKey(Key& out) {
+    if (!g_activated.load(std::memory_order_acquire)) return false;
+    for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(g_activatedKey[i] ^ g_activatedMask[i]);
+    return true;
 }
 
 bool unlockGrant(const ServerConfig& config, const ServerGrant& grant, Key& out, std::string* error) {
-    const Key k = wrapServerKey(config.secret, config.build, grant.nonce, grant.wrapped);
-    if (keyCheck(k) != config.check) return fail(error, "key server grant does not match this build"), false;
+    if (config.secretInLayout && !validKeyLayout(config.layout)) return fail(error, "corrupt key layout"), false;
+    Key secret = config.secretInLayout ? unwrapBuildKey(config.secret, config.layout) : config.secret;
+    Key k = wrapServerKey(secret, config.build, grant.nonce, grant.wrapped);
+    wipeBytes(secret.data(), secret.size());
+    if (keyCheck(k) != config.check) { wipeBytes(k.data(), k.size()); return fail(error, "key server grant does not match this build"), false; }
     out = k;
+    wipeBytes(k.data(), k.size());
     return true;
 }
 

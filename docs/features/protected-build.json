@@ -30,7 +30,10 @@
     "apps/studio-web/tests/buildProtection.test.mjs",
     "apps/studio-web/package.json",
     "tools/protected_build/key_server.py",
-    "docs/protected-build.md"
+    "docs/protected-build.md",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "engine/render/TextureCache.cpp",
+    "engine/render/Model.cpp"
   ],
   "traits": {
     "editable": false,
@@ -41,11 +44,13 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stages 1-3 on main: encrypted RPAK codec (PackCrypto, XChaCha20-Poly1305), offline derived key (ProtectedKey, --protect / game.json protection), symbol stripping (AIVERSE_PROTECT_STRIP). Squashes c627f572, 45c8b39e, 847280ca.",
+      "note": "Stages 1-3 on main: encrypted RPAK codec (PackCrypto, XChaCha20-Poly1305), offline derived key (ProtectedKey, --protect / game.json protection), symbol stripping (AIVERSE_PROTECT_STRIP). Squashes c627f572, 45c8b39e, 847280ca. Stage 4 (online key, Studio card, MCP protect) and Stage 5 (per-build key layout, content binding, wiped plaintext buffers, anti-debug) on the feature branch.",
       "evidence": [
         "docs/agent-handoffs/protected-build-stage1.md",
         "docs/agent-handoffs/protected-build-stage2.md",
-        "docs/agent-handoffs/protected-build-stage3.md"
+        "docs/agent-handoffs/protected-build-stage3.md",
+        "docs/agent-handoffs/protected-build-stage4.md",
+        "docs/agent-handoffs/protected-build-stage5.md"
       ]
     },
     "architecture": {
@@ -59,10 +64,12 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Pack::open key overload, PackWriter WriteOptions{encrypt,key}, protectedBuildKey(), PackCrypto::randomKey(); aiversebuild --protect.",
+      "note": "Pack::open key overload, PackWriter WriteOptions{encrypt,key}, protectedBuildKey(), PackCrypto::randomKey(); aiversebuild --protect. Stage 4: ServerConfig/unlockGrant/fetchServerGrant, platform::protectionStatus(). Stage 5: KeyLayout/wrapBuildKey, Pack::tocDigest/setVerifyReads, acceptProtectedPack, debuggerAttached.",
       "evidence": [
         "docs/agent-handoffs/protected-build-stage1.md",
-        "docs/agent-handoffs/protected-build-stage2.md"
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage4.md",
+        "docs/agent-handoffs/protected-build-stage5.md"
       ]
     },
     "skill": {
@@ -73,14 +80,19 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "No MCP parameter yet; build_start does not pass protection (planned with the Studio BuildWindow stage).",
-      "evidence": []
+      "status": "pass",
+      "note": "build_start {protect} (Release only); settings through set_manifest path \"protection\".",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage4.md"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Studio BuildWindow protection UI is a later stage.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build panel Protection card: mode, symbol strip, anti-debug, key server; native studio.buildProtection. Captures in the handoffs.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage4.md",
+        "docs/agent-handoffs/protected-build-stage5.md"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -89,9 +101,11 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "game.json \"protection\" block (encryptAssets, keySource derived).",
+      "note": "game.json \"protection\" block: encryptAssets, keySource derived|server, keyServer, offlineAfterActivation, stripSymbols, antiDebug.",
       "evidence": [
-        "docs/agent-handoffs/protected-build-stage2.md"
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage4.md",
+        "docs/agent-handoffs/protected-build-stage5.md"
       ]
     },
     "graphs": {
@@ -139,17 +153,21 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Handoffs for stages 1-3 written.",
+      "note": "Handoffs for stages 1-5 written.",
       "evidence": [
         "docs/agent-handoffs/protected-build-stage1.md",
         "docs/agent-handoffs/protected-build-stage2.md",
-        "docs/agent-handoffs/protected-build-stage3.md"
+        "docs/agent-handoffs/protected-build-stage3.md",
+        "docs/agent-handoffs/protected-build-stage4.md",
+        "docs/agent-handoffs/protected-build-stage5.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "A user guide docs/protected-build.md is referenced by aiversebuild but not written yet; the release-build skill covers usage.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/protected-build.md: settings, modes, how it works (stages 1-5), key server protocol, limits.",
+      "evidence": [
+        "docs/protected-build.md"
+      ]
     },
     "publishing": {
       "status": "not_applicable",

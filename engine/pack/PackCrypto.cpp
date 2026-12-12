@@ -88,4 +88,6 @@ bool openBytes(const Key& key, const std::array<uint8_t, 24>& nonce, const std::
     return true;
 }
 
+void wipeBytes(void* data, size_t size) { if (data && size) crypto_wipe(data, size); }
+
 } // namespace aiverse::pack

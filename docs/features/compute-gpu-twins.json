@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "id": "compute-gpu-twins",
+  "owner": "ecs",
+  "changed_paths": [
+    "docs/agent-handoffs/compute-gpu-twins-stage3.md",
+    "docs/agents/render-resources.md",
+    "docs/compute-gpu.md",
+    "docs/evidence/compute-gpu-twins-s3-gles.json",
+    "docs/evidence/compute-gpu-twins-s3-gles.log.txt",
+    "docs/evidence/compute-gpu-twins-s3-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s3-vulkan.log.txt",
+    "docs/features/compute-gpu-twins.json",
+    "engine/render/TextureBcGpu.h",
+    "skills/visuals/aiverse-texture-rhi/SKILL.md",
+    "tests/render/compute_gpu_bc_fixture.h",
+    "tests/render/compute_gpu_common.h",
+    "tests/render/compute_gpu_fixture.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key). Stage 3: GpuBcEncoder (TextureBcGpu.h), encodeLevel bit-identical on all backends, nextMip tolerance-verified (baked output).",
+      "evidence": [
+        "libraries/include/aiverselib/algorithms/GpuNoise.h",
+        "libraries/include/aiverselib/algorithms/GpuGridFields.h",
+        "engine/render/TextureBcGpu.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Library header on top of engine/spatial GpuComputeKernel/GpuFixedPoint (libraries may include engine; engine does not include libraries). CPU functions unchanged and stay the reference.",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells); GpuBcEncoder (encode, downsample, gpuBcPackPixels).",
+      "evidence": [
+        "libraries/include/aiverselib/algorithms/GpuNoise.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-noise, aiverse-grid and aiverse-texture-rhi skills document the GPU twins.",
+      "evidence": [
+        "skills/core/aiverse-noise/SKILL.md",
+        "skills/core/aiverse-grid/SKILL.md",
+        "skills/visuals/aiverse-texture-rhi/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No editor operation; compute kernels only.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector change.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Stateless; the CPU reference and every saved/generated sequence are unchanged (GenNoise untouched).",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph editor.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No timing claims. Fixture: 79872 points in about 15 s on lavapipe (software rasterizer, CPU references included).",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64 GCC with Mesa lavapipe (Vulkan) and llvmpipe (GLES 3.1) PASS; Metal runner added, Mac gate and Android pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Headless builds keep using the unchanged CPU reference; no dedicated headless run.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Example in docs/compute-gpu.md and the skill.",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe) PASS on the stage commits; Metal pending.",
+      "evidence": [
+        "tests/render/compute_gpu_noise_fixture.h"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoffs in docs/agent-handoffs.",
+      "evidence": [
+        "docs/agent-handoffs/compute-gpu-twins-stage3.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/compute-gpu.md.",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Not visible; roadmap item only.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-noise",
+      "aiverse-grid",
+      "aiverse-texture-rhi"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/compute-gpu-twins-s3-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s3-gles.json"
+  ]
+}

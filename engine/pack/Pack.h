@@ -113,6 +113,12 @@ public:
     bool external() const { return (flags_ & kFlagExternal) != 0; }
     bool encrypted() const { return (flags_ & kFlagEncrypted) != 0; }
     bool hasKey() const { return hasKey_; }
+    // Protected builds (docs/protected-build.md): BLAKE2b-256 over the header and the raw TOC (entries with
+    // their hashes, chunk table with chunk SHA-256s) of an encrypted pack — what a protected binary pins.
+    // All zero for an unencrypted pack.
+    const std::array<uint8_t, 32>& tocDigest() const { return tocDigest_; }
+    // Check every read against the entry hash, whatever `verify` says (protected builds turn it on).
+    void setVerifyReads(bool on) { verifyAll_ = on; }
     size_t size() const { return entries_.size(); }
     const Entry& entry(size_t i) const { return entries_[i]; }
     const Entry* find(std::string_view normalizedPath) const;
@@ -141,8 +147,11 @@ private:
     std::vector<Entry> entries_;
     uint64_t contentHash_ = 0;
     uint32_t flags_ = 0;
-    Key key_{};
+    Key key_{};        // the key XOR keyMask_: never kept in the clear between reads
+    Key keyMask_{};
     bool hasKey_ = false;
+    bool verifyAll_ = false;
+    std::array<uint8_t, 32> tocDigest_{};
     std::string name_, error_;
     std::mutex mutex_;           // guards the decoder context and staging buffer
     void* dctx_ = nullptr;

@@ -1,0 +1,86 @@
+# GPU twins of compute algorithms
+
+SPATIUM (`engine/spatial`) and NAV (`engine/nav`) already have GPU twins for their algorithms. This page covers the
+GPU twins of the other engine and library compute algorithms. Each twin runs on Vulkan, OpenGL ES 3.1 and Metal and
+is checked against the unchanged CPU reference.
+
+Rules:
+
+- **Bit-identical.** A twin returns the same bits as the CPU function for every input, including the "no result"
+  answer for out-of-range input. Integer and fixed-point algorithms are written with 32-bit integer operations only
+  (every `int64` is a `uvec2`), so no driver precision or fast-math setting can change a result.
+- **Moved, not rewritten.** The CPU function stays the reference and keeps its results. The twin follows its
+  operation order line by line.
+- **One kernel source.** Kernels use the shared GLSL/MSL subset of `engine/spatial/GpuComputeKernel.h`
+  (`gpuKernelSource`, `GpuKernelSet`) and the 64-bit helpers of `engine/spatial/GpuFixedPoint.h`.
+- **Exceptions are named.** Baked presentation output that is not simulation state may be verified within a
+  tolerance instead. Such a twin is marked `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`
+  in its header and listed below with the reason.
+
+Tests: `compute_gpu_vulkan`, `compute_gpu_gles` (Linux; lavapipe / llvmpipe in CI) and `compute_gpu_metal`
+(macOS, with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend.
+
+## Integer noise
+
+`libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
+
+| Kind (`GpuNoiseKind`) | CPU reference |
+|---|---|
+| `Value`, `Gradient` | `periodicValueNoiseSample`, `periodicGradientNoiseSample` |
+| `Simplex`, `SimplexSkew` | `simplexNoiseSample`, `simplexSkewNoiseSample` |
+| `Fractal` | `fractalNoiseSample` (all bases and modes) |
+| `DomainWarp` | `domainWarpNoiseSample` |
+| `Cellular` | `cellularNoise` (F1, F2 squared) |
+| `Curl`, `Vector` | `curlNoise`, `vectorNoise` |
+
+```cpp
+#include <aiverselib/algorithms/GpuNoise.h>
+using namespace aiverse::lib::algorithms;
+GpuNoiseRequest req{};
+req.kind = GpuNoiseKind::Fractal;
+req.dimensions = 2;
+req.seed = 7;
+auto params = gpuNoiseParams(req, count);          // nullopt: the CPU rejects these options
+GpuNoise noise; noise.initialize(device);
+// points: gpuNoisePackPoints<2>(points), 3 x int64 per point; out: 5 x int64 per point
+noise.dispatch(device, 2, pointsBuffer, outBuffer, *params);   // inside a GPU frame
+auto results = gpuNoiseDecode(readBack);            // GpuNoiseResult: ok, value, v[3]
+```
+
+`gpuNoiseReference<N>(req, point)` is the CPU result in the same layout. One thread per point; up to
+`spatial::kMaxGpuQueryEntries` points per dispatch.
+
+The map generator noise (`engine/game/gen/GenNoise`) and the voxel generator noise (`engine/systems/voxelgen`) are
+separate algorithms with different hashes. They are not merged into `Noise.h`, because that would change generated
+maps and worlds; each gets its own twin.
+
+## Grid fields
+
+`libraries/include/aiverselib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
+`gridComponents` in `Grid.h` (package `grid`).
+
+| GPU call | CPU reference | How it stays bit-identical |
+|---|---|---|
+| `squaredDistance`, `signedSquaredDistance` | `gridSquaredDistance`, `gridSignedSquaredDistance` | The same separable lower envelope, one thread per row, then one per column. Finite values are at most 2 x 4096^2, so the line transform is exact in 32-bit integers with the CPU's ceiling division. |
+| `propagate` | `gridPropagate` | The same Jacobi passes. The CPU stops when a pass changes nothing; later passes are then the identity. |
+| `volumeBegin` + `volumeStep` | `volumeDistance`, `volumeFloodFill`, `volumeComponents`, `gridComponents` | Hop distance and labels (the smallest cell index of a component) are unique, so min-relaxation until no pass changes anything reproduces them. |
+
+Each `volumeStep(pass)` reads buffer `pass % 2`, writes the other and sets `flags[pass]` when a cell changed; the
+caller stops after a pass that changed nothing.
+
+`gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
+extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
+defines the result, and an exact parallel version needs one round per distinct key.
+
+## BC texture encoding
+
+`engine/render/TextureBcGpu.h` `GpuBcEncoder`, twin of `engine/render/TextureBcEncode.h`.
+
+- `encode(device, w, h, format, pixels, blocks)`: `encodeLevel` for BC1, BC3, BC4 and BC5, any size up to 1024 x 1024.
+  Integer only; blocks are bit-identical. The block functions (`kGpuBcFunctions`) are the same text the texture
+  graph's Metal/Vulkan BC pass (`gpuBcSource`) uses.
+- `downsample(device, w, h, color, normal, pixels, next)`: `nextMip`. `GPU-TWIN: exempt — baked texture output, not
+  sim state; tolerance-verified`: the filter runs in float with `pow`, so the check is each channel within 2 units and
+  PSNR >= 50 dB of the CPU mip.
+
+Pixels are packed RGBA8, one `uint` per pixel (`gpuBcPackPixels`).
