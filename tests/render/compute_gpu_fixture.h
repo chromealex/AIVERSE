@@ -7,12 +7,13 @@
 #include "compute_gpu_vision_fixture.h"
 #include "compute_gpu_cave_fixture.h"
 #include "compute_gpu_modeling_fixture.h"
+#include "compute_gpu_terrain_brush_fixture.h"
 #include "compute_gpu_modeling_image_fixture.h"
 #include "compute_gpu_audio_fixture.h"
 
 // GPU twins of engine/library compute algorithms outside SPATIUM and NAV.
 // Each fixture compares bit for bit with the CPU reference, except the named
-// tolerance-verified exemptions (baked output: BC mips, SDF bake; cave mesh geometry; modeling volume field; audio note render).
+// tolerance-verified exemptions (baked output: BC mips, SDF bake; cave mesh geometry; modeling volume field; terrain brushes; audio note render).
 namespace aiverse::computegpu::test {
 inline int run(gfx::Device& d){
     try{
@@ -24,6 +25,7 @@ inline int run(gfx::Device& d){
         runVision(d);
         runCaves(d);
         runModelingSdf(d);
+        runTerrainBrush(d);
         runModelingImage(d);
         runAudioNotes(d);
     }catch(const std::exception& e){
