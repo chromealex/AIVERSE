@@ -38,6 +38,10 @@
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
+    "docs/evidence/compute-profiler-linux-gpu.json",
+    "docs/evidence/compute-profiler-linux-gpu.log.txt",
+    "docs/evidence/compute-profiler-studio-web.json",
+    "docs/evidence/compute-profiler-studio-web.log.txt",
     "docs/evidence/compute-profiler/README.md",
     "docs/evidence/compute-profiler/game-orca-vulkan-report.json",
     "docs/evidence/compute-profiler/studio-coverage.png",
@@ -206,5 +210,8 @@
       "studio.computeProfile"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/compute-profiler-linux-gpu.json",
+    "docs/evidence/compute-profiler-studio-web.json"
+  ]
 }
