@@ -78,9 +78,12 @@
       ]
     },
     "inspector": {
-      "status": "not_applicable",
-      "note": "No entity or component state: packs are project files, not scene data.",
-      "evidence": []
+      "status": "pass",
+      "note": "Pack definitions are inspected and edited as typed fields in the Studio Package catalog form and read back with modeling_pack_get (spec with defaults); tested by modeling_asset_pack (save, list, get). No scene entity state.",
+      "evidence": [
+        "apps/studio-web/src/panels/ModelingPackExport.tsx",
+        "docs/evidence/modeling-packages-43ed69ac.json"
+      ]
     },
     "persistence": {
       "status": "pass",
