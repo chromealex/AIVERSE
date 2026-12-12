@@ -29,3 +29,11 @@
   preamble), `skills/workflow/aiverse-new-feature/SKILL.md`.
 - Evidence: `check_contracts.py` 0 errors; `catalog.py check` passed. Docs only, Mac quick gate not applicable.
 - Next: numeric-mode switch (audit + plan in thread "Сделать fixed point опциональным"), awaiting owner decision.
+
+## Addition: numeric mode in the build skill (stage commit `c30792309e9cef527d0e53cd789a8bf78bbfb674`)
+
+- Owner chose: build-time numeric mode per project, float by default. Owner asked to put the mode into the build
+  skill: `skills/workflow/aiverse-release-build/SKILL.md` step 3e (question, modes, `game.json`
+  `simulation.numericMode`, honest status: builds are still deterministic until `AIVERSE_NUMERIC_MODE` lands).
+- Evidence: `catalog.py check` passed. Docs only.
+- Next: Stage 1 core scalar + CMake option + aiversebuild plumbing; then update step 3e status.
