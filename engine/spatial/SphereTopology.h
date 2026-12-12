@@ -3,6 +3,7 @@
 #include "ExactIntegerMetric.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
@@ -39,6 +40,13 @@ public:
 };
 
 inline uint64_t sphereIsqrtU128(ExactU128 v) {   // floor(sqrt(v))
+    if (v.high == 0 && v.low < (uint64_t(1) << 52)) {
+        // Fast path: a double estimate, then exact integer correction, so the result is the same on every platform.
+        uint64_t r = uint64_t(std::sqrt(double(v.low)));
+        while (r * r > v.low) --r;
+        while ((r + 1) * (r + 1) <= v.low) ++r;
+        return r;
+    }
     uint64_t r = 0;
     for (int bit = 63; bit >= 0; --bit) {
         const uint64_t c = r | (uint64_t(1) << bit);
@@ -50,10 +58,11 @@ inline uint64_t sphereLength(int64_t x, int64_t y, int64_t z) {       // floor(|
     auto sq = [](int64_t a) { const uint64_t m = a < 0 ? uint64_t(-(a + 1)) + 1 : uint64_t(a); return exactMul64(m, m); };
     return sphereIsqrtU128(exactAdd(exactAdd(sq(x), sq(y)), sq(z)));
 }
-inline int64_t SphereCellTopology::stepChord(int a, int b) const {
-    const auto p = cellCentre(a), q = cellCentre(b);
+// floor of the exact chord between two Q16 centres
+inline int64_t sphereCentreChord(const std::array<int32_t, 3>& p, const std::array<int32_t, 3>& q) {
     return int64_t(sphereLength(int64_t(p[0]) - q[0], int64_t(p[1]) - q[1], int64_t(p[2]) - q[2]));
 }
+inline int64_t SphereCellTopology::stepChord(int a, int b) const { return sphereCentreChord(cellCentre(a), cellCentre(b)); }
 // Twice the planar area of triangle (a, b, c) of Q16 points, in Q32 units.
 inline uint64_t sphereTriangleArea2(const std::array<int32_t, 3>& a, const std::array<int32_t, 3>& b, const std::array<int32_t, 3>& c) {
     const int64_t ux = int64_t(b[0]) - a[0], uy = int64_t(b[1]) - a[1], uz = int64_t(b[2]) - a[2];
@@ -222,11 +231,21 @@ struct SphereSteps {
     std::vector<uint32_t> to;
     std::vector<uint32_t> cost;    // chord, Q16 raw
 };
+// Centres are computed once per cell (cellCentre can be costly, e.g. the cube-sphere's warped direction), so the
+// table equals stepChord for every step at a fraction of the cost.
 inline SphereSteps bakeSphereSteps(const SphereCellTopology& t) {
-    SphereSteps s;s.first.push_back(0);
-    for (int c = 0; c < t.cellCount(); ++c) {
+    const int cells = t.cellCount();
+    std::vector<std::array<int32_t, 3>> centre(static_cast<size_t>(cells));
+    for (int c = 0; c < cells; ++c) centre[size_t(c)] = t.cellCentre(c);
+    SphereSteps s;
+    s.first.reserve(size_t(cells) + 1);s.to.reserve(size_t(cells) * size_t(t.maxNeighbors()));s.cost.reserve(s.to.capacity());
+    s.first.push_back(0);
+    for (int c = 0; c < cells; ++c) {
         int nb[8];const int n = t.neighbors(c, nb);
-        for (int k = 0; k < n; ++k) { s.to.push_back(uint32_t(nb[k])); s.cost.push_back(uint32_t(t.stepChord(c, nb[k]))); }
+        for (int k = 0; k < n; ++k) {
+            s.to.push_back(uint32_t(nb[k]));
+            s.cost.push_back(uint32_t(sphereCentreChord(centre[size_t(c)], centre[size_t(nb[k])])));
+        }
         s.first.push_back(uint32_t(s.to.size()));
     }
     return s;
