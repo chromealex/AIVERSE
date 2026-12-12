@@ -5890,8 +5890,9 @@
         },
         {
           "id": "site-live-lists",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
+          "date": "2026-12-12",
           "title": "Сайт: живые списки из main",
           "titleEn": "Site: live lists from main",
           "text": "«В следующем релизе», роадмап и ход разработки подгружаются из main без перепубликации; остальной сайт публикуется автоматически при пуше в main.",
