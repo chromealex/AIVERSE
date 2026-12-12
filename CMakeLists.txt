@@ -944,7 +944,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp)
+add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_neural PUBLIC cxx_std_20)
 add_library(AIVERSE::neural ALIAS aiverse_neural)
@@ -966,6 +966,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_motion_test tests/neural/neural_motion_test.cpp)
     target_link_libraries(aiverse_neural_motion_test PRIVATE aiverse_neural_motion aiverse_zstd_dec)
     add_test(NAME neural_motion_test COMMAND aiverse_neural_motion_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # neural locomotion at an unseen speed
+    add_executable(aiverse_neural_image_test tests/neural/neural_image_test.cpp)
+    target_link_libraries(aiverse_neural_image_test PRIVATE aiverse_neural)
+    add_test(NAME neural_image_test COMMAND aiverse_neural_image_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # x2 upscaler vs bilinear on a held-out frame
 endif()
 
 # ---------------------------------------------------------------------------

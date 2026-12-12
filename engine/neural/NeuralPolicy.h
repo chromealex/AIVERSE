@@ -9,7 +9,7 @@
 //                       tools/neural/train_policy.py reads.
 //
 // The component knows nothing about what an observation means: game code (or a library) fills `observation` and
-// reads `action` / `choice`. Any genre uses the same pieces: bots trained on matches, steering, timing, animation
+// reads `action` / `choice`. The same pieces serve bots trained on matches, steering, timing, animation
 // selection.
 //
 // Numeric mode: in the deterministic mode the system runs models only through the integer path
