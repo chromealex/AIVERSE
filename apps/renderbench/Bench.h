@@ -1317,7 +1317,6 @@ struct Bench {
     // Step 6: the main model's textures a slice per call (walk), then its buffers and the renderer settings.
     bool initUpload(gfx::Device& d) {
         auto& st=*initState;
-        if(!textureBudgetDone){textureBudgetDone=true;applyTextureBudget();}
         if(!st.uploaded) {
             if(splashWarmUp&&!st.slices.step(d,*model,uint64_t(96)<<20))return false;   // ~96 MB of textures per frame
             if(!uploadModel(d,*model))throw std::runtime_error("model upload failed: "+d.lastError());

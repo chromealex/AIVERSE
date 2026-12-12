@@ -2,16 +2,16 @@
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
-## Current release: 3.2.0 released, 4.0.0 in preparation (2026-12-12)
+## Current release: 4.0.0 released, 4.1.0 in preparation (2026-12-12)
 
-- **3.2.0** is out (tag `v3.2.0`, GitHub release, site `releases.html`); **3.1.0** before it. Do not
+- **4.0.0** is out (tag `v4.0.0`, GitHub release, site `releases.html`); **3.2.0** before it. Do not
   change their entries in `docs/devlog/releases.json` and do not move the tags.
-- **The next release is 4.0.0.** Everything merged into `main` from now on goes into 4.0.0:
-  `next.version` in `docs/devlog/releases.json` is `4.0.0`. A flagship system that reaches
-  `main` gets `"release": "4.0.0"` in `docs/devlog/systems.json` (site: «появится в 4.0.0»).
+- **The next release is 4.1.0.** Everything merged into `main` from now on goes into 4.1.0:
+  `next.version` in `docs/devlog/releases.json` is `4.1.0`. A flagship system that reaches
+  `main` gets `"release": "4.1.0"` in `docs/devlog/systems.json` (site: «появится в 4.1.0»).
 - Do not bump `project(AIVERSE VERSION ...)` in `CMakeLists.txt` and do not tag or publish
   builds yourself: the integrator (MAIN agent) does it at release time (§8). Write in your
-  handoff what of your work should be mentioned in the 4.0.0 notes, including breaking changes
+  handoff what of your work should be mentioned in the 4.1.0 notes, including breaking changes
   (save/format changes, renamed paths or APIs).
 
 ## Ход разработки на сайте — обязательная запись (2026-11-21, указание пользователя)
@@ -154,13 +154,16 @@ themselves (`engine/platform/EngineDir.h`), so the unpacked folder runs anywhere
 1. Windows — build the HTML5 frontend in `apps/studio-web` with `npm install --no-audit --no-fund`
    and `npm run build`. From the repository root, configure the Windows x64 build with the Visual
    Studio 2022 generator used by the staged Studio launch check:
-   `cmake -S . -B build/.temp/windows -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_TOOLS=ON`.
+   `cmake -S . -B build/.temp/windows -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_PORTABLE_PATHS=ON`.
    For the mingw-w64 cross-build on Linux or macOS, use the Ninja generator with
    `-DCMAKE_TOOLCHAIN_FILE=<mingw toolchain> -DCMAKE_BUILD_TYPE=Release` in place of the Visual Studio generator and architecture.
    Build the Release configuration:
    `cmake --build build/.temp/windows --config Release --target aiverse_studio aiversemcp aiversebuild aiverse_headless aiverse_client assetpipe`.
    The Windows package contains `AiverseStudio.exe`, `WebView2Loader.dll` and the built `studio-web` assets.
-2. macOS — the Mac build (`build/mac`, BuildMac) of the same commit.
+2. macOS — the Mac build (`build/mac`, BuildMac) of the same commit, configured with `-DAIVERSE_PORTABLE_PATHS=ON`.
+   Package builds always use that option: it keeps the source tree, build tree and home folder out of the
+   binaries (no baked `AIVERSE_SOURCE_DIR` / `AIVERSE_TEMPLATES_DIR`, `-ffile-prefix-map` / `/d1trimfile` for
+   `__FILE__`), and `package_engine.py` refuses a build without it or with any such path left in `bin/`.
 3. `python3 tools/release/package_engine.py --platform windows|macos --bin <build dir>` → `build/dist/*.zip`.
 4. `python3 tools/release/publish_builds.py <zips>` — replaces the branch with one commit holding the newest
    5 versions per platform (force-push), so the repository does not grow with every build.
