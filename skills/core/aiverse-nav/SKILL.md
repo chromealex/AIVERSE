@@ -82,6 +82,10 @@ game rules (`movement.pathfinding`).
   `flowField` + `flowStep` / `flowFollow`, `lineWalk` great-circle line of sight, `smoothPath`, `sampleRoute`). GPU
   twin `GpuSphereNavigation.h`: searches are `GpuCellSearch` over the baked tables, `GpuSphereLines` line walks
   (one kernel per topology, `encodeCube` / `encodeGeodesic`, SPATIUM's shader cellFromDir inline).
+- Planet LOD and routes: `SphereNavigationLod.h` (`findPathLod` coarse route + fine corridor A*, fallback keeps
+  reachability; `flowFieldInCorridor`), incremental HPA* refresh after `setCellCost` / `setLinkEnabled`;
+  `SphereRoute.h` (`smoothRouteTurns` fillets, `sampleSmoothRoute`, `followSphereRoute`). GPU twins
+  `GpuSphereNavigationLod.h`, `GpuSphereRoute.h`.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,

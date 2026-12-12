@@ -2575,6 +2575,16 @@
           "titleEn": "Path search on planets",
           "text": "A*, HPA* и поля потоков на кубосфере и геодезической сфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
           "textEn": "A*, HPA* and flow fields on cube-sphere and geodesic cells without the game map grid, great-circle path smoothing, GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-planet-polish",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Планетная навигация: уровни детализации и плавные маршруты",
+          "titleEn": "Planet navigation: levels of detail and smooth routes",
+          "text": "Поиск по грубому уровню сферы с уточнением на мелком, обновление только изменённых кластеров, плавное движение по дугам большого круга с поворотами, всё с двойниками на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "Search on a coarse sphere level refined on the fine one, refresh of changed clusters only, smooth motion along great-circle arcs with turns, all with GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
         }
       ]
     },
@@ -5690,6 +5700,15 @@
           "titleEn": "Sandboxed Studio plugins with permissions",
           "text": "Плагины без полного доступа работают в изолированном фрейме и обращаются к проекту только в рамках принятых прав.",
           "textEn": "Plugins without full access run in an isolated frame and reach the project only within the accepted permissions.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-slots",
+          "status": "done",
+          "title": "Плагины Studio меняют встроенные окна",
+          "titleEn": "Studio plugins change built-in windows",
+          "text": "Разделы плагинов в Inspector, Hierarchy, Assets, Scene и строке состояния; обёртка, замена и скрытие встроенных частей и окон.",
+          "textEn": "Plugin sections in the Inspector, Hierarchy, Assets, Scene and status bar; wrap, replace and hide built-in parts and windows.",
           "date": "2026-12-12"
         },
         {
