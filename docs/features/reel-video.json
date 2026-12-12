@@ -55,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage V1 core implemented (MP4/MOV demux+mux, built-in Motion-JPEG/PCM codec, codec registry, media clock, CPU VideoFrameReader, color conversion with GPU twin). Video textures (V2), platform codecs (V3), clip recording (V4) and instant replay (V5) are pending.",
+      "note": "V1 core and V2a playback runtime (VideoPlayer, VideoTexture, sound voice, ECS VideoSystem, screen binding, MCP, skill) implemented. Studio panel and client wiring (V2b), platform codecs (V3), recording (V4), instant replay (V5) pending.",
       "evidence": []
     },
     "architecture": {
@@ -71,14 +71,20 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/visuals/aiverse-video documents the headers, components, MCP ops and rules; skills audit --strict and catalog check pass.",
+      "evidence": [
+        "skills/visuals/aiverse-video/SKILL.md",
+        "docs/evidence/reel-video-v2a-linux.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "video_codecs, video_info, video_frame registered in aiversemcp (audit_registry --feature-manifest) and exercised end to end by tests/video/video_ops.py (info of a REEL clip, PNG at a time, refusals, unsupported H.264 reported).",
+      "evidence": [
+        "docs/evidence/reel-video-v2a-linux.json",
+        "tests/video/video_ops.py"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -92,8 +98,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "VideoSource/VideoPlayback Archive round trip and PersistentEcs registration tested (video_player); scene save/reopen through the editor comes with the Studio panel in V2b.",
+      "evidence": [
+        "docs/evidence/reel-video-v2a-linux.json"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -134,14 +142,18 @@
         "docs/evidence/reel-video-v1-linux.json",
         "tests/video/video_core_test.cpp",
         "tests/video/video_ffmpeg_interop.py",
-        "tests/render/compute_gpu_video_fixture.h"
+        "tests/render/compute_gpu_video_fixture.h",
+        "docs/evidence/reel-video-v2a-linux.json",
+        "tests/video/video_player_test.cpp",
+        "tests/video/video_ops.py"
       ]
     },
     "handoff": {
       "status": "not_run",
       "note": "Stage handoffs: initial, V1.",
       "evidence": [
-        "docs/agent-handoffs/reel-video-v1.md"
+        "docs/agent-handoffs/reel-video-v1.md",
+        "docs/agent-handoffs/reel-video-v2a.md"
       ]
     },
     "documentation": {
@@ -170,6 +182,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/reel-video-v1-linux.json"
+    "docs/evidence/reel-video-v1-linux.json",
+    "docs/evidence/reel-video-v2a-linux.json"
   ]
 }
