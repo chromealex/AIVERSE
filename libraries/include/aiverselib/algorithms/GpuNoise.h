@@ -1,6 +1,7 @@
 #pragma once
 #include "Noise.h"
 #include "NoiseBatch.h"
+#include "engine/core/GpuInt64.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include "engine/spatial/GpuFixedPoint.h"
 #include <cstring>
@@ -152,28 +153,8 @@ inline std::vector<GpuNoiseResult> gpuNoiseDecode(std::span<const int64_t> raw){
 namespace gpu_noise_detail {
 // 64-bit helpers on top of SPATIUM's fixed-point helpers (xAdd, xSub, xNeg,
 // xNegative, xLt, mul32, xDivMod). All values are two's complement uvec2.
+// Generic int64 helpers live in engine/core/GpuInt64.h (shared with the map generator noise twin).
 inline constexpr char kInt64[]=R"S(
-uvec2 L(int v){return uvec2(uint(v),v<0?0xffffffffu:0u);}
-uvec2 LU(uint v){return uvec2(v,0u);}
-uvec2 lMul(uvec2 a,uvec2 b){uvec2 q=mul32(a.x,b.x);return uvec2(q.x,q.y+a.x*b.y+a.y*b.x);}
-uvec2 lXor(uvec2 a,uvec2 b){return uvec2(a.x^b.x,a.y^b.y);}
-bool lEq(uvec2 a,uvec2 b){return a.x==b.x&&a.y==b.y;}
-uvec2 lShr(uvec2 a,uint k){
-    if(k==0u)return a;
-    if(k>=32u)return uvec2(a.y>>(k-32u),0u);
-    return uvec2((a.x>>k)|(a.y<<(32u-k)),a.y>>k);
-}
-uvec2 lAsr(uvec2 a,uint k){
-    if(k==0u)return a;
-    uint s=xNegative(a)?0xffffffffu:0u;
-    if(k>=32u){uint m=k-32u;return uvec2(m==0u?a.y:((a.y>>m)|(s<<(32u-m))),s);}
-    return uvec2((a.x>>k)|(a.y<<(32u-k)),(a.y>>k)|(s<<(32u-k)));
-}
-uvec2 lMask(uint k){return k>=32u?uvec2(0xffffffffu,(1u<<(k-32u))-1u):uvec2((1u<<k)-1u,0u);}
-// C++ a / 2^k (truncation toward zero), 0 < k <= 32.
-uvec2 lDivP2(uvec2 a,uint k){if(xNegative(a))a=xAdd(a,lMask(k));return lAsr(a,k);}
-uvec2 lDiv(uvec2 a,uvec2 b){uvec2 q=uvec2(0u,0u),r=uvec2(0u,0u);xDivMod(a,b,q,r);return q;}
-uvec2 lMod(uvec2 a,uvec2 b){uvec2 q=uvec2(0u,0u),r=uvec2(0u,0u);xDivMod(a,b,q,r);return r;}
 uvec2 randomMix(uvec2 x){
     x=lMul(lXor(x,lShr(x,30u)),uvec2(0x1ce4e5b9u,0xbf58476du));
     x=lMul(lXor(x,lShr(x,27u)),uvec2(0x133111ebu,0x94d049bbu));
@@ -509,7 +490,7 @@ inline constexpr char kBody[]=R"S(
 )S";
 
 inline std::string source(bool metal,int dims){
-    const std::string decl=std::string("#define NDIM ")+std::to_string(dims)+"\n"+spatial::kGpuFixedFunctions+kInt64+kNoise;
+    const std::string decl=std::string("#define NDIM ")+std::to_string(dims)+"\n"+spatial::kGpuFixedFunctions+kGpuInt64Functions+kInt64+kNoise;
     return spatial::gpuKernelSource(metal,{{"uvec2","pts"},{"uvec2","res",false}},
         "uvec4 info; uvec4 seed; ivec4 period; uvec4 carrier; uvec4 carrierLimit; uvec4 displacement; uvec4 displacementLimit; ivec4 warp;",
         decl,kBody);
