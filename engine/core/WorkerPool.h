@@ -13,7 +13,7 @@
 // first worker exception is rethrown on the caller after all lanes join. A nested call from inside a task of the same
 // pool runs inline (re-locking the submission mutex would deadlock). If a worker thread cannot be created (e.g.
 // WebAssembly without pthreads) the pool keeps the lanes that started; results stay identical.
-// GPU-TWIN: exempt — scheduling (control), not a computational algorithm.
+// No GPU twin (outside the GPU-twin rule): scheduling (control), not a computational algorithm.
 #pragma once
 #include <algorithm>
 #include <atomic>
