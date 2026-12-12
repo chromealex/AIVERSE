@@ -175,6 +175,16 @@ struct ContentProgress {
 ContentProgress contentProgress();             // also drives downloads
 void pollContent();                            // drives downloads; called once per frame by the platform loop
 void setContentSources(const std::vector<std::string>& urls);
+// Protected build (aiversebuild --protect / game.json "protection", docs/protected-build.md): whether the
+// mounted content is encrypted, whether its key comes from a key server, and why activation failed.
+// A game shows `error` to the player instead of a generic "content missing" message.
+struct ProtectionStatus {
+    bool encrypted = false;   // the mounted content.rpak is encrypted
+    bool online = false;      // key source "server" (activation on first run)
+    bool unlocked = false;    // a key is available for the content
+    std::string error;        // activation failure, empty otherwise
+};
+ProtectionStatus protectionStatus();
 // Writable per-user directory (settings, saved replays).
 std::string userDataDir();
 // Makes recent writes to userDataDir() durable. Native platforms write through (no-op); the web

@@ -159,7 +159,11 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         }
         std::string text;
         try {
-            if (!platform::readContentFile("game.json", text)) throw std::runtime_error("game.json not found in content");
+            if (!platform::readContentFile("game.json", text)) {
+                // Protected build whose key server could not activate it: say so instead of "missing".
+                const platform::ProtectionStatus protection = platform::protectionStatus();
+                throw std::runtime_error(!protection.error.empty() ? protection.error : "game.json not found in content");
+            }
             manifest_ = Json::parse(text);
             edgeScroll_ = render::CameraEdgeScroll::fromManifest(manifest_);
             cursors_.load(manifest_["cursors"]);

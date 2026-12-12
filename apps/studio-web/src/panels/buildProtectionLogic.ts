@@ -1,0 +1,89 @@
+/** Pure helpers of the Build panel's Protection card (tested without React). docs/protected-build.md */
+import type { StudioProtection } from '../types';
+
+export type ProtectionMode = 'off' | 'basic' | 'strengthened';
+
+/** game.json "protection" with the build tool's defaults filled in. */
+export function protectionSettings(raw: Partial<StudioProtection> | null | undefined): StudioProtection {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  return {
+    encryptAssets: p.encryptAssets === true,
+    stripSymbols: p.stripSymbols !== false,
+    keySource: p.keySource === 'server' ? 'server' : 'derived',
+    keyServer: typeof p.keyServer === 'string' ? p.keyServer : '',
+    offlineAfterActivation: p.offlineAfterActivation !== false,
+  };
+}
+
+export function protectionMode(p: StudioProtection): ProtectionMode {
+  if (!p.encryptAssets) return 'off';
+  return p.keySource === 'server' ? 'strengthened' : 'basic';
+}
+
+/** Fields a mode sets; the rest (strip, key server, offline start) stay as the user left them. */
+export function modeChanges(mode: ProtectionMode): Partial<StudioProtection> {
+  if (mode === 'off') return { encryptAssets: false };
+  return { encryptAssets: true, keySource: mode === 'strengthened' ? 'server' : 'derived' };
+}
+
+/** Same rule as the build tool (engine/pack/ProtectedKey.cpp validKeyServerUrl). */
+export function validKeyServer(url: string): boolean {
+  if (url.length > 2048 || /[\s"'\\<>\u007f-\uffff]/.test(url) || /[\u0000-\u001f]/.test(url)) return false;
+  if (url.startsWith('https://')) return url.length > 8 && url[8] !== '/';
+  return /^http:\/\/(localhost|127\.0\.0\.1)(?=$|[:/])/.test(url);
+}
+
+export type ModeInfo = { label: string; summary: string; does: string; outcome: string; cost: string };
+
+export const MODES: Record<ProtectionMode, ModeInfo> = {
+  off: {
+    label: 'Off',
+    summary: 'Ordinary build',
+    does: 'Content is packed as usual and code symbols stay readable.',
+    outcome: 'Any .rpak tool, or an AI agent, can unpack the assets and copy the game.',
+    cost: 'None. Use it for development and internal tests.',
+  },
+  basic: {
+    label: 'Basic · offline key',
+    summary: 'Encrypted content, key hidden in the game',
+    does: 'Every file in the content pack is encrypted (XChaCha20-Poly1305) and decrypted in memory when it loads. ' +
+      'A new key is generated for each build and hidden in the game binary.',
+    outcome: 'Generic unpackers and AI-assisted extraction get nothing usable; tampered files are rejected. ' +
+      'A determined reverse engineer can still dig the key out of the binary.',
+    cost: '16 bytes per file and a negligible load-time cost. Works fully offline.',
+  },
+  strengthened: {
+    label: 'Strengthened · online key',
+    summary: 'Encrypted content, key only on your server',
+    does: 'Content is encrypted and the key is not in the game at all. On its first launch on a device the game ' +
+      'activates with your key server and then, if allowed, starts offline from a per-device activation.',
+    outcome: 'A copied build does not start without your server, and you can revoke a leaked build on the server. ' +
+      'Neither the game nor the server data alone opens the content.',
+    cost: 'The first launch on each device needs the internet and a key server you run. Each build writes its ' +
+      'activation record to Builds/protected-keys/ for upload (reference server: tools/protected_build/key_server.py). ' +
+      'Not available for Web yet.',
+  },
+};
+
+export const STRIP_INFO = 'Hides internal function names and strips the symbol table of Release binaries ' +
+  '(Web: the WebAssembly name section). The code is harder to read; behaviour does not change. ' +
+  'Deep control-flow obfuscation is not available yet.';
+
+/** Warnings for the selected platform and configuration. */
+export function protectionNotes(p: StudioProtection, target: string, config: string): string[] {
+  const notes: string[] = [];
+  const mode = protectionMode(p);
+  if (mode === 'off') return notes;
+  if (config === 'Debug') notes.push('Debug builds are never protected (MARKUP, LivePatch and Agent Bridge stay available). Choose Release to build protected.');
+  if (mode === 'strengthened' && target === 'web') notes.push('Web builds cannot use the online key yet: the Web build will stop. Use Basic for Web.');
+  if (mode === 'strengthened' && !validKeyServer(p.keyServer)) notes.push('Enter the key server address: https://… (plain http only for localhost testing).');
+  return notes;
+}
+
+/** Only the fields that differ from the saved settings. */
+export function protectionDiff(saved: StudioProtection, draft: StudioProtection): Partial<StudioProtection> {
+  const out: Partial<StudioProtection> = {};
+  for (const key of Object.keys(draft) as (keyof StudioProtection)[])
+    if (draft[key] !== saved[key]) (out as Record<string, unknown>)[key] = draft[key];
+  return out;
+}

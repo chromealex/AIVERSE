@@ -690,12 +690,34 @@ set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPI
 target_include_directories(aiverse_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+if(WIN32)
+    target_link_libraries(aiverse_pack PRIVATE bcrypt)   # PackCrypto: BCryptGenRandom
+endif()
 # Protected build (docs/protected-build.md): aiversebuild passes the build's scrambled resource key
 # as a comma-separated byte list; the runtime reconstructs it in ProtectedKey.cpp. Empty = ordinary
 # build (no encryption, protectedBuildKey() returns null).
 set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Scrambled per-build resource key (byte list), set by aiversebuild --protect")
 if(AIVERSE_PROTECTED_KEY)
     target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}")
+endif()
+# Online ("server") key source, Stage 4: AIVERSE_PROTECTED_KEY then holds the scrambled build secret, and
+# the runtime fetches the build's grant from the key server before mounting the pack (ProtectedKey.cpp).
+# All byte lists; empty = not a server-key build.
+set(AIVERSE_PROTECT_SERVER_URL "" CACHE STRING "Protected build: key server URL (byte list), set by aiversebuild")
+set(AIVERSE_PROTECT_BUILD_ID "" CACHE STRING "Protected build: 16-byte build id (byte list)")
+set(AIVERSE_PROTECT_KCV "" CACHE STRING "Protected build: 8-byte key check value (byte list)")
+set(AIVERSE_PROTECT_CACHE "" CACHE STRING "Protected build: keep the server grant on the device (1/0)")
+if(AIVERSE_PROTECT_SERVER_URL)
+    if(NOT AIVERSE_PROTECTED_KEY OR NOT AIVERSE_PROTECT_BUILD_ID OR NOT AIVERSE_PROTECT_KCV)
+        message(FATAL_ERROR "AIVERSE_PROTECT_SERVER_URL needs AIVERSE_PROTECTED_KEY, AIVERSE_PROTECT_BUILD_ID and AIVERSE_PROTECT_KCV")
+    endif()
+    target_compile_definitions(aiverse_pack PRIVATE
+        "AIVERSE_PROTECT_SERVER_URL=${AIVERSE_PROTECT_SERVER_URL}"
+        "AIVERSE_PROTECT_BUILD_ID=${AIVERSE_PROTECT_BUILD_ID}"
+        "AIVERSE_PROTECT_KCV=${AIVERSE_PROTECT_KCV}")
+    if(NOT AIVERSE_PROTECT_CACHE STREQUAL "")
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_CACHE=${AIVERSE_PROTECT_CACHE}")
+    endif()
 endif()
 find_package(Threads)
 if(Threads_FOUND)

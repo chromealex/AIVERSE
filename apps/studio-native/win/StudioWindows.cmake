@@ -85,7 +85,7 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME studio_win_device_overlay COMMAND aiverse_studio_win_device_overlay_tests)
     set_tests_properties(studio_win_device_overlay PROPERTIES LABELS "EDITOR")
     # Play / Stop / Play of the in-process game on a fake device (StudioGameSurface + the real HostedClient).
-    add_executable(aiverse_studio_game_surface_tests tests/StudioGameSurfaceTests.cpp StudioGameSurface.cpp ../fps/client.cpp
+    add_executable(aiverse_studio_game_surface_tests tests/StudioGameSurfaceTests.cpp StudioGameSurface.cpp ../actor/client.cpp
         $<TARGET_OBJECTS:aiverse_runtime>)
     target_include_directories(aiverse_studio_game_surface_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_compile_definitions(aiverse_studio_game_surface_tests PRIVATE AIVERSE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" _WIN32_WINNT=0x0A00)

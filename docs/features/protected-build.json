@@ -16,7 +16,21 @@
     "tools/aiversebuild/main.cpp",
     "tests/tests_content.cpp",
     "CMakeLists.txt",
-    "skills/workflow/aiverse-release-build/SKILL.md"
+    "skills/workflow/aiverse-release-build/SKILL.md",
+    "engine/platform/ProtectedContent.h",
+    "engine/platform/Platform.h",
+    "apps/client/GameClient.cpp",
+    "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/src/panels/BuildProtection.tsx",
+    "apps/studio-web/src/panels/buildProtectionLogic.ts",
+    "apps/studio-web/src/panels/BuildPanel.tsx",
+    "apps/studio-web/src/panels/BuildPanel.css",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/buildProtection.test.mjs",
+    "apps/studio-web/package.json",
+    "tools/protected_build/key_server.py",
+    "docs/protected-build.md"
   ],
   "traits": {
     "editable": false,
@@ -147,9 +161,17 @@
     "skills": [
       "aiverse-release-build"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "build_start",
+      "set_manifest"
+    ],
+    "studio_panels": [
+      "build"
+    ],
+    "studio_methods": [
+      "studio.buildProtection",
+      "studio.buildInfo"
+    ]
   },
   "test_reports": []
 }
