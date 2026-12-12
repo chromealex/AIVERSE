@@ -1,6 +1,6 @@
 # Motion Director — stage G2 handoff (2026-12-12)
 
-Branch `claude/project-thread-jxw6nw`. Code SHA and evidence: see the commit that adds this handoff and
+Branch `claude/project-thread-jxw6nw`, code commit 8c0bed3c, tested on the tree merged with main at b96207c135:
 `docs/evidence/motion-director-g2-merged-linux.json`. Flag `AIVERSE_MOTION_DIRECTOR` still gates nothing new: G2 is
 header-only library code plus a test, so main behaviour is unchanged.
 

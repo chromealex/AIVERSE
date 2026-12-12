@@ -37,12 +37,12 @@
       "note": "Header-only MotionWeave extension under engine/animation/director; float presentation data, no simulation state; curve formulas shared with FixedCurves through CurveKernels (no second copy); genre-free and numeric-mode guards pass.",
       "evidence": [
         "docs/agents/motionweave.md",
-        "docs/evidence/motion-director-g1-merged-linux.json"
+        "docs/evidence/motion-director-g2-merged-linux.json"
       ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Public headers MotionSequence.h, MotionPath.h, MotionProvider.h, StubMotionProvider.h exist and are tested; native bake/retarget entry points come in G3.",
       "evidence": []
     },
     "skill": {
@@ -69,7 +69,7 @@
       "status": "pass",
       "note": "*.motion.json parse/serialize round trip is byte-stable and keeps every track; validation reports bad values with JSON paths.",
       "evidence": [
-        "docs/evidence/motion-director-g1-merged-linux.json",
+        "docs/evidence/motion-director-g2-merged-linux.json",
         "tests/animation/motion_director_core.cpp"
       ]
     },
@@ -97,7 +97,7 @@
       "status": "pass",
       "note": "The only simulation-side change is FixedCurves.h delegating to CurveKernels.h; the headless test pins its fixed-point results bit for bit against the previous formulas. Motion Director itself adds no simulation state.",
       "evidence": [
-        "docs/evidence/motion-director-g1-merged-linux.json"
+        "docs/evidence/motion-director-g2-merged-linux.json"
       ]
     },
     "examples": {
@@ -107,9 +107,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "animation_motion_director_core (pinned FixedCurves bit hash, path arc length, track sampling, validation, JSON) plus numeric/genre/contract guards on Linux.",
+      "note": "animation_motion_director_core (pinned FixedCurves bit hash, path, sampling, validation, JSON) and animation_motion_director_stub (provider registry, stub provider on the procedural humanoid) plus numeric/genre/contract guards on Linux.",
       "evidence": [
-        "docs/evidence/motion-director-g1-merged-linux.json"
+        "docs/evidence/motion-director-g2-merged-linux.json"
       ]
     },
     "handoff": {
@@ -138,6 +138,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/motion-director-g1-merged-linux.json"
+    "docs/evidence/motion-director-g2-merged-linux.json"
   ]
 }
