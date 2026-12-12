@@ -50,3 +50,16 @@ compute runner parity.
   liqua_box3d 3/3 passed. Save 21.8 KB mid-run, 20 ticks identical checksums after load. Float-mode syntax check of
   LiquaEcs.h passed. Metal / Android NOT RUN.
 - Next: F6 rendering (screen-space liquid surface, spray via SpectraFX, NEREID hand-over), then F7 Studio/MCP/skill.
+
+## F6: surface rendering, NEREID hand-over (stage commit cad7ff68)
+- engine/fluid/LiquaRender.{h,cpp}, LiquaShaders.h (target aiverse_fluid_render), LiquaNereid.h, Liqua.h drainIf;
+  tests/fluid/liqua_render_fixture.h + liqua_render_vulkan.cpp / liqua_render_gles.cpp / liqua_render_metal.mm,
+  liqua_nereid_test.cpp; frames docs/evidence/liqua-f6-vulkan-{water,mud,lava}.png, liqua-f6-gles-lava.png.
+- Tests (Linux x86_64 GCC Release): liqua_render_vulkan (lavapipe) PASS and liqua_render_gles (llvmpipe,
+  EGL_PLATFORM=surfaceless) PASS: 4500 particles per case, coverage water 0.121 / mud 0.158 / lava 0.161, speckle
+  <= 0.012, water mean rgb 54 84 117, mud 102 72 48, lava 13.3k glowing px; Vulkan vs GLES mean abs difference
+  0.0006/255. liqua_nereid PASS (248 of 384 handed over in 60 ticks, 31.0 L, 20 ticks identical after load).
+  liqua_cpu and liqua_ecs re-run PASS. check_twin_catalog OK, check_numeric_mode ok, check_contracts 0 errors,
+  float-mode syntax check of LiquaNereid.h + LiquaRender.h passed. liqua_render_metal / Android NOT RUN.
+- Not done in F6: spray/foam emission into SpectraFX, occlusion by scene depth, Renderer3D hook (moved to F7).
+- Next: F7 Studio panel, MCP ops, skill aiverse-liqua, examples (vessel, fountain, lava, mud), web demo.
