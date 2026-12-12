@@ -189,6 +189,9 @@ elseif(AIVERSE_PLATFORM STREQUAL "linux" AND EXISTS "${AIVERSE_STUDIO_WEB_DIST}/
 endif()
 option(AIVERSE_BUILD_STUDIO_HTML5 "Build the HTML5 Studio desktop editor" ${_aiverse_studio_default})
 option(AIVERSE_BUILD_EDITOR "Build the legacy ImGui map editor for migration checks" OFF)
+# Motion Director guided animation (sequencer, target points, root paths, motion providers). Ships in 4.1.0; OFF keeps
+# the editor operations and the Studio panel out of the build, so 4.0.0 behaviour is unchanged.
+option(AIVERSE_MOTION_DIRECTOR "Enable the Motion Director guided-animation editor surfaces (4.1.0 preview)" OFF)
 if(APPLE AND AIVERSE_BUILD_STUDIO_HTML5)
     enable_language(OBJCXX)
 endif()
@@ -1143,6 +1146,11 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_generic_retarget_tests tests/animation/generic_retarget.cpp)
     target_link_libraries(aiverse_generic_retarget_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_generic_retarget COMMAND aiverse_generic_retarget_tests)
+    # Motion Director (guided animation, release 4.1.0): the core document/path library is header-only and always
+    # tested; editor and Studio surfaces stay behind AIVERSE_MOTION_DIRECTOR.
+    add_executable(aiverse_motion_director_core_tests tests/animation/motion_director_core.cpp)
+    target_link_libraries(aiverse_motion_director_core_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
+    add_test(NAME animation_motion_director_core COMMAND aiverse_motion_director_core_tests)
 endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_animation_montage_tests tests/animation/montage.cpp)

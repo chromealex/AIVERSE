@@ -2215,6 +2215,15 @@
           "titleEn": "The MotionWeave locomotion review tool checks that metrics.json opened",
           "text": "aiverse_motionweave_locomotion_review не проверял результат fopen для metrics.json и передавал нулевой FILE* в fprintf и fclose. Теперь инструмент пишет ошибку в stderr и завершается с кодом 1.",
           "textEn": "aiverse_motionweave_locomotion_review did not check the fopen result for metrics.json and passed a null FILE* to fprintf and fclose. The tool now prints an error to stderr and exits with code 1."
+        },
+        {
+          "id": "motion-director",
+          "status": "in-progress",
+          "target": null,
+          "title": "Управляемая анимация: таймлайн, целевые точки, траектории",
+          "titleEn": "Guided animation: timeline, target points, root paths",
+          "text": "Редактор движений для релиза 4.1.0: дорожки таймлайна, целевые точки для рук и ног, сплайн-траектория корня, ключевые позы, ретаргет на скелет проекта и интерфейс провайдера движения, к которому позже подключится генеративная модель. Готовы документ последовательности и траектория с параметризацией по длине дуги.",
+          "textEn": "A motion editor for release 4.1.0: timeline tracks, target points for hands and feet, a spline root path, key poses, retargeting to the project skeleton and a motion provider interface that a generative model will plug into later. The sequence document and the arc-length parameterised root path are done."
         }
       ],
       "taglineEn": "Character animation",
