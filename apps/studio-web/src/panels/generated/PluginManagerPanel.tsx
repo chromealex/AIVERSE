@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ownerPartChanges } from '../../contributions';
 import { AppWindow, ArrowLeft, Download, ExternalLink, Power, PowerOff, Puzzle, RefreshCw, Search,
   ShieldAlert, ShieldOff, Trash2 } from 'lucide-react';
 import { invoke, nativeConnected } from '../../bridge';
@@ -146,8 +147,7 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
         {!current && <div className="pm-placeholder"><StudioEmptyState icon={<Puzzle size={22}/>} title={t('Select a plugin')}
           description={t('Its description, screenshots, versions and requirements open here.')}/></div>}
       </div>}
-      {s?.source && <small>{t('Source')}: {s.source} · {s.target}{s.signature === 'signed' ? ' · ' + t('Signed catalog')
-        : s.signature === 'invalid' ? ' · ' + t('Catalog signature does not match') : s.signing && s.signature === 'unsigned' ? ' · ' + t('Unsigned catalog') : ''}</small>}
+      {s?.source && <small>{t('Source')}: {s.source} · {s.target}</small>}
     </div>
   </StudioPanel>;
 }
@@ -178,7 +178,7 @@ function PluginPage({ runtime, plugin: p, state: s, locale, theme, busy, progres
           {p.kind && <span>{t(kindLabel(p))}</span>}
           {p.trust && <span>{t(p.trust === 'trusted' ? 'Full access' : 'Sandboxed')}</span>}
           {!p.listed && <span>{t('Not in the catalog')}</span>}
-          {p.author && <span>{t('Author')}: {p.authorName && p.authorName !== p.author ? p.authorName + ' (' + p.author + ')' : p.author}{p.verified ? ' · ' + t('Verified author') : ''}</span>}
+          {p.author && <span>{t('Author')}: {p.authorName && p.authorName !== p.author ? p.authorName + ' (' + p.author + ')' : p.author}{p.verified ? ' · ' + t('Verified author') : ''}{p.signed ? ' · ' + t('Signed by the author') : ''}</span>}
         </div>
         <div className="pm-row">
           {p.repository && <a className="pm-link" href={p.repository} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{t('Website')}</a>}
@@ -197,6 +197,7 @@ function PluginPage({ runtime, plugin: p, state: s, locale, theme, busy, progres
       <ShieldAlert size={14}/> {t('This plugin runs inside Studio and can change any window, project and file your user account can reach. Install it only if you trust its author.')}
       {' '}{p.verified ? t('Author') + ': ' + (p.authorName || p.author) + ' · ' + t('Verified author') + '.'
         : t('The author is not verified.')}
+      {s.signing && !p.signed && ' ' + t('This build is not signed by its author, so Studio will refuse to install it with full access.')}
       <div className="pm-row pm-confirm">
         <StudioButton onClick={() => onConsent(false)}>{t('Cancel')}</StudioButton>
         <StudioButton variant="primary" onClick={() => onRun('install', p.id)}>{t('Install anyway')}</StudioButton>
@@ -294,9 +295,15 @@ function windowList(p: StudioCatalogPlugin, s: Status, locale: StudioLocale) {
   const own = s.windows.filter(w => w.plugin === p.id).map(w => w.titles?.[locale] || w.title);
   const extended = (p.extends ?? []).filter((id): id is PanelId => id in STUDIO_PANEL_TITLES).map(id => STUDIO_PANEL_TITLES[id]);
   const window = tr(locale, 'Window');
+  // Built-in windows a running plugin replaced or wrapped (studio.parts), named as in the Window menu.
+  const changed = ownerPartChanges(p.id).filter(c => c.part.startsWith('window.') && c.change !== 'hide');
+  const name = (part: string) => STUDIO_PANEL_TITLES[part.slice('window.'.length) as PanelId] ?? part;
+  const replaced = changed.filter(c => c.change === 'replace').map(c => name(c.part));
+  const wrapped = changed.filter(c => c.change === 'wrap').map(c => name(c.part));
   const parts = [
     ...own.map(title => window + ' → ' + title),
-    ...(extended.length ? [(locale === 'ru' ? 'Дополняет: ' : 'Extends: ') + extended.join(', ')] : []),
+    ...(replaced.length ? [(locale === 'ru' ? 'Заменяет: ' : 'Replaces: ') + replaced.join(', ')] : []),
+    ...([...extended, ...wrapped].length ? [(locale === 'ru' ? 'Дополняет: ' : 'Extends: ') + [...new Set([...extended, ...wrapped])].join(', ')] : []),
   ];
   return parts.length ? <span className="pm-windows"><AppWindow size={13}/>{parts.join(' · ')}</span> : '—';
 }

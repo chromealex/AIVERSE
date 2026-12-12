@@ -32,12 +32,17 @@ public:
     // its format header recorded: a float build then reads Real fields of a deterministic save from Q47.16 raw
     // values. Fixed fields are always Q47.16 raw; a deterministic build refuses float data in its format reader.
     NumericMode numericMode = kNumericMode;
+    // Optional write-side trace (LivePatch component edits): the width of every primitive written, in order.
+    // block() cannot be traced and sets traceBlocked. Never part of the bytes or the hash.
+    std::vector<uint8_t>* trace = nullptr;
+    bool traceBlocked = false;
     bool writing() const { return out_ != nullptr || hash_ != nullptr; }
     bool ok() const { return ok_; }
     void fail() { ok_ = false; }
     size_t remaining() const { return in_ ? in_->size() - pos_ : 0; }
 
     void bytes(uint64_t& v, int n) {
+        if (trace && writing()) trace->push_back(uint8_t(n));
         if (out_) { for (int i = 0; i < n; ++i) out_->push_back(char((v >> (8 * i)) & 0xFF)); return; }
         if (hash_) { for(int i=0;i<n;++i) {uint8_t b=uint8_t(v>>(8*i));hash_->bytes(&b,1);} return; }
         if (!ok_ || size_t(n) > remaining()) { ok_ = false; v = 0; return; }
@@ -48,6 +53,7 @@ public:
     // Transfer a bounded versioned ECS payload without re-encoding each byte.
     void block(void* data,size_t n) {
         if(!ok_ || !n)return;
+        if(trace && writing())traceBlocked=true;
         if(out_){out_->append(static_cast<const char*>(data),n);return;}
         if(hash_){hash_->bytes(data,n);return;}
         if(n>remaining()){ok_=false;return;}

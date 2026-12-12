@@ -371,9 +371,12 @@ add_library(aiverse_engine STATIC
     engine/data/JsonCompose.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
+    engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp)
 target_include_directories(aiverse_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# Replay build id (engine/sim/Replay.h): float replays only play on the build that recorded them.
+set_source_files_properties(engine/sim/Replay.cpp PROPERTIES COMPILE_DEFINITIONS "AIVERSE_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 # PHYSIS nature simulation installs itself from a map "physis" block in
 # Simulation::setup for every game module (engine/physis/PhysisAutoInstall.cpp).
 # OFF drops it from the link; maps with a "physis" block then run without it.
@@ -810,6 +813,8 @@ add_library(aiverse_net STATIC
     engine/net/WebSocket.cpp
     engine/net/Protocol.cpp
     engine/net/Rollback.cpp
+    engine/net/lockstep/Desync.cpp
+    engine/net/lockstep/MatchRecord.cpp
     engine/net/NetClient.cpp
     # secure battle transport + hosted battles (agent-net-mobile, docs/battle-net.md)
     engine/net/Crypto.cpp
@@ -830,6 +835,12 @@ if(WIN32)
 elseif(EMSCRIPTEN)
     target_link_options(aiverse_net PUBLIC -lwebsocket.js)
 endif()
+
+# Lockstep multiplayer module (engine/net/lockstep/Lockstep.h, docs/lockstep.md): session, client, replays and
+# desync diagnosis live in aiverse_net; the room server in aiverse_net_server when it is built.
+add_library(aiverse_lockstep INTERFACE)
+target_link_libraries(aiverse_lockstep INTERFACE aiverse_net)
+add_library(AIVERSE::lockstep ALIAS aiverse_lockstep)
 
 # Replica: generic server-authoritative replication (agent-replica, docs/replica.md). No game, physics or genre deps.
 add_library(aiverse_net_replica STATIC
@@ -860,6 +871,7 @@ add_library(aiverse_net_server STATIC
     engine/net/server/ServerReserved.cpp
     engine/net/server/ServerExtension.cpp)
 target_link_libraries(aiverse_net_server PUBLIC aiverse_net)
+target_link_libraries(aiverse_lockstep INTERFACE aiverse_net_server)   # lockstep module: the room server too
 # Game data on the network side: match loading like the game (tile maps) and the server's verdict
 # (re-simulating a match nobody settled). Server, bot client and net tests share it.
 # Not part of the game client: exported source trees (aiversebuild iOS / Android / web) don't ship apps/server.
@@ -2396,6 +2408,8 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/HumanCreatorOps.cpp)   # human_* ops (VIVID Human Creator)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingModuleOps.cpp) # building_module_* (runtime functional modules)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/LockstepOps.cpp)       # lockstep_* (engine/net/lockstep)
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_net)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_models)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_bake)
@@ -2632,7 +2646,7 @@ endif()
 
 if(AIVERSE_BUILD_HEADLESS)
     add_executable(aiverse_headless apps/headless/main.cpp)
-    target_link_libraries(aiverse_headless PRIVATE aiverse_game)
+    target_link_libraries(aiverse_headless PRIVATE aiverse_game aiverse_net)   # aiverse_net: lockstep desync reports
     if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
         add_executable(aiverse_community_llm_host
             apps/headless/CommunityLlmHost.cpp
@@ -3082,7 +3096,7 @@ endif()
 target_sources(aiverse_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(aiverse_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(aiverse_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
-    engine/game/GameplayActions.cpp
+    engine/game/GameplayActions.cpp engine/game/NativeLua.cpp
     engine/game/ScriptStd.cpp engine/game/ScriptIeee.cpp)
 if(NOT MSVC)
     # one IEEE operation per binding: never contract into FMA (ScriptIeee.cpp)
@@ -6841,6 +6855,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/simulation_budget_mcp_test.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(simulation_budget_mcp PROPERTIES LABELS "MCP;World" TIMEOUT 60)
+    if(TARGET aiverse_headless)   # lockstep-module: project mode, replay verify, desync report/diff
+        add_test(NAME lockstep_mcp COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/lockstep_mcp.py
+            $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_FILE:aiverse_headless>)
+        set_tests_properties(lockstep_mcp PROPERTIES LABELS "MCP;NET" TIMEOUT 300
+            ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
+    endif()
     if(UNIX AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME planet_forest_mcp_stdio COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor/planet_forest_mcp.py
@@ -8279,6 +8300,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_object_tests PRIVATE aiverse_game aiverse_actor aiverse_pack)
     add_test(NAME livepatch_object COMMAND aiverse_livepatch_object_tests)
     set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
+    add_executable(aiverse_livepatch_component_tests tests/livepatch/component_patch.cpp)
+    target_include_directories(aiverse_livepatch_component_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_component_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_component_tests PRIVATE aiverse_game aiverse_actor aiverse_pack)
+    add_test(NAME livepatch_component COMMAND aiverse_livepatch_component_tests)
+    set_tests_properties(livepatch_component PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 # LivePatch Stage 38: UI file overlay patches (Kind Ui): address rules, text validation, preview/rollback/accept.
@@ -8330,6 +8357,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_relaunch_tests PRIVATE aiverse_game aiverse_actor aiverse_meta_codec aiverse_pack)
     add_test(NAME livepatch_relaunch COMMAND aiverse_livepatch_relaunch_tests)
     set_tests_properties(livepatch_relaunch PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+# LivePatch Stage 39: Lua twin of a native module (lua:<id>): parity with C++ and with the rebuilt C++ edit.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_lua_twin_tests tests/livepatch/lua_twin.cpp
+        tests/livepatch/generated/PulseModule.cpp tests/livepatch/relaunch_v2_module.cpp)
+    target_include_directories(aiverse_livepatch_lua_twin_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_lua_twin_tests PRIVATE cxx_std_20)
+    target_compile_definitions(aiverse_livepatch_lua_twin_tests PRIVATE
+        AIVERSE_LUA_TWIN_DIR="${PROJECT_SOURCE_DIR}/tests/livepatch/twins")
+    target_link_libraries(aiverse_livepatch_lua_twin_tests PRIVATE aiverse_game aiverse_actor)
+    add_test(NAME livepatch_lua_twin COMMAND aiverse_livepatch_lua_twin_tests)
+    set_tests_properties(livepatch_lua_twin PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 # LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).

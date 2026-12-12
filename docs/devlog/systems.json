@@ -2569,6 +2569,16 @@
           "date": "2026-12-11"
         },
         {
+          "id": "nav-unit-paths-scheduler",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Пути юнитов через планировщик запросов",
+          "titleEn": "Unit paths through the request scheduler",
+          "text": "Опция проекта movement.pathRequests: \"async\": поиски путей юнитов идут через очередь NAV с бюджетом на такт и приоритетами; сохранения и реплеи точные. По умолчанию поведение прежнее.",
+          "textEn": "Project option movement.pathRequests: \"async\": unit path searches go through the NAV queue with a per-tick budget and priorities; saves and replays stay exact. The default behaviour is unchanged."
+        },
+        {
           "id": "nav-sparse-volume",
           "status": "done",
           "date": "2026-12-12",
@@ -2647,6 +2657,16 @@
           "titleEn": "Server Docker image builds again",
           "text": "apps/server/Dockerfile копировал папку templates/, которой нет в репозитории с тех пор, как образцовые игры перешли в каталог пакетов, поэтому docker build останавливался с ошибкой \"/templates\": not found. Теперь стадия сборки устанавливает skirmish и mushrooms через tools/pkg/fetch_templates.py, и образ берёт их оттуда с правами на чтение для пользователя сервера.",
           "textEn": "apps/server/Dockerfile copied the templates/ folder, which left the repository when the sample games moved to the package catalog, so docker build stopped with \"/templates\": not found. The build stage now installs skirmish and mushrooms with tools/pkg/fetch_templates.py and the image takes them from there, readable by the server user."
+        },
+        {
+          "id": "lockstep-module",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Lockstep-мультиплеер как готовый модуль",
+          "titleEn": "Lockstep multiplayer as a ready module",
+          "text": "Для релиза 4.1.0: существующие откат по вводу, сверка чексумм, детектор рассинхрона и реплеи собираются в один модуль. Он работает только в детерминированном числовом режиме и отказывается стартовать во float-сборке; рассинхрон показывает, какая часть мира разошлась; клиент записывает свои реплеи с перемоткой; есть настройка проекта, MCP, панель Studio и skill.",
+          "textEn": "For release 4.1.0: the existing input rollback, checksum comparison, desync detector and replays become one module. It runs only in the deterministic numeric mode and refuses to start in a float build; a desync shows which part of the world diverged; the client records its own replays with seeking; there is a project setting, MCP, a Studio panel and a skill."
         }
       ],
       "name": "Сеть и сервер",
@@ -4323,6 +4343,16 @@
           "text": "Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса. значения правил меняются на паузе с записью в игру и точным откатом; генератор создаёт C++-модуль проекта с параметрами, которые тоже меняются на лету, а логику между отметками дописывает агент.",
           "textEn": "Gameplay logic from an edit is saved as a project C++ module with a test and goes into the next build. Lua stays only for UI logic. Rules values change while paused, recorded in the game with exact rollback; a generator creates a project C++ module whose parameters can also change live, and the agent writes the logic between markers.",
           "date": "2026-12-10"
+        },
+        {
+          "id": "livepatch-lua-twins",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: Lua-близнецы C++-модулей для правки логики на телефоне",
+          "titleEn": "LivePatch: Lua twins of C++ modules to change logic on a phone",
+          "text": "У каждого C++-модуля игры может быть Lua-близнец с той же логикой. На Android, iOS и в вебе, где код не загружается, правка логики применяется на паузе через близнеца с предпросмотром, принятием и откатом, а та же правка уходит в C++ для следующей сборки. Тест сверяет близнеца с C++ на каждом тике, чтобы копии не расходились.",
+          "textEn": "Every game C++ module can have a Lua twin with the same logic. On Android, iOS and Web, which never load code, a logic edit applies while paused through the twin with preview, accept and rollback, and the same edit goes into the C++ for the next build. A test compares the twin with the C++ on every tick so the copies cannot drift apart.",
+          "date": "2026-12-12"
         },
         {
           "id": "livepatch-carry-over",
@@ -6002,6 +6032,16 @@
           "titleEn": "The shaderWarmup settings test is in the repository",
           "text": "Проверка web-shader-warmup-contract собирала tests/build/web-shader-warmup/settings.cpp, но файла не было в репозитории: правило build/ в .gitignore скрывает и tests/build/. Тест добавлен (значение по умолчанию, три режима, приоритет --shader-warmup, отказ на неверных значениях), а .gitignore больше не скрывает tests/build/.",
           "textEn": "The web-shader-warmup-contract check compiled tests/build/web-shader-warmup/settings.cpp, but the file was not in the repository: the build/ rule in .gitignore also hides tests/build/. The test is added (default, the three modes, --shader-warmup wins, invalid values rejected), and .gitignore no longer hides tests/build/."
+        },
+        {
+          "id": "web-shader-warmup-default-after-first-frame",
+          "status": "done",
+          "target": null,
+          "title": "Web: по умолчанию шейдеры линкуются после первого кадра",
+          "titleEn": "Web: shaders link after the first frame by default",
+          "text": "Для релиза 4.1.0 web-сборки по умолчанию показывают карту раньше: в браузерах без KHR_parallel_shader_compile (Android Chrome) программы моделей линкуются после первого кадра, по одной за кадр (issue #427). Прежнее поведение остаётся настройкой shaderWarmup: all.",
+          "textEn": "For release 4.1.0 web builds show the map sooner by default: in browsers without KHR_parallel_shader_compile (Android Chrome) model programs link after the first frame, one per frame (issue #427). The previous behaviour stays available as shaderWarmup: all.",
+          "date": "2026-12-12"
         }
       ]
     },
@@ -6468,6 +6508,16 @@
           "text": "Виртуальные карты солнечных теней перенесены в основную ветку и принимают поверхности с MACRO; проверены на Metal.",
           "textEn": "Virtual sun shadow maps are in main and accept MACRO surfaces; checked on Metal.",
           "date": "2026-12-11"
+        },
+        {
+          "id": "macro-shadow-artefacts",
+          "status": "done",
+          "target": null,
+          "title": "Тени без ступенек на MACRO-поверхностях крупным планом",
+          "titleEn": "Close-up MACRO shadows without stair steps",
+          "text": "Для релиза 4.1.0: убрать оставшиеся ступенчатые края теней травинок и почвы на крупных планах MACRO в музейной сцене.",
+          "textEn": "For release 4.1.0: remove the remaining stair-stepped shadow edges of grass blades and soil in MACRO close-ups of the museum scene.",
+          "date": "2026-12-12"
         }
       ]
     },

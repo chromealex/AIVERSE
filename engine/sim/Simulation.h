@@ -212,6 +212,8 @@ public:
     // unchanged) before setup, with a network command sink, when a player-0 command is already pending for
     // the current tick, for malformed edits, unregistered fields, stale entities or a refusing owner.
     LiveEditResult applyLiveEdit(const LiveEdit& edit, Entity* spawned = nullptr);
+    // Reason of the last refused persistent component edit (Stage 41), for MARKUP/agent messages.
+    const std::string& liveEditWhy() const { return liveEditWhy_; }
     // LivePatch live data reload (LiveData.h, docs/livepatch.md Stage 33). Owners register during setup; a reload
     // folds the payload into the owner's state, installs it NOW (same boundary rules as applyLiveEdit, plus
     // recordCommands, since the command log is what save states and replays re-apply) and records the payload
@@ -265,6 +267,10 @@ public:
     // tick). Compares a data/Lua preview with a rebuilt C++ build from the same snapshot (the preview's reload is a
     // live data mark the rebuilt build never has).
     uint64_t stateChecksum();
+    // Desync diagnosis (engine/net/lockstep): the same pass as checksum(), split into named sections (header parts,
+    // module systems / pools, persistent ECS entries; detail 2 adds one section per entity where the module marks
+    // them). Comparing two machines' lists names the parts of the state that diverged.
+    HashSections checksumSections(int detail = 1);
 
     // Rollback support. loadState() also drops executed commands recorded after the snapshot.
     void saveState(SimSnapshot& out);
@@ -337,6 +343,7 @@ public:
 private:
     bool deserializeArchive(Archive& archive, uint32_t version, std::string* err);
     Hasher checksumHeader(bool liveDataMarks = true) const;
+    void hashHeader(Hasher& h, bool liveDataMarks) const;
     struct System { std::string name; SystemFn fn; };
 
     SimConfig cfg_;
@@ -357,6 +364,7 @@ private:
     std::vector<LiveEditField> liveEditFields_;
     LiveEditSpawn liveEditSpawn_;
     LiveEditRemove liveEditRemove_;
+    std::string liveEditWhy_;
     LiveEditResult checkLiveEdit(const LiveEdit& edit) const;
     bool runLiveEdit(const Command& cmd, Entity* spawned);
     struct LiveDataSlot { std::shared_ptr<const std::string> base, current; uint64_t hash = 0; };
