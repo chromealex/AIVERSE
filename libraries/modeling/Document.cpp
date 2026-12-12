@@ -70,8 +70,20 @@ Json emptyDocument() {
         R"({"version":1,"parameters":{},"nodes":[],"materials":[{"id":"default","color":[0.65,0.7,0.8,1]}],"clips":[],"skins":[],"graph":null})");
 }
 Json catalog() {
-    return Json::parse(
-        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","cable","mesh","boolean","volumeCsg"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
+    Json out = Json::parse(
+        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","cable","mesh","boolean","volumeCsg","ref"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","pattern"],"pattern":["linear","radial"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
+    // Built-in parts (stage M3): id, description and default parameters; documents may add their own under "parts".
+    auto parts = Json::array();
+    const Json library = builtinParts();
+    for (auto &p : library.items()) {
+        auto entry = Json::object();
+        entry.set("id", p["id"]);
+        entry.set("description", p["description"]);
+        entry.set("parameters", p["parameters"]);
+        parts.push(entry);
+    }
+    out.set("parts", parts);
+    return out;
 }
 Json edit(const Json &doc, const Json &commands) {
     require(commands.isArray() && commands.size() <= 256, "commands must contain at most 256 edits");
@@ -97,10 +109,12 @@ Json edit(const Json &doc, const Json &commands) {
             continue;
         }
         auto collection = c.getStr("collection");
-        require(collection == "nodes" || collection == "materials" || collection == "clips" || collection == "skins",
+        require(collection == "nodes" || collection == "materials" || collection == "clips" || collection == "skins" ||
+                    collection == "parts",
                 "unknown edit collection");
         auto key = c.getStr("id");
         id(key);
+        if (collection == "parts" && !next["parts"].isArray()) next.set("parts", Json::array());   // optional collection
         auto &arr = next.member(collection);
         require(arr.isArray(), "collection must be array");
         size_t i = 0;
@@ -125,7 +139,7 @@ Json edit(const Json &doc, const Json &commands) {
 Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *cache) {
     require(input.isObject() && input.getInt("version") == 1, "unsupported document version");
     require(input.dump(-1).size() <= 16 * 1024 * 1024, "document exceeds 16 MiB");
-    auto doc = evaluateDocument(input);
+    auto doc = evaluateDocument(expandParts(input));
     require(doc["nodes"].isArray() && doc["nodes"].size() <= 512, "nodes must be array of at most 512 entries");
     auto m = std::make_unique<Model>();
     m->path = "authoring";
@@ -213,9 +227,26 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
         auto g = j["geometry"];
         Mesh mesh;
         if (g.getStr("kind") == "boolean") {
-            auto a = g.getStr("a"), b = g.getStr("b");
-            require(built.count(a) && built.count(b), "boolean operands must precede result");
-            mesh = booleanMesh(built.at(a), built.at(b), g.getStr("operation", "union"));
+            // Two operands (a, b) or a list (operands): folded left to right with the same operation.
+            std::vector<std::string> operands;
+            if (g["operands"].isArray()) {
+                require(g["operands"].size() >= 2 && g["operands"].size() <= 32, "boolean operands list needs 2..32 node ids");
+                for (auto &o : g["operands"].items()) operands.push_back(o.str());
+            } else
+                operands = {g.getStr("a"), g.getStr("b")};
+            for (const auto &o : operands) require(built.count(o), "boolean operands must precede result");
+            mesh = built.at(operands[0]);
+            for (size_t k = 1; k < operands.size(); ++k) {
+                if (cancel && cancel->load()) throw std::runtime_error("build cancelled");
+                mesh = booleanMesh(mesh, built.at(operands[k]), g.getStr("operation", "union"));
+            }
+            for (auto &mod : g["modifiers"].items())
+                modifier(mesh, mod);
+        } else if (g.getStr("kind") == "ref") {
+            // Reuses an earlier node's built mesh (node-local coordinates) and applies further modifiers.
+            const auto source = g.getStr("node");
+            require(built.count(source), "ref node must precede the reference");
+            mesh = built.at(source);
             for (auto &mod : g["modifiers"].items())
                 modifier(mesh, mod);
         } else {

@@ -3,7 +3,8 @@
 // modeling.mesh_displace); remesh is the volume path (twins modeling.sdf_field + modeling.volume_mesh, mesh field baked
 // by bake.mesh_distance_grid).
 // GPU-TWIN: exempt — decimate is meshoptimizer's quadric simplifier (third-party import-time code, shared with
-// AutoLOD and STRATA), and weld / solidify rims are topology construction (control code, linear in the input).
+// AutoLOD and STRATA), and weld / solidify rims / selection extrude are topology construction (control code, linear
+// in the input).
 #include <aiverselib/modeling/MeshOps.h>
 #include <aiverselib/modeling/Modeling.h>
 #include <algorithm>
@@ -31,6 +32,39 @@ DisplaceOptions displaceOptions(const Json& op) {
     require(std::abs(o.amplitude) <= 10, "displace amplitude must be within [-10,10] metres");
     require(o.frequency > 0 && o.frequency <= 1000, "displace frequency must be in (0,1000]");
     return o;
+}
+
+// Triangle selection (stage M3): face normal within `angle` degrees of `normal`, and/or centroid inside [min, max].
+// An empty selection object selects every triangle.
+std::vector<bool> selectTriangles(const Mesh& m, const Json& select) {
+    const size_t count = m.indices.size() / 3;
+    std::vector<bool> chosen(count, true);
+    if (select.isNull()) return chosen;
+    require(select.isObject(), "select must be an object");
+    const bool byNormal = select.has("normal"), byBox = select.has("min") || select.has("max");
+    float3 axis{0, 1, 0};
+    float cosine = 0;
+    if (byNormal) {
+        axis = vector3(select["normal"], {0, 1, 0}, "select normal");
+        require(length(axis) > 1e-6f, "select normal must not be zero");
+        axis = normalize(axis);
+        const float angle = number(select["angle"], 30, "select angle");
+        require(angle >= 0 && angle <= 180, "select angle must be in [0,180] degrees");
+        cosine = std::cos(angle * 3.14159265f / 180.f);
+    }
+    const float3 lo = vector3(select["min"], {-1e9f, -1e9f, -1e9f}, "select min"), hi = vector3(select["max"], {1e9f, 1e9f, 1e9f}, "select max");
+    for (size_t t = 0; t < count; ++t) {
+        const float3 a = m.vertices[m.indices[t * 3]].pos, b = m.vertices[m.indices[t * 3 + 1]].pos, c = m.vertices[m.indices[t * 3 + 2]].pos;
+        const float3 n = cross(b - a, c - a);
+        bool ok = true;
+        if (byNormal) ok = length(n) > 1e-12f && dot(normalize(n), axis) >= cosine - 1e-6f;
+        if (ok && byBox) {
+            const float3 g = (a + b + c) * (1.f / 3.f);
+            ok = g.x >= lo.x && g.y >= lo.y && g.z >= lo.z && g.x <= hi.x && g.y <= hi.y && g.z <= hi.z;
+        }
+        chosen[t] = ok;
+    }
+    return chosen;
 }
 } // namespace
 
@@ -154,6 +188,104 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
 #else
         require(false, "decimate needs meshoptimizer (build with AIVERSE_RUNTIME_AUTOLOD or AIVERSE_BUILD_STRATA)");
 #endif
+    }
+    if (kind == "extrude") {
+        // Region extrude: each connected group of selected triangles moves by `distance` along its mean normal (or
+        // `direction`) and scales by `scale` about its centroid; walls join the open border. distance 0 with
+        // scale < 1 is an inset.
+        const float distance = number(op["distance"], .1f, "extrude distance"), scale = number(op["scale"], 1, "extrude scale");
+        require(std::abs(distance) <= 100, "extrude distance must be within [-100,100] metres");
+        require(scale > 0 && scale <= 10, "extrude scale must be in (0,10]");
+        require(distance != 0 || scale != 1, "extrude needs a distance or a scale");
+        const bool fixedDirection = op.has("direction");
+        float3 direction = vector3(op["direction"], {0, 1, 0}, "extrude direction");
+        if (fixedDirection) {
+            require(length(direction) > 1e-6f, "extrude direction must not be zero");
+            direction = normalize(direction);
+        }
+        const auto chosen = selectTriangles(m, op["select"]);
+        const auto topology = meshTopology(m);
+        const size_t nu = topology.positions.size();
+        // Union-find over welded vertices of selected triangles: one group per connected region.
+        std::vector<uint32_t> parent(nu);
+        for (uint32_t u = 0; u < nu; ++u) parent[u] = u;
+        auto root = [&](uint32_t u) { while (parent[u] != u) u = parent[u] = parent[parent[u]]; return u; };
+        std::vector<bool> inRegion(nu, false);
+        size_t selected = 0;
+        for (size_t t = 0; t < chosen.size(); ++t) {
+            if (!chosen[t]) continue;
+            ++selected;
+            const uint32_t a = topology.remap[m.indices[t * 3]], b = topology.remap[m.indices[t * 3 + 1]], c = topology.remap[m.indices[t * 3 + 2]];
+            inRegion[a] = inRegion[b] = inRegion[c] = true;
+            parent[root(b)] = root(a);
+            parent[root(c)] = root(a);
+        }
+        require(selected > 0, "extrude selection matches no triangles");
+        std::map<uint32_t, float3> normalSum, centroidSum;
+        std::map<uint32_t, float> weight;
+        std::map<uint32_t, int> members;
+        for (size_t t = 0; t < chosen.size(); ++t) {
+            if (!chosen[t]) continue;
+            const uint32_t a = topology.remap[m.indices[t * 3]], b = topology.remap[m.indices[t * 3 + 1]], c = topology.remap[m.indices[t * 3 + 2]];
+            const float3 pa = topology.positions[a], pb = topology.positions[b], pc = topology.positions[c];
+            normalSum[root(a)] += cross(pb - pa, pc - pa);
+        }
+        for (uint32_t u = 0; u < nu; ++u)
+            if (inRegion[u]) { centroidSum[root(u)] += topology.positions[u]; ++members[root(u)]; }
+        std::vector<float3> moved(nu);
+        for (uint32_t u = 0; u < nu; ++u) {
+            if (!inRegion[u]) continue;
+            const uint32_t r = root(u);
+            const float3 c = centroidSum[r] * (1.f / float(members[r]));
+            const float3 d = fixedDirection ? direction : normalize(normalSum[r]);
+            moved[u] = c + (topology.positions[u] - c) * scale + d * distance;
+        }
+        // Border edges: directed edge a -> b of a selected triangle whose twin is not selected.
+        std::map<std::pair<uint32_t, uint32_t>, int> selectedUses;
+        for (size_t t = 0; t < chosen.size(); ++t)
+            if (chosen[t])
+                for (int k = 0; k < 3; ++k) {
+                    const uint32_t a = topology.remap[m.indices[t * 3 + k]], b = topology.remap[m.indices[t * 3 + (k + 1) % 3]];
+                    ++selectedUses[{std::min(a, b), std::max(a, b)}];
+                }
+        Mesh out;
+        out.vertices = m.vertices;
+        for (size_t t = 0; t < chosen.size(); ++t)
+            if (!chosen[t]) out.indices.insert(out.indices.end(), {m.indices[t * 3], m.indices[t * 3 + 1], m.indices[t * 3 + 2]});
+        for (size_t t = 0; t < chosen.size(); ++t) {
+            if (!chosen[t]) continue;
+            for (int k = 0; k < 3; ++k) {
+                auto v = m.vertices[m.indices[t * 3 + k]];
+                v.pos = moved[topology.remap[m.indices[t * 3 + k]]];
+                out.indices.push_back(uint32_t(out.vertices.size()));
+                out.vertices.push_back(v);
+            }
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t a = topology.remap[m.indices[t * 3 + k]], b = topology.remap[m.indices[t * 3 + (k + 1) % 3]];
+                if (selectedUses[{std::min(a, b), std::max(a, b)}] != 1) continue;
+                const float3 pa = topology.positions[a], pb = topology.positions[b], qa = moved[a], qb = moved[b];
+                for (const auto& tri : {std::array<float3, 3>{pa, pb, qb}, std::array<float3, 3>{pa, qb, qa}}) {
+                    const float3 n = cross(tri[1] - tri[0], tri[2] - tri[0]);
+                    if (length(n) < 1e-12f) continue;
+                    for (const auto& p : tri) {
+                        ModelVertex v{};
+                        v.pos = p;v.nrm = normalize(n);
+                        out.indices.push_back(uint32_t(out.vertices.size()));
+                        out.vertices.push_back(v);
+                    }
+                }
+            }
+        }
+        // Drop the original copies of moved vertices that no triangle uses any more.
+        std::vector<uint32_t> keep(out.vertices.size(), UINT32_MAX);
+        Mesh compact;
+        for (uint32_t& i : out.indices) {
+            if (keep[i] == UINT32_MAX) { keep[i] = uint32_t(compact.vertices.size()); compact.vertices.push_back(out.vertices[i]); }
+            compact.indices.push_back(keep[i]);
+        }
+        require(compact.vertices.size() <= 500000 && compact.indices.size() <= 1500000, "extrude exceeds the geometry budget");
+        m = std::move(compact);
+        return true;
     }
     if (kind == "remesh") {
         const int resolution = integerIn(op["resolution"], 64, 8, 256, "remesh resolution must be an integer in [8,256]");

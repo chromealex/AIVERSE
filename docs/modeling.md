@@ -135,6 +135,7 @@ Modifiers are applied in order in `geometry.modifiers`:
 | `displace` | moves welded vertices along their normals by integer value noise: `amplitude` (m), `frequency`, `seed`, `octaves` 1–8 (each octave doubles the frequency, halves the weight) |
 | `solidify` | thickens a surface inward by `thickness` (0–10 m): inner copy with reversed winding plus rim faces on open edges |
 | `decimate` | quadric simplification (meshoptimizer): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
+| `extrude` | selection extrude / inset / pocket, see "Parts and instances" |
 | `remesh` | voxel remesh: closed input → mesh distance field (`dimension` 4–128) → even surface at `resolution` 8–256 over the bounds |
 
 Mesh operations (stage M2) weld by position first, so split UV and normal seams move together and stay closed.
@@ -160,6 +161,39 @@ and GLB with the same node/clip names. It rejects explicit vertex weights, which
 be regenerated after topology changes. Add resulting paths to the existing `view.lod`
 array with desired distances. Vertex clustering is a basic reduction method; verify
 silhouette, thin features, UV seams and skinning before shipping a LOD.
+
+## Parts and instances (4.1.0, stage M3)
+
+A **part** is a reusable node list with its own numeric parameters. A node with `instance` expands into the part's
+nodes before document parameters are resolved: ids become `<instance>.<node>` (with a pattern
+`<instance>.<copy>.<node>`), part nodes without a parent hang under the instance node, and references between part
+nodes (`parent`, boolean `a`/`b`/`operands`, `ref` `node`) are renamed with them. Expansion is limited to 512 nodes and
+8 nesting levels; a part that instances itself is rejected.
+
+```json
+{"id":"rim","translation":[0,0.4,0],
+ "instance":{"part":"bolt","material":"steel",
+             "parameters":{"length":{"param":"boltLength"},"headRadius":0.025},
+             "pattern":{"kind":"radial","count":6,"radius":0.15,"axis":"y"}}}
+```
+
+- `parameters` override the part defaults; a value may be a document parameter reference (`{"param":..,"scale":..,
+  "offset":..}`), so one document slider drives every copy. Unknown part parameters are errors.
+- `material` applies to part nodes that name none. Parts may declare `materials`; missing ones are added.
+- `pattern`: `linear` (`count` 1–256, `offset` per copy) or `radial` (`count`, `radius`, `axis` x/y/z, optional `angle`
+  sweep in radians; a full turn spaces copies evenly, a partial sweep includes both ends). Copies are group nodes.
+- Document parts live in `parts` (edit with the `parts` collection of `modeling_edit`); they shadow built-in parts with
+  the same id. `modeling_catalog` lists the built-in library: `panel`, `pipe`, `bolt`, `wheel`, `column`, `stairs`.
+
+Geometry graph additions: `{"kind":"ref","node":"x","modifiers":[...]}` reuses an earlier node's built mesh
+(node-local coordinates) with further modifiers; booleans accept `"operands":["a","b","c",...]` (2–32, folded left to
+right with one operation) instead of `a`/`b`.
+
+Selection edits: the `extrude` modifier picks triangles with `select` (`normal` + `angle` in degrees, and/or a centroid
+box `min`/`max`; omitted selects everything). Each connected selected region moves by `distance` along its mean normal
+(or `direction`) and scales by `scale` about its centroid; walls close the border. `distance` 0 with `scale` < 1 is an
+inset; a negative distance makes a pocket. Selection extrude, like weld and solidify rims, is topology construction
+(`GPU-TWIN: exempt`, MeshOps.cpp).
 
 ## Rig and animation
 

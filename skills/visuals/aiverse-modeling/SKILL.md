@@ -32,6 +32,10 @@ inflates, `mesh` turns any closed geometry into a field. Per-primitive frames: `
 `bend`. Resolution goes to 512 (sparse bricks); keep non-exact fields (ellipsoid, mesh, repeat, twist, bend) moderate.
 Mesh modifiers after any geometry: `weld`, `smooth` (Taubin, keeps size), `displace` (noise along normals), `solidify`
 (thickness for open sheets), `decimate` (ratio), `remesh` (even closed surface). Limits and parameters: `docs/modeling.md`.
+For repeated or assembled objects use parts: `modeling_catalog` lists built-in parts (panel, pipe, bolt, wheel, column,
+stairs); add your own under `parts` and place nodes with `instance` (`part`, `parameters` that may bind document
+parameters, `material`, `pattern` linear/radial). Reuse meshes with geometry `ref`, fold many boolean operands with
+`operands`, and shape faces with `extrude` + `select` (normal cone or box; scale < 1 with distance 0 insets).
 ## Capture an imported model
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.

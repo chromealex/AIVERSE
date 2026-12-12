@@ -39,6 +39,9 @@ void modifier(Mesh &mesh, const Json &operation);
 // other kinds.
 bool meshOperation(Mesh &mesh, const Json &operation, const std::atomic<bool> *cancel = nullptr);
 Mesh remeshVolume(const Mesh &source, int resolution, int dimension, const std::atomic<bool> *cancel = nullptr);
+// Parts (stage M3, Parts.cpp): built-in part library and instance expansion (run by build before parameters).
+Json builtinParts();
+Json expandParts(const Json &document);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

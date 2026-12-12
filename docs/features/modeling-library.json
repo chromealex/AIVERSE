@@ -16,6 +16,7 @@
     "docs/agent-handoffs/modeling-library-m0.md",
     "docs/agent-handoffs/modeling-library-m1.md",
     "docs/agent-handoffs/modeling-library-m2.md",
+    "docs/agent-handoffs/modeling-library-m3.md",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -41,6 +42,7 @@
     "libraries/modeling/Geometry.cpp",
     "libraries/modeling/Inspector.cpp",
     "libraries/modeling/MeshOps.cpp",
+    "libraries/modeling/Parts.cpp",
     "libraries/modeling/Recipes.cpp",
     "libraries/modeling/VolumeCsg.cpp",
     "skills/visuals/aiverse-modeling/SKILL.md",
@@ -48,6 +50,7 @@
     "tests/modeling/inspector.cpp",
     "tests/modeling/mesh_ops.cpp",
     "tests/modeling/modeling.cpp",
+    "tests/modeling/parts.cpp",
     "tests/modeling/volume_fields.cpp",
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_modeling_fixture.h",
@@ -80,7 +83,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "M0-M2 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program (SdfField.h: exact primitives, smooth booleans, shell/offset, frames, mesh fields, bricks up to 512^3); M2 mesh operations weld/smooth/displace/solidify/decimate/remesh (MeshOps.h/.cpp). GPU twins GpuSdfField.h, GpuVolumeMesh.h, GpuMeshOps.h. M3-M8 pending.",
+      "note": "M0-M3 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program; M2 mesh operations; M3 parts library (6 built-in + document parts), instances with linear/radial patterns and parameter binding, geometry ref, multi-operand booleans, selection extrude/inset. GPU twins GpuSdfField.h, GpuVolumeMesh.h, GpuMeshOps.h. M4-M8 pending.",
       "evidence": [
         "docs/modeling.md"
       ]
@@ -108,7 +111,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Existing modeling_* operations unchanged (same Workspace ops). New operations in M3-M7.",
+      "note": "Existing modeling_* operations; modeling_catalog lists built-in parts and new kinds, modeling_edit gains the parts collection (M3). New dedicated operations in M5-M7.",
       "evidence": [
         "apps/editor/core/ModelingOps.cpp"
       ]
@@ -163,21 +166,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "M0 at 62cffcd5 (8/8). M1/M2: modeling_volume_fields (27), modeling_mesh_ops (30), legacy volume bit-identity vs main (harness), compute_gpu_vulkan + compute_gpu_gles modeling fixtures, compute_twin_catalog; records docs/evidence/modeling-library-*.json. Full suite, Mac/Windows/Android not run.",
+      "note": "M0 at 62cffcd5 (8/8). M1-M3: modeling_volume_fields (27), modeling_mesh_ops (30), modeling_parts (56), legacy volume bit-identity vs main (harness), compute_gpu_vulkan + compute_gpu_gles modeling fixtures, compute_twin_catalog; records docs/evidence/modeling-library-*.json. Full suite, Mac/Windows/Android not run.",
       "evidence": [
         "docs/evidence/modeling-library-m0-62cffcd5.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md (M0, M1, M2 done).",
+      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md (M0-M3 done).",
       "evidence": [
         "docs/agent-handoffs/modeling-library-m0.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "docs/modeling.md: library location, M0-M8 plan, M1 volume operations, M2 mesh modifiers, GPU twins; docs/compute-gpu.md modeling section; skill aiverse-modeling.",
+      "note": "docs/modeling.md: library location, M0-M8 plan, volume operations, mesh modifiers, parts and instances, GPU twins; docs/compute-gpu.md modeling section; skill aiverse-modeling.",
       "evidence": [
         "docs/modeling.md"
       ]
