@@ -141,14 +141,16 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "M0 at 62cffcd5 (Linux GCC Release, CPU): modeling_authoring (630 checks), model_inspector, model_inspector_mcp, modeling_volume_csg, modeling_forma, surface_proxy, vivid_human_wardrobe, vivid_face_shape — 8/8 PASS. Mac/Windows/Android and GPU checks NOT RUN; feature stays not_run until M1-M8 tests exist.",
+      "evidence": [
+        "docs/evidence/modeling-library-m0-62cffcd5.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md.",
+      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md (M0 done).",
       "evidence": [
-        "docs/agent-handoffs/modeling-library-initial.md"
+        "docs/agent-handoffs/modeling-library-m0.md"
       ]
     },
     "documentation": {
@@ -172,5 +174,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/modeling-library-m0-62cffcd5.json"
+  ]
 }
