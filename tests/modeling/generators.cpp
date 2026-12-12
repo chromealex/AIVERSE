@@ -146,6 +146,10 @@ int main(int argc, char **argv) {
             check(std::abs(num(d["max"][1]) - 3) < 0.01f, "straight stairs reach the height: " + std::to_string(num(d["max"][1])));
             const auto u = describeModel(*build(generateDocument("stairs", Json::parse(R"({"height":3.2,"style":2,"railing":0,"solid":1})"), 3)).model);
             check(std::abs(num(u["max"][1]) - 3.2f) < 0.01f, "U stairs reach the height");
+            const auto spiral = generateDocument("stairs", Json::parse(R"({"style":3,"railing":1})"), 3);
+            bool rail = false;
+            for (auto &n : spiral["nodes"].items()) rail = rail || (n.getStr("id") == "handrail" && n["geometry"].getStr("kind") == "sweep");
+            check(rail && !build(spiral).model->indices.empty(), "spiral handrail is a sweep along a curve");
         }
         // Fence along a path follows it.
         {
@@ -154,6 +158,12 @@ int main(int argc, char **argv) {
             const auto d = describeModel(*build(doc).model);
             check(num(d["max"][0]) > 5.9f && num(d["max"][2]) > 3.9f && num(d["min"][0]) < 0.1f, "fence covers its path");
             check(throws([] { generateDocument("fence", Json(), 1, Json::parse(R"({"path":[[0,0,0],[1,1,1]]})")); }), "bad fence path rejected");
+            // A curve path (M9 curves): a closed circle of radius 5 gets posts all around it.
+            const auto ring = generateDocument("fence", Json::parse(R"({"style":1})"), 5, Json::parse(R"({"path":{"type":"circle","radius":5}})"));
+            const auto dr = describeModel(*build(ring).model);
+            check(std::abs(num(dr["size"][0]) - 10) < 0.4f && std::abs(num(dr["size"][2]) - 10) < 0.4f, "fence follows a circle curve");
+            const auto arc = generateDocument("fence", Json::parse(R"({"style":0})"), 5, Json::parse(R"({"path":{"type":"catmullRom","points":[[0,0],[4,2],[8,0],[12,3]]}})"));
+            check(num(describeModel(*build(arc).model)["max"][0]) > 11.8f, "fence follows a Catmull-Rom curve");
         }
         // ---- variants
         {

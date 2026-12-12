@@ -1,4 +1,5 @@
-// Modeling library: parametric object generators (docs/modeling.md, "Generators"; header Generators.h).
+// Modeling library: parametric object generators (docs/modeling.md, "Generators"; header Generators.h). Curved
+// parts reuse the M9 curves (sampleCurve, sweep): fences along a curve, the spiral stair handrail.
 //
 // Each generator writes a handful of nodes whose geometry is a list of elements (boxes, skeleton tubes, foliage
 // cards), plus ordinary cone / sphere / volumeCsg nodes where those fit better (conifer tiers, low-poly canopies,
@@ -420,7 +421,7 @@ void stairs(Out& o, const Values& v, Rng& r) {
         const float R = std::max(W, .6f), turn = 2 * kPi * H / std::max(2.2f, std::min(3.2f, float(n) * run * 1.2f / (2 * kPi * R * .6f) * 2.6f));
         const float step = turn / float(n), chord = std::max(.2f, step * R * 1.05f);
         o.tube("frame", {0, 0, 0}, {0, H + 1, 0}, .1f, .1f);
-        float3 prev{};
+        std::vector<float3> railTips;
         for (int i = 0; i < n; ++i) {
             const float a = step * float(i), y = float(i + 1) * rise;
             const float3 c = yawPoint(a, {R * .5f + .05f, y - .025f, 0});
@@ -428,9 +429,22 @@ void stairs(Out& o, const Values& v, Rng& r) {
             if (rails > 0) {
                 const float3 base = yawPoint(a, {R - .04f, y, 0}), tip{base.x, base.y + .9f, base.z};
                 o.tube("frame", base, tip, .015f, .015f);
-                if (i > 0) o.tube("frame", prev, tip, .025f, .025f);
-                prev = tip;
+                railTips.push_back(tip);
             }
+        }
+        // Smooth helical handrail: a round profile swept along a Catmull-Rom curve through the post tops (Curves).
+        if (railTips.size() >= 2) {
+            auto points = Json::array();
+            for (auto& t : railTips) points.push(vec({t.x, t.y, t.z}));
+            auto path = Json::object();
+            path.set("type", Json::string("catmullRom"));
+            path.set("points", points);
+            path.set("samples", Json::number(int64_t(4)));
+            auto node = Json::parse(R"({"id":"handrail","material":"frame","geometry":{"kind":"sweep","profile":{"type":"circle","radius":0.025,"samples":8},"up":[0,1,0]}})");
+            Json geo = node["geometry"];
+            geo.set("path", path);
+            node.set("geometry", geo);
+            o.nodes.push_back(node);
         }
     }
     for (auto& tops : railTops)
@@ -439,7 +453,20 @@ void stairs(Out& o, const Values& v, Rng& r) {
 
 void fence(Out& o, const Values& v, Rng& r, const Json& path) {
     std::vector<float3> pts;
-    if (path.isArray() && path.size() >= 2) {
+    if (path.isObject()) {
+        // A curve (docs/modeling.md "Curves": catmullRom, bezier, circle, rect, rounded polyline) in the XZ plane,
+        // resampled by arclength so posts stand at even spacing along it.
+        const CurveSamples probe = sampleCurve(path, 2);
+        require(probe.points.size() >= 2 && !probe.length.empty(), "fence path curve is empty");
+        const float total = probe.length.back();
+        require(total > 0.05f && total <= 5000, "fence path length must be 0.05..5000 m");
+        Json spec = path;
+        const int n = std::clamp(int(std::ceil(total / std::max(.25f, v.at("postSpacing") * .5f))), 2, 1024);
+        spec.set("resample", Json::number(int64_t(probe.closed ? n : n + 1)));
+        const CurveSamples c = sampleCurve(spec, 2);
+        for (auto& q : c.points) pts.push_back({q.x, 0, q.y});
+        if (c.closed && !c.points.empty()) pts.push_back({c.points[0].x, 0, c.points[0].y});
+    } else if (path.isArray() && path.size() >= 2) {
         require(path.size() <= 256, "fence path has at most 256 points");
         for (auto& p : path.items()) {
             require(p.isArray() && p.size() == 2, "fence path points are [x, z]");

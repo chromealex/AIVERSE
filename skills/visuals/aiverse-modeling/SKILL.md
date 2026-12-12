@@ -17,6 +17,9 @@ Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/mode
    game `modeling_live_packet` -> `livepatch_propose`; viewport `modeling_pick` (face under x,y of the preview, with
    a ready `extrude` selection) and `modeling_gizmo` (move/rotate/scale a node by a drag); checks `modeling_describe`;
    physics `modeling_collision` (Box3D bodies) and `modeling_fracture` (Voronoi pieces + bonds for FRACTURE).
+   Curves (M9): profiles/paths may be `{type: catmullRom|bezier|circle|rect|polyline, ...}`; `sweep` (twist, scale,
+   up, closed paths), `loft` (sections at/rotate/scale), partial `lathe` (angle, caps); `modeling_curve` samples one.
+   Examples: examples/modeling/scripts/vase.lua, bottle.lua, hook.lua.
 2. Rigs and motion: `rig_edit`, `rig_auto_weights`, `animation_generate`, `animation_edit`, `animation_sample`,
    `animation_bake`; graphs `animation_graph_set` / `animation_graph_validate`.
 3. Standalone: `aiverse_modeling <project-dir> [engine-dir]` reads JSON lines.
@@ -126,3 +129,6 @@ In Studio the Modeling panel's Workbench does the same by hand (preview picking 
 extrude face, parameters, parts, Lua).
 To make a model from a text description follow `references/text-to-model.md` (plan sizes, Lua script,
 `modeling_describe` + previews, fix loop) and start from the closest script in `examples/modeling/scripts/`.
+To share finished models as a catalog asset pack follow `references/asset-packs.md`: `modeling_pack_save`,
+`modeling_pack_export`, then `modeling_pack_publish` without `confirm`, show the summary to the user and publish
+with the returned token only after the user agrees.

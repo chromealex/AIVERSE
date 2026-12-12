@@ -1,4 +1,5 @@
 #include "ModelingOps.h"
+#include "ModelingPackOps.h"
 #include "BrandingOps.h"
 #include "StudioPlugin.h"
 #include "engine/fx/SpectraParticleVolumeTexture.h"
@@ -123,6 +124,7 @@ std::string output(const Workspace &ws, const std::string &name) {
 void registerModelingOps(Workspace &ws) {
     registerStudioPlugins(ws);
     registerModelingGeneratorOps(ws);
+    registerModelingPackOps(ws);   // asset packs for the package catalog
     auto service = std::make_shared<Service>();
     auto schema = Json::parse(
         R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"},"source":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"mode":{"type":"string"},"motion":{"type":"string","enum":["static","dynamic","kinematic"]},"pieces":{"type":"integer"},"seed":{"type":"integer"},"origin":{"type":"array"}}})");
@@ -585,6 +587,16 @@ void registerModelingOps(Workspace &ws) {
             if (!revisionValue.isNull())
                 r.set("revision", revisionValue);
             return r;
+        });
+    // Stage M9: sample a curve description (what sweep / loft / lathe will use), for previews and checks.
+    add("modeling_curve",
+        "Sample a curve (point list or {type: polyline|catmullRom|bezier|circle|rect, points, closed, samples, round, "
+        "radius, size, angle, center, resample}) in 2 or 3 dimensions; returns points, closed, length and count.",
+        [](const Json &p) {
+            const auto dims = p.getInt("dimensions", 3);
+            if (dims != 2 && dims != 3)
+                throw std::invalid_argument("dimensions must be 2 or 3");
+            return modeling::curveJson(modeling::sampleCurve(p["curve"], int(dims), p.getBool("closed", false)));
         });
     // Stage M7: numbers an agent checks against its plan after generating a model from a description.
     add("modeling_describe",

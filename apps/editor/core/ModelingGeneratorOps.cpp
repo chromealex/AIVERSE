@@ -19,7 +19,7 @@ uint64_t seedParam(const Json& p) {
 }
 Json options(const Json& p) {
     auto o = p["options"].isObject() ? p["options"] : Json::object();
-    if (p["path"].isArray()) o.set("path", p["path"]);
+    if (p["path"].isArray() || p["path"].isObject()) o.set("path", p["path"]);   // points or a curve
     if (p.has("vary")) o.set("vary", p["vary"]);
     if (p.has("expanded")) o.set("expanded", p["expanded"]);
     return o;
@@ -46,7 +46,7 @@ void registerModelingGeneratorOps(Workspace& ws) {
         "kind":{"type":"string","enum":["building","room","stairs","fence","tree","bush","rock"]},
         "parameters":{"type":"object"},"seed":{"type":"integer","minimum":0,"maximum":2147483647},
         "count":{"type":"integer","minimum":1,"maximum":64},"vary":{"type":"boolean"},"expanded":{"type":"boolean"},
-        "path":{"type":"array","items":{"type":"array"}},"options":{"type":"object"},
+        "path":{"type":["array","object"]},"options":{"type":"object"},
         "name":{"type":"string"},"expectedRevision":{"type":"integer"},"summary":{"type":"boolean"}}})");
     auto add = [&](const char* name, const char* description, Workspace::OpFn fn) { ws.registerOp({name, description, schema, std::move(fn)}); };
 
