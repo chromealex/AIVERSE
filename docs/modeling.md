@@ -282,12 +282,38 @@ texture bindings and alpha-mask settings; the authoring document format is uncha
 
 Add a volume CSG part in Studio's Model source graph, then select the part in Geometry dependencies. Its field graph uses the same model draft, undo stack, native validation and revision-checked Save as other model parts. Pick a field to edit its parameters, connect a preceding field's output to an operand, or add a primitive or Boolean. A new primitive is combined with the current root by a union. Use Model parameters to change a numeric binding and Save to rebuild.
 
-The example in `examples/modeling/volume-csg.json` describes a clipped, weathered sphere with a cylindrical bore and a volume density inclusion. A `volumeCsg` geometry supplies optional `min`, `max` and integer `resolution` (4–24 cells per axis, default 16). Declare 1–48 named fields in dependency order. Its `root` names the last field. Fields are positive inside their solid. The extraction domain closes at its bounds.
+The example in `examples/modeling/volume-csg.json` describes a clipped, weathered sphere with a cylindrical bore and a volume density inclusion. A `volumeCsg` geometry supplies optional `min`, `max` and integer `resolution` (4–512 cells per axis, default 16). Declare 1–48 named fields in dependency order. Its `root` names the last field. Fields are positive inside their solid. The extraction domain closes at its bounds.
 
 - Sphere uses center and radius. Box uses center and full XYZ size. Cylinder is aligned to Y and uses radius and size.y as its full height.
 - Noise uses frequency, amplitude and seed. Its optional input adds noise to an existing field.
 - Union, subtract and intersect take earlier field IDs in a and b. Subtract removes b from a.
 - Density textures use a cubic R8 array in X-fastest order, dimension 2–64, a threshold in [0,1], center and full size. The model embeds its source texels. To bring in a binary texture, call modeling_volume_texture_import with a project-relative .spvt path and zero-based frame, then merge the returned op, dimension and texels into the field. Studio exposes this operation on a density texture node.
+
+Library additions (4.1.0, stage M1). Resolution goes up to 512 cells per axis. Up to 64 cells the volume is one dense
+lattice, exactly as before. Above 64 it is split into bricks of 16 cells; when every field is a true distance bound,
+bricks whose centre is farther from the surface than their half diagonal are skipped, and the result is the same as
+meshing every brick (`"skipEmpty":false` forces that for checks). Large volumes weld shared corners and must stay
+within the 500,000-vertex geometry budget.
+
+| op | Parameters | Notes |
+|---|---|---|
+| `roundedBox` | `center`, full `size`, `radius` (0 to half the smallest size) | exact distance |
+| `capsule` | `center`, `radius`, `size.y` = length of the straight part (along Y) | exact |
+| `torus` | `center`, `radius` (ring), `tube` | ring in the XZ plane |
+| `cone` | `center`, `radius` (bottom), `topRadius`, `size.y` = height | capped cone, exact |
+| `ellipsoid` | `center`, full `size` | distance bound only |
+| `plane` | `center` | solid below the local XZ plane; rotate it for other directions |
+| `mesh` | `geometry` (any closed non-volume geometry object), `dimension` 4–128 (default 48) | baked with the engine mesh distance baker; corners snapped to 10 µm first |
+| `smoothUnion`, `smoothSubtract`, `smoothIntersect` | `a`, `b`, `k` (blend radius, metres, 0 < k <= 100) | quadratic smooth minimum |
+| `shell` | `input`, `thickness` | hollow wall centred on the input surface |
+| `offset` | `input`, `amount` | grows (positive) or shrinks (negative) the input |
+
+Every primitive except `noise` and `densityTexture` also takes a frame: `rotation` (Euler XYZ radians, same order as
+the transform modifier), `mirror` (axes such as `"x"` or `"xz"`; reflects about the volume origin planes, so the
+primitive appears on both sides), `repeat` `{spacing:[x,y,z], count:[x,y,z]}` (centred copies, count 1–64 per axis,
+at most 4096 in total), `twist` (radians per metre around local Y) and `bend` (radians per metre in local XY).
+Ellipsoids, mesh fields, density textures, repeats, twists and bends are not exact distances, so volumes using them
+mesh every brick; keep their resolution moderate.
 
 Use modeling_create or modeling_edit to persist the document and modeling_export with expectedRevision to produce models/<name>.glb. Changing a native parameter binding updates the extracted mesh on the next build.
 
