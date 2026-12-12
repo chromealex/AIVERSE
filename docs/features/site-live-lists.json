@@ -7,9 +7,11 @@
     "AGENTS.md",
     "docs/agent-handoffs/site-live-lists-20261212.md",
     "docs/agents/contracts/release-site.md",
+    "docs/agents/feature-policy.json",
     "docs/devlog/README.md",
     "docs/devlog/live/entries.json",
     "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
     "docs/evidence/site-live-lists-20261212.json",
     "docs/evidence/site-live-lists-20261212.log.txt",
     "docs/features/site-live-lists.json",
@@ -101,9 +103,11 @@
       ]
     },
     "dependencies": {
-      "status": "not_applicable",
-      "note": "No new dependencies; the test uses the existing Playwright.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new runtime or build dependencies: stdlib Python, plain browser JS; the test reuses the preinstalled Playwright.",
+      "evidence": [
+        "docs/agent-handoffs/site-live-lists-20261212.md"
+      ]
     },
     "headless": {
       "status": "not_applicable",

@@ -5869,6 +5869,15 @@
           "titleEn": "Web: build option for which shaders link before the first frame",
           "text": "Опция сборки packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup и build_start shaderWarmup. В браузерах без KHR_parallel_shader_compile (Android Chrome) модели вне выбранного набора линкуются после первого кадра по одной программе за кадр (issue #427).",
           "textEn": "Build option packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup and build_start shaderWarmup. In browsers without KHR_parallel_shader_compile (Android Chrome) models outside the chosen set link after the first frame, one program per frame (issue #427)."
+        },
+        {
+          "id": "site-live-lists",
+          "status": "in-progress",
+          "target": null,
+          "title": "Сайт: живые списки из main",
+          "titleEn": "Site: live lists from main",
+          "text": "«В следующем релизе», роадмап и ход разработки подгружаются из main без перепубликации; остальной сайт публикуется автоматически при пуше в main.",
+          "textEn": "Next release, the roadmap and the devlog load from main without a republish; the rest of the site publishes automatically on every push to main."
         }
       ]
     },
