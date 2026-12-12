@@ -17,7 +17,7 @@ static BasicLiquaParams<S> boxParams(int sizeTenths) {
     return p;
 }
 
-struct Stats { double meanY = 0, maxY = 0, minX = 1e9, maxX = -1e9, maxSpeed = 0, maxDensity = 0, meanDensity = 0; bool finite = true; bool inside = true; };
+struct Stats { double meanX = 0, meanY = 0, maxY = 0, minX = 1e9, maxX = -1e9, maxSpeed = 0, maxDensity = 0, meanDensity = 0; bool finite = true; bool inside = true; };
 
 template <class S>
 static Stats stats(const BasicLiquaSolver<S>& s) {
@@ -29,7 +29,7 @@ static Stats stats(const BasicLiquaSolver<S>& s) {
         const double px = x.x.toDouble(), py = x.y.toDouble(), pz = x.z.toDouble();
         if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz)) st.finite = false;
         if (x.x < c.lo.x || c.hi.x < x.x || x.y < c.lo.y || c.hi.y < x.y || x.z < c.lo.z || c.hi.z < x.z) st.inside = false;
-        st.meanY += py; st.maxY = std::max(st.maxY, py);
+        st.meanX += px; st.meanY += py; st.maxY = std::max(st.maxY, py);
         st.minX = std::min(st.minX, px); st.maxX = std::max(st.maxX, px);
         const double sp = std::sqrt(v.x.toDouble() * v.x.toDouble() + v.y.toDouble() * v.y.toDouble() + v.z.toDouble() * v.z.toDouble());
         st.maxSpeed = std::max(st.maxSpeed, sp);
@@ -38,7 +38,7 @@ static Stats stats(const BasicLiquaSolver<S>& s) {
         const double d = s.densityRatio()[i].toDouble();
         st.maxDensity = std::max(st.maxDensity, d); st.meanDensity += d;
     }
-    if (s.size()) { st.meanY /= double(s.size()); st.meanDensity /= double(s.size()); }
+    if (s.size()) { st.meanX /= double(s.size()); st.meanY /= double(s.size()); st.meanDensity /= double(s.size()); }
     return st;
 }
 
@@ -214,6 +214,66 @@ static double floatingBox(const char* mode, int densityKg, int steps) {
     return y;
 }
 
+// Materials: honey and mud spread less than water; hot lava cools, freezes into a crust that no longer moves.
+template <class S>
+static double spread(LiquaPreset preset, int steps) {
+    BasicLiquaSolver<S> s;
+    BasicLiquaParams<S> p = boxParams<S>(8);
+    p.materials[1] = liquaPreset<S>(preset);
+    s.configure(p);
+    s.fillBox({S{}, S{}, S{}}, {S::fromRatio(2, 10), S::fromRatio(4, 10), S::fromRatio(4, 10)}, 1);
+    for (int k = 0; k < steps; ++k) s.step();
+    return stats(s).meanX;
+}
+
+template <class S>
+static void testMaterials(const char* mode) {
+    const double water = spread<S>(LiquaPreset::Water, 120), honey = spread<S>(LiquaPreset::Honey, 120),
+                 mud = spread<S>(LiquaPreset::Mud, 120);
+    CHECK(honey < water - 0.5, "%s honey %f should spread less than water %f", mode, honey, water);
+    CHECK(mud < water - 0.5, "%s mud %f should spread less than water %f", mode, mud, water);
+    std::printf("%s mean x after 1 s (kernel units): water %.2f honey %.2f mud %.2f\n", mode, water, honey, mud);
+
+    BasicLiquaSolver<S> s;
+    BasicLiquaParams<S> p = boxParams<S>(8);
+    p.materials[2] = liquaPreset<S>(LiquaPreset::Lava);
+    p.materials[2].coolRate = S::fromInt(1);      // fast cooling for the test
+    s.configure(p);
+    s.fillBox({S{}, S{}, S{}}, {S::fromRatio(2, 10), S::fromRatio(3, 10), S::fromRatio(4, 10)}, 2, S::fromInt(1150));
+    for (int k = 0; k < 120; ++k) s.step();
+    size_t frozen = 0;
+    for (size_t i = 0; i < s.size(); ++i) frozen += s.frozen(i);
+    const auto before = s.positions();
+    for (int k = 0; k < 10; ++k) s.step();
+    bool still = true;
+    for (size_t i = 0; i < s.size(); ++i) if (s.frozen(i) && !(s.positions()[i] == before[i])) still = false;
+    CHECK(frozen == s.size(), "%s lava: %zu of %zu frozen after 1 s of fast cooling", mode, frozen, s.size());
+    CHECK(still, "%s lava: frozen particles moved", mode);
+    const double t = s.temperatures()[0].toDouble();
+    CHECK(t < 700 && t > 20, "%s lava temperature %f", mode, t);
+    std::printf("%s lava: %zu/%zu frozen, T0 %.1f C, crust still\n", mode, frozen, s.size(), t);
+}
+
+// A nozzle builds a column; a drain removes what reaches it.
+template <class S>
+static void testEmitDrain(const char* mode) {
+    BasicLiquaSolver<S> s;
+    s.configure(boxParams<S>(8));
+    BasicLiquaEmitter<S> e;
+    e.position = {S::fromRatio(10, 100), S::fromRatio(50, 100), S::fromRatio(20, 100)};
+    e.velocity = {S::fromRatio(15, 10), S{}, S{}};
+    uint32_t added = 0, drained = 0;
+    for (int k = 0; k < 240; ++k) {
+        added += s.emit(e);
+        s.step();
+        drained += s.drainBox({S::fromRatio(60, 100), S{}, S{}}, {S::fromRatio(80, 100), S::fromRatio(80, 100), S::fromRatio(40, 100)});
+    }
+    CHECK(added > 100, "%s emitted %u", mode, added);
+    CHECK(drained > 10, "%s drained %u", mode, drained);
+    CHECK(s.size() == added - drained, "%s count %zu vs %u - %u", mode, s.size(), added, drained);
+    std::printf("%s emitter: %u added, %u drained, %zu left\n", mode, added, drained, s.size());
+}
+
 int main() {
     testKernels<Fixed>("fixed");
     testKernels<FloatReal>("float");
@@ -229,6 +289,10 @@ int main() {
     testJet<FloatReal>("float");
     testCup<Fixed>("fixed");
     testCup<FloatReal>("float");
+    testMaterials<Fixed>("fixed");
+    testMaterials<FloatReal>("float");
+    testEmitDrain<Fixed>("fixed");
+    testEmitDrain<FloatReal>("float");
     {
         const double light = floatingBox<FloatReal>("float", 400, 600), heavy = floatingBox<FloatReal>("float", 3000, 600);
         CHECK(light > 0.22 && light < 0.32, "float light box should float near the surface: y %f", light);

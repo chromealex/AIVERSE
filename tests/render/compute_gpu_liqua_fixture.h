@@ -17,16 +17,15 @@ struct Device {
     void upload(const BasicLiquaSolver<S>& s) {
         const size_t n = s.size();
         const auto g = s.neighborParams();
-        lb.x = b.upload(gpuLiquaPack<S>(s.positions()));
-        lb.v = b.upload(gpuLiquaPack<S>(s.velocities()));
+        lb.state = b.upload(gpuLiquaPackState(s));
         lb.pred = b.make(gpuLiquaBytes<S>(n, 3));
-        lb.lam = b.make(gpuLiquaBytes<S>(n, 5));
+        lb.lam = b.upload(gpuLiquaPackLam(s));
         lb.sdf = b.make(gpuLiquaBytes<S>(s.sdf().values.size() + kLiquaMaxBodies * 16, 1));
         uploadSdf(s);
         lb.contact = b.make(gpuLiquaBytes<S>(n, 4));
         lb.bodyOut = b.make(gpuLiquaBytes<S>(kLiquaMaxBodies, 6));
         lb.delta = b.make(gpuLiquaBytes<S>(n, 3));
-        lb.vtmp = b.make(gpuLiquaBytes<S>(n, 3));
+        lb.vtmp = b.make(gpuLiquaBytes<S>(n, kLqVtmpReals));
         lb.grid.points = b.make(n * 16);
         lb.grid.pairsA = b.make(n * 8);
         lb.grid.pairsB = b.make(n * 8);
@@ -37,6 +36,9 @@ struct Device {
     void uploadSdf(const BasicLiquaSolver<S>& s) {
         const auto w = gpuLiquaPackSdf(s);
         d.updateBuffer(lb.sdf, w.data(), w.size() * 4);
+    }
+    void readState(size_t n, std::vector<BasicVec3<S>>& x, std::vector<BasicVec3<S>>& v, std::vector<S>& t) {
+        gpuLiquaUnpackState<S>(b.read<uint32_t>(lb.state, n * kLqStateReals * compute::kGpuRealWords<S>), n, x, v, t);
     }
     std::vector<BasicVec3<S>> read(gfx::BufferHandle h, size_t n) {
         return gpuLiquaUnpack<S>(b.read<uint32_t>(h, n * 3 * compute::kGpuRealWords<S>), n);
@@ -69,7 +71,15 @@ inline BasicLiquaSolver<S> damBreak(int tenthsX, int tenthsY) {
     BasicLiquaParams<S> p;
     p.boxHi = {S::fromRatio(8, 10), S::fromRatio(8, 10), S::fromRatio(4, 10)};
     if (!s.configure(p)) throw std::runtime_error("LIQUA configure");
+    p.materials[1] = liquaPreset<S>(LiquaPreset::Mud);
+    p.materials[2] = liquaPreset<S>(LiquaPreset::Lava);
+    p.materials[2].coolRate = S::fromInt(3);     // crust forms within the run
+    if (!s.configure(p)) throw std::runtime_error("LIQUA configure materials");
     if (!s.setSdf(bowlSdf<S>())) throw std::runtime_error("LIQUA sdf");
+    s.fillBox({S::fromRatio(55, 100), S::fromRatio(40, 100), S::fromRatio(5, 100)},
+              {S::fromRatio(75, 100), S::fromRatio(55, 100), S::fromRatio(20, 100)}, 2, S::fromInt(1150));
+    s.fillBox({S::fromRatio(55, 100), S::fromRatio(40, 100), S::fromRatio(25, 100)},
+              {S::fromRatio(75, 100), S::fromRatio(50, 100), S::fromRatio(38, 100)}, 1);
     s.fillBox({S{}, S{}, S{}}, {S::fromRatio(tenthsX, 10), S::fromRatio(tenthsY, 10), S::fromRatio(4, 10)});
     // A jet entering from the side so particles also move fast and hit the walls.
     for (int k = 0; k < 24; ++k)
@@ -114,24 +124,28 @@ inline void runDeterministic(gfx::Device& d, GpuLiquaSolver& gpu, int steps) {
                                    std::to_string(out[b * 2].y.toDouble()) + " cpu " + std::to_string(cpu.bodyPush(b).y.toDouble()), d);
         for (uint32_t c : cpu.contactBodies()) touching += c != 0;
         if (k == 0 || k + 1 == steps || k % 10 == 9) {
-            const auto x = dev.read(dev.lb.x, n), v = dev.read(dev.lb.v, n);
+            std::vector<BasicVec3<Fixed>> x, v;
+            std::vector<Fixed> t;
+            dev.readState(n, x, v, t);
             for (size_t i = 0; i < n; ++i) {
                 const auto& cx = cpu.positions()[i];
                 const auto& cv = cpu.velocities()[i];
-                if (!(x[i] == cx) || !(v[i] == cv))
+                if (!(x[i] == cx) || !(v[i] == cv) || !(t[i] == cpu.temperatures()[i]))
                     require(false, "LIQUA fixed substep " + std::to_string(k) + " particle " + std::to_string(i) + " gpu x " +
                                        std::to_string(x[i].x.toDouble()) + "," + std::to_string(x[i].y.toDouble()) + " cpu x " +
                                        std::to_string(cx.x.toDouble()) + "," + std::to_string(cx.y.toDouble()), d);
             }
         }
     }
-    uint32_t nearSolid = 0;
+    uint32_t nearSolid = 0, frozen = 0;
+    for (size_t i = 0; i < n; ++i) frozen += cpu.frozen(i);
+    if (!frozen) require(false, "LIQUA fixed: no lava froze", d);
     for (size_t i = 0; i < n; ++i) {
         Fixed dist; BasicVec3<Fixed> nrm;
         if (cpu.sampleSdf(cpu.positions()[i], dist, nrm) && dist < Fixed::fromInt(1)) ++nearSolid;
     }
     std::cout << "  liqua fixed: " << n << " particles (" << nearSolid << " touching the SDF bowl, " << touching
-              << " body contacts), " << steps << " substeps, positions, velocities and body impulses bit-identical\n";
+              << " body contacts, " << frozen << " frozen lava), " << steps << " substeps, positions, velocities, temperatures and body impulses bit-identical\n";
     if (!touching) require(false, "LIQUA fixed: bodies never touched the liquid", d);
 }
 
@@ -146,8 +160,11 @@ inline void runFloat(gfx::Device& d, GpuLiquaSolver& gpu) {
     const auto params = gpuLiquaParams(cpu);
     submit(d, [&] { return gpu.step(d, dev.lb, params, cpu.neighborParams(), cpu.params().iterations); });
     cpu.step();
-    const auto x = dev.read(dev.lb.x, n), v = dev.read(dev.lb.v, n);
-    double maxX = 0, maxV = 0;
+    std::vector<BasicVec3<FloatReal>> x, v;
+    std::vector<FloatReal> t;
+    dev.readState(n, x, v, t);
+    double maxX = 0, maxV = 0, maxT = 0;
+    for (size_t i = 0; i < n; ++i) maxT = std::max(maxT, std::fabs((t[i] - cpu.temperatures()[i]).toDouble()));
     for (size_t i = 0; i < n; ++i) {
         const auto ex = x[i] - cpu.positions()[i], ev = v[i] - cpu.velocities()[i];
         maxX = std::max({maxX, std::fabs(ex.x.toDouble()), std::fabs(ex.y.toDouble()), std::fabs(ex.z.toDouble())});
@@ -155,9 +172,11 @@ inline void runFloat(gfx::Device& d, GpuLiquaSolver& gpu) {
     }
     // Stated tolerance for one substep: 1e-4 kernel units of position, 1e-2 kernel units/s of velocity
     // (position error / dt plus the viscosity term); measured on lavapipe: 8e-7 and 1e-4.
-    if (maxX > 1e-4 || maxV > 1e-2)
-        require(false, "LIQUA float substep error x " + std::to_string(maxX) + " v " + std::to_string(maxV), d);
-    std::cout << "  liqua float: " << n << " particles, one substep, max error x " << maxX << " v " << maxV << " (tolerance 1e-4 / 1e-2)\n";
+    // Temperature: 0.05 degrees C (float32 has ~7 digits at 1150 C).
+    if (maxX > 1e-4 || maxV > 1e-2 || maxT > 0.05)
+        require(false, "LIQUA float substep error x " + std::to_string(maxX) + " v " + std::to_string(maxV) + " T " + std::to_string(maxT), d);
+    std::cout << "  liqua float: " << n << " particles, one substep, max error x " << maxX << " v " << maxV << " T " << maxT
+              << " (tolerance 1e-4 / 1e-2 / 0.05)\n";
 }
 } // namespace liqua
 

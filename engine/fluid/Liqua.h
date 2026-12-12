@@ -26,6 +26,43 @@ inline constexpr int32_t kLiquaGridScale = 4096;          // integer units per k
 inline constexpr int32_t kLiquaGridRadius = kLiquaGridScale + 16; // query radius: a superset of r < 1
 inline constexpr uint32_t kLiquaMaxNeighborsLimit = 128;
 
+// A liquid's behaviour. Viscosity (XSPH smoothing) follows temperature between hotTemp (viscosity) and coldTemp
+// (viscosityCold) when hotTemp > coldTemp; solidifying materials freeze in place below solidTemp (lava crust).
+// cohesion lets the density constraint pull particles together down to -cohesion (surface tension, sticky mud).
+// yieldSpeed stops particles slower than it (mud and wet sand stop flowing on gentle slopes).
+inline constexpr uint32_t kLiquaMaxMaterials = 8;
+template <class S>
+struct BasicLiquaMaterial {
+    S viscosity = S::fromRatio(1, 50);    // XSPH c when hot (or always)
+    S viscosityCold{};                    // XSPH c at coldTemp and below
+    S hotTemp{};                          // degrees C
+    S coldTemp{};
+    S cohesion{};                         // lower bound of the density constraint, 0..0.5
+    S coolRate{};                         // 1/s, Newton cooling toward the ambient temperature
+    S diffusion{};                        // heat exchange with neighbours, 0..1 per substep
+    S solidTemp{};                        // freezes below this when solidifies
+    S yieldSpeed{};                       // kernel units/s
+    bool solidifies = false;
+};
+
+enum class LiquaPreset : uint32_t { Water, Oil, Honey, Mud, Lava };
+template <class S>
+inline BasicLiquaMaterial<S> liquaPreset(LiquaPreset preset) {
+    BasicLiquaMaterial<S> m;
+    switch (preset) {
+    case LiquaPreset::Water: break;
+    case LiquaPreset::Oil: m.viscosity = S::fromRatio(1, 10); break;
+    case LiquaPreset::Honey: m.viscosity = S::fromRatio(45, 100); m.cohesion = S::fromRatio(5, 100); break;
+    case LiquaPreset::Mud:
+        m.viscosity = S::fromRatio(35, 100); m.cohesion = S::fromRatio(8, 100); m.yieldSpeed = S::fromInt(1); break;
+    case LiquaPreset::Lava:
+        m.viscosity = S::fromRatio(25, 100); m.viscosityCold = S::fromRatio(9, 10);
+        m.hotTemp = S::fromInt(1150); m.coldTemp = S::fromInt(700); m.solidTemp = S::fromInt(700);
+        m.coolRate = S::fromRatio(15, 100); m.diffusion = S::fromRatio(2, 10); m.solidifies = true; break;
+    }
+    return m;
+}
+
 template <class S>
 struct BasicLiquaParams {
     S h = S::fromRatio(1, 10);                // kernel radius, metres
@@ -36,12 +73,13 @@ struct BasicLiquaParams {
     BasicVec3<S> boxHi{S::fromInt(1), S::fromInt(1), S::fromInt(1)};
     int iterations = 3;                       // density constraint iterations per substep
     S relaxation = S::fromRatio(1, 100);      // epsilon of the lambda denominator (constraint softness)
-    S viscosity = S::fromRatio(1, 50);        // XSPH velocity smoothing c
     S tensileK = S::fromRatio(1, 1000);       // artificial pressure k (anti-clumping)
     S tensileDq = S::fromRatio(1, 5);         // artificial pressure reference distance, kernel units
     S particleRadius = S::fromRatio(1, 4);    // distance kept from the container walls, kernel units
     uint32_t maxNeighbors = 64;
     S density = S::fromInt(1000);             // liquid rest density, kg/m^3 (particle mass and body forces)
+    S ambientTemp = S::fromInt(20);           // degrees C, target of material cooling
+    std::array<BasicLiquaMaterial<S>, kLiquaMaxMaterials> materials{}; // index 0 is the default (water)
 };
 
 // Validation of user parameters; the solver refuses to run with invalid ones.
@@ -49,7 +87,10 @@ template <class S>
 inline bool validLiquaParams(const BasicLiquaParams<S>& p) {
     const S zero{};
     if (!(p.h > zero) || !(p.spacing > zero) || !(p.dt > zero) || p.iterations < 1 || p.iterations > 16) return false;
-    if (p.spacing > S::fromInt(1) || p.particleRadius < zero || p.relaxation < zero || p.viscosity < zero) return false;
+    if (p.spacing > S::fromInt(1) || p.particleRadius < zero || p.relaxation < zero) return false;
+    for (const auto& m : p.materials)
+        if (m.viscosity < zero || m.viscosityCold < zero || m.cohesion < zero || S::fromRatio(1, 2) < m.cohesion ||
+            m.coolRate < zero || m.diffusion < zero || S::fromInt(1) < m.diffusion || m.yieldSpeed < zero) return false;
     if (!(p.tensileDq > zero) || !(p.tensileDq < S::fromInt(1))) return false;
     if (p.maxNeighbors < 1 || p.maxNeighbors > kLiquaMaxNeighborsLimit) return false;
     const BasicVec3<S> size = p.boxHi - p.boxLo;
@@ -146,6 +187,19 @@ struct BasicLiquaBody {
                                     // world directions of the body's local x, y, z (orthonormal)
 };
 
+// A nozzle: emits a disc of particles on the rest lattice each time the stream has travelled one spacing, so a jet
+// or fountain comes out as a continuous column. State (travel) lives in the emitter; the owner keeps it in ECS.
+template <class S>
+struct BasicLiquaEmitter {
+    BasicVec3<S> position{};        // metres, centre of the nozzle
+    BasicVec3<S> velocity{};        // m/s, also the direction of the stream (must not be zero)
+    S radius = S::fromRatio(5, 100);// metres
+    uint32_t material = 0;
+    S temperature = S::fromInt(20);
+    bool enabled = true;
+    S travel{};                     // metres travelled since the last layer (state)
+};
+
 template <class S>
 inline BasicVec3<S> liquaCross(const BasicVec3<S>& a, const BasicVec3<S>& b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
@@ -209,17 +263,67 @@ public:
 
     // Adds a particle at a world position (metres) with a world velocity (m/s). Positions outside the container
     // are clamped into it. Returns false when the solver is not configured or the grid limit is reached.
-    bool addParticle(V3 worldPos, V3 worldVel = {}) {
-        if (!configured_ || x_.size() >= spatial::kMaxGpuQueryEntries) return false;
+    bool addParticle(V3 worldPos, V3 worldVel = {}, uint32_t material = 0) {
+        return addParticle(worldPos, worldVel, material, params_.ambientTemp);
+    }
+    bool addParticle(V3 worldPos, V3 worldVel, uint32_t material, S temperature) {
+        if (!configured_ || x_.size() >= spatial::kMaxGpuQueryEntries || material >= kLiquaMaxMaterials) return false;
         const S invH = S::fromInt(1) / params_.h;
         V3 k = (worldPos - params_.boxLo) * invH;
         k = {liquaClamp(k.x, c_.lo.x, c_.hi.x), liquaClamp(k.y, c_.lo.y, c_.hi.y), liquaClamp(k.z, c_.lo.z, c_.hi.z)};
         x_.push_back(k);
         v_.push_back(worldVel * invH);
+        mat_.push_back(material);
+        temp_.push_back(temperature);
+        return true;
+    }
+    // Advances an emitter by one substep; returns the particles added.
+    uint32_t emit(BasicLiquaEmitter<S>& e) {
+        if (!configured_ || !e.enabled || e.material >= kLiquaMaxMaterials) return 0;
+        const S speed = fxSqrt(e.velocity.dot(e.velocity));
+        if (!(speed > S{}) || !(e.radius > S{})) return 0;
+        const S step = params_.spacing * params_.h;
+        e.travel += speed * params_.dt;
+        if (e.travel < step) return 0;
+        e.travel -= step;
+        const V3 dir = e.velocity / speed;
+        // Disc basis: any axis not parallel to the stream.
+        const S one = S::fromInt(1);
+        const V3 ref = fxAbs(dir.y) < S::fromRatio(9, 10) ? V3{S{}, one, S{}} : V3{one, S{}, S{}};
+        V3 u = liquaCross(dir, ref);
+        u = u / fxSqrt(u.dot(u));
+        const V3 w = liquaCross(dir, u);
+        const int64_t n = (e.radius / step).toInt();
+        uint32_t added = 0;
+        for (int64_t b = -n; b <= n; ++b)
+            for (int64_t a = -n; a <= n; ++a) {
+                const S da = step * S::fromInt(a), db = step * S::fromInt(b);
+                if (e.radius * e.radius < da * da + db * db) continue;
+                if (addParticle(e.position + u * da + w * db, e.velocity, e.material, e.temperature)) ++added;
+            }
+        return added;
+    }
+    // Removes every particle inside a world box (a drain, or liquid handed over to NEREID); returns the count.
+    uint32_t drainBox(V3 lo, V3 hi) {
+        uint32_t removed = 0;
+        for (size_t i = x_.size(); i-- > 0;) {
+            const V3 w = worldPosition(i);
+            if (w.x < lo.x || hi.x < w.x || w.y < lo.y || hi.y < w.y || w.z < lo.z || hi.z < w.z) continue;
+            removeParticle(i);
+            ++removed;
+        }
+        return removed;
+    }
+    // Removes particle i (the last particle takes its index; deterministic). Returns false for a bad index.
+    bool removeParticle(size_t i) {
+        if (i >= x_.size()) return false;
+        x_[i] = x_.back(); v_[i] = v_.back(); mat_[i] = mat_.back(); temp_[i] = temp_.back();
+        x_.pop_back(); v_.pop_back(); mat_.pop_back(); temp_.pop_back();
         return true;
     }
     // Fills an axis-aligned world box with particles on the rest lattice. Returns the number added.
-    uint32_t fillBox(V3 lo, V3 hi) {
+    uint32_t fillBox(V3 lo, V3 hi, uint32_t material = 0) { return fillBox(lo, hi, material, params_.ambientTemp); }
+    uint32_t fillBox(V3 lo, V3 hi, uint32_t material, S temperature) {
         if (!configured_) return 0;
         const S step = params_.spacing * params_.h;
         uint32_t n = 0;
@@ -227,7 +331,7 @@ public:
         for (S z = lo.z + half; z < hi.z; z += step)
             for (S y = lo.y + half; y < hi.y; y += step)
                 for (S x = lo.x + half; x < hi.x; x += step) {
-                    if (!addParticle({x, y, z})) return n;
+                    if (!addParticle({x, y, z}, {}, material, temperature)) return n;
                     ++n;
                 }
         return n;
@@ -359,6 +463,21 @@ public:
     std::vector<V3>& mutableVelocities() { return v_; }
     V3 worldPosition(size_t i) const { return params_.boxLo + x_[i] * params_.h; }
     V3 worldVelocity(size_t i) const { return v_[i] * params_.h; }
+    const std::vector<uint32_t>& materials() const { return mat_; }
+    const std::vector<S>& temperatures() const { return temp_; }
+    std::vector<S>& mutableTemperatures() { return temp_; }
+    bool frozen(size_t i) const {
+        const auto& m = params_.materials[mat_[i]];
+        return m.solidifies && temp_[i] < m.solidTemp;
+    }
+    // XSPH coefficient of particle i at its temperature. GPU: lqViscosity.
+    S viscosityOf(size_t i) const {
+        const auto& m = params_.materials[mat_[i]];
+        if (!(m.coldTemp < m.hotTemp)) return m.viscosity;
+        S t = (m.hotTemp - temp_[i]) / (m.hotTemp - m.coldTemp);
+        t = liquaClamp(t, S{}, S::fromInt(1));
+        return m.viscosity + (m.viscosityCold - m.viscosity) * t;
+    }
     // Density ratio rho / rho0 of each particle from the last constraint pass (diagnostics).
     const std::vector<S>& densityRatio() const { return density_; }
     const std::vector<uint32_t>& neighborRows() const { return rows_; }
@@ -367,7 +486,7 @@ public:
     void step() {
         if (!configured_ || x_.empty()) return;
         const size_t n = x_.size();
-        p_.resize(n); lambda_.resize(n); bgrad_.resize(n); contact_.assign(n, {}); contactBody_.assign(n, 0); delta_.resize(n); vtmp_.resize(n); density_.resize(n);
+        p_.resize(n); lambda_.resize(n); bgrad_.resize(n); visc_.resize(n); tnew_.resize(n); phi_.resize(n); contact_.assign(n, {}); contactBody_.assign(n, 0); delta_.resize(n); vtmp_.resize(n); density_.resize(n);
         for (size_t i = 0; i < n; ++i) predict(i);
         buildNeighbors();
         for (int it = 0; it < params_.iterations; ++it) {
@@ -377,6 +496,8 @@ public:
         }
         for (size_t i = 0; i < n; ++i) velocityPass(i);
         for (size_t i = 0; i < n; ++i) viscosityPass(i);
+        for (size_t i = 0; i < n; ++i) heatPass(i);
+        for (size_t i = 0; i < n; ++i) materialPass(i);
         for (size_t b = 0; b < bodies_.size(); ++b) bodyPass(b);
     }
     // Per-particle body contact of the last substep: summed push (kernel units) and body index + 1 (0: none).
@@ -391,6 +512,7 @@ public:
         for (size_t i = 0; i < x_.size(); ++i) {
             mix(x_[i].x.bits()); mix(x_[i].y.bits()); mix(x_[i].z.bits());
             mix(v_[i].x.bits()); mix(v_[i].y.bits()); mix(v_[i].z.bits());
+            mix(temp_[i].bits()); mix(mat_[i]);
         }
         return h;
     }
@@ -444,6 +566,7 @@ private:
         if (sampleSdf(k, d, n)) addBoundary(d, n, phi, grad);
     }
     void predict(size_t i) {
+        if (frozen(i)) { v_[i] = {}; p_[i] = x_[i]; return; }
         v_[i] += c_.gravityDt;
         p_[i] = clampBox(x_[i] + v_[i] * params_.dt);
     }
@@ -476,13 +599,15 @@ private:
         V3 bgrad{};
         boundaries(pi, phi, bgrad);
         rho += phi;
+        phi_[i] = phi;
         bgrad = bgrad * c_.invD0;          // gradient of the boundary part of C_i
         bgrad_[i] = bgrad;
         gradI = gradI - bgrad;             // gradI holds minus the gradient (see g above)
         const S ratio = rho * c_.invD0;
         density_[i] = ratio;
         S cst = ratio - S::fromInt(1);
-        if (cst < S{}) cst = S{};
+        const S coh = -params_.materials[mat_[i]].cohesion;
+        if (cst < coh) cst = coh;
         sumGrad2 += gradI.dot(gradI);
         lambda_[i] = -cst / (sumGrad2 + params_.relaxation);
     }
@@ -524,7 +649,11 @@ private:
         bodyPush_[b] = push;
         bodyTorque_[b] = torque;
     }
-    void velocityPass(size_t i) { vtmp_[i] = (p_[i] - x_[i]) * c_.invDt; }
+    void velocityPass(size_t i) {
+        if (frozen(i)) { p_[i] = x_[i]; vtmp_[i] = {}; visc_[i] = S{}; return; }
+        vtmp_[i] = (p_[i] - x_[i]) * c_.invDt;
+        visc_[i] = viscosityOf(i);
+    }
     void viscosityPass(size_t i) {
         const V3 pi = p_[i];
         const V3 vi = vtmp_[i];
@@ -533,8 +662,26 @@ private:
             const V3 d = pi - p_[j];
             acc += (vtmp_[j] - vi) * liquaPoly6(d.dot(d));
         });
-        v_[i] = vi + acc * (params_.viscosity * c_.invD0);
+        acc = acc - vi * phi_[i];          // solids are resting neighbours: viscous drag at walls (no slip)
+        v_[i] = vi + acc * (visc_[i] * c_.invD0);
         x_[i] = pi;
+    }
+    void heatPass(size_t i) {
+        const auto& m = params_.materials[mat_[i]];
+        const V3 pi = p_[i];
+        const S ti = temp_[i];
+        S acc{};
+        forNeighbors(i, [&](uint32_t j) {
+            const V3 d = pi - p_[j];
+            acc += (temp_[j] - ti) * liquaPoly6(d.dot(d));
+        });
+        tnew_[i] = ti + acc * (m.diffusion * c_.invD0) - m.coolRate * params_.dt * (ti - params_.ambientTemp);
+    }
+    void materialPass(size_t i) {
+        temp_[i] = tnew_[i];
+        const auto& m = params_.materials[mat_[i]];
+        if (frozen(i)) { v_[i] = {}; return; }
+        if (S{} < m.yieldSpeed && v_[i].dot(v_[i]) < m.yieldSpeed * m.yieldSpeed) v_[i] = {};
     }
 
     BasicLiquaParams<S> params_{};
@@ -546,7 +693,8 @@ private:
     std::vector<BasicLiquaBody<S>> bodies_;
     std::vector<V3> contact_, bodyPush_, bodyTorque_;
     std::vector<uint32_t> contactBody_;
-    std::vector<S> lambda_, density_;
+    std::vector<S> lambda_, density_, visc_, tnew_, temp_, phi_;
+    std::vector<uint32_t> mat_;
     std::vector<std::array<int32_t, 4>> points_;
     std::vector<uint32_t> rows_;
 };

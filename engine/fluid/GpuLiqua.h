@@ -19,26 +19,33 @@ namespace aiverse::fluid {
 
 // Real constants in the uniform word array (index of the real, not of the word).
 enum GpuLiquaConst : uint32_t {
-    kLqInvD0 = 0, kLqKg, kLqInvWdq, kLqInvDt, kLqDt, kLqRelax, kLqVisc, kLqTensileK,
+    kLqInvD0 = 0, kLqKg, kLqInvWdq, kLqInvDt, kLqDt, kLqRelax, kLqUnused6, kLqTensileK,
     kLqGravity = 8, kLqLo = 11, kLqHi = 14, kLqSize = 17, kLqBoundary = 20, kLqSdfOrigin = 37, kLqSdfInvCell = 40,
-    kLqRadius = 41, kLqConstCount = 42
+    kLqRadius = 41, kLqAmbient = 42, kLqMaterials = 43, kLqMaterialReals = 10,
+    kLqConstCount = kLqMaterials + kLqMaterialReals * kLiquaMaxMaterials
 };
 static_assert(kLqBoundary + kLiquaBoundarySamples + 1 == kLqSdfOrigin);
+static_assert(kLqConstCount * 2 <= 64 * 4);
+// Per-particle layouts (reals): state x y z vx vy vz temperature material; lam lambda ratio bgrad(3) cohesion phi;
+// vtmp vx vy vz viscosity phi.
+inline constexpr uint32_t kLqStateReals = 8, kLqLamReals = 7, kLqVtmpReals = 5;
 
 struct alignas(16) GpuLiquaParams {
     std::array<uint32_t, 4> info{};                      // particles, maxNeighbors, bodies, first body real in sdf buffer
     std::array<uint32_t, 4> sdf{};                       // SDF samples per axis, enabled
-    std::array<std::array<uint32_t, 4>, 24> c{};         // kLqConstCount reals as words
+    std::array<std::array<uint32_t, 4>, 64> c{};         // kLqConstCount reals as words
 };
-static_assert(sizeof(GpuLiquaParams) == 416);
+static_assert(sizeof(GpuLiquaParams) == 1056);
 
 struct GpuLiquaBuffers {
-    gfx::BufferHandle x, v, pred;     // 3 reals per particle
-    gfx::BufferHandle lam;            // 5 reals per particle: lambda, density ratio, boundary gradient xyz
+    gfx::BufferHandle state;          // kLqStateReals per particle (gpuLiquaPackState)
+    gfx::BufferHandle pred;           // 3 reals per particle
+    gfx::BufferHandle lam;            // kLqLamReals per particle (gpuLiquaPackLam sets the cohesion slot)
     gfx::BufferHandle sdf;            // gpuLiquaPackSdf: SDF samples then bodies (16 reals each), kernel units
     gfx::BufferHandle contact;        // 4 reals per particle: body push xyz, body index + 1
     gfx::BufferHandle bodyOut;        // 6 reals per body: push sum xyz, moment sum xyz (BasicLiquaSolver::bodyPush)
-    gfx::BufferHandle delta, vtmp;    // 3 reals per particle
+    gfx::BufferHandle delta;          // 3 reals per particle (after the iterations: new temperature in slot 0)
+    gfx::BufferHandle vtmp;           // kLqVtmpReals per particle
     spatial::GpuNeighborBuffers grid; // points / pairs / radix scratch / ranges / neighbour rows
 };
 
@@ -47,18 +54,57 @@ inline GpuLiquaParams gpuLiquaParams(const BasicLiquaSolver<S>& s) {
     const auto& c = s.constants();
     const auto& p = s.params();
     std::vector<uint32_t> w;
-    for (S v : {c.invD0, c.kg, c.invWdq, c.invDt, p.dt, p.relaxation, p.viscosity, p.tensileK,
+    for (S v : {c.invD0, c.kg, c.invWdq, c.invDt, p.dt, p.relaxation, S{}, p.tensileK,
                 c.gravityDt.x, c.gravityDt.y, c.gravityDt.z, c.lo.x, c.lo.y, c.lo.z, c.hi.x, c.hi.y, c.hi.z,
                 c.size.x, c.size.y, c.size.z})
         compute::gpuRealAppend(w, v);
     for (S v : c.boundary) compute::gpuRealAppend(w, v);
     const auto& sdf = s.sdf();
-    for (S v : {sdf.origin.x, sdf.origin.y, sdf.origin.z, s.sdfInvCell(), p.particleRadius}) compute::gpuRealAppend(w, v);
+    for (S v : {sdf.origin.x, sdf.origin.y, sdf.origin.z, s.sdfInvCell(), p.particleRadius, p.ambientTemp})
+        compute::gpuRealAppend(w, v);
+    for (const auto& m : p.materials)
+        for (S v : {m.viscosity, m.viscosityCold, m.hotTemp, m.coldTemp, m.cohesion, m.coolRate, m.diffusion, m.solidTemp,
+                    m.yieldSpeed, m.solidifies ? S::fromInt(1) : S{}})
+            compute::gpuRealAppend(w, v);
     GpuLiquaParams g;
     g.info = {uint32_t(s.size()), p.maxNeighbors, uint32_t(s.bodies().size()), uint32_t(sdf.values.size())};
     g.sdf = {sdf.dims[0], sdf.dims[1], sdf.dims[2], sdf.values.empty() ? 0u : 1u};
     for (size_t k = 0; k < w.size(); ++k) g.c[k / 4][k % 4] = w[k];
     return g;
+}
+
+template <class S>
+inline std::vector<uint32_t> gpuLiquaPackState(const BasicLiquaSolver<S>& s) {
+    std::vector<uint32_t> w;
+    w.reserve(s.size() * kLqStateReals * compute::kGpuRealWords<S>);
+    for (size_t i = 0; i < s.size(); ++i) {
+        const auto& x = s.positions()[i];
+        const auto& v = s.velocities()[i];
+        for (S r : {x.x, x.y, x.z, v.x, v.y, v.z, s.temperatures()[i], S::fromInt(s.materials()[i])}) compute::gpuRealAppend(w, r);
+    }
+    return w;
+}
+// lam with the cohesion slot of every particle filled (the other slots are written by the solver).
+template <class S>
+inline std::vector<uint32_t> gpuLiquaPackLam(const BasicLiquaSolver<S>& s) {
+    std::vector<uint32_t> w;
+    for (size_t i = 0; i < s.size(); ++i)
+        for (uint32_t k = 0; k < kLqLamReals; ++k)
+            compute::gpuRealAppend(w, k == 5 ? s.params().materials[s.materials()[i]].cohesion : S{});
+    return w;
+}
+// Positions, velocities and temperatures from a read-back state buffer.
+template <class S>
+inline void gpuLiquaUnpackState(const std::vector<uint32_t>& w, size_t count, std::vector<BasicVec3<S>>& x,
+                                std::vector<BasicVec3<S>>& v, std::vector<S>& t) {
+    x.resize(count); v.resize(count); t.resize(count);
+    auto r = [&](size_t k) { return compute::gpuRealRead(w.data(), k, S{}); };
+    for (size_t i = 0; i < count; ++i) {
+        const size_t b = i * kLqStateReals;
+        x[i] = {r(b), r(b + 1), r(b + 2)};
+        v[i] = {r(b + 3), r(b + 4), r(b + 5)};
+        t[i] = r(b + 6);
+    }
 }
 
 template <class S>
@@ -94,9 +140,12 @@ template <class S>
 inline size_t gpuLiquaBytes(size_t particles, size_t reals) { return particles * reals * compute::kGpuRealWords<S> * 4; }
 
 namespace gpu_liqua_detail {
-enum class Pass : uint32_t { Predict, Lambda, Delta, Apply, Velocity, Viscosity, Clear, Bodies, Total };
+enum class Pass : uint32_t { Predict, Lambda, Delta, Apply, Velocity, Viscosity, Clear, Bodies, Heat, Material, Total };
 
 inline constexpr char kFunctions[] = R"S(
+#define LDV(buf,k) mk3(LDR(buf,k),LDR(buf,(k)+1u),LDR(buf,(k)+2u))
+#define STV(buf,k,v) {R3 sv_=(v);STR(buf,k,sv_.x);STR(buf,(k)+1u,sv_.y);STR(buf,(k)+2u,sv_.z);}
+#define MAT(m,k) CR(43u+uint(m)*10u+(k))
 RT lqPoly6(RT r2){if(!rLt(r2,rOne()))return rZero();RT t=rSub(rOne(),r2);return rMul(rMul(t,t),t);}
 RT lqSpiky(RT r2,RT kg){
     if(!rLt(r2,rOne())||!rLt(rZero(),r2))return rZero();
@@ -210,11 +259,25 @@ inline constexpr char kBox[] = R"S(
 inline constexpr char kRow[] = R"S(
     uint stride=p.info.y+1u,base=i*stride,cnt=min(rows[base],p.info.y);
 )S";
+inline constexpr char kFrozen[] = R"S(
+    int mat=rFloorInt(LDR(state,i*8u+7u));
+    RT temp=LDR(state,i*8u+6u);
+    bool frozen=rLt(rZero(),MAT(mat,9u))&&rLt(temp,MAT(mat,7u));
+)S";
 inline constexpr char kPredict[] = R"S(
     if(i>=p.info.x)return;
-    R3 v=r3Add(LD3(vel,i),mk3(CR(8u),CR(9u),CR(10u)));
-    ST3(vel,i,v);
-    R3 q=lqClampBox(r3Add(LD3(xs,i),r3Scale(v,CR(4u))),lo,hi);
+)S";
+inline constexpr char kPredict2[] = R"S(
+    R3 x=LDV(state,i*8u);
+    R3 q;
+    if(frozen){
+        STV(state,i*8u+3u,mk3(rZero(),rZero(),rZero()));
+        q=x;
+    }else{
+        R3 v=r3Add(LDV(state,i*8u+3u),mk3(CR(8u),CR(9u),CR(10u)));
+        STV(state,i*8u+3u,v);
+        q=lqClampBox(r3Add(x,r3Scale(v,CR(4u))),lo,hi);
+    }
     ST3(pred,i,q);
     RT g=rInt(4096);
     points[i]=ivec4(rFloorInt(rMul(q.x,g)),rFloorInt(rMul(q.y,g)),rFloorInt(rMul(q.z,g)),0);
@@ -242,16 +305,18 @@ inline constexpr char kLambda[] = R"S(
     gradI=r3Sub(gradI,bg);
     RT ratio=rMul(rho,invD0);
     RT cst=rSub(ratio,rOne());
-    if(rLt(cst,rZero()))cst=rZero();
+    RT coh=rNeg(LDR(lam,i*7u+5u));
+    if(rLt(cst,coh))cst=coh;
     sumGrad2=rAdd(sumGrad2,r3Dot(gradI,gradI));
-    STR(lam,i*5u,rDiv(rNeg(cst),rAdd(sumGrad2,CR(5u))));
-    STR(lam,i*5u+1u,ratio);
-    STR(lam,i*5u+2u,bg.x);STR(lam,i*5u+3u,bg.y);STR(lam,i*5u+4u,bg.z);
+    STR(lam,i*7u,rDiv(rNeg(cst),rAdd(sumGrad2,CR(5u))));
+    STR(lam,i*7u+1u,ratio);
+    STR(lam,i*7u+2u,bg.x);STR(lam,i*7u+3u,bg.y);STR(lam,i*7u+4u,bg.z);
+    STR(lam,i*7u+6u,phi);
 )S";
 inline constexpr char kDelta[] = R"S(
     if(i>=p.info.x)return;
     R3 pi=LD3(pred,i);
-    RT kg=CR(1u),invWdq=CR(2u),tk=CR(7u),li=LDR(lam,i*5u);
+    RT kg=CR(1u),invWdq=CR(2u),tk=CR(7u),li=LDR(lam,i*7u);
     R3 acc=mk3(rZero(),rZero(),rZero());
     for(uint k=0u;k<cnt;++k){
         uint j=rows[base+1u+k];
@@ -260,9 +325,9 @@ inline constexpr char kDelta[] = R"S(
         RT w=rMul(lqPoly6(r2),invWdq);
         RT w2=rMul(w,w);
         RT scorr=rNeg(rMul(tk,rMul(w2,w2)));
-        acc=r3Add(acc,r3Scale(d,rMul(rAdd(rAdd(li,LDR(lam,j*5u)),scorr),lqSpiky(r2,kg))));
+        acc=r3Add(acc,r3Scale(d,rMul(rAdd(rAdd(li,LDR(lam,j*7u)),scorr),lqSpiky(r2,kg))));
     }
-    R3 bg=mk3(LDR(lam,i*5u+2u),LDR(lam,i*5u+3u),LDR(lam,i*5u+4u));
+    R3 bg=mk3(LDR(lam,i*7u+2u),LDR(lam,i*7u+3u),LDR(lam,i*7u+4u));
     ST3(delta,i,r3Add(r3Scale(acc,rNeg(CR(0u))),r3Scale(bg,li)));
 )S";
 inline constexpr char kApply[] = R"S(
@@ -287,22 +352,66 @@ inline constexpr char kApply[] = R"S(
 )S";
 inline constexpr char kVelocity[] = R"S(
     if(i>=p.info.x)return;
+)S";
+inline constexpr char kVelocity2[] = R"S(
+    R3 x=LDV(state,i*8u);
     R3 q=LD3(pred,i);
-    ST3(vtmp,i,r3Scale(r3Sub(q,LD3(xs,i)),CR(3u)));
-    ST3(xs,i,q);
+    R3 v=mk3(rZero(),rZero(),rZero());
+    RT c=rZero();
+    if(frozen){
+        q=x;
+        ST3(pred,i,q);
+    }else{
+        v=r3Scale(r3Sub(q,x),CR(3u));
+        c=MAT(mat,0u);
+        RT hot=MAT(mat,2u),cold=MAT(mat,3u);
+        if(rLt(cold,hot)){
+            RT t=lqClamp(rDiv(rSub(hot,temp),rSub(hot,cold)),rZero(),rOne());
+            c=rAdd(c,rMul(rSub(MAT(mat,1u),c),t));
+        }
+    }
+    STV(vtmp,i*5u,v);
+    STR(vtmp,i*5u+3u,c);
+    STR(vtmp,i*5u+4u,LDR(lam,i*7u+6u));
+    STV(state,i*8u,q);
 )S";
 inline constexpr char kViscosity[] = R"S(
     if(i>=p.info.x)return;
-    R3 pi=LD3(pred,i),vi=LD3(vtmp,i);
+    R3 pi=LD3(pred,i),vi=LDV(vtmp,i*5u);
     R3 acc=mk3(rZero(),rZero(),rZero());
     for(uint k=0u;k<cnt;++k){
         uint j=rows[base+1u+k];
         R3 d=r3Sub(pi,LD3(pred,j));
-        acc=r3Add(acc,r3Scale(r3Sub(LD3(vtmp,j),vi),lqPoly6(r3Dot(d,d))));
+        acc=r3Add(acc,r3Scale(r3Sub(LDV(vtmp,j*5u),vi),lqPoly6(r3Dot(d,d))));
     }
-    ST3(vel,i,r3Add(vi,r3Scale(acc,rMul(CR(6u),CR(0u)))));
+    acc=r3Sub(acc,r3Scale(vi,LDR(vtmp,i*5u+4u)));
+    STV(state,i*8u+3u,r3Add(vi,r3Scale(acc,rMul(LDR(vtmp,i*5u+3u),CR(0u)))));
 )S";
 
+inline constexpr char kHeat[] = R"S(
+    if(i>=p.info.x)return;
+    int mat=rFloorInt(LDR(state,i*8u+7u));
+    R3 pi=LD3(pred,i);
+    RT ti=LDR(state,i*8u+6u);
+    RT acc=rZero();
+    for(uint k=0u;k<cnt;++k){
+        uint j=rows[base+1u+k];
+        R3 d=r3Sub(pi,LD3(pred,j));
+        acc=rAdd(acc,rMul(rSub(LDR(state,j*8u+6u),ti),lqPoly6(r3Dot(d,d))));
+    }
+    RT tn=rSub(rAdd(ti,rMul(acc,rMul(MAT(mat,6u),CR(0u)))),rMul(rMul(MAT(mat,5u),CR(4u)),rSub(ti,CR(42u))));
+    STR(delta,i*3u,tn);
+)S";
+inline constexpr char kMaterial[] = R"S(
+    if(i>=p.info.x)return;
+    int mat=rFloorInt(LDR(state,i*8u+7u));
+    RT temp=LDR(delta,i*3u);
+    STR(state,i*8u+6u,temp);
+    bool frozen=rLt(rZero(),MAT(mat,9u))&&rLt(temp,MAT(mat,7u));
+    R3 v=LDV(state,i*8u+3u);
+    RT y=MAT(mat,8u);
+    if(frozen||(rLt(rZero(),y)&&rLt(r3Dot(v,v),rMul(y,y))))STV(state,i*8u+3u,mk3(rZero(),rZero(),rZero()));
+)S";
 inline constexpr char kClear[] = R"S(
     if(i>=p.info.x)return;
     for(uint k=0u;k<4u;++k)STR(contact,i*4u+k,rZero());
@@ -322,12 +431,13 @@ inline constexpr char kBodies[] = R"S(
 )S";
 inline uint32_t bufferCount(Pass pass) {
     switch (pass) {
-    case Pass::Predict: return 4;
+    case Pass::Predict: return 3;
     case Pass::Lambda: return 4;
     case Pass::Delta: return 4;
     case Pass::Apply: return 4;
-    case Pass::Velocity: return 3;
+    case Pass::Velocity: return 4;
     case Pass::Clear: return 1;
+    case Pass::Material: return 2;
     default: return 4;
     }
 }
@@ -337,11 +447,11 @@ inline std::string source(Pass pass, bool metal, bool deterministic) {
                                      : "#define LQ_P\n#define LQ_PA\n#define LQ_S\n#define LQ_SA\n";
     const std::string decl = macros + compute::gpuRealFunctions(deterministic) + kFunctions;
     const std::string declSdf = decl + kBoundaryFunctions;
-    const std::string params = "uvec4 info; uvec4 sdf; uvec4 c[24];";
+    const std::string params = "uvec4 info; uvec4 sdf; uvec4 c[64];";
     switch (pass) {
     case Pass::Predict:
-        return spatial::gpuKernelSource(metal, {{"uint", "xs"}, {"uint", "vel", false}, {"uint", "pred", false}, {"ivec4", "points", false}},
-                                        params, decl, std::string(kBox) + kPredict);
+        return spatial::gpuKernelSource(metal, {{"uint", "state", false}, {"uint", "pred", false}, {"ivec4", "points", false}},
+                                        params, decl, std::string(kBox) + kPredict + kFrozen + kPredict2);
     case Pass::Lambda:
         return spatial::gpuKernelSource(metal, {{"uint", "pred"}, {"uint", "rows"}, {"uint", "lam", false}, {"uint", "sdf"}}, params,
                                         declSdf, std::string(kRow) + kLambda);
@@ -357,9 +467,15 @@ inline std::string source(Pass pass, bool metal, bool deterministic) {
         return spatial::gpuKernelSource(metal, {{"uint", "pred"}, {"uint", "contact"}, {"uint", "sdf"}, {"uint", "bodyOut", false}},
                                         params, declSdf, kBodies);
     case Pass::Velocity:
-        return spatial::gpuKernelSource(metal, {{"uint", "pred"}, {"uint", "xs", false}, {"uint", "vtmp", false}}, params, decl, kVelocity);
+        return spatial::gpuKernelSource(metal, {{"uint", "pred", false}, {"uint", "state", false}, {"uint", "vtmp", false}, {"uint", "lam"}},
+                                        params, decl, std::string(kVelocity) + kFrozen + kVelocity2);
+    case Pass::Heat:
+        return spatial::gpuKernelSource(metal, {{"uint", "pred"}, {"uint", "rows"}, {"uint", "state"}, {"uint", "delta", false}},
+                                        params, decl, std::string(kRow) + kHeat);
+    case Pass::Material:
+        return spatial::gpuKernelSource(metal, {{"uint", "state", false}, {"uint", "delta"}}, params, decl, kMaterial);
     default:
-        return spatial::gpuKernelSource(metal, {{"uint", "pred"}, {"uint", "vtmp"}, {"uint", "rows"}, {"uint", "vel", false}},
+        return spatial::gpuKernelSource(metal, {{"uint", "pred"}, {"uint", "vtmp"}, {"uint", "rows"}, {"uint", "state", false}},
                                         params, decl, std::string(kRow) + kViscosity);
     }
 }
@@ -396,7 +512,7 @@ public:
         const uint32_t n = p.info[0];
         if (!set_.ready(d) || !d.frameSerial() || !n || n > spatial::kMaxGpuQueryEntries || grid.info[0] != n ||
             grid.info[3] != p.info[1] || iterations < 1 || iterations > 16) return false;
-        if (!spatial::gpuBuffersDistinct({b.x, b.v, b.pred, b.lam, b.delta, b.vtmp, b.sdf, b.contact, b.bodyOut, b.grid.points,
+        if (!spatial::gpuBuffersDistinct({b.state, b.pred, b.lam, b.delta, b.vtmp, b.sdf, b.contact, b.bodyOut, b.grid.points,
                                           b.grid.neighbors}))
             return false;
         using spatial::gpu_query_detail::bufferFits;
@@ -408,11 +524,12 @@ public:
         if (!bufferFits(d, b.sdf, std::max<size_t>((sdfCount + size_t(bodies) * 16) * real, 16)) ||
             !bufferFits(d, b.contact, n * 4 * real) || !bufferFits(d, b.bodyOut, std::max<size_t>(size_t(bodies) * 6 * real, 16)))
             return false;
-        if (!bufferFits(d, b.x, n * 3 * real) || !bufferFits(d, b.v, n * 3 * real) || !bufferFits(d, b.pred, n * 3 * real) ||
-            !bufferFits(d, b.lam, n * 5 * real) || !bufferFits(d, b.delta, n * 3 * real) || !bufferFits(d, b.vtmp, n * 3 * real))
+        if (!bufferFits(d, b.state, n * kLqStateReals * real) || !bufferFits(d, b.pred, n * 3 * real) ||
+            !bufferFits(d, b.lam, n * kLqLamReals * real) || !bufferFits(d, b.delta, n * 3 * real) ||
+            !bufferFits(d, b.vtmp, n * kLqVtmpReals * real))
             return false;
         const auto rows = b.grid.neighbors;
-        if (!set_.encode(d, size_t(Pass::Predict), {b.x, b.v, b.pred, b.grid.points}, &p, sizeof p, n)) return false;
+        if (!set_.encode(d, size_t(Pass::Predict), {b.state, b.pred, b.grid.points}, &p, sizeof p, n)) return false;
         if (bodies && !set_.encode(d, size_t(Pass::Clear), {b.contact}, &p, sizeof p, n)) return false;
         if (!grid_.build(d, b.grid, grid)) return false;
         for (int it = 0; it < iterations; ++it) {
@@ -420,8 +537,10 @@ public:
             if (!set_.encode(d, size_t(Pass::Delta), {b.pred, rows, b.lam, b.delta}, &p, sizeof p, n)) return false;
             if (!set_.encode(d, size_t(Pass::Apply), {b.pred, b.delta, b.sdf, b.contact}, &p, sizeof p, n)) return false;
         }
-        if (!set_.encode(d, size_t(Pass::Velocity), {b.pred, b.x, b.vtmp}, &p, sizeof p, n)) return false;
-        if (!set_.encode(d, size_t(Pass::Viscosity), {b.pred, b.vtmp, rows, b.v}, &p, sizeof p, n)) return false;
+        if (!set_.encode(d, size_t(Pass::Velocity), {b.pred, b.state, b.vtmp, b.lam}, &p, sizeof p, n)) return false;
+        if (!set_.encode(d, size_t(Pass::Viscosity), {b.pred, b.vtmp, rows, b.state}, &p, sizeof p, n)) return false;
+        if (!set_.encode(d, size_t(Pass::Heat), {b.pred, rows, b.state, b.delta}, &p, sizeof p, n)) return false;
+        if (!set_.encode(d, size_t(Pass::Material), {b.state, b.delta}, &p, sizeof p, n)) return false;
         return !bodies || set_.encode(d, size_t(Pass::Bodies), {b.pred, b.contact, b.sdf, b.bodyOut}, &p, sizeof p, bodies);
     }
     void shutdown(gfx::Device& d) {

@@ -64,3 +64,19 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
 - GPU twin: boundary, SDF, body collision and body reduction passes; deterministic run with the SDF bowl, a moving
   sphere and a tilted box is bit-identical (positions, velocities, body impulses) on Vulkan and GLES; float within
   tolerance. The physics engine bridge (Box3D bodies <-> LiquaBody, impulses back) is part of F5 (ECS host).
+
+### F4 (2026-12-12) materials, emitters, drains
+
+- `BasicLiquaMaterial` (up to `kLiquaMaxMaterials` = 8 in `params.materials`, index 0 default water) and
+  `liquaPreset` (Water, Oil, Honey, Mud, Lava). Per-particle material index and temperature.
+- Viscosity follows temperature (hot -> cold), walls are resting neighbours in XSPH (no-slip drag, scaled by the
+  boundary density), cohesion lowers the density constraint's bound, yield speed stops slow mud, solidifying
+  materials freeze below `solidTemp` (frozen particles do not move and drag their neighbours), heat diffuses
+  between neighbours and cools toward `ambientTemp`.
+- `BasicLiquaEmitter` + `emit` (a disc layer every spacing of travel), `drainBox`, `removeParticle` (swap with last).
+  On the GPU path the host re-uploads state after emitting or draining (F8 makes that incremental).
+- GPU layout changed: one `state` buffer (x, v, temperature, material), `lam` 7 reals (cohesion slot packed by the
+  host via `gpuLiquaPackLam`), `vtmp` 5 reals; new Heat and Material passes. Fixture adds mud and fast-cooling lava:
+  fixed bit-identical including temperatures and 36 frozen particles; float temperature error 7e-5 C.
+- Tests (CPU): honey and mud mean x after 1 s 3.7 vs water 4.6 kernel units; lava all frozen after fast cooling and
+  the crust stays still; emitter/drain counts consistent.
