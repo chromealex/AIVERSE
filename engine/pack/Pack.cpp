@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "third_party/monocypher/monocypher.h"
+#include "engine/core/Obfuscate.h"
 #include "third_party/zstd/zstd.h"
 
 namespace aiverse::pack {
@@ -218,8 +219,8 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     if (flags & kFlagEncrypted) {
         crypto_blake2b_ctx ctx;
         crypto_blake2b_init(&ctx, 32);
-        static const char kDomain[] = "aiverse-protect-toc-v1";
-        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(kDomain), sizeof kDomain - 1);
+        const std::string domain = AIVERSE_OBF("aiverse-protect-toc-v1");
+        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
         crypto_blake2b_update(&ctx, h, kHeaderSize);
         crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(p->toc_.data()), p->toc_.size());
         crypto_blake2b_final(&ctx, p->tocDigest_.data());

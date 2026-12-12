@@ -248,7 +248,8 @@ bool activateServerKey(const pack::ServerConfig& cfg, pack::Key& key, std::strin
             return true;
     }
     std::fprintf(stderr, "[protect] activating this build with the key server\n");
-    if (!pack::fetchServerGrant(cfg, "", 15000, grant, &error) || !pack::unlockGrant(cfg, grant, key, &error)) return false;
+    if (!pack::fetchServerGrant(cfg, "", 15000, grant, &error)) return false;
+    if (!pack::unlockGrant(cfg, grant, key, &error)) { pack::forgetWebGrant(cfg); return false; }
     if (cfg.cache) {
         std::error_code ec;
         std::filesystem::create_directories(cache.parent_path(), ec);
