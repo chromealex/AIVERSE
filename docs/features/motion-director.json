@@ -4,6 +4,12 @@
   "owner": "motionweave",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/motion-director-g1.md",
+    "docs/agent-handoffs/motion-director-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/motionweave.md",
+    "docs/devlog/systems.json",
+    "docs/features/motion-director.json",
     "engine/animation/director/MotionPath.h",
     "engine/animation/director/MotionSequence.h",
     "engine/core/CurveKernels.h",
@@ -19,13 +25,16 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Stages G0/G1 implemented (curve kernels, root path, sequence document). Provider, retarget/bake, editor ops, Studio panel and gizmos are later stages (G2-G7).",
       "evidence": []
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Header-only MotionWeave extension under engine/animation/director; float presentation data, no simulation state; curve formulas shared with FixedCurves through CurveKernels (no second copy); genre-free and numeric-mode guards pass.",
+      "evidence": [
+        "docs/agents/motionweave.md",
+        "docs/evidence/motion-director-g1-linux.json"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -53,13 +62,16 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "*.motion.json parse/serialize round trip is byte-stable and keeps every track; validation reports bad values with JSON paths.",
+      "evidence": [
+        "docs/evidence/motion-director-g1-linux.json",
+        "tests/animation/motion_director_core.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A sequence is a timeline of constraints, not a graph; it bakes to ordinary clips that the existing AnimationGraph plays. No new graph family.",
       "evidence": []
     },
     "performance": {
@@ -78,8 +90,8 @@
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Authoring tool producing presentation clips; it adds no simulation state, so there is nothing to restore headless. Editor operations will be headless-callable through MCP (G3).",
       "evidence": []
     },
     "examples": {
@@ -88,14 +100,18 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "animation_motion_director_core (pinned FixedCurves bit hash, path arc length, track sampling, validation, JSON) plus numeric/genre/contract guards on Linux.",
+      "evidence": [
+        "docs/evidence/motion-director-g1-linux.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff committed separately.",
+      "evidence": [
+        "docs/agent-handoffs/motion-director-g1.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -114,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/motion-director-g1-linux.json"
+  ]
 }
