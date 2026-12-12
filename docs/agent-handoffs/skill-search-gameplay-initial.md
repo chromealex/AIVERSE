@@ -1,7 +1,7 @@
 # skill-search-gameplay — initial handoff
 
 Owner: agents
-Branch/SHA: pending (stage commit recorded in the follow-up handoff commit).
+Branch/SHA: claude/project-thread-mm3bcr-intents @ ad00e8e9c8ad923a3b9f2e693653ab937aec9f84
 Issue: #443 (remaining options after 7ae192f0 and 8129f0bc, from the reruns in the issue).
 
 ## What changed
