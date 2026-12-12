@@ -107,7 +107,8 @@
       "note": "Stage 1 at eb811853: both-mode test (GCC det+float with -Werror, Clang portable-mul det), debt guard, and the full aiverse_tests suite in the deterministic build (279625 checks, 0 failed; replays and golden determinism tests unchanged). Linux only; Mac quick gate not run.",
       "evidence": [
         "docs/evidence/numeric-mode-stage1-linux.json",
-        "docs/evidence/numeric-mode-stage1-unit-tests.json"
+        "docs/evidence/numeric-mode-stage1-unit-tests.json",
+        "docs/evidence/numeric-mode-stage1-linux-merged.json"
       ]
     },
     "handoff": {
@@ -140,6 +141,7 @@
   },
   "test_reports": [
     "docs/evidence/numeric-mode-stage1-linux.json",
-    "docs/evidence/numeric-mode-stage1-unit-tests.json"
+    "docs/evidence/numeric-mode-stage1-unit-tests.json",
+    "docs/evidence/numeric-mode-stage1-linux-merged.json"
   ]
 }
