@@ -568,3 +568,19 @@ GPU twin table:
 |---|---|---|
 | `MotionPath::build` arc-length table | `GPU-TWIN: exempt` | Editor authoring: one path per edit, at most 1024 × 16 samples, rebuilt only when a point moves. |
 | Sequence track sampling (`sampleRoot`, `sampleEffector`, `keyPoseBlendAt`) | control code | Per-frame lookups, no bulk work; the bulk per-frame pose solve gets its twin in G6. |
+| `StubMotionProvider` frame evaluation (clips + key poses + root + IK per frame) | `GPU-TWIN: pending` (G6) | Bulk work (frames × bones); CPU reference until the G6 twin lands, compared by tolerance (presentation). |
+
+Provider rules (G2): providers implement `MotionProvider` (`engine/animation/director/MotionProvider.h`) and register in
+`MotionProviderRegistry`; `generateMotion` validates the sequence first. A provider reports every constraint it measured
+(`ConstraintReport`) and never hides a missed target. Unresolved bones or clips are errors, not silent skips. The stub
+resolves bones by hierarchy path, unique name or humanoid role (`suggestHumanoidRoles` when the request has no profile),
+moves pelvis/root targets by translation and limb targets with `render::solveTwoBoneIK`.
+
+Editor operations (G3, only with `AIVERSE_MOTION_DIRECTOR=ON`): `apps/editor/core/MotionDirectorOps.cpp`. Sequences are
+stored as `<project>/motion/<name>.motion.json` = `{revision, document, undo, redo}` (history 32). `motion_generate` and
+`motion_retarget` write clips into an authoring model only through the existing `modeling_edit` transaction (model
+revision required, undo works); `dryRun` previews constraint errors without writing. Retarget reuses
+`HumanoidRetargeter` (auto when both rigs have Hips and ≥10 suggested roles) or `GenericRetargetMap` (bone paths +
+aliases). Shared pose → clip → authoring JSON conversion: `engine/animation/director/ClipBake.h`. With the flag OFF none
+of these sources are compiled and `tools/list` is unchanged; the MCP family baseline in `tools/mcp/audit_registry.py`
+is therefore not extended until the flag defaults ON in 4.1.0.

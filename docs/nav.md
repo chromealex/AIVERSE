@@ -229,7 +229,7 @@ Paths on a sphere surface for any project, without the game map grid. `SphereNav
 - Great-circle smoothing: `lineWalk(a, b)` follows the arc between two cell centres, `smoothPath` string-pulls the cell
   path (never longer, never across a link), `sampleRoute` gives position and heading along the arcs.
 - GPU: A*, HPA* and flow fields run on `GpuCellSearch.h`'s kernels over the baked tables; `GpuSphereLines` does the arc
-  line of sight, and smoothing on the GPU gives the same route as the CPU.
+  line of sight in one dispatch (SPATIUM's shader `cubeSphereCellFromDir` / `geodesicCellFromDir` inline), and smoothing on the GPU gives the same route as the CPU.
 - Verify: `aiverse_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
   smoothing), GPU parity in `aiverse_nav_gpu_*`.
 

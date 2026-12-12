@@ -212,8 +212,12 @@
   "catAll": "Tout",
   "navGallery": "Galerie",
   "galTitle": "Galerie : captures du développement",
-  "galLead": "Chaque image du moteur parue pendant le développement, les plus récentes d'abord. Cliquez sur une image pour l'agrandir, ou sur sa légende pour lire l'entrée.",
+  "galLead": "Toutes les images du moteur parues pendant le développement, des plus récentes aux plus anciennes, chacune dans ses propres proportions. Cliquez sur une image pour l’agrandir, la parcourir avec les flèches et ouvrir son entrée.",
   "galShots": "images",
+  "galPrev": "Image précédente",
+  "galNext": "Image suivante",
+  "galClose": "Fermer",
+  "galOpenEntry": "Lire l’entrée",
   "docsSearchNone": "Aucun résultat",
   "catAddAnchor": "adding-your-package-to-the-catalog",
   "catAddSteps": [
