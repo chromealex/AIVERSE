@@ -3386,3 +3386,73 @@ TEST(nav_path_search_migration_golden) {
     CHECK(flat[2] == NAV_PATH_GOLD_HYBRID);
     CHECK(sp.h == NAV_PATH_GOLD_SPHERE);
 }
+
+// ---------------- Asynchronous unit paths (rules movement.pathRequests "async": NAV path request scheduler) ----------------
+namespace {
+struct AsyncPathRun { uint64_t sum = 0; int maxServed = 0, waitTicks = 0, arrived = 0; bool roundTrip = true, syncNoWaits = true; };
+AsyncPathRun asyncPathRun(bool async, int budget, bool saveLoad = false) {
+    Json rules = Json::parseFile(kSkirmish + "/rules.json");
+    Json mv = rules["movement"].isObject() ? rules["movement"] : Json::object();
+    if (async) { mv.set("pathRequests", Json::string("async")); mv.set("pathBudget", Json::number(int64_t(budget))); mv.set("pathAging", Json::number(int64_t(5))); }
+    rules.set("movement", mv);
+    const Json map = crowdMap(96, 7);
+    SimConfig cfg; cfg.seed = 7;
+    auto sim = std::make_unique<Simulation>(cfg, std::make_unique<game::GameCore>());
+    sim->setup(rules, map);
+    auto& m = mod(*sim);
+    const int ft = m.rules().findType("footman");
+    auto& g = m.state(*sim).grid;
+    std::vector<Entity> units;
+    for (int i = 0; units.size() < 30 && i < 24 * 24; ++i) {
+        const int x = 2 + (i % 20), y = 2 + i / 20;
+        if (!g.passable(x, y, game::kLayerGround)) continue;
+        units.push_back(m.spawn(*sim, uint16_t(ft), 1, {Fixed::fromInt(x) + Fixed::fromRatio(1, 2), Fixed{}, Fixed::fromInt(y) + Fixed::fromRatio(1, 2)}));
+    }
+    // one order per unit (no flow-field group): every unit asks for its own A* path on the same tick
+    for (size_t i = 0; i < units.size(); ++i) {
+        Command c; c.player = 1; c.type = game::kCmdMove; c.units = {units[i]};
+        c.point = {Fixed::fromInt(78 + int(i % 6) * 2), Fixed{}, Fixed::fromInt(78 + int(i / 6) * 2)};
+        sim->submit(c);
+    }
+    AsyncPathRun r;
+    auto waiting = [&](Simulation& s) { int n = 0; s.world().each<game::Mobile>([&](Entity, game::Mobile& mb) { n += mb.pathWait != 0; }); return n; };
+    int prev = 0;
+    while (sim->tick() < 1600) {
+        sim->step();
+        const int now = waiting(*sim);
+        if (!async && now) r.syncNoWaits = false;
+        if (now) ++r.waitTicks;
+        if (prev > now) r.maxServed = std::max(r.maxServed, prev - now);
+        if (saveLoad && now && now < int(units.size()) && prev != now && r.roundTrip) {   // save / load with requests still waiting
+            const std::string bytes = sim->serialize();
+            SimConfig cb; cb.seed = 7;
+            Simulation b(cb, std::make_unique<game::GameCore>());
+            b.setup(rules, map);
+            std::string err;
+            if (bytes.empty() || !b.deserialize(bytes, &err) || waiting(b) != now) r.roundTrip = false;
+            for (int i = 0; i < 60 && r.roundTrip && sim->tick() < 1600; ++i) { sim->step(); b.step(); if (sim->checksum() != b.checksum()) r.roundTrip = false; }
+            if (r.roundTrip && sim->serialize() != b.serialize()) r.roundTrip = false;
+            prev = waiting(*sim);
+            continue;
+        }
+        prev = now;
+    }
+    for (Entity e : units) if ((sim->world().get<Transform>(e).pos - Vec3{Fixed::fromInt(83), Fixed{}, Fixed::fromInt(82)}).xz().length() < Fixed::fromInt(12)) ++r.arrived;
+    r.sum = sim->checksum();
+    std::printf("  async paths %d (budget %d): wait ticks %d, max served per tick %d, arrived %d\n", int(async), budget, r.waitTicks, r.maxServed, r.arrived);
+    return r;
+}
+} // namespace
+
+TEST(async_unit_paths_through_scheduler) {
+    const AsyncPathRun s = asyncPathRun(false, 0);
+    CHECK(s.syncNoWaits);          // default rules: searches run when asked, no unit ever waits
+    const AsyncPathRun a = asyncPathRun(true, 4);
+    CHECK(a.waitTicks >= 30 / 4 - 1);   // 30 searches at 4 per tick: spread over ticks
+    CHECK(a.maxServed == 4);
+    CHECK(a.arrived >= 27 && s.arrived >= 27);
+    const AsyncPathRun rt = asyncPathRun(true, 4, true);
+    CHECK(rt.roundTrip);           // waiting requests live in ECS: a loaded save continues bit for bit
+    CHECK(rt.sum == a.sum);        // deterministic (saving changes nothing)
+    CHECK(s.sum != a.sum);         // the option really changes when units start
+}
