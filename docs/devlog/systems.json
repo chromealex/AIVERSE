@@ -2710,7 +2710,7 @@
         },
         {
           "id": "time-travel-debugger",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Отладчик с перемоткой времени в Studio",
