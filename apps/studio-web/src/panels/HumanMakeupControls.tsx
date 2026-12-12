@@ -3,7 +3,7 @@
 // Position is aligned once per model ("Положение"), then saved with the look.
 import { useState } from 'react';
 import { Wand2 } from 'lucide-react';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import { StudioButton } from '../ui';
 import type { HumanLook, HumanLookInfo } from '../types';
 import { HcCard, HcHeader, HcNote, HcSlider } from './HumanCreatorUi';
@@ -24,7 +24,7 @@ export default function HumanMakeupControls({ info, draft, onChange }:
   { info: HumanLookInfo | null; draft: HumanLook; onChange: (look: HumanLook, live: boolean) => void }) {
   const [aligning, setAligning] = useState(false), [alignError, setAlignError] = useState(''), [aligned, setAligned] = useState(false);
   const align = () => { setAligning(true); setAlignError('');
-    void invoke('studio.humanMakeupAlign', {}).then(r => { onChange({ ...draft, values: { ...draft.values, ...r.values } }, false); setAligned(true); })
+    void invokeHuman('studio.humanMakeupAlign', {}).then(r => { onChange({ ...draft, values: { ...draft.values, ...r.values } }, false); setAligned(true); })
       .catch(e => setAlignError(String(e).replace(/^Error: /, ''))).finally(() => setAligning(false)); };
   const field = (key: string) => info?.schema.find(f => f.key === key);
   const value = (key: string) => draft.values[key] ?? field(key)?.initial ?? 0;

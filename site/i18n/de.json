@@ -212,8 +212,12 @@
   "catAll": "Alle",
   "navGallery": "Galerie",
   "galTitle": "Galerie: Screenshots aus der Entwicklung",
-  "galLead": "Jeder Engine-Frame aus der Entwicklung, die neuesten zuerst. Klicken Sie auf einen Frame für die große Ansicht oder auf die Bildunterschrift für den Eintrag.",
+  "galLead": "Alle Engine-Bilder aus der Entwicklung, die neuesten zuerst, jedes in seinen eigenen Proportionen. Klicken Sie auf ein Bild, um es groß zu öffnen, mit den Pfeilen zu blättern und zum Eintrag zu gelangen.",
   "galShots": "Frames",
+  "galPrev": "Vorheriges Bild",
+  "galNext": "Nächstes Bild",
+  "galClose": "Schließen",
+  "galOpenEntry": "Eintrag lesen",
   "docsSearchNone": "Nichts gefunden",
   "catAddAnchor": "adding-your-package-to-the-catalog",
   "catAddSteps": [

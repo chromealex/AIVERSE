@@ -967,6 +967,9 @@ struct Bench {
             const double requested=config["pointShadowResolution"].toDouble(128);
             if(!std::isfinite(requested)||requested<16||requested>256||std::floor(requested)!=requested)throw std::runtime_error("pointShadowResolution must be an integer in 16..256");
             const int resolution=int(requested);
+            // "smooth" (default): 6x6 B-spline PCF with PCSS widening; "fast": at most the 4x4 tent PCF.
+            const std::string filter=config.getStr("pointShadowFilter","smooth");
+            if(filter!="smooth"&&filter!="fast")throw std::runtime_error("pointShadowFilter must be \"smooth\" or \"fast\"");
             std::vector<int> resolutions(additions.lights.size(),resolution);size_t shadowTexels=0;
             for(size_t i=0;i<resolutions.size();++i){if(i<additions.shadowResolutions.size()&&additions.shadowResolutions[i]>0)resolutions[i]=additions.shadowResolutions[i];
                 shadowTexels+=size_t(6*resolutions[i]*resolutions[i]+1);}
@@ -974,12 +977,13 @@ struct Bench {
             std::fprintf(stderr,"Baking static point shadows: %zu triangles, %zu lights, %d pixels per face (default), %zu texels\n",additions.shadowGeometry.triangles.size(),additions.lights.size(),resolution,shadowTexels);
             st.bakeTotal=additions.lights.size()+1+(config.has("staticPointBounce")?2:0)+(config.has("probeGI")?2:0);
             // The owner thread only draws the loading screen meanwhile: nothing else touches these.
-            st.bakeJob=std::async(std::launch::async,[this,resolutions,shadowTexels]{
+            const bool fastFilter=filter=="fast";
+            st.bakeJob=std::async(std::launch::async,[this,resolutions,shadowTexels,fastFilter]{
                 auto& s=*initState;
                 const auto shadowStart=Clock::now();
                 additions.shadowGeometry.build();++s.baked;
                 if(config.has("sunStudy"))report.set("sunStudy",studySun(additions.shadowGeometry,cameras.front(),float(width)/height,config["sunStudy"]));
-                for(size_t i=0;i<additions.lights.size();++i){s.pointShadows.push_back(additions.shadowGeometry.bake(additions.lights[i].pos,additions.lights[i].radius,resolutions[i]));++s.baked;}
+                for(size_t i=0;i<additions.lights.size();++i){s.pointShadows.push_back(additions.shadowGeometry.bake(additions.lights[i].pos,additions.lights[i].radius,resolutions[i]));s.pointShadows.back().fastFilter=fastFilter;++s.baked;}
                 report.set("staticPointShadowTexels",Json::number(int64_t(shadowTexels)));
                 report.set("staticPointShadowBakeMs",Json::number(ms(shadowStart,Clock::now())));
                 if(config.has("staticPointBounce")){
@@ -1202,6 +1206,7 @@ struct Bench {
         renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
         renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
         renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
+        renderer.setFoliageDepthPrepass(optim.getBool("depthPrepass",false));
         // Compare the same native ordinary source route in both demo
         // modes. Do not silently let MACRO-off enter GPU ICB/MDI.
         if(config.has("macroMode")){

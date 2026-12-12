@@ -5019,6 +5019,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         if(surfaceLights.valid()&&!gbufferPass&&
            !surfaceGBufferStatus_.requested&&!hiZPass)
             localVsmSurfaceModelPacket_=&surfaceLights;
+        const char* prepassEnv=std::getenv("AIVERSE_DEPTH_PREPASS");
+        const bool prepass=prepassEnv&&(prepassEnv[0]=='0'||prepassEnv[0]=='1')?prepassEnv[0]=='1':depthPrepassEnabled_;
+        if(prepass&&geometryMainView_&&!auxiliaryModelPass_){
+            depthPrepass_=true;renderModels(1);depthPrepass_=false;
+            currentPipe_={};lastItem_=nullptr;
+        }
         renderModels(1);
     }
     gpuHiZEarly_={};

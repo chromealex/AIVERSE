@@ -129,6 +129,7 @@ struct GameState {
     std::vector<Entity> possessed;           // per player
     std::vector<std::vector<PlayerAbilityState>> playerAbilities; // [player][ability]
     uint32_t nextGroupId = 1;                // ids of groups of units sent together
+    uint32_t pathSeq = 0;                    // last asynchronous path request (Mobile::pathWait)
     // settlers economy
     std::vector<int32_t> roadComp;           // per cell: road network component (-1 none)
     bool roadsDirty = true;
