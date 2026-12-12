@@ -23,7 +23,7 @@ receiver (v-r06 almost unchanged, soil-daylight byte-identical). A fixed 3-texel
 - `sun_vsm_renderer_casters_metal` and ctest `^macro_` 21/21 PASS on Metal with the fix.
 - GLSL: Emscripten 6.0.13 web build + `platform/web/smoke.mjs` (Chromium/SwiftShader, WebGL2 compiles the shader text): PASS.
 - Crop sheets, 3x edge zoom, full frames and reports were made on the Mac (folder
-  `docs/evidence/soil-artefacts-20261211/magnified-filter/`); they arrive in a separate evidence commit.
+  `docs/evidence/soil-artefacts-20261211/magnified-filter/`): 4dc85832.
 - NOT RUN: native Vulkan/GL desktop, Android.
 
 ## Open
