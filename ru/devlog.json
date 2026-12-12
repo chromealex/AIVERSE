@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T23:25:36+00:00",
+ "generated": "2026-12-12T23:34:07+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -1185,6 +1185,36 @@
     {
      "title": "Вычисления на GPU",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-cloud-build",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Облачная сборка из Studio на GitHub Actions разработчика",
+   "summary": "Карточка «Собрать в облаке» на панели Build собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории разработчика или на его раннере. Своих серверов у AIVERSE нет: общий workflow, заготовка, мастер секретов подписи, MCP и скилл.",
+   "body": [
+    "В репозитории движка лежит общий workflow .github/workflows/game-build.yml (workflow_call). В репозиторий игры кладётся заготовка aiverse-build.yml на десяток строк: она вызывает общий workflow той версии движка, что указана в .aiverse, наследует секреты и запускается кнопкой или тегом v*. Задачи по платформам: windows, linux, android, apple (macOS и iOS) и web; готовые файлы приходят артефактами aiverse-<платформа>, по тегу ещё и в GitHub Release.",
+    "Studio делает всё через gh: проверка (gh установлен, вход выполнен, репозиторий на GitHub, заготовка запушена, какие секреты подписи есть), установка gh и вход, создание и пуш заготовки, запуск с выбранными платформами, прогресс по платформам каждые 10 секунд, отмена, скачивание артефактов. Секреты подписи (Android keystore, сертификаты Apple и Windows) записываются через gh secret set и не попадают в командную строку. Карточка показывает, сколько минут ушло по ОС и сколько это в оплачиваемых минутах GitHub.",
+    "Те же 13 операций доступны агентам как MCP cloud_build_*; скилл aiverse-cloud-build и руководство docs/cloud-build.md описывают настройку, секреты и свой раннер."
+   ],
+   "status": "in-progress",
+   "verified": "Linux x64: actionlint для общего workflow, самопроверки и заготовки; 14 тестов tools/cloudbuild (поддельный gh и настоящие git-репозитории); сборка aiversemcp, все 13 cloud_build_* в tools/list, audit_registry; живой cloud_build_check и cloud_build_setup против настоящего GitHub на копии skirmish; тесты Studio web (73) и tsc; карточка в браузере на записанном ответе настоящей проверки.",
+   "limits": "Настоящая облачная сборка ещё не прошла: самопроверка cloud-build-selftest стоит в общей очереди CI. Подпись Android/Apple/Windows в облаке и скачивание артефактов на живом прогоне не проверялись. Карточка снята в браузере на мок-данных, нативная Studio на macOS/Windows не запускалась; Mac quick gate после вливания.",
+   "commit": "16be4b31",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-cloud-build/studio-card.jpg",
+     "caption": "Карточка «Собрать в облаке» на панели Build: шаги настройки, платформы и состояние секретов подписи",
+     "w": 1160,
+     "h": 670
+    }
+   ],
+   "links": [
+    {
+     "title": "docs/cloud-build.md",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/cloud-build.md"
     }
    ]
   },
