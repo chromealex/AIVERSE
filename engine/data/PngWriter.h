@@ -1,7 +1,7 @@
 // Dependency-free PNG writer: RGBA8, top-down rows, filter None, zlib stream of stored (uncompressed) DEFLATE
 // blocks. The one copy for the engine (moved from render/CameraPng.h and buildings/BuildingPngEncoder.h, which
 // wrote byte-identical files); callers keep their own size limits and error style.
-// GPU-TWIN: exempt — file encoding (I/O).
+// No GPU twin (outside the GPU-twin rule): file encoding (I/O).
 #pragma once
 #include "Checksums.h"
 #include <algorithm>

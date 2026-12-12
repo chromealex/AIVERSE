@@ -1,6 +1,6 @@
 // SHA-256 (FIPS 180-4), incremental. The one copy for the engine (moved from pack/Sha256.cpp and
 // meta/Encoding.cpp, which computed the same digests); pack::Sha256 and meta::enc::sha256 forward here.
-// GPU-TWIN: exempt — digests of files, downloads and signatures (I/O), not simulation or bulk compute.
+// No GPU twin (outside the GPU-twin rule): digests of files, downloads and signatures (I/O), not simulation or bulk compute.
 #pragma once
 #include <algorithm>
 #include <array>

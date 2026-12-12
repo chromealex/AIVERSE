@@ -1,6 +1,6 @@
 // Base64 / base64url (RFC 4648). The one copy for the engine (moved from meta/Encoding, grpc/GrpcUtil,
 // net/WebSocket and render/ModelGltf; outputs bit for bit the same). Decoders accept both alphabets.
-// GPU-TWIN: exempt — text encoding (I/O).
+// No GPU twin (outside the GPU-twin rule): text encoding (I/O).
 #pragma once
 #include <cstddef>
 #include <cstdint>

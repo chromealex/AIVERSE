@@ -1,7 +1,7 @@
 // CRC-32 (IEEE 802.3, reflected polynomial 0xEDB88320, as in PNG, zlib and gzip) and Adler-32 (zlib).
 // The one copy for the engine: PNG chunks, region WAL frames, SpectraFX SDF binaries and GPU checkpoint
 // exports all call these (moved from their own loops; results are bit for bit the same).
-// GPU-TWIN: exempt — byte checksums of files and network frames (I/O), not simulation or bulk compute.
+// No GPU twin (outside the GPU-twin rule): byte checksums of files and network frames (I/O), not simulation or bulk compute.
 #pragma once
 #include <cstddef>
 #include <cstdint>
