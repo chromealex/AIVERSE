@@ -62,7 +62,7 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Test catalog selection reached the settings portal. Chromium checks covered grouping, numeric input, dragging, focus and narrow dock widths. Live metadata and locks remain pending.",
+      "note": "Test catalog selection reached the settings portal. Chromium checks covered grouping, numeric input, dragging, focus and narrow dock widths. Checked demo Transform, entity enablement and edit history. Live metadata and locks remain pending.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx"
       ]
@@ -113,7 +113,7 @@
     },
     "tests": {
       "status": "fail",
-      "note": "461 web tests and native studio_panel_input passed. Python suite has the same 3 failures and 1 skip on the base commit. Main integration gate pending.",
+      "note": "463 web tests and native studio_panel_input passed. Python suite has the same 3 failures and 1 skip on the base commit. Main integration gate pending.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",

@@ -22,3 +22,8 @@ Include hierarchy grouping in the search toolbar and preserve project modes and 
 Implemented on `feature/studio_graphite` in `4accec832998045debd1cd727086e396f282d3a2`.
 See the [Inspector and Hierarchy stage](../handoff/studio-html5/graphite-workspace.md) for affected paths,
 browser measurements and remaining host checks. 461 web tests passed. Three prior Python failures remain.
+
+## 2026-12-13 · Browser Inspector model
+
+Follow-up on 5041040fa3. Separate demo entity enablement from Transform, show position, rotation
+and scale and remove the duplicate preview note. Cover inspector state across selection and undo.

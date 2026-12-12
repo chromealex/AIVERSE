@@ -6026,8 +6026,8 @@
           "status": "in-progress",
           "title": "Рабочее пространство Studio и браузер ресурсов",
           "titleEn": "Studio workspace and asset browser",
-          "text": "Выдвижная панель ресурсов, выбор нескольких папок, компактная иерархия, адаптивные поля общего инспектора и больше места для графов.",
-          "textEn": "A dockable asset drawer, multi-folder selection, compact Hierarchy, responsive Inspector fields and larger graph canvases.",
+          "text": "Выдвижная панель ресурсов, выбор нескольких папок, компактная иерархия, адаптивный инспектор с положением, поворотом и масштабом и больше места для графов.",
+          "textEn": "A dockable asset drawer, multi-folder selection, compact Hierarchy, responsive position, rotation and scale fields and larger graph canvases.",
           "date": "2026-12-13"
         },
         {

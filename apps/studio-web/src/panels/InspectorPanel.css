@@ -12,6 +12,9 @@
 .insp__name[readonly]{background:transparent;border-color:transparent}
 .insp__meta{display:flex;gap:var(--au-space-2);align-items:baseline;padding:0 var(--au-space-2) var(--au-space-2) 30px;
   color:var(--au-text-faint);font-size:var(--au-font-xs);border-bottom:1px solid var(--au-line);min-width:0}
+.insp__meta:has(.insp__enabled){align-items:center;flex-wrap:wrap;row-gap:2px}
+.insp__meta .insp__enabled{margin-left:auto;gap:var(--au-space-1);font-size:var(--au-font-sm)}
+.insp__enabled .au-checkbox__input{width:13px;height:13px}
 .insp__meta code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--au-font-xs)}
 .insp-comp{border-bottom:1px solid var(--au-line)}
 .insp-comp__head{display:flex;align-items:center;gap:5px;width:100%;height:24px;padding:0 var(--au-space-2);

@@ -10,7 +10,8 @@ import type { StudioComponentCatalogItem, StudioInspectorComponent, StudioProper
 import { invoke, onNativeEvent } from '../bridge';
 import PropertyField from '../components/PropertyField';
 import GranularGridEditor from '../components/GranularGridEditor';
-import { StudioButton, StudioContextMenu, StudioEmptyState, StudioIconButton, StudioLoader, type StudioMenuItem } from '../ui';
+import {useLocale,tr} from '../locale';
+import { StudioButton, StudioCheckbox, StudioContextMenu, StudioEmptyState, StudioIconButton, StudioLoader, type StudioMenuItem } from '../ui';
 import { canRemove, canReset, copyValues, mergeInspectors, missingOption, pasteValues, resetValues, type CopiedComponent, type FieldValue } from './inspectorActions';
 import type { StudioInspector } from '../types';
 import { fuzzyScore } from '../commandSearch';
@@ -159,6 +160,7 @@ function AddComponent({ entityId, busy, onPick }: { entityId: string; busy: bool
 /** Unity-style Inspector: entity header + its document components. */
 export default function InspectorPanel({ inspector: primary, selected, busy, inspectorRecord, inspectorPinned, toggleInspectorPin,
   select, changeProperty, setBusy, commitSnapshot, showPanel, reportError, snapshot }: StudioPanelContext) {
+  const locale=useLocale();
   const [status, setStatus] = useState('');
   const lua = useLuaMenu(commitSnapshot, showPanel, setStatus, reportError);
   // Multi-selection: read every selected object and show their common components.
@@ -284,7 +286,12 @@ export default function InspectorPanel({ inspector: primary, selected, busy, ins
             if (event.key === 'Escape') { cancelNameOnBlur.current = true; event.currentTarget.blur(); } }}/>
         {lock}
       </div>
-      <div className="insp__meta"><span>{inspector.kind}</span><code title="Document entity ID">{inspector.id}</code></div>
+      <div className="insp__meta">
+        <span>{inspector.kind}</span><code title="Document entity ID">{inspector.id}</code>
+        {inspector.enabled!==undefined && <StudioCheckbox className="insp__enabled" label={tr(locale,'Enabled')}
+          checked={inspector.enabled} disabled={busy}
+          onChange={event=>void changeProperty('enabled',event.currentTarget.checked,'Entity')}/>}
+      </div>
       <ExtensionSlot slot="inspector.header" props={{entityId: inspector.id, kind: inspector.kind, name: inspector.name, components: inspector.components.map(c => c.id)}}/>
       {!inspectorPinned && snapshot?.canScaleEvolveRegions && snapshot.graphDocument && snapshot.selectedIds &&
         <EvolveGroupNumeric key={JSON.stringify([snapshot.graphDocument.epoch,snapshot.selectedIds])}

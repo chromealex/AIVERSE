@@ -16,6 +16,9 @@ the space reclaimed by compact tabs, wrapping tool groups and the collapsible do
   owner then type, or a grouping defined by the project. Its tooltip names the current mode.
 * In Inspector, each transform axis has an integrated drag handle and a right-aligned numeric value.
   Narrow panels place the property name above the axes. Hover a number for its full draft value.
+  In the browser preview, Enabled belongs to the entity header. Transform contains Position,
+  Rotation in degrees and Scale. Only display an object toggle when the inspector explicitly exposes
+  entity enablement. Component-specific switches retain their own scope.
   Enter commits a valid edit and Escape cancels. Graphite uses neutral controls and an accent focus border.
 * Click Assets in the default bottom stack. Drag the existing split to resize. Pin to keep it open when
   returning to the scene and across reloads. Unpin and click the scene to close. Moved stacks use normal
