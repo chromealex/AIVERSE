@@ -8,6 +8,10 @@
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
+    "docs/evidence/compute-gpu-twins-s1-gles.json",
+    "docs/evidence/compute-gpu-twins-s1-gles.log.txt",
+    "docs/evidence/compute-gpu-twins-s1-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s1-vulkan.log.txt",
     "docs/features/compute-gpu-twins.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/algorithms/GpuNoise.h",
@@ -111,8 +115,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "compute_gpu_vulkan and compute_gpu_gles PASS locally; evidence report recorded after commit.",
+      "status": "pass",
+      "note": "compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe) PASS on the stage commit; Metal pending.",
       "evidence": [
         "tests/render/compute_gpu_noise_fixture.h"
       ]
@@ -145,5 +149,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/compute-gpu-twins-s1-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s1-gles.json"
+  ]
 }
