@@ -12,7 +12,7 @@ skill `skills/gameplay/aiverse-mods`.
   `mods_*` Workspace ops, Studio Player mods tool panel, `tools/mods/aiverse_mod.py`, aiversebuild never packs `mods/`.
 - 7be5e19a — C linkage for Lua in ClientMods (AiverseGame link), `tests/mods/mods_logic.cpp`.
 
-## Evidence (tested SHA 7be5e19a, Linux x64 clang Release)
+## Evidence (tested SHA ed8f7f51: branch with origin/main merged at b8b700aa; Linux x64 clang Release)
 
 | Report | What |
 |---|---|
