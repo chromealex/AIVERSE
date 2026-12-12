@@ -3,12 +3,27 @@
   "id": "lockstep-module",
   "owner": "network",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/headless/CommunityLlmHost.cpp",
+    "apps/headless/main.cpp",
+    "docs/agent-handoffs/lockstep-module-L1-2026-12-12.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/lockstep-module.json",
+    "engine/assets/lang/en.json",
+    "engine/assets/lang/ru.json",
+    "engine/net/LockstepMode.h",
     "engine/net/MatchTicket.cpp",
     "engine/net/MatchTicket.h",
+    "engine/net/NetClient.cpp",
+    "engine/net/NetText.h",
+    "engine/net/Protocol.h",
     "engine/net/Rollback.cpp",
     "engine/net/Rollback.h",
+    "engine/net/server/Server.cpp",
     "engine/sim/Replay.cpp",
-    "engine/sim/Replay.h"
+    "engine/sim/Replay.h",
+    "tests/net_tests.cpp"
   ],
   "traits": {
     "editable": true,
