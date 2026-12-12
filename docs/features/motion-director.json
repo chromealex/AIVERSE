@@ -24,6 +24,7 @@
     "engine/core/FixedCurves.h",
     "skills/gameplay/aiverse-motionweave/SKILL.md",
     "tests/animation/motion_director_core.cpp",
+    "tests/animation/motion_director_flag_off.py",
     "tests/animation/motion_director_ops.py",
     "tests/animation/motion_director_stub.cpp"
   ],
@@ -122,9 +123,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "animation_motion_director_core (pinned FixedCurves bit hash, path, sampling, validation, JSON) and animation_motion_director_stub (provider registry, stub provider on the procedural humanoid) plus numeric/genre/contract guards on Linux.",
+      "note": "Flag ON: core, stub and motion_director_ops (headless Workspace) tests, MCP registry audit. Flag OFF (default): aiversemcp lists no motion_* tools, core/stub tests pass. Plus numeric/genre/contract/skill guards on Linux.",
       "evidence": [
-        "docs/evidence/motion-director-g2-merged-linux.json"
+        "docs/evidence/motion-director-g3-merged-linux.json",
+        "docs/evidence/motion-director-g3-flag-off-linux.json"
       ]
     },
     "handoff": {
@@ -168,6 +170,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/motion-director-g2-merged-linux.json"
+    "docs/evidence/motion-director-g3-merged-linux.json",
+    "docs/evidence/motion-director-g3-flag-off-linux.json"
   ]
 }
