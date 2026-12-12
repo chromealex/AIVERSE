@@ -70,7 +70,7 @@ export const MODES: Record<ProtectionMode, ModeInfo> = {
 
 export const STRIP_INFO = 'Hides internal function names and strips the symbol table of Release binaries ' +
   '(Web: the WebAssembly name section). The code is harder to read; behaviour does not change. ' +
-  'Deep control-flow obfuscation is not available yet.';
+  'Control-flow flattening is not available.';
 
 export const OBFUSCATE_INFO = 'Hides the engine\'s protection strings and constants, and the ones you mark with ' +
   'AIVERSE_OBF(...) in your native modules, with a new seed for every build. On Android and Linux the linker also ' +
