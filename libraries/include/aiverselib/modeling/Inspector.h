@@ -1,5 +1,5 @@
 #pragma once
-#include "Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 
 namespace aiverse::modeling {
 // Read-only projection of one authoring pose. See docs/model-inspector.md for the wire format.

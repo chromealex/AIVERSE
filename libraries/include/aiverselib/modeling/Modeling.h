@@ -1,4 +1,5 @@
-// Host-only authoring. Documents are independent of uploaded runtime models.
+// Modeling library (AIVERSE::lib_modeling, docs/modeling.md): libraries layer above the engine; the engine never
+// includes it. Documents are independent of uploaded runtime models.
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/render/Model.h"

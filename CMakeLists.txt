@@ -4291,12 +4291,17 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME cables_geometry COMMAND aiverse_cables_tests)
 endif()
 
-# Host authoring: shared by the editor, MCP and CPU tests.
+# Modeling library (docs/modeling.md): libraries layer above the engine, shared by the editor, MCP, the CLI and
+# CPU tests. Link it as AIVERSE::lib_modeling. Header: <aiverselib/modeling/Modeling.h>.
 if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
-    add_library(aiverse_modeling STATIC tools/modeling/Inspector.cpp tools/modeling/VolumeCsg.cpp tools/modeling/Cable.cpp tools/modeling/Geometry.cpp tools/modeling/Boolean.cpp tools/modeling/Advanced.cpp
-        tools/modeling/Document.cpp tools/modeling/Export.cpp tools/modeling/Clips.cpp tools/modeling/Recipes.cpp)
+    add_library(aiverse_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
+        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp libraries/modeling/Boolean.cpp
+        libraries/modeling/Advanced.cpp libraries/modeling/Document.cpp libraries/modeling/Export.cpp
+        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp)
+    add_library(AIVERSE::lib_modeling ALIAS aiverse_modeling)
     target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
-    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
+        PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb_image_write)
 endif()
 
 if(TARGET aiverse_editor_core)
@@ -4579,13 +4584,14 @@ elseif(AIVERSE_BUILD_MEDICAL_SDK)
     add_subdirectory(engine/cloth EXCLUDE_FROM_ALL)
 endif()
 
-# Offline surface proxies reuse the model format, PNG encoder and ordinary rendering paths.
+# Offline surface proxies (host tool) reuse the model format, PNG encoder and ordinary rendering paths.
 if(TARGET aiverse_modeling)
-    target_sources(aiverse_modeling PRIVATE tools/modeling/SurfaceProxy.cpp)
-    target_link_libraries(aiverse_modeling PRIVATE aiverse_branding)
+    add_library(aiverse_surface_proxy STATIC tools/modeling/SurfaceProxy.cpp)
+    target_link_libraries(aiverse_surface_proxy PUBLIC aiverse_modeling PRIVATE aiverse_branding)
 endif()
 if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/SurfaceProxyOps.cpp)
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_surface_proxy)
 endif()
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_modeling)
     add_executable(aiverse_surface_proxy_tests tests/geometry/surface_proxy.cpp)
@@ -4594,11 +4600,11 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_modeling)
 endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND TARGET aiverse_modeling)
     add_executable(aiverse_surface_proxy_preview tests/geometry/surface_preview.cpp)
-    target_link_libraries(aiverse_surface_proxy_preview PRIVATE aiverse_runtime aiverse_modeling)
+    target_link_libraries(aiverse_surface_proxy_preview PRIVATE aiverse_runtime aiverse_surface_proxy)
 endif()
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND TARGET aiverse_modeling)
     add_executable(aiverse_geometry_bench tools/geometrybench/main.cpp)
-    target_link_libraries(aiverse_geometry_bench PRIVATE aiverse_runtime aiverse_modeling)
+    target_link_libraries(aiverse_geometry_bench PRIVATE aiverse_runtime aiverse_surface_proxy)
 endif()
 
 option(AIVERSE_BUILD_AUTOLOD "Build offline meshoptimizer LOD tools" OFF)
@@ -7731,9 +7737,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_hdr_scene AND AIVERSE_PLATFORM STREQUA
         LABELS "Lighting;GPU" TIMEOUT 120 RUN_SERIAL TRUE
         PASS_REGULAR_EXPRESSION "Dynamic GI GPU 5:.*PASS" FAIL_REGULAR_EXPRESSION "FAIL")
 endif()
-if(AIVERSE_BUILD_TESTS AND TARGET aiverse_modeling AND TARGET aiverse_vivid_human)
+if(AIVERSE_BUILD_TESTS AND TARGET aiverse_modeling AND TARGET aiverse_vivid_human AND TARGET aiverse_branding)
     add_executable(aiverse_vivid_human_wardrobe_tests tests/vivid/human_wardrobe.cpp)
-    target_link_libraries(aiverse_vivid_human_wardrobe_tests PRIVATE aiverse_vivid_human aiverse_modeling aiverse_zstd_dec)
+    target_link_libraries(aiverse_vivid_human_wardrobe_tests PRIVATE aiverse_vivid_human aiverse_modeling aiverse_branding aiverse_zstd_dec)
     add_test(NAME vivid_human_wardrobe COMMAND aiverse_vivid_human_wardrobe_tests)
 endif()
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_modeling AND TARGET aiverse_vivid_human)

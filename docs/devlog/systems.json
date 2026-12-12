@@ -4943,6 +4943,15 @@
           "text": "Перенос деталей и материалов из Forma в редактируемый документ модели.",
           "textEn": "Import Forma parts and materials into an editable model document.",
           "id": "forma-modeling"
+        },
+        {
+          "id": "modeling-library",
+          "status": "in-progress",
+          "target": "4.1.0",
+          "title": "Библиотека моделирования: от простых предметов до сложных объектов",
+          "titleEn": "Modeling library: from simple props to complex objects",
+          "text": "Ядро моделирования переезжает в слой библиотек (AIVERSE::lib_modeling) и растёт по этапам M0–M8: SDF-объёмы с гладкими булевыми операциями и GPU-двойниками, операции над сеткой, процедурный граф и библиотека деталей с сокетами, UV, материалы и LOD, правка моделей на паузе через LivePatch, гизмо и граф в Studio, генерация по описанию агентом и коллизии для физики.",
+          "textEn": "The modeling core moves into the libraries layer (AIVERSE::lib_modeling) and grows in stages M0–M8: SDF volumes with smooth booleans and GPU twins, mesh operations, a procedural graph and a part library with sockets, UVs, materials and LODs, live model edits on pause through LivePatch, gizmos and a graph in Studio, agent generation from a description and collision shapes for physics."
         }
       ],
       "enablesEn": [

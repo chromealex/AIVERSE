@@ -1,6 +1,9 @@
-#include "Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 #include "engine/render/Subsurface.h"
-#include "tools/branding/BrandImage.h"
+// PNG for embedded GLB textures: same stb_image_write encoder as tools/branding (default level), static copy.
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 #include <bit>
 #include <cstring>
 namespace aiverse::modeling {
@@ -116,8 +119,9 @@ std::string exportGlb(const Model &m, const Json& assetExtras) {
             require(im.width>0 && im.height>0 && size_t(im.width)<=im.rgba.size()/4/size_t(im.height) &&
                     im.rgba.size()==size_t(im.width)*size_t(im.height)*4,
                     "GLB export: texture CPU pixels unavailable");
-            branding::Image pixels;pixels.width=im.width;pixels.height=im.height;pixels.rgba=im.rgba;
-            const auto png=branding::encodePng(pixels);
+            std::string png;
+            stbi_write_png_to_func([](void* ctx,void* data,int size){static_cast<std::string*>(ctx)->append(static_cast<const char*>(data),size_t(size));},
+                                   &png,im.width,im.height,4,im.rgba.data(),im.width*4);
             require(!png.empty(),"GLB export: PNG encoding failed");
             while(w.bin.size()%4)w.bin.push_back(0);
             auto view=Json::object();view.set("buffer",num(0));view.set("byteOffset",num(int64_t(w.bin.size())));view.set("byteLength",num(int64_t(png.size())));

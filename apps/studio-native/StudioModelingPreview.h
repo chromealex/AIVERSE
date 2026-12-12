@@ -1,6 +1,6 @@
 #pragma once
 #include "StudioPanelModelTarget.h"
-#include "tools/modeling/Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 
 namespace aiverse::studio {
 class StudioModelingPreview final : public StudioPanelModelTarget {

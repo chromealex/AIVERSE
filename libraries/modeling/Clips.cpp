@@ -1,4 +1,4 @@
-#include "Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 #include "engine/render/AnimationGraph.h"
 #include <cmath>
 namespace aiverse::modeling {

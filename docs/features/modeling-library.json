@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "id": "modeling-library",
+  "owner": "studio",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/GraphDraftEdits.h",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/editor/core/MotionDirectorOps.cpp",
+    "apps/editor/windows/ModelingWindow.cpp",
+    "apps/studio-native/StudioHumanCharacterBuild.h",
+    "apps/studio-native/StudioModelingPreview.h",
+    "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/model-inspector.md",
+    "docs/modeling.md",
+    "libraries/include/aiverselib/modeling/Inspector.h",
+    "libraries/include/aiverselib/modeling/Modeling.h",
+    "libraries/modeling/Advanced.cpp",
+    "libraries/modeling/Boolean.cpp",
+    "libraries/modeling/Cable.cpp",
+    "libraries/modeling/Clips.cpp",
+    "libraries/modeling/Document.cpp",
+    "libraries/modeling/Export.cpp",
+    "libraries/modeling/Geometry.cpp",
+    "libraries/modeling/Inspector.cpp",
+    "libraries/modeling/Recipes.cpp",
+    "libraries/modeling/VolumeCsg.cpp",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/geometry/SurfaceFixture.h",
+    "tests/modeling/inspector.cpp",
+    "tests/modeling/modeling.cpp",
+    "tests/render/model_triplanar_frame.cpp",
+    "tests/tests_script_commands.cpp",
+    "tests/vivid/human_face_shape.cpp",
+    "tests/vivid/human_wardrobe.cpp",
+    "tools/modeling/Advanced.cpp",
+    "tools/modeling/Boolean.cpp",
+    "tools/modeling/Cable.cpp",
+    "tools/modeling/Clips.cpp",
+    "tools/modeling/Document.cpp",
+    "tools/modeling/Export.cpp",
+    "tools/modeling/Geometry.cpp",
+    "tools/modeling/Inspector.cpp",
+    "tools/modeling/Inspector.h",
+    "tools/modeling/Modeling.h",
+    "tools/modeling/Recipes.cpp",
+    "tools/modeling/SurfaceProxy.h",
+    "tools/modeling/VolumeCsg.cpp",
+    "tools/terrain/ExportModel.h",
+    "tools/terrain/rocks.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "M0 of M0-M8: core moved from tools/modeling to libraries/modeling (AIVERSE::lib_modeling), callers switched, behaviour unchanged; GLB PNG encoding calls the same stb_image_write encoder directly instead of tools/branding. M1-M8 pending.",
+      "evidence": [
+        "docs/modeling.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Library layer above the engine; tools/layers/check_layers.py OK (no new edges, engine never includes it). Host-only surface proxies split into tools target aiverse_surface_proxy.",
+      "evidence": [
+        "tools/layers/check_layers.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Header <aiverselib/modeling/Modeling.h> and Inspector.h, link AIVERSE::lib_modeling. New v2/builder API lands in M1-M3.",
+      "evidence": [
+        "libraries/include/aiverselib/modeling/Modeling.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "skills/visuals/aiverse-modeling updated to the library paths; new operations documented per stage.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Existing modeling_* operations unchanged (same Workspace ops). New operations in M3-M7.",
+      "evidence": [
+        "apps/editor/core/ModelingOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md.",
+      "evidence": [
+        "docs/agent-handoffs/modeling-library-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/modeling.md: library location and M0-M8 plan.",
+      "evidence": [
+        "docs/modeling.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

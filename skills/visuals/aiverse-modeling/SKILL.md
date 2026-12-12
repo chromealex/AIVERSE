@@ -8,7 +8,7 @@ description: Author AIVERSE models and animations without external DCC tools - m
 Use when a game needs simple models or motions made inside the engine. Importing existing assets is
 `skills/visuals/aiverse-assets-import`; materials and look `skills/visuals/aiverse-look`.
 
-Authority: `docs/modeling.md`. Host-only library: `tools/modeling`. Game builds consume ordinary GLB models and
+Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/modeling`, header `<aiverselib/modeling/Modeling.h>`). Game builds consume ordinary GLB models and
 `view.animationGraph`; authoring data never becomes simulation state.
 
 1. Documents: `modeling_create`, `modeling_list`, `modeling_get`, `modeling_edit`, `modeling_duplicate`,

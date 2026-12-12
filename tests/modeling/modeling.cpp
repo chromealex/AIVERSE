@@ -1,4 +1,4 @@
-#include "tools/modeling/Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 #include "apps/editor/core/ModelingOps.h"
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/AnimationRig.h"

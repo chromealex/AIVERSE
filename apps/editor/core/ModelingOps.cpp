@@ -2,8 +2,8 @@
 #include "StudioPlugin.h"
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
-#include "tools/modeling/Modeling.h"
-#include "tools/modeling/Inspector.h"
+#include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Inspector.h>
 #include <filesystem>
 #include <fstream>
 #include <future>

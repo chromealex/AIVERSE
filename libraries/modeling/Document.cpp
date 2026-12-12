@@ -1,5 +1,5 @@
-#include "Modeling.h"
-#include "Inspector.h"
+#include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Inspector.h>
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/Subsurface.h"
 #include <algorithm>

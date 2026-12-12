@@ -1,4 +1,4 @@
-#include "Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 #include "engine/cables/Cables.h"
 namespace aiverse::modeling {
 Mesh cableGeometry(const Json &s, const std::atomic<bool> *cancel) {

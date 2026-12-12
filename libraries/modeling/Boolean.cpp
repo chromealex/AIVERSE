@@ -1,5 +1,5 @@
 // Bounded BSP CSG for closed, consistently wound triangle meshes. Host only.
-#include "Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 namespace aiverse::modeling {

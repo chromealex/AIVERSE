@@ -1,4 +1,4 @@
-#include "Inspector.h"
+#include <aiverselib/modeling/Inspector.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
