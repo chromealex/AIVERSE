@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T23:21:07+00:00",
+ "generated": "2026-12-12T23:22:36+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -1107,6 +1107,42 @@
     {
      "title": "Планеты",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-device-telemetry",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Telemetry from players' devices",
+   "summary": "With the player's consent the game sends frame pacing p50/p95, memory, heat, throttling and crashes with stacks; a reference server collects the reports, and the Device Telemetry window in Studio and an MCP operation show the most frequent crashes and the devices where the game is slow.",
+   "body": [
+    "Telemetry stays off until the player explicitly agrees: consent is stored per game, and the game asks for it through Lua (telemetry.optIn). A report holds only the device model, OS, game version, an allocation-free frame time histogram, peak memory and thermal state. File system paths are stripped on the device, and the server rejects any report where a path is still present. IP addresses are not stored.",
+    "Crashes are caught by signal and unhandled exception handlers: the stack is written as module+offset without absolute paths and is sent on the next launch. Identical crashes are grouped by signature, and symbolize.py turns offsets into function names using your own build. Throttling is detected from the OS thermal state and from rising frame time; the automatic CPU/GPU selection now gets the same signal.",
+    "The reference server tools/telemetry/telemetry_server.py uses only the Python standard library and SQLite: an ingest key, a read token, a retention period. In Studio the Device Telemetry window (Runtime group) shows devices, crash groups with stacks and versions, filtered by version, platform and period. Agents get the same through the studio_device_telemetry MCP tool and the aiverse-device-telemetry skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64 (lavapipe): a real Vulkan client sent intervals and crashes to the reference server, and the summary showed sessions, the device, p50/p95 and grouped crashes; tests for the session, histogram, path scrubbing, signatures, crash capture, the server and the Studio module; web Studio: tsc and 80 dock tests.",
+   "limits": "Window frames come from the web Studio shell fed with real server data, not from native Studio. Mac, Windows, Android, iOS and web are not checked on devices yet. The server is a reference: replace it with your own for heavy load.",
+   "commit": "5ead1906",
+   "media": [
+    {
+     "src": "../media/docs/evidence/device-telemetry/studio-devices.png",
+     "caption": "Devices: frame pacing, memory, throttling",
+     "w": 1720,
+     "h": 1520
+    },
+    {
+     "src": "../media/docs/evidence/device-telemetry/studio-crashes.png",
+     "caption": "Crashes grouped by signature, with a stack",
+     "w": 1720,
+     "h": 1520
+    }
+   ],
+   "links": [
+    {
+     "title": "Телеметрия устройств",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/device-telemetry.md"
     }
    ]
   },
