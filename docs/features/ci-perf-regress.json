@@ -108,8 +108,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "perf_pose_regress (tests/perf/pose_regress_test.py) with a fake renderbench: no implicit baseline, explicit update, identical pass, image change and p95 regression fail.",
+      "status": "not_run",
+      "note": "perf_pose_regress (tests/perf/pose_regress_test.py) with a fake renderbench: no implicit baseline, explicit update, identical pass, image change and p95 regression fail. Run directly (see handoff); no test report file recorded.",
       "evidence": [
         "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md"
       ]
