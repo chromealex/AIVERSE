@@ -163,3 +163,20 @@ results, so it was not done.
   float instead of double (check 1e-4). Zero-area facets are culled from integer centimetres like the CPU.
 - Measured on lavapipe and llvmpipe: every sample bit-identical; every vertex position identical (4743 tie-flagged
   candidate triangles, none differed); normals within 6e-8.
+
+## Lightmap baker
+
+`engine/bake/GpuBaker.h` (`GpuLightBaker`, `bakeLightingGpu`), GPU path of `engine/bake/Baker.cpp`.
+`GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`: the baker is a float Monte Carlo path tracer and
+a fixed-point rewrite was declined (2026-12-12). Only the per-texel integration (hemisphere paths, bounces, sun and
+light shadow rays, sun mask, AO, directional moments) runs on the GPU; `bakeLightingWith` keeps the rest on the CPU.
+Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an object-median
+`spatial::FloatBoxHierarchy`, so a grazing ray can hit another triangle and that path diverges.
+
+- Check: decoded RGBM PSNR >= 40 dB, mean abs <= 0.5 % of peak, sun mask mean abs <= 1/255, over three cases
+  (shadowmask; subtractive + directional + denoise; AO with 3 bounces) on a scene with an alpha-tested card,
+  vertex colours, an emissive cube, sun, sky, point and spot lights.
+- Measured on lavapipe and llvmpipe: worst 47.1 dB, mean abs <= 0.15 % of peak, mask <= 0.15/255. Scaling the
+  indirect term by 0.7 fails the check.
+- Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
+
