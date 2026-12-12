@@ -305,10 +305,17 @@ public:
     }
     // Removes every particle inside a world box (a drain, or liquid handed over to NEREID); returns the count.
     uint32_t drainBox(V3 lo, V3 hi) {
+        return drainIf([&](const V3& w) {
+            return !(w.x < lo.x || hi.x < w.x || w.y < lo.y || hi.y < w.y || w.z < lo.z || hi.z < w.z);
+        });
+    }
+    // Removes every particle whose world position satisfies inside(pos); highest index first, so the order of
+    // the survivors is deterministic. Returns the count.
+    template <class F>
+    uint32_t drainIf(F&& inside) {
         uint32_t removed = 0;
         for (size_t i = x_.size(); i-- > 0;) {
-            const V3 w = worldPosition(i);
-            if (w.x < lo.x || hi.x < w.x || w.y < lo.y || hi.y < w.y || w.z < lo.z || hi.z < w.z) continue;
+            if (!inside(worldPosition(i))) continue;
             removeParticle(i);
             ++removed;
         }

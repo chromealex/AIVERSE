@@ -8,7 +8,7 @@ Mandatory reading before changing `engine/fluid/` or anything that feeds it. New
   `aiverse_fluid` (`AIVERSE::fluid`), namespace `aiverse::fluid`. Roadmap: system `physics`, item
   `liqua-volumetric-liquids` (target 4.2.0). Feature manifest `docs/features/liqua-fluids.json`.
 - NEREID keeps surface water (rivers, ocean, height-field buoyancy). LIQUA never re-implements it; liquid that
-  reaches a NEREID body is handed over (drain), planned in stage F6.
+  reaches a NEREID body is handed over (`engine/fluid/LiquaNereid.h`, stage F6).
 - AETHER (gas) and GRANULAR (2D cellular solids) are separate mechanics. Do not merge them into LIQUA.
 - Neighbour search is SPATIUM's (`engine/spatial/GpuNeighborGrid.h`: `gpuNeighborReference` on the CPU,
   `GpuNeighborGrid` on the GPU). Do not write a second neighbour grid and do not modify `engine/spatial` from this
@@ -93,3 +93,28 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
 - Tests: `liqua_ecs` (save mid-run, load into a fresh Simulation, 20 more ticks with identical checksums; emitter,
   drain, buoyant impulse) and `liqua_box3d` (real Box3D boxes: 400 kg/m^3 floats at 0.245 m, 3000 kg/m^3 sinks).
   Header compiles in the float numeric mode (`-DAIVERSE_NUMERIC_FLOAT=1`).
+
+### F6 (2026-12-12) surface rendering, NEREID hand-over
+
+- `engine/fluid/LiquaRender.{h,cpp}` + `LiquaShaders.h`, target `aiverse_fluid_render` (`AIVERSE::fluid_render`).
+  Presentation only (float): render code, outside the compute twin catalog, checked by captured frames. One GLSL ES 3.00 body
+  per stage plus MSL (entry points chosen by `#define` per shader). Passes: sphere-impostor depth splat into an
+  RGBA16F target with a real depth buffer (linear depth, temperature, material, per-particle seed), additive
+  thickness, separable bilateral smoothing (radius from the projected particle size; the seed is smoothed too),
+  composite into the caller's pass (normals from the smoothed depth, Fresnel sky, specular, absorption by
+  thickness, refraction of an optional scene colour texture, opaque materials, blackbody glow; lava crust is the
+  smoothed seed field, so dark plates and glowing veins move with the flow).
+- Own targets are read with `texelFetch` at the fragment coordinate and view rays come from the interpolated clip
+  position plus its derivatives: no screen-origin or render-target flip convention is assumed.
+- `LiquaRenderMaterial` + `liquaRenderPreset` per solver preset (water, oil, honey, mud, lava);
+  `liquaRenderParticles(solver, out)` converts solver state to world floats. The composite accepts an RGBA16F
+  target, so it runs in the HDR scene before PRISMA (bloom on lava is PRISMA's). Spray and foam stay SpectraFX's.
+  Not yet: occlusion by scene depth and the Renderer3D hook (F7), GPU-resident upload from the twin's buffers (F8).
+- `engine/fluid/LiquaNereid.h`: `LiquaNereidLink` (`liqua.nereid` v1) + system `liqua.nereid` after `liqua.step`
+  (`installNereidHandover`). Particles below a NEREID body's surface inside its footprint leave the solver;
+  `handed` and `handedVolume` (m^3) are kept for the body's owner. `BasicLiquaSolver::drainIf(pred)` added
+  (`drainBox` uses it).
+- Tests: `liqua_render_vulkan` (lavapipe), `liqua_render_gles` (llvmpipe), `liqua_render_metal` (Mac, not run here):
+  4500-particle water, mud and lava dam breaks rendered at 640x400 and read back; coverage, speckle, colour and
+  glow checks. Vulkan and GLES frames differ by 0.0006/255 on average. Frames: `docs/evidence/liqua-f6-*.png`.
+  `liqua_nereid`: 248 of 384 particles handed over in 60 ticks, volume balance, save/load continuity.
