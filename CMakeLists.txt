@@ -807,6 +807,7 @@ add_library(aiverse_net STATIC
     engine/net/WebSocket.cpp
     engine/net/Protocol.cpp
     engine/net/Rollback.cpp
+    engine/net/lockstep/Desync.cpp
     engine/net/NetClient.cpp
     # secure battle transport + hosted battles (agent-net-mobile, docs/battle-net.md)
     engine/net/Crypto.cpp
@@ -2626,7 +2627,7 @@ endif()
 
 if(AIVERSE_BUILD_HEADLESS)
     add_executable(aiverse_headless apps/headless/main.cpp)
-    target_link_libraries(aiverse_headless PRIVATE aiverse_game)
+    target_link_libraries(aiverse_headless PRIVATE aiverse_game aiverse_net)   # aiverse_net: lockstep desync reports
     if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
         add_executable(aiverse_community_llm_host
             apps/headless/CommunityLlmHost.cpp

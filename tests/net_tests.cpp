@@ -16,6 +16,8 @@
 #include "engine/net/server/Server.h"
 #include "engine/sim/Replay.h"
 #include "engine/net/LockstepMode.h"
+#include "engine/net/lockstep/Desync.h"
+#include "engine/game/Components.h"
 #include "engine/net/MatchTicket.h"
 #include <filesystem>
 #include <map>
@@ -792,6 +794,61 @@ TEST(net_clock_rate_messages_are_optional) {
     uint64_t now = 0;
     for (int i = 0; i < 2600; ++i, now += 5) ses.update(0.005, now);   // 13 s, no server clock: speed 2 asked, rate stays 1
     CHECK(sent == 1 && ses.clockRate() == 1.0 && sim->tick() > 250 && sim->tick() < 270);
+}
+
+// ---------------- desync diagnosis (lockstep-module L2) ----------------
+TEST(desync_sections_keep_the_checksum_and_name_the_diverged_entity) {
+    auto a = makeSim(kSkirmish, "maps/valley.json", 9);
+    auto b = makeSim(kSkirmish, "maps/valley.json", 9);
+    std::vector<game::ComputerPlayer> botsA, botsB;
+    for (auto& p : a->players()) { botsA.emplace_back(p.slot, 9); botsB.emplace_back(p.slot, 9); }
+    for (int i = 0; i < 300; ++i) {
+        for (auto& bot : botsA) bot.update(*a);
+        for (auto& bot : botsB) bot.update(*b);
+        a->step(); b->step();
+    }
+    const uint64_t before = a->checksum();
+    const auto coarse = a->checksumSections(1);
+    CHECK(a->checksum() == before);   // a sectioned pass changes nothing
+    CHECK(coarse.entries.size() > 5);
+    CHECK(!coarse.entries.empty() && coarse.entries.front().name == "sim.tick");
+    auto names = [](const HashSections& s) { std::set<std::string> n; for (auto& e : s.entries) n.insert(e.name); return n; };
+    CHECK(names(coarse).count("game.units") == 1 && names(coarse).count("game.unit") == 0);
+    const auto fine = a->checksumSections(2);
+    CHECK(names(fine).count("game.unit") == 1);
+
+    auto ra = net::lockstep::captureDesync(*a), rb = net::lockstep::captureDesync(*b);
+    CHECK(ra.checksum == rb.checksum);
+    auto same = net::lockstep::diffDesync(ra, rb);
+    CHECK(same.comparable && !same.checksumsDiffer && same.sections.empty());
+
+    // Diverge one unit's hit points on B only.
+    Entity victim = kNullEntity;
+    b->world().each<game::Unit>([&](Entity e, game::Unit& u) { if (victim == kNullEntity) { victim = e; u.hp = u.hp + Fixed::fromInt(1); } });
+    CHECK(victim != kNullEntity);
+    rb = net::lockstep::captureDesync(*b, 2, true);
+    CHECK(!rb.state.empty());
+    auto diff = net::lockstep::diffDesync(ra, rb);
+    CHECK(diff.comparable && diff.checksumsDiffer);
+    // Detail 2 moves each unit's bytes into its own section, so exactly that unit differs.
+    if (diff.sections.size() != 1) std::printf("%s", net::lockstep::formatDesyncDiff(diff).c_str());
+    CHECK(diff.sections.size() == 1);
+    CHECK(!diff.sections.empty() && diff.sections[0].name == "game.unit" && diff.sections[0].id == victim.packed() &&
+          diff.sections[0].kind == net::lockstep::SectionDiff::Kind::Changed);
+    // Detail 1 names the unit list.
+    auto ca = net::lockstep::captureDesync(*a, 1), cb = net::lockstep::captureDesync(*b, 1);
+    auto coarseDiff = net::lockstep::diffDesync(ca, cb);
+    CHECK(coarseDiff.sections.size() == 1 && coarseDiff.sections[0].name == "game.units");
+    CHECK(net::lockstep::formatDesyncDiff(diff).find("game.unit") != std::string::npos);
+
+    // Reports survive a file round trip.
+    net::lockstep::DesyncReport back; std::string err;
+    CHECK(back.decode(rb.encode(), &err));
+    CHECK(back.tick == rb.tick && back.checksum == rb.checksum && back.state == rb.state &&
+          back.sections.entries.size() == rb.sections.entries.size() && back.buildId == rb.buildId);
+    CHECK(net::lockstep::diffDesync(ra, back).sections.size() == 1);
+    rb.tick += 1;
+    CHECK(!net::lockstep::diffDesync(ra, rb).comparable);
 }
 
 // ---------------- lockstep numeric mode (lockstep-module L1) ----------------
