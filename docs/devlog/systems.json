@@ -2569,6 +2569,16 @@
           "date": "2026-12-11"
         },
         {
+          "id": "nav-unit-paths-scheduler",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Пути юнитов через планировщик запросов",
+          "titleEn": "Unit paths through the request scheduler",
+          "text": "Опция проекта movement.pathRequests: \"async\": поиски путей юнитов идут через очередь NAV с бюджетом на такт и приоритетами; сохранения и реплеи точные. По умолчанию поведение прежнее.",
+          "textEn": "Project option movement.pathRequests: \"async\": unit path searches go through the NAV queue with a per-tick budget and priorities; saves and replays stay exact. The default behaviour is unchanged."
+        },
+        {
           "id": "nav-sparse-volume",
           "status": "done",
           "date": "2026-12-12",
