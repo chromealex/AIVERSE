@@ -16,6 +16,7 @@
 #include "engine/livepatch/UiPatch.h"
 #include "engine/livepatch/LookPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/SoundGenHost.h"
 #include "engine/pack/Sha256.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/render/Renderer3D.h"
@@ -302,7 +303,10 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
     }
     if(kind==livepatch::Kind::Sound) {
         // Stage 32: replace the clips of one loaded sound; voices already playing keep their clip.
-        return std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
+        // Sound generation (4.1.0): sound-gen:/music-gen: render a description or synth on the device (SoundGenPatch.h).
+        return std::make_unique<livepatch::EitherAdapter>(
+            std::make_unique<livepatch::SoundGenAdapter>(livepatch::makeSoundGenHost(audio_)),
+            std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
             [this](const std::string& name){return audio_.find(name)!=audio::kNoSound;},
             [](const std::string& encoded)->std::shared_ptr<const audio::Clip>{
                 auto clip=std::make_shared<audio::Clip>();
@@ -319,7 +323,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             },
             [this](const std::string& name,livepatch::SoundClips clips){
                 return audio_.replaceSoundClips(audio_.find(name),std::move(clips));
-            }});
+            }}));
     }
     if(kind==livepatch::Kind::PresentationSettings)
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
@@ -846,6 +850,10 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(cons
     if(!hostCanDebug()||!hostPaused()||pendingHostSteps_||!canRenderPausedPresentation()||runtimeTextureTask_||
        livePatchAppearanceActive_)return fail("not at the paused barrier");
     Json next;
+    if(netMatch_){   // Stage 50: a types patch reopens the match, which a lockstep session cannot do on one client
+        if(why)*why="new types reopen the match: not in a network match yet (edit objects, rules and modules instead)";
+        return {};
+    }
     if(!appendTypes(rulesJson_,c,next,why))return {};
     try{
         const Rules check=loadRules(next);

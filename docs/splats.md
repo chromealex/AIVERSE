@@ -14,8 +14,8 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 |---|---|---|
 | G0 | Roadmap item, plan, manifest, this document | done |
 | G1 | `SplatCloud`, importers for `.ply`, `.splat`, `.spz` | done (CPU, tests) |
-| G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | planned |
-| G3 | Splat render pass in `Renderer3D::drawCustom`, WebGL2 CPU-sort path | planned |
+| G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | done (Vulkan, GLES parity; Metal not run) |
+| G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal not run) |
 | G4 | `.aspl` chunked/quantised format, culling, LOD, streaming | planned |
 | G5 | `SplatScene` component, persistence, Studio placement and inspector, MCP, skill | planned |
 | G6 | Depth from alpha, mesh shadows on scans, light probe from a scan, proxy mesh | planned |
@@ -70,11 +70,62 @@ refused with a readable error until G7. Options: `convertToEngineAxes`, `maxShDe
 | Id | CPU reference | GPU twin | Check |
 |---|---|---|---|
 | import / decode | `SplatImport.cpp`, `SplatSpz.cpp` | — | outside the twin rule (file I/O) |
-| `splat.project` (G2) | `SplatProject.h` | `GpuSplatProject.h` | Tolerance |
-| `splat.sort` (G2) | stable sort of (key, index) | `engine/spatial/GpuRadixSort.h` | BitExact on equal keys |
+| `render.splat_project` (G2) | `SplatProject.h` | `GpuSplatProject.h` | Tolerance |
+| gather (G3) | `gatherSplatsCpu` (`SplatRender.h`) | gather kernel in `GpuSplatProject.h` (same catalog row) | BitExact (permutation) |
+| draw (G3) | `rasterizeSplatsCpu` (`SplatRender.h`) | `SplatRenderer.h` vertex/fragment shaders | Tolerance: PSNR >= 40 dB, <= 0.1% pixels off by more than 32 |
+| sort (G2) | `std::stable_sort` of (key, index) in `projectAndSortSplatsCpu` | `engine/spatial/GpuRadixSort.h` (`spatial.radix_sort`) | BitExact on equal keys |
 | `splat.cull` (G4) | `SplatCull.h` | `GpuSplatCull.h` | Conservative |
 | `splat.lod_build` (G4) | `SplatLodBuild.h` | `GpuSplatLodBuild.h` | Tolerance (PSNR) |
 | `splat.proxy` (G6) | `SplatProxy.h` | `GpuSplatProxy.h` | Tolerance |
+
+## Projection and sorting (G2)
+
+`SplatProject.h` (CPU reference) and `GpuSplatProject.h` (GPU twin, one shader body for Metal and
+portable GLSL) compute per splat, for one view: the view-space position, the 3D covariance from
+scale and rotation, the EWA 2D conic with the reference 0.3 px^2 dilation (and the mip-splatting
+opacity compensation when the cloud is flagged antialiased), a 3-sigma screen radius, the SH colour
+for the object-space view direction, and a 16-bit back-to-front depth key over the depth range of the
+cloud bounds. Culled splats (behind the near distance, off screen, alpha below 1/255, degenerate)
+get key `0xffff` and radius 0, so a stable 16-bit radix sort puts them last and the renderer can draw
+all instances without compaction.
+
+| Buffer | Layout |
+|---|---|
+| records | `SplatGpuRecord` 64 B: position + opacity, scale, quaternion, DC |
+| sh | rest SH floats, `info.z` per splat |
+| projected | `SplatProjected` 32 B: centre (px, origin lower-left), conic a/b/c, view depth, radius, RGBA8 |
+| keys | `SplatSortKey` (key, index), ping-pong for `GpuRadixSort` |
+
+Tolerance (enforced by `splat_gpu_*`): visibility and keys may differ for at most 0.1% of splats
+(keys by one step), colour bytes by one for at most 1%, radius by one pixel, centre and depth within a
+relative 1e-4 / 1e-5, conic within 1e-3. On lavapipe and llvmpipe the results are identical to the CPU.
+
+## Drawing (G3)
+
+`engine/render/splat/SplatRenderer.h` (header only, any backend) and `SplatRenderer3D.h` (Renderer3D glue):
+
+```cpp
+#include "engine/render/splat/SplatRenderer3D.h"
+using namespace aiverse::render::splat;
+SplatRenderer splats;           splats.init(device);
+SplatDrawInstance room;         splats.upload(room, importResult.cloud);
+// every frame, after renderer.beginScene(...) and before renderer.render(...):
+drawSplats(renderer, splats, room, entityWorldMatrix);
+```
+
+Per frame, outside passes: projection + 16-bit depth sort (GPU twin, or the CPU reference when the
+device has no compute or no storage-buffer-to-texture copy: WebGL2, old GLES), a gather into
+back-to-front order, and an upload into an RGBA32F texture (4096 texels wide, two texels per splat,
+up to 16.7 M splats per instance). In the main pass (`drawCustom`: after opaque and translucent meshes,
+before PRISMA): one instanced draw of screen-aligned quads, centre +- radius pixels, the conic
+evaluated per fragment from the pixel offset, `alpha = min(0.99, opacity * exp(power))`, fragments
+under 1/255 discarded, premultiplied "over" blending, depth test on (meshes occlude the scan), no
+depth write. The quad centre goes through the frame's own projection matrix, so TAA jitter and lens
+shift follow the scene. Colour: SH output is display-referred; the HDR pass decodes it from sRGB
+(`AIVERSE_HDR`), the LDR pass writes it as is. Orthographic views are refused (later stage).
+The CPU copy of the records is dropped on the GPU path unless `upload(..., keepCpuCopy = true)`.
+Known limits until G4/G6: every splat is drawn as an instance (culled ones are degenerate), the scan
+writes no depth (meshes behind a scan are not hidden by it), no shadows on or from scans.
 
 ## Tests
 
@@ -84,6 +135,18 @@ and compares within the quantisation of each format; checks truncated/hostile fi
 splat removal, SH truncation, and that axis conversion maps covariance to `M Σ M` and SH colour
 seen along `d` to colour seen along `M d`.
 
+`splat_project` checks the CPU reference against closed-form cases (isotropic splat radius and
+conic, pinhole centre, back-to-front order, culling, anisotropy). `splat_gpu_vulkan`,
+`splat_gpu_gles` and `splat_gpu_metal` run the GPU twin against it on 1, 257 and 70 001 splats from two
+views (inside and outside the cloud, rotated and scaled entity); they also check the gather
+bit for bit and render a 32 000-splat scan (sphere shell over a ground disc, SH degree 1) at 480x320
+with the GPU path, the CPU path and with a depth plane in front, against `rasterizeSplatsCpu`
+(lavapipe and llvmpipe: PSNR 46.7 dB, max byte difference 11, no pixel off by more than 32).
+`splat_gpu_vulkan` also renders the scan through `Renderer3D` with an unlit box in front, in the
+LDR and the HDR (PRISMA) pass, and checks that the box occludes the scan and the scan keeps its
+colours around it. `AIVERSE_SPLAT_CAPTURE=<dir>` writes the frames as PNG.
+
 ```sh
-ninja -C "$BUILD_ROOT" aiverse_splat_import_tests && "$BUILD_ROOT/aiverse_splat_import_tests"
+ninja -C "$BUILD_ROOT" aiverse_splat_import_tests aiverse_splat_project_tests aiverse_splat_gpu_vulkan
+"$BUILD_ROOT/aiverse_splat_import_tests" && "$BUILD_ROOT/aiverse_splat_project_tests" && "$BUILD_ROOT/aiverse_splat_gpu_vulkan"
 ```
