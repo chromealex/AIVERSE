@@ -103,9 +103,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "CTest numeric_mode, numeric_mode_float, numeric_mode_debt; evidence report pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 1 at eb811853: both-mode test (GCC det+float with -Werror, Clang portable-mul det), debt guard, and the full aiverse_tests suite in the deterministic build (279625 checks, 0 failed; replays and golden determinism tests unchanged). Linux only; Mac quick gate not run.",
+      "evidence": [
+        "docs/evidence/numeric-mode-stage1-linux.json",
+        "docs/evidence/numeric-mode-stage1-unit-tests.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -135,5 +138,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/numeric-mode-stage1-linux.json",
+    "docs/evidence/numeric-mode-stage1-unit-tests.json"
+  ]
 }
