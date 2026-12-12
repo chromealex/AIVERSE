@@ -27,7 +27,9 @@ Tests (real, Linux):
   bit-identical. Per chunk (CPU reference included): dense 16^3 806-938 ms, dense 32^3 in 9 edge windows 5814 ms,
   default 24^3 727 ms, dense 32^3 at {1,0,-1} in one dispatch per stage 5213 ms (no device loss). The "one
   dispatch" chunk is a different chunk from {0,0,0}, hence other counts. Window defaults kept.
-NOT RUN: `compute_gpu_metal` (Mac; after the 4.0 Mac gate).
+- Mac M3 Ultra (x86_64 Rosetta Debug), 13e3d6bd, via coordinator: `compute_gpu_metal` MSL compiled, exit 0, twins
+  PASS, caves bit-identical with the same counts as the A05s (32^3 windowed 6574 ms incl. Debug CPU reference).
+All gates run; lands after the 4.0 tag.
 
 Next: Mac Metal + A05s via coordinator; tune the window sizes from the phone timings; squash to main after 4.0 tag;
 flip roadmap `terraweave/caverns-gpu-mobile` to done with a devlog entry.
