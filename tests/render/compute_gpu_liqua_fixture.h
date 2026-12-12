@@ -20,7 +20,11 @@ struct Device {
         lb.x = b.upload(gpuLiquaPack<S>(s.positions()));
         lb.v = b.upload(gpuLiquaPack<S>(s.velocities()));
         lb.pred = b.make(gpuLiquaBytes<S>(n, 3));
-        lb.lam = b.make(gpuLiquaBytes<S>(n, 2));
+        lb.lam = b.make(gpuLiquaBytes<S>(n, 5));
+        lb.sdf = b.make(gpuLiquaBytes<S>(s.sdf().values.size() + kLiquaMaxBodies * 16, 1));
+        uploadSdf(s);
+        lb.contact = b.make(gpuLiquaBytes<S>(n, 4));
+        lb.bodyOut = b.make(gpuLiquaBytes<S>(kLiquaMaxBodies, 6));
         lb.delta = b.make(gpuLiquaBytes<S>(n, 3));
         lb.vtmp = b.make(gpuLiquaBytes<S>(n, 3));
         lb.grid.points = b.make(n * 16);
@@ -30,10 +34,34 @@ struct Device {
         lb.grid.ranges = b.make(size_t(g.dims[3]) * 8);
         lb.grid.neighbors = b.make(n * (g.info[3] + 1) * 4);
     }
+    void uploadSdf(const BasicLiquaSolver<S>& s) {
+        const auto w = gpuLiquaPackSdf(s);
+        d.updateBuffer(lb.sdf, w.data(), w.size() * 4);
+    }
     std::vector<BasicVec3<S>> read(gfx::BufferHandle h, size_t n) {
         return gpuLiquaUnpack<S>(b.read<uint32_t>(h, n * 3 * compute::kGpuRealWords<S>), n);
     }
 };
+
+// A solid block with a bowl-shaped cavity (sphere) on the floor of the container, as an SDF grid.
+template <class S>
+inline BasicLiquaSdf<S> bowlSdf() {
+    BasicLiquaSdf<S> g;
+    g.dims = {25, 13, 13};
+    g.origin = {S::fromRatio(30, 100), S{}, S{}};
+    g.cell = S::fromRatio(25, 1000);
+    g.values.resize(size_t(25) * 13 * 13);
+    for (uint32_t z = 0; z < 13; ++z)
+        for (uint32_t y = 0; y < 13; ++y)
+            for (uint32_t x = 0; x < 25; ++x) {
+                const double px = 0.30 + x * 0.025, py = y * 0.025, pz = z * 0.025;
+                const double box = std::max({0.42 - px, px - 0.78, py - 0.18, 0.04 - pz, pz - 0.36});
+                const double sph = std::sqrt((px - 0.6) * (px - 0.6) + (py - 0.22) * (py - 0.22) + (pz - 0.2) * (pz - 0.2)) - 0.15;
+                const double d = std::max(box, -sph);
+                g.values[x + 25 * (y + 13 * size_t(z))] = S::fromRatio(int64_t(std::llround(d * 100000)), 100000);
+            }
+    return g;
+}
 
 template <class S>
 inline BasicLiquaSolver<S> damBreak(int tenthsX, int tenthsY) {
@@ -41,6 +69,7 @@ inline BasicLiquaSolver<S> damBreak(int tenthsX, int tenthsY) {
     BasicLiquaParams<S> p;
     p.boxHi = {S::fromRatio(8, 10), S::fromRatio(8, 10), S::fromRatio(4, 10)};
     if (!s.configure(p)) throw std::runtime_error("LIQUA configure");
+    if (!s.setSdf(bowlSdf<S>())) throw std::runtime_error("LIQUA sdf");
     s.fillBox({S{}, S{}, S{}}, {S::fromRatio(tenthsX, 10), S::fromRatio(tenthsY, 10), S::fromRatio(4, 10)});
     // A jet entering from the side so particles also move fast and hit the walls.
     for (int k = 0; k < 24; ++k)
@@ -49,16 +78,41 @@ inline BasicLiquaSolver<S> damBreak(int tenthsX, int tenthsY) {
     return s;
 }
 
+// A sphere sweeping through the liquid and a tilted box sinking into it, moved every substep.
+template <class S>
+inline std::vector<BasicLiquaBody<S>> movingBodies(int k) {
+    BasicLiquaBody<S> sphere;
+    sphere.center = {S::fromRatio(10 + k, 100), S::fromRatio(12, 100), S::fromRatio(20, 100)};
+    sphere.halfExtents = {S::fromRatio(6, 100), S{}, S{}};
+    BasicLiquaBody<S> box;
+    box.shape = LiquaShape::Box;
+    box.center = {S::fromRatio(20, 100), S::fromRatio(40 - k / 2, 100), S::fromRatio(15, 100)};
+    box.halfExtents = {S::fromRatio(8, 100), S::fromRatio(4, 100), S::fromRatio(6, 100)};
+    const S c = S::fromRatio(8, 10), sn = S::fromRatio(6, 10);   // rotation about z by atan2(0.6, 0.8)
+    box.axes = {{{c, sn, S{}}, {-sn, c, S{}}, {S{}, S{}, S::fromInt(1)}}};
+    return {sphere, box};
+}
+
 inline void runDeterministic(gfx::Device& d, GpuLiquaSolver& gpu, int steps) {
     auto cpu = damBreak<Fixed>(3, 5);
     const size_t n = cpu.size();
+    cpu.setBodies(movingBodies<Fixed>(0));
     Device<Fixed> dev(d);
     dev.upload(cpu);
-    const auto params = gpuLiquaParams(cpu);
     const auto grid = cpu.neighborParams();
+    uint32_t touching = 0;
     for (int k = 0; k < steps; ++k) {
+        cpu.setBodies(movingBodies<Fixed>(k));
+        dev.uploadSdf(cpu);
+        const auto params = gpuLiquaParams(cpu);
         submit(d, [&] { return gpu.step(d, dev.lb, params, grid, cpu.params().iterations); });
         cpu.step();
+        const auto out = dev.read(dev.lb.bodyOut, 2 * cpu.bodies().size());
+        for (size_t b = 0; b < cpu.bodies().size(); ++b)
+            if (!(out[b * 2] == cpu.bodyPush(b)) || !(out[b * 2 + 1] == cpu.bodyTorquePush(b)))
+                require(false, "LIQUA fixed substep " + std::to_string(k) + " body " + std::to_string(b) + " push gpu " +
+                                   std::to_string(out[b * 2].y.toDouble()) + " cpu " + std::to_string(cpu.bodyPush(b).y.toDouble()), d);
+        for (uint32_t c : cpu.contactBodies()) touching += c != 0;
         if (k == 0 || k + 1 == steps || k % 10 == 9) {
             const auto x = dev.read(dev.lb.x, n), v = dev.read(dev.lb.v, n);
             for (size_t i = 0; i < n; ++i) {
@@ -71,13 +125,21 @@ inline void runDeterministic(gfx::Device& d, GpuLiquaSolver& gpu, int steps) {
             }
         }
     }
-    std::cout << "  liqua fixed: " << n << " particles, " << steps << " substeps, positions and velocities bit-identical\n";
+    uint32_t nearSolid = 0;
+    for (size_t i = 0; i < n; ++i) {
+        Fixed dist; BasicVec3<Fixed> nrm;
+        if (cpu.sampleSdf(cpu.positions()[i], dist, nrm) && dist < Fixed::fromInt(1)) ++nearSolid;
+    }
+    std::cout << "  liqua fixed: " << n << " particles (" << nearSolid << " touching the SDF bowl, " << touching
+              << " body contacts), " << steps << " substeps, positions, velocities and body impulses bit-identical\n";
+    if (!touching) require(false, "LIQUA fixed: bodies never touched the liquid", d);
 }
 
 // Float: the CPU runs in double, the GPU in float. Compare one substep from a moving state.
 inline void runFloat(gfx::Device& d, GpuLiquaSolver& gpu) {
     auto cpu = damBreak<FloatReal>(3, 5);
-    for (int k = 0; k < 30; ++k) cpu.step();
+    for (int k = 0; k < 30; ++k) { cpu.setBodies(movingBodies<FloatReal>(k)); cpu.step(); }
+    cpu.setBodies(movingBodies<FloatReal>(30));
     const size_t n = cpu.size();
     Device<FloatReal> dev(d);
     dev.upload(cpu);

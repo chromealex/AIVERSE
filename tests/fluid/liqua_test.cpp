@@ -71,7 +71,7 @@ static void testRest(const char* mode) {
     CHECK(st.finite && st.inside, "%s rest finite/inside", mode);
     CHECK(st.maxSpeed < 2.0, "%s rest max speed %f kernel units/s", mode, st.maxSpeed);
     CHECK(st.maxDensity < 1.25, "%s rest max density ratio %f", mode, st.maxDensity);
-    CHECK(std::fabs(st.meanY - startMeanY) < 0.5, "%s rest mean height %f -> %f", mode, startMeanY, st.meanY);
+    CHECK(std::fabs(st.meanY - startMeanY) < 0.1, "%s rest mean height %f -> %f", mode, startMeanY, st.meanY);
     std::printf("%s rest: n=%u meanY %.3f->%.3f maxSpeed %.3f maxDensity %.3f meanDensity %.3f\n", mode, n, startMeanY,
                 st.meanY, st.maxSpeed, st.maxDensity, st.meanDensity);
 }
@@ -124,6 +124,96 @@ static void testJet(const char* mode) {
     CHECK(st.maxX > 4.0, "%s jet reached x %f kernel units", mode, st.maxX);
 }
 
+// A cup: solid block with a cylindrical cavity, as an SDF. Liquid poured in stays in the cavity and never enters the
+// solid; a stream dropped beside it piles up outside.
+template <class S>
+static BasicLiquaSdf<S> cupSdf(double cx, double cz) {
+    BasicLiquaSdf<S> g;
+    const double cell = 0.02;
+    g.dims = {41, 21, 41};
+    g.origin = {S::fromRatio(int64_t((cx - 0.4) * 1000), 1000), S{}, S::fromRatio(int64_t((cz - 0.4) * 1000), 1000)};
+    g.cell = S::fromRatio(2, 100);
+    g.values.resize(size_t(41) * 21 * 41);
+    for (uint32_t z = 0; z < 41; ++z)
+        for (uint32_t y = 0; y < 21; ++y)
+            for (uint32_t x = 0; x < 41; ++x) {
+                const double px = cx - 0.4 + x * cell, py = y * cell, pz = cz - 0.4 + z * cell;
+                // box |x-cx|<=0.25, 0<=y<=0.3, |z-cz|<=0.25
+                const double qx = std::fabs(px - cx) - 0.25, qy = std::fabs(py - 0.15) - 0.15, qz = std::fabs(pz - cz) - 0.25;
+                const double ox = std::max(qx, 0.0), oy = std::max(qy, 0.0), oz = std::max(qz, 0.0);
+                const double box = std::sqrt(ox * ox + oy * oy + oz * oz) + std::min(std::max(qx, std::max(qy, qz)), 0.0);
+                // cavity: cylinder radius 0.18 around the y axis, from y = 0.06 up
+                const double rr = std::sqrt((px - cx) * (px - cx) + (pz - cz) * (pz - cz)) - 0.18;
+                const double cav = std::max(rr, 0.06 - py);
+                const double d = std::max(box, -cav);
+                g.values[x + 41 * (y + 21 * size_t(z))] = S::fromRatio(int64_t(std::llround(d * 100000)), 100000);
+            }
+    return g;
+}
+
+template <class S>
+static void testCup(const char* mode) {
+    BasicLiquaSolver<S> s;
+    BasicLiquaParams<S> p;
+    p.boxHi = {S::fromInt(1), S::fromRatio(6, 10), S::fromInt(1)};
+    CHECK(s.configure(p), "%s cup configure", mode);
+    CHECK(s.setSdf(cupSdf<S>(0.5, 0.5)), "%s cup sdf", mode);
+    // Pour: a column above the cavity, and a stream beside the cup.
+    const uint32_t inCup = s.fillBox({S::fromRatio(40, 100), S::fromRatio(10, 100), S::fromRatio(40, 100)},
+                                     {S::fromRatio(60, 100), S::fromRatio(50, 100), S::fromRatio(60, 100)});
+    for (int k = 0; k < 360; ++k) {
+        if (k < 120 && k % 6 == 0)
+            for (int a = 0; a < 4; ++a) s.addParticle({S::fromRatio(88, 100), S::fromRatio(50, 100), S::fromRatio(30 + a * 5, 100)});
+        s.step();
+    }
+    const Stats st = stats(s);
+    CHECK(st.finite && st.inside, "%s cup finite/inside", mode);
+    double worstSolid = 1e9;
+    uint32_t leaked = 0, outsideStream = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        S d; BasicVec3<S> n;
+        if (s.sampleSdf(s.positions()[i], d, n)) worstSolid = std::min(worstSolid, d.toDouble());
+        const auto w = s.worldPosition(i);
+        const double rx = w.x.toDouble() - 0.5, rz = w.z.toDouble() - 0.5, r = std::sqrt(rx * rx + rz * rz);
+        if (i < inCup && (r > 0.18 || w.y.toDouble() < 0.06)) ++leaked;
+        if (i >= inCup && r < 0.18) ++outsideStream;
+    }
+    CHECK(worstSolid > 0.0, "%s cup: a particle is inside the solid (sdf %f kernel units)", mode, worstSolid);
+    CHECK(leaked == 0, "%s cup: %u particles left the cavity", mode, leaked);
+    CHECK(outsideStream == 0, "%s cup: %u stream particles got into the cavity", mode, outsideStream);
+    std::printf("%s cup: %u in cup, %zu total, min sdf %.3f kernel units, maxSpeed %.3f\n", mode, inCup, s.size(), worstSolid, st.maxSpeed);
+}
+
+// Buoyancy: a light box floats at the surface, a heavy box sinks; the box is integrated here from the liquid's
+// impulses plus gravity (stand-in for a physics engine body).
+template <class S>
+static double floatingBox(const char* mode, int densityKg, int steps) {
+    BasicLiquaSolver<S> s;
+    BasicLiquaParams<S> p;
+    p.boxHi = {S::fromRatio(6, 10), S::fromRatio(6, 10), S::fromRatio(4, 10)};
+    s.configure(p);
+    s.fillBox({S{}, S{}, S{}}, {S::fromRatio(6, 10), S::fromRatio(25, 100), S::fromRatio(4, 10)});
+    const double half = 0.07, mass = densityKg * (2 * half) * (2 * half) * (2 * half);
+    double y = 0.40, vy = 0.0;
+    const double dt = p.dt.toDouble(), g = -9.81;
+    for (int k = 0; k < steps; ++k) {
+        BasicLiquaBody<S> b;
+        b.shape = LiquaShape::Box;
+        b.center = {S::fromRatio(3, 10), S::fromRatio(int64_t(std::llround(y * 100000)), 100000), S::fromRatio(2, 10)};
+        b.halfExtents = {S::fromRatio(7, 100), S::fromRatio(7, 100), S::fromRatio(7, 100)};
+        s.setBodies({b});
+        s.step();
+        vy += g * dt + s.bodyImpulse(0).y.toDouble() / mass;
+        vy *= 0.995;
+        y += vy * dt;
+        y = std::clamp(y, half, 0.6 - half);
+    }
+    const Stats st = stats(s);
+    CHECK(st.finite && st.inside, "%s float box finite/inside", mode);
+    std::printf("%s box %d kg/m^3: centre y %.3f m (water depth 0.25 m)\n", mode, densityKg, y);
+    return y;
+}
+
 int main() {
     testKernels<Fixed>("fixed");
     testKernels<FloatReal>("float");
@@ -137,6 +227,16 @@ int main() {
     testDeterminism<FloatReal>("float");
     testJet<Fixed>("fixed");
     testJet<FloatReal>("float");
+    testCup<Fixed>("fixed");
+    testCup<FloatReal>("float");
+    {
+        const double light = floatingBox<FloatReal>("float", 400, 600), heavy = floatingBox<FloatReal>("float", 3000, 600);
+        CHECK(light > 0.22 && light < 0.32, "float light box should float near the surface: y %f", light);
+        // The floor clamp and the body each keep a particle radius (2.5 cm), so one trapped layer may stay under it.
+        CHECK(heavy < 0.13, "float heavy box should sink: y %f", heavy);
+        const double lightFx = floatingBox<Fixed>("fixed", 400, 600);
+        CHECK(lightFx > 0.22 && lightFx < 0.32, "fixed light box should float near the surface: y %f", lightFx);
+    }
     if (g_failures) { std::printf("liqua: %d failures\n", g_failures); return 1; }
     std::printf("liqua: all checks passed\n");
     return 0;

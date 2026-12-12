@@ -8,7 +8,7 @@
 // Buffers hold reals as uint words: RT_WORDS words per value (2 or 1). Kernel bodies use the macros
 //   LDR(buf, k) / STR(buf, k, v)   load / store real number k of a uint buffer,
 //   CR(k)                          real number k of the uniform word array `p.c` (uvec4 c[N] in Params),
-// and the helpers rZero(), rOne(), rInt(int), rAdd, rSub, rMul, rDiv, rNeg, rSqrt, rLt, rFloorInt.
+// and the helpers rZero(), rOne(), rInt(int), rAdd, rSub, rMul, rDiv, rNeg, rAbs, rSqrt, rLt, rFloorInt.
 // R3 is a 3-vector of reals with mk3 / r3Add / r3Sub / r3Scale / r3Dot (BasicVec3 operation order).
 // Host side: gpuRealWords(value) packs a Fixed or FloatReal into those words.
 #include "engine/core/Fixed.h"
@@ -36,6 +36,7 @@ uvec2 rSub(uvec2 a,uvec2 b){return xSub(a,b);}
 uvec2 rMul(uvec2 a,uvec2 b){return xMul(a,b);}
 uvec2 rDiv(uvec2 a,uvec2 b){return xDiv(a,b);}
 uvec2 rNeg(uvec2 a){return xNeg(a);}
+uvec2 rAbs(uvec2 a){return xAbs(a);}
 uvec2 rSqrt(uvec2 a){return xSqrt(a);}
 bool rLt(uvec2 a,uvec2 b){return xLt(a,b);}
 int rFloorInt(uvec2 a){return int((a.x>>16)|(a.y<<16));}
@@ -54,6 +55,7 @@ float rSub(float a,float b){return a-b;}
 float rMul(float a,float b){return a*b;}
 float rDiv(float a,float b){if(b==0.0)return a>=0.0?3.402823e38:-3.402823e38;return a/b;}
 float rNeg(float a){return -a;}
+float rAbs(float a){return a<0.0?-a:a;}
 float rSqrt(float a){return a<=0.0?0.0:sqrt(a);}
 bool rLt(float a,float b){return a<b;}
 int rFloorInt(float a){return int(floor(a));}

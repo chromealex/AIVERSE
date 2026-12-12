@@ -417,8 +417,8 @@ GPU sleep. Details: docs/cloth.md.
 deterministic mode and `float` in the float mode. Neighbour lists come from SPATIUM's `GpuNeighborGrid` on the same
 quantised points as the CPU's `gpuNeighborReference`.
 
-- Deterministic mode: positions and velocities bit for bit after every substep (fixture: 504 particles, 40 substeps,
-  dam break plus a side jet).
+- Deterministic mode: positions, velocities and body impulses bit for bit after every substep (fixture: 504
+  particles, 40 substeps, dam break plus a side jet, an SDF bowl, a moving sphere and a tilted box).
 - Float mode (CPU double, GPU float): one substep within 1e-4 kernel units of position and 1e-2 kernel units/s of
   velocity (measured 8e-7 / 1e-4 on lavapipe and llvmpipe). Switch CPU/GPU only at a safe point in this mode.
 

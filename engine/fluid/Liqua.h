@@ -41,6 +41,7 @@ struct BasicLiquaParams {
     S tensileDq = S::fromRatio(1, 5);         // artificial pressure reference distance, kernel units
     S particleRadius = S::fromRatio(1, 4);    // distance kept from the container walls, kernel units
     uint32_t maxNeighbors = 64;
+    S density = S::fromInt(1000);             // liquid rest density, kg/m^3 (particle mass and body forces)
 };
 
 // Validation of user parameters; the solver refuses to run with invalid ones.
@@ -94,6 +95,62 @@ inline S liquaLatticeDensity(S spacing) {
     return sum;
 }
 
+// Density that a solid wall adds to a particle at distance delta (kernel units) from it: the poly6 sum over a
+// half-space of wall particles on the rest lattice, sampled at delta = k / kLiquaBoundarySamples. Used for the
+// container walls and for SDF geometry, so liquid rests against them at rest density instead of compressing.
+inline constexpr int kLiquaBoundarySamples = 16;
+template <class S>
+inline std::array<S, kLiquaBoundarySamples + 1> liquaBoundaryTable(S spacing) {
+    std::array<S, kLiquaBoundarySamples + 1> t{};
+    const int64_t n = (S::fromInt(1) / spacing).toInt() + 1;
+    for (int k = 0; k <= kLiquaBoundarySamples; ++k) {
+        const S delta = S::fromRatio(k, kLiquaBoundarySamples);
+        S sum{};
+        for (int64_t a = 0; a <= n; ++a) {
+            const S x = delta + spacing / 2 + spacing * S::fromInt(a); // first wall layer half a spacing past the surface
+            for (int64_t c = -n; c <= n; ++c)
+                for (int64_t b = -n; b <= n; ++b)
+                    sum += liquaPoly6(x * x + spacing * spacing * S::fromInt(b * b + c * c));
+        }
+        t[size_t(k)] = sum;
+    }
+    return t;
+}
+
+// Static solid geometry as a signed distance grid in world units (negative inside the solid). Values are sampled
+// at origin + cell * (x, y, z), x fastest. Build it from a baked SDF volume (engine/spatial/MeshSdf.h SdfVolume) or
+// from analytic shapes; in the deterministic mode keep the baked values as data so every machine loads the same.
+template <class S>
+struct BasicLiquaSdf {
+    std::array<uint32_t, 3> dims{};   // samples per axis, each >= 2
+    BasicVec3<S> origin{};            // metres
+    S cell{};                         // metres between samples
+    std::vector<S> values;            // metres, dims[0]*dims[1]*dims[2]
+    bool valid() const {
+        return dims[0] >= 2 && dims[1] >= 2 && dims[2] >= 2 && cell > S{} &&
+               uint64_t(dims[0]) * dims[1] * dims[2] == values.size() && values.size() <= (uint64_t(1) << 26);
+    }
+};
+
+// A solid body the liquid collides with: a sphere or an oriented box, posed in world units at the end of the
+// substep by its owner (Box3D, a kinematic animation or an own integrator). The liquid pushes back: after each
+// substep bodyImpulse / bodyAngularImpulse give what the liquid did to it, which yields buoyancy and drag.
+inline constexpr uint32_t kLiquaMaxBodies = 16;
+enum class LiquaShape : uint32_t { Sphere = 0, Box = 1 };
+template <class S>
+struct BasicLiquaBody {
+    LiquaShape shape = LiquaShape::Sphere;
+    BasicVec3<S> center{};          // metres
+    BasicVec3<S> halfExtents{};     // box half extents; sphere radius in x (metres)
+    std::array<BasicVec3<S>, 3> axes{{{S::fromInt(1), S{}, S{}}, {S{}, S::fromInt(1), S{}}, {S{}, S{}, S::fromInt(1)}}};
+                                    // world directions of the body's local x, y, z (orthonormal)
+};
+
+template <class S>
+inline BasicVec3<S> liquaCross(const BasicVec3<S>& a, const BasicVec3<S>& b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
 // Derived constants shared by the CPU reference and the GPU twin (uploaded once).
 template <class S>
 struct BasicLiquaConstants {
@@ -103,6 +160,8 @@ struct BasicLiquaConstants {
     S invDt;            // 1 / dt
     BasicVec3<S> gravityDt; // gravity * dt in kernel units per second
     BasicVec3<S> lo, hi;    // clamp box in kernel units
+    BasicVec3<S> size;      // container size in kernel units (walls at 0 and size)
+    std::array<S, kLiquaBoundarySamples + 1> boundary{}; // wall density by distance, see liquaBoundaryTable
     std::array<uint32_t, 3> gridDims{}; // neighbour grid cells per axis
 };
 
@@ -119,6 +178,8 @@ inline BasicLiquaConstants<S> liquaConstants(const BasicLiquaParams<S>& p) {
     const BasicVec3<S> size = (p.boxHi - p.boxLo) * invH;
     c.lo = {p.particleRadius, p.particleRadius, p.particleRadius};
     c.hi = {size.x - p.particleRadius, size.y - p.particleRadius, size.z - p.particleRadius};
+    c.size = size;
+    c.boundary = liquaBoundaryTable(p.spacing);
     const S axis[3] = {size.x, size.y, size.z};
     for (int a = 0; a < 3; ++a)
         c.gridDims[a] = uint32_t((axis[a] * S::fromInt(kLiquaGridScale)).floorInt() / kLiquaGridRadius) + 1u;
@@ -172,6 +233,124 @@ public:
         return n;
     }
 
+    // Static solid geometry (world units). Liquid is kept particleRadius outside it and rests against it.
+    // An empty or invalid grid removes the geometry. Returns false for an invalid grid.
+    bool setSdf(const BasicLiquaSdf<S>& world) {
+        sdf_ = {};
+        if (!configured_) return false;
+        if (world.values.empty()) return true;
+        if (!world.valid()) return false;
+        const S invH = S::fromInt(1) / params_.h;
+        sdf_.dims = world.dims;
+        sdf_.origin = (world.origin - params_.boxLo) * invH;
+        sdf_.cell = world.cell * invH;
+        sdf_.values.resize(world.values.size());
+        for (size_t k = 0; k < world.values.size(); ++k) sdf_.values[k] = world.values[k] * invH;
+        sdfInvCell_ = S::fromInt(1) / sdf_.cell;
+        return true;
+    }
+    // Bodies for the next substeps (world units), at most kLiquaMaxBodies; replaces the previous set.
+    bool setBodies(const std::vector<BasicLiquaBody<S>>& world) {
+        bodies_.clear();
+        if (!configured_ || world.size() > kLiquaMaxBodies) return false;
+        const S invH = S::fromInt(1) / params_.h;
+        for (const auto& b : world) {
+            if (b.shape != LiquaShape::Sphere && b.shape != LiquaShape::Box) { bodies_.clear(); return false; }
+            BasicLiquaBody<S> k = b;
+            k.center = (b.center - params_.boxLo) * invH;
+            k.halfExtents = b.halfExtents * invH;
+            bodies_.push_back(k);
+        }
+        bodyPush_.assign(bodies_.size(), {});
+        bodyTorque_.assign(bodies_.size(), {});
+        return true;
+    }
+    const std::vector<BasicLiquaBody<S>>& bodies() const { return bodies_; }
+    // Signed distance (kernel units) and outward normal of body b at a kernel-unit point. GPU: lqBody.
+    bool bodyDistance(const BasicLiquaBody<S>& b, const V3& k, S& dist, V3& normal) const {
+        const V3 r = k - b.center;
+        if (b.shape == LiquaShape::Sphere) {
+            const S len = fxSqrt(r.dot(r));
+            if (!(len > S{})) return false;
+            dist = len - b.halfExtents.x;
+            normal = r / len;
+            return true;
+        }
+        const S l[3] = {r.dot(b.axes[0]), r.dot(b.axes[1]), r.dot(b.axes[2])};
+        const S he[3] = {b.halfExtents.x, b.halfExtents.y, b.halfExtents.z};
+        S q[3], o[3];
+        int best = 0;
+        for (int a = 0; a < 3; ++a) {
+            q[a] = fxAbs(l[a]) - he[a];
+            o[a] = q[a] < S{} ? S{} : q[a];
+            if (q[best] < q[a]) best = a;
+        }
+        const S outside = fxSqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]);
+        V3 nl{};
+        if (outside > S{}) {
+            dist = outside;
+            const S sgn[3] = {l[0] < S{} ? -o[0] : o[0], l[1] < S{} ? -o[1] : o[1], l[2] < S{} ? -o[2] : o[2]};
+            nl = {sgn[0] / outside, sgn[1] / outside, sgn[2] / outside};
+        } else {
+            dist = q[best];
+            const S one = S::fromInt(1);
+            const S sg = l[best] < S{} ? -one : one;
+            nl = {best == 0 ? sg : S{}, best == 1 ? sg : S{}, best == 2 ? sg : S{}};
+        }
+        normal = b.axes[0] * nl.x + b.axes[1] * nl.y + b.axes[2] * nl.z;
+        return true;
+    }
+    // What the liquid did to body b during the last substep: the sum of the position corrections it gave to the
+    // particles (kernel units) and their moments about the body centre. bodyImpulse converts to world N*s.
+    const BasicVec3<S>& bodyPush(size_t b) const { return bodyPush_[b]; }
+    const BasicVec3<S>& bodyTorquePush(size_t b) const { return bodyTorque_[b]; }
+    S particleMass() const { const S e = params_.spacing * params_.h; return params_.density * e * e * e; }
+    // Linear impulse on body b over the last substep, world N*s: -mass * push * h / dt.
+    BasicVec3<S> bodyImpulse(size_t b) const { return bodyPush_[b] * (-(particleMass() * params_.h * c_.invDt)); }
+    // Angular impulse about the body centre, world N*m*s.
+    BasicVec3<S> bodyAngularImpulse(size_t b) const {
+        return bodyTorque_[b] * (-(particleMass() * params_.h * params_.h * c_.invDt));
+    }
+
+    // Kernel-unit SDF (relative to the container's low corner), empty when there is none.
+    const BasicLiquaSdf<S>& sdf() const { return sdf_; }
+    S sdfInvCell() const { return sdfInvCell_; }
+
+    // Distance (kernel units) and outward unit normal of the SDF at a kernel-unit point; false outside the grid,
+    // without geometry or where the gradient vanishes. The GPU twin's lqSdf follows this operation by operation.
+    bool sampleSdf(const V3& k, S& dist, V3& normal) const {
+        if (sdf_.values.empty()) return false;
+        const V3 g = (k - sdf_.origin) * sdfInvCell_;
+        const S ga[3] = {g.x, g.y, g.z};
+        int64_t ia[3];
+        S fa[3];
+        for (int a = 0; a < 3; ++a) {
+            if (ga[a] < S{} || S::fromInt(int64_t(sdf_.dims[a]) - 1) < ga[a]) return false;
+            int64_t q = ga[a].floorInt();
+            if (q > int64_t(sdf_.dims[a]) - 2) q = int64_t(sdf_.dims[a]) - 2;
+            ia[a] = q;
+            fa[a] = ga[a] - S::fromInt(q);
+        }
+        const uint32_t nx = sdf_.dims[0], ny = sdf_.dims[1];
+        auto at = [&](int dx, int dy, int dz) {
+            return sdf_.values[size_t(ia[0] + dx) + size_t(nx) * (size_t(ia[1] + dy) + size_t(ny) * size_t(ia[2] + dz))];
+        };
+        const S v000 = at(0, 0, 0), v100 = at(1, 0, 0), v010 = at(0, 1, 0), v110 = at(1, 1, 0);
+        const S v001 = at(0, 0, 1), v101 = at(1, 0, 1), v011 = at(0, 1, 1), v111 = at(1, 1, 1);
+        auto lerp = [](S a, S b, S f) { return a + (b - a) * f; };
+        const S fx = fa[0], fy = fa[1], fz = fa[2];
+        const S c0 = lerp(lerp(v000, v100, fx), lerp(v010, v110, fx), fy);
+        const S c1 = lerp(lerp(v001, v101, fx), lerp(v011, v111, fx), fy);
+        dist = lerp(c0, c1, fz);
+        const V3 grad{lerp(lerp(v100 - v000, v110 - v010, fy), lerp(v101 - v001, v111 - v011, fy), fz),
+                      lerp(lerp(v010 - v000, v110 - v100, fx), lerp(v011 - v001, v111 - v101, fx), fz),
+                      lerp(lerp(v001 - v000, v101 - v100, fx), lerp(v011 - v010, v111 - v110, fx), fy)};
+        const S len = fxSqrt(grad.dot(grad));
+        if (!(len > S{})) return false;
+        normal = grad / len;
+        return true;
+    }
+
     size_t size() const { return x_.size(); }
     // Kernel-unit state (relative to the container's low corner) for tests, the GPU twin and renderers.
     const std::vector<V3>& positions() const { return x_; }
@@ -188,7 +367,7 @@ public:
     void step() {
         if (!configured_ || x_.empty()) return;
         const size_t n = x_.size();
-        p_.resize(n); lambda_.resize(n); delta_.resize(n); vtmp_.resize(n); density_.resize(n);
+        p_.resize(n); lambda_.resize(n); bgrad_.resize(n); contact_.assign(n, {}); contactBody_.assign(n, 0); delta_.resize(n); vtmp_.resize(n); density_.resize(n);
         for (size_t i = 0; i < n; ++i) predict(i);
         buildNeighbors();
         for (int it = 0; it < params_.iterations; ++it) {
@@ -198,7 +377,11 @@ public:
         }
         for (size_t i = 0; i < n; ++i) velocityPass(i);
         for (size_t i = 0; i < n; ++i) viscosityPass(i);
+        for (size_t b = 0; b < bodies_.size(); ++b) bodyPass(b);
     }
+    // Per-particle body contact of the last substep: summed push (kernel units) and body index + 1 (0: none).
+    const std::vector<V3>& contacts() const { return contact_; }
+    const std::vector<uint32_t>& contactBodies() const { return contactBody_; }
 
     // Value bits of the whole state (positions and velocities), for replays and checksums.
     uint64_t hash() const {
@@ -233,6 +416,33 @@ private:
     V3 clampBox(V3 k) const {
         return {liquaClamp(k.x, c_.lo.x, c_.hi.x), liquaClamp(k.y, c_.lo.y, c_.hi.y), liquaClamp(k.z, c_.lo.z, c_.hi.z)};
     }
+    // Wall density phi and its gradient (sum of phi'(delta) * inward normal) from one boundary at distance delta.
+    void addBoundary(S delta, const V3& n, S& phi, V3& grad) const {
+        const S one = S::fromInt(1);
+        if (!(delta < one)) return;
+        if (delta < S{}) delta = S{};
+        const S scaled = delta * S::fromInt(kLiquaBoundarySamples);
+        int64_t k = scaled.floorInt();
+        if (k > kLiquaBoundarySamples - 1) k = kLiquaBoundarySamples - 1;
+        const S f = scaled - S::fromInt(k);
+        const S t0 = c_.boundary[size_t(k)];
+        const S dt = c_.boundary[size_t(k) + 1] - t0;
+        phi += t0 + dt * f;
+        grad += n * (dt * S::fromInt(kLiquaBoundarySamples));
+    }
+    // All boundaries in a fixed order: walls x-, x+, y-, y+, z-, z+, then the SDF.
+    void boundaries(const V3& k, S& phi, V3& grad) const {
+        const S one = S::fromInt(1), zero{};
+        addBoundary(k.x, {one, zero, zero}, phi, grad);
+        addBoundary(c_.size.x - k.x, {-one, zero, zero}, phi, grad);
+        addBoundary(k.y, {zero, one, zero}, phi, grad);
+        addBoundary(c_.size.y - k.y, {zero, -one, zero}, phi, grad);
+        addBoundary(k.z, {zero, zero, one}, phi, grad);
+        addBoundary(c_.size.z - k.z, {zero, zero, -one}, phi, grad);
+        S d;
+        V3 n;
+        if (sampleSdf(k, d, n)) addBoundary(d, n, phi, grad);
+    }
     void predict(size_t i) {
         v_[i] += c_.gravityDt;
         p_[i] = clampBox(x_[i] + v_[i] * params_.dt);
@@ -262,6 +472,13 @@ private:
             gradI += g;
             sumGrad2 += g.dot(g);
         });
+        S phi{};
+        V3 bgrad{};
+        boundaries(pi, phi, bgrad);
+        rho += phi;
+        bgrad = bgrad * c_.invD0;          // gradient of the boundary part of C_i
+        bgrad_[i] = bgrad;
+        gradI = gradI - bgrad;             // gradI holds minus the gradient (see g above)
         const S ratio = rho * c_.invD0;
         density_[i] = ratio;
         S cst = ratio - S::fromInt(1);
@@ -281,9 +498,32 @@ private:
             const S scorr = -(params_.tensileK * (w2 * w2));
             acc += d * ((li + lambda_[j] + scorr) * liquaSpikyOverR(r2, c_.kg));
         });
-        delta_[i] = acc * (-c_.invD0);
+        delta_[i] = acc * (-c_.invD0) + bgrad_[i] * li;
     }
-    void applyPass(size_t i) { p_[i] = clampBox(p_[i] + delta_[i]); }
+    void applyPass(size_t i) {
+        V3 q = p_[i] + delta_[i];
+        S d;
+        V3 nrm;
+        if (sampleSdf(q, d, nrm) && d < params_.particleRadius) q += nrm * (params_.particleRadius - d);
+        for (size_t b = 0; b < bodies_.size(); ++b) {
+            if (!bodyDistance(bodies_[b], q, d, nrm) || !(d < params_.particleRadius)) continue;
+            const V3 push = nrm * (params_.particleRadius - d);
+            q += push;
+            if (contactBody_[i] == 0) contactBody_[i] = uint32_t(b + 1);
+            if (contactBody_[i] == uint32_t(b + 1)) contact_[i] += push;
+        }
+        p_[i] = clampBox(q);
+    }
+    void bodyPass(size_t b) {
+        V3 push{}, torque{};
+        for (size_t i = 0; i < p_.size(); ++i) {
+            if (contactBody_[i] != uint32_t(b + 1)) continue;
+            push += contact_[i];
+            torque += liquaCross(p_[i] - bodies_[b].center, contact_[i]);
+        }
+        bodyPush_[b] = push;
+        bodyTorque_[b] = torque;
+    }
     void velocityPass(size_t i) { vtmp_[i] = (p_[i] - x_[i]) * c_.invDt; }
     void viscosityPass(size_t i) {
         const V3 pi = p_[i];
@@ -300,7 +540,12 @@ private:
     BasicLiquaParams<S> params_{};
     BasicLiquaConstants<S> c_{};
     bool configured_ = false;
-    std::vector<V3> x_, v_, p_, delta_, vtmp_;
+    std::vector<V3> x_, v_, p_, delta_, vtmp_, bgrad_;
+    BasicLiquaSdf<S> sdf_{};
+    S sdfInvCell_{};
+    std::vector<BasicLiquaBody<S>> bodies_;
+    std::vector<V3> contact_, bodyPush_, bodyTorque_;
+    std::vector<uint32_t> contactBody_;
     std::vector<S> lambda_, density_;
     std::vector<std::array<int32_t, 4>> points_;
     std::vector<uint32_t> rows_;

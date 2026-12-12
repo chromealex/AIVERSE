@@ -48,3 +48,19 @@ scalar `engine/compute/GpuReal.h` (support header, both numeric modes). Catalog 
 there). Fixture `tests/render/compute_gpu_liqua_fixture.h` in the compute GPU runners. Linux lavapipe (Vulkan) and
 llvmpipe (GLES 3.1): fixed 504 particles x 40 substeps bit-identical; float one substep max error 8e-7 / 1e-4.
 Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
+
+### F3 (2026-12-12) walls, static geometry, bodies, buoyancy
+
+- Boundary density: `liquaBoundaryTable` (poly6 sum over a half-space of wall particles, first layer half a spacing
+  past the surface, 17 samples) adds the density solids give to nearby particles; walls and SDF use it, so a resting
+  block keeps its height (test: mean height 1.000 -> 0.989 kernel units, density 0.999).
+- Static geometry: `BasicLiquaSdf` (world-unit grid, negative inside) via `setSdf`; trilinear distance and analytic
+  gradient (`sampleSdf`), particles kept `particleRadius` outside. Test cup: no particle leaves the cavity or enters
+  the solid.
+- Bodies: up to `kLiquaMaxBodies` spheres / oriented boxes per substep (`setBodies`), collision projection in the
+  apply pass, per-particle contact (first body touched), per-body reduction (`bodyPush`, `bodyTorquePush`,
+  `bodyImpulse`, `bodyAngularImpulse`, world N*s). Buoyancy emerges from the contacts: a 400 kg/m^3 box floats at the
+  surface, a 3000 kg/m^3 box sinks (one particle layer can stay under it).
+- GPU twin: boundary, SDF, body collision and body reduction passes; deterministic run with the SDF bowl, a moving
+  sphere and a tilted box is bit-identical (positions, velocities, body impulses) on Vulkan and GLES; float within
+  tolerance. The physics engine bridge (Box3D bodies <-> LiquaBody, impulses back) is part of F5 (ECS host).
