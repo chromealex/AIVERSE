@@ -2061,9 +2061,14 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     // More PCF samples preserve fine shadow silhouettes in wide penumbrae.
     // Low stays at four taps; medium/high retain the nine-sample blocker search.
     f.quality[0] = quality_ == ShadowQuality::High ? 24.0f : quality_ == ShadowQuality::Medium ? 12.0f : 4.0f;
+    bool filterCapped = false;
     {
         // Maximum search/filter radius; PCSS can narrow contacts to half a texel.
         float radiusWorld = std::max(lighting.shadowSoftness, shadowTexelWorld_ * 1.5f);
+        if (shadowMaxFilterTexels_ > 0.0f && radiusWorld > shadowTexelWorld_ * shadowMaxFilterTexels_) {
+            radiusWorld = shadowTexelWorld_ * shadowMaxFilterTexels_;
+            filterCapped = true;
+        }
         // Low (4 fixed taps): a wide radius would show 4 offset copies, keep it around two texels
         if (quality_ == ShadowQuality::Low) radiusWorld = std::min(radiusWorld, shadowTexelWorld_ * 2.0f);
         f.quality[2] = radiusWorld / std::max(shadowExtent_, .01f);
@@ -2080,7 +2085,12 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
         f.quality[0] = 1.0f;   // one bilinear compare: Adreno 610 at 720p 65 -> 50 ms a frame against 4 taps
     const float tapsOverride = shadowTapOverride();
     if (tapsOverride > 0) f.quality[0] = tapsOverride;   // testing: 1 = one bilinear compare, 4 = fixed 4 taps, 8.75 = fixed 8-tap disk
+    // A capped few-texel radius is covered by 12 taps (rotated under TAA): 24 cost ~4.5 ms at a soil close-up.
+    else if (filterCapped && f.quality[0] > 12.0f) f.quality[0] = 12.0f + (f.quality[0] - std::floor(f.quality[0]));
     f.quality[1] = quality_ == ShadowQuality::Off || forShadow ? 0.0f : lighting.shadowContactHardening ? 2.0f : 1.0f;
+    // A capped radius of a few texels leaves PCSS nothing to vary: skip its 9-tap blocker search
+    // (36 raw depth fetches on a magnified receiver) and filter the fixed disk.
+    if (filterCapped && f.quality[1] > 1.5f) f.quality[1] = 1.0f;
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
     if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
     {   // far sun cascade: x on, y depth bias, z filter radius (far uv), w normal offset (world)

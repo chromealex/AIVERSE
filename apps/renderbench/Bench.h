@@ -6,6 +6,7 @@
 #include "engine/render/LightGridCache.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
+#include "engine/render/PrismaVolumeData.h"
 #include "engine/render/SunShadowCascadeSettings.h"
 #include "engine/render/SunShadowCasterPages.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
@@ -171,6 +172,7 @@ struct Bench {
     SunVsmWorldBounds sunVsmEnvelope{};
     std::string sunVsmReason,sunVsmSourceRefusal;
     Prisma post;
+    PrismaVolumeStack prismaVolumes;   // recipe "prismaVolumes": camera-local postfx profiles (by eye position)
     PrismaScreenLighting screen;
     SceneAssets additions;
     world::NereidManifestHost water;
@@ -519,6 +521,9 @@ struct Bench {
     StaticShadowGeometry reviewShadowSurfaces;
     float3 macroShadowSubject{}; bool macroShadowSubjectSet=false;
     float3 macroShadowAnchor{}; bool macroShadowAnchored=false;
+    // macroShadowGround: the altitude bands measure from this floor height, and above releaseAltitude
+    // (walk eye height) the sun map returns to the whole model.
+    float macroShadowGroundY=0.f,macroShadowReleaseAltitude=0.f;
     std::vector<std::string> cameraNames;
     std::map<uint64_t,size_t> tags;
     std::map<int,render::NereidWaterGovernor> waterGovernors;
@@ -1300,11 +1305,18 @@ struct Bench {
                     throw std::runtime_error("macroShadowSubject requires a finite xyz position");
                 macroShadowSubjectSet=true;
             }
+            if(config.has("macroShadowGround")){
+                const auto& ground=config["macroShadowGround"];
+                const double y=ground["y"].toDouble(NAN),release=ground["releaseAltitude"].toDouble(0);
+                if(!ground.isObject()||!std::isfinite(y)||std::abs(y)>100.||!std::isfinite(release)||release<0.||release>20.)
+                    throw std::runtime_error("macroShadowGround requires y (|y| <= 100 m) and releaseAltitude 0..20 m");
+                macroShadowGroundY=float(y);macroShadowReleaseAltitude=float(release);
+            }
             if(config.has("macroShadowPrecision")){
                 const auto& q=config["macroShadowPrecision"];
                 if(!q.isObject()||!renderer.setShadowPrecision(float(q["lateralMetres"].toDouble(-1)),
                     float(q["nearMetres"].toDouble(-1)),float(q["farMetres"].toDouble(-1)),
-                    float(q["biasTexels"].toDouble(-1))))throw std::runtime_error("invalid macroShadowPrecision");
+                    float(q["biasTexels"].toDouble(-1)),float(q["maxFilterTexels"].toDouble(0))))throw std::runtime_error("invalid macroShadowPrecision");
             }
         }
         renderer.lighting.sunDir=v3(view.has("sunDirection")?view["sunDirection"]:config["sunDirection"]);   // direct sun may differ from explicit indirect settings
@@ -1376,6 +1388,8 @@ struct Bench {
         // the same values keys 1-4 give in --walk (Night captures without a person at the keyboard).
         if(const char* tod=std::getenv("AIVERSE_BENCH_TIME_OF_DAY");tod&&*tod&&(!options.walk||walk.autopilot))startTimeOfDay(d,tod);
         post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
+        {std::vector<std::string> issues;prismaVolumes=parsePrismaVolumes(config["prismaVolumes"],Json(),&issues);
+         for(const auto& issue:issues)std::fprintf(stderr,"renderbench: prismaVolumes: %s\n",issue.c_str());}
         report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
 #if defined(__aarch64__) || defined(__arm64__)
         report.set("binaryArchitecture",Json::string("arm64"));
@@ -1978,7 +1992,7 @@ struct Bench {
         // at overview height, rather than enlarging one texel to a blade.
         if(macroShadowRadius>0.f){
             const auto eye=camera.eye();
-            const float altitude=std::abs(eye.y);
+            const float altitude=std::abs(eye.y-macroShadowGroundY);
             // Give the full shadow map to a centimetre-scale patch only when
             // all four view corners hit nearby terrain. A horizon view keeps
             // its wider map, even with the camera at grass-root height.
@@ -2022,7 +2036,11 @@ struct Bench {
                 outside({footLo.x,footLo.y,footHi.z})||outside({footHi.x,footLo.y,footLo.z}));
             // A dolly can cross several shadow cells while the subject stays
             // still. Hold the map on the subject for this shot only.
-            if(macroShadowSubjectSet && !options.walk && !local){
+            const bool release=macroShadowReleaseAltitude>0.f&&!local&&altitude>macroShadowReleaseAltitude;
+            if(release){
+                // Standing eye: the whole-model map, as without macroShadowRadius.
+                macroShadowActiveRadius=0.f;macroShadowAnchored=false;
+            }else if(macroShadowSubjectSet && !options.walk && !local){
                 macroShadowAnchor=macroShadowSubject;
                 macroShadowActiveRadius=r;
                 macroShadowAnchored=false;
@@ -2033,9 +2051,10 @@ struct Bench {
                 macroShadowAnchor={std::round(anchor.x/step)*step,std::round(anchor.y/step)*step,std::round(anchor.z/step)*step};
                 macroShadowActiveRadius=r;macroShadowAnchored=true;
             }
-            const float ylo=local?macroShadowAnchor.y-r:r<macroShadowRadius?-.20f:model->boundsMin.y-.2f;
-            const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?.35f:model->boundsMax.y+.2f;
-            renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
+            const float ylo=local?macroShadowAnchor.y-r:r<macroShadowRadius?macroShadowGroundY-.20f:model->boundsMin.y-.2f;
+            const float yhi=local?macroShadowAnchor.y+r:r<macroShadowRadius?macroShadowGroundY+.35f:model->boundsMax.y+.2f;
+            if(release)renderer.setShadowBounds(model->boundsMin,model->boundsMax);
+            else renderer.setShadowBounds({macroShadowAnchor.x-r,ylo,macroShadowAnchor.z-r},
                 {macroShadowAnchor.x+r,yhi,macroShadowAnchor.z+r});
         }
         if(volumeFadeEnd>volumeFadeStart){
@@ -2106,6 +2125,7 @@ struct Bench {
         // PRISMA is the canonical temporal owner for the MACRO recipe.
         // Keep the swapchain, HUD and input at display resolution. Only the
         // 3D camera and scene targets use the size negotiated by PRISMA.
+        if(!prismaVolumes.volumes.empty())post.applyCameraVolumes(prismaVolumes,camera.eye());
         const auto [rw,rh]=!luma.enabled && post.canonicalTemporalRequested()
             ?post.renderSizeForOutput(width,height):std::pair{width,height};
         renderer.beginScene(options.profile=="hdr"

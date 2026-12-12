@@ -775,13 +775,17 @@ public:
     void clearShadowBounds() { hasShadowBounds_=false; }
     // Optional small-world directional-shadow projection. Defaults retain
     // the historic large-world margin and receiver bias. No shader ABI change.
-    bool setShadowPrecision(float lateralMetres,float nearMetres,float farMetres,float biasTexels) {
+    // maxFilterTexels > 0 caps the sun PCF/PCSS radius (search and filter) at that many map texels.
+    // A centimetre-scale local map has sub-millimetre texels: the world-unit shadowSoftness then
+    // spans hundreds of texels, and its fixed tap disk prints offset copies of each blade shadow
+    // (blocky chevrons and dark wedges). 0 keeps the world-unit radius.
+    bool setShadowPrecision(float lateralMetres,float nearMetres,float farMetres,float biasTexels,float maxFilterTexels=0.f) {
         if(!std::isfinite(lateralMetres)||!std::isfinite(nearMetres)||!std::isfinite(farMetres)||
-           !std::isfinite(biasTexels)||lateralMetres<.01f||lateralMetres>100.f||
+           !std::isfinite(biasTexels)||!std::isfinite(maxFilterTexels)||lateralMetres<.01f||lateralMetres>100.f||
            nearMetres<.01f||nearMetres>100.f||farMetres<.01f||farMetres>100.f||
-           biasTexels<.1f||biasTexels>4.f)return false;
+           biasTexels<.1f||biasTexels>4.f||(maxFilterTexels!=0.f&&(maxFilterTexels<1.5f||maxFilterTexels>64.f)))return false;
         shadowLateralPadding_=lateralMetres;shadowNearPadding_=nearMetres;
-        shadowFarPadding_=farMetres;shadowNormalBiasTexels_=biasTexels;return true;
+        shadowFarPadding_=farMetres;shadowNormalBiasTexels_=biasTexels;shadowMaxFilterTexels_=maxFilterTexels;return true;
     }
     float shadowWorldTexelMetres()const noexcept{return shadowTexelWorld_;}
     // Scoped capture override: one shared light frustum for every face of a
@@ -3150,6 +3154,7 @@ private:
     float3 farSampleSunDir_{};
     float shadowLateralPadding_=2.f,shadowNearPadding_=40.f,shadowFarPadding_=10.f;
     float shadowNormalBiasTexels_=1.5f;
+    float shadowMaxFilterTexels_=0.f;   // setShadowPrecision: 0 = world-unit radius only
     bool hasShadowBounds_ = false;
     float3 shadowBoundsMin_{}, shadowBoundsMax_{};
     ShadowQuality quality_ = ShadowQuality::Medium;

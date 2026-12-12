@@ -2307,6 +2307,36 @@
           "date": "2026-12-10"
         },
         {
+          "id": "macro-museum-soil",
+          "status": "done",
+          "target": null,
+          "title": "Грунт в музее: подсветка в тени и мягкие тени",
+          "titleEn": "Museum soil: fill light in shade and soft shadows",
+          "text": "Подсветка грунта в тени, мягкие тени растений, карты грунта 256 × 256 без линии на стыке; шейдеры тайлов MACRO работают на Adreno.",
+          "textEn": "Fill light on shaded soil, soft plant shadows, 256 × 256 soil maps with no seam line; MACRO tile shaders work on Adreno.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "macro-blade-shadows",
+          "status": "done",
+          "target": null,
+          "title": "Чистые тени травинок",
+          "titleEn": "Clean grass blade shadows",
+          "text": "Поиск блокеров мягких теней ограничен шестью текселями: тёмные ступенчатые многоугольники на травинках исчезли, полутень та же.",
+          "textEn": "The soft-shadow blocker search is bounded to six texels: dark stepped polygons on blades are gone, the penumbra is unchanged.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "macro-gi-probes",
+          "status": "done",
+          "target": null,
+          "title": "MACRO вместе с динамическим GI и пробами",
+          "titleEn": "MACRO with dynamic GI and probes",
+          "text": "MACRO больше не выключается в сценах с динамическим непрямым светом и пробами отражений; отчёт renderbench объясняет отказы.",
+          "textEn": "MACRO no longer turns off in scenes with dynamic indirect light and reflection probes; the renderbench report explains refusals.",
+          "date": "2026-12-11"
+        },
+        {
           "id": "macro-final",
           "status": "planned",
           "title": "Микрорельеф в Studio и браузере",
@@ -2499,6 +2529,16 @@
           "titleEn": "NAV circles test builds with MSVC",
           "text": "tests/libraries/nav_circles.cpp использовал M_PI, который MSVC определяет только с _USE_MATH_DEFINES, поэтому сборка Windows MSVC останавливалась на aiverse_nav_circles_tests. Теперь тест использует std::numbers::pi.",
           "textEn": "tests/libraries/nav_circles.cpp used M_PI, which MSVC defines only with _USE_MATH_DEFINES, so the Windows MSVC build stopped at aiverse_nav_circles_tests. The test now uses std::numbers::pi."
+        },
+        {
+          "id": "nav-map-grid-async",
+          "status": "done",
+          "target": null,
+          "title": "Асинхронный поиск пути на карте-сетке",
+          "titleEn": "Async path search on the map grid",
+          "text": "Карта-сетка ищет пути через очередь NAV с бюджетом на такт, приоритетами, отменой и кэшем; на GPU проверено и на Metal.",
+          "textEn": "The map grid searches paths through the NAV queue with a per-tick budget, priorities, cancel and a cache; on the GPU also checked on Metal.",
+          "date": "2026-12-11"
         }
       ]
     },
@@ -4387,6 +4427,56 @@
           "date": "2026-12-10"
         },
         {
+          "id": "markup-redaction-file-urls",
+          "status": "done",
+          "target": null,
+          "title": "MARKUP: скрытие локальных ссылок file://",
+          "titleEn": "MARKUP: local file:// links redacted",
+          "text": "Перед отправкой из текста замечания убираются локальные ссылки file://.",
+          "textEn": "Local file:// links are removed from the note text before sending.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "markup-touch-button",
+          "status": "done",
+          "target": null,
+          "title": "MARKUP: круглая кнопка на телефоне",
+          "titleEn": "MARKUP: round button on phones",
+          "text": "MARKUP открывается круглой полупрозрачной кнопкой с карандашом, которая не закрывает верхний интерфейс игры.",
+          "textEn": "MARKUP opens from a round translucent pencil button that stays clear of the game's top HUD.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "markup-live-camera",
+          "status": "done",
+          "target": null,
+          "title": "MARKUP: живая камера на паузе",
+          "titleEn": "MARKUP: live camera while paused",
+          "text": "Кнопка «Камера»: повернуть вид, снять новый кадр и отметить его; после «Продолжить» камера возвращается на место.",
+          "textEn": "Camera button: turn the view, capture a new frame and mark it; after Resume the camera returns to where it was.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "markup-frame-zoom",
+          "status": "done",
+          "target": null,
+          "title": "MARKUP: зум замороженного кадра",
+          "titleEn": "MARKUP: zoom the frozen frame",
+          "text": "Колесо, щипок и перетаскивание приближают и двигают кадр; рисовать можно в приближении, камера игры не сдвигается.",
+          "textEn": "Wheel, pinch and drag zoom and pan the frame; you can draw while zoomed and the game camera does not move.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "markup-overlay-notes",
+          "status": "done",
+          "target": null,
+          "title": "MARKUP: новый вид и заметка к каждой отметке",
+          "titleEn": "MARKUP: new look and a note on every mark",
+          "text": "Кадр на весь экран, плавающие панели, раскладки для телефона; у каждой отметки номер и своё поле заметки, в Studio тоже.",
+          "textEn": "Full-bleed frame, floating panels, phone layouts; every mark has a number and its own note field, in Studio too.",
+          "date": "2026-12-11"
+        },
+        {
           "id": "studio-preview-sessions",
           "title": "Независимые нативные preview-сессии",
           "titleEn": "Independent native preview sessions",
@@ -4897,14 +4987,53 @@
           "status": "in-progress",
           "target": null,
           "date": "2026-12-11",
-          "title": "Защищённая сборка: шифрование ресурсов",
-          "titleEn": "Protected build: resource encryption",
-          "text": "Опциональный защищённый билд поднимает стоимость ИИ-распаковки и копирования игры. Первый слой: шифрованный кодек в контейнере .rpak — ресурсы шифруются при упаковке (XChaCha20-Poly1305) и расшифровываются в память по требованию; пак не хранит ключ. Защита выключена по умолчанию.",
-          "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying. First layer: an encrypted codec in the .rpak container — assets are sealed at pack time (XChaCha20-Poly1305) and decrypted into memory on demand; the pack stores no key. Off by default."
+          "title": "Защищённая сборка",
+          "titleEn": "Protected build",
+          "text": "Опциональный защищённый билд поднимает стоимость ИИ-распаковки и копирования игры. Готовы шифрованный пак, офлайн-ключ и удаление символов. Дальше: онлайн-ключ с сервера, шифрование оглавления пака, проверка целостности, настройки защиты в окне сборки Studio и обфускация нативных модулей. По умолчанию выключено.",
+          "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying of a game. Done: encrypted pack, offline key and symbol stripping. Next: an online server key, pack table encryption, integrity checks, protection settings in Studio's build window and native module obfuscation. Off by default."
+        },
+        {
+          "id": "protected-build-rpak",
+          "status": "done",
+          "target": null,
+          "title": "Защищённая сборка: шифрованные ресурсы в .rpak",
+          "titleEn": "Protected build: encrypted assets in .rpak",
+          "text": "Ресурсы шифруются при упаковке (XChaCha20-Poly1305) и расшифровываются в память при чтении; пак не хранит ключ, сборка воспроизводима.",
+          "textEn": "Assets are sealed at pack time (XChaCha20-Poly1305) and decrypted into memory when read; the pack holds no key and the build stays reproducible.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "protected-build-offline-key",
+          "status": "done",
+          "target": null,
+          "title": "Защищённая сборка: --protect и ключ без сервера",
+          "titleEn": "Protected build: --protect and an offline key",
+          "text": "aiversebuild --protect или блок protection в game.json: случайный ключ на каждую сборку, замаскированный внутри программы и восстанавливаемый при запуске. Только Release.",
+          "textEn": "aiversebuild --protect or a protection block in game.json: a random key per build, masked inside the program and rebuilt at startup. Release only.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "protected-build-strip",
+          "status": "done",
+          "target": null,
+          "title": "Защищённая сборка: без имён функций",
+          "titleEn": "Protected build: no function names",
+          "text": "В защищённом режиме скрываются внутренние символы и удаляется таблица символов: имена функций WebAssembly в вебе, локальные символы на macOS и iOS, таблица символов на Linux и Android (JNI остаётся).",
+          "textEn": "In protected mode internal symbols are hidden and the symbol table is removed: WebAssembly function names on the web, local symbols on macOS and iOS, the symbol table on Linux and Android (JNI stays).",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "protected-build-online-key",
+          "status": "in-progress",
+          "target": null,
+          "title": "Защищённая сборка: онлайн-ключ и настройки в Studio",
+          "titleEn": "Protected build: online key and Studio settings",
+          "text": "Ключ выдаёт сервер при активации, поэтому голая копия игры не запустится; переключатели защиты и описание режимов в окне сборки Studio.",
+          "textEn": "A server hands out the key on activation, so a bare copy of the game does not run; protection toggles and mode descriptions in Studio's build window."
         },
         {
           "id": "client-markup-camera-release",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Клиент снова собирается в Release: камера MARKUP только в Debug",
@@ -5044,27 +5173,27 @@
         },
         {
           "id": "no-genre-unit-battle",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
-          "title": "Без жанров H4c-2: UnitBattle, тесты unit_*, пресеты ботов, свет проекта персонажей",
-          "titleEn": "No-genre H4c-2: UnitBattle, unit_* tests, bot presets, actor-project lighting",
+          "title": "Битва юнитов UnitBattle, пресеты ботов и свет проекта персонажей",
+          "titleEn": "UnitBattle, bot presets and actor-project lighting",
           "text": "apps/battle/RtsBattle стал UnitBattle (библиотека aiverse_battle_units), EditorGenreUi.h — EditorEngineText.h, StudioFpsLighting* — StudioActorLighting*. Тесты rts_* стали unit_*, enhanced_rts_input — enhanced_units_input, bots/fps_tests — combatant_tests. Пресеты ботов fps-* и rts-* стали combatant-* и commander-*.",
           "textEn": "apps/battle/RtsBattle became UnitBattle (library aiverse_battle_units), EditorGenreUi.h became EditorEngineText.h, StudioFpsLighting* became StudioActorLighting*. Tests rts_* became unit_*, enhanced_rts_input became enhanced_units_input, bots/fps_tests became combatant_tests. Bot presets fps-* and rts-* became combatant-* and commander-*."
         },
         {
           "id": "no-genre-actor-target",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
-          "title": "Без жанров H4c-1: цель сборки aiverse_actor, папки apps/tests/examples actor",
-          "titleEn": "No-genre H4c-1: aiverse_actor build target, actor app/test/example folders",
+          "title": "Цель сборки aiverse_actor и папки actor",
+          "titleEn": "aiverse_actor build target and actor folders",
           "text": "Библиотека персонажей собирается как aiverse_actor (старые имена aiverse_fps и AIVERSE::fps остаются псевдонимами). apps/fps, tests/fps, examples/fps переименованы в actor; сервер aiverse_actor_server, тесты actor, actor_transport, actor_animation_actions; боты AIVERSE::combatant_bots.",
           "textEn": "The character library builds as aiverse_actor (aiverse_fps and AIVERSE::fps stay as aliases). apps/fps, tests/fps and examples/fps became actor; server aiverse_actor_server, CTest actor, actor_transport, actor_animation_actions; bots AIVERSE::combatant_bots."
         },
         {
           "id": "input-contexts-firer",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Контексты ввода и роли без жанровых имён",
@@ -5074,7 +5203,7 @@
         },
         {
           "id": "rts-fps-words",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Аббревиатуры RTS, FPS, MOBA и RPG убраны из движка",
@@ -5084,7 +5213,7 @@
         },
         {
           "id": "genre-word-scrub",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Слово «жанр» убрано из движка",
@@ -5094,7 +5223,7 @@
         },
         {
           "id": "ranged-bot-naming",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Бот дальнего боя назван по возможности",
@@ -5104,7 +5233,7 @@
         },
         {
           "id": "direct-control-naming",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Прямое управление героем названо по возможности, а не по виду сверху",
@@ -5114,7 +5243,7 @@
         },
         {
           "id": "game-view-host-queries",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Вид игры больше не знает о конкретной игре",
@@ -5124,7 +5253,7 @@
         },
         {
           "id": "last-standing-naming",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Механика «последний выживший» названа по возможности, а не по жанру",
@@ -5134,7 +5263,7 @@
         },
         {
           "id": "action-bots-naming",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Боты и тесты механик названы по возможностям, а не по жанрам",
@@ -5144,7 +5273,7 @@
         },
         {
           "id": "games-bunker-wars-ai",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "ИИ Bunker Wars вынесен из движка в games/bunker-wars",
@@ -5154,7 +5283,7 @@
         },
         {
           "id": "engine-game-names-scrub",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "В коде движка больше нет названий игр",
@@ -5164,7 +5293,7 @@
         },
         {
           "id": "studio-template-kits",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-11",
           "target": null,
           "title": "Жанры только в студии: наборы шаблонов стали данными студии",
@@ -5174,7 +5303,7 @@
         },
         {
           "id": "genre-free-engine-guard",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-10",
           "target": null,
           "title": "Проверка genre_free_engine ловит жанры и названия игр во всём движке",
@@ -5411,6 +5540,26 @@
           "textEn": "Plugins install into Studio and add windows, menu items, commands and sections in built-in windows, and change or hide built-in items. Plugins with full access install only from the catalog or in developer mode; the rest run in a sandbox."
         },
         {
+          "id": "studio-plugin-registry",
+          "status": "done",
+          "target": null,
+          "title": "Плагины Studio: реестр расширений",
+          "titleEn": "Studio plugins: extension registry",
+          "text": "Пункты меню, замена встроенных пунктов и разделы окон регистрируются с владельцем; ошибка раздела не роняет окно, отключение убирает всё добавленное.",
+          "textEn": "Menu items, overrides of built-in items and window sections are registered with an owner; a section error does not break the window, disabling removes everything added.",
+          "date": "2026-12-11"
+        },
+        {
+          "id": "studio-plugin-package-format",
+          "status": "done",
+          "target": null,
+          "title": "Плагины Studio: формат пакета, включение и отключение",
+          "titleEn": "Studio plugins: package format, enable and disable",
+          "text": "Пакет описывает доверие, разрешения, точку входа и расширения; менеджер включает и отключает плагины и подтверждает установку с полным доступом; один загрузчик для всех плагинов.",
+          "textEn": "A package declares trust, permissions, entry point and extensions; the manager enables and disables plugins and confirms full-access installs; one loader for every plugin.",
+          "date": "2026-12-11"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",
@@ -5434,8 +5583,8 @@
           "target": null,
           "title": "Hospital SDK — отдельный плагин",
           "titleEn": "Hospital SDK as a separate plugin",
-          "text": "Код, панели и сценарии Hospital SDK живут в отдельном репозитории AIVERSE-SDK-Hospital и подключаются к Studio как плагин, зависящий от Medical SDK. Готовится пакет с окном предпросмотра больницы на нативных preview-сессиях Studio; в каталог плагинов он ещё не выложен.",
-          "textEn": "Hospital SDK code, panels and scenarios live in the separate AIVERSE-SDK-Hospital repository and load into Studio as a plugin that depends on Medical SDK. A package with a hospital preview window built on native Studio preview sessions is in preparation; it is not in the plugin catalog yet."
+          "text": "Код, панели и сценарии Hospital SDK живут в отдельном репозитории AIVERSE-SDK-Hospital и подключаются к Studio как плагин, зависящий от Medical SDK. Версия 0.2.0 с окном предпросмотра больницы на нативных preview-сессиях Studio есть в каталоге плагинов (macOS).",
+          "textEn": "Hospital SDK code, panels and scenarios live in the separate AIVERSE-SDK-Hospital repository and plug into Studio as a plugin that depends on the Medical SDK. Version 0.2.0 with a hospital preview window on Studio's native preview sessions is in the plugin catalog (macOS)."
         },
         {
           "id": "studio-plugin-manager",
@@ -6073,6 +6222,16 @@
           "target": null,
           "text": "Страничные клипмапы солнечных теней с адаптивным разрешением, ограниченным пулом памяти и кешированием неизменной геометрии. В работе: проверяемый межкамерный benchmark с исходной резидентной геометрией GeometryScene/STRATA, восстановление LOD при отказе, повторное использование кеша неизменных трансформаций, независимый выбор резидентной геометрии с проверкой камеры и GPU fence, ограниченное хранение пакетов, проверка отрисовки и освобождения на Metal, проверка точного покрытия исходных треугольников, экспериментальный индексированный VSM-приёмник, владение пакетами GeometryScene и освобождение камеры без сброса атласа и экспериментальная интеграция LENS, проверка упрощённой геометрии и изолированное разделение геометрии камеры и теней, диагностика индексированных проходов, экспериментальная выборка виртуальных теней упрощённой геометрией, сравнение текстур отражений и дальних/точечных карт глубины, диагностика проб и зеркал, ограниченное владение упрощёнными пакетами GeometryScene, детерминированная проверка упрощения и переполнения пула, изолированная диагностика упрощения в LENS, измерения с неизменяемым контекстом камеры, диагностика известных аллокаций, консервативная рекомендация по стоимости и нативная приёмка.",
           "textEn": "Paged sun-shadow clipmaps with adaptive resolution, bounded memory and cached unchanged geometry. In progress: checked multi-view benchmark with original resident GeometryScene/STRATA geometry, LOD restoration on refusal, reuse of immutable transform caches, independent resident geometry selection with camera and GPU fence identity, bounded packet retention, Metal raster and retirement verification, exact original triangle coverage proof, experimental indexed VSM receiver, bounded GeometryScene ownership and atlas-preserving view detachment and opt-in LENS host integration, bounded coarse frontier proof and isolated camera/caster raster split, per-pass indexed diagnostics, opt-in approximate directional receiver, reflection and auxiliary shadow depth A/B, probe/mirror routing diagnostics, bounded GeometryScene coarse packet ownership, deterministic reduced-cut and backpressure fixture, gated checked LENS coarse diagnostics, routed timing, immutable view context and owned allocation diagnostics, conservative cost recommendation, and native acceptance."
+        },
+        {
+          "id": "vsm-main-macro",
+          "status": "done",
+          "target": null,
+          "title": "Виртуальные тени солнца в основной ветке, поверхности MACRO",
+          "titleEn": "Virtual sun shadows in main, MACRO surfaces",
+          "text": "Виртуальные карты солнечных теней перенесены в основную ветку и принимают поверхности с MACRO; проверены на Metal.",
+          "textEn": "Virtual sun shadow maps are in main and accept MACRO surfaces; checked on Metal.",
+          "date": "2026-12-11"
         }
       ]
     },

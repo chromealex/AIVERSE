@@ -363,11 +363,26 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return vis;\n" \
     "}\n" \
-    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(useStaticLightGrid()){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
+    "/* Fill volumes (InteriorVolume.fill): a floor under the hemisphere ambient visibility, e.g. sky light */\n" \
+    "/* reaching soil under grass that the baked grid sees as closed. 0 outside every volume. */\n" \
+    "float interiorFill(vec3 p) {\n" \
+    "    float fill = 0.0;\n" \
+    "    int count = int(l_interiorInfo.x);\n" \
+    "    for (int i = 0; i < 12; ++i) {\n" \
+    "        if (i >= count) break;\n" \
+    "        vec4 a = l_interior[i*4], b = l_interior[i*4+1], r4 = l_interior[i*4+3];\n" \
+    "        if (r4.z <= 0.0) continue;\n" \
+    "        vec3 q = p - a.xyz;\n" \
+    "        vec3 o = max(abs(vec3(q.x*r4.x + q.z*r4.y, q.y, -q.x*r4.y + q.z*r4.x)) - b.xyz, vec3(0.0));\n" \
+    "        fill = max(fill, r4.z * (1.0 - smoothstep(0.0, max(b.w, 1e-3), length(o))));\n" \
+    "    }\n" \
+    "    return fill;\n" \
+    "}\n" \
+    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(useStaticLightGrid()){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility=max(visibility*v,interiorFill(wpos));return dd+ds*specK;}visibility=max(visibility,interiorFill(wpos));return dynamicLight(wpos,n,V,specK);}\n" \
     "/* PBR materials: diffuse and specular apart, so metals reflect light (F0 tints dd/ds outside). */\n" \
     "void dynLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
-    "    ambientVisibility=1.0; if (useStaticLightGrid()) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(wpos,n); return; }\n" \
-    "    ambientVisibility=interiorSky(wpos,n);\n" \
+    "    ambientVisibility=1.0; if (useStaticLightGrid()) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility=max(ambientVisibility*interiorSky(wpos,n),interiorFill(wpos)); return; }\n" \
+    "    ambientVisibility=max(interiorSky(wpos,n),interiorFill(wpos));\n" \
     "    dd = vec3(0.0); ds = vec3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
     "    if (l_map.w > 0.5) {\n" \
@@ -771,10 +786,23 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return vis;\n" \
     "}\n" \
-    "static float3 dynamicLightAmbient(constant LightU& l,texture2d<float> lm,sampler ls,float3 wpos,float3 n,float3 V,float specK,thread float& visibility){visibility=interiorSky(l,wpos,n);if(l.gridSize.x>0.0){float3 dd,ds;float v;gridLight(l,lm,wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(l,lm,ls,wpos,n,V,specK);}\n" \
+    "static float interiorFill(constant LightU& l, float3 p) {\n" \
+    "    float fill = 0.0;\n" \
+    "    int count = int(l.interiorInfo.x);\n" \
+    "    for (int i = 0; i < 12; ++i) {\n" \
+    "        if (i >= count) break;\n" \
+    "        float4 a = l.interior[i*4], b = l.interior[i*4+1], r4 = l.interior[i*4+3];\n" \
+    "        if (r4.z <= 0.0) continue;\n" \
+    "        float3 q = p - a.xyz;\n" \
+    "        float3 o = max(abs(float3(q.x*r4.x + q.z*r4.y, q.y, -q.x*r4.y + q.z*r4.x)) - b.xyz, float3(0.0));\n" \
+    "        fill = max(fill, r4.z * (1.0 - smoothstep(0.0, max(b.w, 1e-3), length(o))));\n" \
+    "    }\n" \
+    "    return fill;\n" \
+    "}\n" \
+    "static float3 dynamicLightAmbient(constant LightU& l,texture2d<float> lm,sampler ls,float3 wpos,float3 n,float3 V,float specK,thread float& visibility){visibility=interiorSky(l,wpos,n);if(l.gridSize.x>0.0){float3 dd,ds;float v;gridLight(l,lm,wpos,n,V,0.5,dd,ds,v);visibility=max(visibility*v,interiorFill(l,wpos));return dd+ds*specK;}visibility=max(visibility,interiorFill(l,wpos));return dynamicLight(l,lm,ls,wpos,n,V,specK);}\n" \
     "static void dynLight(constant LightU& l, texture2d<float> lm, sampler ls, float3 wpos, float3 n, float3 V, float rough, thread float3& dd, thread float3& ds, thread float& ambientVisibility, float indirectOcclusion AIVERSE_LIGHT_SHADOW_PARAMS) {\n" \
-    "    ambientVisibility=1.0; if (l.gridSize.x > 0.0) { gridLight(l,lm,wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(l,wpos,n); return; }\n" \
-    "    ambientVisibility=interiorSky(l,wpos,n);\n" \
+    "    ambientVisibility=1.0; if (l.gridSize.x > 0.0) { gridLight(l,lm,wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility=max(ambientVisibility*interiorSky(l,wpos,n),interiorFill(l,wpos)); return; }\n" \
+    "    ambientVisibility=max(interiorSky(l,wpos,n),interiorFill(l,wpos));\n" \
     "    dd = float3(0.0); ds = float3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
     "    if (l.map.w > 0.5) {\n" \

@@ -574,8 +574,10 @@ namespace aiverse::render::shaders {
     "        float depthPerWorld = length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y;\n" \
     "        float uvPerWorld = 0.5 * length(vec3(u_lightViewProj[0].x, u_lightViewProj[1].x, u_lightViewProj[2].x));\n" \
     "        float penumbra = (gap / max(blockers, 1.0)) / max(depthPerWorld, 1e-6) * 0.05 * uvPerWorld;\n" \
-    "        r = clamp(penumbra, min(r, u_shadow.w * 0.5), r);\n" \
-    "        if (stablePlane && diffusion <= 0.0 && r <= u_shadow.w) return sunPlaneCoverage(uv, d, gradient);\n" \
+    "        // Magnified (a texel spans several pixels): the bilinear blend of four hard tests prints each\n" \
+    "        // texel as a stair step along a blade's shadow edge. Filter at least 1.5 texels there.\n" \
+    "        r = clamp(penumbra, min(r, u_shadow.w * (magnified ? 1.5 : 0.5)), r);\n" \
+    "        if (stablePlane && !magnified && diffusion <= 0.0 && r <= u_shadow.w) return sunPlaneCoverage(uv, d, gradient);\n" \
     "    }\n" \
     "    // Per-pixel rotation requires temporal resolve; without it the noise remains visible as stipple.\n" \
     "    // Without TAA use a denser tapered disk; small temporal kernels keep a fixed disk.\n" \
@@ -809,8 +811,10 @@ namespace aiverse::render::shaders {
     "        float depthPerWorld = length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y;\n" \
     "        float uvPerWorld = 0.5 * length(float3(f.lightViewProj[0].x, f.lightViewProj[1].x, f.lightViewProj[2].x));\n" \
     "        float penumbra = (gap / max(blockers, 1.0)) / max(depthPerWorld, 1e-6) * 0.05 * uvPerWorld;\n" \
-    "        r = clamp(penumbra, min(r, f.shadow.w * 0.5), r);\n" \
-    "        if (stablePlane && diffusion <= 0.0 && r <= f.shadow.w) return sunPlaneCoverage(sm, uv, d, gradient);\n" \
+    "        // Magnified (a texel spans several pixels): the bilinear blend of four hard tests prints each\n" \
+    "        // texel as a stair step along a blade's shadow edge. Filter at least 1.5 texels there.\n" \
+    "        r = clamp(penumbra, min(r, f.shadow.w * (magnified ? 1.5 : 0.5)), r);\n" \
+    "        if (stablePlane && !magnified && diffusion <= 0.0 && r <= f.shadow.w) return sunPlaneCoverage(sm, uv, d, gradient);\n" \
     "    }\n" \
     "    // Receiver-only spread approximates surface fibres; it never changes caster geometry.\n" \
     "    if (diffusion > 0.0) {\n" \

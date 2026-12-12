@@ -26,93 +26,120 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stages 1-3 on main: encrypted RPAK codec (PackCrypto, XChaCha20-Poly1305), offline derived key (ProtectedKey, --protect / game.json protection), symbol stripping (AIVERSE_PROTECT_STRIP). Squashes c627f572, 45c8b39e, 847280ca.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage1.md",
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage3.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses Monocypher via the shared aiverse_crypto library and the existing Pack mount path (PlatformCommon mountSource, ContentReader); off by default, unprotected builds unchanged.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage1.md",
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage3.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Pack::open key overload, PackWriter WriteOptions{encrypt,key}, protectedBuildKey(), PackCrypto::randomKey(); aiversebuild --protect.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage1.md",
+        "docs/agent-handoffs/protected-build-stage2.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/workflow/aiverse-release-build step 3c asks the protection question and describes modes and limits.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage2.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No MCP parameter yet; build_start does not pass protection (planned with the Studio BuildWindow stage).",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Studio BuildWindow protection UI is a later stage.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The change introduces no new inspector surface.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "game.json \"protection\" block (encryptAssets, keySource derived).",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage2.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The change introduces no new graphs surface.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Decrypt-on-read cost not measured on devices.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac quick gate green for stages 2 and 3 (806/806, full aiverse_tests). Linux protected demo build runs. Android libmain.so with strip loads on Galaxy A05s (dlopen + JNI exports). Not checked: full APK launch, web -g0 boot, iOS, Windows.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage3.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Monocypher already vendored for engine/net; compiled once in aiverse_crypto.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage1.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The change introduces no new headless surface.",
       "evidence": []
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No example project ships with protection enabled yet.",
       "evidence": []
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac quick gate on the merged tree passed for stages 2 and 3 (806/806, full aiverse_tests incl. pack_encrypted_round_trip and protected_key_scramble) per the handoffs; no recorded test report under docs/evidence yet.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage3.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoffs for stages 1-3 written.",
+      "evidence": [
+        "docs/agent-handoffs/protected-build-stage1.md",
+        "docs/agent-handoffs/protected-build-stage2.md",
+        "docs/agent-handoffs/protected-build-stage3.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "A user guide docs/protected-build.md is referenced by aiversebuild but not written yet; the release-build skill covers usage.",
       "evidence": []
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The change introduces no new publishing surface.",
       "evidence": []
     }
   },
