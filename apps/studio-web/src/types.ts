@@ -329,6 +329,8 @@ export interface StudioCatalogPlugin {
    *  (verified-authors.json ships with Studio; a catalog cannot claim it): a valid build signature by one of the
    *  author's keys, or, for an author without keys, a build that downloads from that account. */
   author?: string; authorName?: string; verified?: boolean;
+  /** This machine's build carries a valid signature by its verified author (needed for full access once Studio lists keys). */
+  signed?: boolean;
   kind: 'panel' | 'native' | 'plugin' | ''; requires: string[];
   installed: string; active: string; latest: string; size: number;
   update: boolean; available: boolean; listed: boolean; restart: boolean; warning: string;
@@ -1287,9 +1289,8 @@ export interface StudioResult {
   'studio.wizardOptions': { agentClients?: ('codex'|'claude-code')[]; templates: { id: string; name: string }[]; features: { id: string; description: string }[]; tutorialModes: string[]; mapPresets: string[]; mapSizes: string[]; languages: string[]; platforms: string[]; stores: string[]; defaults: WizardPlanInput };
   'studio.pluginManager': {
     target: string; source: string; warning: string;
-    /** Catalog signature: signed by a catalog key, invalid, unsigned, or bundled (the copy shipped with Studio).
-     *  `signing`: this Studio lists catalog keys, so full-access plugins install only from a signed catalog. */
-    signature?: 'signed' | 'invalid' | 'unsigned' | 'bundled'; signing?: boolean;
+    /** `signing`: this Studio lists author keys, so full-access plugins install only with their author's signature. */
+    signing?: boolean;
     plugins: StudioCatalogPlugin[];
     windows: StudioPluginWindow[];
   };

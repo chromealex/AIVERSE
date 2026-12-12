@@ -298,52 +298,65 @@ with tempfile.TemporaryDirectory() as tmp:
                 contributes={"ops": [{"name": "x_run", "description": "Run", "schema": {"type": "object"}}]})
     assert m.plugin_files(good) == {"main.js": "0" * 64}
 
-    # Signed catalog (P6): catalog keys enforce a signed index for full-access packages; author keys decide verified.
+    # Signatures (P6): author keys decide verified and, once listed, gate full-access installs.
     import sign as signer
     from manager import signing
-    cat_seed, author_seed, other_seed = os.urandom(32), os.urandom(32), os.urandom(32)
+    author_seed, other_seed = os.urandom(32), os.urandom(32)
     pub = lambda seed: signing.b64(signing.public_key(seed))
     trust_file = base / "trust.json"
-    def write_trust(catalog_keys=(), author_keys=()):
-        trust_file.write_text(json.dumps({"schema": 2, "catalogKeys": list(catalog_keys),
+    def write_trust(author_keys=()):
+        trust_file.write_text(json.dumps({"schema": 3,
                                           "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": list(author_keys)}]}))
     os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(trust_file)
     write_trust()
     publish_plugin("signed-pro", "1.0.0", trust="trusted")
     entries["signed-pro"]["repository"] = "https://github.com/chromealex/signed-pro"
     write_index()
+    by = lambda: {p["id"]: p for p in m.manage("status")["plugins"]}
     state = m.manage("status")
-    assert state["signature"] == "unsigned" and state["signing"] is False and not state["warning"], state
-    write_trust(catalog_keys=[pub(cat_seed)])
-    state = m.manage("status")
-    assert state["signing"] is True and "not signed" in state["warning"], state
-    fails("install", "signed-pro", text="not signed")
-    m.manage("install", "outline")  # sandboxed plugins still install from an unsigned catalog
+    assert state["signing"] is False and not state["warning"] and by()["signed-pro"]["signed"] is False, state
+    assert {p["id"]: p for p in m.manage("install", "signed-pro")["plugins"]}["signed-pro"]["installed"] == "1.0.0"
+    m.manage("remove", "signed-pro")  # no keys yet: nothing enforced (transition)
+    write_trust(author_keys=[pub(author_seed)])
+    assert m.manage("status")["signing"] is True
+    assert by()["signed-pro"]["verified"] is False
+    fails("install", "signed-pro", text="not signed by a verified author")
+    m.manage("install", "outline")  # sandboxed plugins install without a signature
     m.manage("remove", "outline")
-    Path(str(index_file) + ".sig").write_text(signing.b64(signing.sign(other_seed, index_file.read_bytes())))
-    assert m.manage("status")["signature"] == "invalid"
-    fails("install", "signed-pro", text="not signed")
-    signer.sign_index(index_file, cat_seed)
-    assert m.manage("status")["signature"] == "signed"
+    # Publisher flow: signatures live next to each plugin in the catalog folder; the index generation applies them.
+    folder = base / "catalog-repo"
+    assert signer.sign_builds(index_file, "chromealex", other_seed, into=folder) == 1
+    assert signer.apply_signatures(index_file, folder) == 1
+    assert by()["signed-pro"]["verified"] is False  # signed by a key Studio does not list
+    fails("install", "signed-pro", text="not signed by a verified author")
+    assert signer.sign_builds(index_file, "someone-else", author_seed, into=folder) == 0
+    assert signer.sign_builds(index_file, "chromealex", author_seed, into=folder) == 1
+    saved = json.loads((folder / "signed-pro" / "signatures.json").read_text())
+    assert len(saved["builds"]) == 1 and saved["builds"][0]["version"] == "1.0.0", saved  # replaced, not appended
+    write_index()  # the catalog regenerates its index: signatures are gone until applied again
+    assert by()["signed-pro"]["signed"] is False
+    assert signer.apply_signatures(index_file, folder) == 1
+    assert by()["signed-pro"]["verified"] is True and by()["signed-pro"]["signed"] is True
     assert {p["id"]: p for p in m.manage("install", "signed-pro")["plugins"]}["signed-pro"]["installed"] == "1.0.0"
     m.manage("remove", "signed-pro")
-    index_file.write_bytes(index_file.read_bytes().replace(b'"1.0.0"', b'"1.0.1"', 1))  # changed after signing
-    assert m.manage("status")["signature"] == "invalid"
+    # A new archive of the same version keeps no signature: apply skips it, and a copied one does not verify.
+    stale = json.loads(index_file.read_text())
+    stale_build = [e for e in stale["plugins"] if e["id"] == "signed-pro"][0]["builds"][0]
+    stale_build["sha256"] = "1" * 64
+    stale_build.pop("signature")
+    index_file.write_text(json.dumps(stale))
+    assert signer.apply_signatures(index_file, folder) == 0
+    stale_build["signature"] = saved["builds"][0]["signature"]
+    index_file.write_text(json.dumps(stale))
+    assert by()["signed-pro"]["verified"] is False
     write_index()
-    # Author keys: verified needs a valid build signature by the author's key, wherever the build is hosted.
-    write_trust(author_keys=[pub(author_seed)])
-    verified = lambda: {p["id"]: p for p in m.manage("status")["plugins"]}["signed-pro"]["verified"]
-    assert verified() is False
-    assert signer.sign_builds(index_file, "chromealex", other_seed) == 1
-    assert verified() is False
-    assert signer.sign_builds(index_file, "someone-else", author_seed) == 0
-    assert signer.sign_builds(index_file, "chromealex", author_seed) == 1
-    assert verified() is True
-    signed_index = json.loads(index_file.read_text())
-    signed_build = [e for e in signed_index["plugins"] if e["id"] == "signed-pro"][0]["builds"][0]
-    signed_build["sha256"] = "1" * 64  # a different archive keeps no author signature
-    index_file.write_text(json.dumps(signed_index))
-    assert verified() is False
+    # The catalog must show every permission the archive asks for: a hidden one refuses the install.
+    entries["signed-pro"]["permissions"] = []
+    write_index()
+    signer.apply_signatures(index_file, folder)
+    fails("install", "signed-pro", text="permissions the catalog does not show: project.read")
+    entries["signed-pro"]["permissions"] = ["project.read"]
+    write_index()
     keyfile = base / "author.key"
     assert signer.keygen(keyfile) == pub(signer.read_key(keyfile))
     if os.name != "nt":
@@ -354,8 +367,6 @@ with tempfile.TemporaryDirectory() as tmp:
     except SystemExit:
         pass
     del os.environ["AIVERSE_STUDIO_TRUST_FILE"]
-    Path(str(index_file) + ".sig").unlink()
-    write_index()
 
     # A damaged state file reads as empty instead of blocking Studio.
     (home / "state.json").write_text("{broken")

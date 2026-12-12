@@ -2,26 +2,31 @@
   "id": "2026-12-12-studio-plugin-signed-catalog",
   "date": "2026-12-12",
   "system": "studio",
-  "title": "Подписанный каталог плагинов Studio",
-  "summary": "Plugin Manager проверяет подпись каталога и подписи сборок: плагины с полным доступом ставятся только из подписанного каталога AIVERSE, а отметка «подтверждённый автор» опирается на подпись автора.",
+  "title": "Подписанные сборки плагинов Studio",
+  "summary": "Plugin Manager проверяет подпись автора у каждой сборки: плагины с полным доступом ставятся только с подписью подтверждённого автора, а подписи лежат в каталоге рядом с каждым плагином.",
   "body": [
-    "Каталог плагинов теперь может нести подпись Ed25519, а каждая сборка — подпись своего автора. Открытые ключи поставляются вместе со Studio, и каталог не может их подменить. Когда ключи каталога опубликованы, плагины с полным доступом устанавливаются только из подписанного каталога или из копии, встроенной в Studio; плагины в песочнице ставятся как раньше.",
-    "Для автора с ключами «подтверждённый автор» означает настоящую подпись его ключом, где бы ни лежала сборка. Пока ключи не опубликованы, действует прежнее правило, и плагины chromealex остаются подтверждёнными. Для издателя есть инструмент, который создаёт ключ и подписывает сборки и каталог, в том числе в CI."
+    "Каждая сборка плагина несёт подпись Ed25519 своего автора. Подпись покрывает архив целиком, а значит и манифест плагина с уровнем доступа и разрешениями. Открытые ключи поставляются вместе со Studio, и каталог не может их подменить. Когда ключи опубликованы, плагины с полным доступом устанавливаются только с подписью своего подтверждённого автора; плагины в песочнице ставятся как раньше. Если архив просит разрешение, которого каталог не показал, установка отклоняется.",
+    "Подписи хранятся в репозитории каталога в папке каждого плагина, а при сборке индекса копируются в него, поэтому перегенерация индекса их не ломает (раньше подписывался весь индекс целиком). Страница плагина показывает «Подписано автором». Для издателя есть инструмент, который создаёт ключ, подписывает сборки в папки плагинов и переносит подписи в индекс."
   ],
   "status": "in-progress",
-  "verified": "Linux: векторы RFC 8032 для Ed25519, тесты менеджера с неподписанным, поддельным, изменённым и подписанным каталогом, отказом в полном доступе и проверкой подписи автора; Studio показывает состояние подписи каталога.",
-  "limits": "Ключи ещё не созданы и не опубликованы, поэтому до этого шага поведение для пользователей не меняется. На Mac ещё не проверено.",
+  "verified": "Linux: векторы RFC 8032 для Ed25519; тесты менеджера: без ключей ничего не требуется, неподписанные сборки и подписи чужим ключом не получают полного доступа, подписи из папок плагинов переживают перегенерацию индекса, устаревшие подписи не переносятся, скрытые разрешения отклоняются.",
+  "limits": "Ключ автора ещё не добавлен в Studio: сначала подписи должны появиться в каталоге AIVERSE-PACKAGES. На Mac ещё не проверено.",
   "branch": "claude/project-thread-yjy40b",
   "commit": null,
   "media": [],
-  "links": [{"title": "Plugins", "href": "docs/plugins.md"}],
-  "author": "studio",
-  "titleEn": "Signed Studio plugin catalog",
-  "summaryEn": "Plugin Manager checks the catalog signature and build signatures: full-access plugins install only from the signed AIVERSE catalog, and the verified author mark rests on the author's signature.",
-  "bodyEn": [
-    "The plugin catalog can now carry an Ed25519 signature, and each build a signature by its author. The public keys ship with Studio, and a catalog cannot replace them. Once catalog keys are published, full-access plugins install only from a signed catalog or the copy built into Studio; sandboxed plugins install as before.",
-    "For an author with keys, verified author means a real signature by that key, wherever the build is hosted. Until keys are published the earlier rule applies, and chromealex's plugins stay verified. Publishers get a tool that creates a key and signs builds and the catalog, including in CI."
+  "links": [
+    {
+      "title": "Plugins",
+      "href": "docs/plugins.md"
+    }
   ],
-  "verifiedEn": "Linux: RFC 8032 Ed25519 vectors, manager tests with unsigned, forged, changed and signed catalogs, the full-access refusal and author signature checks; Studio shows the catalog signature state.",
-  "limitsEn": "Keys are not created or published yet, so nothing changes for users until that step. Not yet checked on Mac."
+  "author": "studio",
+  "titleEn": "Signed Studio plugin builds",
+  "summaryEn": "Plugin Manager checks the author's signature on each build: full-access plugins install only with their verified author's signature, and signatures sit in the catalog next to each plugin.",
+  "bodyEn": [
+    "Each plugin build carries an Ed25519 signature by its author. The signature covers the whole archive, so also the plugin manifest with its access level and permissions. The public keys ship with Studio, and a catalog cannot replace them. Once keys are published, full-access plugins install only with their verified author's signature; sandboxed plugins install as before. An archive that asks for a permission the catalog did not show is refused.",
+    "Signatures are kept in the catalog repository in each plugin's folder and copied into the index when it is built, so regenerating the index never breaks them (earlier the whole index was signed). The plugin page shows Signed by the author. Publishers get a tool that creates a key, signs builds into the plugin folders and copies signatures into the index."
+  ],
+  "verifiedEn": "Linux: RFC 8032 vectors for Ed25519; manager tests: nothing required without keys, unsigned builds and foreign-key signatures get no full access, per-plugin signatures survive index regeneration, stale signatures are not applied, hidden permissions are refused.",
+  "limitsEn": "The author key is not in Studio yet: signatures must appear in the AIVERSE-PACKAGES catalog first. Not checked on Mac yet."
 }

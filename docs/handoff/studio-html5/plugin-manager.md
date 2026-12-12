@@ -36,8 +36,8 @@ needs the AIVERSE-PACKAGES catalog (or Dev mode, P5) and the user's confirmation
 
 Since P6 an author can publish Ed25519 keys in `verified-authors.json`; then only a valid build signature by one of
 those keys makes the plugin verified, wherever it is hosted, and the hosting rule above applies only to authors
-without keys. A signed catalog (`index.json.sig`) is required for full-access installs once catalog keys are listed.
-See [plugin-extensions.md](plugin-extensions.md#signed-catalog-and-verified-authors-p6).
+without keys. Once keys are listed, full-access installs also need that author signature (P6b); signatures live
+next to each plugin in the catalog repository. See [plugin-extensions.md](plugin-extensions.md#signed-builds-and-verified-authors-p6-p6b).
 
 ## Removal, disabling and progress details
 

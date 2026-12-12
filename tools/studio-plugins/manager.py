@@ -17,14 +17,16 @@ Package layouts (each archive holds one top folder named after the plugin id):
 Per-user state (enabled flags and the permissions accepted at installation) is kept in <home>/state.json.
 
 Signatures (P6). verified-authors.json (shipped with Studio; AIVERSE_STUDIO_TRUST_FILE, an absolute path, replaces it
-for hosts and tests) lists verified authors with their Ed25519 public keys and the catalog's keys:
-  {"schema": 2, "catalogKeys": [b64], "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": [b64]}]}
-- Catalog: index.json.sig next to index.json holds the base64 signature of the exact index bytes. With catalog keys
-  listed, full-access packages (trusted or native) install only from a catalog signed by one of them, or from the
-  catalog bundled with Studio. Without catalog keys nothing is enforced and the catalog shows as unsigned.
-- Author: a build's "signature" signs aiverse_signing.build_message(id, version, target, sha256, size). For an author
-  with keys, verified means a valid signature by one of them; for an author without keys the earlier hosting rule
-  (the build downloads from the author's GitHub or the catalog repository) still applies.
+for hosts and tests) lists verified authors with their Ed25519 public keys:
+  {"schema": 3, "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": [b64]}]}
+- A build's "signature" signs aiverse_signing.build_message(id, version, target, sha256, size). The digest covers the
+  archive, so the plugin.json inside it (trust, permissions, code digests) is signed too. Publishers keep signatures
+  in the catalog next to each plugin (<id>/signatures.json, written by sign.py builds --into) and the catalog's index
+  generation copies them into the build entries (sign.py apply), so regenerating the index never breaks them.
+- Verified author: for an author with keys, a valid signature by one of them; for an author without keys the earlier
+  hosting rule (the build downloads from the author's GitHub or the catalog repository) still applies.
+- Full access: once any author key is listed, a full-access package (trusted or native) installs only when its build
+  is signed by its verified author. Without any keys nothing is enforced (transition).
 """
 import base64
 import contextlib
@@ -78,9 +80,6 @@ LOGO_LIMIT = 64 << 10
 LOGO_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}
 OWNER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 TRUST_FILE_ENV = "AIVERSE_STUDIO_TRUST_FILE"
-SIGNATURE_LIMIT = 4096
-# Catalog signature states: signed (by a catalog key), invalid, unsigned, bundled (the copy shipped with Studio).
-SIGNED_STATES = ("signed", "bundled")
 
 
 def home():
@@ -151,30 +150,21 @@ def read_catalog(root, refresh):
     if not local and not source.startswith("https://"):
         raise ValueError("Use an HTTPS catalog or an absolute catalog path")
     saved = root / ".downloads" / ("catalog-" + digest(source.encode())[:16] + ".json")
-    saved_sig = saved.with_name(saved.name + ".sig")
-    warning, signature, bundled_copy = "", None, False
+    warning = ""
     if local or refresh:
         raw = pkg.fetch_bytes(source)
-        signature = fetch_signature(source)
         index = json.loads(raw)
         if not local:
             saved.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(saved, raw)
-            if signature is None:
-                saved_sig.unlink(missing_ok=True)
-            else:
-                atomic_write(saved_sig, signature)
     elif saved.is_file():
         raw = saved.read_bytes()
         index = json.loads(raw)
-        with contextlib.suppress(OSError):
-            signature = saved_sig.read_bytes()[:SIGNATURE_LIMIT]
     elif source == pkg.DEFAULT_INDEX:
-        raw, bundled_copy = (HERE / "catalog.json").read_bytes(), True
+        raw = (HERE / "catalog.json").read_bytes()
         index = json.loads(raw)
     else:
         raw, index, warning = b"", {"plugins": []}, "Check for updates to read the plugin catalog."
-    sign_state = "bundled" if bundled_copy else catalog_signature(raw, signature, trust_config()["catalogKeys"])
     # The live index may not carry plugin page details yet: keep the bundled ones for the same plugin.
     bundled = {}
     with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
@@ -204,29 +194,13 @@ def read_catalog(root, refresh):
         return urljoin(source, build["archive"])
     label = (str(Path(source).parent) if local else
              "GitHub · " + pkg.CATALOG_REPO if source == pkg.DEFAULT_INDEX else source.split("/")[2])
-    return plugins, label, archive_url, warning, sign_state
+    return plugins, label, archive_url, warning
 
 
 def atomic_write(path, data):
     temp = path.with_name(path.name + ".tmp")
     temp.write_bytes(data)
     temp.replace(path)
-
-
-def fetch_signature(source):
-    """The catalog's detached signature (index.json.sig), or None when it has none or it cannot be read."""
-    try:
-        data = pkg.fetch_bytes(source + ".sig")
-    except Exception:  # a missing signature reads as unsigned; the index itself was already fetched
-        return None
-    return data[:SIGNATURE_LIMIT] if len(data) <= SIGNATURE_LIMIT else None
-
-
-def catalog_signature(raw, signature, keys):
-    if signature is None:
-        return "unsigned"
-    text = signature.decode("ascii", "replace").strip()
-    return "signed" if any(signing.verify_b64(k, raw, text) for k in keys) else "invalid"
 
 
 # ------------------------------------------------------------------ installed packages
@@ -529,8 +503,12 @@ def place(root, plugin_id, stage, version):
     retire(backup)
 
 
-def install(root, catalog, archive_url, plugin_id, chain=(), progress=None, full_access=True):
-    """full_access: whether this catalog may install trusted and native packages (see the signature notes above)."""
+def install(root, catalog, archive_url, plugin_id, chain=(), progress=None, allow_full=None):
+    """allow_full(entry): whether this catalog entry may install a full-access (trusted or native) package; the default
+    is full_access_allowed with the shipped trust file (see the signature notes above)."""
+    if allow_full is None:
+        trust = trust_config()
+        allow_full = lambda e: full_access_allowed(e, archive_url, trust)
     entry = catalog.get(plugin_id)
     if entry is None:
         raise ValueError("Unknown plugin " + plugin_id)
@@ -542,7 +520,7 @@ def install(root, catalog, archive_url, plugin_id, chain=(), progress=None, full
     installed = installed_packages(root)
     for required in entry["requires"]:
         if required not in installed:
-            install(root, catalog, archive_url, required, chain + (plugin_id,), progress, full_access)
+            install(root, catalog, archive_url, required, chain + (plugin_id,), progress, allow_full)
     current = installed.get(plugin_id)
     if current and current["version"] != "unknown" and pkg.parse_version(current["version"]) >= pkg.parse_version(build["version"]):
         return
@@ -567,9 +545,13 @@ def install(root, catalog, archive_url, plugin_id, chain=(), progress=None, full
             raise ValueError("Catalog and plugin versions differ")
         if (kind == "panel") != (entry["kind"] == "panel"):
             raise ValueError("Catalog and package types differ")
-        if not full_access and info.get("trust", "sandboxed" if kind == "panel" else "trusted") == "trusted":
-            raise ValueError(entry["title"] + " needs full access, and this catalog is not signed: full-access plugins "
-                             "install only from the signed AIVERSE catalog.")
+        if info.get("trust", "sandboxed" if kind == "panel" else "trusted") == "trusted" and not allow_full(entry):
+            raise ValueError(entry["title"] + " needs full access, and its build is not signed by a verified author: "
+                             "full-access plugins install only with their author's signature.")
+        listed = entry.get("permissions")
+        extra = sorted(set(info.get("permissions") or []) - set(listed)) if isinstance(listed, list) else []
+        if extra:
+            raise ValueError(entry["title"] + " asks for permissions the catalog does not show: " + ", ".join(extra))
         place(root, plugin_id, stage, info["version"])
     # Permissions shown before installation are the ones accepted; Studio enforces them per plugin.
     state = read_state(root)
@@ -683,7 +665,7 @@ def github_owner(url):
 
 
 def trust_config():
-    """Verified authors {account: name}, their signing keys {account: [b64]} and the catalog keys [b64].
+    """Verified authors {account: name} and their signing keys {account: [b64]}.
     From verified-authors.json next to this script (or AIVERSE_STUDIO_TRUST_FILE); chromealex if it is unreadable."""
     path = os.environ.get(TRUST_FILE_ENV) or ""
     path = Path(path) if Path(path).is_absolute() else VERIFIED_FILE
@@ -696,10 +678,23 @@ def trust_config():
                 name = a.get("name") if isinstance(a.get("name"), str) and a.get("name") else a["github"]
                 authors[account] = name[:64]
                 keys[account] = [k for k in a.get("keys") or [] if signing.unb64(k, 32)]
-        catalog_keys = [k for k in data.get("catalogKeys") or [] if signing.unb64(k, 32)]
-        return dict(authors=authors, keys=keys, catalogKeys=catalog_keys)
+        return dict(authors=authors, keys=keys)
     except (OSError, ValueError, TypeError, KeyError):
-        return dict(authors={"chromealex": "AIVERSE"}, keys={}, catalogKeys=[])
+        return dict(authors={"chromealex": "AIVERSE"}, keys={})
+
+
+def signing_enforced(trust):
+    """Full access needs an author signature once any verified author has a key."""
+    return any(trust["keys"].values())
+
+
+def full_access_allowed(entry, archive_url, trust):
+    """Whether this machine's build of a catalog entry may install with full access."""
+    if not signing_enforced(trust):
+        return True
+    author = github_owner(entry.get("repository"))
+    build = entry.get("build")
+    return bool(build) and author in trust["authors"] and build_signed(entry, build, trust["keys"].get(author) or [])
 
 
 def verified_authors():
@@ -792,17 +787,13 @@ def media(entry):
 def status(root, refresh=False):
     warning = ""
     try:
-        catalog, source, archive_url, warning, signature = read_catalog(root, refresh)
+        catalog, source, archive_url, warning = read_catalog(root, refresh)
     except Exception as error:
         if refresh:
             raise
-        catalog, source, archive_url, warning, signature = {}, "", None, str(error), "unsigned"
+        catalog, source, archive_url, warning = {}, "", None, str(error)
     trust = trust_config()
     authors = trust["authors"]
-    if signature == "invalid":
-        warning = warning or "The catalog signature does not match: full-access plugins cannot be installed from it."
-    elif signature == "unsigned" and trust["catalogKeys"] and catalog:
-        warning = warning or "The catalog is not signed: only sandboxed plugins can be installed from it."
     if refresh:
         cache_logos(root, catalog)
     installed = installed_packages(root)
@@ -822,6 +813,7 @@ def status(root, refresh=False):
             summary=text(entry.get("summary")), note=text(entry.get("note")),
             repository=https(entry.get("repository")),
             author=author, authorName=authors.get(author, author), verified=verified,
+            signed=bool(build) and build_signed(entry, build, trust["keys"].get(author) or []),
             description=text(entry.get("description")), media=media(entry),
             logo=cached_logo(root, entry.get("logo")), logoDark=cached_logo(root, entry.get("logo-dark")),
             credit=entry.get("credit", "")[:512] if isinstance(entry.get("credit"), str) else "",
@@ -839,9 +831,8 @@ def status(root, refresh=False):
                                                              if isinstance(p, str) and PERMISSION_RE.fullmatch(p)]))
     if any((root / (p["id"] + ".previous")).exists() for p in plugins):
         warning = "Interrupted update. Check for updates to recover."
-    # signature: catalog signature state; signing: whether this Studio enforces signed catalogs for full access.
-    return dict(target=TARGET, source=source, warning=warning, plugins=plugins, signature=signature,
-                signing=bool(trust["catalogKeys"]))
+    # signing: whether this Studio requires an author signature for full-access installs.
+    return dict(target=TARGET, source=source, warning=warning, plugins=plugins, signing=signing_enforced(trust))
 
 
 def manage(action, plugin_id=""):
@@ -875,8 +866,7 @@ def manage(action, plugin_id=""):
             catalog = read_catalog(root, False)[0]
         set_enabled(root, catalog, plugin_id, action == "enable")
         return status(root)
-    catalog, _, archive_url, _, signature = read_catalog(root, False)
-    full_access = signature in SIGNED_STATES or not trust_config()["catalogKeys"]
+    catalog, _, archive_url, _ = read_catalog(root, False)
     if action == "update":
         local = installed_packages(root).get(plugin_id)
         build = catalog.get(plugin_id, {}).get("build")
@@ -888,7 +878,7 @@ def manage(action, plugin_id=""):
     root.mkdir(parents=True, exist_ok=True)
     progress = Progress(root)
     try:
-        install(root, catalog, archive_url, plugin_id, progress=progress, full_access=full_access)
+        install(root, catalog, archive_url, plugin_id, progress=progress)
     finally:
         progress.clear()
     return status(root)

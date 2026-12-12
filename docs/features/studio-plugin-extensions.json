@@ -15,6 +15,7 @@
     "apps/studio-native/linux/StudioWebBridge.h",
     "apps/studio-native/mac/Main.mm",
     "apps/studio-web/package.json",
+    "apps/studio-web/src/locale.ts",
     "apps/studio-web/src/panels/PluginWindowPanel.tsx",
     "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
     "apps/studio-web/src/pluginHost.ts",
@@ -26,6 +27,7 @@
     "docs/agent-handoffs/studio-plugin-extensions-p5a.md",
     "docs/devlog/entries/2026-12-12-studio-plugin-ops.json",
     "docs/devlog/entries/2026-12-12-studio-plugin-sandbox-mac.json",
+    "docs/devlog/entries/2026-12-12-studio-plugin-signed-catalog.json",
     "docs/devlog/live/entries.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
@@ -33,6 +35,7 @@
     "docs/evidence/studio-plugin-extensions-p5a-linux.log.txt",
     "docs/features/studio-plugin-extensions.json",
     "docs/handoff/studio-html5/plugin-extensions.md",
+    "docs/handoff/studio-html5/plugin-manager.md",
     "skills/workflow/aiverse-editor-extension/SKILL.md",
     "tests/studio_plugin_manager.py",
     "tests/studio_plugins/frame_policy_test.cpp",
@@ -40,7 +43,9 @@
     "tests/studio_plugins/op_calls_test.cpp",
     "tests/studio_plugins/run_standalone.sh",
     "tests/studio_plugins/sandbox_frame_chromium.cjs",
-    "tools/studio-plugins/manager.py"
+    "tools/studio-plugins/manager.py",
+    "tools/studio-plugins/sign.py",
+    "tools/studio-plugins/verified-authors.json"
   ],
   "traits": {
     "editable": true,
@@ -51,7 +56,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "P0 contribution registry; P1 package format aiverse-studio-plugin-1, enable/disable state, permissions record, trusted-install consent and a generic native loader without plugin ids. P2 trusted runtime activate(studio) with hot reload and safe mode. P3 sandboxed plugins in isolated frames with permission-checked RPC. P4 slots in Inspector/Hierarchy/Assets/Scene/status bar and wrap/replace/hide of built-in parts and whole windows (studioSurfaces.ts). P6 Ed25519-signed catalog (index.json.sig) and verified author by build signature (verified-authors.json schema 2; keys not yet published). P5a JS operations of UI plugins (contributes.ops) callable by MCP through the Studio agent link, studio_plugin_runtime MCP op. P5b (Dev mode, types, example) pending. Plugin Manager: search, list, plugin page with media/description/version/dependency cards, download progress. Verified author mark (verified-authors.json, chromealex by default); Mac review fixes.",
+      "note": "P0 contribution registry; P1 package format aiverse-studio-plugin-1, enable/disable state, permissions record, trusted-install consent and a generic native loader without plugin ids. P2 trusted runtime activate(studio) with hot reload and safe mode. P3 sandboxed plugins in isolated frames with permission-checked RPC. P4 slots in Inspector/Hierarchy/Assets/Scene/status bar and wrap/replace/hide of built-in parts and whole windows (studioSurfaces.ts). P6/P6b Ed25519 build signatures by verified authors, kept next to each plugin in the catalog repository (signatures.json, sign.py builds --into / apply) instead of a whole-index signature; with keys listed, full access needs the author's signature (verified-authors.json schema 3; keys not yet published). Mac gate fix: sandbox frames load in WKWebView/WebKitGTK (child frames limited to about:srcdoc). P5a JS operations of UI plugins (contributes.ops) callable by MCP through the Studio agent link, studio_plugin_runtime MCP op. P5b (Dev mode, types, example) pending. Plugin Manager: search, list, plugin page with media/description/version/dependency cards, download progress. Verified author mark (verified-authors.json, chromealex by default); Mac review fixes.",
       "evidence": [
         "apps/studio-web/src/contributions.ts",
         "apps/editor/core/StudioPlugin.cpp",
@@ -193,6 +198,7 @@
   },
   "test_reports": [
     "docs/evidence/studio-plugin-extensions-p5a-linux.json",
-    "docs/evidence/studio-plugin-extensions-p3-mac-fix-linux.json"
+    "docs/evidence/studio-plugin-extensions-p3-mac-fix-linux.json",
+    "docs/evidence/studio-plugin-extensions-p6b-linux.json"
   ]
 }
