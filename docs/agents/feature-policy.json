@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "compute-gpu-twins": {"requires": [], "roadmap": {"system": "ecs", "id": "compute-gpu-twins"}, "api_paths": []},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "pack-bcrypt-link"}, "api_paths": []},
     "protected-build": {
       "requires": [],

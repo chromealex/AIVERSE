@@ -2977,6 +2977,16 @@
           "titleEn": "A JSON error instead of a crash on a bad \\u escape",
           "text": "Парсер JSON читал escape \\u через std::stoul: строка вроде \"\\u;000\" выбрасывала std::invalid_argument мимо JsonError, и вызывающий код, ловящий только JsonError (например, разбор ответа LLM-провайдера), завершал процесс. Теперь парсер сам проверяет четыре шестнадцатеричные цифры и сообщает JsonError.",
           "textEn": "The JSON parser read a \\u escape with std::stoul: a string such as \"\\u;000\" threw std::invalid_argument past JsonError, and callers that catch only JsonError (for example, parsing an LLM provider reply) ended the process. The parser now checks the four hex digits itself and reports a JsonError."
+        },
+        {
+          "id": "compute-gpu-twins",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "GPU-двойники вычислительных алгоритмов вне SPATIUM и NAV",
+          "titleEn": "GPU twins of compute algorithms outside SPATIUM and NAV",
+          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и меш пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Запекание лайтмапов на GPU сверяется с CPU по допуску.",
+          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave meshes run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. GPU lightmap baking is checked against the CPU within a tolerance."
         }
       ]
     },
