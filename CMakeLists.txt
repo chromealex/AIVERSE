@@ -4968,13 +4968,18 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND TARGET aiverse_modeling)
     target_link_libraries(aiverse_instance_preview PRIVATE aiverse_runtime aiverse_modeling)
 endif()
 
-# Compute profiler (engine/compute): catalog lookups, capture window, CPU/GPU scope attribution with a device double.
+# Compute profiler and CPU/GPU policy (engine/compute): catalog, capture window, scope attribution, load-adaptive choice.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_compute_profile_test tests/compute/compute_profile_test.cpp)
     target_include_directories(aiverse_compute_profile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_compute_profile_test PRIVATE cxx_std_20)
     target_link_libraries(aiverse_compute_profile_test PRIVATE Threads::Threads)
     add_test(NAME compute_profile COMMAND aiverse_compute_profile_test)
+    add_executable(aiverse_compute_policy_test tests/compute/compute_policy_test.cpp)
+    target_include_directories(aiverse_compute_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_compute_policy_test PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_compute_policy_test PRIVATE Threads::Threads)
+    add_test(NAME compute_policy COMMAND aiverse_compute_policy_test)
 endif()
 
 # Skill metadata is checked alongside native integration; isolation is a host-only build check.

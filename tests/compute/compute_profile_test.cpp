@@ -87,7 +87,7 @@ int main() {
     CHECK(p.frames()[1].twins[size_t(noise)].gpuNs == 250000);
     p.endFrame(dev, 12);
     CHECK(p.frames().size() == 3);
-    CHECK(!p.active());                      // target reached
+    CHECK(!p.capturing() && !p.active());   // target reached
     CHECK(p.frames()[2].twins[size_t(noise)].gpuTimed == 1 && p.frames()[2].twins[size_t(noise)].gpuNs == 500000);
 
     // Totals and stopped capture.

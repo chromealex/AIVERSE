@@ -14,6 +14,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <type_traits>
 #include <cstdint>
 #include <vector>
 
@@ -45,25 +46,36 @@ public:
     ComputeProfiler(const ComputeProfiler&) = delete;
     ComputeProfiler& operator=(const ComputeProfiler&) = delete;
 
-    bool active() const { return active_.load(std::memory_order_relaxed); }
+    // Counting is on while a capture runs or monitoring is enabled (the automatic CPU/GPU policy monitors).
+    bool active() const { return capturing() || monitoring(); }
+    bool capturing() const { return capturing_.load(std::memory_order_relaxed); }
+    bool monitoring() const { return monitoring_.load(std::memory_order_relaxed); }
     uint32_t target() const { return target_; }
     const std::vector<ComputeFrame>& frames() const { return frames_; }
+    // The most recently closed frame (while active), captured or not.
+    const ComputeFrame& lastFrame() const { return last_; }
     uint64_t droppedGpuScopes() const { return droppedGpu_; }
+
+    // Continuous per-frame counting without keeping a capture (no allocation). Used by ComputePolicy.
+    void setMonitoring(bool on) {
+        if (on && !active()) resetLive();
+        monitoring_.store(on, std::memory_order_relaxed);
+    }
 
     // Starts a capture of `frames` completed frames (1..kMaxComputeCaptureFrames). Allocates here, not per call.
     bool start(uint32_t frames) {
         if (frames == 0 || frames > kMaxComputeCaptureFrames) return false;
-        resetLive();
+        if (!active()) resetLive();
         frames_.clear();
         frames_.reserve(frames);
-        pendingGpu_.clear();
         droppedGpu_ = 0;
         target_ = frames;
-        active_.store(true, std::memory_order_relaxed);
+        captureBase_ = closed_;
+        capturing_.store(true, std::memory_order_relaxed);
         return true;
     }
     // Ends the capture; completed frames stay readable. Late GPU samples of kept frames still resolve.
-    void stop() { active_.store(false, std::memory_order_relaxed); }
+    void stop() { capturing_.store(false, std::memory_order_relaxed); }
 
     // Thread-safe counters (any thread). `twin` is a computeTwins() index; out-of-range indices are ignored.
     void addCall(int twin, ComputePath path, uint64_t ns) {
@@ -91,25 +103,25 @@ public:
             return;
         }
         if (pendingGpu_.size() >= kMaxPendingGpu) { ++droppedGpu_; return; }
-        pendingGpu_.push_back({tag, frames_.size(), uint32_t(twin), 0});
+        pendingGpu_.push_back({tag, closed_, uint32_t(twin), 0});
     }
 
     // Closes the current frame (host thread, once per frame/tick). Resolves finished GPU scopes through the device's
     // router: DeviceLike = gfx::Device or a test double with the same scope-timing calls.
     template <class DeviceLike>
+        requires(!std::is_arithmetic_v<DeviceLike>)
     void endFrame(DeviceLike& device, uint64_t frameIndex, double cpuFrameMs = 0, double gpuFrameMs = 0) {
         resolveGpu(device);
         endFrame(frameIndex, cpuFrameMs, gpuFrameMs);
     }
     void endFrame(uint64_t frameIndex, double cpuFrameMs = 0, double gpuFrameMs = 0) {
         if (!active()) return;
-        ComputeFrame& f = frames_.emplace_back();
-        f.index = frameIndex;
-        f.cpuFrameMs = cpuFrameMs;
-        f.gpuFrameMs = gpuFrameMs;
+        last_.index = frameIndex;
+        last_.cpuFrameMs = cpuFrameMs;
+        last_.gpuFrameMs = gpuFrameMs;
         for (size_t i = 0; i < kComputeTwinCount; ++i) {
             Live& l = live_[i];
-            TwinFrameStats& s = f.twins[i];
+            TwinFrameStats& s = last_.twins[i];
             s.cpuCalls = l.cpuCalls.exchange(0, std::memory_order_relaxed);
             s.gpuCalls = l.gpuCalls.exchange(0, std::memory_order_relaxed);
             s.gpuUntimed = l.gpuUntimed.exchange(0, std::memory_order_relaxed);
@@ -121,7 +133,11 @@ public:
             s.gpuTimed = openFrameGpu_[i].gpuTimed;
         }
         openFrameGpu_ = {};
-        if (frames_.size() >= target_) stop();
+        ++closed_;
+        if (capturing()) {
+            frames_.push_back(last_);
+            if (frames_.size() >= target_) stop();
+        }
     }
 
     // Resolves GPU scope samples into the frames that issued them. Call each frame while samples are pending, also
@@ -135,9 +151,14 @@ public:
         for (PendingGpu& p : pendingGpu_) {
             if (auto sample = router.take(p.tag)) {
                 if (sample->valid) {
-                    TwinFrameStats& s = p.frame < frames_.size() ? frames_[p.frame].twins[p.twin] : openFrameGpu_[p.twin];
-                    s.gpuNs += uint64_t(std::max(0.0, sample->milliseconds) * 1e6);
-                    ++s.gpuTimed;
+                    const uint64_t ns = uint64_t(std::max(0.0, sample->milliseconds) * 1e6);
+                    recentGpu_[p.twin].gpuNs += ns;
+                    ++recentGpu_[p.twin].gpuTimed;
+                    TwinFrameStats* s = nullptr;
+                    if (p.frame == closed_) s = &openFrameGpu_[p.twin];
+                    else if (p.frame >= captureBase_ && p.frame - captureBase_ < frames_.size())
+                        s = &frames_[size_t(p.frame - captureBase_)].twins[p.twin];
+                    if (s) { s->gpuNs += ns; ++s->gpuTimed; }
                 }
                 continue;
             }
@@ -145,6 +166,13 @@ public:
             pendingGpu_[keep++] = p;
         }
         pendingGpu_.resize(keep);
+    }
+
+    // GPU timeline samples resolved since the last call, per algorithm (gpuNs, gpuTimed only). The policy drains this.
+    std::array<TwinFrameStats, kComputeTwinCount> takeGpuSamples() {
+        auto out = recentGpu_;
+        recentGpu_ = {};
+        return out;
     }
 
     // Sum over the captured frames per algorithm (Studio summary, MCP, policy priors).
@@ -166,7 +194,7 @@ private:
         std::atomic<uint32_t> cpuCalls{0}, gpuCalls{0}, gpuUntimed{0};
         std::atomic<uint64_t> cpuNs{0}, gpuHostNs{0}, upload{0}, readback{0};
     };
-    struct PendingGpu { uint64_t tag = 0; size_t frame = 0; uint32_t twin = 0, polls = 0; };
+    struct PendingGpu { uint64_t tag = 0; uint64_t frame = 0; uint32_t twin = 0, polls = 0; };
     static constexpr size_t kMaxPendingGpu = 64;          // = GpuScopeTimingRouter capacity
     static constexpr uint32_t kGpuRetentionPolls = 240;   // = router retention in completed fences
 
@@ -177,14 +205,20 @@ private:
             l.cpuNs = 0; l.gpuHostNs = 0; l.upload = 0; l.readback = 0;
         }
         openFrameGpu_ = {};
+        recentGpu_ = {};
+        pendingGpu_.clear();
     }
 
-    std::atomic<bool> active_{false};
+    std::atomic<bool> capturing_{false}, monitoring_{false};
     uint32_t target_ = 0;
+    uint64_t closed_ = 0;          // frames closed while active: the id of the open frame
+    uint64_t captureBase_ = 0;     // closed_ when the current capture started
     std::array<Live, kComputeTwinCount> live_{};
     // A GPU sample can complete before its own frame closes (fast backends, or resolveGpu called mid-frame): it waits
     // here and goes into that frame's record when endFrame closes it.
     std::array<TwinFrameStats, kComputeTwinCount> openFrameGpu_{};
+    std::array<TwinFrameStats, kComputeTwinCount> recentGpu_{};
+    ComputeFrame last_{};
     std::vector<ComputeFrame> frames_;
     std::vector<PendingGpu> pendingGpu_;
     uint64_t droppedGpu_ = 0;

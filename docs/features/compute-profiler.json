@@ -12,14 +12,17 @@
     "docs/agent-handoffs/compute-profiler-c0.md",
     "docs/agent-handoffs/compute-profiler-c1.md",
     "docs/agent-handoffs/compute-profiler-c2.md",
+    "docs/agent-handoffs/compute-profiler-c5a.md",
     "docs/agent-handoffs/compute-profiler-initial.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
     "docs/features/compute-profiler.json",
+    "engine/compute/ComputePolicy.h",
     "engine/compute/ComputeProfile.h",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/compute/TwinBench.h",
+    "tests/compute/compute_policy_test.cpp",
     "tests/compute/compute_profile_test.cpp",
     "tools/compute/check_twin_catalog.py",
     "tools/compute/gpu_support_headers.json"
@@ -33,9 +36,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 done: engine/compute/ComputeProfile.h (ComputeProfiler capture window, ComputeScope, GpuComputeScope over gfx::GpuScopeTimingRouter). C2 done: engine/compute/TwinBench.h + apps/twinbench cases (noise, grid distance, jump flood, ORCA) and Vulkan/GLES/Metal runners. C3 Studio/MCP/skill, C4 live call sites, C5 load-adaptive ComputePolicy (Auto/CPU/GPU) pending.",
+      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 done: engine/compute/ComputeProfile.h (ComputeProfiler capture window, ComputeScope, GpuComputeScope over gfx::GpuScopeTimingRouter). C2 done: engine/compute/TwinBench.h + apps/twinbench cases (noise, grid distance, jump flood, ORCA) and Vulkan/GLES/Metal runners. C3 Studio/MCP/skill, C4 live call sites, C5 core done ahead of C3/C4: engine/compute/ComputePolicy.h (modes Auto/Cpu/Gpu, load-adaptive Auto, switch safety, hysteresis, probe, switch log) + ComputeContext; profiler monitoring mode.",
       "evidence": [
         "apps/twinbench/TwinBenchCases.h",
+        "engine/compute/ComputePolicy.h",
         "engine/compute/ComputeProfile.h",
         "engine/compute/ComputeTwinCatalog.h",
         "engine/compute/TwinBench.h",
@@ -51,8 +55,9 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "computeTwins/findComputeTwin/computeTwinIndex/TwinInfo; ComputeProfiler (start/stop/endFrame/resolveGpu/frames/totals), ComputeScope, GpuComputeScope<DeviceLike>. Policy API in C5.",
+      "note": "computeTwins/findComputeTwin/computeTwinIndex/TwinInfo; ComputeProfiler (start/stop/endFrame/resolveGpu/frames/totals), ComputeScope, GpuComputeScope<DeviceLike>. ComputePolicy (setMode/setAllModes/setGpuAvailable/setDeterministic/seed/choose/endFrame/switches), ComputeContext, ComputeCall, ComputeLoad.",
       "evidence": [
+        "engine/compute/ComputePolicy.h",
         "engine/compute/ComputeProfile.h",
         "engine/compute/ComputeTwinCatalog.h"
       ]
@@ -116,9 +121,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest compute_twin_catalog, compute_profile (also -fsanitize=thread), twin_bench_vulkan (lavapipe/llvmpipe Vulkan, GPU timestamps resolved) and twin_bench_gles (llvmpipe; GL scope timestamps unavailable there) PASS on C2, every case bit-identical. twin_bench_metal NOT RUN (Mac gate).",
+      "note": "CTest compute_twin_catalog, compute_profile (also -fsanitize=thread), twin_bench_vulkan (lavapipe/llvmpipe Vulkan, GPU timestamps resolved) and twin_bench_gles (llvmpipe; GL scope timestamps unavailable there) PASS on C2; compute_policy (also ASan/UBSan) PASS on C5 core; every case bit-identical. twin_bench_metal NOT RUN (Mac gate).",
       "evidence": [
         "apps/twinbench/TwinBenchCases.h",
+        "tests/compute/compute_policy_test.cpp",
         "tests/compute/compute_profile_test.cpp",
         "tools/compute/check_twin_catalog.py"
       ]

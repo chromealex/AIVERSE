@@ -99,6 +99,44 @@ representative and the report says so; real numbers come from Metal and Android 
 backend, the adapter name, and per row the catalog area and check kind. The automatic CPU/GPU policy uses these rows
 as its starting estimate on a device.
 
+## Automatic CPU/GPU selection
+
+`engine/compute/ComputePolicy.h` decides, per device and per catalogued algorithm, whether a call runs the CPU
+reference or the GPU twin. Modes: `Cpu`, `Gpu`, `Auto` (default). A host owns a `ComputePolicy` next to its
+`ComputeProfiler`, puts the profiler in monitoring mode and hands call sites a `ComputeContext`:
+
+```cpp
+ComputeProfiler profiler; ComputePolicy policy;
+profiler.setMonitoring(true);
+policy.setGpuAvailable(kOrca, gpuOrca.initialize(device));        // only twins that run on this device
+policy.seed(kOrca, row.elements, row.cpuMs.median, row.gpuWallMs.median + row.readbackMs.median);  // bench prior
+ComputeContext ctx{&profiler, &policy};
+// call site
+if (ctx.choose(kOrca, {agents, /*safePoint*/ false, /*feedsSimulation*/ true}) == ComputePath::Gpu) { /* twin */ }
+else { /* CPU reference */ }
+// once per frame, host thread
+profiler.endFrame(device, frame, cpuFrameMs, gpuFrameMs);
+policy.endFrame(profiler, {cpuFrameMs, gpuFrameMs, budgetMs, thermalThrottled});
+```
+
+How `Auto` decides: from measured costs per element on both paths (CPU wall time; GPU timeline from timestamp scopes;
+host time of the GPU path), it removes the algorithm's current share from the measured CPU and GPU frame times and
+keeps the path with the shorter resulting frame (`max(cpu, gpu)`). A GPU-bound frame therefore moves work to the CPU
+(reason `gpu-bound`), a CPU-bound frame moves it to the GPU (`cpu-bound`). Thermal throttling weights GPU cost by 1.5
+(`thermal`). A switch needs a gain above 0.25 ms and 5 % of the algorithm's cost for 8 frames in a row, and 60 frames
+on the current path. When one path was never measured, a bit-exact twin probes it for one frame every 600 frames.
+
+Switch safety:
+
+| twin check | switch |
+|---|---|
+| `BitExact` | at the next call, in both numeric modes; machines may differ, results do not |
+| `Tolerance`, `Conservative` | the policy decides, the call site applies it at a safe point (`ComputeCall::safePoint`: new request, rebuild, load) |
+| any non-bit-exact call with `feedsSimulation` in the deterministic numeric mode | always CPU |
+
+`policy.switches()` returns the last 64 decisions (frame, algorithm, from, to, reason, estimated costs) for Studio and
+MCP. Test: CTest `compute_policy`.
+
 ## Integer noise
 
 `libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
