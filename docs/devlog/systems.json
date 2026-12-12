@@ -5712,6 +5712,15 @@
           "date": "2026-12-12"
         },
         {
+          "id": "studio-plugin-signed-catalog",
+          "status": "done",
+          "title": "Подписанный каталог плагинов Studio",
+          "titleEn": "Signed Studio plugin catalog",
+          "text": "Подпись Ed25519 у каталога и сборок; полный доступ только из подписанного каталога; подтверждённый автор по подписи.",
+          "textEn": "Ed25519 signatures on the catalog and builds; full access only from the signed catalog; verified author by signature.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",

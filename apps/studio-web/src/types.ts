@@ -325,8 +325,9 @@ export type StudioPanelInputSettings = {bindings:{id:number;label:string;key:str
 /** One plugin of the package catalog (the site's list), with its local state. Texts are keyed by language. */
 export interface StudioCatalogPlugin {
   id: string; title: string; summary: Record<string, string>; note: Record<string, string>; repository: string;
-  /** GitHub account of the plugin's repository, its display name, and whether it is a verified author whose build
-   *  downloads from that account (verified-authors.json ships with Studio; a catalog cannot claim it). */
+  /** GitHub account of the plugin's repository, its display name, and whether it is a verified author
+   *  (verified-authors.json ships with Studio; a catalog cannot claim it): a valid build signature by one of the
+   *  author's keys, or, for an author without keys, a build that downloads from that account. */
   author?: string; authorName?: string; verified?: boolean;
   kind: 'panel' | 'native' | 'plugin' | ''; requires: string[];
   installed: string; active: string; latest: string; size: number;
@@ -1282,6 +1283,9 @@ export interface StudioResult {
   'studio.wizardOptions': { agentClients?: ('codex'|'claude-code')[]; templates: { id: string; name: string }[]; features: { id: string; description: string }[]; tutorialModes: string[]; mapPresets: string[]; mapSizes: string[]; languages: string[]; platforms: string[]; stores: string[]; defaults: WizardPlanInput };
   'studio.pluginManager': {
     target: string; source: string; warning: string;
+    /** Catalog signature: signed by a catalog key, invalid, unsigned, or bundled (the copy shipped with Studio).
+     *  `signing`: this Studio lists catalog keys, so full-access plugins install only from a signed catalog. */
+    signature?: 'signed' | 'invalid' | 'unsigned' | 'bundled'; signing?: boolean;
     plugins: StudioCatalogPlugin[];
     windows: StudioPluginWindow[];
   };

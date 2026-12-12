@@ -217,3 +217,34 @@ parts (that needs Studio's React).
 Tests: `npm run test:dock` (`tests/contributions.test.mjs`: part plan order, replace/hide rules, protected and unknown
 parts, every catalogued id placed; `tests/pluginSandbox.test.mjs`: slot RPC limits, height bounds, part hide, slot
 frames add nothing, plain props).
+
+## Signed catalog and verified authors (P6)
+
+Studio checks Ed25519 signatures with `tools/pkg/aiverse_signing.py` (pure Python, RFC 8032; ships with Studio next
+to `aiverse_pkg.py`). Public keys live in `tools/studio-plugins/verified-authors.json` (schema 2), which ships with
+Studio and cannot be extended by a catalog:
+
+```json
+{"schema": 2, "catalogKeys": ["<base64 public key>"],
+ "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": ["<base64 public key>"]}]}
+```
+
+- Catalog: `index.json.sig` next to `index.json` holds the base64 signature of the exact index bytes. Plugin Manager
+  saves both on refresh and reports `signature` (`signed`, `invalid`, `unsigned`, `bundled` for the copy shipped
+  with Studio). With catalog keys listed, packages that need full access (trusted or native) install only from a
+  signed or bundled catalog; sandboxed plugins install from any configured catalog. The archive digest in a signed
+  index covers the archive itself.
+- Author: a build's `signature` signs `aiverse-build-1\n<id>\n<version>\n<target>\n<sha256>\n<size>`. For an author
+  with keys, "verified author" means a valid signature by one of them, wherever the build is hosted. For an author
+  without keys the earlier rule stays (the build downloads from the author's GitHub or the catalog repository), so
+  chromealex's plugins stay verified until keys are published.
+- Without any keys (the shipped state until keys are generated) nothing changes for users; the switch is adding
+  public keys to `verified-authors.json`.
+
+Publisher (`tools/studio-plugins/sign.py`): `keygen KEY_FILE` (prints the public key; the file is owner-only and must
+never be committed), `builds INDEX AUTHOR` (signs the author's builds), then `index INDEX` (writes `INDEX.sig`).
+In CI the private key comes from the `AIVERSE_SIGNING_KEY` secret. `AIVERSE_STUDIO_TRUST_FILE` (absolute path)
+replaces the shipped trust file for hosts and tests.
+
+Tests: `tools/pkg/test_aiverse_signing.py` (RFC 8032 vectors), `tests/studio_plugin_manager.py` (unsigned, invalid,
+changed and signed catalogs; full-access refusal; author key verification; key file permissions).
