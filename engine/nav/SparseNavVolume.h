@@ -8,6 +8,8 @@
 // lx + 8 * (ly + 8 * lz) - the same convention as spatial::SparseBrickVolume. Bricks are stored sorted by key in
 // lexicographic (x, y, z) order, so the layout does not depend on insertion history.
 // GPU layout (gpuWords): see the comment on gpuWords below; twins read it with the same binary search.
+// Builders: sparseNavFromBricks (SPATIUM SparseBrickVolume), sparseNavFromOctree (SPATIUM SparseVoxelOctree, only
+// occupied subtrees visited), sparseNavFromGrid (dense VolumeGrid, for cross checks).
 #pragma once
 #include <algorithm>
 #include <array>
@@ -17,6 +19,7 @@
 #include <vector>
 #include "engine/core/Fixed.h"
 #include "engine/spatial/SparseBrickVolume.h"
+#include "engine/spatial/SparseVoxelOctree.h"
 #include "VolumeNavigation.h"
 
 namespace aiverse::nav {
@@ -140,6 +143,56 @@ std::optional<SparseNavVolume> sparseNavFromBricks(const spatial::SparseBrickVol
         }
         sparse_nav_detail::appendBrick(v, NavVoxel{key[0], key[1], key[2]}, m);
     });
+    return v;
+}
+
+// From a SPATIUM sparse voxel octree over [0, side)^3 (side = 2^levels; these are the bounds): `solidOf(value)` says
+// whether an OCCUPIED voxel blocks; unoccupied voxels read as `backgroundSolid` (open air: false; rock around carved
+// cells: true, with carved cells stored as occupied non-solid values). Only occupied subtrees are visited through the
+// octree's public layout (nodes(), values(), childRank), so the cost is proportional to the stored voxels, not side^3.
+// Bricks are the octree subtrees of side 8 (the whole cube when side < 8). nullopt for an empty-layout octree.
+template <class SolidOf>
+std::optional<SparseNavVolume> sparseNavFromOctree(const spatial::SparseVoxelOctree& svo, SolidOf&& solidOf, bool backgroundSolid,
+                                                   Vec3 origin = {}, Fixed cell = Fixed::fromInt(1)) {
+    const uint32_t L = svo.levels();
+    if (!L || svo.nodes().empty() || cell <= Fixed{}) return std::nullopt;
+    const int32_t side = int32_t(svo.side());
+    SparseNavVolume v;
+    v.origin = origin; v.cell = cell; v.lo = {0, 0, 0}; v.hi = {side, side, side}; v.backgroundSolid = backgroundSolid;
+    std::vector<std::pair<NavVoxel, std::array<uint32_t, kNavBrickMaskWords>>> bricks;
+    std::array<uint32_t, kNavBrickMaskWords> fill{};
+    if (backgroundSolid) fill.fill(0xffffffffu);
+    const auto& nodes = svo.nodes();
+    const auto& values = svo.values();
+    // explicit stack of (node, level, corner, brick slot); the root covers the whole cube
+    struct Item { uint32_t node, level; int32_t x, y, z; int64_t slot; };
+    std::vector<Item> stack{{0u, 0u, 0, 0, 0, -1}};
+    while (!stack.empty()) {
+        Item it = stack.back();
+        stack.pop_back();
+        const int32_t size = side >> it.level;   // side of this node's cube
+        if (it.slot < 0 && size <= kNavBrick) {
+            it.slot = int64_t(bricks.size());
+            bricks.push_back({{it.x >> kNavBrickLog2, it.y >> kNavBrickLog2, it.z >> kNavBrickLog2}, fill});
+        }
+        const uint32_t w = nodes[it.node], mask = w & 0xffu, first = w >> 8;
+        const int32_t half = size >> 1;
+        for (uint32_t c = 0; c < 8; ++c) {
+            if (!(mask & (1u << c))) continue;
+            const uint32_t idx = first + spatial::SparseVoxelOctree::childRank(mask, c);
+            const int32_t cx = it.x + int32_t(c & 1u) * half, cy = it.y + int32_t((c >> 1) & 1u) * half, cz = it.z + int32_t((c >> 2) & 1u) * half;
+            if (it.level + 1 == L) {
+                auto& m = bricks[size_t(it.slot)].second;
+                const uint32_t l = navLocalIndex({cx, cy, cz});
+                if (solidOf(values[idx])) m[l >> 5] |= 1u << (l & 31u);
+                else m[l >> 5] &= ~(1u << (l & 31u));
+            } else {
+                stack.push_back({idx, it.level + 1, cx, cy, cz, it.slot});
+            }
+        }
+    }
+    std::sort(bricks.begin(), bricks.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [key, m] : bricks) sparse_nav_detail::appendBrick(v, key, m);
     return v;
 }
 
