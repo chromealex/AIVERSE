@@ -6471,7 +6471,7 @@
         },
         {
           "id": "device-telemetry",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Телеметрия с устройств игроков",

@@ -173,9 +173,11 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Devlog entry and site publish after the squash into main.",
-      "evidence": []
+      "status": "pass",
+      "note": "Devlog entry 2026-12-12-device-telemetry with Studio frames, roadmap item device-telemetry done, live feed regenerated; site published from main.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-12-device-telemetry.json"
+      ]
     }
   },
   "integrations": {
