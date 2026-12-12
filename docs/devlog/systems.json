@@ -5198,6 +5198,16 @@
           "titleEn": "Skill search for gameplay wordings",
           "text": "Глоссарий намерений покрывает геймплей: сохранения, лут, инвентарь и крафт, строительство, боты, магазин, боссы, лидерборды, квесты, звук. Поиск учитывает слова из названия навыка и при равенстве ставит выше совпадение по большему числу слов; plan по свободному тексту больше не строит план для того, чего нет. Мастер «Сделать игру» предупреждает, когда шаблон не подходит к описанию, а правило агента уточняет, кем управляют боссы encounters.",
           "textEn": "The intent glossary covers gameplay: saves, loot, inventory and crafting, construction, bots, shop, bosses, leaderboards, quests, sound. Search counts words inside skill ids and breaks ties by the number of matched words; plan from free text no longer plans features the engine lacks. The Make a game wizard warns when no template fits the idea, and the agent rule says whom encounters bosses steer."
+        },
+        {
+          "id": "agent-windows-no-focus",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Окна тестов агентов не забирают фокус",
+          "titleEn": "Agent test windows do not steal focus",
+          "text": "Когда агент запускает игру или Studio на Mac или ПК для тестов, скриншотов или проверки, окно открывается и видно, но фокус клавиатуры остаётся у человека за компьютером. AIVERSE_NO_FOCUS=1 (macOS без активации и значка в Dock, Windows SW_SHOWNOACTIVATE, Linux без фокуса при показе), Studio --no-focus передаёт режим запускаемым играм. Включено по умолчанию во всех тестах ctest, run-tests.sh и в Studio, которую запускает MCP-сервер.",
+          "textEn": "When an agent starts a game or Studio on a Mac or PC for tests, screenshots or checks, the window opens and is visible, but keyboard focus stays with the person at the computer. AIVERSE_NO_FOCUS=1 (macOS: no activation and no Dock icon, Windows: SW_SHOWNOACTIVATE, Linux: no focus on map); Studio --no-focus passes the mode to the games it runs. On by default for every ctest test, run-tests.sh and the Studio the MCP server starts."
         }
       ]
     },
