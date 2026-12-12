@@ -1,7 +1,7 @@
 # walk-regression-poses — initial handoff
 
 Owner: build
-Branch/SHA: pending (stage commit recorded in the follow-up handoff commit).
+Branch/SHA: claude/project-thread-mm3bcr-assets @ 670abfe547b42a39c342ede909f7b6a15c9170dc
 Issue: #484 (P0 regression captures, P1 asset safety for stale geometry, P1 lighting recipes).
 
 ## What changed
