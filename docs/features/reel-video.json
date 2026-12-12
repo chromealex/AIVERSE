@@ -98,8 +98,10 @@
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "VideoFrameReader and the built-in codec run headless (tests); headless video components in V2.",
+      "evidence": [
+        "docs/evidence/reel-video-v1-linux.json"
+      ]
     },
     "examples": {
       "status": "not_run",
@@ -108,13 +110,20 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "V1 core tests pass on Linux (video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins); V2-V5 tests pending.",
+      "evidence": [
+        "docs/evidence/reel-video-v1-linux.json",
+        "tests/video/video_core_test.cpp",
+        "tests/video/video_ffmpeg_interop.py",
+        "tests/render/compute_gpu_video_fixture.h"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage handoffs: initial, V1.",
+      "evidence": [
+        "docs/agent-handoffs/reel-video-v1.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -135,5 +144,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/reel-video-v1-linux.json"
+  ]
 }
