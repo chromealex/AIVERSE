@@ -1519,6 +1519,15 @@
           "titleEn": "Natural hair and eyebrows in VIVID Creator",
           "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",
           "textEn": "Use age when generating gray hair, adjust eyebrows independently, refine highlights, strand transparency and the hairline, and retain hairstyle and color in presets."
+        },
+        {
+          "id": "vivid-layers-facade",
+          "status": "in-progress",
+          "title": "Слои VIVID и фасад редактора персонажей",
+          "titleEn": "VIVID layers and Human Creator facade",
+          "text": "Разделить VIVID на ядро, данные, рантайм и авторинг с проверкой границ. Подключить окна редактора персонажей к Studio через один фасад, чтобы позже вынести их в плагин из каталога.",
+          "textEn": "Split VIVID into core, asset data, runtime and authoring with checked boundaries. Route the Human Creator windows through one Studio facade so they can later move to a catalog plugin.",
+          "target": null
         }
       ],
       "taglineEn": "Digital humans",
@@ -2566,6 +2575,16 @@
           "titleEn": "Path search on planets",
           "text": "A*, HPA* и поля потоков на кубосфере и геодезической сфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
           "textEn": "A*, HPA* and flow fields on cube-sphere and geodesic cells without the game map grid, great-circle path smoothing, GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-planet-polish",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Планетная навигация: уровни детализации и плавные маршруты",
+          "titleEn": "Planet navigation: levels of detail and smooth routes",
+          "text": "Поиск по грубому уровню сферы с уточнением на мелком, обновление только изменённых кластеров, плавное движение по дугам большого круга с поворотами, всё с двойниками на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "Search on a coarse sphere level refined on the fine one, refresh of changed clusters only, smooth motion along great-circle arcs with turns, all with GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
         }
       ]
     },
@@ -5681,6 +5700,24 @@
           "titleEn": "Sandboxed Studio plugins with permissions",
           "text": "Плагины без полного доступа работают в изолированном фрейме и обращаются к проекту только в рамках принятых прав.",
           "textEn": "Plugins without full access run in an isolated frame and reach the project only within the accepted permissions.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-slots",
+          "status": "done",
+          "title": "Плагины Studio меняют встроенные окна",
+          "titleEn": "Studio plugins change built-in windows",
+          "text": "Разделы плагинов в Inspector, Hierarchy, Assets, Scene и строке состояния; обёртка, замена и скрытие встроенных частей и окон.",
+          "textEn": "Plugin sections in the Inspector, Hierarchy, Assets, Scene and status bar; wrap, replace and hide built-in parts and windows.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-signed-catalog",
+          "status": "done",
+          "title": "Подписанный каталог плагинов Studio",
+          "titleEn": "Signed Studio plugin catalog",
+          "text": "Подпись Ed25519 у каталога и сборок; полный доступ только из подписанного каталога; подтверждённый автор по подписи.",
+          "textEn": "Ed25519 signatures on the catalog and builds; full access only from the signed catalog; verified author by signature.",
           "date": "2026-12-12"
         },
         {

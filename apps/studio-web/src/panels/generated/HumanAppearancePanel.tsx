@@ -5,7 +5,8 @@ import HumanFaceControls from '../HumanFaceControls';
 import HumanWardrobeControls from '../HumanWardrobeControls';
 import { useState } from 'react';
 import type { HumanLook, StudioSnapshot } from '../../types';
-import { invoke, nativeConnected } from '../../bridge';
+import { nativeConnected } from '../../bridge';
+import { invokeHuman } from '../../humanCreatorApi';
 import { emptyLook, useHumanLook } from '../useHumanLook';
 import AssetReferencePicker from '../../components/AssetReferencePicker';
 import { StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioEmptyState,
@@ -81,7 +82,7 @@ export default function HumanAppearancePanel({snapshot}:{snapshot:StudioSnapshot
    <StudioSection title="Saved looks">
     <StudioField label="Profile name" htmlFor="human-look-name"><StudioInput id="human-look-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)}/></StudioField>
     <StudioButton disabled={busy||!validName} onClick={()=>void run(async()=>{
-     await h.savePreset(name);setSaved((await invoke('studio.humanAppearanceList',{})).looks);setStatus('Saved in project/human-looks/'+name+'.json');
+     await h.savePreset(name);setSaved((await invokeHuman('studio.humanAppearanceList',{})).looks);setStatus('Saved in project/human-looks/'+name+'.json');
     })}>Save profile</StudioButton>
     <StudioField label="Saved profile" htmlFor="human-look-saved"><StudioSelect id="human-look-saved" value={selected} disabled={busy} onChange={e=>setSelected(e.target.value)}>
      <option value="">Select a profile</option>{saved.map(n=><option key={n}>{n}</option>)}
