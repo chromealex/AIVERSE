@@ -1,7 +1,7 @@
 # web-walk-stats-textures — initial handoff
 
 Owner: build (texture budget helper in engine/render: render-resources area note added)
-Branch/SHA: pending (stage commit recorded in the follow-up handoff commit).
+Branch/SHA: claude/project-thread-mm3bcr-preflight @ 9b9b90897e5e8b4e32365a832c5bdad1609c38e5
 Issue: #484, the items left after stage 8: toolchain preflight / browser smoke, per-pass timing in the UI,
 staged texture memory with a working lower tier.
 
