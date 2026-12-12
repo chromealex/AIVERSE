@@ -13,7 +13,7 @@
   "verified": "Linux: тесты modeling_asset_pack (137 проверок: правила, состав пакета, LOD, GLB, превью, детерминизм, операции MCP, отказ при неверном токене) и modeling_pack_publish (сводка, токен, проверка каталога, коммит и push в локальный каталог). Пакет из четырёх примеров прошёл настоящий tools/catalog.py check и accept --dry-run каталога. Панель снята в Chromium поверх реальных операций движка.",
   "limits": "На Mac и в окне Studio ещё не проверено; там же впервые будут превью от движка. Для публикации нужны git и вошедший gh.",
   "branch": "claude/project-thread-5j3j9z",
-  "commit": null,
+  "commit": "7d99cb7b",
   "author": "studio",
   "media": [
     {
@@ -28,7 +28,10 @@
     }
   ],
   "links": [
-    {"title": "Modeling asset packs", "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling-packages.md"}
+    {
+      "title": "Modeling asset packs",
+      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling-packages.md"
+    }
   ],
   "titleEn": "Models from the modeling library go to the package catalog as sets",
   "summaryEn": "A set of models from the modeling library becomes an asset pack of the AIVERSE-PACKAGES catalog: GLB with LODs, previews, metadata, licence and sources. Publishing is a pull request and happens only after confirmation.",
