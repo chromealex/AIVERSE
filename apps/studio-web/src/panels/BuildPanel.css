@@ -76,7 +76,7 @@
 @container (max-width:360px){.build__protection-about{grid-template-columns:minmax(0,1fr)}.build__protection-about dd{margin-bottom:4px}}
 .build__cloud summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
 .build__cloud summary .au-badge,.build__cloud summary .au-loader{margin-left:auto}
-.build__cloud[open]{grid-column:1/-1;display:grid;gap:var(--au-space-2);align-content:start}
+.build__cloud[open]{grid-column:1/-1;max-height:none;display:grid;gap:var(--au-space-2);align-content:start}
 .build__cloud .build__note{overflow-wrap:anywhere;margin:0}
 .build__cloud a{color:var(--au-accent)}
 .build__cloud-steps,.build__cloud-signing,.build__cloud-jobs{list-style:none;margin:0;padding:0;display:grid;gap:6px}
