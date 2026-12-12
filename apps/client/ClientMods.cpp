@@ -1,7 +1,9 @@
 #include "ClientMods.h"
 
+extern "C" {
 #include <lauxlib.h>
 #include <lua.h>
+}
 
 #include <cstdio>
 #include <cstdlib>

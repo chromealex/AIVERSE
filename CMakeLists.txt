@@ -8560,6 +8560,18 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_lua_twin PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# Player mods: a mod's Lua twin reaches the simulation through the content overlay (docs/mods.md).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_mods_logic_tests tests/mods/mods_logic.cpp
+        tests/livepatch/generated/PulseModule.cpp tests/livepatch/relaunch_v2_module.cpp)
+    target_include_directories(aiverse_mods_logic_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(aiverse_mods_logic_tests PRIVATE
+        AIVERSE_LUA_TWIN_DIR="${PROJECT_SOURCE_DIR}/tests/livepatch/twins")
+    target_link_libraries(aiverse_mods_logic_tests PRIVATE aiverse_game aiverse_actor aiverse_mods)
+    add_test(NAME mods_logic COMMAND aiverse_mods_logic_tests)
+    set_tests_properties(mods_logic PROPERTIES LABELS "MODS;LIVEPATCH")
+endif()
+
 # LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).
 # Not on Windows: a DLL cannot leave engine symbols to be resolved from the host at load time, as the module
 # does on Linux and macOS (-undefined dynamic_lookup), so pulse.dll does not link with MSVC or MinGW.
