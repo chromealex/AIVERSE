@@ -73,6 +73,12 @@ Json physicsBodies(const Json &collision, const std::string &prefix, const std::
 // Stage M8. Split a node into 2..32 editable Voronoi pieces (boolean intersect of the node and a cell each) and report
 // bonds between pieces whose cells share a face (for FRACTURE members/bonds). Returns {document, pieces, bonds}.
 Json fractureDocument(const Json &document, const std::string &node, int pieces, uint64_t seed);
+// Texture baking (4.1.0, TextureBake.cpp): build() bakes every visible node with a "bake" key from its source node
+// (default itself) into its UVs and, with "lods":true, into each LOD level: normal, occlusion, curvature masks and
+// procedural wear (edge wear, dirt, chips) as textures of a material copy. Returns per-node reports ("textureBakes").
+Json applyTextureBakes(Model &model, const Json &document, const std::map<std::string, Mesh> &built,
+                       const std::atomic<bool> *cancel = nullptr);
+Json textureBakeCatalog();
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch);
 std::string exportGlb(const Model &model);

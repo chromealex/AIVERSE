@@ -7,10 +7,11 @@
 #include "compute_gpu_vision_fixture.h"
 #include "compute_gpu_cave_fixture.h"
 #include "compute_gpu_modeling_fixture.h"
+#include "compute_gpu_modeling_bake_fixture.h"
 
 // GPU twins of engine/library compute algorithms outside SPATIUM and NAV.
 // Each fixture compares bit for bit with the CPU reference, except the named
-// tolerance-verified exemptions (baked output: BC mips, SDF bake; cave mesh geometry; modeling volume field).
+// tolerance-verified exemptions (baked output: BC mips, SDF bake; cave mesh geometry; modeling volume field, texture bake).
 namespace aiverse::computegpu::test {
 inline int run(gfx::Device& d){
     try{
@@ -22,6 +23,7 @@ inline int run(gfx::Device& d){
         runVision(d);
         runCaves(d);
         runModelingSdf(d);
+        runModelingBake(d);
     }catch(const std::exception& e){
         std::cout<<"COMPUTE GPU FAIL: "<<e.what()<<'\n';
         return 1;
