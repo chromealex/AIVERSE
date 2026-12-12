@@ -5190,7 +5190,7 @@
         },
         {
           "id": "agent-playtest",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Автоплейтест агентами",
