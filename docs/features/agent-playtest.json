@@ -15,12 +15,6 @@
     "apps/studio-web/src/workspaces.ts",
     "docs/agent-handoffs/agent-playtest-final-2026-12-12.md",
     "docs/agent-handoffs/agent-playtest-initial.md",
-    "docs/devlog/entries/2026-12-12-agent-playtest.json",
-    "docs/devlog/live/entries.json",
-    "docs/devlog/live/site.json",
-    "docs/devlog/media/2026-12-12-agent-playtest/findings.jpg",
-    "docs/devlog/media/2026-12-12-agent-playtest/report.jpg",
-    "docs/devlog/media/2026-12-12-agent-playtest/stuck-frame.png",
     "docs/devlog/systems.json",
     "docs/evidence/agent-playtest-driver-2026-12-12.json",
     "docs/evidence/agent-playtest-driver-2026-12-12.log.txt",
@@ -112,9 +106,12 @@
       ]
     },
     "inspector": {
-      "status": "not_applicable",
-      "note": "No per-entity data or component: the playtest is a run over the whole project with options passed per call.",
-      "evidence": []
+      "status": "pass",
+      "note": "No per-entity data: playtest options are per call and shown as fields of the Playtest tool panel (generic op form over the playtest_run schema); results are read back with playtest_report_get in the same panel.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts",
+        "apps/editor/core/PlaytestOps.cpp"
+      ]
     },
     "persistence": {
       "status": "pass",
