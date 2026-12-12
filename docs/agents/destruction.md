@@ -36,7 +36,9 @@ cosmetic debris never enters the hash.
 | Support graph cascade (`FractureEcs.h`, `GraphSupportCache`), unchanged | existing | supported set = `level != kNone` of the load-paths twin | bit for bit |
 | Area damage falloff (`Load.h` `areaDamageReference`) | D3 | `GpuDestructionLoad.h`, catalog `destruction.area_damage` | bit for bit in both modes (Q8 integer kernel) |
 | Load paths + island labelling (`Load.h` `loadPathsReference`) | D3 | `GpuDestructionLoad.h`, catalog `destruction.load_paths` | bit for bit in both modes (integer BFS + atomic sums) |
-| Deterministic debris integrator | D4 | planned | bit for bit |
+| Deterministic debris integrator (`Debris.h` `debrisStepReference`) | D4 | `GpuDestructionDebris.h`, catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, truncating division) |
+| Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
+| Box3D debris bridge, float mode (`engine/physics/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
 | Runtime Voronoi split | D5 | planned | bit for bit (deterministic), tolerance (float) |
 | Interior faces / UV generation | D6 | planned | tolerance |
 
@@ -54,3 +56,10 @@ cosmetic debris never enters the hash.
   and FRACTURE (bonds carrying more than strength - damage sever), `applyAreaDamage`, chunk/asset `mass`, GPU twins
   `GpuDestructionLoad.h` verified bit for bit on Vulkan (lavapipe) and GLES 3.1 (llvmpipe, `EGL_PLATFORM=surfaceless`);
   Metal not run. Handoff `shatter-destruction-D2-D3-2026-12-13.md`.
+- **D4 (2026-12-13)**: debris. Chunks detached in one tick (not broken) form islands through their intact bonds; each
+  island of a Gameplay destructible becomes a `DebrisBody` entity (chunks get `DebrisPiece`; `chunkBox` gives the
+  moved box). Stage `destruction.debris` after publish. Deterministic mode: integer integrator `Debris.h` (gravity,
+  ground plane `DebrisSettings::groundY`, bounce, friction, rest, lifetime, budget `maxBodies`; bodies do not collide
+  with each other). Float mode: `DebrisSettings::external` hands bodies to Box3D through
+  `engine/physics/DestructionDebris.h` (ignored in the deterministic build). Cosmetic destructibles get no bodies.
+  Dirty region grows on rest and expiry, not while bodies fly.

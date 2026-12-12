@@ -124,9 +124,11 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt) \
     X("destruction.area_damage", "destruction", "engine/destruction/Load.h", "engine/destruction/GpuDestructionLoad.h", BitExact) \
     X("destruction.load_paths", "destruction", "engine/destruction/Load.h", "engine/destruction/GpuDestructionLoad.h", BitExact) \
+    X("destruction.debris", "destruction", "engine/destruction/Debris.h", "engine/destruction/GpuDestructionDebris.h", BitExact) \
     X("destruction.core", "destruction", "engine/destruction/Destruction.h", "", Exempt) \
     X("destruction.asset", "destruction", "engine/destruction/Asset.h", "", Exempt) \
-    X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt)
+    X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt) \
+    X("destruction.debris_box3d", "destruction", "engine/physics/DestructionDebris.h", "", Exempt)
 
 struct TwinInfo {
     std::string_view id, area, cpu, gpu;

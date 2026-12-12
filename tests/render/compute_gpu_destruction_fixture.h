@@ -1,8 +1,10 @@
 #pragma once
-// SHATTER D3: GPU twins of the area damage kernel and load paths vs the CPU references (engine/destruction/Load.h),
-// bit for bit.
+// SHATTER D3/D4: GPU twins of the area damage kernel, load paths (engine/destruction/Load.h) and the debris
+// integrator (engine/destruction/Debris.h) vs the CPU references, bit for bit.
+#include "engine/destruction/GpuDestructionDebris.h"
 #include "engine/destruction/GpuDestructionLoad.h"
 #include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -125,6 +127,58 @@ inline void runDestructionLoad(gfx::Device& d, destruction::GpuDestructionLoad& 
     destructionRequire(counter[0] == supported, "BFS counter counts every supported non-anchor chunk", d);
     for (auto h : {b.massAnchor, b.graph, b.level, b.parent, b.load, b.counter}) d.destroyBuffer(h);
 }
+inline void runDestructionDebris(gfx::Device& d, destruction::GpuDestructionDebris& k, std::uint32_t n, std::uint32_t ticks,
+                                 std::uint32_t seed) {
+    using namespace destruction;
+    std::uint32_t s = seed;
+    auto next = [&] { s = s * 1664525u + 1013904223u; return s >> 8; };
+    std::vector<DebrisState> bodies(n);
+    for (auto& b : bodies) {
+        b.half = {int(1 + next() % 2000), int(1 + next() % 2000), int(1 + next() % 2000), 0};
+        b.pos = {int(next() % 400000) - 200000, int(next() % 20000) - 2000, int(next() % 400000) - 200000,
+                 next() % 9 == 0 ? kDebrisResting : 0};
+        b.sub = {int(next() % 256), int(next() % 256), int(next() % 256), int(next() % 50)};
+        b.vel = {int(next() % 200000) - 100000, int(next() % 200000) - 100000, int(next() % 200000) - 100000, 0};
+    }
+    if (n > 3) {  // extremes: full speed, near the +-2^30 limit, already expired
+        bodies[0].vel = {kMaxDebrisSpeed, -kMaxDebrisSpeed, kMaxDebrisSpeed, 0};
+        bodies[1].pos = {(1 << 30) - 3000, 0, -(1 << 30) + 3000, 0};
+        bodies[1].vel = {4000000, 0, -4000000, 0};
+        bodies[2].pos[3] = kDebrisExpired;
+    }
+    DebrisParams p;
+    p.motion = {int(65536 * 98 / 10 / 3600), int(next() % 2000) - 1000, int(next() % 256), int(next() % 257)};
+    p.limits = {1500, int(30 + next() % 200), int(n), 0};
+    destructionRequire(validDebrisParams(p), "valid debris params", d);
+    for (auto& b : bodies) destructionRequire(validDebrisState(b), "valid debris state", d);
+    auto expected = bodies;
+    for (std::uint32_t t = 0; t < ticks; ++t) debrisStepReference(expected, p);
+    d.beginFrame(8, 8);
+    const auto buf = destructionBuffer(d, bodies.size() * sizeof(DebrisState), bodies.data());
+    auto bad = p;
+    bad.motion[2] = 256;
+    destructionRequire(!k.step(d, buf, bad), "reject invalid debris params", d);
+    destructionRequire(k.step(d, buf, p, ticks), "encode debris steps", d);
+    d.endFrame();
+    destructionRequire(d.waitForSubmittedGpuWork() && d.gpuHealthy(), "GPU completion", d);
+    std::vector<DebrisState> got(n);
+    destructionRequire(d.readBuffer(buf, got.data(), got.size() * sizeof(DebrisState)), "read debris bodies", d);
+    std::size_t resting = 0, expired = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (std::memcmp(&got[i], &expected[i], sizeof(DebrisState)) != 0) {
+            std::cerr << "debris mismatch body=" << i << " gpu pos=" << got[i].pos[0] << "," << got[i].pos[1] << ","
+                      << got[i].pos[2] << " flags=" << got[i].pos[3] << " cpu pos=" << expected[i].pos[0] << ","
+                      << expected[i].pos[1] << "," << expected[i].pos[2] << " flags=" << expected[i].pos[3] << '\n';
+            break;
+        }
+        resting += (expected[i].pos[3] & kDebrisResting) != 0;
+        expired += (expected[i].pos[3] & kDebrisExpired) != 0;
+    }
+    destructionRequire(std::memcmp(got.data(), expected.data(), got.size() * sizeof(DebrisState)) == 0,
+                       "GPU debris integrator equals CPU reference bit for bit", d);
+    destructionRequire(n < 64 || (resting > 0 && expired > 0), "debris run covers resting and expired bodies", d);
+    d.destroyBuffer(buf);
+}
 inline void runDestruction(gfx::Device& d) {
     destruction::GpuDestructionLoad k;
     if (!destruction::GpuDestructionLoad::supported(d)) {
@@ -142,6 +196,16 @@ inline void runDestruction(gfx::Device& d) {
     runDestructionLoad(d, k, destructionGraph(4096, 3, 16, 9), true);
     runDestructionLoad(d, k, destructionGraph(500, 1, 0, 13), true);  // anchors only from the random 1/97 draw
     k.shutdown(d);
-    std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths: levels, parents, loads bit-exact)\n";
+    destruction::GpuDestructionDebris debris;
+    if (!destruction::GpuDestructionDebris::supported(d)) {
+        std::cout << "SHATTER GPU debris SKIP (unsupported)\n";
+        return;
+    }
+    destructionRequire(debris.initialize(d), "compile debris kernel", d);
+    runDestructionDebris(d, debris, 1, 1, 17);
+    runDestructionDebris(d, debris, 100, 60, 19);
+    runDestructionDebris(d, debris, 4096, 240, 23);
+    debris.shutdown(d);
+    std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths, debris integrator: bit-exact)\n";
 }
 }  // namespace aiverse::computegpu::test
