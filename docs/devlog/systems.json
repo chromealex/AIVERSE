@@ -6280,6 +6280,15 @@
           "titleEn": "Shared texture budget and browser memory detection",
           "text": "Один бюджет памяти текстур на основную, дополнительные и подгружаемые модели; каждая модель уменьшается до первой загрузки, ничего уже загруженного не подменяется. Без явного бюджета веб-сборка берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB. Отчёт textureBudget показывает источник и размеры по моделям.",
           "textEn": "One texture memory budget for the main, additional and streamed models; each model is reduced before its first upload and nothing already resident is replaced. Without an explicit budget the web build derives one from navigator.deviceMemory: up to 2 GiB 128 MiB, up to 4 GiB 256 MiB. The textureBudget report shows the source and per-model sizes."
+        },
+        {
+          "id": "engine-refactor-4-1",
+          "status": "in-progress",
+          "target": "4.1.0",
+          "title": "Рефакторинг движка: одна копия общих алгоритмов и проверки слоёв",
+          "titleEn": "Engine refactor: one copy of shared algorithms and layer checks",
+          "text": "Воксельная песочница вынесена из движка в games/; одна копия хэшей, CRC-32/PNG/base64/SHA-256, сплайнов Catmull-Rom и пула потоков; ярусы папок движка и каталог флагов AIVERSE_* проверяются в CI; одна таблица имён клавиш для InputFlow.",
+          "textEn": "The voxel sandbox moved out of the engine into games/; one copy of the hashes, CRC-32/PNG/base64/SHA-256, Catmull-Rom splines and the worker pool; engine folder tiers and the AIVERSE_* flag catalog are checked in CI; one key-name table for InputFlow."
         }
       ]
     },
