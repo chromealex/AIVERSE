@@ -472,6 +472,7 @@ private:
     int scriptCmd_ = -1;
     void buildOverlays(UiState& s);
     void loadDocuments();
+    bool reloadUiForPatch();   // LivePatch Kind::Ui (ClientUi.cpp)
     // ClientScript.cpp: Lua for UI documents and the game's ui/*.lua
     void initLua();
     void runGameScript();

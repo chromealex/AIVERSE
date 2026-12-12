@@ -4159,6 +4159,16 @@
       ],
       "roadmap": [
         {
+          "id": "studio-surface-tests-actor-client",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Тесты Studio на Windows снова конфигурируются",
+          "titleEn": "Studio tests configure on Windows again",
+          "text": "После переименования apps/fps/client.cpp в apps/actor/client.cpp цель aiverse_studio_game_surface_tests в StudioWindows.cmake ссылалась на старый файл, и CMake на Windows с AIVERSE_BUILD_TESTS=ON падал. Цель теперь берёт apps/actor/client.cpp, как и основная цель aiverse_studio.",
+          "textEn": "After apps/fps/client.cpp was renamed to apps/actor/client.cpp, the aiverse_studio_game_surface_tests target in StudioWindows.cmake still listed the old file, so CMake configure on Windows with AIVERSE_BUILD_TESTS=ON failed. The target now uses apps/actor/client.cpp, like the main aiverse_studio target."
+        },
+        {
           "id": "ui-font-weight-range",
           "status": "done",
           "date": "2026-12-08",
@@ -4539,6 +4549,26 @@
           "titleEn": "Studio on Windows",
           "text": "Studio собирается с MSVC. На Windows проверены интерфейс WebView2 и повторное открытие плавающего окна. Проверка отображения сцены и игры через Vulkan остаётся отдельным этапом.",
           "textEn": "Studio builds with MSVC. The WebView2 interface and floating-window restoration have been exercised on Windows. Scene and Game rendering through Vulkan still needs verification."
+        },
+        {
+          "id": "wizard-utf8-idea-cut",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Мастер режет идею по целым символам UTF-8",
+          "titleEn": "The wizard cuts the idea at whole UTF-8 characters",
+          "text": "Мастер «Сделать игру» обрезал идею до 300 байт для описания в game.json и до 400 байт для WIZARD.md прямо посреди русской буквы, и файлы получали неверный UTF-8. Теперь обрезка отступает к началу символа.",
+          "textEn": "The Make a game wizard cut the idea to 300 bytes for the game.json description and to 400 bytes for WIZARD.md in the middle of a Cyrillic letter, so the files held invalid UTF-8. The cut now steps back to a character start."
+        },
+        {
+          "id": "wizard-unmatched-idea-reason",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Мастер не пишет «идея не задана», когда идея есть",
+          "titleEn": "Wizard no longer says the idea is missing when it is given",
+          "text": "Если ни одно слово идеи не совпало с шаблоном, мастер сам выбирает сбалансированный шаблон и так и пишет, а не «идея не задана».",
+          "textEn": "When no word of the idea matches a template, the wizard still picks a well-rounded one, and now says so instead of reporting that no idea was given."
         },
         {
           "status": "done",
@@ -4982,6 +5012,16 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {
+          "id": "pack-bcrypt-link",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Windows: aiversebuild снова линкуется (bcrypt для aiverse_pack)",
+          "titleEn": "Windows: aiversebuild links again (bcrypt for aiverse_pack)",
+          "text": "Windows: aiversebuild снова линкуется (bcrypt для aiverse_pack).",
+          "textEn": "PackCrypto.cpp calls BCryptGenRandom on Windows since protected build Stage 2, but only aiverse_net linked bcrypt. Targets with aiverse_pack and without aiverse_net, such as aiversebuild, failed with an unresolved external symbol. aiverse_pack now links bcrypt itself on Windows."
+        },
         {
           "id": "protected-build",
           "status": "in-progress",
@@ -5606,6 +5646,12 @@
           "date": "2026-12-03",
           "title": "Версия 3.2.0 в системе сборки",
           "titleEn": "Version 3.2.0 in the build system"
+        },
+        {
+          "id": "engine-release-330",
+          "status": "in-progress",
+          "title": "Версия 3.3.0 в системе сборки",
+          "titleEn": "Version 3.3.0 in the build system"
         },
         {
           "id": "linux-release-validation",

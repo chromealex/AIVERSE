@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "pack-bcrypt-link"}, "api_paths": []},
     "protected-build": {
       "requires": [],
       "roadmap": {
@@ -2502,7 +2503,32 @@
         "id": "web-shader-warmup-option"
       },
       "api_paths": []
-    }
+    },
+    "studio-surface-tests-actor-client": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "studio-surface-tests-actor-client"
+      },
+      "api_paths": []
+    },
+    "wizard-unmatched-idea-reason": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "wizard-unmatched-idea-reason"
+      },
+      "api_paths": []
+    },
+    "wizard-utf8-idea-cut": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "wizard-utf8-idea-cut"
+      },
+      "api_paths": []
+    },
+    "engine-release-330": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-330"}, "api_paths": []}
   },
   "claims": []
 }

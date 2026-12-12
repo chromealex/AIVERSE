@@ -66,6 +66,14 @@ public:
     // Loads "engine/ui/<name>" (or the game's "ui/<name>" override). Returns null on error (logged).
     Rml::ElementDocument* loadDocument(const std::string& name);
 
+    // LivePatch Kind::Ui: an in-memory text for the UI content file "ui/<name>" that wins over the game's file
+    // and the engine default (documents, stylesheets, templates and Lua they load). Null text removes it.
+    // Reload the documents (after clearDocumentCaches) to see the change. Owner thread only.
+    void setFileOverlay(const std::string& path, std::shared_ptr<const std::string> text);
+    std::shared_ptr<const std::string> fileOverlay(const std::string& path) const;
+    bool readFile(const std::string& path, std::string& out) const;   // as documents read it (overlay first)
+    void clearDocumentCaches();   // RmlUi stylesheet/template caches, before a reload of edited documents
+
     // Exposes a texture owned by the caller to documents as <img src="#name"/> or
     // `decorator: image(#name)`. The caller may update its pixels every frame.
     void setDynamicTexture(const std::string& name, gfx::TextureHandle tex, int width, int height, bool renderTarget = false);

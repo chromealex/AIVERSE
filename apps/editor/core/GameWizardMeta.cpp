@@ -473,7 +473,7 @@ void writeReport(GameMaker::Ctx& c) {
           "2. Замените модели и звуки, которые мастер не смог назначить (таблица выше), в Инспекторе.\n"
           "3. Подключите агента (окно Agent) и дайте ему задачу, например:\n\n"
           "> Это игра «" + c.spec.title + "», сделанная мастером из шаблона " + c.templ + ". Прочитай WIZARD.md и docs/game-wizard.md. "
-          "Идея игры: " + (c.spec.idea.empty() ? std::string("(не задана)") : c.spec.idea.substr(0, 400)) +
+          "Идея игры: " + (c.spec.idea.empty() ? std::string("(не задана)") : utf8Prefix(c.spec.idea, 400)) +
           ". Доведи механики и баланс до идеи, проверь обучение (match_run на maps/wiz_tutorial.json) и экраны (ui_preview).\n";
     writeText(c.path("WIZARD.md"), md);
 }

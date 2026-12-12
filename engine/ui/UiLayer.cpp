@@ -5,6 +5,7 @@
 #include <RmlUi/Lua.h>
 
 #include <cctype>
+#include <map>
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
@@ -90,10 +91,16 @@ public:
     size_t Length(Rml::FileHandle h) override { return reinterpret_cast<File*>(h)->data.size(); }
     bool LoadFile(const Rml::String& path, Rml::String& out) override { return read(path, out); }
 
-private:
     struct File { std::string data; size_t pos = 0; };
+    // LivePatch Kind::Ui (engine/livepatch/UiPatch.h): in-memory texts keyed by "ui/<name>", above the game's
+    // file and the engine default. Owner thread only; empty unless a UI patch is previewed or accepted.
+    std::map<std::string, std::shared_ptr<const std::string>> overlay;
     bool read(const std::string& path, std::string& out) {
         static const std::string kEngine = "engine/ui/", kGame = "ui/";
+        if (!overlay.empty()) {
+            const std::string key = path.rfind(kEngine, 0) == 0 ? kGame + path.substr(kEngine.size()) : path;
+            if (auto it = overlay.find(key); it != overlay.end() && it->second) { out = *it->second; return true; }
+        }
         if (path.rfind(kEngine, 0) == 0 && reader(kGame + path.substr(kEngine.size()), out)) return true;
         if (reader(path, out)) return true;
         if (path.rfind(kGame, 0) == 0) return reader(kEngine + path.substr(kGame.size()), out);
@@ -206,6 +213,28 @@ void UiLayer::attachLua(lua_State* L) {
 }
 
 Rml::Context* UiLayer::context() const { return impl_ ? impl_->context : nullptr; }
+
+void UiLayer::setFileOverlay(const std::string& path, std::shared_ptr<const std::string> text) {
+    if (!impl_) return;
+    if (text) impl_->files.overlay[path] = std::move(text);
+    else impl_->files.overlay.erase(path);
+}
+
+std::shared_ptr<const std::string> UiLayer::fileOverlay(const std::string& path) const {
+    if (!impl_) return nullptr;
+    auto it = impl_->files.overlay.find(path);
+    return it == impl_->files.overlay.end() ? nullptr : it->second;
+}
+
+bool UiLayer::readFile(const std::string& path, std::string& out) const {
+    return impl_ && impl_->files.read(path, out);
+}
+
+void UiLayer::clearDocumentCaches() {
+    if (!context()) return;
+    Rml::Factory::ClearStyleSheetCache();
+    Rml::Factory::ClearTemplateCache();
+}
 
 Rml::ElementDocument* UiLayer::loadDocument(const std::string& name) {
     if (!context()) return nullptr;

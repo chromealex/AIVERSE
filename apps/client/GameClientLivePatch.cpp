@@ -10,6 +10,7 @@
 #if !defined(NDEBUG)
 #include "ClientFx.h"
 #include "engine/livepatch/NativeParity.h"
+#include "engine/livepatch/UiPatch.h"
 #include "engine/pack/Sha256.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/render/Renderer3D.h"
@@ -245,6 +246,16 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 (void)target;(void)owner;
 #endif
             }});
+    }
+    if(kind==livepatch::Kind::Ui) {
+        // Stage 38: UI documents, styles and UI Lua through the UiLayer file overlay; the simulation is untouched.
+        if(!hostCanDebug()||!ui_.context())return {};
+        return std::make_unique<livepatch::UiPatchAdapter>(livepatch::UiPatchHost{
+            [this]{return hostCanDebug()&&hostPaused()&&ui_.context();},
+            [this](const std::string& path){std::string text;return ui_.readFile(path,text);},
+            [this](const std::string& path){return ui_.fileOverlay(path);},
+            [this](const std::string& path,livepatch::UiPatchHost::Text text){ui_.setFileOverlay(path,std::move(text));},
+            [this]{return reloadUiForPatch();}});
     }
     if(kind==livepatch::Kind::Model) {
         // Stage 32: the uploaded file replaces one authored model source through GameView's hot-reload owner.
@@ -986,6 +997,17 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         ++count;
     }
 #endif
+    if(ui_.context()){
+        // Stage 38: UI content files the open documents read; the payload is the whole new text of one file.
+        std::string rows;
+        for(const char* name:{"hud.rml","menu.rml","lobby.rml","howto.rml","skin.rcss","theme.rcss","screens.rcss"}){
+            std::string text;
+            if(!ui_.readFile(std::string("ui/")+name,text))continue;
+            rows+=std::string("ui:")+name+" {\"bytes\":"+std::to_string(text.size())+"}\n";++count;
+        }
+        if(!rows.empty())out+="\nLivePatch Ui targets (whole UTF-8 text of one UI file: RML, RCSS or Lua a document loads; "
+            "ui:a:b.rml = ui/a/b.rml, also ui:screens:<name>.rml and ui:hud:<name>.rml):\n"+rows;
+    }
     if(!count)return {};
     return out;
 }

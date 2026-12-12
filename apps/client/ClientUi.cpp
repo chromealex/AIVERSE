@@ -10,6 +10,7 @@
 #include <cstdio>
 
 #include "GameClient.h"
+#include "engine/ui/UiLua.h"
 #include "ClientMinimap.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/view/ModelPreview.h"
@@ -234,6 +235,26 @@ void GameClient::loadDocuments() {
         minimapEl_->AddEventListener(Rml::EventId::Mousedown, minimapListener_.get());
         minimapEl_->AddEventListener(Rml::EventId::Drag, minimapListener_.get());
     }
+}
+
+// LivePatch Kind::Ui (engine/livepatch/UiPatch.h): a UI file changed in the overlay. Reload the fixed documents,
+// the game's screens (meta.lua ui._reload) and the script UI documents (scriptui._reload). False when a fixed
+// document did not load, so the patch puts the previous text back.
+bool GameClient::reloadUiForPatch() {
+    if (!ui_.context()) return false;
+    ui_.clearDocumentCaches();
+    loadDocuments();
+    engineMenuShown_ = true;   // loadDocument shows the menu; the next update hides it again for game screens
+    if (lua_) {
+        std::string err;
+        if (!ui::luaRunString(lua_, "if ui and ui._reload then ui._reload() end "
+                                    "if scriptui and scriptui._reload then scriptui._reload() end", "=uipatch", &err)) {
+            std::fprintf(stderr, "[lua] ui patch: %s\n", err.c_str());
+            return false;
+        }
+    }
+    model_.DirtyAllVariables();
+    return menuDoc_ && hudDoc_ && lobbyDoc_;
 }
 
 void GameClient::shutdownUi() {
