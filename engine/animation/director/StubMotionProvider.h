@@ -14,6 +14,7 @@
 // Prompts are ignored (capabilities.prompts = false). Deterministic for a given request.
 // GPU-TWIN: pending — the batched per-frame evaluation gets its GPU twin in Motion Director stage G6 (tolerance check,
 // presentation data). Until then this is the CPU reference.
+#include "ClipBake.h"
 #include "MotionProvider.h"
 #include <aiverselib/animation/HumanoidProfile.h>
 #include <cmath>
@@ -249,7 +250,7 @@ public:
             out[f] = pose;
             if (progress) progress->set(float(f + 1) / float(frames));
         }
-        r.clip = toClip(s, m, bind, out);
+        r.clip = posesToClip(s.name, s.duration, s.fps, m, bind, out);
         r.notifies = s.notifies;
         r.ok = true;
         return r;
@@ -287,49 +288,6 @@ private:
             const float err = std::hypot(p.x - (bindT.x + root.position.x), p.z - (bindT.z + root.position.z));
             r.maxRootError = std::max(r.maxRootError, err);
         }
-    }
-
-    // One Linear channel per changed node and path; rotation signs kept continuous for interpolation.
-    static render::AnimClip toClip(const MotionSequence& s, const render::Model& m, const render::Pose& bind,
-                                   const std::vector<render::Pose>& frames) {
-        render::AnimClip clip;
-        clip.name = s.name.empty() ? "motion" : s.name;
-        clip.duration = s.duration;
-        clip.sourceFps = s.fps;
-        constexpr float eps = 1e-6f;
-        for (size_t n = 0; n < m.nodes.size(); ++n) {
-            bool movesT = false, movesR = false, movesS = false;
-            for (const auto& p : frames) {
-                const auto &a = p[n], &b = bind[n];
-                movesT |= render::length(a.t - b.t) > eps;
-                movesR |= std::abs(std::abs(render::dot(a.r, b.r)) - 1.f) > eps;
-                movesS |= render::length(a.s - b.s) > eps;
-            }
-            auto channel = [&](render::AnimChannel::Path path, uint8_t comps) {
-                render::AnimChannel c;
-                c.node = int(n); c.path = path; c.interp = render::AnimChannel::Linear; c.comps = comps;
-                c.times.reserve(frames.size()); c.values.reserve(frames.size() * comps);
-                render::quat prev = bind[n].r;
-                for (size_t f = 0; f < frames.size(); ++f) {
-                    c.times.push_back(s.frameTime(f));
-                    const auto& p = frames[f][n];
-                    if (path == render::AnimChannel::Rotation) {
-                        render::quat q = p.r;
-                        if (render::dot(q, prev) < 0) q = {-q.x, -q.y, -q.z, -q.w};
-                        prev = q;
-                        c.values.insert(c.values.end(), {q.x, q.y, q.z, q.w});
-                    } else {
-                        const render::float3 v = path == render::AnimChannel::Translation ? p.t : p.s;
-                        c.values.insert(c.values.end(), {v.x, v.y, v.z});
-                    }
-                }
-                clip.channels.push_back(std::move(c));
-            };
-            if (movesT) channel(render::AnimChannel::Translation, 3);
-            if (movesR) channel(render::AnimChannel::Rotation, 4);
-            if (movesS) channel(render::AnimChannel::Scale, 3);
-        }
-        return clip;
     }
 };
 
