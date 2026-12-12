@@ -798,6 +798,13 @@ elseif(UNIX AND NOT ANDROID)
 endif()
 target_link_libraries(aiverse_pack PRIVATE aiverse_zstd_dec aiverse_crypto)
 target_include_directories(aiverse_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# Player mods (docs/mods.md): mod.json format, Ed25519 trust like Studio plugins, load order, conflicts and the
+# content overlay. Runtime library of the client; Workspace uses it for the mods_* MCP operations.
+add_library(aiverse_mods STATIC engine/mods/Mods.cpp engine/mods/Ed25519.cpp)
+target_link_libraries(aiverse_mods PUBLIC aiverse_engine aiverse_pack PRIVATE aiverse_crypto)
+target_include_directories(aiverse_mods PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(aiverse_mods PUBLIC cxx_std_20)
+add_library(AIVERSE::mods ALIAS aiverse_mods)
 if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS)
     add_library(aiverse_pack_writer STATIC engine/pack/VolumeWriter.cpp engine/pack/PackWriter.cpp engine/pack/Unpacker.cpp)
     target_link_libraries(aiverse_pack_writer PUBLIC aiverse_pack aiverse_engine aiverse_zstd)
@@ -2440,6 +2447,8 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingModuleOps.cpp) # building_module_* (runtime functional modules)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LockstepOps.cpp)       # lockstep_* (engine/net/lockstep)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModsOps.cpp)           # mods_* (engine/mods, player mods)
+    target_link_libraries(aiverse_editor_core PRIVATE aiverse_mods)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_net)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_models)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
@@ -2907,8 +2916,8 @@ target_link_libraries(aiverse_ui PUBLIC aiverse_rmlui aiverse_rmlui_lua aiverse_
 option(AIVERSE_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
-        target_sources(${t} PRIVATE apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp)
-        target_link_libraries(${t} PRIVATE aiverse_ui aiverse_net)
+        target_sources(${t} PRIVATE apps/client/ClientMods.cpp apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp)
+        target_link_libraries(${t} PRIVATE aiverse_ui aiverse_net aiverse_mods)   # aiverse_mods: player mods (ClientMods.cpp)
         if(NOT EMSCRIPTEN)
             target_link_libraries(${t} PRIVATE aiverse_net_server)
         endif()
@@ -3340,7 +3349,7 @@ endif()
 # services), input, match lifecycle and the Debug LivePatch / MARKUP hooks.
 set(AIVERSE_GAME_CLIENT_SOURCES apps/client/GameClient.cpp apps/client/GameClientInput.cpp
     apps/client/GameClientMatch.cpp apps/client/GameClientLivePatch.cpp)
-set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp
+set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientMods.cpp
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
     apps/client/ClientBaked.cpp   # ClientBaked: the map's baked lighting (agent-lightbake)
@@ -3376,7 +3385,7 @@ if(TARGET aiverse_editor OR AIVERSE_BUILD_STUDIO_HTML5 OR _aiverse_test_hosted_v
     target_include_directories(aiverse_hosted_client PUBLIC "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_hosted_client PUBLIC aiverse_runtime aiverse_game_view
         aiverse_net_city aiverse_splash aiverse_net aiverse_game_audio aiverse_atlas
-        aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow)
+        aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow aiverse_mods)
 endif()
 if(TARGET aiverse_editor)
     target_sources(aiverse_editor PRIVATE apps/editor/EditorClientPlay.cpp)
@@ -6972,6 +6981,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/simulation_budget_mcp_test.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(simulation_budget_mcp PROPERTIES LABELS "MCP;World" TIMEOUT 60)
+    add_test(NAME mods_mcp COMMAND ${Python3_EXECUTABLE}   # player-mods: policy, scaffold, manifest, resolve, preview
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/mods_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(mods_mcp PROPERTIES LABELS "MCP;MODS" TIMEOUT 300
+        ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
     if(TARGET aiverse_headless)   # lockstep-module: project mode, replay verify, desync report/diff
         add_test(NAME lockstep_mcp COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/lockstep_mcp.py
@@ -8429,6 +8442,14 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP AND NOT EMSCRIPTEN AND TARGET aiverse
     set_tests_properties(markup_opaque_vulkan PROPERTIES
         LABELS "MARKUP;GPU;Vulkan;Renderer3D" SKIP_RETURN_CODE 77 TIMEOUT 180
         ENVIRONMENT "AIVERSE_MACRO_LOCAL_TILES=0;AIVERSE_MACRO_AUTO_DETAIL=0")
+endif()
+
+# Player mods: signatures, manifest rules, trust, order, conflicts and overlay (docs/mods.md).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_mods_tests tests/mods/mods_test.cpp)
+    target_link_libraries(aiverse_mods_tests PRIVATE aiverse_mods aiverse_crypto)
+    add_test(NAME mods COMMAND aiverse_mods_tests)
+    set_tests_properties(mods PROPERTIES LABELS "MODS")
 endif()
 
 # Portable paused LivePatch transaction/HotReload adapter contract.
