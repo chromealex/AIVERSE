@@ -87,7 +87,7 @@ void expandInto(const Json& doc, const Json& node, Json& out, std::set<std::stri
 
 // Adds the part's nodes under `parent`, prefixing their ids and their references to sibling nodes.
 void addPartNodes(const Json& doc, const Json& part, const Json& values, const std::string& prefix, const std::string& parent,
-                  const std::string& material, Json& out, std::set<std::string>& stack, int depth) {
+                  const std::string& material, const Json& slots, Json& out, std::set<std::string>& stack, int depth) {
     std::set<std::string> local;
     for (auto& n : part["nodes"].items()) local.insert(n.getStr("id"));
     auto ref = [&](const std::string& id) { return local.count(id) ? prefix + id : id; };
@@ -97,6 +97,8 @@ void addPartNodes(const Json& doc, const Json& part, const Json& values, const s
         n.set("id", Json::string(prefix + raw.getStr("id")));
         const auto p = raw.getStr("parent");
         n.set("parent", Json::string(p.empty() ? parent : ref(p)));
+        // Material slots: the instance maps part material names to document materials, then fills unnamed ones.
+        if (n.has("material") && slots.has(n.getStr("material"))) n.set("material", slots[n.getStr("material")]);
         if (!material.empty() && !n.has("material")) n.set("material", Json::string(material));
         if (n.has("geometry")) {
             Json g = n["geometry"];
@@ -137,10 +139,12 @@ void expandInto(const Json& doc, const Json& node, Json& out, std::set<std::stri
     out.push(group);
     const auto id = node.getStr("id");
     const auto material = inst.getStr("material");
+    const Json slots = inst["materials"].isObject() ? inst["materials"] : Json::object();
+    for (auto& [k, v] : slots.members()) require(v.isString(), "instance materials map part slots to material ids");
     stack.insert(partId);
     const Json& pattern = inst["pattern"];
     if (pattern.isNull()) {
-        addPartNodes(doc, part, values, id + ".", id, material, out, stack, depth);
+        addPartNodes(doc, part, values, id + ".", id, material, slots, out, stack, depth);
     } else {
         const auto kind = pattern.getStr("kind", "linear");
         require(kind == "linear" || kind == "radial", "pattern kind must be linear or radial");
@@ -170,7 +174,7 @@ void expandInto(const Json& doc, const Json& node, Json& out, std::set<std::stri
             }
             copy.set("translation", t);
             out.push(copy);
-            addPartNodes(doc, part, values, cid + ".", cid, material, out, stack, depth);
+            addPartNodes(doc, part, values, cid + ".", cid, material, slots, out, stack, depth);
         }
     }
     stack.erase(partId);

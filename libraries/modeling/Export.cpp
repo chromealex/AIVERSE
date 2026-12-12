@@ -229,7 +229,7 @@ std::string exportGlb(const Model &m, const Json& assetExtras) {
             prims.push(pj);
         }
         j.set("primitives", prims);
-        if(!mesh.lods.empty()) { auto levels=Json::array();for(auto lod:mesh.lods){auto level=Json::object();level.set("mesh",num(lod.mesh));level.set("maxPixels",Json::number(double(lod.maxPixels),8));levels.push(level);}auto extras=Json::object();extras.set("rtsLods",levels);j.set("extras",extras); }
+        if(!mesh.lods.empty()) { auto levels=Json::array();for(auto lod:mesh.lods){auto level=Json::object();level.set("mesh",num(lod.mesh));level.set("maxPixels",Json::number(double(lod.maxPixels),8));levels.push(level);}auto extras=Json::object();extras.set("aiverseLods",levels);j.set("extras",extras); }
         if(!mesh.weights.empty()){auto weights=Json::array();for(float v:mesh.weights)weights.push(Json::number(double(v),8));j.set("weights",weights);}
         if(!mesh.morphTargetNames.empty()) {
             auto names=Json::array();for(const auto& name:mesh.morphTargetNames)names.push(Json::string(name));

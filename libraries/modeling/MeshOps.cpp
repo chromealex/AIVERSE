@@ -2,16 +2,20 @@
 // Smoothing and displacement / solidify offsets have GPU twins (GpuMeshOps.h, catalog modeling.mesh_smooth and
 // modeling.mesh_displace); remesh is the volume path (twins modeling.sdf_field + modeling.volume_mesh, mesh field baked
 // by bake.mesh_distance_grid).
-// GPU-TWIN: exempt — decimate is meshoptimizer's quadric simplifier (third-party import-time code, shared with
-// AutoLOD and STRATA), and weld / solidify rims / selection extrude are topology construction (control code, linear
+// GPU-TWIN: exempt — decimate is meshoptimizer's quadric simplifier and unwrap is xatlas (third-party import-time
+// code, shared with AutoLOD / STRATA and the light baker), and weld / solidify rims / selection extrude are topology construction (control code, linear
 // in the input).
 #include <aiverselib/modeling/MeshOps.h>
 #include <aiverselib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 #ifdef AIVERSE_MODELING_MESHOPT
 #include "meshoptimizer.h"
+#endif
+#ifdef AIVERSE_MODELING_XATLAS
+#include "xatlas.h"
 #endif
 
 namespace aiverse::modeling {
@@ -286,6 +290,64 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
         require(compact.vertices.size() <= 500000 && compact.indices.size() <= 1500000, "extrude exceeds the geometry budget");
         m = std::move(compact);
         return true;
+    }
+    if (kind == "unwrap") {
+        // Seam-aware UV atlas: charts follow the welded surface (xatlas), packed into [0,1]^2. Hard-edge normals and
+        // other attributes of every corner are kept; only uv changes.
+        const int resolution = integerIn(op["resolution"], 1024, 64, 8192, "unwrap resolution must be an integer in [64,8192]");
+        const int padding = integerIn(op["padding"], 4, 0, 32, "unwrap padding must be an integer in [0,32] texels");
+#ifdef AIVERSE_MODELING_XATLAS
+        const auto topology = meshTopology(m);
+        std::vector<uint32_t> indices;indices.reserve(m.indices.size());
+        for (uint32_t i : m.indices) indices.push_back(topology.remap[i]);
+        xatlas::Atlas* atlas = xatlas::Create();
+        xatlas::MeshDecl d;
+        d.vertexCount = uint32_t(topology.positions.size());
+        d.vertexPositionData = topology.positions.data();
+        d.vertexPositionStride = sizeof(float3);
+        d.indexCount = uint32_t(indices.size());
+        d.indexData = indices.data();
+        d.indexFormat = xatlas::IndexFormat::UInt32;
+        const auto added = xatlas::AddMesh(atlas, d, 1);
+        if (added != xatlas::AddMeshError::Success) {
+            xatlas::Destroy(atlas);
+            require(false, std::string("unwrap: ") + xatlas::StringForEnum(added));
+        }
+        xatlas::ChartOptions co;
+        xatlas::PackOptions po;
+        po.padding = uint32_t(padding);
+        po.resolution = uint32_t(resolution);
+        po.bilinear = true;
+        xatlas::Generate(atlas, co, po);
+        const bool ok = atlas->meshCount == 1 && atlas->width > 0 && atlas->height > 0 && atlas->meshes[0].indexCount == indices.size();
+        if (!ok) {
+            xatlas::Destroy(atlas);
+            require(false, "unwrap could not chart this mesh");
+        }
+        const xatlas::Mesh& xm = atlas->meshes[0];
+        const float w = float(atlas->width), h = float(atlas->height);
+        Mesh out;
+        // Corners sharing an atlas vertex (same position and chart) and the same normal become one vertex.
+        std::map<std::array<uint32_t, 4>, uint32_t> corner;
+        for (uint32_t k = 0; k < xm.indexCount; ++k) {
+            const uint32_t source = m.indices[k], av = xm.indexArray[k];
+            std::array<uint32_t, 4> key{av, 0, 0, 0};
+            std::memcpy(&key[1], &m.vertices[source].nrm, 12);
+            auto [it, fresh] = corner.emplace(key, uint32_t(out.vertices.size()));
+            if (fresh) {
+                auto v = m.vertices[source];
+                v.uv = {xm.vertexArray[av].uv[0] / w, xm.vertexArray[av].uv[1] / h};
+                out.vertices.push_back(v);
+            }
+            out.indices.push_back(it->second);
+        }
+        xatlas::Destroy(atlas);
+        m = std::move(out);
+        return true;
+#else
+        (void)resolution;(void)padding;
+        require(false, "unwrap needs xatlas (host builds with the light baker)");
+#endif
     }
     if (kind == "remesh") {
         const int resolution = integerIn(op["resolution"], 64, 8, 256, "remesh resolution must be an integer in [8,256]");

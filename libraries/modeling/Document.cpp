@@ -63,6 +63,35 @@ quat rotation(const Json &j) {
     require(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w > 1e-8f, "zero quaternion");
     return qnormalize(q);
 }
+// Material presets (stage M4): "preset" fills color, metallic, roughness (and transmission) under explicit keys.
+constexpr char kMaterialPresets[] = R"({
+"steel":{"color":[0.62,0.63,0.65],"metallic":1,"roughness":0.35},
+"aluminium":{"color":[0.91,0.92,0.92],"metallic":1,"roughness":0.3},
+"copper":{"color":[0.95,0.64,0.54],"metallic":1,"roughness":0.3},
+"gold":{"color":[1,0.77,0.34],"metallic":1,"roughness":0.25},
+"chrome":{"color":[0.55,0.56,0.55],"metallic":1,"roughness":0.08},
+"plastic":{"color":[0.8,0.8,0.8],"metallic":0,"roughness":0.45},
+"rubber":{"color":[0.05,0.05,0.05],"metallic":0,"roughness":0.9},
+"wood":{"color":[0.55,0.38,0.22],"metallic":0,"roughness":0.7},
+"concrete":{"color":[0.6,0.6,0.58],"metallic":0,"roughness":0.9},
+"ceramic":{"color":[0.95,0.95,0.93],"metallic":0,"roughness":0.2},
+"fabric":{"color":[0.4,0.45,0.6],"metallic":0,"roughness":0.95},
+"paint":{"color":[0.7,0.1,0.1],"metallic":0,"roughness":0.4},
+"glass":{"color":[0.9,0.95,1],"metallic":0,"roughness":0.05,"thinTransmission":0.9}
+})";
+const Json &materialPresets() {
+    static const Json presets = Json::parse(kMaterialPresets);
+    return presets;
+}
+Json materialWithPreset(const Json &j) {
+    if (!j.has("preset")) return j;
+    const auto name = j.getStr("preset");
+    require(materialPresets().has(name), "unknown material preset '" + name + "'");
+    Json out = materialPresets()[name];
+    for (auto &[k, v] : j.members())
+        if (k != "preset") out.set(k, v);
+    return out;
+}
 } // namespace
 Json evaluateDocument(const Json &doc) { return resolved(doc, doc["parameters"]); }
 Json emptyDocument() {
@@ -71,7 +100,7 @@ Json emptyDocument() {
 }
 Json catalog() {
     Json out = Json::parse(
-        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","cable","mesh","boolean","volumeCsg","ref"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","pattern"],"pattern":["linear","radial"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
+        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","cable","mesh","boolean","volumeCsg","ref"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude","unwrap"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","materials","pattern"],"lod":["levels","ratio","error","maxPixels"],"pattern":["linear","radial"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
     // Built-in parts (stage M3): id, description and default parameters; documents may add their own under "parts".
     auto parts = Json::array();
     const Json library = builtinParts();
@@ -83,6 +112,9 @@ Json catalog() {
         parts.push(entry);
     }
     out.set("parts", parts);
+    auto presets = Json::array();
+    for (auto &[k, v] : materialPresets().members()) presets.push(Json::string(k));
+    out.set("materialPresets", presets);
     return out;
 }
 Json edit(const Json &doc, const Json &commands) {
@@ -145,7 +177,8 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
     m->path = "authoring";
     std::map<std::string, int> nodes, materials;
     Json warnings = Json::array();
-    for (auto &j : doc["materials"].items()) {
+    for (auto &raw : doc["materials"].items()) {
+        const Json j = materialWithPreset(raw);
         auto key = j.getStr("id");
         id(key);
         require(!materials.count(key), "duplicate material '" + key + "'");
@@ -302,6 +335,44 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
         md.primitives.push_back(p);
         m->nodes[i].mesh = int(m->meshes.size());
         m->meshes.push_back(md);
+        // LOD chain (stage M4): document "lod":{"levels":[{"ratio","error","maxPixels"},...]} decimates every visible
+        // node (opt out with "lod":false on the node) into coarser meshes that runtime LOD selection and GLB export use.
+        if (doc["lod"].isObject() && !(j.has("lod") && !j.getBool("lod", true)) && !j.has("skin")) {
+            const auto &levels = doc["lod"]["levels"];
+            require(levels.isArray() && levels.size() >= 1 && levels.size() <= 4, "lod levels must list 1..4 levels");
+            const int owner = int(m->meshes.size()) - 1;
+            float previous = 1e9f;
+            for (size_t k = 0; k < levels.size(); ++k) {
+                const auto &level = levels[k];
+                const float maxPixels = number(level["maxPixels"], 400.f / float(1 << k), "lod maxPixels");
+                require(maxPixels > 0 && maxPixels < previous, "lod maxPixels must be positive and decrease level by level");
+                previous = maxPixels;
+                Mesh coarse = mesh;
+                auto op = Json::object();
+                op.set("kind", Json::string("decimate"));
+                op.set("ratio", level.has("ratio") ? level["ratio"] : Json::number(std::pow(.5, double(k + 1)), 6));
+                op.set("error", level.has("error") ? level["error"] : Json::number(.02 * double(k + 1), 6));
+                meshOperation(coarse, op, cancel);
+                require(m->vertices.size() + coarse.vertices.size() <= 500000 && m->indices.size() + coarse.indices.size() <= 1500000,
+                        "model geometry budget exceeded by LOD levels");
+                Primitive lp = p;
+                lp.firstVertex = uint32_t(m->vertices.size());
+                lp.vertexCount = uint32_t(coarse.vertices.size());
+                lp.firstIndex = uint32_t(m->indices.size());
+                lp.indexCount = uint32_t(coarse.indices.size());
+                m->vertices.insert(m->vertices.end(), coarse.vertices.begin(), coarse.vertices.end());
+                for (auto ix : coarse.indices) m->indices.push_back(lp.firstVertex + ix);
+                generateTangents(m->vertices, m->indices, lp.firstIndex, lp.indexCount);
+                MeshDef lodDef;
+                lodDef.name = md.name + "_lod" + std::to_string(k + 1);
+                lodDef.primitives.push_back(lp);
+                ModelLod lod;
+                lod.mesh = int(m->meshes.size());
+                lod.maxPixels = maxPixels;
+                m->meshes.push_back(lodDef);
+                m->meshes[size_t(owner)].lods.push_back(lod);
+            }
+        }
     }
     m->finalize();
     if (doc.has("inspector")) inspectModel(*m,doc["inspector"]);

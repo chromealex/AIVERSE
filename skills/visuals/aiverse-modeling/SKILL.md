@@ -36,6 +36,8 @@ For repeated or assembled objects use parts: `modeling_catalog` lists built-in p
 stairs); add your own under `parts` and place nodes with `instance` (`part`, `parameters` that may bind document
 parameters, `material`, `pattern` linear/radial). Reuse meshes with geometry `ref`, fold many boolean operands with
 `operands`, and shape faces with `extrude` + `select` (normal cone or box; scale < 1 with distance 0 insets).
+Finish surfaces with `unwrap` (seam-aware UV atlas), material `preset`s (listed by `modeling_catalog`), part material
+slots via instance `materials`, and a document `lod` chain (`levels` with decreasing `maxPixels`).
 ## Capture an imported model
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.

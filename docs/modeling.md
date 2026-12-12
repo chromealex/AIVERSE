@@ -136,12 +136,13 @@ Modifiers are applied in order in `geometry.modifiers`:
 | `solidify` | thickens a surface inward by `thickness` (0–10 m): inner copy with reversed winding plus rim faces on open edges |
 | `decimate` | quadric simplification (meshoptimizer): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
 | `extrude` | selection extrude / inset / pocket, see "Parts and instances" |
+| `unwrap` | seam-aware UV atlas (xatlas), see "Surface: UVs, materials and LOD" |
 | `remesh` | voxel remesh: closed input → mesh distance field (`dimension` 4–128) → even surface at `resolution` 8–256 over the bounds |
 
 Mesh operations (stage M2) weld by position first, so split UV and normal seams move together and stay closed.
 GPU twins: `GpuMeshOps.h` for `smooth` and for the per-vertex offsets of `displace` and `solidify` (catalog
-`modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance); `remesh` runs on the volume twins; `decimate` is
-`GPU-TWIN: exempt` (meshoptimizer, the same simplifier AutoLOD and STRATA use; weld and solidify rims are topology
+`modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance); `remesh` runs on the volume twins; `decimate` and `unwrap` are
+`GPU-TWIN: exempt` (meshoptimizer, the same simplifier AutoLOD and STRATA use, and xatlas, the light baker's; weld and solidify rims are topology
 construction).
 
 `uvAtlas` trades many seams and imperfect area utilization for predictable layout;
@@ -194,6 +195,23 @@ box `min`/`max`; omitted selects everything). Each connected selected region mov
 (or `direction`) and scales by `scale` about its centroid; walls close the border. `distance` 0 with `scale` < 1 is an
 inset; a negative distance makes a pocket. Selection extrude, like weld and solidify rims, is topology construction
 (`GPU-TWIN: exempt`, MeshOps.cpp).
+
+## Surface: UVs, materials and LOD (4.1.0, stage M4)
+
+- `unwrap` modifier: seam-aware UV atlas with xatlas (the light baker's copy). Charts follow the welded surface and are
+  packed into [0,1]² at `resolution` 64–8192 texels (default 1024) with `padding` 0–32 texels (default 4). Hard-edge
+  normals and all other corner attributes stay; only `uv` changes. Use it before texturing or baking; the older `uv`
+  projections and `uvAtlas` (one chart per triangle) remain for quick previews.
+- Material presets: a material with `"preset":"steel"` gets the preset's color, metallic, roughness (and transmission);
+  keys written next to it win. `modeling_catalog` lists `materialPresets` (steel, aluminium, copper, gold, chrome, plastic,
+  rubber, wood, concrete, ceramic, fabric, paint, glass).
+- Part material slots: part nodes name slot materials (for example `body`, `trim`); an instance maps them with
+  `"materials":{"body":"red","trim":"gold"}` and fills nodes without a material from `material`.
+- LOD chain: a document-level `"lod":{"levels":[{"ratio":0.5,"maxPixels":300},{"ratio":0.15,"maxPixels":80}]}` (1–4
+  levels; `maxPixels` must decrease; `error` defaults to 0.02 × level) decimates every visible, unskinned node into
+  coarser meshes that runtime LOD selection uses. A node opts out with `"lod":false`. GLB export writes them as
+  `extras.aiverseLods` (the loader's preferred key; the older `rtsLods` key is still read). `modeling_lod` keeps making
+  a separate simplified asset.
 
 ## Rig and animation
 
