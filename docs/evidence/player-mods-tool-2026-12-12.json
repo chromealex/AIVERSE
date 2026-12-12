@@ -1,0 +1,12 @@
+{
+  "sha": "7be5e19a72a39ba6a67cba31ae70d8c7d2dab0b1",
+  "argv": [
+    "env",
+    "AIVERSE_MODS_TEST_BIN=build/mods/aiverse_mods_tests",
+    "python3",
+    "tools/mods/test_aiverse_mod.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/player-mods-tool-2026-12-12.log.txt",
+  "sha256": "21d314427ab8c8ad8af338b28b7c6b5873b2320ad2339ea9add26f605e746ad0"
+}

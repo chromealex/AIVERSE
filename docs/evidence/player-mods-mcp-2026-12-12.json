@@ -1,0 +1,12 @@
+{
+  "sha": "7be5e19a72a39ba6a67cba31ae70d8c7d2dab0b1",
+  "argv": [
+    "python3",
+    "tests/mods_mcp.py",
+    "build/mods/aiversemcp",
+    "."
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/player-mods-mcp-2026-12-12.log.txt",
+  "sha256": "ca94435ff3097cb9d64781d72791f00f17337acc70ab73b319232f328d0b2adc"
+}
