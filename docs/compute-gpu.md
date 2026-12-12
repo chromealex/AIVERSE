@@ -327,14 +327,32 @@ in integers (float mantissa times 10^6, then a rounding shift), and `edgeVertice
 trilinear lattice sampler instead of the cave field. Edges with samples beyond +-2e7 um (20 lattice units, where the
 int32 crossing arithmetic would overflow) are flagged like ties, and `gpuVolumeMeshCompact` recomputes them and the
 ties with the CPU sampler. Same lattice: samples bit-identical; measured on lavapipe and llvmpipe the mesh is
-identical too (positions and normals 0 error). The check stays Tolerance because the GPU float trilinear may differ in
-the last bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
+identical too (positions and normals 0 error); on Metal positions are exact and normals within 1.35e-4. The check
+stays Tolerance (positions exact except ties, normals 5e-4) because the GPU float trilinear may differ in the last
+bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
 
 `libraries/include/aiverselib/modeling/GpuMeshOps.h` (`GpuMeshOps`), twins of `MeshOps.h` (catalog
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per
 dispatch on the welded CSR topology (neighbours summed in the CPU order), and displacement along welded normals (noise
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
+
+`libraries/include/aiverselib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
+picture): `raster` (catalog `modeling.view_raster`, Tolerance) draws the screen triangles of `renderView` one thread per
+pixel with the same bounds test, edge functions and depth rule as `rasterizeView` (nearest z, ties keep the lower
+index). Check: triangle ids differ on at most 0.5% of the covered pixels and only next to coverage edges, depth error
+1e-5; measured on lavapipe and llvmpipe: 0 differing pixels, depth error 0. `classify` and `compare` (catalog
+`modeling.silhouette_match`, BitExact) are integer only: picture pixel classification (alpha or squared RGB distance) and
+per model pixel class, atomic class counts and per-row / per-column extents, equal to `classifySilhouettePixel` /
+`compareMasks`. Mask cleanup, boundary tracing and simplification are exempt (`modeling.image_contour`: sequential
+flood fill and boundary chaining, once per request).
+
+`libraries/include/aiverselib/modeling/GpuOutline.h` (`GpuOutline`), twin of `outlineRingVertex` in `Outline.h` (3D
+text and logos, catalog `modeling.outline_extrude`, Tolerance `1e-6 + 1e-6 |p|` for positions, `1e-5` for normals): one
+thread per (profile ring, contour vertex) computes `point (1 - t) + target t` and the profile normals; full-bevel rings
+(t = 1) hit the shared target exactly on both sides, so collapsed corners weld. Measured on lavapipe and llvmpipe: 0.
+Font decoding, SVG parsing, curve flattening, nesting and ear clipping are exempt (`modeling.outline_triangulate`:
+sequential per contour, once per authoring edit).
 
 ## Terrain brushes
 

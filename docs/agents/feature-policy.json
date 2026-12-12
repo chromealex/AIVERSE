@@ -1474,6 +1474,16 @@
       "roadmap": {"system": "terraweave", "id": "terrain-editor"},
       "api_paths": ["engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", "engine/world/TerrainScatter.h", "engine/livepatch/TerrainPatch.h"]
     },
+    "modeling-from-image": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-from-image"},
+      "api_paths": ["libraries/include/aiverselib/modeling/ImageMatch.h", "libraries/include/aiverselib/modeling/GpuImageMatch.h"]
+    },
+    "modeling-text-logos": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-text-logos"},
+      "api_paths": ["libraries/include/aiverselib/modeling/Outline.h", "libraries/include/aiverselib/modeling/GpuOutline.h"]
+    },
     "modeling-packages": {
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "modeling-packages"},

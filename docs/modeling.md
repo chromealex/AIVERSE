@@ -96,17 +96,57 @@ internal parent links with prefixed IDs. Skinned copies require explicit skin re
 | `bevelBox` | `size`, `bevel`, `steps` (2–16) |
 | `sphere` | `radius`, `segments`, `rings` |
 | `cylinder`, `cone` | `radius`, `height`, `segments`, cylinder `topRadius` |
-| `lathe` | `profile:[[radius,y],...]`, `segments` |
-| `extrude` | simple `profile:[[x,y],...]`, `height` along Z |
-| `sweep` | simple `profile:[[x,y],...]`, `path:[[x,y,z],...]` |
+| `lathe` | `profile` curve of `[radius,y]` (open by default), `segments` (3–256), `angle` (degrees, default 360), `caps`, `smooth` |
+| `extrude` | `profile` curve (closed), `height` along Z |
+| `sweep` | `profile` 2D curve, `path` 3D curve, `twist` (degrees), `scale`, `up`, `caps`, `smooth` |
+| `loft` | `sections:[{profile, at, rotate, scale}]` (2–64), `samples`, `smooth`, `steps`, `caps`, `smoothNormals` |
 | `cable` | `anchors:[[x,y,z],...]`, `sag`, `radius`, `segments`, `sides`, `strands`, `spacing`, `bundleAxis`, `down`, `uvRepeat`, `caps`; see [cables](cables.md) |
 | `mesh` | `vertices:[[x,y,z],...]`, triangle `indices:[...]` |
 | `boolean` | `a`, `b` preceding node IDs; `operation:union|subtract|intersect` |
+| `text` | `text` (lines split by `\n`), `font` (`inter-semibold` default, `inter`, or a project `.ttf`/`.otf`/`.ttc` path), `size` (cap height, m), `letterSpacing`, `lineSpacing`, `align`, `tolerance` + extrusion keys; see "3D text and logos" |
+| `svg` | inline `svg` or project `file`, `width` or `height` (m) + extrusion keys |
+| `outline` | `contours:[[[x,y],...],...]` (nesting gives holes) + extrusion keys |
 
-Profiles support concavity and are triangulated with ear clipping. Holes and
-self-intersections are not supported. Lathe profiles are open radius/height paths;
-include points on the axis to close the ends. Sweep uses transported local frames;
-it does not automatically resolve self-intersection at sharp bends.
+Profiles and paths are curves (see "Curves" below); a plain point list is a polyline. Closed profiles support
+concavity and are triangulated with ear clipping. Holes and self-intersections are not supported
+(use `outline` for holes). Lathe profiles
+are open radius/height paths by default; include points on the axis to close the ends, or pass a closed curve
+(a ring revolves into a torus). Sweep uses transported local frames; it does not automatically resolve
+self-intersection at sharp bends.
+
+### Curves (4.1.0, stage M9)
+
+A curve is a point list (polyline) or an object with `type`:
+
+| type | Keys |
+|---|---|
+| `polyline` | `points`, `closed`, `round` (corner radius, arcs with `samples` steps) |
+| `catmullRom` | `points` (the curve passes through each), `closed`, `samples` per span (1–64, default 8); centripetal, no loops or cusps |
+| `bezier` | `points` = anchor, handle, handle, anchor, ... (3k+1 open, 3k closed), `samples` per segment (default 12) |
+| `circle` | `radius`, `samples` (default 32), `angle` (degrees; below 360 an open arc), `center` |
+| `rect` | `size:[w,h]`, `radius` (rounded corners), `samples` per corner, `center` |
+
+Every type takes `resample: N` (N points evenly spaced by arclength). Profiles are 2D, paths 3D (`circle` and
+`rect` paths lie in the XZ plane). A closed profile is made counter-clockwise. At most 4,096 path samples and 512
+profile samples. `modeling_curve {curve, dimensions: 2|3}` returns the sampled points, `closed` and `length`.
+
+- `sweep`: the profile's x and y follow the path's transported frame (`up:[x,y,z]` keeps the profile's +Y towards
+  `up` instead, e.g. roads and rails). `twist` turns the profile over the path length; `scale` is a number, `[start,
+  end]` or `[[sx,sy],[sx,sy]]`, linear in path length. A closed path (for example a `circle`) makes a ring without
+  caps and with a seamless join. An open profile (`closed: false`) makes a ribbon. `caps` (default true) closes the
+  ends of an open path.
+- `loft`: each section places its profile in its own plane: `at` (default `[0,0,index]`), `rotate` (degrees, XYZ;
+  the profile's +Z is its normal), `scale`. All profiles are resampled to `samples` points (default the largest
+  count) starting nearest +X of their centre, so a square can loft into a circle. With three or more sections and
+  `smooth` (default true) the surface passes through every section on Catmull-Rom curves with `steps` rings per span.
+- `lathe`: `angle` below 360 makes a partial revolution whose cut faces are capped (`caps`).
+- UVs run along the profile (0–1) and along the path in metres. `smooth` normals default to on when the profile or
+  path is a smooth curve type (`catmullRom`, `bezier`, `circle`, rounded `polyline`).
+
+GPU twin: none, by exemption (catalog `modeling.curves`): curves and the surfaces they drive are authoring-time
+construction from a bounded description, built once per document build and cached; the frame transport along a
+path is sequential. Bulk work on the result (smoothing, displacement, remeshing) runs through the twinned mesh
+operations.
 
 Boolean operands use their **local geometry**, including its modifiers. Node
 transforms are not applied to boolean operands; use a geometry `transform` for
@@ -268,6 +308,68 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   touching bounds, parts smaller than 0.2 % of the model, and a model bottom off y = 0. Library: `describeModel`.
 - Test `modeling_examples` runs every example script twice (same document), builds it and requires no describe
   warnings.
+
+## 3D text and logos (4.1.0)
+
+Geometry kinds `text`, `svg` and `outline` turn closed 2D outlines into a solid extruded along Z (centred on
+z = 0, front face towards +Z). Common extrusion keys: `depth` (m, default 0.05; 0 gives a flat double-sided sheet),
+`bevel` (m), `bevelProfile` `chamfer` (default) or `round`, `bevelSegments` (round, 1–16, default 3),
+`smoothAngle` (degrees, default 35: side edges sharper than this stay hard), `front`/`back` caps, and `anchor`
+`bottom` (default: lowest point at y = 0, centred in x), `baseline` (text as laid out) or `center`.
+
+- **Text**: glyph outlines from stb_truetype (TrueType quadratic and CFF cubic curves, kerning). Built-in fonts are
+  Inter SemiBold and Inter Regular (SIL OFL, `third_party/fonts/inter`), embedded in the library. A project font is a
+  project-relative path (no `..`, must stay inside the project). `size` is the cap height (the height of "H").
+  Missing glyphs are skipped with a warning naming the code point.
+- **SVG**: a small built-in reader: `path` (all commands incl. arcs), `rect` (with `rx`), `circle`, `ellipse`,
+  `polygon`, `polyline`, `g`, `transform` (matrix/translate/scale/rotate/skewX/skewY), `viewBox`. Filled shapes only:
+  `fill="none"`, strokes, text, images, `<use>`, gradients and CSS are skipped with warnings. The logo is scaled to
+  `width` or `height` (else 1 m tall), centred, flipped to Y up.
+- **Holes**: contours nest by even-odd containment (letter counters, a filled circle inside a star cuts a hole).
+  Regions are triangulated with hole bridging and ear clipping. Self-intersecting outlines are not supported.
+- **Bevel**: every contour is offset inward by mitered normals; runs of edges that would turn inside out (tight
+  curves, thin strokes) collapse to a point, and the caps are re-triangulated on the inset outline. When the strokes
+  are thinner than about twice the bevel the bevel is halved until the caps stay valid, with the warning "bevel
+  reduced from X to Y m". The bevel is clamped to half the depth.
+- `modeling_outline {geometry}` checks a spec before adding it: `size`, `regions`, `holes`, `points`, `triangles`,
+  the applied `bevel`, `warnings`, and the built-in `fonts`.
+- GPU twin: the per-vertex ring placement of the extrusion (`GpuOutline.h`, catalog `modeling.outline_extrude`,
+  Tolerance; lavapipe/llvmpipe give error 0). Outline parsing, nesting and triangulation are
+  `GPU-TWIN: exempt` (`modeling.outline_triangulate`): sequential, topology construction, run once per edit.
+- Examples: `examples/modeling/scripts/shop_sign.lua` (rounded lettering on a board),
+  `examples/modeling/scripts/logo_badge.lua` (inline SVG with a hole, chamfered).
+
+## Models from a picture (4.1.0)
+
+The agent builds the model with the usual parts and scripts, then compares it with the picture from the same view
+and fixes what differs. Agent workflow: `skills/visuals/aiverse-modeling/references/image-to-model.md`.
+
+- `modeling_reference {picture | picturePath, height?, samples?, tolerance?, mode?, background?, threshold?,
+  minArea?, keepLargest?, fillHoles?}` reads the picture's silhouette (transparent PNG, or a plain background found
+  from the border colour): bounding `box`, `aspect`, `fill`, a 10-band `widthProfile`, `notes`, a mask preview, ready
+  `outline` geometry (contours in metres scaled to `height`, for a flat cut-out or a front plate) and a `lathe`
+  geometry (profile around the mean vertical axis, flat bottom and top rims) for turned objects.
+- `modeling_view {name | document, parameters?, view, yaw?, pitch?, projection?, fov?, width?, height?, margin?,
+  outline?}` renders the model on the CPU (no window, no GPU needed): `front`/`back`/`left`/`right`/`top`/`bottom`
+  orthographic or `iso`/`custom` perspective; returns the PNG and `camera` (which world axis is screen right and up,
+  `metresPerPixel`). With `picture`/`picturePath` it also compares silhouettes: `match.iou`, `scale` along screen
+  right/up, per-band widths in metres (`bands`, default 10), `hints` sorted by importance ("1.20-1.40 m from the
+  bottom: picture is 18% wider ...") and an overlay PNG (red: only in the picture, blue: only in the model).
+  `fit` `height` (default), `width` or `stretch` says how the picture is scaled onto the model.
+- Studio: Modeling → Workbench → **Model from a picture** (load a picture, choose the view, Compare, Add extruded
+  silhouette or Add turned shape) and **3D text and logos** (text, font, size, depth, bevel, SVG file).
+- GPU twins (`GpuImageMatch.h`): view rasterization (`modeling.view_raster`, Tolerance: same coverage and triangle
+  ids, depth error 0 on lavapipe/llvmpipe) and silhouette classification + mask comparison
+  (`modeling.silhouette_match`, BitExact). Contour tracing, Douglas-Peucker and lathe sampling are
+  `GPU-TWIN: exempt` (`modeling.image_contour`): sequential boundary following, once per picture.
+- Limits: one object per picture, viewed straight from the side you name; perspective photos and busy backgrounds
+  need a cut-out (transparent PNG) or `mode:"color"` with `background`. The comparison checks outlines only, not
+  colours or inner detail. Example: `examples/modeling/reference/vase.png` → `examples/modeling/scripts/vase_from_picture.lua`
+  (front view IoU 0.989).
+- Library: `<aiverselib/modeling/ImageMatch.h>` (`renderView`, `extractSilhouette`, `matchSilhouettes`,
+  `silhouetteContours`, `latheProfile`), `<aiverselib/modeling/Outline.h>` (`textOutlines`, `svgOutlines`,
+  `extrudeOutlines`, `outlineGeometry`). Tests: `modeling_image_text`, `modeling_image_text_mcp`, GPU fixture in
+  `aiverse_compute_gpu_vulkan` / `aiverse_compute_gpu_gles`.
 
 ## Collisions and pre-fractured pieces (4.1.0, stage M8)
 
@@ -529,3 +631,4 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
 | M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |
 | M8 | Collision shapes for Box3D (`modeling_collision`) and pre-fractured pieces with bonds for FRACTURE (`modeling_fracture`). |
+| M9 | Curves: Catmull-Rom, Bezier, circles and rounded rectangles; sweep along a spline with twist, taper and closed paths, loft through sections, partial lathe (`modeling_curve`). |
