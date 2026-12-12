@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T09:58:47+00:00",
+ "generated": "2026-12-12T10:08:20+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -212,23 +212,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/notes-on-marks.png",
-     "caption": "Three marks, each with its own note"
+     "caption": "Three marks, each with its own note",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/phone-portrait.png",
-     "caption": "Phone layout: the frame on top, notes listed below"
+     "caption": "Phone layout: the frame on top, notes listed below",
+     "w": 430,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/live-camera.png",
-     "caption": "Live camera while paused: capture a new frame, go back or resume"
+     "caption": "Live camera while paused: capture a new frame, go back or resume",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/phone-button.png",
-     "caption": "The round translucent MARKUP button on a phone"
+     "caption": "The round translucent MARKUP button on a phone",
+     "w": 430,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/zoom.png",
-     "caption": "The frozen frame zoomed to 266 %, marks drawn on top"
+     "caption": "The frozen frame zoomed to 266 %, marks drawn on top",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -279,19 +289,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/soil-grass.jpg",
-     "caption": "Museum soil and grass close-up after the fixes (Metal)"
+     "caption": "Museum soil and grass close-up after the fixes (Metal)",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/blade-before.jpg",
-     "caption": "Before: a dark stepped polygon over lit blades"
+     "caption": "Before: a dark stepped polygon over lit blades",
+     "w": 796,
+     "h": 596
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/blade-after.jpg",
-     "caption": "After: blade shadows follow the blades"
+     "caption": "After: blade shadows follow the blades",
+     "w": 796,
+     "h": 596
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/gi-after.jpg",
-     "caption": "MACRO with dynamic GI and probes: soil keeps its colour and grain in shade"
+     "caption": "MACRO with dynamic GI and probes: soil keeps its colour and grain in shade",
+     "w": 956,
+     "h": 536
     }
    ],
    "links": [
@@ -692,15 +710,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-studio-preview-sessions/01-session-a.png",
-     "caption": "Session A: the map with the camera at 35°"
+     "caption": "Session A: the map with the camera at 35°",
+     "w": 512,
+     "h": 288
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-studio-preview-sessions/02-session-b.png",
-     "caption": "Session B: the same map with the camera at 145°, frame received independently"
+     "caption": "Session B: the same map with the camera at 145°, frame received independently",
+     "w": 512,
+     "h": 288
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-studio-preview-sessions/03-scene.jpg",
-     "caption": "The main Studio scene with the same camera as session A"
+     "caption": "The main Studio scene with the same camera as session A",
+     "w": 1920,
+     "h": 1080
     }
    ]
   },
@@ -727,19 +751,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/01-overview.jpg",
-     "caption": "Three sources on a test map: fire on the left, the fire and gas smoke hybrid in the middle, magic flame on the right"
+     "caption": "Three sources on a test map: fire on the left, the fire and gas smoke hybrid in the middle, magic flame on the right",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/02-fire.jpg",
-     "caption": "The fire preset: flame tongues and a smoke column, with no grid or atlas"
+     "caption": "The fire preset: flame tongues and a smoke column, with no grid or atlas",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/03-magic.jpg",
-     "caption": "Magic flame from the same system"
+     "caption": "Magic flame from the same system",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/04-hybrid.jpg",
-     "caption": "The hybrid up close: functional fire under a column of gas smoke"
+     "caption": "The hybrid up close: functional fire under a column of gas smoke",
+     "w": 1920,
+     "h": 1080
     }
    ]
   },
@@ -804,15 +836,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/01-legacy.jpg",
-     "caption": "The old detile: a grid of tiles shows on the gravel into the distance"
+     "caption": "The old detile: a grid of tiles shows on the gravel into the distance",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/02-stochastic.jpg",
-     "caption": "Stochastic tiling: the same gravel with no grid and nearly the same contrast"
+     "caption": "Stochastic tiling: the same gravel with no grid and nearly the same contrast",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/03-plain.jpg",
-     "caption": "For comparison: the tile with no detile at all"
+     "caption": "For comparison: the tile with no detile at all",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -838,11 +876,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/v1-visuals/v1-visuals-quarter.png",
-     "caption": "Braking: the suspended car's nose is down and its front-right wheel is on the kerb; a parked car stands beside it for comparison"
+     "caption": "Braking: the suspended car's nose is down and its front-right wheel is on the kerb; a parked car stands beside it for comparison",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/v1-visuals/v1-visuals-side.png",
-     "caption": "Side view of the same moment: the body pitches forward, the rear wheels hang in droop"
+     "caption": "Side view of the same moment: the body pitches forward, the rear wheels hang in droop",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -868,11 +910,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/01-start.jpg",
-     "caption": "Start of the match: four agents (red) in the left part of the map, the observer (blue) in the corner"
+     "caption": "Start of the match: four agents (red) in the left part of the map, the observer (blue) in the corner",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/02-arrived.jpg",
-     "caption": "45 seconds later: each agent has reached its own lane at the right edge of the map"
+     "caption": "45 seconds later: each agent has reached its own lane at the right edge of the map",
+     "w": 1600,
+     "h": 900
     }
    ]
   },
@@ -986,15 +1032,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png",
-     "caption": "Iris under neutral light"
+     "caption": "Iris under neutral light",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/ama.png",
-     "caption": "Ama under neutral light"
+     "caption": "Ama under neutral light",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/luca.png",
-     "caption": "Luca under neutral light"
+     "caption": "Luca under neutral light",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1036,15 +1088,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png",
-     "caption": "Iris under neutral light"
+     "caption": "Iris under neutral light",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png",
-     "caption": "Ama under neutral light"
+     "caption": "Ama under neutral light",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png",
-     "caption": "Luca under neutral light"
+     "caption": "Luca under neutral light",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1071,19 +1129,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-before.png",
-     "caption": "Iris before the update"
+     "caption": "Iris before the update",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-after.png",
-     "caption": "Iris after the update"
+     "caption": "Iris after the update",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-before.png",
-     "caption": "Ama before the update"
+     "caption": "Ama before the update",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-after.png",
-     "caption": "Ama after the update"
+     "caption": "Ama after the update",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1110,27 +1176,39 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ama_clay.png",
-     "caption": "Ama"
+     "caption": "Ama",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png",
-     "caption": "Equal parts Ama and Iris"
+     "caption": "Equal parts Ama and Iris",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/iris_clay.png",
-     "caption": "Iris"
+     "caption": "Iris",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png",
-     "caption": "Ren"
+     "caption": "Ren",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png",
-     "caption": "Luca"
+     "caption": "Luca",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/kofi_clay.png",
-     "caption": "Kofi"
+     "caption": "Kofi",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1157,19 +1235,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_torso.png",
-     "caption": "Iris and shoulder fit"
+     "caption": "Iris and shoulder fit",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_face.png",
-     "caption": "Highlights along the waves"
+     "caption": "Highlights along the waves",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/luca_short_face.png",
-     "caption": "Luca and the short hairline"
+     "caption": "Luca and the short hairline",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/yuna_long_walk.png",
-     "caption": "Yuna walking"
+     "caption": "Yuna walking",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1198,23 +1284,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png",
-     "caption": "Iris with waves"
+     "caption": "Iris with waves",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png",
-     "caption": "Ama with curls"
+     "caption": "Ama with curls",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png",
-     "caption": "Luca with short hair"
+     "caption": "Luca with short hair",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png",
-     "caption": "Iris with a bob"
+     "caption": "Iris with a bob",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png",
-     "caption": "Yuna with long hair"
+     "caption": "Yuna with long hair",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1246,31 +1342,45 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/iris.png",
-     "caption": "Iris smiling"
+     "caption": "Iris smiling",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/ama.png",
-     "caption": "Ama smiling in three-quarter view"
+     "caption": "Ama smiling in three-quarter view",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
-     "caption": "Luca in profile"
+     "caption": "Luca in profile",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-0.png",
-     "caption": "Neutral"
+     "caption": "Neutral",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-2.png",
-     "caption": "Smile onset"
+     "caption": "Smile onset",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png",
-     "caption": "Smile"
+     "caption": "Smile",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-20.png",
-     "caption": "Return to neutral"
+     "caption": "Return to neutral",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1298,15 +1408,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png",
-     "caption": "Iris under neutral light"
+     "caption": "Iris under neutral light",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png",
-     "caption": "Ama under neutral light"
+     "caption": "Ama under neutral light",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png",
-     "caption": "Luca under neutral light"
+     "caption": "Luca under neutral light",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1333,15 +1449,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/iris_waves_face.png",
-     "caption": "Iris with wavy hair"
+     "caption": "Iris with wavy hair",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/ama_curls_torso.png",
-     "caption": "Ama in a casual outfit"
+     "caption": "Ama in a casual outfit",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/ren_bare_portrait.png",
-     "caption": "Ren smiling in portrait pose"
+     "caption": "Ren smiling in portrait pose",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1362,11 +1484,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-model-folder/history-2.png",
-     "caption": "Before undo, Pack is inside B."
+     "caption": "Before undo, Pack is inside B.",
+     "w": 1280,
+     "h": 800
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
-     "caption": "After undo, Pack is back at the root and both changes can be redone."
+     "caption": "After undo, Pack is back at the root and both changes can be redone.",
+     "w": 1280,
+     "h": 800
     }
    ]
   },
@@ -1383,7 +1509,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-forma/stand.png",
-     "caption": "Base with a cutout and a copper post in AIVERSE Model Viewer."
+     "caption": "Base with a cutout and a copper post in AIVERSE Model Viewer.",
+     "w": 512,
+     "h": 512
     }
    ],
    "verified": "The CPU Model Viewer rendered the model on macOS. A material edit persisted after reopening the source in the browser-based Studio panel.",
@@ -1417,11 +1545,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-planets-swell/wave-90.jpg",
-     "caption": "The buoy a quarter of the way through the cycle."
+     "caption": "The buoy a quarter of the way through the cycle.",
+     "w": 1120,
+     "h": 810
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-planets-swell/wave-270.jpg",
-     "caption": "The buoy three seconds later."
+     "caption": "The buoy three seconds later.",
+     "w": 1120,
+     "h": 810
     }
    ]
   },
@@ -1449,19 +1581,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/route.png",
-     "caption": "An accessible route to the lift."
+     "caption": "An accessible route to the lift.",
+     "w": 1320,
+     "h": 786
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/flow.png",
-     "caption": "Waiting queue and room occupancy."
+     "caption": "Waiting queue and room occupancy.",
+     "w": 1320,
+     "h": 884
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/compare.png",
-     "caption": "A comparison of ten layouts."
+     "caption": "A comparison of ten layouts.",
+     "w": 1320,
+     "h": 884
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/capture.png",
-     "caption": "Projected joints on a synthetic frame."
+     "caption": "Projected joints on a synthetic frame.",
+     "w": 1320,
+     "h": 828
     }
    ]
   },
@@ -1491,15 +1631,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-0.jpg",
-     "caption": "The cabin waits on the first floor with the lower doors open."
+     "caption": "The cabin waits on the first floor with the lower doors open.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-62.jpg",
-     "caption": "Both sets of doors are closed while the cabin moves."
+     "caption": "Both sets of doors are closed while the cabin moves.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-135.jpg",
-     "caption": "The upper doors open on the second floor."
+     "caption": "The upper doors open on the second floor.",
+     "w": 512,
+     "h": 512
     }
    ]
   },
@@ -1544,23 +1690,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/source.png",
-     "caption": "Original material"
+     "caption": "Original material",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/natural.png",
-     "caption": "Natural finish"
+     "caption": "Natural finish",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/matte.png",
-     "caption": "Matte finish with deeper pigmentation"
+     "caption": "Matte finish with deeper pigmentation",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/freckles.png",
-     "caption": "Freckles, pattern 173"
+     "caption": "Freckles, pattern 173",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/radiant.png",
-     "caption": "Radiant finish"
+     "caption": "Radiant finish",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1587,27 +1743,39 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/front.png",
-     "caption": "Original face"
+     "caption": "Original face",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/edited.png",
-     "caption": "Reloaded preset"
+     "caption": "Reloaded preset",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/side.png",
-     "caption": "Original profile"
+     "caption": "Original profile",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/profile.png",
-     "caption": "Edited profile"
+     "caption": "Edited profile",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/torso.png",
-     "caption": "Original silhouette"
+     "caption": "Original silhouette",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/body.png",
-     "caption": "Adjusted proportions"
+     "caption": "Adjusted proportions",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1634,27 +1802,39 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/manual.png",
-     "caption": "Original 75.18% gray setting on the updated material."
+     "caption": "Original 75.18% gray setting on the updated material.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/age34.png",
-     "caption": "Age 34 variation."
+     "caption": "Age 34 variation.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/age70.png",
-     "caption": "Age 70 variation with the same face geometry."
+     "caption": "Age 70 variation with the same face geometry.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/side.png",
-     "caption": "Side lighting."
+     "caption": "Side lighting.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/profile.png",
-     "caption": "Profile with automatic LOD disabled."
+     "caption": "Profile with automatic LOD disabled.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/smile.png",
-     "caption": "Expression preview."
+     "caption": "Expression preview.",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1681,11 +1861,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-rehab/compare.png",
-     "caption": "Identical poses at half speed."
+     "caption": "Identical poses at half speed.",
+     "w": 1320,
+     "h": 753
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-rehab/exercise.png",
-     "caption": "Exercise sequence editor."
+     "caption": "Exercise sequence editor.",
+     "w": 1320,
+     "h": 884
     }
    ]
   },
@@ -1713,15 +1897,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
-     "caption": "The opening exchange."
+     "caption": "The opening exchange.",
+     "w": 1320,
+     "h": 625
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/graph.png",
-     "caption": "Interview branches in the editor."
+     "caption": "Interview branches in the editor.",
+     "w": 1320,
+     "h": 828
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/map.png",
-     "caption": "An illustrative signal arrives at tick 31."
+     "caption": "An illustrative signal arrives at tick 31.",
+     "w": 1320,
+     "h": 828
     }
    ]
   },
@@ -1748,7 +1938,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png",
-     "caption": "Arm elevation, frame 40. Adapted from BodyParts3D © The Database Center for Life Science, CC BY 4.0."
+     "caption": "Arm elevation, frame 40. Adapted from BodyParts3D © The Database Center for Life Science, CC BY 4.0.",
+     "w": 600,
+     "h": 600
     }
    ]
   },
@@ -1775,23 +1967,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
-     "caption": "Cutaway view of the chest and abdomen."
+     "caption": "Cutaway view of the chest and abdomen.",
+     "w": 1348,
+     "h": 872
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
-     "caption": "Close view of the internal organs."
+     "caption": "Close view of the internal organs.",
+     "w": 1348,
+     "h": 872
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
-     "caption": "VITAL channels at 1500 ms."
+     "caption": "VITAL channels at 1500 ms.",
+     "w": 1348,
+     "h": 894
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
-     "caption": "Heart and coronary branches during the first lesson step."
+     "caption": "Heart and coronary branches during the first lesson step.",
+     "w": 1348,
+     "h": 862
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png",
-     "caption": "The atlas in a 300 px dock."
+     "caption": "The atlas in a 300 px dock.",
+     "w": 300,
+     "h": 958
     }
    ]
   },
@@ -1811,19 +2013,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
-     "caption": "Curved olive tips above a dark cushion"
+     "caption": "Curved olive tips above a dark cushion",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
-     "caption": "Creeping islands along a bark groove"
+     "caption": "Creeping islands along a bark groove",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
-     "caption": "Young turf with sunlit tips"
+     "caption": "Young turf with sunlit tips",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg",
-     "caption": "All three forms on the same side of the oak"
+     "caption": "All three forms on the same side of the oak",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": []
@@ -1853,7 +2063,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg",
-     "caption": "Side veins of a backlit oak leaf."
+     "caption": "Side veins of a backlit oak leaf.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/macro.mp4",
@@ -1861,11 +2073,15 @@
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/bark.jpg",
-     "caption": "A close view of the oak bark in the atrium."
+     "caption": "A close view of the oak bark in the atrium.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-bc85d5b93a00.jpg",
-     "caption": "The tree at the centre of the spiral ramp."
+     "caption": "The tree at the centre of the spiral ramp.",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -1895,15 +2111,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/narrow.jpg",
-     "caption": "Animation controls in a narrow browser window."
+     "caption": "Animation controls in a narrow browser window.",
+     "w": 375,
+     "h": 690
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/metal.jpg",
-     "caption": "Crystal in the game interface on Metal."
+     "caption": "Crystal in the game interface on Metal.",
+     "w": 512,
+     "h": 384
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/web.png",
-     "caption": "The same model later in the animation on WebGL 2."
+     "caption": "The same model later in the animation on WebGL 2.",
+     "w": 512,
+     "h": 384
     }
    ]
   },
@@ -1930,11 +2152,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-timeline/timeline.png",
-     "caption": "Comparison at tick 20."
+     "caption": "Comparison at tick 20.",
+     "w": 1228,
+     "h": 722
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-timeline/timeline-narrow.png",
-     "caption": "Journal in a 300 px panel."
+     "caption": "Journal in a 300 px panel.",
+     "w": 300,
+     "h": 884
     }
    ]
   },
@@ -1962,11 +2188,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-time-series/series.png",
-     "caption": "At 0.5 s, height is 13 mm and interpolated speed is 5 mm/s."
+     "caption": "At 0.5 s, height is 13 mm and interpolated speed is 5 mm/s.",
+     "w": 900,
+     "h": 740
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-time-series/dock.png",
-     "caption": "The same channels in a 240-pixel dock."
+     "caption": "The same channels in a 240-pixel dock.",
+     "w": 240,
+     "h": 813
     }
    ]
   },
@@ -1993,19 +2223,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
-     "caption": "Three slices and a GPU projection."
+     "caption": "Three slices and a GPU projection.",
+     "w": 1348,
+     "h": 902
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
-     "caption": "A 257-voxel mask."
+     "caption": "A 257-voxel mask.",
+     "w": 1348,
+     "h": 902
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
-     "caption": "Change map and CSV report."
+     "caption": "Change map and CSV report.",
+     "w": 1348,
+     "h": 902
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png",
-     "caption": "A 300 px wide panel."
+     "caption": "A 300 px wide panel.",
+     "w": 300,
+     "h": 958
     }
    ]
   },
@@ -2032,7 +2270,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-soft-body/sample.png",
-     "caption": "Demo load on a 384-tetrahedron sample."
+     "caption": "Demo load on a 384-tetrahedron sample.",
+     "w": 1320,
+     "h": 875
     }
    ]
   },
@@ -2059,15 +2299,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
-     "caption": "A dimension line on the inner part."
+     "caption": "A dimension line on the inner part.",
+     "w": 1130,
+     "h": 1030
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
-     "caption": "One second later the plane cuts through the block."
+     "caption": "One second later the plane cuts through the block.",
+     "w": 1130,
+     "h": 1030
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png",
-     "caption": "An isolated part and a new measurement in a narrow dock."
+     "caption": "An isolated part and a new measurement in a narrow dock.",
+     "w": 300,
+     "h": 1030
     }
    ]
   },
@@ -2094,15 +2340,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
-     "caption": "The plane at 90 mm."
+     "caption": "The plane at 90 mm.",
+     "w": 1030,
+     "h": 782
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
-     "caption": "Missing speed at two seconds."
+     "caption": "Missing speed at two seconds.",
+     "w": 998,
+     "h": 511
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
-     "caption": "Controls below the model in a 300 px dock."
+     "caption": "Controls below the model in a 300 px dock.",
+     "w": 300,
+     "h": 782
     }
    ]
   },
@@ -2122,11 +2374,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
-     "caption": "Two pyramids and the ground in realtime lighting"
+     "caption": "Two pyramids and the ground in realtime lighting",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
-     "caption": "Baked blue skylight on the ground and both models"
+     "caption": "Baked blue skylight on the ground and both models",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2151,15 +2407,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/placement.jpg",
-     "caption": "Green cells mark an available site to the left of the town hall in Valley on Mac."
+     "caption": "Green cells mark an available site to the left of the town hall in Valley on Mac.",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/cold-water.jpg",
-     "caption": "Red cells show where the pond prevents construction."
+     "caption": "Red cells show where the pond prevents construction.",
+     "w": 1024,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/repeat-built.jpg",
-     "caption": "The builder starts a workshop on the six selected cells."
+     "caption": "The builder starts a workshop on the six selected cells.",
+     "w": 1024,
+     "h": 640
     }
    ],
    "links": [
@@ -2199,11 +2461,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png",
-     "caption": "Downloading Medical SDK from GitHub Releases."
+     "caption": "Downloading Medical SDK from GitHub Releases.",
+     "w": 440,
+     "h": 498
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager-installed.png",
-     "caption": "Restart Studio to load the installed version."
+     "caption": "Restart Studio to load the installed version.",
+     "w": 440,
+     "h": 560
     }
    ]
   },
@@ -2230,11 +2496,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png",
-     "caption": "Atlas cutaway. BodyParts3D © The Database Center for Life Science, CC BY 4.0."
+     "caption": "Atlas cutaway. BodyParts3D © The Database Center for Life Science, CC BY 4.0.",
+     "w": 1200,
+     "h": 1200
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
-     "caption": "Modeling in the base Studio installation."
+     "caption": "Modeling in the base Studio installation.",
+     "w": 1200,
+     "h": 392
     }
    ]
   },
@@ -2263,11 +2533,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/title.png",
-     "caption": "The complete engine credit."
+     "caption": "The complete engine credit.",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/assembly.png",
-     "caption": "The first letters appear."
+     "caption": "The first letters appear.",
+     "w": 960,
+     "h": 540
     }
    ]
   },
@@ -2288,11 +2562,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/geometry-clipmap-web/initial.jpg",
-     "caption": "Four rings around the world origin."
+     "caption": "Four rings around the world origin.",
+     "w": 922,
+     "h": 577
     },
     {
      "src": "../media/docs/evidence/geometry-clipmap-web/moved.jpg",
-     "caption": "The same heightfield with the observer 9.5 m east and 6.25 m south."
+     "caption": "The same heightfield with the observer 9.5 m east and 6.25 m south.",
+     "w": 922,
+     "h": 577
     }
    ],
    "links": [
@@ -2319,15 +2597,21 @@
    "media": [
     {
      "src": "../media/docs/evidence/arbor-bark-specimens/moss-overview.png",
-     "caption": "A moss cushion on an apple branch."
+     "caption": "A moss cushion on an apple branch.",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/evidence/arbor-bark-specimens/moss-macro.png",
-     "caption": "Close view of moss stems and leaves."
+     "caption": "Close view of moss stems and leaves.",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/evidence/arbor-bark-specimens/vine-overview.png",
-     "caption": "A honeysuckle shoot against the bark."
+     "caption": "A honeysuckle shoot against the bark.",
+     "w": 960,
+     "h": 540
     }
    ],
    "links": [
@@ -2384,7 +2668,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-material-guide/spruce-scale.jpg",
-     "caption": "A spruce cone scale in a 4 mm field of view. The height map defines the longitudinal ridges."
+     "caption": "A spruce cone scale in a 4 mm field of view. The height map defines the longitudinal ridges.",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -2413,39 +2699,57 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/trail.jpg",
-     "caption": "Shallow furrows cross a quartz path through the grass."
+     "caption": "Shallow furrows cross a quartz path through the grass.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/quartz.jpg",
-     "caption": "At close range each visible quartz grain has lit and shaded facets."
+     "caption": "At close range each visible quartz grain has lit and shaded facets.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/soil.jpg",
-     "caption": "Quartz gives way to soil aggregates at the edge of the path."
+     "caption": "Quartz gives way to soil aggregates at the edge of the path.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg",
-     "caption": "Sunlight passing through a grass blade reveals differences between its edge and centre."
+     "caption": "Sunlight passing through a grass blade reveals differences between its edge and centre.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce.jpg",
-     "caption": "A spruce cone attached to its shoot, seen at ordinary scale."
+     "caption": "A spruce cone attached to its shoot, seen at ordinary scale.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce-scale.jpg",
-     "caption": "A 4 mm view of a spruce scale. Its height map raises the longitudinal ridges."
+     "caption": "A 4 mm view of a spruce scale. Its height map raises the longitudinal ridges.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/pine-scale.jpg",
-     "caption": "Procedural surface detail on a pine cone scale at the same macro tier."
+     "caption": "Procedural surface detail on a pine cone scale at the same macro tier.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/fir-scale.jpg",
-     "caption": "Fir scale surface. The native fir and spruce cones also have distinct silhouettes."
+     "caption": "Fir scale surface. The native fir and spruce cones also have distinct silhouettes.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/larch-scale.jpg",
-     "caption": "A larch cone scale at close range."
+     "caption": "A larch cone scale at close range.",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -2488,15 +2792,21 @@
    "media": [
     {
      "src": "../media/docs/evidence/night-sky/metal-night-crescent.jpg",
-     "caption": "A young crescent above the horizon."
+     "caption": "A young crescent above the horizon.",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/evidence/night-sky/metal-night-clouds.jpg",
-     "caption": "Moonlight behind volumetric clouds."
+     "caption": "Moonlight behind volumetric clouds.",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/evidence/night-sky/milkyway-zenith.jpg",
-     "caption": "The Milky Way near the zenith."
+     "caption": "The Milky Way near the zenith.",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -2528,15 +2838,21 @@
    "media": [
     {
      "src": "../media/docs/evidence/museum-final-20261202/wall-and-rail-lit.jpg",
-     "caption": "Light on the wall and kerb beside Hall 2."
+     "caption": "Light on the wall and kerb beside Hall 2.",
+     "w": 1440,
+     "h": 810
     },
     {
      "src": "../media/docs/evidence/museum-final-20261202/range-after.jpg",
-     "caption": "Ceiling strips and wall lights illuminate the figures and plinths in Hall 6."
+     "caption": "Ceiling strips and wall lights illuminate the figures and plinths in Hall 6.",
+     "w": 1440,
+     "h": 810
     },
     {
      "src": "../media/docs/evidence/museum-final-20261202/rack-returned.jpg",
-     "caption": "The counter after returning the item in walk mode."
+     "caption": "The counter after returning the item in walk mode.",
+     "w": 800,
+     "h": 450
     }
    ],
    "links": []
@@ -2584,11 +2900,15 @@
     },
     {
      "src": "../media/docs/evidence/macro-sand-grass-20261202/close-grass-shadow.png",
-     "caption": "Thin-leaf shadows before and after correction."
+     "caption": "Thin-leaf shadows before and after correction.",
+     "w": 1700,
+     "h": 1178
     },
     {
      "src": "../media/docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
-     "caption": "Native grass view against the physical sun."
+     "caption": "Native grass view against the physical sun.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": []
@@ -2612,23 +2932,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hotel-renaissance.png",
-     "caption": "Hotel: diagrid glazing, curved white ribbons, and evening window lighting"
+     "caption": "Hotel: diagrid glazing, curved white ribbons, and evening window lighting",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/police-station.png",
-     "caption": "Police station: L-shaped plan, parapet facade sign, and glass elevator shaft"
+     "caption": "Police station: L-shaped plan, parapet facade sign, and glass elevator shaft",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hospital-clinic.png",
-     "caption": "Hospital: U-courtyard massing, structural facade, and sub-grade foundation"
+     "caption": "Hospital: U-courtyard massing, structural facade, and sub-grade foundation",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/watchtower-octagonal.png",
-     "caption": "Octagonal stone watchtower with internal spiral stairs and continuous parapet"
+     "caption": "Octagonal stone watchtower with internal spiral stairs and continuous parapet",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/bascule-bridge-open65.png",
-     "caption": "Movable bascule drawbridge (65% open) with piers, cutwaters, and street lamps"
+     "caption": "Movable bascule drawbridge (65% open) with piers, cutwaters, and street lamps",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -2655,11 +2985,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-studio-materials-20261127/weighted.png",
-     "caption": "Material after saving the alpha-weighted mode."
+     "caption": "Material after saving the alpha-weighted mode.",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/evidence/issues-studio-materials-20261127/unweighted.png",
-     "caption": "The same material after saving the unweighted mode."
+     "caption": "The same material after saving the unweighted mode.",
+     "w": 1440,
+     "h": 900
     }
    ],
    "links": [
@@ -2686,7 +3020,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-selection-voices-web-20261127/selected.png",
-     "caption": "WebGL: selected object with authored voices."
+     "caption": "WebGL: selected object with authored voices.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2717,11 +3053,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-projectile-segments-web-20261127/ricochet.png",
-     "caption": "WebGL: continuation after ricochet."
+     "caption": "WebGL: continuation after ricochet.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/issues-projectile-segments-web-20261127/split.png",
-     "caption": "WebGL: split projectiles with trails."
+     "caption": "WebGL: split projectiles with trails.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2755,11 +3095,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-material-effects-web-20261127/models.png",
-     "caption": "Left to right: alpha, alpha-weighted additive, unweighted additive."
+     "caption": "Left to right: alpha, alpha-weighted additive, unweighted additive.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/issues-material-effects-web-20261127/particles.png",
-     "caption": "Linear addition on the left; display-space addition on the right."
+     "caption": "Linear addition on the left; display-space addition on the right.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2790,7 +3134,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png",
-     "caption": "Fitted card boundary and original and selected areas"
+     "caption": "Fitted card boundary and original and selected areas",
+     "w": 480,
+     "h": 741
     }
    ]
   },
@@ -2811,11 +3157,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-client-controls-web-20261127/selected.png",
-     "caption": "Scout selected with F6: separate portrait, Move and the minimap background."
+     "caption": "Scout selected with F6: separate portrait, Move and the minimap background.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/issues-client-controls-web-20261127/tower.png",
-     "caption": "Tower selected through view.select: passive ability, Sell, Attack and Stop."
+     "caption": "Tower selected through view.select: passive ability, Sell, Attack and Stop.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2854,11 +3204,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-world-building-caverns-web/building.png",
-     "caption": "A 28-metre-wide residence in the modern style"
+     "caption": "A 28-metre-wide residence in the modern style",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-world-building-caverns-web/cave.png",
-     "caption": "The cavity after a spherical fill stamp reshapes its wall"
+     "caption": "The cavity after a spherical fill stamp reshapes its wall",
+     "w": 1280,
+     "h": 720
     }
    ],
    "status": "in-progress"
@@ -2878,11 +3232,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-texture-graph-gpu/pbr-preview.png",
-     "caption": "Material on a lit sphere, native 256 × 256 capture."
+     "caption": "Material on a lit sphere, native 256 × 256 capture.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-texture-graph-gpu/texture-preview.png",
-     "caption": "Color output of the same graph at 128 × 128."
+     "caption": "Color output of the same graph at 128 × 128.",
+     "w": 128,
+     "h": 128
     }
    ],
    "links": [],
@@ -2905,15 +3263,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-meadow-light/lit-mid.jpg",
-     "caption": "Dense meadow in daylight"
+     "caption": "Dense meadow in daylight",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-meadow-light/lit-close.jpg",
-     "caption": "Short leaves and shadows at the base of the grass tufts"
+     "caption": "Short leaves and shadows at the base of the grass tufts",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-meadow-light/lit-low-sun.jpg",
-     "caption": "The same meadow under a low sun"
+     "caption": "The same meadow under a low sun",
+     "w": 1600,
+     "h": 900
     }
    ]
   },
@@ -2933,7 +3297,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-fallen-arbor/01.png",
-     "caption": "The trunk and branches rest on Terra. The orange line marks the collision capsule."
+     "caption": "The trunk and branches rest on Terra. The orange line marks the collision capsule.",
+     "w": 854,
+     "h": 532
     }
    ],
    "links": []
@@ -2955,7 +3321,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-world-scene/world-scene-inspector.png",
-     "caption": "Harbor terminal in a detached Inspector"
+     "caption": "Harbor terminal in a detached Inspector",
+     "w": 450,
+     "h": 500
     }
    ]
   },
@@ -2976,11 +3344,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-workspace-redesign/01.png",
-     "caption": "Terrain settings beside the Survivors scene"
+     "caption": "Terrain settings beside the Survivors scene",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-workspace-redesign/02.png",
-     "caption": "Finding Terrain in the Studio window list"
+     "caption": "Finding Terrain in the Studio window list",
+     "w": 1440,
+     "h": 900
     }
    ],
    "links": []
@@ -3002,7 +3374,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-type-blocks/type-properties.png",
-     "caption": "Scout type properties"
+     "caption": "Scout type properties",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3023,7 +3397,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-shader-outputs/shader-outputs.png",
-     "caption": "Node driving color and emission"
+     "caption": "Node driving color and emission",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3044,7 +3420,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-shader-draft-apply/shader-apply.png",
-     "caption": "The sea_glass material"
+     "caption": "The sea_glass material",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3065,7 +3443,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-scene-handles/oriented-scene.png",
-     "caption": "Collider after editing in Scene"
+     "caption": "Collider after editing in Scene",
+     "w": 1440,
+     "h": 900
     }
    ]
   },
@@ -3086,11 +3466,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-scene-area/scene-area-drag.png",
-     "caption": "Area outline while dragging"
+     "caption": "Area outline while dragging",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-scene-area/scene-area-inspector.png",
-     "caption": "Saved area in Inspector"
+     "caption": "Saved area in Inspector",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3112,7 +3496,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-region-inspector/region-inspector.png",
-     "caption": "Harbor ridge territory in a detached Inspector"
+     "caption": "Harbor ridge territory in a detached Inspector",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3133,7 +3519,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-region-brush/map-regions.png",
-     "caption": "Region K with a four-cell radius"
+     "caption": "Region K with a four-cell radius",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3154,7 +3542,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-region-borders/scene-regions.png",
-     "caption": "Outlines of adjacent territories"
+     "caption": "Outlines of adjacent territories",
+     "w": 1440,
+     "h": 900
     }
    ]
   },
@@ -3177,19 +3567,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-inspector.png",
-     "caption": "Harbor scouts player in the macOS Inspector"
+     "caption": "Harbor scouts player in the macOS Inspector",
+     "w": 500,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-start.png",
-     "caption": "Picked start on a grid map"
+     "caption": "Picked start on a grid map",
+     "w": 500,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-planet.png",
-     "caption": "Starting position on a planet face"
+     "caption": "Starting position on a planet face",
+     "w": 500,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-start-scene.png",
-     "caption": "The planet surface before picking the start"
+     "caption": "The planet surface before picking the start",
+     "w": 1440,
+     "h": 900
     }
    ]
   },
@@ -3210,7 +3608,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-oriented-collider/oriented-collider.png",
-     "caption": "Oriented collider Inspector"
+     "caption": "Oriented collider Inspector",
+     "w": 450,
+     "h": 660
     }
    ]
   },
@@ -3231,11 +3631,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-multiplayer/multiplayer-panel.png",
-     "caption": "Multiplayer controls"
+     "caption": "Multiplayer controls",
+     "w": 520,
+     "h": 530
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-multiplayer/multiplayer-client.png",
-     "caption": "Joined game window"
+     "caption": "Joined game window",
+     "w": 1280,
+     "h": 748
     }
    ]
   },
@@ -3256,7 +3660,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-movement-body/movement-rules.png",
-     "caption": "Mass from body radius"
+     "caption": "Mass from body radius",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3277,15 +3683,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-shader/map-shader.png",
-     "caption": "Post-effect override for harbor.json"
+     "caption": "Post-effect override for harbor.json",
+     "w": 1050,
+     "h": 730
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-shader/map-shader-runtime-before.png",
-     "caption": "First map in game"
+     "caption": "First map in game",
+     "w": 900,
+     "h": 600
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-shader/map-shader-runtime-after.png",
-     "caption": "Second map with the test color"
+     "caption": "Second map with the test color",
+     "w": 900,
+     "h": 600
     }
    ]
   },
@@ -3307,7 +3719,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-inspector/map-inspector.png",
-     "caption": "The Inspector shows training map properties and validation results"
+     "caption": "The Inspector shows training map properties and validation results",
+     "w": 460,
+     "h": 620
     }
    ]
   },
@@ -3328,7 +3742,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-areas/map-areas.png",
-     "caption": "Area bounds in a detached macOS Inspector"
+     "caption": "Area bounds in a detached macOS Inspector",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3351,31 +3767,45 @@
    "media": [
     {
      "src": "../media/docs/evidence/studio-actor-g1/world-explorer-final.png",
-     "caption": "World Explorer at tick 123. Two cells each contain one live entity."
+     "caption": "World Explorer at tick 123. Two cells each contain one live entity.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/runtime.png",
-     "caption": "A selected entity and its editable fields in Runtime."
+     "caption": "A selected entity and its editable fields in Runtime.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/simulation_profiler.png",
-     "caption": "Eight tick timings and the contribution from individual systems."
+     "caption": "Eight tick timings and the contribution from individual systems.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/game.png",
-     "caption": "The change review panel alongside the running map."
+     "caption": "The change review panel alongside the running map.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/feature_readiness.png",
-     "caption": "Delivery checks for registered features in Feature Readiness."
+     "caption": "Delivery checks for registered features in Feature Readiness.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-building-budget/roads.png",
-     "caption": "For 200,000 entities with a cap of 1,000 visits per tick, a full cycle takes 200 ticks against a target of 120."
+     "caption": "For 200,000 entities with a cap of 1,000 visits per tick, a full cycle takes 200 ticks against a target of 120.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-graph-647255066/stale-edit.png",
-     "caption": "Shader Graph reports an external file change and keeps the draft open."
+     "caption": "Shader Graph reports an external file change and keeps the draft open.",
+     "w": 940,
+     "h": 710
     }
    ],
    "links": [
@@ -3405,19 +3835,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-hierarchy-groups/hierarchy-builtins.png",
-     "caption": "The same oak selected in two component groups"
+     "caption": "The same oak selected in two component groups",
+     "w": 520,
+     "h": 660
     },
     {
      "src": "../media/docs/evidence/studio-project-catalog/hierarchy-live-groups.png",
-     "caption": "Live entities in the Scouts group"
+     "caption": "Live entities in the Scouts group",
+     "w": 420,
+     "h": 520
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-hierarchy-groups/hierarchy-nesting.png",
-     "caption": "The second summoned companion selected under Scout"
+     "caption": "The second summoned companion selected under Scout",
+     "w": 420,
+     "h": 520
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-hierarchy-groups/hierarchy-edit-preview.png",
-     "caption": "Two preview entities beneath the scout before Play"
+     "caption": "Two preview entities beneath the scout before Play",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3436,11 +3874,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-graph-visuals/01.png",
-     "caption": "The sg_brass cards show the operation, constant value and tint swatch."
+     "caption": "The sg_brass cards show the operation, constant value and tint swatch.",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-graph-visuals/02.png",
-     "caption": "SpectraFX execution paths and dashed value connections."
+     "caption": "SpectraFX execution paths and dashed value connections.",
+     "w": 1400,
+     "h": 830
     }
    ],
    "links": [],
@@ -3464,7 +3906,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-box-inspector/box-inspector.png",
-     "caption": "Arena box collider"
+     "caption": "Arena box collider",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3485,7 +3929,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-simulation/actor-simulation.png",
-     "caption": "Arena simulation settings"
+     "caption": "Arena simulation settings",
+     "w": 440,
+     "h": 430
     }
    ]
   },
@@ -3506,7 +3952,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-rules/actor-rules.png",
-     "caption": "Actor project rules"
+     "caption": "Actor project rules",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3527,7 +3975,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-movement/actor-movement.png",
-     "caption": "Movement settings"
+     "caption": "Movement settings",
+     "w": 440,
+     "h": 430
     }
    ]
   },
@@ -3548,7 +3998,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-loadout/loadout-multi.png",
-     "caption": "Two-slot loadout"
+     "caption": "Two-slot loadout",
+     "w": 520,
+     "h": 530
     }
    ]
   },
@@ -3569,19 +4021,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/01.png",
-     "caption": "Gaps between billows above the stage."
+     "caption": "Gaps between billows above the stage.",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/02.png",
-     "caption": "Soft shadow of the moving plume on the stage."
+     "caption": "Soft shadow of the moving plume on the stage.",
+     "w": 710,
+     "h": 120
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/03.png",
-     "caption": "Sparks rise from a single fire base along the plume."
+     "caption": "Sparks rise from a single fire base along the plume.",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/04.png",
-     "caption": "Looking along the plume at the same simulation tick and camera angle. Previous smoke on the left, wider smoke on the right."
+     "caption": "Looking along the plume at the same simulation tick and camera angle. Previous smoke on the left, wider smoke on the right.",
+     "w": 1024,
+     "h": 288
     }
    ],
    "links": []
@@ -3601,7 +4061,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-moving-source/01.png",
-     "caption": "The lit nozzle on the right and smoke from earlier positions to its left."
+     "caption": "The lit nozzle on the right and smoke from earlier positions to its left.",
+     "w": 1024,
+     "h": 576
     }
    ],
    "links": []
@@ -3628,7 +4090,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/renderer-sdk-arch.png",
-     "caption": "OBJ arch rendered by the Python SDK"
+     "caption": "OBJ arch rendered by the Python SDK",
+     "w": 640,
+     "h": 400
     }
    ]
   },
@@ -3650,11 +4114,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-quake3-bsp/egyptian-trouble.jpg",
-     "caption": "Egyptian Trouble. The authors’ intermission camera, captured in AIVERSE Metal."
+     "caption": "Egyptian Trouble. The authors’ intermission camera, captured in AIVERSE Metal.",
+     "w": 800,
+     "h": 500
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-quake3-bsp/webgl.jpg",
-     "caption": "The same level in interactive AIVERSE CatalogView using WebGL2."
+     "caption": "The same level in interactive AIVERSE CatalogView using WebGL2.",
+     "w": 800,
+     "h": 500
     }
    ],
    "links": [
@@ -3694,11 +4162,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-projectile-impact-height/before.jpg",
-     "caption": "Before the change, the trail passes above the short target"
+     "caption": "Before the change, the trail passes above the short target",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-projectile-impact-height/after.jpg",
-     "caption": "The trail descends toward the orange band on the short target"
+     "caption": "The trail descends toward the orange band on the short target",
+     "w": 960,
+     "h": 540
     }
    ]
   },
@@ -3724,11 +4196,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/model-triplanar-stone-wider-cut.png",
-     "caption": "Wider cut with the stone material"
+     "caption": "Wider cut with the stone material",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/evidence/model-triplanar-web-front.png",
-     "caption": "The bore wall and the outer surface in WebGL"
+     "caption": "The bore wall and the outer surface in WebGL",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -3754,7 +4230,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/material-techniques-web-far.png",
-     "caption": "Distant blue material in WebGL"
+     "caption": "Distant blue material in WebGL",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -3775,15 +4253,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-backend-thumbnails/cpu-macos.png",
-     "caption": "The overlapping loops of the knot, rendered on the CPU on macOS."
+     "caption": "The overlapping loops of the knot, rendered on the CPU on macOS.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-backend-thumbnails/direct3d9-hal.png",
-     "caption": "The same camera angle and material rendered with Direct3D 9 HAL on Windows."
+     "caption": "The same camera angle and material rendered with Direct3D 9 HAL on Windows.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-backend-thumbnails/direct3d11-warp.png",
-     "caption": "The knot rendered with Direct3D 11 WARP on Windows."
+     "caption": "The knot rendered with Direct3D 11 WARP on Windows.",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -3813,7 +4297,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-prisma-frame-compositor/glow.png",
-     "caption": "Glowing vertical bars after four PRISMA passes in WebGL2."
+     "caption": "Glowing vertical bars after four PRISMA passes in WebGL2.",
+     "w": 802,
+     "h": 403
     }
    ],
    "links": [
@@ -3837,7 +4323,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/modeling-volume-csg-editor.png",
-     "caption": "The bore cylinder in the Studio field editor."
+     "caption": "The bore cylinder in the Studio field editor.",
+     "w": 1280,
+     "h": 1534
     }
    ],
    "verified": "The Studio panel saved an edited cylinder center. Increasing the bore radius rebuilt the mesh, and undo restored the original GLB.",
@@ -3875,15 +4363,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-selection-targeting/scout.jpg",
-     "caption": "Clicking the canopy opened the scout's card. It is firing at the target in the earlier row."
+     "caption": "Clicking the canopy opened the scout's card. It is firing at the target in the earlier row.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-selection-targeting/selected-oak.jpg",
-     "caption": "After pressing E, clicking the standalone oak shows its selection ring and card."
+     "caption": "After pressing E, clicking the standalone oak shows its selection ring and card.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-selection-targeting/scenery-oak.jpg",
-     "caption": "D cleared the card and hover outline while the pointer stayed over the oak."
+     "caption": "D cleared the card and hover outline while the pointer stayed over the oak.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "status": "in-progress"
@@ -3914,19 +4408,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/source.png",
-     "caption": "Both sides start with the same guard house."
+     "caption": "Both sides start with the same guard house.",
+     "w": 1100,
+     "h": 750
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/order.png",
-     "caption": "The ring marks the scout's destination. The label shows the command received by the view script."
+     "caption": "The ring marks the scout's destination. The label shows the command received by the view script.",
+     "w": 1100,
+     "h": 750
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/metal-upgrade.png",
-     "caption": "The guard house takes on the tower's shape during the upgrade. The opposing guard house is visible across the courtyard."
+     "caption": "The guard house takes on the tower's shape during the upgrade. The opposing guard house is visible across the courtyard.",
+     "w": 1100,
+     "h": 750
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/tower.png",
-     "caption": "The patrol has a completed watchtower after the upgrade finishes."
+     "caption": "The patrol has a completed watchtower after the upgrade finishes.",
+     "w": 1100,
+     "h": 750
     }
    ],
    "status": "in-progress"
@@ -3947,7 +4449,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-studio/01.png",
-     "caption": "A volumetric particle in Studio preview above the scene grid."
+     "caption": "A volumetric particle in Studio preview above the scene grid.",
+     "w": 192,
+     "h": 192
     }
    ],
    "links": [
@@ -3976,15 +4480,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-layered-fire-smoke/01.png",
-     "caption": "Fire, sparks and volumetric dark smoke in the native Metal viewport"
+     "caption": "Fire, sparks and volumetric dark smoke in the native Metal viewport",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-layered-fire-smoke/02.png",
-     "caption": "Close-up of the burning core."
+     "caption": "Close-up of the burning core.",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-layered-fire-smoke/03.png",
-     "caption": "Smoke billows and their shadow on the light stage."
+     "caption": "Smoke billows and their shadow on the light stage.",
+     "w": 1024,
+     "h": 576
     }
    ],
    "links": [
@@ -4010,7 +4520,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-fire-smoke-plume/01.png",
-     "caption": "Flame at the source, a diagonal dark smoke plume and scattered embers in native preview."
+     "caption": "Flame at the source, a diagonal dark smoke plume and scattered embers in native preview.",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -4040,11 +4552,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-fire-smoke/01.png",
-     "caption": "Early flame as the smoke begins to form."
+     "caption": "Early flame as the smoke begins to form.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-fire-smoke/02.png",
-     "caption": "Smoke rising above a sustained flame."
+     "caption": "Smoke rising above a sustained flame.",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -4075,7 +4591,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-23-motionweave-ada-natural-walk/01.png",
-     "caption": "Ada in stance: the pelvis shifts toward the supporting leg while the arms follow the step."
+     "caption": "Ada in stance: the pelvis shifts toward the supporting leg while the arms follow the step.",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": []
@@ -4097,7 +4615,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-23-motionweave-ada-cmu-walk/01.png",
-     "caption": "Ada walking with leg and torso motion from CMU recording 02_01."
+     "caption": "Ada walking with leg and torso motion from CMU recording 02_01.",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": [
@@ -4128,7 +4648,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-23-motionweave-ada/01.png",
-     "caption": "Ada mid-step: front foot on the floor, torso following the pelvis."
+     "caption": "Ada mid-step: front foot on the floor, torso following the pelvis.",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": []
@@ -4150,15 +4672,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-world-building-styles/scifi-barracks.png",
-     "caption": "Barracks: gate with hazard stripes, legs, tower"
+     "caption": "Barracks: gate with hazard stripes, legs, tower",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-world-building-styles/scifi-command.png",
-     "caption": "Command centre: two gates, side modules, radar"
+     "caption": "Command centre: two gates, side modules, radar",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-world-building-styles/scifi-factory.png",
-     "caption": "Factory: wide hull, two gates, stacks"
+     "caption": "Factory: wide hull, two gates, stacks",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -4188,7 +4716,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-vulkan-spirv-optimizer/vulkan-60fps.jpg",
-     "caption": "Galaxy A05s, Vulkan: 20 spheres of a million triangles each at 60 fps, STRATA panel text visible again"
+     "caption": "Galaxy A05s, Vulkan: 20 spheres of a million triangles each at 60 fps, STRATA panel text visible again",
+     "w": 1600,
+     "h": 720
     }
    ],
    "links": [
@@ -4216,15 +4746,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/metahuman-adapter.jpg",
-     "caption": "MetaHuman adapter: Ada detected, 51 of 52 channels, 128 correctives driven by VIVID"
+     "caption": "MetaHuman adapter: Ada detected, 51 of 52 channels, 128 correctives driven by VIVID",
+     "w": 1389,
+     "h": 868
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/face-blend.jpg",
-     "caption": "Per-part blending: only the nose pulled towards Broad"
+     "caption": "Per-part blending: only the nose pulled towards Broad",
+     "w": 1389,
+     "h": 868
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/expression.jpg",
-     "caption": "Expression check: Laugh on ARKit channels"
+     "caption": "Expression check: Laugh on ARKit channels",
+     "w": 1389,
+     "h": 868
     }
    ],
    "links": []
@@ -4247,11 +4783,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-terraweave-rock-uv/rock-top-after.jpg",
-     "caption": "A rock from above: even texture, no swirl at the top"
+     "caption": "A rock from above: even texture, no swirl at the top",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-terraweave-rock-uv/rock-side-after.jpg",
-     "caption": "A rounded rock from the side with the same texture density"
+     "caption": "A rounded rock from the side with the same texture density",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -4280,7 +4820,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-studio-windows/01.jpg",
-     "caption": "Studio on the Mac after moving to the core shared with Windows: the Iron and Gold project, the Scene drawn on its own thread"
+     "caption": "Studio on the Mac after moving to the core shared with Windows: the Iron and Gold project, the Scene drawn on its own thread",
+     "w": 1389,
+     "h": 868
     }
    ],
    "links": []
@@ -4303,7 +4845,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-studio-catalog-window/01.jpg",
-     "caption": "The Catalog window: the package list and the tree pack card"
+     "caption": "The Catalog window: the package list and the tree pack card",
+     "w": 1440,
+     "h": 900
     }
    ],
    "links": []
@@ -4329,11 +4873,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-60fps.jpg",
-     "caption": "Galaxy A05s, GLES: 20 spheres of a million triangles each, 60 fps"
+     "caption": "Galaxy A05s, GLES: 20 spheres of a million triangles each, 60 fps",
+     "w": 2400,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-vulkan.jpg",
-     "caption": "The same frame on Vulkan with in-engine pre-rotation, 48 fps"
+     "caption": "The same frame on Vulkan with in-engine pre-rotation, 48 fps",
+     "w": 1600,
+     "h": 720
     }
    ],
    "links": [
@@ -4364,15 +4912,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-spheres-lod-inset.jpg",
-     "caption": "20 spheres of a million triangles each; on the right the clusters, coloured by detail level"
+     "caption": "20 spheres of a million triangles each; on the right the clusters, coloured by detail level",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-spheres-clusters-inset.jpg",
-     "caption": "The same frame: every cluster in its own colour"
+     "caption": "The same frame: every cluster in its own colour",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-phone-budget.jpg",
-     "caption": "Galaxy A05s, Vulkan: 250 k triangle budget, 35 fps"
+     "caption": "Galaxy A05s, Vulkan: 250 k triangle budget, 35 fps",
+     "w": 1600,
+     "h": 720
     }
    ],
    "links": [
@@ -4399,19 +4953,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/01.jpg",
-     "caption": "Without depth of field, Metal"
+     "caption": "Without depth of field, Metal",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/02.jpg",
-     "caption": "Focus near the camera: the whole scene is soft, Metal"
+     "caption": "Focus near the camera: the whole scene is soft, Metal",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/03.jpg",
-     "caption": "Camera turning without motion blur, Metal"
+     "caption": "Camera turning without motion blur, Metal",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/04.jpg",
-     "caption": "The same turn with motion blur, Metal"
+     "caption": "The same turn with motion blur, Metal",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4439,19 +5001,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/01.jpg",
-     "caption": "AO: without (left) and with ambient occlusion — contact shadows under the spheres and cubes, Metal"
+     "caption": "AO: without (left) and with ambient occlusion — contact shadows under the spheres and cubes, Metal",
+     "w": 1920,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/02.jpg",
-     "caption": "Screen-space reflections on the floor: without and with SSR, Metal"
+     "caption": "Screen-space reflections on the floor: without and with SSR, Metal",
+     "w": 1920,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/03.jpg",
-     "caption": "Lens flare ghosts from a bright lamp and an anamorphic streak, Metal"
+     "caption": "Lens flare ghosts from a bright lamp and an anamorphic streak, Metal",
+     "w": 1920,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/04.jpg",
-     "caption": "Film halation and lens distortion with Panini, Metal"
+     "caption": "Film halation and lens distortion with Panini, Metal",
+     "w": 1920,
+     "h": 640
     }
    ],
    "links": [
@@ -4478,11 +5048,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-terraweave/trees.jpg",
-     "caption": "The coast up close: TerraWeave trees on land, the shore left clear"
+     "caption": "The coast up close: TerraWeave trees on land, the shore left clear",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-terraweave/orbit.jpg",
-     "caption": "Big Planet from orbit: relief and seas from TerraWeave fields"
+     "caption": "Big Planet from orbit: relief and seas from TerraWeave fields",
+     "w": 1600,
+     "h": 900
     }
    ],
    "links": [
@@ -4532,11 +5106,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-nereid-sea/coast.jpg",
-     "caption": "A planet coast: shallow water, foam along the edge and TerraWeave trees"
+     "caption": "A planet coast: shallow water, foam along the edge and TerraWeave trees",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-nereid-sea/lakes.jpg",
-     "caption": "Lakes from orbit: colour by depth and a light rim"
+     "caption": "Lakes from orbit: colour by depth and a light rim",
+     "w": 1600,
+     "h": 900
     }
    ],
    "links": [
@@ -4563,15 +5141,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-generated-coasts/coasts.jpg",
-     "caption": "Big Planet from the generator: bays, islands and shallow water at the coast"
+     "caption": "Big Planet from the generator: bays, islands and shallow water at the coast",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-generated-coasts/orbit.jpg",
-     "caption": "The same planet from orbit"
+     "caption": "The same planet from orbit",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-generated-coasts/before.jpg",
-     "caption": "Before: a square sea on the old map"
+     "caption": "Before: a square sea on the old map",
+     "w": 1600,
+     "h": 900
     }
    ],
    "links": [
@@ -4599,11 +5183,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-tornado/physis-tornado-close.jpg",
-     "caption": "A tornado on the Tornado Valley map"
+     "caption": "A tornado on the Tornado Valley map",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-tornado/physis-tornado-wide.jpg",
-     "caption": "Wide view: the tornado crossing the valley"
+     "caption": "Wide view: the tornado crossing the valley",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -4631,23 +5219,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-1-dust.jpg",
-     "caption": "Before: a dust tornado approaching the fire"
+     "caption": "Before: a dust tornado approaching the fire",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-2-firewhirl.jpg",
-     "caption": "After: the tornado has drawn the fire in and become a fire whirl"
+     "caption": "After: the tornado has drawn the fire in and become a fire whirl",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-3-river.jpg",
-     "caption": "The fire whirl reaching the river"
+     "caption": "The fire whirl reaching the river",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-4-waterspout.jpg",
-     "caption": "A waterspout on the lake: spray and rings on the water"
+     "caption": "A waterspout on the lake: spray and rings on the water",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-5-scour.jpg",
-     "caption": "The tornado's scoured track on the ground"
+     "caption": "The tornado's scoured track on the ground",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -4675,19 +5273,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-before-ground-fire.jpg",
-     "caption": "Before: the fire as blurry blobs"
+     "caption": "Before: the fire as blurry blobs",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-after-ground-fire.jpg",
-     "caption": "After: flame licks on the ground"
+     "caption": "After: flame licks on the ground",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-after-firewhirl.jpg",
-     "caption": "The fire whirl with the new textures"
+     "caption": "The fire whirl with the new textures",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-after-wide.jpg",
-     "caption": "Wide view: the fire, the fire whirl and a waterspout on the lake"
+     "caption": "Wide view: the fire, the fire whirl and a waterspout on the lake",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -4713,7 +5319,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.jpg",
-     "caption": "Two ranks meet: every character runs its own graph instance"
+     "caption": "Two ranks meet: every character runs its own graph instance",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.mp4",
@@ -4739,11 +5347,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-vulkan-android/01.jpg",
-     "caption": "128 Luma point lights on a floor, Vulkan on Android"
+     "caption": "128 Luma point lights on a floor, Vulkan on Android",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-vulkan-android/02.jpg",
-     "caption": "The same light on a metal floor: GGX reflection, Vulkan on Android"
+     "caption": "The same light on a metal floor: GGX reflection, Vulkan on Android",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4771,11 +5383,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-luma-area-lights/01.jpg",
-     "caption": "A Luma tube light over a floor, Vulkan on Android"
+     "caption": "A Luma tube light over a floor, Vulkan on Android",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-luma-area-lights/02.jpg",
-     "caption": "A sphere light with the surface inside the sphere, Vulkan on Android"
+     "caption": "A sphere light with the surface inside the sphere, Vulkan on Android",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4803,11 +5419,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-baked-lighting-vulkan/01.jpg",
-     "caption": "A two-colour lightmap on a slab: red on the left, blue on the right, Vulkan on Android"
+     "caption": "A two-colour lightmap on a slab: red on the left, blue on the right, Vulkan on Android",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-baked-lighting-vulkan/02.jpg",
-     "caption": "The same slab moved off its baked place — lit by a green probe grid"
+     "caption": "The same slab moved off its baked place — lit by a green probe grid",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4839,15 +5459,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-split-director-layers/split-masked.jpg",
-     "caption": "Split-screen: left, a colour view with a sword on layer 2; right, another camera with its own black-and-white processing and a mask without that layer — no sword"
+     "caption": "Split-screen: left, a colour view with a sword on layer 2; right, another camera with its own black-and-white processing and a mask without that layer — no sword",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-split-director-layers/split-all-layers.jpg",
-     "caption": "The same pair without the mask: the right camera sees the sword too"
+     "caption": "The same pair without the mask: the right camera sees the sword too",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-split-director-layers/director-blend.jpg",
-     "caption": "Director: before the switch, the middle of the blend, the new camera"
+     "caption": "Director: before the switch, the middle of the blend, the new camera",
+     "w": 2400,
+     "h": 450
     }
    ],
    "links": [
@@ -4875,23 +5501,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/cube.jpg",
-     "caption": "A 360° panorama from six cube faces captured in the centre of the Sponza courtyard"
+     "caption": "A 360° panorama from six cube faces captured in the centre of the Sponza courtyard",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/mirror.jpg",
-     "caption": "Inset: a mirror camera on a plane across the gallery shows its reflection"
+     "caption": "Inset: a mirror camera on a plane across the gallery shows its reflection",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/portal.jpg",
-     "caption": "Inset: the view through a portal whose exit stands in the courtyard"
+     "caption": "Inset: the view through a portal whose exit stands in the courtyard",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/stereo.jpg",
-     "caption": "A stereo pair from one camera: 65 mm interpupillary distance, convergence at 4 m"
+     "caption": "A stereo pair from one camera: 65 mm interpupillary distance, convergence at 4 m",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/xr.jpg",
-     "caption": "Eyes from XR-runtime-style data: a pose per eye and asymmetric field-of-view angles"
+     "caption": "Eyes from XR-runtime-style data: a pose per eye and asymmetric field-of-view angles",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -4919,23 +5555,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/01.jpg",
-     "caption": "Preset overhead: perspective map view"
+     "caption": "Preset overhead: perspective map view",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/02.jpg",
-     "caption": "The same scene with the overhead-isometric preset"
+     "caption": "The same scene with the overhead-isometric preset",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/03.jpg",
-     "caption": "Preset follow: the camera follows the hero"
+     "caption": "Preset follow: the camera follows the hero",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/04.jpg",
-     "caption": "Preset follow-overhead: straight down, closer"
+     "caption": "Preset follow-overhead: straight down, closer",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/05.jpg",
-     "caption": "Sphere orbit: the camera over a planet map"
+     "caption": "Sphere orbit: the camera over a planet map",
+     "w": 960,
+     "h": 570
     }
    ],
    "links": []
@@ -5053,15 +5699,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-viewer-lod/01.jpg",
-     "caption": "Materials on a sphere, cube, cylinder and plane: shrub leaves, rock, soil, spruce needles"
+     "caption": "Materials on a sphere, cube, cylinder and plane: shrub leaves, rock, soil, spruce needles",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-viewer-lod/02.jpg",
-     "caption": "A rock: wireframe of LOD 0 (20,480 triangles) and LOD 3 (2,560), STRATA cluster wireframe and cluster colours"
+     "caption": "A rock: wireframe of LOD 0 (20,480 triangles) and LOD 3 (2,560), STRATA cluster wireframe and cluster colours",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-viewer-lod/03.jpg",
-     "caption": "The site catalog while loading: the animated AIVERSE mark"
+     "caption": "The site catalog while loading: the animated AIVERSE mark",
+     "w": 1280,
+     "h": 400
     }
    ],
    "links": []
@@ -5084,19 +5736,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/01.jpg",
-     "caption": "A project created from the mushrooms template package, in the engine client"
+     "caption": "A project created from the mushrooms template package, in the engine client",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/02.jpg",
-     "caption": "Catalog preview of the Hearth and Haul template"
+     "caption": "Catalog preview of the Hearth and Haul template",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/03.jpg",
-     "caption": "Catalog preview of the Oval Sprint template (oval race)"
+     "caption": "Catalog preview of the Oval Sprint template (oval race)",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/04.jpg",
-     "caption": "Catalog preview of the Breach Protocol template (tactical rounds)"
+     "caption": "Catalog preview of the Breach Protocol template (tactical rounds)",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -5124,15 +5784,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-models/01.jpg",
-     "caption": "Ten tree species: spruce, pine, fir, larch, oak, birch, maple, apple, willow, poplar"
+     "caption": "Ten tree species: spruce, pine, fir, larch, oak, birch, maple, apple, willow, poplar",
+     "w": 1800,
+     "h": 931
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-models/02.jpg",
-     "caption": "12 rocks in four shapes: rounded, boulder, slab, shard"
+     "caption": "12 rocks in four shapes: rounded, boulder, slab, shard",
+     "w": 1800,
+     "h": 1397
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-models/03.jpg",
-     "caption": "The catalog page: how to add your own package"
+     "caption": "The catalog page: how to add your own package",
+     "w": 1440,
+     "h": 940
     }
    ],
    "links": []
@@ -5158,7 +5824,9 @@
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-vivid-adaptive-soft-shadows/turn.jpg",
-     "caption": "Frame from the video: head turned, soft shadow under the cheekbone"
+     "caption": "Frame from the video: head turned, soft shadow under the cheekbone",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": []
@@ -5180,11 +5848,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-ground-detail/01.jpg",
-     "caption": "Steep bank up close: detail layers without stretching or repeats"
+     "caption": "Steep bank up close: detail layers without stretching or repeats",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-ground-detail/02.jpg",
-     "caption": "The same bank in a wide shot"
+     "caption": "The same bank in a wide shot",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5211,11 +5883,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-forest-impostors/01.jpg",
-     "caption": "Distant forest: impostors baked from the near models"
+     "caption": "Distant forest: impostors baked from the near models",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-forest-impostors/02.jpg",
-     "caption": "Near trees: one model per tree, hierarchical wind"
+     "caption": "Near trees: one model per tree, hierarchical wind",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5259,15 +5935,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-cluster.jpg",
-     "caption": "Clusters: each in its own colour"
+     "caption": "Clusters: each in its own colour",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-lod.jpg",
-     "caption": "LOD levels: finest up close, coarse in the distance"
+     "caption": "LOD levels: finest up close, coarse in the distance",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-normal.jpg",
-     "caption": "The same view in the normal render"
+     "caption": "The same view in the normal render",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5294,11 +5976,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-spectrafx-scenes/sponza-night.jpg",
-     "caption": "Night in Sponza: two campfires, a portal, fireflies and fog"
+     "caption": "Night in Sponza: two campfires, a portal, fireflies and fog",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-spectrafx-scenes/sunset-portal.jpg",
-     "caption": "Sunset: a portal and campfires under the physical sky with clouds and volumetric fog"
+     "caption": "Sunset: a portal and campfires under the physical sky with clouds and volumetric fog",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5333,11 +6019,15 @@
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-waterline-lens/01.jpg",
-     "caption": "Camera at the surface: waving waterline with a meniscus"
+     "caption": "Camera at the surface: waving waterline with a meniscus",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-waterline-lens/02.jpg",
-     "caption": "Right after emerging: the water film drains to the water level"
+     "caption": "Right after emerging: the water film drains to the water level",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -5364,15 +6054,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-dof-foreground-bleed/before.jpg",
-     "caption": "Before: the blurred ivy and column end on a hard outline, with a ghosted background next to it"
+     "caption": "Before: the blurred ivy and column end on a hard outline, with a ghosted background next to it",
+     "w": 600,
+     "h": 500
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-dof-foreground-bleed/after.jpg",
-     "caption": "After: the foreground softly spreads over the background, no ghosting"
+     "caption": "After: the foreground softly spreads over the background, no ghosting",
+     "w": 600,
+     "h": 500
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-dof-foreground-bleed/full.jpg",
-     "caption": "The whole frame after the fix: focus at 4 m, the near blue curtain and the distance are blurred"
+     "caption": "The whole frame after the fix: focus at 4 m, the near blue curtain and the distance are blurred",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": []
@@ -5394,11 +6090,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-nereid-turbidity/01.jpg",
-     "caption": "Turbidity 0 / 0.25 / 0.6: from above (top) and under water (bottom)"
+     "caption": "Turbidity 0 / 0.25 / 0.6: from above (top) and under water (bottom)",
+     "w": 1920,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-nereid-turbidity/02.jpg",
-     "caption": "Turbidity 0.25: the bed fades into teal depth"
+     "caption": "Turbidity 0.25: the bed fades into teal depth",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": []
@@ -5421,7 +6121,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-lens-physical-lens/sponza-arcade.jpg",
-     "caption": "35 mm f/1.4 lens focused at 4 m: the green curtain and column are sharp, the near blue curtain and the distance are blurred; the inset is a second camera"
+     "caption": "35 mm f/1.4 lens focused at 4 m: the green curtain and column are sharp, the near blue curtain and the distance are blurred; the inset is a second camera",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5488,11 +6190,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/studio-cameras.png",
-     "caption": "Studio: the LENS cameras window bottom right with the project camera and New Camera, Save, Reload"
+     "caption": "Studio: the LENS cameras window bottom right with the project camera and New Camera, Save, Reload",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/client-metal.png",
-     "caption": "The game client on Metal with LENS cameras enabled"
+     "caption": "The game client on Metal with LENS cameras enabled",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -5522,7 +6228,9 @@
    "media": [
     {
      "src": "../media/docs/images/readme/city-roads.jpg",
-     "caption": "Blocks, crossings and parking"
+     "caption": "Blocks, crossings and parking",
+     "w": 1280,
+     "h": 800
     }
    ],
    "links": [
@@ -5548,7 +6256,9 @@
    "media": [
     {
      "src": "../media/docs/images/readme/sponza.jpg",
-     "caption": "Sponza: PBR, shadows, AO"
+     "caption": "Sponza: PBR, shadows, AO",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -5574,11 +6284,15 @@
    "media": [
     {
      "src": "../media/docs/images/readme/sponza-light-shafts.png",
-     "caption": "Off / on"
+     "caption": "Off / on",
+     "w": 1608,
+     "h": 740
     },
     {
      "src": "../media/docs/benchmarks/sponza-2026-11-12/haze-shafts-crop.png",
-     "caption": "Shafts close-up"
+     "caption": "Shafts close-up",
+     "w": 1608,
+     "h": 740
     }
    ],
    "links": [
@@ -5605,11 +6319,15 @@
    "media": [
     {
      "src": "../media/docs/benchmarks/sponza-2026-11-12/moments-high-before-after.png",
-     "caption": "Full frame: plane above, moments below"
+     "caption": "Full frame: plane above, moments below",
+     "w": 1280,
+     "h": 1448
     },
     {
      "src": "../media/docs/benchmarks/sponza-2026-11-12/moments-arch-before-after.png",
-     "caption": "Right arch close-up"
+     "caption": "Right arch close-up",
+     "w": 1284,
+     "h": 600
     }
    ],
    "links": [
@@ -5636,15 +6354,21 @@
    "media": [
     {
      "src": "../media/docs/images/lightbake_before_realtime.png",
-     "caption": "Before: realtime only"
+     "caption": "Before: realtime only",
+     "w": 640,
+     "h": 380
     },
     {
      "src": "../media/docs/images/lightbake_after_baked.png",
-     "caption": "After baking"
+     "caption": "After baking",
+     "w": 640,
+     "h": 380
     },
     {
      "src": "../media/docs/images/lightbake_lightmap.png",
-     "caption": "Lightmap"
+     "caption": "Lightmap",
+     "w": 1024,
+     "h": 512
     }
    ],
    "links": [

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T09:58:47+00:00",
+ "generated": "2026-12-12T10:08:20+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -212,23 +212,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/notes-on-marks.png",
-     "caption": "Три отметки, у каждой своя заметка"
+     "caption": "Три отметки, у каждой своя заметка",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/phone-portrait.png",
-     "caption": "Раскладка для телефона: кадр сверху, заметки списком"
+     "caption": "Раскладка для телефона: кадр сверху, заметки списком",
+     "w": 430,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/live-camera.png",
-     "caption": "Живая камера на паузе: снять новый кадр, вернуться или продолжить"
+     "caption": "Живая камера на паузе: снять новый кадр, вернуться или продолжить",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/phone-button.png",
-     "caption": "Круглая полупрозрачная кнопка MARKUP на телефоне"
+     "caption": "Круглая полупрозрачная кнопка MARKUP на телефоне",
+     "w": 430,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/zoom.png",
-     "caption": "Замороженный кадр приближен до 266 %, отметки рисуются поверх"
+     "caption": "Замороженный кадр приближен до 266 %, отметки рисуются поверх",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -279,19 +289,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/soil-grass.jpg",
-     "caption": "Грунт и трава в музее крупным планом после исправлений (Metal)"
+     "caption": "Грунт и трава в музее крупным планом после исправлений (Metal)",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/blade-before.jpg",
-     "caption": "До: тёмный ступенчатый многоугольник на освещённых травинках"
+     "caption": "До: тёмный ступенчатый многоугольник на освещённых травинках",
+     "w": 796,
+     "h": 596
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/blade-after.jpg",
-     "caption": "После: тени травинок повторяют их форму"
+     "caption": "После: тени травинок повторяют их форму",
+     "w": 796,
+     "h": 596
     },
     {
      "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/gi-after.jpg",
-     "caption": "MACRO вместе с динамическим GI и пробами: грунт с цветом и зерном в тени"
+     "caption": "MACRO вместе с динамическим GI и пробами: грунт с цветом и зерном в тени",
+     "w": 956,
+     "h": 536
     }
    ],
    "links": [
@@ -692,15 +710,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-studio-preview-sessions/01-session-a.png",
-     "caption": "Сессия A: карта с камерой под углом 35°"
+     "caption": "Сессия A: карта с камерой под углом 35°",
+     "w": 512,
+     "h": 288
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-studio-preview-sessions/02-session-b.png",
-     "caption": "Сессия B: та же карта, камера под углом 145°, кадр получен независимо"
+     "caption": "Сессия B: та же карта, камера под углом 145°, кадр получен независимо",
+     "w": 512,
+     "h": 288
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-studio-preview-sessions/03-scene.jpg",
-     "caption": "Основная сцена Studio с той же камерой, что у сессии A"
+     "caption": "Основная сцена Studio с той же камерой, что у сессии A",
+     "w": 1920,
+     "h": 1080
     }
    ]
   },
@@ -727,19 +751,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/01-overview.jpg",
-     "caption": "Три источника на тестовой карте: огонь слева, гибрид огня с газовым дымом посередине, магическое пламя справа"
+     "caption": "Три источника на тестовой карте: огонь слева, гибрид огня с газовым дымом посередине, магическое пламя справа",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/02-fire.jpg",
-     "caption": "Огонь из заготовки: языки пламени и столб дыма, без сетки и атласа"
+     "caption": "Огонь из заготовки: языки пламени и столб дыма, без сетки и атласа",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/03-magic.jpg",
-     "caption": "Магическое пламя из той же системы"
+     "caption": "Магическое пламя из той же системы",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-spectrafx-functional-volumes-studio/04-hybrid.jpg",
-     "caption": "Гибрид вблизи: функциональный огонь под столбом газового дыма"
+     "caption": "Гибрид вблизи: функциональный огонь под столбом газового дыма",
+     "w": 1920,
+     "h": 1080
     }
    ]
   },
@@ -804,15 +836,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/01-legacy.jpg",
-     "caption": "Прежний детайл: на гравии вдаль видна сетка плиток"
+     "caption": "Прежний детайл: на гравии вдаль видна сетка плиток",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/02-stochastic.jpg",
-     "caption": "Стохастический тайлинг: тот же гравий без сетки, почти с тем же контрастом"
+     "caption": "Стохастический тайлинг: тот же гравий без сетки, почти с тем же контрастом",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-prisma-sediment-stochastic-tiling/03-plain.jpg",
-     "caption": "Для сравнения: плитка без всякого детайла"
+     "caption": "Для сравнения: плитка без всякого детайла",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -838,11 +876,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/v1-visuals/v1-visuals-quarter.png",
-     "caption": "Торможение: нос машины с подвеской опущен, переднее правое колесо на бордюре; рядом для сравнения стоит машина без нагрузки"
+     "caption": "Торможение: нос машины с подвеской опущен, переднее правое колесо на бордюре; рядом для сравнения стоит машина без нагрузки",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/v1-visuals/v1-visuals-side.png",
-     "caption": "Вид сбоку на тот же момент: кузов клюёт вперёд, задние колёса свисают на отбое"
+     "caption": "Вид сбоку на тот же момент: кузов клюёт вперёд, задние колёса свисают на отбое",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -868,11 +910,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/01-start.jpg",
-     "caption": "Начало матча: четыре агента (красные) в левой части карты, наблюдатель (синий) в углу"
+     "caption": "Начало матча: четыре агента (красные) в левой части карты, наблюдатель (синий) в углу",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/02-arrived.jpg",
-     "caption": "Через 45 секунд: каждый агент дошёл до своей полосы у правого края карты"
+     "caption": "Через 45 секунд: каждый агент дошёл до своей полосы у правого края карты",
+     "w": 1600,
+     "h": 900
     }
    ]
   },
@@ -986,15 +1032,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/iris.png",
-     "caption": "Ирис при нейтральном свете"
+     "caption": "Ирис при нейтральном свете",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/ama.png",
-     "caption": "Ама при нейтральном свете"
+     "caption": "Ама при нейтральном свете",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-skin-detail/luca.png",
-     "caption": "Лука при нейтральном свете"
+     "caption": "Лука при нейтральном свете",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1036,15 +1088,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/iris.png",
-     "caption": "Ирис при нейтральном свете"
+     "caption": "Ирис при нейтральном свете",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/ama.png",
-     "caption": "Ама при нейтральном свете"
+     "caption": "Ама при нейтральном свете",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-realism/luca.png",
-     "caption": "Лука при нейтральном свете"
+     "caption": "Лука при нейтральном свете",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1071,19 +1129,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-before.png",
-     "caption": "Ирис до обновления"
+     "caption": "Ирис до обновления",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/iris-after.png",
-     "caption": "Ирис после обновления"
+     "caption": "Ирис после обновления",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-before.png",
-     "caption": "Ама до обновления"
+     "caption": "Ама до обновления",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-portrait-detail/ama-after.png",
-     "caption": "Ама после обновления"
+     "caption": "Ама после обновления",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1110,27 +1176,39 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ama_clay.png",
-     "caption": "Ама"
+     "caption": "Ама",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ama_mix.png",
-     "caption": "Ама и Ирис поровну"
+     "caption": "Ама и Ирис поровну",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/iris_clay.png",
-     "caption": "Ирис"
+     "caption": "Ирис",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/ren_clay.png",
-     "caption": "Рэн"
+     "caption": "Рэн",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/luca_clay.png",
-     "caption": "Лука"
+     "caption": "Лука",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-heads/kofi_clay.png",
-     "caption": "Кофи"
+     "caption": "Кофи",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1157,19 +1235,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_torso.png",
-     "caption": "Укладка у плеч Ирис"
+     "caption": "Укладка у плеч Ирис",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/iris_waves_face.png",
-     "caption": "Направление блика на волнах"
+     "caption": "Направление блика на волнах",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/luca_short_face.png",
-     "caption": "Линия роста у Луки"
+     "caption": "Линия роста у Луки",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-motion/yuna_long_walk.png",
-     "caption": "Юна во время ходьбы"
+     "caption": "Юна во время ходьбы",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1198,23 +1284,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_waves_face.png",
-     "caption": "Ирис с волнистыми волосами"
+     "caption": "Ирис с волнистыми волосами",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/ama_curls_face.png",
-     "caption": "Ама с кудрями"
+     "caption": "Ама с кудрями",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/luca_short_face.png",
-     "caption": "Короткая стрижка Луки"
+     "caption": "Короткая стрижка Луки",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/iris_bob_face.png",
-     "caption": "Каре Ирис"
+     "caption": "Каре Ирис",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-hair-geometry/yuna_long_face.png",
-     "caption": "Длинные волосы Юны"
+     "caption": "Длинные волосы Юны",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1246,31 +1342,45 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/iris.png",
-     "caption": "Ирис, улыбка"
+     "caption": "Ирис, улыбка",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/ama.png",
-     "caption": "Ама, улыбка в три четверти"
+     "caption": "Ама, улыбка в три четверти",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/luca.png",
-     "caption": "Лука, профиль"
+     "caption": "Лука, профиль",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-0.png",
-     "caption": "Покой"
+     "caption": "Покой",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-2.png",
-     "caption": "Начало улыбки"
+     "caption": "Начало улыбки",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-9.png",
-     "caption": "Улыбка"
+     "caption": "Улыбка",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-face-motion/transition-20.png",
-     "caption": "Возврат в покой"
+     "caption": "Возврат в покой",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1298,15 +1408,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/iris.png",
-     "caption": "Ирис при нейтральном свете"
+     "caption": "Ирис при нейтральном свете",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/ama.png",
-     "caption": "Ама при нейтральном свете"
+     "caption": "Ама при нейтральном свете",
+     "w": 678,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-creator-finish/luca.png",
-     "caption": "Лука при нейтральном свете"
+     "caption": "Лука при нейтральном свете",
+     "w": 678,
+     "h": 576
     }
    ]
   },
@@ -1333,15 +1449,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/iris_waves_face.png",
-     "caption": "Ирис с волнистыми волосами"
+     "caption": "Ирис с волнистыми волосами",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/ama_curls_torso.png",
-     "caption": "Ама в повседневной одежде"
+     "caption": "Ама в повседневной одежде",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-vivid-actors/ren_bare_portrait.png",
-     "caption": "Рэн в портретной позе с улыбкой"
+     "caption": "Рэн в портретной позе с улыбкой",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1362,11 +1484,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-model-folder/history-2.png",
-     "caption": "До отмены папка Pack находится внутри B."
+     "caption": "До отмены папка Pack находится внутри B.",
+     "w": 1280,
+     "h": 800
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-model-folder/history-0.png",
-     "caption": "После отмены Pack снова в корне, а в истории доступен повтор обоих действий."
+     "caption": "После отмены Pack снова в корне, а в истории доступен повтор обоих действий.",
+     "w": 1280,
+     "h": 800
     }
    ]
   },
@@ -1383,7 +1509,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-studio-forma/stand.png",
-     "caption": "Основание с вырезом и медная стойка в AIVERSE Model Viewer."
+     "caption": "Основание с вырезом и медная стойка в AIVERSE Model Viewer.",
+     "w": 512,
+     "h": 512
     }
    ],
    "verified": "На macOS модель открыта в Model Viewer с программным рендерингом. В браузерной панели Studio правка материала сохранилась после повторного открытия.",
@@ -1417,11 +1545,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-04-planets-swell/wave-90.jpg",
-     "caption": "Буй через четверть периода."
+     "caption": "Буй через четверть периода.",
+     "w": 1120,
+     "h": 810
     },
     {
      "src": "../media/docs/devlog/media/2026-12-04-planets-swell/wave-270.jpg",
-     "caption": "Положение буя ещё через три секунды."
+     "caption": "Положение буя ещё через три секунды.",
+     "w": 1120,
+     "h": 810
     }
    ]
   },
@@ -1449,19 +1581,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/route.png",
-     "caption": "Доступный путь до лифта."
+     "caption": "Доступный путь до лифта.",
+     "w": 1320,
+     "h": 786
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/flow.png",
-     "caption": "Очередь и загрузка помещений."
+     "caption": "Очередь и загрузка помещений.",
+     "w": 1320,
+     "h": 884
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/compare.png",
-     "caption": "Сравнение десяти планировок."
+     "caption": "Сравнение десяти планировок.",
+     "w": 1320,
+     "h": 884
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-medical-hospital/capture.png",
-     "caption": "Проекция суставов на синтетический кадр."
+     "caption": "Проекция суставов на синтетический кадр.",
+     "w": 1320,
+     "h": 828
     }
    ]
   },
@@ -1491,15 +1631,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-0.jpg",
-     "caption": "Кабина на первом этаже. Нижние створки открыты."
+     "caption": "Кабина на первом этаже. Нижние створки открыты.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-62.jpg",
-     "caption": "Во время подъёма обе пары дверей закрыты."
+     "caption": "Во время подъёма обе пары дверей закрыты.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-world-lift-cabin/frame-135.jpg",
-     "caption": "На втором этаже верхние створки раздвинулись."
+     "caption": "На втором этаже верхние створки раздвинулись.",
+     "w": 512,
+     "h": 512
     }
    ]
   },
@@ -1544,23 +1690,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/source.png",
-     "caption": "Исходный материал"
+     "caption": "Исходный материал",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/natural.png",
-     "caption": "Естественная поверхность"
+     "caption": "Естественная поверхность",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/matte.png",
-     "caption": "Матовая поверхность с более глубоким тоном"
+     "caption": "Матовая поверхность с более глубоким тоном",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/freckles.png",
-     "caption": "Веснушки, рисунок 173"
+     "caption": "Веснушки, рисунок 173",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-skin/radiant.png",
-     "caption": "Сияющая поверхность"
+     "caption": "Сияющая поверхность",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1587,27 +1743,39 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/front.png",
-     "caption": "Исходное лицо"
+     "caption": "Исходное лицо",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/edited.png",
-     "caption": "После загрузки пресета"
+     "caption": "После загрузки пресета",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/side.png",
-     "caption": "Исходный профиль"
+     "caption": "Исходный профиль",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/profile.png",
-     "caption": "Изменённый профиль"
+     "caption": "Изменённый профиль",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/torso.png",
-     "caption": "Исходный силуэт"
+     "caption": "Исходный силуэт",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-shape/body.png",
-     "caption": "Изменённые пропорции"
+     "caption": "Изменённые пропорции",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1634,27 +1802,39 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/manual.png",
-     "caption": "Исходная доля седины 75,18% на обновлённом материале."
+     "caption": "Исходная доля седины 75,18% на обновлённом материале.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/age34.png",
-     "caption": "Вариант в 34 года."
+     "caption": "Вариант в 34 года.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/age70.png",
-     "caption": "Вариант в 70 лет с той же геометрией лица."
+     "caption": "Вариант в 70 лет с той же геометрией лица.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/side.png",
-     "caption": "Боковое освещение."
+     "caption": "Боковое освещение.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/profile.png",
-     "caption": "Профиль с отключённым автоматическим выбором детализации."
+     "caption": "Профиль с отключённым автоматическим выбором детализации.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-portrait/smile.png",
-     "caption": "Проверка мимики."
+     "caption": "Проверка мимики.",
+     "w": 256,
+     "h": 256
     }
    ]
   },
@@ -1681,11 +1861,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-rehab/compare.png",
-     "caption": "Позиции совпадают при двукратной разнице во времени."
+     "caption": "Позиции совпадают при двукратной разнице во времени.",
+     "w": 1320,
+     "h": 753
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-rehab/exercise.png",
-     "caption": "Редактор шагов упражнения."
+     "caption": "Редактор шагов упражнения.",
+     "w": 1320,
+     "h": 884
     }
    ]
   },
@@ -1713,15 +1897,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/sample.png",
-     "caption": "Начало учебной беседы."
+     "caption": "Начало учебной беседы.",
+     "w": 1320,
+     "h": 625
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/graph.png",
-     "caption": "Ветви диалога в редакторе."
+     "caption": "Ветви диалога в редакторе.",
+     "w": 1320,
+     "h": 828
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-patient/map.png",
-     "caption": "Приход демонстрационного сигнала на такте 31."
+     "caption": "Приход демонстрационного сигнала на такте 31.",
+     "w": 1320,
+     "h": 828
     }
    ]
   },
@@ -1748,7 +1938,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-medical-motion/shoulder.png",
-     "caption": "Подъём руки, кадр 40. Адаптация BodyParts3D © The Database Center for Life Science, CC BY 4.0."
+     "caption": "Подъём руки, кадр 40. Адаптация BodyParts3D © The Database Center for Life Science, CC BY 4.0.",
+     "w": 600,
+     "h": 600
     }
    ]
   },
@@ -1775,23 +1967,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-body.png",
-     "caption": "Анатомическое окно показывает органы грудной клетки и живота."
+     "caption": "Анатомическое окно показывает органы грудной клетки и живота.",
+     "w": 1348,
+     "h": 872
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-organs.png",
-     "caption": "Внутренние органы крупным планом."
+     "caption": "Внутренние органы крупным планом.",
+     "w": 1348,
+     "h": 872
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-vital.png",
-     "caption": "Индикаторы VITAL на 1500 мс."
+     "caption": "Индикаторы VITAL на 1500 мс.",
+     "w": 1348,
+     "h": 894
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-lesson.png",
-     "caption": "Сердце и коронарные ветви на первом шаге урока."
+     "caption": "Сердце и коронарные ветви на первом шаге урока.",
+     "w": 1348,
+     "h": 862
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-vivid-anatomy-atlas/atlas-narrow.png",
-     "caption": "Атлас в панели шириной 300 пикселей."
+     "caption": "Атлас в панели шириной 300 пикселей.",
+     "w": 300,
+     "h": 958
     }
    ]
   },
@@ -1811,19 +2013,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/0-cushion.jpg",
-     "caption": "Изогнутые оливковые кончики над тёмной подушкой"
+     "caption": "Изогнутые оливковые кончики над тёмной подушкой",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/1-creeping.jpg",
-     "caption": "Стелющиеся островки в углублении коры"
+     "caption": "Стелющиеся островки в углублении коры",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/2-turf.jpg",
-     "caption": "Молодая дернина со светлыми верхушками"
+     "caption": "Молодая дернина со светлыми верхушками",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-oak-moss/3-group.jpg",
-     "caption": "Все три формы на одной стороне ствола"
+     "caption": "Все три формы на одной стороне ствола",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": []
@@ -1853,7 +2063,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg",
-     "caption": "Боковые жилки дубового листа на просвет."
+     "caption": "Боковые жилки дубового листа на просвет.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/macro.mp4",
@@ -1861,11 +2073,15 @@
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/bark.jpg",
-     "caption": "Крупный план коры дуба в атриуме."
+     "caption": "Крупный план коры дуба в атриуме.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-bc85d5b93a00.jpg",
-     "caption": "Дерево в центре спирального пандуса."
+     "caption": "Дерево в центре спирального пандуса.",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -1895,15 +2111,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/narrow.jpg",
-     "caption": "Панель с управлением анимацией в узком окне браузера."
+     "caption": "Панель с управлением анимацией в узком окне браузера.",
+     "w": 375,
+     "h": 690
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/metal.jpg",
-     "caption": "Кристалл в игровом интерфейсе на Metal."
+     "caption": "Кристалл в игровом интерфейсе на Metal.",
+     "w": 512,
+     "h": 384
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-render-ui-model-view/web.png",
-     "caption": "Та же модель в следующей фазе анимации на WebGL 2."
+     "caption": "Та же модель в следующей фазе анимации на WebGL 2.",
+     "w": 512,
+     "h": 384
     }
    ]
   },
@@ -1930,11 +2152,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-timeline/timeline.png",
-     "caption": "Сравнение на тике 20."
+     "caption": "Сравнение на тике 20.",
+     "w": 1228,
+     "h": 722
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-timeline/timeline-narrow.png",
-     "caption": "Журнал в панели шириной 300 пикселей."
+     "caption": "Журнал в панели шириной 300 пикселей.",
+     "w": 300,
+     "h": 884
     }
    ]
   },
@@ -1962,11 +2188,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-time-series/series.png",
-     "caption": "На отметке 0,5 с высота равна 13 мм, а скорость между соседними измерениями составляет 5 мм/с."
+     "caption": "На отметке 0,5 с высота равна 13 мм, а скорость между соседними измерениями составляет 5 мм/с.",
+     "w": 900,
+     "h": 740
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-time-series/dock.png",
-     "caption": "Те же каналы в панели шириной 240 пикселей."
+     "caption": "Те же каналы в панели шириной 240 пикселей.",
+     "w": 240,
+     "h": 813
     }
    ]
   },
@@ -1993,19 +2223,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-gpu.png",
-     "caption": "Три среза и проекция на GPU."
+     "caption": "Три среза и проекция на GPU.",
+     "w": 1348,
+     "h": 902
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-segment.png",
-     "caption": "Маска из 257 вокселей."
+     "caption": "Маска из 257 вокселей.",
+     "w": 1348,
+     "h": 902
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-chronos.png",
-     "caption": "Карта изменений и отчёт CSV."
+     "caption": "Карта изменений и отчёт CSV.",
+     "w": 1348,
+     "h": 902
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-viewer/viewer-narrow.png",
-     "caption": "Панель шириной 300 пикселей."
+     "caption": "Панель шириной 300 пикселей.",
+     "w": 300,
+     "h": 958
     }
    ]
   },
@@ -2032,7 +2270,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-medical-soft-body/sample.png",
-     "caption": "Демонстрационная нагрузка на образец из 384 тетраэдров."
+     "caption": "Демонстрационная нагрузка на образец из 384 тетраэдров.",
+     "w": 1320,
+     "h": 875
     }
    ]
   },
@@ -2059,15 +2299,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect.png",
-     "caption": "Размерная линия на внутренней детали."
+     "caption": "Размерная линия на внутренней детали.",
+     "w": 1130,
+     "h": 1030
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect-slide.png",
-     "caption": "Через секунду плоскость пересекает блок."
+     "caption": "Через секунду плоскость пересекает блок.",
+     "w": 1130,
+     "h": 1030
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-inspector/inspect-narrow.png",
-     "caption": "Изолированная деталь и новое измерение в узкой панели."
+     "caption": "Изолированная деталь и новое измерение в узкой панели.",
+     "w": 300,
+     "h": 1030
     }
    ]
   },
@@ -2094,15 +2340,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-inspector.png",
-     "caption": "Срез на отметке 90 мм."
+     "caption": "Срез на отметке 90 мм.",
+     "w": 1030,
+     "h": 782
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-series.png",
-     "caption": "Пропуск в записи скорости на второй секунде."
+     "caption": "Пропуск в записи скорости на второй секунде.",
+     "w": 998,
+     "h": 511
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-physics-clinical-workspace/clinical-narrow.png",
-     "caption": "Параметры под моделью в доке шириной 300 пикселей."
+     "caption": "Параметры под моделью в доке шириной 300 пикселей.",
+     "w": 300,
+     "h": 782
     }
    ]
   },
@@ -2122,11 +2374,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png",
-     "caption": "Две пирамиды и площадка при освещении в реальном времени"
+     "caption": "Две пирамиды и площадка при освещении в реальном времени",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-lighting-directional-bake/baked.png",
-     "caption": "Синий свет неба на площадке и моделях после запекания"
+     "caption": "Синий свет неба на площадке и моделях после запекания",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2151,15 +2407,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/placement.jpg",
-     "caption": "Свободное место слева от ратуши подсвечено зелёным. Сцена Valley на Mac."
+     "caption": "Свободное место слева от ратуши подсвечено зелёным. Сцена Valley на Mac.",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/cold-water.jpg",
-     "caption": "Красные клетки над прудом показывают, где дом построить нельзя."
+     "caption": "Красные клетки над прудом показывают, где дом построить нельзя.",
+     "w": 1024,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-gameplay-construction-preview/repeat-built.jpg",
-     "caption": "Строитель возводит мастерскую на выбранных шести клетках."
+     "caption": "Строитель возводит мастерскую на выбранных шести клетках.",
+     "w": 1024,
+     "h": 640
     }
    ],
    "links": [
@@ -2199,11 +2461,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager.png",
-     "caption": "Скачивание Medical SDK из GitHub Releases."
+     "caption": "Скачивание Medical SDK из GitHub Releases.",
+     "w": 440,
+     "h": 498
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/manager-installed.png",
-     "caption": "Установленная версия появится в работе после перезапуска."
+     "caption": "Установленная версия появится в работе после перезапуска.",
+     "w": 440,
+     "h": 560
     }
    ]
   },
@@ -2230,11 +2496,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png",
-     "caption": "Анатомическое окно атласа. BodyParts3D © The Database Center for Life Science, CC BY 4.0."
+     "caption": "Анатомическое окно атласа. BodyParts3D © The Database Center for Life Science, CC BY 4.0.",
+     "w": 1200,
+     "h": 1200
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-medical-sdk-plugin/plugin-base.png",
-     "caption": "Окно Modeling в базовой Studio."
+     "caption": "Окно Modeling в базовой Studio.",
+     "w": 1200,
+     "h": 392
     }
    ]
   },
@@ -2263,11 +2533,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/title.png",
-     "caption": "Название движка после сборки знака."
+     "caption": "Название движка после сборки знака.",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/devlog/media/2026-12-03-build-engine-splash/assembly.png",
-     "caption": "Появляются первые буквы."
+     "caption": "Появляются первые буквы.",
+     "w": 960,
+     "h": 540
     }
    ]
   },
@@ -2288,11 +2562,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/geometry-clipmap-web/initial.jpg",
-     "caption": "Четыре кольца вокруг начала координат."
+     "caption": "Четыре кольца вокруг начала координат.",
+     "w": 922,
+     "h": 577
     },
     {
      "src": "../media/docs/evidence/geometry-clipmap-web/moved.jpg",
-     "caption": "Та же местность при смещении наблюдателя на 9,5 м к востоку и 6,25 м к югу."
+     "caption": "Та же местность при смещении наблюдателя на 9,5 м к востоку и 6,25 м к югу.",
+     "w": 922,
+     "h": 577
     }
    ],
    "links": [
@@ -2319,15 +2597,21 @@
    "media": [
     {
      "src": "../media/docs/evidence/arbor-bark-specimens/moss-overview.png",
-     "caption": "Подушка мха на ветке яблони."
+     "caption": "Подушка мха на ветке яблони.",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/evidence/arbor-bark-specimens/moss-macro.png",
-     "caption": "Стебли и листья мха вблизи."
+     "caption": "Стебли и листья мха вблизи.",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/evidence/arbor-bark-specimens/vine-overview.png",
-     "caption": "Побег жимолости на коре."
+     "caption": "Побег жимолости на коре.",
+     "w": 960,
+     "h": 540
     }
    ],
    "links": [
@@ -2384,7 +2668,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-material-guide/spruce-scale.jpg",
-     "caption": "Чешуя еловой шишки в поле шириной 4 мм. Карта высот задаёт продольные гребни."
+     "caption": "Чешуя еловой шишки в поле шириной 4 мм. Карта высот задаёт продольные гребни.",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -2413,39 +2699,57 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/trail.jpg",
-     "caption": "Кварцевая тропа в траве. На общем плане видны неглубокие бороздки."
+     "caption": "Кварцевая тропа в траве. На общем плане видны неглубокие бороздки.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/quartz.jpg",
-     "caption": "На крупном плане видны освещённые и теневые грани зёрен кварца."
+     "caption": "На крупном плане видны освещённые и теневые грани зёрен кварца.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/soil.jpg",
-     "caption": "На границе тропы кварц переходит в комочки почвы под травой."
+     "caption": "На границе тропы кварц переходит в комочки почвы под травой.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/backlight.jpg",
-     "caption": "Солнечный свет проходит через травинку. Её край и середина пропускают разное количество света."
+     "caption": "Солнечный свет проходит через травинку. Её край и середина пропускают разное количество света.",
+     "w": 1500,
+     "h": 844
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce.jpg",
-     "caption": "Еловая шишка на побеге в обычном масштабе."
+     "caption": "Еловая шишка на побеге в обычном масштабе.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/spruce-scale.jpg",
-     "caption": "Поле шириной 4 мм. Карта высот приподнимает продольные гребни на поверхности еловой чешуи."
+     "caption": "Поле шириной 4 мм. Карта высот приподнимает продольные гребни на поверхности еловой чешуи.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/pine-scale.jpg",
-     "caption": "Процедурный рисунок на чешуе сосновой шишки в том же макрорежиме."
+     "caption": "Процедурный рисунок на чешуе сосновой шишки в том же макрорежиме.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/fir-scale.jpg",
-     "caption": "Еловые и пихтовые шишки в сцене имеют разные силуэты. Здесь видна поверхность чешуи пихты."
+     "caption": "Еловые и пихтовые шишки в сцене имеют разные силуэты. Здесь видна поверхность чешуи пихты.",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-12-02-render-macro-field/larch-scale.jpg",
-     "caption": "Чешуя лиственницы крупным планом."
+     "caption": "Чешуя лиственницы крупным планом.",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -2488,15 +2792,21 @@
    "media": [
     {
      "src": "../media/docs/evidence/night-sky/metal-night-crescent.jpg",
-     "caption": "Тонкий серп над горизонтом."
+     "caption": "Тонкий серп над горизонтом.",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/evidence/night-sky/metal-night-clouds.jpg",
-     "caption": "Полнолуние за объёмными облаками."
+     "caption": "Полнолуние за объёмными облаками.",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/evidence/night-sky/milkyway-zenith.jpg",
-     "caption": "Млечный Путь вблизи зенита."
+     "caption": "Млечный Путь вблизи зенита.",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -2528,15 +2838,21 @@
    "media": [
     {
      "src": "../media/docs/evidence/museum-final-20261202/wall-and-rail-lit.jpg",
-     "caption": "Свет на стене и бортике пандуса у второго зала."
+     "caption": "Свет на стене и бортике пандуса у второго зала.",
+     "w": 1440,
+     "h": 810
     },
     {
      "src": "../media/docs/evidence/museum-final-20261202/range-after.jpg",
-     "caption": "Освещение фигур и подиумов в шестом зале."
+     "caption": "Освещение фигур и подиумов в шестом зале.",
+     "w": 1440,
+     "h": 810
     },
     {
      "src": "../media/docs/evidence/museum-final-20261202/rack-returned.jpg",
-     "caption": "Витрина после возврата предмета в режиме прогулки."
+     "caption": "Витрина после возврата предмета в режиме прогулки.",
+     "w": 800,
+     "h": 450
     }
    ],
    "links": []
@@ -2584,11 +2900,15 @@
     },
     {
      "src": "../media/docs/evidence/macro-sand-grass-20261202/close-grass-shadow.png",
-     "caption": "Сравнение теней на тонких листьях до и после коррекции."
+     "caption": "Сравнение теней на тонких листьях до и после коррекции.",
+     "w": 1700,
+     "h": 1178
     },
     {
      "src": "../media/docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
-     "caption": "Нативный ракурс травы на фоне физического солнца."
+     "caption": "Нативный ракурс травы на фоне физического солнца.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": []
@@ -2612,23 +2932,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hotel-renaissance.png",
-     "caption": "Отель: диагрид-остекление, криволинейные белые ленты и вечерняя подсветка окон"
+     "caption": "Отель: диагрид-остекление, криволинейные белые ленты и вечерняя подсветка окон",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/police-station.png",
-     "caption": "Полицейский участок: Г-образный план, фасадная вывеска на парапете и остеклённая шахта лифта"
+     "caption": "Полицейский участок: Г-образный план, фасадная вывеска на парапете и остеклённая шахта лифта",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hospital-clinic.png",
-     "caption": "Больница: П-образный двор, конструктивный фасад и фундамент ниже нуля"
+     "caption": "Больница: П-образный двор, конструктивный фасад и фундамент ниже нуля",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/watchtower-octagonal.png",
-     "caption": "Восьмигранная каменная башня с винтовой лестницей и непрерывным парапетом"
+     "caption": "Восьмигранная каменная башня с винтовой лестницей и непрерывным парапетом",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-29-world-archon-buildings-bridges/bascule-bridge-open65.png",
-     "caption": "Разводной раскрывающийся мост (раскрыт на 65%) с опорами, ледорезами и освещением"
+     "caption": "Разводной раскрывающийся мост (раскрыт на 65%) с опорами, ледорезами и освещением",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -2655,11 +2985,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-studio-materials-20261127/weighted.png",
-     "caption": "Материал после сохранения режима с учётом alpha."
+     "caption": "Материал после сохранения режима с учётом alpha.",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/evidence/issues-studio-materials-20261127/unweighted.png",
-     "caption": "Тот же материал после сохранения режима без учёта alpha."
+     "caption": "Тот же материал после сохранения режима без учёта alpha.",
+     "w": 1440,
+     "h": 900
     }
    ],
    "links": [
@@ -2686,7 +3020,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-selection-voices-web-20261127/selected.png",
-     "caption": "WebGL: выбран объект со звуковыми репликами."
+     "caption": "WebGL: выбран объект со звуковыми репликами.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2717,11 +3053,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-projectile-segments-web-20261127/ricochet.png",
-     "caption": "WebGL: продолжение после рикошета."
+     "caption": "WebGL: продолжение после рикошета.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/issues-projectile-segments-web-20261127/split.png",
-     "caption": "WebGL: разделение снаряда со следами."
+     "caption": "WebGL: разделение снаряда со следами.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2755,11 +3095,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-material-effects-web-20261127/models.png",
-     "caption": "Слева направо: alpha, аддитивный с альфой, аддитивный без альфы."
+     "caption": "Слева направо: alpha, аддитивный с альфой, аддитивный без альфы.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/issues-material-effects-web-20261127/particles.png",
-     "caption": "Слева линейное сложение, справа display-space."
+     "caption": "Слева линейное сложение, справа display-space.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2790,7 +3134,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-27-impostor-mask-authoring/impostor-mask-studio.png",
-     "caption": "Контур подрезанной карточки и площадь до и после"
+     "caption": "Контур подрезанной карточки и площадь до и после",
+     "w": 480,
+     "h": 741
     }
    ]
   },
@@ -2811,11 +3157,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/issues-client-controls-web-20261127/selected.png",
-     "caption": "Разведчик выбран через F6: отдельный портрет, Move и фон миникарты."
+     "caption": "Разведчик выбран через F6: отдельный портрет, Move и фон миникарты.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/evidence/issues-client-controls-web-20261127/tower.png",
-     "caption": "Башня выбрана через view.select: пассивная способность, Sell, Attack и Stop."
+     "caption": "Башня выбрана через view.select: пассивная способность, Sell, Attack и Stop.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -2854,11 +3204,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-world-building-caverns-web/building.png",
-     "caption": "Жилой дом шириной 28 м в современном стиле"
+     "caption": "Жилой дом шириной 28 м в современном стиле",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-world-building-caverns-web/cave.png",
-     "caption": "Полость после заполнения части стенки сферическим штампом"
+     "caption": "Полость после заполнения части стенки сферическим штампом",
+     "w": 1280,
+     "h": 720
     }
    ],
    "status": "in-progress"
@@ -2878,11 +3232,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-texture-graph-gpu/pbr-preview.png",
-     "caption": "Материал на освещённой сфере, нативный кадр 256 × 256."
+     "caption": "Материал на освещённой сфере, нативный кадр 256 × 256.",
+     "w": 256,
+     "h": 256
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-texture-graph-gpu/texture-preview.png",
-     "caption": "Цветовой выход того же графа, 128 × 128."
+     "caption": "Цветовой выход того же графа, 128 × 128.",
+     "w": 128,
+     "h": 128
     }
    ],
    "links": [],
@@ -2905,15 +3263,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-meadow-light/lit-mid.jpg",
-     "caption": "Густой луг при дневном свете"
+     "caption": "Густой луг при дневном свете",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-meadow-light/lit-close.jpg",
-     "caption": "У основания пучков видны короткие листья и тени"
+     "caption": "У основания пучков видны короткие листья и тени",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-meadow-light/lit-low-sun.jpg",
-     "caption": "Тот же луг при низком солнце"
+     "caption": "Тот же луг при низком солнце",
+     "w": 1600,
+     "h": 900
     }
    ]
   },
@@ -2933,7 +3297,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-terraweave-fallen-arbor/01.png",
-     "caption": "Ствол и ветви лежат на поверхности Terra. Оранжевая линия показывает границу физической капсулы."
+     "caption": "Ствол и ветви лежат на поверхности Terra. Оранжевая линия показывает границу физической капсулы.",
+     "w": 854,
+     "h": 532
     }
    ],
    "links": []
@@ -2955,7 +3321,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-world-scene/world-scene-inspector.png",
-     "caption": "Сцена Harbor terminal в отдельном Inspector"
+     "caption": "Сцена Harbor terminal в отдельном Inspector",
+     "w": 450,
+     "h": 500
     }
    ]
   },
@@ -2976,11 +3344,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-workspace-redesign/01.png",
-     "caption": "Параметры Terrain рядом со сценой проекта Survivors"
+     "caption": "Параметры Terrain рядом со сценой проекта Survivors",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-workspace-redesign/02.png",
-     "caption": "Поиск Terrain в списке окон Studio"
+     "caption": "Поиск Terrain в списке окон Studio",
+     "w": 1440,
+     "h": 900
     }
    ],
    "links": []
@@ -3002,7 +3374,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-type-blocks/type-properties.png",
-     "caption": "Свойства типа Scout"
+     "caption": "Свойства типа Scout",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3023,7 +3397,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-shader-outputs/shader-outputs.png",
-     "caption": "Узел с выходами color и emission"
+     "caption": "Узел с выходами color и emission",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3044,7 +3420,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-shader-draft-apply/shader-apply.png",
-     "caption": "Материал sea_glass"
+     "caption": "Материал sea_glass",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3065,7 +3443,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-scene-handles/oriented-scene.png",
-     "caption": "Коллайдер после правки в Scene"
+     "caption": "Коллайдер после правки в Scene",
+     "w": 1440,
+     "h": 900
     }
    ]
   },
@@ -3086,11 +3466,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-scene-area/scene-area-drag.png",
-     "caption": "Контур зоны во время перетаскивания"
+     "caption": "Контур зоны во время перетаскивания",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-scene-area/scene-area-inspector.png",
-     "caption": "Сохранённая зона в Inspector"
+     "caption": "Сохранённая зона в Inspector",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3112,7 +3496,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-region-inspector/region-inspector.png",
-     "caption": "Территория Harbor ridge в отдельном Inspector"
+     "caption": "Территория Harbor ridge в отдельном Inspector",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3133,7 +3519,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-region-brush/map-regions.png",
-     "caption": "Регион K с радиусом в четыре клетки"
+     "caption": "Регион K с радиусом в четыре клетки",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3154,7 +3542,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-region-borders/scene-regions.png",
-     "caption": "Границы двух соседних территорий"
+     "caption": "Границы двух соседних территорий",
+     "w": 1440,
+     "h": 900
     }
    ]
   },
@@ -3177,19 +3567,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-inspector.png",
-     "caption": "Игрок Harbor scouts в Inspector на macOS"
+     "caption": "Игрок Harbor scouts в Inspector на macOS",
+     "w": 500,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-start.png",
-     "caption": "Выбранная точка старта на сеточной карте"
+     "caption": "Выбранная точка старта на сеточной карте",
+     "w": 500,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-planet.png",
-     "caption": "Старт на выбранной грани планеты"
+     "caption": "Старт на выбранной грани планеты",
+     "w": 500,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-player-inspector/player-start-scene.png",
-     "caption": "Поверхность планеты перед выбором точки старта"
+     "caption": "Поверхность планеты перед выбором точки старта",
+     "w": 1440,
+     "h": 900
     }
    ]
   },
@@ -3210,7 +3608,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-oriented-collider/oriented-collider.png",
-     "caption": "Inspector повёрнутого коллайдера"
+     "caption": "Inspector повёрнутого коллайдера",
+     "w": 450,
+     "h": 660
     }
    ]
   },
@@ -3231,11 +3631,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-multiplayer/multiplayer-panel.png",
-     "caption": "Управление сетевой игрой"
+     "caption": "Управление сетевой игрой",
+     "w": 520,
+     "h": 530
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-multiplayer/multiplayer-client.png",
-     "caption": "Подключённое игровое окно"
+     "caption": "Подключённое игровое окно",
+     "w": 1280,
+     "h": 748
     }
    ]
   },
@@ -3256,7 +3660,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-movement-body/movement-rules.png",
-     "caption": "Масса по радиусу объекта"
+     "caption": "Масса по радиусу объекта",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3277,15 +3683,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-shader/map-shader.png",
-     "caption": "Постэффект для harbor.json"
+     "caption": "Постэффект для harbor.json",
+     "w": 1050,
+     "h": 730
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-shader/map-shader-runtime-before.png",
-     "caption": "Первая карта в игре"
+     "caption": "Первая карта в игре",
+     "w": 900,
+     "h": 600
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-shader/map-shader-runtime-after.png",
-     "caption": "Вторая карта с контрольным цветом"
+     "caption": "Вторая карта с контрольным цветом",
+     "w": 900,
+     "h": 600
     }
    ]
   },
@@ -3307,7 +3719,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-inspector/map-inspector.png",
-     "caption": "Inspector показывает свойства тренировочной карты и результат проверки"
+     "caption": "Inspector показывает свойства тренировочной карты и результат проверки",
+     "w": 460,
+     "h": 620
     }
    ]
   },
@@ -3328,7 +3742,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-map-areas/map-areas.png",
-     "caption": "Границы зоны в отдельном окне macOS"
+     "caption": "Границы зоны в отдельном окне macOS",
+     "w": 500,
+     "h": 720
     }
    ]
   },
@@ -3351,31 +3767,45 @@
    "media": [
     {
      "src": "../media/docs/evidence/studio-actor-g1/world-explorer-final.png",
-     "caption": "World Explorer на тике 123. Две ячейки содержат по одной активной сущности."
+     "caption": "World Explorer на тике 123. Две ячейки содержат по одной активной сущности.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/runtime.png",
-     "caption": "Выбранная сущность и поля редактирования в Runtime."
+     "caption": "Выбранная сущность и поля редактирования в Runtime.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/simulation_profiler.png",
-     "caption": "Время восьми тиков и вклад отдельных систем."
+     "caption": "Время восьми тиков и вклад отдельных систем.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/game.png",
-     "caption": "Панель просмотра изменений рядом с запущенной картой."
+     "caption": "Панель просмотра изменений рядом с запущенной картой.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-play-ad676e70c/feature_readiness.png",
-     "caption": "Проверки зарегистрированных функций в Feature Readiness."
+     "caption": "Проверки зарегистрированных функций в Feature Readiness.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-building-budget/roads.png",
-     "caption": "При 200 000 сущностей и лимите 1 000 посещений за тик повторный обход занимает 200 тиков вместо желаемых 120."
+     "caption": "При 200 000 сущностей и лимите 1 000 посещений за тик повторный обход занимает 200 тиков вместо желаемых 120.",
+     "w": 940,
+     "h": 710
     },
     {
      "src": "../media/docs/evidence/studio-graph-647255066/stale-edit.png",
-     "caption": "Shader Graph предупреждает об изменении файла другим редактором. Черновик остаётся открыт."
+     "caption": "Shader Graph предупреждает об изменении файла другим редактором. Черновик остаётся открыт.",
+     "w": 940,
+     "h": 710
     }
    ],
    "links": [
@@ -3405,19 +3835,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-hierarchy-groups/hierarchy-builtins.png",
-     "caption": "Один дуб выделен в двух группах компонентов"
+     "caption": "Один дуб выделен в двух группах компонентов",
+     "w": 520,
+     "h": 660
     },
     {
      "src": "../media/docs/evidence/studio-project-catalog/hierarchy-live-groups.png",
-     "caption": "Живые сущности в группе Scouts"
+     "caption": "Живые сущности в группе Scouts",
+     "w": 420,
+     "h": 520
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-hierarchy-groups/hierarchy-nesting.png",
-     "caption": "Второй из двух призванных спутников выделен под Scout"
+     "caption": "Второй из двух призванных спутников выделен под Scout",
+     "w": 420,
+     "h": 520
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-hierarchy-groups/hierarchy-edit-preview.png",
-     "caption": "Два объекта предпросмотра под разведчиком до Play"
+     "caption": "Два объекта предпросмотра под разведчиком до Play",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3436,11 +3874,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-graph-visuals/01.png",
-     "caption": "Карточки sg_brass показывают тип операции, значение константы и цвет tint."
+     "caption": "Карточки sg_brass показывают тип операции, значение константы и цвет tint.",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-graph-visuals/02.png",
-     "caption": "Граф SpectraFX с линиями исполнения и пунктирными связями значений."
+     "caption": "Граф SpectraFX с линиями исполнения и пунктирными связями значений.",
+     "w": 1400,
+     "h": 830
     }
    ],
    "links": [],
@@ -3464,7 +3906,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-box-inspector/box-inspector.png",
-     "caption": "Коллайдер на карте Arena"
+     "caption": "Коллайдер на карте Arena",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3485,7 +3929,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-simulation/actor-simulation.png",
-     "caption": "Настройки проекта Arena"
+     "caption": "Настройки проекта Arena",
+     "w": 440,
+     "h": 430
     }
    ]
   },
@@ -3506,7 +3952,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-rules/actor-rules.png",
-     "caption": "Правила проекта персонажей"
+     "caption": "Правила проекта персонажей",
+     "w": 420,
+     "h": 520
     }
    ]
   },
@@ -3527,7 +3975,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-movement/actor-movement.png",
-     "caption": "Настройки движения"
+     "caption": "Настройки движения",
+     "w": 440,
+     "h": 430
     }
    ]
   },
@@ -3548,7 +3998,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-studio-actor-loadout/loadout-multi.png",
-     "caption": "Снаряжение с двумя слотами"
+     "caption": "Снаряжение с двумя слотами",
+     "w": 520,
+     "h": 530
     }
    ]
   },
@@ -3569,19 +4021,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/01.png",
-     "caption": "Светлые просветы между клубами над площадкой."
+     "caption": "Светлые просветы между клубами над площадкой.",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/02.png",
-     "caption": "Мягкая тень движущегося шлейфа на площадке."
+     "caption": "Мягкая тень движущегося шлейфа на площадке.",
+     "w": 710,
+     "h": 120
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/03.png",
-     "caption": "Искры поднимаются от общего основания огня вдоль шлейфа."
+     "caption": "Искры поднимаются от общего основания огня вдоль шлейфа.",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-smoke-flow/04.png",
-     "caption": "Вид вдоль шлейфа: прежний дым слева, расширенный справа. Камера и момент симуляции совпадают."
+     "caption": "Вид вдоль шлейфа: прежний дым слева, расширенный справа. Камера и момент симуляции совпадают.",
+     "w": 1024,
+     "h": 288
     }
    ],
    "links": []
@@ -3601,7 +4061,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-spectrafx-moving-source/01.png",
-     "caption": "Подсвеченное сопло справа и дым от его предыдущих положений слева."
+     "caption": "Подсвеченное сопло справа и дым от его предыдущих положений слева.",
+     "w": 1024,
+     "h": 576
     }
    ],
    "links": []
@@ -3628,7 +4090,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/renderer-sdk-arch.png",
-     "caption": "Арка из OBJ, кадр Python SDK"
+     "caption": "Арка из OBJ, кадр Python SDK",
+     "w": 640,
+     "h": 400
     }
    ]
   },
@@ -3650,11 +4114,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-quake3-bsp/egyptian-trouble.jpg",
-     "caption": "Egyptian Trouble. Камера авторов карты, кадр AIVERSE Metal."
+     "caption": "Egyptian Trouble. Камера авторов карты, кадр AIVERSE Metal.",
+     "w": 800,
+     "h": 500
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-quake3-bsp/webgl.jpg",
-     "caption": "Тот же уровень в интерактивном CatalogView на WebGL2."
+     "caption": "Тот же уровень в интерактивном CatalogView на WebGL2.",
+     "w": 800,
+     "h": 500
     }
    ],
    "links": [
@@ -3694,11 +4162,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-projectile-impact-height/before.jpg",
-     "caption": "До изменения след проходит над низкой мишенью"
+     "caption": "До изменения след проходит над низкой мишенью",
+     "w": 960,
+     "h": 540
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-projectile-impact-height/after.jpg",
-     "caption": "След опускается к оранжевой метке на низкой мишени"
+     "caption": "След опускается к оранжевой метке на низкой мишени",
+     "w": 960,
+     "h": 540
     }
    ]
   },
@@ -3724,11 +4196,15 @@
    "media": [
     {
      "src": "../media/docs/evidence/model-triplanar-stone-wider-cut.png",
-     "caption": "Расширенный срез со слоем камня"
+     "caption": "Расширенный срез со слоем камня",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/evidence/model-triplanar-web-front.png",
-     "caption": "Стены отверстия и внешняя поверхность в WebGL"
+     "caption": "Стены отверстия и внешняя поверхность в WebGL",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -3754,7 +4230,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/material-techniques-web-far.png",
-     "caption": "Дальний синий материал в WebGL"
+     "caption": "Дальний синий материал в WebGL",
+     "w": 1280,
+     "h": 720
     }
    ]
   },
@@ -3775,15 +4253,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-backend-thumbnails/cpu-macos.png",
-     "caption": "Узел с перекрывающимися витками, программный рендеринг на macOS."
+     "caption": "Узел с перекрывающимися витками, программный рендеринг на macOS.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-backend-thumbnails/direct3d9-hal.png",
-     "caption": "Тот же ракурс и материал в Direct3D 9 HAL на Windows."
+     "caption": "Тот же ракурс и материал в Direct3D 9 HAL на Windows.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-render-backend-thumbnails/direct3d11-warp.png",
-     "caption": "Узел, отрисованный через Direct3D 11 WARP на Windows."
+     "caption": "Узел, отрисованный через Direct3D 11 WARP на Windows.",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -3813,7 +4297,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-prisma-frame-compositor/glow.png",
-     "caption": "Свечение вертикальных полос после четырёх проходов PRISMA в WebGL2."
+     "caption": "Свечение вертикальных полос после четырёх проходов PRISMA в WebGL2.",
+     "w": 802,
+     "h": 403
     }
    ],
    "links": [
@@ -3837,7 +4323,9 @@
    "media": [
     {
      "src": "../media/docs/evidence/modeling-volume-csg-editor.png",
-     "caption": "Цилиндр выреза в редакторе полей Studio."
+     "caption": "Цилиндр выреза в редакторе полей Studio.",
+     "w": 1280,
+     "h": 1534
     }
    ],
    "verified": "В панели Studio изменён и сохранён центр цилиндра. Увеличение радиуса пересобрало сетку, а отмена восстановила исходный GLB.",
@@ -3875,15 +4363,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-selection-targeting/scout.jpg",
-     "caption": "Щелчок по кроне открыл карточку разведчика. Он стреляет в мишень в верхней строке."
+     "caption": "Щелчок по кроне открыл карточку разведчика. Он стреляет в мишень в верхней строке.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-selection-targeting/selected-oak.jpg",
-     "caption": "Клавиша E включила выбор дуба. Кольцо и подпись указывают на отдельно стоящее дерево."
+     "caption": "Клавиша E включила выбор дуба. Кольцо и подпись указывают на отдельно стоящее дерево.",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-selection-targeting/scenery-oak.jpg",
-     "caption": "После D под неподвижным указателем осталось дерево без подсветки, а карточка закрылась."
+     "caption": "После D под неподвижным указателем осталось дерево без подсветки, а карточка закрылась.",
+     "w": 1280,
+     "h": 720
     }
    ],
    "status": "in-progress"
@@ -3914,19 +4408,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/source.png",
-     "caption": "В начале матча у обеих сторон одинаковый сторожевой дом."
+     "caption": "В начале матча у обеих сторон одинаковый сторожевой дом.",
+     "w": 1100,
+     "h": 750
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/order.png",
-     "caption": "Кольцо отмечает точку приказа разведчику. Подпись показывает команду, полученную скриптом."
+     "caption": "Кольцо отмечает точку приказа разведчику. Подпись показывает команду, полученную скриптом.",
+     "w": 1100,
+     "h": 750
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/metal-upgrade.png",
-     "caption": "Сторожевой дом принимает форму башни во время улучшения. За двором виден дом соперника."
+     "caption": "Сторожевой дом принимает форму башни во время улучшения. За двором виден дом соперника.",
+     "w": 1100,
+     "h": 750
     },
     {
      "src": "../media/docs/devlog/media/2026-11-25-gameplay-order-upgrade/tower.png",
-     "caption": "После завершения улучшения у патруля стоит готовая башня."
+     "caption": "После завершения улучшения у патруля стоит готовая башня.",
+     "w": 1100,
+     "h": 750
     }
    ],
    "status": "in-progress"
@@ -3947,7 +4449,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-studio/01.png",
-     "caption": "Объёмная частица в предпросмотре Studio над сеткой сцены."
+     "caption": "Объёмная частица в предпросмотре Studio над сеткой сцены.",
+     "w": 192,
+     "h": 192
     }
    ],
    "links": [
@@ -3976,15 +4480,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-layered-fire-smoke/01.png",
-     "caption": "Огонь, искры и объёмный тёмный дым в нативном Metal viewport"
+     "caption": "Огонь, искры и объёмный тёмный дым в нативном Metal viewport",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-layered-fire-smoke/02.png",
-     "caption": "Очаг крупным планом во время горения."
+     "caption": "Очаг крупным планом во время горения.",
+     "w": 1024,
+     "h": 576
     },
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-layered-fire-smoke/03.png",
-     "caption": "Клубы дыма и их тень на светлой поверхности."
+     "caption": "Клубы дыма и их тень на светлой поверхности.",
+     "w": 1024,
+     "h": 576
     }
    ],
    "links": [
@@ -4010,7 +4520,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-fire-smoke-plume/01.png",
-     "caption": "Пламя у основания, диагональный тёмный дым и отдельные искры в нативном предпросмотре."
+     "caption": "Пламя у основания, диагональный тёмный дым и отдельные искры в нативном предпросмотре.",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -4040,11 +4552,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-fire-smoke/01.png",
-     "caption": "Пламя в начале горения; дым только формируется."
+     "caption": "Пламя в начале горения; дым только формируется.",
+     "w": 512,
+     "h": 512
     },
     {
      "src": "../media/docs/devlog/media/2026-11-24-spectrafx-fire-smoke/02.png",
-     "caption": "Поднявшийся дым над устойчивым пламенем."
+     "caption": "Поднявшийся дым над устойчивым пламенем.",
+     "w": 512,
+     "h": 512
     }
    ],
    "links": [
@@ -4075,7 +4591,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-23-motionweave-ada-natural-walk/01.png",
-     "caption": "Ada в опорной фазе: таз смещается к опорной ноге, руки сопровождают шаг."
+     "caption": "Ada в опорной фазе: таз смещается к опорной ноге, руки сопровождают шаг.",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": []
@@ -4097,7 +4615,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-23-motionweave-ada-cmu-walk/01.png",
-     "caption": "Ada в шаге с движением ног и корпуса из записи CMU 02_01."
+     "caption": "Ada в шаге с движением ног и корпуса из записи CMU 02_01.",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": [
@@ -4128,7 +4648,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-23-motionweave-ada/01.png",
-     "caption": "Ada во время шага: передняя стопа на плоскости, корпус следует за тазом."
+     "caption": "Ada во время шага: передняя стопа на плоскости, корпус следует за тазом.",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": []
@@ -4150,15 +4672,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-world-building-styles/scifi-barracks.png",
-     "caption": "Казармы: ворота с полосами опасности, опоры, надстройка"
+     "caption": "Казармы: ворота с полосами опасности, опоры, надстройка",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-world-building-styles/scifi-command.png",
-     "caption": "Командный центр: двое ворот, боковые модули, радар"
+     "caption": "Командный центр: двое ворот, боковые модули, радар",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-world-building-styles/scifi-factory.png",
-     "caption": "Завод: широкий корпус, двое ворот, дымовые трубы"
+     "caption": "Завод: широкий корпус, двое ворот, дымовые трубы",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -4188,7 +4716,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-vulkan-spirv-optimizer/vulkan-60fps.jpg",
-     "caption": "Galaxy A05s, Vulkan: 20 сфер по миллиону треугольников, 60 fps, текст панели STRATA снова виден"
+     "caption": "Galaxy A05s, Vulkan: 20 сфер по миллиону треугольников, 60 fps, текст панели STRATA снова виден",
+     "w": 1600,
+     "h": 720
     }
    ],
    "links": [
@@ -4216,15 +4746,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/metahuman-adapter.jpg",
-     "caption": "Адаптер MetaHuman: Ada распознана, 51 из 52 каналов, 128 корректоров ведёт VIVID"
+     "caption": "Адаптер MetaHuman: Ada распознана, 51 из 52 каналов, 128 корректоров ведёт VIVID",
+     "w": 1389,
+     "h": 868
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/face-blend.jpg",
-     "caption": "Смешивание по частям: нос отдельно тянется к «Широкому»"
+     "caption": "Смешивание по частям: нос отдельно тянется к «Широкому»",
+     "w": 1389,
+     "h": 868
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-vivid-creator-metahuman/expression.jpg",
-     "caption": "Проверка мимики: «Смех» на ARKit-каналах"
+     "caption": "Проверка мимики: «Смех» на ARKit-каналах",
+     "w": 1389,
+     "h": 868
     }
    ],
    "links": []
@@ -4247,11 +4783,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-terraweave-rock-uv/rock-top-after.jpg",
-     "caption": "Камень сверху: текстура ровная, воронки на макушке нет"
+     "caption": "Камень сверху: текстура ровная, воронки на макушке нет",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-terraweave-rock-uv/rock-side-after.jpg",
-     "caption": "Округлый камень сбоку с той же плотностью текстуры"
+     "caption": "Округлый камень сбоку с той же плотностью текстуры",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -4280,7 +4820,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-studio-windows/01.jpg",
-     "caption": "Studio на Mac после переноса на общее с Windows ядро: проект Iron and Gold, сцена рисуется в отдельном потоке"
+     "caption": "Studio на Mac после переноса на общее с Windows ядро: проект Iron and Gold, сцена рисуется в отдельном потоке",
+     "w": 1389,
+     "h": 868
     }
    ],
    "links": []
@@ -4303,7 +4845,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-studio-catalog-window/01.jpg",
-     "caption": "Окно Catalog: список пакетов и карточка набора деревьев"
+     "caption": "Окно Catalog: список пакетов и карточка набора деревьев",
+     "w": 1440,
+     "h": 900
     }
    ],
    "links": []
@@ -4329,11 +4873,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-60fps.jpg",
-     "caption": "Galaxy A05s, GLES: 20 сфер по миллиону треугольников, 60 fps"
+     "caption": "Galaxy A05s, GLES: 20 сфер по миллиону треугольников, 60 fps",
+     "w": 2400,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-vulkan.jpg",
-     "caption": "Тот же кадр на Vulkan с поворотом изображения в движке, 48 fps"
+     "caption": "Тот же кадр на Vulkan с поворотом изображения в движке, 48 fps",
+     "w": 1600,
+     "h": 720
     }
    ],
    "links": [
@@ -4364,15 +4912,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-spheres-lod-inset.jpg",
-     "caption": "20 сфер по миллиону треугольников; справа — кластеры, цвет показывает уровень детализации"
+     "caption": "20 сфер по миллиону треугольников; справа — кластеры, цвет показывает уровень детализации",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-spheres-clusters-inset.jpg",
-     "caption": "Тот же кадр: каждый кластер своим цветом"
+     "caption": "Тот же кадр: каждый кластер своим цветом",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-phone-budget.jpg",
-     "caption": "Galaxy A05s, Vulkan: бюджет 250 тыс. треугольников, 35 fps"
+     "caption": "Galaxy A05s, Vulkan: бюджет 250 тыс. треугольников, 35 fps",
+     "w": 1600,
+     "h": 720
     }
    ],
    "links": [
@@ -4399,19 +4953,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/01.jpg",
-     "caption": "Без глубины резкости, Metal"
+     "caption": "Без глубины резкости, Metal",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/02.jpg",
-     "caption": "Фокус у камеры: вся сцена мягкая, Metal"
+     "caption": "Фокус у камеры: вся сцена мягкая, Metal",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/03.jpg",
-     "caption": "Поворот камеры без motion blur, Metal"
+     "caption": "Поворот камеры без motion blur, Metal",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-dof-motion-blur/04.jpg",
-     "caption": "Тот же поворот с motion blur, Metal"
+     "caption": "Тот же поворот с motion blur, Metal",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4439,19 +5001,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/01.jpg",
-     "caption": "AO: без затенения (слева) и с ним — тени под шарами и у кубов, Metal"
+     "caption": "AO: без затенения (слева) и с ним — тени под шарами и у кубов, Metal",
+     "w": 1920,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/02.jpg",
-     "caption": "Экранные отражения на полу: без SSR и с SSR, Metal"
+     "caption": "Экранные отражения на полу: без SSR и с SSR, Metal",
+     "w": 1920,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/03.jpg",
-     "caption": "Блики линзы от яркой лампы и анаморфный луч, Metal"
+     "caption": "Блики линзы от яркой лампы и анаморфный луч, Metal",
+     "w": 1920,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-prisma-ao-ssr-lens-upscale/04.jpg",
-     "caption": "Ореол плёнки (halation) и искажение линзы с Panini, Metal"
+     "caption": "Ореол плёнки (halation) и искажение линзы с Panini, Metal",
+     "w": 1920,
+     "h": 640
     }
    ],
    "links": [
@@ -4478,11 +5048,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-terraweave/trees.jpg",
-     "caption": "Берег крупным планом: деревья TerraWeave на суше, у воды пусто"
+     "caption": "Берег крупным планом: деревья TerraWeave на суше, у воды пусто",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-terraweave/orbit.jpg",
-     "caption": "Big Planet с орбиты: рельеф и моря из полей TerraWeave"
+     "caption": "Big Planet с орбиты: рельеф и моря из полей TerraWeave",
+     "w": 1600,
+     "h": 900
     }
    ],
    "links": [
@@ -4532,11 +5106,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-nereid-sea/coast.jpg",
-     "caption": "Берег планеты: мелководье, пена у кромки и деревья TerraWeave"
+     "caption": "Берег планеты: мелководье, пена у кромки и деревья TerraWeave",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-nereid-sea/lakes.jpg",
-     "caption": "Озёра с орбиты: цвет по глубине и светлая кромка"
+     "caption": "Озёра с орбиты: цвет по глубине и светлая кромка",
+     "w": 1600,
+     "h": 900
     }
    ],
    "links": [
@@ -4563,15 +5141,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-generated-coasts/coasts.jpg",
-     "caption": "Big Planet из генератора: заливы, острова и мелководье у берега"
+     "caption": "Big Planet из генератора: заливы, острова и мелководье у берега",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-generated-coasts/orbit.jpg",
-     "caption": "Та же планета с орбиты"
+     "caption": "Та же планета с орбиты",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-planets-generated-coasts/before.jpg",
-     "caption": "Было: море квадратом на старой карте"
+     "caption": "Было: море квадратом на старой карте",
+     "w": 1600,
+     "h": 900
     }
    ],
    "links": [
@@ -4599,11 +5183,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-tornado/physis-tornado-close.jpg",
-     "caption": "Смерч на карте «Tornado Valley»"
+     "caption": "Смерч на карте «Tornado Valley»",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-tornado/physis-tornado-wide.jpg",
-     "caption": "Общий план: смерч идёт по долине"
+     "caption": "Общий план: смерч идёт по долине",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -4631,23 +5219,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-1-dust.jpg",
-     "caption": "До: пыльный смерч подходит к пожару"
+     "caption": "До: пыльный смерч подходит к пожару",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-2-firewhirl.jpg",
-     "caption": "После: смерч затянул огонь и стал огненным вихрем"
+     "caption": "После: смерч затянул огонь и стал огненным вихрем",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-3-river.jpg",
-     "caption": "Огненный вихрь выходит на реку"
+     "caption": "Огненный вихрь выходит на реку",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-4-waterspout.jpg",
-     "caption": "Водяной смерч на озере: брызги и кольца на воде"
+     "caption": "Водяной смерч на озере: брызги и кольца на воде",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-firestorm/physis-firestorm-5-scour.jpg",
-     "caption": "Размытый след смерча на земле"
+     "caption": "Размытый след смерча на земле",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -4675,19 +5273,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-before-ground-fire.jpg",
-     "caption": "До: пожар из размытых пятен"
+     "caption": "До: пожар из размытых пятен",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-after-ground-fire.jpg",
-     "caption": "После: языки пламени на земле"
+     "caption": "После: языки пламени на земле",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-after-firewhirl.jpg",
-     "caption": "Огненный смерч с новыми текстурами"
+     "caption": "Огненный смерч с новыми текстурами",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-physis-fire-textures/fire-after-wide.jpg",
-     "caption": "Общий план: пожар, огненный вихрь и водяной смерч на озере"
+     "caption": "Общий план: пожар, огненный вихрь и водяной смерч на озере",
+     "w": 1280,
+     "h": 760
     }
    ],
    "links": [
@@ -4713,7 +5319,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.jpg",
-     "caption": "Два строя сходятся: у каждого персонажа свой экземпляр графа"
+     "caption": "Два строя сходятся: у каждого персонажа свой экземпляр графа",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-motionweave-battle/battle.mp4",
@@ -4739,11 +5347,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-vulkan-android/01.jpg",
-     "caption": "128 точечных источников Luma освещают пол, Vulkan на Android"
+     "caption": "128 точечных источников Luma освещают пол, Vulkan на Android",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-vulkan-android/02.jpg",
-     "caption": "Тот же свет на металлическом полу: отражение GGX, Vulkan на Android"
+     "caption": "Тот же свет на металлическом полу: отражение GGX, Vulkan на Android",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4771,11 +5383,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-luma-area-lights/01.jpg",
-     "caption": "Трубчатый источник Luma над полом, Vulkan на Android"
+     "caption": "Трубчатый источник Luma над полом, Vulkan на Android",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-luma-area-lights/02.jpg",
-     "caption": "Сферический источник, поверхность внутри сферы, Vulkan на Android"
+     "caption": "Сферический источник, поверхность внутри сферы, Vulkan на Android",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4803,11 +5419,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-baked-lighting-vulkan/01.jpg",
-     "caption": "Лайтмап из двух цветов на плите: слева красный, справа синий, Vulkan на Android"
+     "caption": "Лайтмап из двух цветов на плите: слева красный, справа синий, Vulkan на Android",
+     "w": 960,
+     "h": 640
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lighting-baked-lighting-vulkan/02.jpg",
-     "caption": "Та же плита не на месте запекания — свет из зелёной сетки проб"
+     "caption": "Та же плита не на месте запекания — свет из зелёной сетки проб",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -4839,15 +5459,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-split-director-layers/split-masked.jpg",
-     "caption": "Сплит-скрин: слева цветной кадр с мечом на слое 2, справа своя камера с чёрно-белой обработкой и маской без этого слоя — меча нет"
+     "caption": "Сплит-скрин: слева цветной кадр с мечом на слое 2, справа своя камера с чёрно-белой обработкой и маской без этого слоя — меча нет",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-split-director-layers/split-all-layers.jpg",
-     "caption": "Та же пара без маски: меч виден и правой камере"
+     "caption": "Та же пара без маски: меч виден и правой камере",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-split-director-layers/director-blend.jpg",
-     "caption": "Режиссёр: до переключения, середина плавного перехода, новая камера"
+     "caption": "Режиссёр: до переключения, середина плавного перехода, новая камера",
+     "w": 2400,
+     "h": 450
     }
    ],
    "links": [
@@ -4875,23 +5501,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/cube.jpg",
-     "caption": "Панорама 360° из шести граней куба, снятых из центра двора Sponza"
+     "caption": "Панорама 360° из шести граней куба, снятых из центра двора Sponza",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/mirror.jpg",
-     "caption": "Врезка: камера зеркала в плоскости поперёк галереи показывает её отражение"
+     "caption": "Врезка: камера зеркала в плоскости поперёк галереи показывает её отражение",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/portal.jpg",
-     "caption": "Врезка: вид через портал, выход которого стоит во дворе"
+     "caption": "Врезка: вид через портал, выход которого стоит во дворе",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/stereo.jpg",
-     "caption": "Стерео-пара из одной камеры: межзрачковое расстояние 65 мм, схождение на 4 м"
+     "caption": "Стерео-пара из одной камеры: межзрачковое расстояние 65 мм, схождение на 4 м",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-capture-views/xr.jpg",
-     "caption": "Глаза из данных в формате XR-рантайма: поза каждого глаза и несимметричные углы обзора"
+     "caption": "Глаза из данных в формате XR-рантайма: поза каждого глаза и несимметричные углы обзора",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -4919,23 +5555,33 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/01.jpg",
-     "caption": "Пресет overhead: обзор карты в перспективе"
+     "caption": "Пресет overhead: обзор карты в перспективе",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/02.jpg",
-     "caption": "Тот же кадр с пресетом overhead-isometric"
+     "caption": "Тот же кадр с пресетом overhead-isometric",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/03.jpg",
-     "caption": "Пресет follow: камера следует за героем"
+     "caption": "Пресет follow: камера следует за героем",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/04.jpg",
-     "caption": "Пресет follow-overhead: строго сверху, ближе"
+     "caption": "Пресет follow-overhead: строго сверху, ближе",
+     "w": 960,
+     "h": 570
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-lens-camera-presets/05.jpg",
-     "caption": "Орбита сферы: камера над картой-планетой"
+     "caption": "Орбита сферы: камера над картой-планетой",
+     "w": 960,
+     "h": 570
     }
    ],
    "links": []
@@ -5053,15 +5699,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-viewer-lod/01.jpg",
-     "caption": "Материалы на сфере, кубе, цилиндре и плоскости: листва кустарника, скала, почва, еловая хвоя"
+     "caption": "Материалы на сфере, кубе, цилиндре и плоскости: листва кустарника, скала, почва, еловая хвоя",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-viewer-lod/02.jpg",
-     "caption": "Камень: сетка LOD 0 (20 480 треугольников) и LOD 3 (2 560), сетка кластеров STRATA и раскраска кластеров"
+     "caption": "Камень: сетка LOD 0 (20 480 треугольников) и LOD 3 (2 560), сетка кластеров STRATA и раскраска кластеров",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-viewer-lod/03.jpg",
-     "caption": "Каталог на сайте во время загрузки: анимированный знак AIVERSE"
+     "caption": "Каталог на сайте во время загрузки: анимированный знак AIVERSE",
+     "w": 1280,
+     "h": 400
     }
    ],
    "links": []
@@ -5084,19 +5736,27 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/01.jpg",
-     "caption": "Проект, созданный из пакета-шаблона mushrooms, в клиенте движка"
+     "caption": "Проект, созданный из пакета-шаблона mushrooms, в клиенте движка",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/02.jpg",
-     "caption": "Превью шаблона Hearth and Haul в каталоге"
+     "caption": "Превью шаблона Hearth and Haul в каталоге",
+     "w": 1280,
+     "h": 760
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/03.jpg",
-     "caption": "Превью шаблона Oval Sprint (гонка на овале)"
+     "caption": "Превью шаблона Oval Sprint (гонка на овале)",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-templates/04.jpg",
-     "caption": "Превью шаблона Breach Protocol (тактические раунды)"
+     "caption": "Превью шаблона Breach Protocol (тактические раунды)",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -5124,15 +5784,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-models/01.jpg",
-     "caption": "Десять пород деревьев: ель, сосна, пихта, лиственница, дуб, берёза, клён, яблоня, ива, тополь"
+     "caption": "Десять пород деревьев: ель, сосна, пихта, лиственница, дуб, берёза, клён, яблоня, ива, тополь",
+     "w": 1800,
+     "h": 931
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-models/02.jpg",
-     "caption": "12 камней четырёх форм: округлые, угловатые, плиты, осколки"
+     "caption": "12 камней четырёх форм: округлые, угловатые, плиты, осколки",
+     "w": 1800,
+     "h": 1397
     },
     {
      "src": "../media/docs/devlog/media/2026-11-22-build-catalog-models/03.jpg",
-     "caption": "Страница каталога: как добавить свой пакет"
+     "caption": "Страница каталога: как добавить свой пакет",
+     "w": 1440,
+     "h": 940
     }
    ],
    "links": []
@@ -5158,7 +5824,9 @@
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-vivid-adaptive-soft-shadows/turn.jpg",
-     "caption": "Кадр из ролика: голова в повороте, мягкая тень под скулой"
+     "caption": "Кадр из ролика: голова в повороте, мягкая тень под скулой",
+     "w": 1500,
+     "h": 920
     }
    ],
    "links": []
@@ -5180,11 +5848,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-ground-detail/01.jpg",
-     "caption": "Крутой берег вплотную: детальные слои без растяжения и повтора"
+     "caption": "Крутой берег вплотную: детальные слои без растяжения и повтора",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-ground-detail/02.jpg",
-     "caption": "Тот же берег в общем плане"
+     "caption": "Тот же берег в общем плане",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5211,11 +5883,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-forest-impostors/01.jpg",
-     "caption": "Дальний лес: импостеры, запечённые из ближних моделей"
+     "caption": "Дальний лес: импостеры, запечённые из ближних моделей",
+     "w": 1600,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-terraweave-forest-impostors/02.jpg",
-     "caption": "Ближние деревья: одна модель на дерево, иерархический ветер"
+     "caption": "Ближние деревья: одна модель на дерево, иерархический ветер",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5259,15 +5935,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-cluster.jpg",
-     "caption": "Кластеры: каждый своим цветом"
+     "caption": "Кластеры: каждый своим цветом",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-lod.jpg",
-     "caption": "Уровни LOD: от финального вблизи к грубым вдали"
+     "caption": "Уровни LOD: от финального вблизи к грубым вдали",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-strata-debug-view/strata-normal.jpg",
-     "caption": "Тот же ракурс в обычном рендере"
+     "caption": "Тот же ракурс в обычном рендере",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5294,11 +5976,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-spectrafx-scenes/sponza-night.jpg",
-     "caption": "Ночь в Sponza: два костра, портал, светлячки и туман"
+     "caption": "Ночь в Sponza: два костра, портал, светлячки и туман",
+     "w": 1920,
+     "h": 1080
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-spectrafx-scenes/sunset-portal.jpg",
-     "caption": "Закат: портал и костры под физическим небом с облаками и объёмным туманом"
+     "caption": "Закат: портал и костры под физическим небом с облаками и объёмным туманом",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5333,11 +6019,15 @@
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-waterline-lens/01.jpg",
-     "caption": "Камера у поверхности: волнистая ватерлиния с мениском"
+     "caption": "Камера у поверхности: волнистая ватерлиния с мениском",
+     "w": 1280,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-waterline-lens/02.jpg",
-     "caption": "Сразу после выныривания: плёнка воды стекает к уровню воды"
+     "caption": "Сразу после выныривания: плёнка воды стекает к уровню воды",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -5364,15 +6054,21 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-dof-foreground-bleed/before.jpg",
-     "caption": "До: размытый плющ и колонна обрезаны резким контуром, рядом двоится фон"
+     "caption": "До: размытый плющ и колонна обрезаны резким контуром, рядом двоится фон",
+     "w": 600,
+     "h": 500
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-dof-foreground-bleed/after.jpg",
-     "caption": "После: передний план мягко растекается на фон, двоения нет"
+     "caption": "После: передний план мягко растекается на фон, двоения нет",
+     "w": 600,
+     "h": 500
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-prisma-dof-foreground-bleed/full.jpg",
-     "caption": "Весь кадр после исправления: фокус 4 м, ближний синий занавес и даль размыты"
+     "caption": "Весь кадр после исправления: фокус 4 м, ближний синий занавес и даль размыты",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": []
@@ -5394,11 +6090,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-nereid-turbidity/01.jpg",
-     "caption": "Мутность 0 / 0.25 / 0.6: сверху (вверху) и под водой (внизу)"
+     "caption": "Мутность 0 / 0.25 / 0.6: сверху (вверху) и под водой (внизу)",
+     "w": 1920,
+     "h": 720
     },
     {
      "src": "../media/docs/devlog/media/2026-11-21-nereid-turbidity/02.jpg",
-     "caption": "Мутность 0.25: дно уходит в бирюзовую толщу"
+     "caption": "Мутность 0.25: дно уходит в бирюзовую толщу",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": []
@@ -5421,7 +6121,9 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-21-lens-physical-lens/sponza-arcade.jpg",
-     "caption": "Объектив 35 мм f/1.4, фокус 4 м: зелёный занавес и колонна резкие, ближний синий занавес и даль размыты; во врезке вторая камера"
+     "caption": "Объектив 35 мм f/1.4, фокус 4 м: зелёный занавес и колонна резкие, ближний синий занавес и даль размыты; во врезке вторая камера",
+     "w": 1920,
+     "h": 1080
     }
    ],
    "links": [
@@ -5488,11 +6190,15 @@
    "media": [
     {
      "src": "../media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/studio-cameras.png",
-     "caption": "Studio: справа внизу окно камер LENS с камерой проекта, кнопки New Camera, Save, Reload"
+     "caption": "Studio: справа внизу окно камер LENS с камерой проекта, кнопки New Camera, Save, Reload",
+     "w": 1440,
+     "h": 900
     },
     {
      "src": "../media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/client-metal.png",
-     "caption": "Игровой клиент на Metal с включёнными камерами LENS"
+     "caption": "Игровой клиент на Metal с включёнными камерами LENS",
+     "w": 960,
+     "h": 640
     }
    ],
    "links": [
@@ -5522,7 +6228,9 @@
    "media": [
     {
      "src": "../media/docs/images/readme/city-roads.jpg",
-     "caption": "Кварталы, перекрёстки и парковки"
+     "caption": "Кварталы, перекрёстки и парковки",
+     "w": 1280,
+     "h": 800
     }
    ],
    "links": [
@@ -5548,7 +6256,9 @@
    "media": [
     {
      "src": "../media/docs/images/readme/sponza.jpg",
-     "caption": "Sponza: PBR, тени, AO"
+     "caption": "Sponza: PBR, тени, AO",
+     "w": 1280,
+     "h": 720
     }
    ],
    "links": [
@@ -5574,11 +6284,15 @@
    "media": [
     {
      "src": "../media/docs/images/readme/sponza-light-shafts.png",
-     "caption": "Выключено / включено"
+     "caption": "Выключено / включено",
+     "w": 1608,
+     "h": 740
     },
     {
      "src": "../media/docs/benchmarks/sponza-2026-11-12/haze-shafts-crop.png",
-     "caption": "Лучи крупно"
+     "caption": "Лучи крупно",
+     "w": 1608,
+     "h": 740
     }
    ],
    "links": [
@@ -5605,11 +6319,15 @@
    "media": [
     {
      "src": "../media/docs/benchmarks/sponza-2026-11-12/moments-high-before-after.png",
-     "caption": "Кадр целиком: плоскость сверху, моменты снизу"
+     "caption": "Кадр целиком: плоскость сверху, моменты снизу",
+     "w": 1280,
+     "h": 1448
     },
     {
      "src": "../media/docs/benchmarks/sponza-2026-11-12/moments-arch-before-after.png",
-     "caption": "Правая арка крупно"
+     "caption": "Правая арка крупно",
+     "w": 1284,
+     "h": 600
     }
    ],
    "links": [
@@ -5636,15 +6354,21 @@
    "media": [
     {
      "src": "../media/docs/images/lightbake_before_realtime.png",
-     "caption": "До: только realtime"
+     "caption": "До: только realtime",
+     "w": 640,
+     "h": 380
     },
     {
      "src": "../media/docs/images/lightbake_after_baked.png",
-     "caption": "После запекания"
+     "caption": "После запекания",
+     "w": 640,
+     "h": 380
     },
     {
      "src": "../media/docs/images/lightbake_lightmap.png",
-     "caption": "Лайтмап"
+     "caption": "Лайтмап",
+     "w": 1024,
+     "h": 512
     }
    ],
    "links": [
