@@ -187,8 +187,8 @@
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md",
         "docs/agent-handoffs/build-size-stage2.md",
-        "docs/evidence/build-size-stage1-contract.json",
-        "docs/evidence/build-size-stage2-studio-web.json"
+        "docs/evidence/build-size-stage2-studio-web.json",
+        "docs/evidence/build-size-stage3-contract.json"
       ]
     },
     "handoff": {
@@ -228,7 +228,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/build-size-stage1-contract.json",
-    "docs/evidence/build-size-stage2-studio-web.json"
+    "docs/evidence/build-size-stage2-studio-web.json",
+    "docs/evidence/build-size-stage3-contract.json"
   ]
 }
