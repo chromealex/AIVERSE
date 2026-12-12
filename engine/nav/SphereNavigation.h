@@ -62,6 +62,9 @@
 
 namespace aiverse::nav {
 
+// A Q16 integer (SPATIUM sphere centres, chords) as a Fixed: fromRatio by 2^16 is exact for |v| < 2^47.
+inline Fixed sphereQ16(int64_t v) { return Fixed::fromRatio(v, 65536); }
+
 inline constexpr uint32_t kSphereNavNone = 0xffffffffu;
 inline constexpr uint32_t kSphereLineSamplesPerStep = 4;
 inline constexpr uint32_t kSphereLineMaxSamples = 16383;   // |A (n - i) + B i| < 2^30 per component
@@ -155,7 +158,7 @@ public:
     const std::array<int32_t, 3>& centre(int cell) const { return centre_[size_t(cell)]; }
     Vec3 cellDir(int cell) const {
         const auto& c = centre_[size_t(cell)];
-        return {Fixed::fromRaw(c[0]), Fixed::fromRaw(c[1]), Fixed::fromRaw(c[2])};
+        return {sphereQ16(c[0]), sphereQ16(c[1]), sphereQ16(c[2])};
     }
     uint32_t minStepChord() const { return minStepChord_; }
     // Side cells of topology step j (cube-sphere diagonals), else {-1, -1}.
@@ -476,7 +479,7 @@ public:
     // Sample i (1..n) of the walk: A (n - i) + B i as a Fixed-raw vector (any non-zero vector works for cellFromDir).
     Vec3 lineSample(int a, int b, uint32_t n, uint32_t i) const {
         const auto& A = centre_[size_t(a)], &B = centre_[size_t(b)];
-        auto c = [&](int k) { return Fixed::fromRaw(int64_t(A[size_t(k)]) * (n - i) + int64_t(B[size_t(k)]) * i); };
+        auto c = [&](int k) { return sphereQ16(int64_t(A[size_t(k)]) * (n - i) + int64_t(B[size_t(k)]) * i); };
         return {c(0), c(1), c(2)};
     }
     SphereLine lineWalk(int a, int b, std::vector<int>* cells = nullptr) {
@@ -555,7 +558,7 @@ public:
         SpherePose pose;
         if (r.vertices.empty()) return pose;
         if (r.vertices.size() == 1) { pose.dir = cellDir(r.vertices[0]); pose.end = true; return pose; }
-        Fixed left = turns.raw < 0 ? Fixed{} : turns;
+        Fixed left = turns < Fixed{} ? Fixed{} : turns;
         for (size_t k = 1; k < r.vertices.size(); ++k) {
             const Vec3 a = cellDir(r.vertices[k - 1]), b = cellDir(r.vertices[k]);
             const Fixed arc = spatial::sphereArcTurns(a, b);
