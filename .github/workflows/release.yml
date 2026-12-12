@@ -187,10 +187,12 @@ jobs:
           cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
           cmake --build build/host --target aiversebuild
           build/host/aiversebuild --project "$GAME" --target android --out dist --portable-paths
-          (cd "dist/android/$EXE" && ./gradlew bundleRelease --console=plain)
+          # aiversebuild leaves its Gradle project under <out>/.temp (dist/android only gets the APK)
+          GRADLE_PROJECT="dist/.temp/build/android/$EXE"
+          (cd "$GRADLE_PROJECT" && ./gradlew bundleRelease --console=plain)
           mkdir -p out
           cp "$(find dist/android -maxdepth 1 -name "*.apk" | head -1)" "out/$NAME-android.apk"
-          cp "dist/android/$EXE/app/build/outputs/bundle/release/app-release.aab" "out/$NAME-android.aab"
+          cp "$GRADLE_PROJECT/app/build/outputs/bundle/release/app-release.aab" "out/$NAME-android.aab"
           [ -n "${AIVERSE_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the sample APK is signed with the debug key."
           ls -la out
       - uses: actions/upload-artifact@v4
