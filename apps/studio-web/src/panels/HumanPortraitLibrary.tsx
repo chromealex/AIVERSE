@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StudioButton, StudioSelect } from '../ui';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import { HcCard, HcSlider } from './HumanCreatorUi';
 import { guessFaceMeshes, LOOK_PARTS, type LookPart } from './humanCreatorSchema';
 import { blendPortrait, portraits } from './humanPortraitPresets';
@@ -17,7 +17,7 @@ export default function HumanPortraitPresets({ h, locked, toggle, live }: {
     if (!h.info) return;
     let face = h.face;
     if (!locked.includes('face') && !face?.meshes.length) {
-      const meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
+      const meshes = guessFaceMeshes((await invokeHuman('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
       face = { version: 1, meshes, landmarks: [], values: {} };
     }
     const next = blendPortrait(p, h.draft, face, h.info, locked, weight);

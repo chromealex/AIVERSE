@@ -1519,6 +1519,15 @@
           "titleEn": "Natural hair and eyebrows in VIVID Creator",
           "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",
           "textEn": "Use age when generating gray hair, adjust eyebrows independently, refine highlights, strand transparency and the hairline, and retain hairstyle and color in presets."
+        },
+        {
+          "id": "vivid-layers-facade",
+          "status": "in-progress",
+          "title": "Слои VIVID и фасад редактора персонажей",
+          "titleEn": "VIVID layers and Human Creator facade",
+          "text": "Разделить VIVID на ядро, данные, рантайм и авторинг с проверкой границ. Подключить окна редактора персонажей к Studio через один фасад, чтобы позже вынести их в плагин из каталога.",
+          "textEn": "Split VIVID into core, asset data, runtime and authoring with checked boundaries. Route the Human Creator windows through one Studio facade so they can later move to a catalog plugin.",
+          "target": null
         }
       ],
       "taglineEn": "Digital humans",

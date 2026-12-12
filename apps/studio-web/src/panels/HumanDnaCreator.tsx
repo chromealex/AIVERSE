@@ -7,7 +7,8 @@ import CharacterViewport from './CharacterViewport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Redo2, Undo2 } from 'lucide-react';
 import type { HumanCreatorDocument, HumanCreatorField, HumanCreatorInfo, HumanCreatorSection, HumanCreatorUndoTarget, StudioSnapshot } from '../types';
-import { invoke, nativeConnected } from '../bridge';
+import { nativeConnected } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import { StudioSection, StudioBadge, StudioAlert, StudioEmptyState, StudioButton,
   StudioField, StudioInput, StudioSelect, StudioTabs, StudioCheckbox, StudioLoader } from '../ui';
 import { activeExpressionCount, creatorWireValue, hexToRgb, readCreatorValue, rgbToHex } from './humanCreatorSchema';
@@ -94,7 +95,7 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
       if(waiting)return;
       waiting=true;
       try{
-        const latest=await invoke('studio.humanCreatorInfo',{});
+        const latest=await invokeHuman('studio.humanCreatorInfo',{});
         if(active)setInfo(old=>old?.preview?.revision===latest.preview?.revision?{...old!,preview:latest.preview}:old);
       }catch{/* Next poll can recover from project changes. */}finally{waiting=false;}
     },700);
@@ -102,14 +103,14 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
   },[pendingPreview,project,info?.preview?.revision]);
   const refreshList = useCallback(() => {
     if (!project) return;
-    void invoke('studio.humanCreatorList', {}).then(r => setSaved(r.humans)).catch(() => {});
+    void invokeHuman('studio.humanCreatorList', {}).then(r => setSaved(r.humans)).catch(() => {});
   }, [project]);
 
   useEffect(() => {
     ++generation.current;
     setInfo(null); setError(''); setStatus('');
     if (!nativeConnected()) return;
-    void run(() => invoke('studio.humanCreatorInfo', {}));
+    void run(() => invokeHuman('studio.humanCreatorInfo', {}));
     refreshList();
     return () => { ++generation.current; };
   }, [project, run, refreshList]);
@@ -119,9 +120,9 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
   const dna = doc.dna ?? {};
   const catalog = info?.catalog;
   const previewOn = Boolean(info?.preview?.creator);
-  const set = (key: string, value: unknown) => run(() => invoke('studio.humanCreatorSet', { key, value }));
+  const set = (key: string, value: unknown) => run(() => invokeHuman('studio.humanCreatorSet', { key, value }));
   const history = (target: HumanCreatorUndoTarget, undo: boolean) =>
-    run(() => invoke(undo ? 'studio.humanCreatorUndo' : 'studio.humanCreatorRedo', { target }));
+    run(() => invokeHuman(undo ? 'studio.humanCreatorUndo' : 'studio.humanCreatorRedo', { target }));
   const validName = /^[A-Za-z0-9_-]{1,64}$/.test(name);
   const current = sections.find(s => s.id === tab) ?? sections[0];
   const expressionFields = useMemo(() => {
@@ -157,17 +158,17 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
       <p className="hc-hint">{current.hint}</p>
       {(doc.routes ?? []).map((r, i) => <div className="hc-row" key={i + ':' + r.channel + ':' + r.target}>
         <StudioSelect aria-label="Channel" value={r.channel} disabled={busy}
-          onChange={e => void run(() => invoke('studio.humanCreatorRoute', { index: i, channel: e.target.value, target: r.target, gain: r.gain }))}>
+          onChange={e => void run(() => invokeHuman('studio.humanCreatorRoute', { index: i, channel: e.target.value, target: r.target, gain: r.gain }))}>
           {(catalog?.channels ?? []).map(c => <option key={c}>{c}</option>)}</StudioSelect>
         <StudioSelect aria-label="Morph target" value={r.target} disabled={busy}
-          onChange={e => void run(() => invoke('studio.humanCreatorRoute', { index: i, channel: r.channel, target: e.target.value, gain: r.gain }))}>
+          onChange={e => void run(() => invokeHuman('studio.humanCreatorRoute', { index: i, channel: r.channel, target: e.target.value, gain: r.gain }))}>
           {[...new Set([r.target, ...(catalog?.targets ?? [])])].map(t => <option key={t}>{t}</option>)}</StudioSelect>
         <StudioInput type="number" aria-label="Gain" min={0} max={4} step={0.05} defaultValue={r.gain} disabled={busy}
-          onBlur={e => { const g = Number(e.target.value); if (Number.isFinite(g) && g !== r.gain) void run(() => invoke('studio.humanCreatorRoute', { index: i, channel: r.channel, target: r.target, gain: g })); }}/>
-        <StudioButton size="sm" disabled={busy} onClick={() => void run(() => invoke('studio.humanCreatorRoute', { index: i, remove: true }))}>Remove</StudioButton>
+          onBlur={e => { const g = Number(e.target.value); if (Number.isFinite(g) && g !== r.gain) void run(() => invokeHuman('studio.humanCreatorRoute', { index: i, channel: r.channel, target: r.target, gain: g })); }}/>
+        <StudioButton size="sm" disabled={busy} onClick={() => void run(() => invokeHuman('studio.humanCreatorRoute', { index: i, remove: true }))}>Remove</StudioButton>
       </div>)}
       <StudioButton disabled={busy || !catalog?.channels.length || !catalog?.targets.length}
-        onClick={() => void run(() => invoke('studio.humanCreatorRoute', { index: doc.routes?.length ?? 0, channel: catalog!.channels[0], target: catalog!.targets[0], gain: 1 }))}>Add route</StudioButton>
+        onClick={() => void run(() => invokeHuman('studio.humanCreatorRoute', { index: doc.routes?.length ?? 0, channel: catalog!.channels[0], target: catalog!.targets[0], gain: 1 }))}>Add route</StudioButton>
     </StudioSection>;
     if (current.id === 'rigCorrections') return <StudioSection title={current.title}
       actions={historyButtons('rig', info.rigCanUndo, info.rigCanRedo)}>
@@ -178,11 +179,11 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
         {(['X', 'Y', 'Z'] as const).map((axis, k) => <StudioInput key={axis} type="number" aria-label={axis} min={-1} max={1} step={0.001}
           value={rigOffset[k]} onChange={e => { const v = [...rigOffset] as [number, number, number]; v[k] = Number(e.target.value); setRigOffset(v); }}/>)}
         <StudioButton variant="primary" disabled={busy || !rigNode || rigOffset.some(v => !Number.isFinite(v) || Math.abs(v) > 1)}
-          onClick={() => void run(() => invoke('studio.humanCreatorRig', { node: rigNode, translation: rigOffset }), 'Rig correction applied')}>Apply</StudioButton>
+          onClick={() => void run(() => invokeHuman('studio.humanCreatorRig', { node: rigNode, translation: rigOffset }), 'Rig correction applied')}>Apply</StudioButton>
       </div>
       {(doc.rigCorrections?.offsets ?? []).map(o => <div className="hc-row hc-list" key={o.node}>
         <span>{o.node}</span><span className="hc-mono">{o.translation.map(v => v.toFixed(3)).join(', ')}</span>
-        <StudioButton size="sm" disabled={busy} onClick={() => void run(() => invoke('studio.humanCreatorRig', { node: o.node, translation: [0, 0, 0] }))}>Reset</StudioButton>
+        <StudioButton size="sm" disabled={busy} onClick={() => void run(() => invokeHuman('studio.humanCreatorRig', { node: o.node, translation: [0, 0, 0] }))}>Reset</StudioButton>
       </div>)}
     </StudioSection>;
     if (current.id === 'skinWeights') return <StudioSection title={current.title}
@@ -195,11 +196,11 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
           <option value="">Choose bone…</option>{(catalog?.nodes ?? []).map(n => <option key={n}>{n}</option>)}</StudioSelect>
         <StudioInput type="number" aria-label="Weight" min={0} max={1} step={0.01} value={skinWeight} onChange={e => setSkinWeight(Number(e.target.value))}/>
         <StudioButton variant="primary" disabled={busy || !skinJoint || skinVertex < 0 || skinVertex >= (catalog?.vertices ?? 0) || !(skinWeight >= 0 && skinWeight <= 1)}
-          onClick={() => void run(() => invoke('studio.humanCreatorSkin', { vertex: skinVertex, joint: skinJoint, weight: skinWeight }), 'Skin weight set')}>Set weight</StudioButton>
+          onClick={() => void run(() => invokeHuman('studio.humanCreatorSkin', { vertex: skinVertex, joint: skinJoint, weight: skinWeight }), 'Skin weight set')}>Set weight</StudioButton>
       </div>
       {(doc.skinWeights?.edits ?? []).slice(0, 200).map(w => <div className="hc-row hc-list" key={w.vertex}>
         <span className="hc-mono">#{w.vertex}</span><span>{w.joint}</span><span className="hc-mono">{w.weight.toFixed(2)}</span>
-        <StudioButton size="sm" disabled={busy} onClick={() => void run(() => invoke('studio.humanCreatorSkin', { vertex: w.vertex, erase: true }))}>Erase</StudioButton>
+        <StudioButton size="sm" disabled={busy} onClick={() => void run(() => invokeHuman('studio.humanCreatorSkin', { vertex: w.vertex, erase: true }))}>Erase</StudioButton>
       </div>)}
     </StudioSection>;
     return <StudioSection title={current.title}>
@@ -223,18 +224,18 @@ export default function HumanDnaCreator({ snapshot }: { snapshot: StudioSnapshot
       {catalog?.error && <StudioAlert tone="warning">{catalog.error}</StudioAlert>}
       <div className="hc-row">
         <StudioCheckbox label="Показать во вьюпорте" checked={previewOn} disabled={busy}
-          onChange={e => void run(() => invoke('studio.humanCreatorPreview', { enabled: e.target.checked }))}/>
+          onChange={e => void run(() => invokeHuman('studio.humanCreatorPreview', { enabled: e.target.checked }))}/>
         <StudioSelect aria-label="Preset" value="" disabled={busy}
-          onChange={e => { const id = e.target.value; if (id) void run(() => invoke('studio.humanCreatorPreset', { id }), 'Preset ' + id + ' applied'); }}>
+          onChange={e => { const id = e.target.value; if (id) void run(() => invokeHuman('studio.humanCreatorPreset', { id }), 'Preset ' + id + ' applied'); }}>
           <option value="">Пресет…</option>{(info.presets ?? []).map(p => <option key={p}>{p}</option>)}</StudioSelect>
-        <StudioButton disabled={busy} onClick={() => void run(() => invoke('studio.humanCreatorNew', {}), 'New human')}>Новый</StudioButton>
+        <StudioButton disabled={busy} onClick={() => void run(() => invokeHuman('studio.humanCreatorNew', {}), 'New human')}>Новый</StudioButton>
       </div>
       {project ? <div className="hc-row">
         <StudioInput aria-label="Human name" value={name} onChange={e => setName(e.target.value)}/>
         <StudioButton variant="primary" disabled={busy || !validName}
-          onClick={() => void run(async () => { const r = await invoke('studio.humanCreatorSave', { name }); refreshList(); return r; }, 'Сохранено: humans/' + name + '.json')}>Сохранить</StudioButton>
+          onClick={() => void run(async () => { const r = await invokeHuman('studio.humanCreatorSave', { name }); refreshList(); return r; }, 'Сохранено: humans/' + name + '.json')}>Сохранить</StudioButton>
         <StudioSelect aria-label="Saved humans" value="" disabled={busy || !saved.length}
-          onChange={e => { const n = e.target.value; if (n) { setName(n); void run(() => invoke('studio.humanCreatorLoad', { name: n }), 'Loaded ' + n); } }}>
+          onChange={e => { const n = e.target.value; if (n) { setName(n); void run(() => invokeHuman('studio.humanCreatorLoad', { name: n }), 'Loaded ' + n); } }}>
           <option value="">{saved.length ? 'Загрузить…' : 'Нет сохранённых'}</option>{saved.map(n => <option key={n}>{n}</option>)}</StudioSelect>
       </div> : <StudioAlert>Откройте проект, чтобы сохранять персонажей в папку humans/.</StudioAlert>}
       <StudioTabs label="Creator sections" items={sections.map(s => ({ id: s.id, label: s.title.split(' / ')[0] }))}
