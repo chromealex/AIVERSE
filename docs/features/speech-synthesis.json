@@ -13,7 +13,20 @@
     "tests/render/compute_gpu_speech_fixture.h",
     "tests/render/compute_gpu_fixture.h",
     "engine/compute/ComputeTwinCatalog.h",
-    "docs/compute-gpu.md"
+    "docs/compute-gpu.md",
+    "engine/audio/Audio.h",
+    "engine/audio/AudioEngine.cpp",
+    "engine/audio/SpeechPlayer.h",
+    "engine/audio/SpeechPlayer.cpp",
+    "engine/audio/AudioScriptSound.h",
+    "engine/audio/AudioScriptSound.cpp",
+    "engine/view/game/ScriptSound.h",
+    "engine/view/game/ScriptSound.cpp",
+    "apps/client/GameClient.cpp",
+    "tests/speech/speech_audio_test.cpp",
+    "docs/speech.md",
+    "docs/scripting.md",
+    "docs/game-format.md"
   ],
   "traits": {
     "editable": true,
@@ -39,8 +52,11 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "speech::synthesize / plan / controls / render (Speech.h), GpuSpeechRender, audio::SpeechPlayer (load, say, state, cache). Lua sound.say / sound.speaking. Studio/MCP pending (S7).",
+      "evidence": [
+        "engine/audio/speech/Speech.h",
+        "engine/audio/SpeechPlayer.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -64,8 +80,11 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Voices persist in audio.json \"speech\" (parseSpeechVoice with readable errors); bake of lines to files pending.",
+      "evidence": [
+        "engine/audio/SpeechPlayer.cpp",
+        "docs/game-format.md"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -117,8 +136,10 @@
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "docs/speech.md guide; audio.json section in docs/game-format.md; Lua in docs/scripting.md; GPU twin in docs/compute-gpu.md.",
+      "evidence": [
+        "docs/speech.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
