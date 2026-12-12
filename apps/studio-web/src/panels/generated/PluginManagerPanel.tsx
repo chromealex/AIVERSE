@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppWindow, ArrowLeft, ChevronLeft, ChevronRight, Download, ExternalLink, Power, PowerOff, Puzzle, RefreshCw, Search,
+import { AppWindow, ArrowLeft, BadgeCheck, ChevronLeft, ChevronRight, Download, ExternalLink, Power, PowerOff, Puzzle, RefreshCw, Search,
   ShieldAlert, Trash2 } from 'lucide-react';
 import { invoke, nativeConnected } from '../../bridge';
 import type { StudioCatalogPlugin, StudioParams, StudioPluginMedia, StudioPluginProgress, StudioResult } from '../../types';
@@ -7,7 +7,7 @@ import { StudioPanel, StudioBadge, StudioAlert, StudioButton, StudioEmptyState, 
 import { tr, useLocale, type StudioLocale } from '../../locale';
 import { STUDIO_PANEL_TITLES, type StudioPanel as PanelId } from '../../nestedDock';
 import { setPluginWindows } from '../pluginWindows';
-import { dependents, descriptionBlocks, filterCounts, formatBytes, localText, pluginLogo, progressPercent, requirements,
+import { blockers, dependents, descriptionBlocks, filterCounts, formatBytes, localText, pluginLogo, progressPercent, requirements,
   searchPlugins, type PluginFilter } from '../pluginCatalog';
 import './PluginManagerPanel.css';
 
@@ -34,7 +34,9 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
   const [consent, setConsent] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<PluginFilter>('all');
-  const [selected, setSelected] = useState<string>();
+  const [selected, select] = useState<string>();
+  // Leaving a page clears its result, error and pending confirmations.
+  const setSelected = (id?: string) => { setError(''); setMessage(''); setConfirm(''); setConsent(''); select(id); };
   const mac = !!window.webkit?.messageHandlers?.aiverse && !window.__aiverseLinux;
 
   async function run(action: Action, id?: string, quiet = false) {
@@ -68,7 +70,7 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
     let live = true;
     const poll = () => invoke('studio.pluginProgress', {}).then(p => { if (live) setProgress(p.active ? p : undefined); }).catch(() => {});
     void poll();
-    const timer = window.setInterval(poll, 250);
+    const timer = window.setInterval(poll, 200);
     return () => { live = false; window.clearInterval(timer); };
   }, [downloading]);
 
@@ -107,7 +109,7 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
             <button type="button" className="pm-item" aria-current={p.id === selected || undefined} onClick={() => setSelected(p.id)}>
               <Logo src={pluginLogo(p, theme)} size={36}/>
               <span className="pm-item__text">
-                <span className="pm-item__title">{p.title}</span>
+                <span className="pm-item__title">{p.title}{p.verified && <Verified plugin={p} locale={locale}/>}</span>
                 <span className="pm-item__summary">{localText(p.summary, locale)}</span>
               </span>
               <span className="pm-item__meta">
@@ -142,19 +144,22 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
   const requires = requirements(p, s.plugins);
   const requiredBy = dependents(p, s.plugins);
   const mine = busy?.id === p.id;
+  const blocked = blockers(p, s.plugins);
+  const disableBlocked = p.enabled && blocked.disable.length > 0;
   const downloading = mine && (busy?.action === 'install' || busy?.action === 'update');
   return <article className="pm-page" aria-label={p.title}>
     <button type="button" className="pm-back" onClick={onBack}><ArrowLeft size={14}/>{t('All plugins')}</button>
     <header className="pm-page__header">
       <Logo src={pluginLogo(p, theme)} size={56}/>
       <div className="pm-page__title">
-        <h2>{p.title}</h2>
+        <h2>{p.title}{p.verified && <Verified plugin={p} locale={locale}/>}</h2>
         <div className="pm-row">
           <StatusBadge plugin={p} locale={locale}/>
           {p.status === 'preview' && <StudioBadge tone="accent">{t('Preview')}</StudioBadge>}
           {p.kind && <span>{t(kindLabel(p))}</span>}
           {p.trust && <span>{t(p.trust === 'trusted' ? 'Full access' : 'Sandboxed')}</span>}
           {!p.listed && <span>{t('Not in the catalog')}</span>}
+          {p.author && <span>{t('Author')}: {p.authorName && p.authorName !== p.author ? p.authorName + ' (' + p.author + ')' : p.author}{p.verified ? ' · ' + t('Verified author') : ''}</span>}
         </div>
         <div className="pm-row">
           {p.repository && <a className="pm-link" href={p.repository} target="_blank" rel="noreferrer"><ExternalLink size={13}/>{t('Website')}</a>}
@@ -171,6 +176,8 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
       </div>
     </StudioAlert> : consent ? <StudioAlert tone="warning" title={t('Full access to Studio and this computer')}>
       <ShieldAlert size={14}/> {t('This plugin runs inside Studio and can change any window, project and file your user account can reach. Install it only if you trust its author.')}
+      {' '}{p.verified ? t('Author') + ': ' + (p.authorName || p.author) + ' · ' + t('Verified author') + '.'
+        : t('The author is not verified.')}
       <div className="pm-row pm-confirm">
         <StudioButton onClick={() => onConsent(false)}>{t('Cancel')}</StudioButton>
         <StudioButton variant="primary" onClick={() => onRun('install', p.id)}>{t('Install anyway')}</StudioButton>
@@ -181,9 +188,11 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
         <Download size={14}/>{t('Install') + (p.size > 0 ? ' · ' + formatBytes(p.size) : '')}</StudioButton>}
       {p.update && <StudioButton disabled={!!busy} variant="primary" loading={downloading} onClick={() => onRun('update', p.id)}>
         {(locale === 'ru' ? 'Обновить до ' : 'Update to ') + p.latest}</StudioButton>}
-      {p.installed && <StudioButton disabled={!!busy} onClick={() => onRun(p.enabled ? 'disable' : 'enable', p.id)}>
+      {p.installed && <StudioButton disabled={!!busy || disableBlocked} onClick={() => onRun(p.enabled ? 'disable' : 'enable', p.id)}>
         {p.enabled ? <PowerOff size={14}/> : <Power size={14}/>}{t(p.enabled ? 'Disable' : 'Enable')}</StudioButton>}
-      {p.installed && <StudioButton disabled={!!busy} onClick={() => onConfirm(true)}><Trash2 size={14}/>{t('Remove')}</StudioButton>}
+      {p.installed && <StudioButton disabled={!!busy || blocked.remove.length > 0} onClick={() => onConfirm(true)}><Trash2 size={14}/>{t('Remove')}</StudioButton>}
+      {p.installed && blocked.remove.length > 0 && <small className="pm-blocked">
+        {t('Required by') + ' ' + blocked.remove.join(', ') + '. ' + t(disableBlocked ? 'Remove or disable it first.' : 'Remove it first.')}</small>}
     </div>}
     {downloading && <ProgressLine progress={progress} state={s} locale={locale}/>}
     {mine && !downloading && busy && <span className="pm-status" role="status">{t(progressText[busy.action])}</span>}
@@ -271,7 +280,8 @@ function Gallery({ media, locale }: { media: StudioPluginMedia[]; locale: Studio
 function ProgressLine({ progress, state, locale }: { progress?: StudioPluginProgress; state: Status; locale: StudioLocale }) {
   const percent = progressPercent(progress);
   const name = state.plugins.find(p => p.id === progress?.id)?.title ?? progress?.id ?? '';
-  const label = !progress ? tr(locale, 'Preparing download…') : progress.phase === 'install'
+  const label = !progress ? tr(locale, 'Preparing download…') : progress.phase === 'connect'
+    ? tr(locale, 'Connecting to download') + ' ' + name + '…' : progress.phase === 'install'
     ? tr(locale, 'Installing') + ' ' + name + '…'
     : tr(locale, 'Downloading') + ' ' + name + ' · ' + formatBytes(progress.received ?? 0) + ' / ' + formatBytes(progress.total ?? 0)
       + (percent !== undefined ? ' · ' + percent + '%' : '');
@@ -287,6 +297,11 @@ function Logo({ src, size }: { src: string; size: number }) {
   return <span className="pm-logo" style={{ width: size, height: size }}>
     {src && !failed ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)}/> : <Puzzle size={size * 0.5}/>}
   </span>;
+}
+
+function Verified({ plugin: p, locale }: { plugin: StudioCatalogPlugin; locale: StudioLocale }) {
+  const label = tr(locale, 'Verified author') + ': ' + (p.authorName || p.author);
+  return <span className="pm-verified" title={label} aria-label={label} role="img"><BadgeCheck size={15}/></span>;
 }
 
 function StatusBadge({ plugin: p, locale }: { plugin: StudioCatalogPlugin; locale: StudioLocale }) {

@@ -325,6 +325,9 @@ export type StudioPanelInputSettings = {bindings:{id:number;label:string;key:str
 /** One plugin of the package catalog (the site's list), with its local state. Texts are keyed by language. */
 export interface StudioCatalogPlugin {
   id: string; title: string; summary: Record<string, string>; note: Record<string, string>; repository: string;
+  /** GitHub account of the plugin's repository, its display name, and whether it is a verified author whose build
+   *  downloads from that account (verified-authors.json ships with Studio; a catalog cannot claim it). */
+  author?: string; authorName?: string; verified?: boolean;
   kind: 'panel' | 'native' | 'plugin' | ''; requires: string[];
   installed: string; active: string; latest: string; size: number;
   update: boolean; available: boolean; listed: boolean; restart: boolean; warning: string;
@@ -346,7 +349,7 @@ export interface StudioCatalogPlugin {
 }
 export interface StudioPluginMedia { type: 'image' | 'video'; url: string; poster: string; caption: Record<string, string> }
 /** Download state of the running install or update (Plugin Manager polls it). */
-export interface StudioPluginProgress { active: boolean; id?: string; phase?: 'download' | 'install'; received?: number; total?: number }
+export interface StudioPluginProgress { active: boolean; id?: string; phase?: 'connect' | 'download' | 'install'; received?: number; total?: number }
 /** A window an installed plugin adds to the Window menu. `panel` is its dock id. */
 export interface StudioPluginWindow {
   panel: `plugin:${string}`; plugin: string; window: string; title: string; titles?: Record<string, string>;
