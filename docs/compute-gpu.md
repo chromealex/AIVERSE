@@ -365,6 +365,17 @@ packed RGBA8. Differences come only from `sqrt` vs `hypot` and GPU division. Pla
 (`world.terrain_scatter`, `engine/world/TerrainScatter.h`) is exempt: at most 1,024 hashed candidates per dab with an
 order-dependent spacing test. Fixture: `tests/render/compute_gpu_terrain_brush_fixture.h`.
 
+## SYNAPSE neural inference
+
+`engine/neural/GpuNeural.h` (`GpuNeuralKernels`, `GpuNeuralRunner`), twins of the per-element kernels in
+`engine/neural/NeuralOps.h` (catalog `neural.gemm`, `neural.conv`, `neural.pointwise`, `neural.reduce`, `neural.layout`,
+`neural.recurrent`, all Tolerance): one kernel per kind, one thread per output element, inner reductions in the CPU
+order, operands in a constant buffer W and an activation arena A addressed like the CPU `StepMemory`. Steps larger than
+one dispatch run as several dispatches with a base index. Check: `|gpu - cpu| <= 1e-4 + 1e-3 |cpu|`
+(`tests/render/compute_gpu_neural_fixture.h`); measured on lavapipe and llvmpipe: max error 4.8e-7. The integer path for
+the deterministic mode (`neural.int_gemm`, BitExact) follows in stage N3. Planning and ONNX parsing are control / I/O code
+outside the rule. Details: `docs/neural.md`.
+
 ## Cave density and mesh
 
 `engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.
@@ -443,3 +454,25 @@ word of four samples; frames larger than one dispatch are sliced. Measured on la
 spaces, odd sizes with padded strides and a 2688x1600 frame (tests/render/compute_gpu_video_fixture.h). The container,
 the media clock and the built-in Motion-JPEG/PCM codec are exempt (`video.container`, `video.media_clock`,
 `video.builtin_codec`): control and I/O, and the platform hardware codecs do the production compression.
+
+## Speech synthesis
+
+`engine/audio/speech/GpuSpeechRender.h` (`GpuSpeechRender`), twin of `renderSample` in `engine/audio/speech/Speech.h`
+(VOCE, catalog `audio.speech_render`, Tolerance: max abs error 2e-3 and PSNR >= 70 dB per line). One invocation per
+output sample reads the control track (per-frame phase and linear F0, harmonic amplitudes, noise kernels); the noise
+hash is integer and identical, the harmonic phase is computed in cycles and wrapped per harmonic. Measured on lavapipe
+over seven presets: max error 5.3e-6, min PSNR 129 dB. The text front end (`audio.speech_text`) and the control track
+build (`audio.speech_controls`, one sequential pass per 2.9 ms frame) are exempt: control path, well under a millisecond
+per line. Fixture: `tests/render/compute_gpu_speech_fixture.h`.
+
+## Audio generation
+
+`engine/audio/gen/GpuNoteRender.h` (`audio.note_render`, `Tolerance`) renders a generated score on the GPU from one
+kernel body: every output frame is a closed-form sum of the notes whose span covers it (analytic phase, ADSR,
+pitch drop, vibrato, partials, integer-hash noise), with notes bucketed per 256 frames (CSR), so frames are
+independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`; both share
+`NoteRenderMath.h`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
+4.48e-4, 105.3 dB (`runAudioNotes` in the compute GPU fixture). Exempt, with the reason at the CPU entry point:
+`audio.effect_describe` (word matching, a few hundred bytes of control data), `audio.effect_synth`
+(`engine/audio/Synth.h`: short sequential IIR/delay layers rendered once at load) and `audio.spatial_mix`
+(`engine/audio/AudioMixer.h`: real-time per-voice recursive filters on the audio thread, latency-bound).
