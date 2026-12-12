@@ -1,4 +1,5 @@
-// AIVERSE devlog page: renders devlog.json built by tools/site/build.py. No framework.
+// AIVERSE devlog page: renders devlog.json built by tools/site/build.py, then the newer entries of
+// main through site/live.js when it has them. No framework.
 (function () {
   'use strict';
   var I18N = {
@@ -167,6 +168,26 @@
     if (entryId && !m) {
       var target = document.getElementById(entryId);
       if (target) target.scrollIntoView();
+    }
+    // Entries added in main after the last publish (site/live.js); the baked list stays on failure.
+    if (window.AIV_LIVE_ENTRIES) {
+      window.AIV_LIVE_ENTRIES(data.entries).then(function (fresh) {
+        if (!fresh) return;
+        data.entries = fresh;
+        var used2 = {};
+        fresh.forEach(function (e) { used2[e.system] = 1; });
+        document.getElementById('stat-entries').textContent = fresh.length;
+        document.getElementById('stat-systems').textContent = Object.keys(used2).length;
+        document.getElementById('stat-date').textContent = fresh.length ? fresh[0].date.slice(5).split('-').reverse().join('.') : '—';
+        var y = window.scrollY;
+        renderSystems();
+        renderFeed();
+        window.scrollTo(0, y);
+        if (entryId && !m && y === 0) {
+          var t2 = document.getElementById(entryId);
+          if (t2) t2.scrollIntoView();
+        }
+      }).catch(function () {});
     }
   }).catch(function () {
     document.getElementById('feed').textContent = L.failed;
