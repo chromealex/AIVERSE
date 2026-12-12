@@ -6,14 +6,17 @@
     "CMakeLists.txt",
     "docs/agents/feature-policy.json",
     "docs/numeric-mode.md",
+    "engine/core/Archive.h",
     "engine/core/Fixed.cpp",
     "engine/core/Fixed.h",
     "engine/core/FixedMath.cpp",
     "engine/core/FixedMath.h",
+    "engine/core/Hash.h",
     "engine/core/NumericMode.h",
     "skills/workflow/aiverse-release-build/SKILL.md",
     "tests/numeric_mode_test.cpp",
     "tools/numeric/check_numeric_mode.py",
+    "tools/numeric/migrate_to_real.py",
     "tools/numeric/numeric_mode_debt.json"
   ],
   "traits": {
@@ -70,7 +73,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Planned stage 3: saves and replays record the mode and refuse or convert the other one.",
+      "note": "Stage 2a: Archive/Hasher codecs for FloatReal with the stream's numeric mode; save header mode tag pending (after lockstep L2).",
       "evidence": []
     },
     "graphs": {
@@ -143,6 +146,7 @@
   "test_reports": [
     "docs/evidence/numeric-mode-stage1-linux.json",
     "docs/evidence/numeric-mode-stage1-unit-tests.json",
-    "docs/evidence/numeric-mode-stage1-linux-merged.json"
+    "docs/evidence/numeric-mode-stage1-linux-merged.json",
+    "docs/evidence/numeric-mode-stage2a-linux.json"
   ]
 }
