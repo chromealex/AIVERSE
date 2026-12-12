@@ -3,11 +3,18 @@
   "id": "video-mocap",
   "owner": "motionweave",
   "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/video-mocap-c1.md",
     "docs/agent-handoffs/video-mocap-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/motionweave.md",
     "docs/devlog/systems.json",
-    "docs/features/video-mocap.json"
+    "docs/features/video-mocap.json",
+    "engine/animation/capture/CaptureSkeleton.h",
+    "engine/animation/capture/LandmarkJson.h",
+    "engine/animation/capture/LandmarkSets.h",
+    "engine/animation/capture/TrackCleanup.h",
+    "tests/animation/video_mocap_core.cpp"
   ],
   "traits": {
     "editable": true,
@@ -18,7 +25,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Stage C1: canonical capture joints, five keypoint formats (BlazePose 33, COCO 17, Halpe 26, COCO-WholeBody/RTMW 133, OpenPose BODY_25), JSON import (native, raw sets, MediaPipe, OpenPose), cleanup (outliers, gap fill, offline LOESS / live One Euro, bone lengths). Rotation solver, feet/root, lifting, face, GPU twins, estimators, ops, Studio are stages C2-C10.",
       "evidence": []
     },
     "architecture": {
