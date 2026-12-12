@@ -303,6 +303,68 @@ results, so it was not done.
 - Limits: r <= 4096, map side <= 32768. A line-of-sight eye must be on the map, as in the reference.
 - Planet vision (`visionSphereRef`) has no twin yet: its cube-sphere cell walk belongs to SPATIUM's `CubeSphere`.
 
+## Modeling volume fields
+
+`libraries/include/aiverselib/modeling/GpuSdfField.h` (`GpuSdfField`), twin of `sampleSdfLattice` /
+`evaluateSdf` in `libraries/include/aiverselib/modeling/SdfField.h` (catalog `modeling.sdf_field`, Tolerance: geometry
+input, not simulation state).
+
+- One thread per lattice node runs the whole field program: legacy sphere/box/cylinder/density/noise and hard booleans,
+  exact primitives, smooth booleans, shell, offset, and the primitive frames (rotation, mirror, repeat, twist, bend).
+- Operations are packed as 12 `uvec4` each (`gpuSdfPackProgram`); density texels and baked mesh distance grids share one
+  float buffer. Each thread keeps its operation values in a scratch buffer row, not in a dynamically indexed private
+  array (Adreno).
+- Noise reuses GpuNoise's `latticeSample` (bit-identical integer value noise); only the input coordinate is rounded from
+  a float product on the GPU. Nodes whose noise coordinate exceeds 32768 m report `ok = 0` (callers use the CPU).
+- Check: `|gpu - cpu| <= 2e-4 + 2e-5 |cpu|`, fixture `tests/render/compute_gpu_modeling_fixture.h` in
+  `compute_gpu_vulkan` / `compute_gpu_gles` / `compute_gpu_metal`; 16384 nodes per submission.
+
+`libraries/include/aiverselib/modeling/GpuVolumeMesh.h` (`GpuVolumeMesh`), twin of the surface extraction in
+`volumeCsgGeometry` (catalog `modeling.volume_mesh`, Tolerance). It runs the Caverns mesh pipeline below (counts and
+edge masks, CPU prefix and edge table, one thread per crossing edge, emission as edge references, `gpuCaveCompact`)
+with two modeling kernels: `quantize` turns the volume lattice into chunk samples `llround(double(v) * 1e6)` exactly
+in integers (float mantissa times 10^6, then a rounding shift), and `edgeVertices` probes the gradient on the volume's
+trilinear lattice sampler instead of the cave field. Edges with samples beyond +-2e7 um (20 lattice units, where the
+int32 crossing arithmetic would overflow) are flagged like ties, and `gpuVolumeMeshCompact` recomputes them and the
+ties with the CPU sampler. Same lattice: samples bit-identical; measured on lavapipe and llvmpipe the mesh is
+identical too (positions and normals 0 error); on Metal positions are exact and normals within 1.35e-4. The check
+stays Tolerance (positions exact except ties, normals 5e-4) because the GPU float trilinear may differ in the last
+bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
+
+`libraries/include/aiverselib/modeling/GpuMeshOps.h` (`GpuMeshOps`), twins of `MeshOps.h` (catalog
+`modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per
+dispatch on the welded CSR topology (neighbours summed in the CPU order), and displacement along welded normals (noise
+octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
+Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
+
+`libraries/include/aiverselib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
+picture): `raster` (catalog `modeling.view_raster`, Tolerance) draws the screen triangles of `renderView` one thread per
+pixel with the same bounds test, edge functions and depth rule as `rasterizeView` (nearest z, ties keep the lower
+index). Check: triangle ids differ on at most 0.5% of the covered pixels and only next to coverage edges, depth error
+1e-5; measured on lavapipe and llvmpipe: 0 differing pixels, depth error 0. `classify` and `compare` (catalog
+`modeling.silhouette_match`, BitExact) are integer only: picture pixel classification (alpha or squared RGB distance) and
+per model pixel class, atomic class counts and per-row / per-column extents, equal to `classifySilhouettePixel` /
+`compareMasks`. Mask cleanup, boundary tracing and simplification are exempt (`modeling.image_contour`: sequential
+flood fill and boundary chaining, once per request).
+
+`libraries/include/aiverselib/modeling/GpuOutline.h` (`GpuOutline`), twin of `outlineRingVertex` in `Outline.h` (3D
+text and logos, catalog `modeling.outline_extrude`, Tolerance `1e-6 + 1e-6 |p|` for positions, `1e-5` for normals): one
+thread per (profile ring, contour vertex) computes `point (1 - t) + target t` and the profile normals; full-bevel rings
+(t = 1) hit the shared target exactly on both sides, so collapsed corners weld. Measured on lavapipe and llvmpipe: 0.
+Font decoding, SVG parsing, curve flattening, nesting and ear clipping are exempt (`modeling.outline_triangulate`:
+sequential per contour, once per authoring edit).
+
+## Terrain brushes
+
+`engine/world/GpuTerrainBrush.h` (`GpuTerrainBrush`), twins of `engine/world/TerrainBrush.h` (catalog
+`world.terrain_sculpt`, `world.terrain_splat`, Tolerance: one height step (1/16 unit) and one splat step (1/255) per
+sample after a whole stroke). One invocation per sample of the dab rect; the heights live in two int buffers (the dab
+reads `grid`, writes `scratch`, then the rect is copied back), so smooth and erode read the pre-dab snapshot like the
+CPU; flatten's weighted mean runs in one invocation in the CPU's row-major order. Material paint runs in place on
+packed RGBA8. Differences come only from `sqrt` vs `hypot` and GPU division. Placement of the Vegetation brush
+(`world.terrain_scatter`, `engine/world/TerrainScatter.h`) is exempt: at most 1,024 hashed candidates per dab with an
+order-dependent spacing test. Fixture: `tests/render/compute_gpu_terrain_brush_fixture.h`.
+
 ## Cave density and mesh
 
 `engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.

@@ -59,6 +59,7 @@
 #include "engine/livepatch/StudioObjectAuthority.h"
 #include "engine/livepatch/LogicPatch.h"
 #include "engine/livepatch/TypesPatch.h"
+#include "engine/livepatch/TerrainPatch.h"
 #include "engine/livepatch/Relaunch.h"
 #include "engine/game/LiveRules.h"
 #include "engine/livepatch/AssetPatch.h"
@@ -332,6 +333,12 @@ private:
     // for the next paused presentation frame (the edit changed the World the prepared scene was built from).
     std::optional<std::pair<std::uint64_t,std::uint64_t>> livePatchObjectExpected_;
     bool livePatchObjectSceneDirty_=false;
+    // Terrain editor on pause (Kind Logic, target "terrain"; engine/livepatch/TerrainPatch.h): the view map the
+    // match was built from, and the terrain state the last terrain patch installed (none = the map's own).
+    Json livePatchTerrainMap_;
+    std::optional<livepatch::TerrainState> livePatchTerrain_;
+    bool currentLivePatchTerrain(livepatch::TerrainState& out,std::string* why);
+    bool installLivePatchTerrain(const livepatch::TerrainState& state);
     // Stage 36 restore at start: <user data>/livepatch/relaunch.lprl (or AIVERSE_LIVEPATCH_RELAUNCH) is loaded once
     // through the save-state path, paused at its tick, and the parity report is written next to it.
     void livePatchRelaunchStep();
@@ -552,6 +559,7 @@ private:
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)
     void applyLanguage(const std::string& tag, bool save);
+    std::vector<std::string> pickerFonts() const;   // "@font" of the other languages (language picker)
     std::string tr(std::string_view key, const i18n::Args& a = {}) const { return loc_.tr(key, a); }
 
     // Lobby.cpp
