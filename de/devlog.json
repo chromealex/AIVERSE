@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T12:51:40+00:00",
+ "generated": "2026-12-12T14:02:22+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,35 +125,6 @@
   }
  ],
  "entries": [
-  {
-   "id": "2026-12-12-web-warmup-default",
-   "date": "2026-12-12",
-   "system": "build",
-   "title": "Web: the map shows sooner by default",
-   "summary": "Web builds now link model shaders after the first map frame by default. In browsers without parallel shader compile (Chrome on Android) the map appears about twice as fast.",
-   "body": [
-    "The default of packaging.targets.web.shaderWarmup is now after-first-frame (issue #427). A project that wants the previous loading without hitches in the first seconds sets shaderWarmup: all.",
-    "In Chromium without KHR_parallel_shader_compile, on the valley map, the first frame came after 3.2 s instead of 6.6 s."
-   ],
-   "status": "done",
-   "verified": "Linux: Emscripten 6.0.13, build with -Werror; Chromium smoke with and without the extension, settings test.",
-   "limits": "Not timed on real phones yet.",
-   "commit": "8486d432",
-   "media": [
-    {
-     "src": "../media/docs/devlog/media/2026-12-12-web-warmup-default/first-frame.jpg",
-     "caption": "First map frame in Chromium without parallel shader compile",
-     "w": 1280,
-     "h": 760
-    }
-   ],
-   "links": [
-    {
-     "title": "Startup loading",
-     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/startup-loading.md"
-    }
-   ]
-  },
   {
    "id": "2026-12-12-studio-plugin-slots",
    "date": "2026-12-12",
@@ -350,6 +321,28 @@
    "links": []
   },
   {
+   "id": "2026-12-12-optional-fixed-point",
+   "date": "2026-12-12",
+   "system": "ecs",
+   "title": "Fixed point became a project choice",
+   "summary": "A project picks its numeric mode at build time: float by default for single-player games and multiplayer with an authoritative server, deterministic fixed point only for lockstep, input rollback and replays across machines.",
+   "body": [
+    "The core gains a shared scalar type Real: the familiar Fixed (Q47.16) in a deterministic build, a double in a float build. The CMake option AIVERSE_NUMERIC_MODE sets the mode, and the project's choice lives in game.json (simulation.numericMode); the build skill asks for it when it is missing. Core vectors and math work in both modes, and the core test builds in both.",
+    "Saves record the mode: a float build writes version 15 saves with a mode tag, a deterministic build keeps the old format and refuses a float save with a clear error. Hashes and archives handle float values. A counter of uses of the fixed-point internals keeps that debt shrinking. Moving every engine system to the float mode is planned for 4.1.0."
+   ],
+   "status": "done",
+   "verified": "Linux x64: aiverse_tests 279,661 checks with no failures in the deterministic build (golden replays match bit for bit); the core test in both modes (GCC and Clang); a syntax check of all 1,554 engine translation units.",
+   "limits": "Only the core builds in float mode so far; the whole engine in float arrives in 4.1.0. Mac is covered by the shared gate after the 4.0 merges.",
+   "commit": "40ce8000",
+   "media": [],
+   "links": [
+    {
+     "title": "Числовой режим",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/numeric-mode.md"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-navigation-unit-paths-scheduler",
    "date": "2026-12-12",
    "system": "navigation",
@@ -515,6 +508,48 @@
     {
      "title": "Планеты",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-compute-profiler",
+   "date": "2026-12-12",
+   "system": "ecs",
+   "title": "GPU twin profiler and automatic CPU/GPU selection",
+   "summary": "The Compute Profiler window in Studio shows where each compute algorithm runs, on the CPU or through its GPU twin, and what it costs; in Auto mode the engine moves an algorithm by the device's load.",
+   "body": [
+    "An engine catalogue lists 70 compute algorithms with their GPU twins and how each is checked: 45 bit for bit, 20 within a tolerance, 5 with a stated exemption. A CI check keeps every GPU twin in the catalogue. The profiler times each algorithm on the CPU and on the GPU (GPU timers on Vulkan, OpenGL ES and Metal), and the twinbench tool runs both paths on the same data.",
+    "The Auto/CPU/GPU policy picks a path per algorithm from CPU and GPU frame times: it removes the algorithm's own share, compares where it is cheaper to run, and switches with hysteresis and a minimum dwell, only at a tick boundary. In the deterministic mode only bit-exact twins switch live. Unit avoidance (ORCA) is the first one wired: the client keeps a separate compute device and AIVERSE_COMPUTE sets the mode. A Vulkan crash with a second device in one process is fixed along the way.",
+    "In Studio the Compute Profiler window (Runtime group) shows a live CPU/GPU chart, a switch log with reasons and catalogue coverage; an algorithm's mode can be changed from the window. The same is available through the studio.computeProfile RPC, the studio_compute_profile MCP tool and the aiverse-compute-profiler skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64 (lavapipe/llvmpipe): a 96-unit match gives the same checksum on the CPU, on the GPU, with a mid-match switch and under Auto (Vulkan and OpenGL ES); policy, profiler, catalogue and twinbench tests; web Studio: tsc and 80 dock tests; the Vulkan client renders identical frames in auto and gpu modes.",
+   "limits": "Window frames come from the web Studio shell fed with a real match report, not from native Studio. Metal, native Studio on Mac, Windows and Android are not checked yet: the Mac check runs on main after the 4.0 tag. Only ORCA switches to the GPU so far; other algorithms join the policy as they are worked on.",
+   "commit": "ee1313f1",
+   "media": [
+    {
+     "src": "../media/docs/evidence/compute-profiler/studio-live.png",
+     "caption": "Live: CPU and GPU time per algorithm",
+     "w": 1520,
+     "h": 1800
+    },
+    {
+     "src": "../media/docs/evidence/compute-profiler/studio-switches.png",
+     "caption": "Switch log with reasons",
+     "w": 600,
+     "h": 1800
+    },
+    {
+     "src": "../media/docs/evidence/compute-profiler/studio-coverage.png",
+     "caption": "GPU twin catalogue coverage",
+     "w": 600,
+     "h": 1800
+    }
+   ],
+   "links": [
+    {
+     "title": "Вычисления на GPU",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
     }
    ]
   },
