@@ -41,3 +41,7 @@ says which plugin to remove or disable first. Leaving a plugin page clears its e
 Removing a plugin drops its disabled flag and permissions from `state.json`, also when its files were already gone;
 installing prunes entries of plugins that are no longer installed. The progress file has a `connect` phase until
 the server answers; the download is read in pieces of at most 64 KB and reported every 0.1 s.
+
+Logos: Check for updates (and the refresh after opening the panel) saves missing catalog logos (https, `.svg` or `.png`,
+at most 64 KB) to `<plugin home>/.downloads/logos/`; status then returns them as data URLs, so the list shows them in
+its first frame on the next start. A logo that is not saved yet stays its https URL.

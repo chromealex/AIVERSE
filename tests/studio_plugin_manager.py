@@ -111,6 +111,17 @@ with tempfile.TemporaryDirectory() as tmp:
     by = {p["id"]: p for p in m.manage("status")["plugins"]}
     assert all(p["verified"] is False for p in by.values()), by  # local catalog: archives are local files
 
+    # Logos saved by a refresh come back as data URLs; anything else stays the https URL.
+    svg = "https://example.org/logo.svg"
+    assert m.cached_logo(home, svg) == svg and m.cached_logo(home, "http://x/a.svg") == ""
+    m.logo_file(home, svg).parent.mkdir(parents=True, exist_ok=True)
+    m.logo_file(home, svg).write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    assert m.cached_logo(home, svg).startswith("data:image/svg+xml;base64,")
+    m.logo_file(home, svg).write_bytes(b"<html>not a logo</html>")
+    assert m.cached_logo(home, svg) == svg
+    assert m.logo_file(home, "https://example.org/logo.gif") is None
+    m.logo_file(home, svg).unlink()
+
     # Download progress is reported while installing and cleared afterwards.
     reports = []
     original = m.Progress.report

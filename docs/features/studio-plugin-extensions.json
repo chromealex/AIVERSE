@@ -3,23 +3,14 @@
   "id": "studio-plugin-extensions",
   "owner": "build",
   "changed_paths": [
-    "apps/editor/core/StudioPlugin.cpp",
-    "apps/studio-native/CMakeLists.txt",
-    "apps/studio-web/src/locale.ts",
-    "apps/studio-web/src/panels/generated/PluginManagerPanel.css",
-    "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
-    "apps/studio-web/src/panels/pluginCatalog.ts",
     "apps/studio-web/src/types.ts",
-    "apps/studio-web/tests/pluginCatalog.test.mjs",
-    "docs/agent-handoffs/studio-plugin-extensions-verified.md",
-    "docs/evidence/studio-plugin-extensions-verified-linux.json",
-    "docs/evidence/studio-plugin-extensions-verified-linux.log.txt",
+    "docs/agent-handoffs/studio-plugin-extensions-logos.md",
+    "docs/evidence/studio-plugin-extensions-logos-linux.json",
+    "docs/evidence/studio-plugin-extensions-logos-linux.log.txt",
     "docs/features/studio-plugin-extensions.json",
     "docs/handoff/studio-html5/plugin-manager.md",
     "tests/studio_plugin_manager.py",
-    "tests/studio_plugins/loader_test.cpp",
-    "tools/studio-plugins/manager.py",
-    "tools/studio-plugins/verified-authors.json"
+    "tools/studio-plugins/manager.py"
   ],
   "traits": {
     "editable": true,
@@ -166,6 +157,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-extensions-verified-linux.json"
+    "docs/evidence/studio-plugin-extensions-logos-linux.json"
   ]
 }
