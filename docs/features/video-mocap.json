@@ -103,7 +103,8 @@
       "status": "pass",
       "note": "animation_video_mocap_core (C1: mapping exact, cleanup RMS 0.0236->0.0138 m, jitter /5, gaps, outliers, bone lengths, 4 JSON formats) and animation_video_mocap_solve (C2: procedural Walk/TurnLeft solved back on the source rig within 1 cm, on a 1.2x T-pose rig with random bone axes limb directions within 0.04 deg and knee planes within 0.04 deg; noisy end to end mean hand/foot error 1.8 cm; sparse COCO-like input; error paths). Plus layers, numeric-mode, genre guards.",
       "evidence": [
-        "docs/evidence/video-mocap-c2-merged-linux.json"
+        "docs/evidence/video-mocap-c2-merged2-linux.json",
+        "docs/evidence/video-mocap-c2-linux.json"
       ]
     },
     "handoff": {
@@ -131,6 +132,6 @@
   "test_reports": [
     "docs/evidence/video-mocap-c1-linux.json",
     "docs/evidence/video-mocap-c2-linux.json",
-    "docs/evidence/video-mocap-c2-merged-linux.json"
+    "docs/evidence/video-mocap-c2-merged2-linux.json"
   ]
 }

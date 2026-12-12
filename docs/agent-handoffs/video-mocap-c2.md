@@ -20,3 +20,5 @@ Mac/Android: NOT RUN (header-only CPU code).
 
 Limits: clavicles stay at bind local; fingers not solved (C5); image tracks rejected until C4 lifting.
 Next: C3 — foot contacts, ground plane, root path, foot lock (two-bone IK).
+
+Merged tree (with main 952126bf): tests, layers, genre and site check pass (docs/evidence/video-mocap-c2-merged2-linux.json). The numeric_mode_debt guard fails on main itself (new Fixed::raw uses in localization files from another thread), not in capture code; the branch-only run (video-mocap-c2-linux) passed it.
