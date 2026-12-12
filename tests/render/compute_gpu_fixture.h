@@ -8,6 +8,7 @@
 #include "compute_gpu_cave_fixture.h"
 #include "compute_gpu_modeling_fixture.h"
 #include "compute_gpu_modeling_image_fixture.h"
+#include "compute_gpu_video_fixture.h"
 
 // GPU twins of engine/library compute algorithms outside SPATIUM and NAV.
 // Each fixture compares bit for bit with the CPU reference, except the named
@@ -24,6 +25,7 @@ inline int run(gfx::Device& d){
         runCaves(d);
         runModelingSdf(d);
         runModelingImage(d);
+        runVideoColor(d);
     }catch(const std::exception& e){
         std::cout<<"COMPUTE GPU FAIL: "<<e.what()<<'\n';
         return 1;

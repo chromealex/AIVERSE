@@ -1149,6 +1149,16 @@
           "text": "В Studio на Mac можно редактировать камеры, просматривать выбранный ракурс и сохранять кадр в PNG.",
           "textEn": "On Mac, Studio supports camera editing, a live preview and PNG capture.",
           "date": "2026-12-10"
+        },
+        {
+          "id": "reel-clip-recording",
+          "status": "planned",
+          "target": "4.2.0",
+          "title": "Запись геймплея в MP4 одной кнопкой",
+          "titleEn": "One-button gameplay recording to MP4",
+          "text": "Одна кнопка в игре или в Studio пишет кадр и звук игры в MP4 через аппаратный кодер платформы. Можно сохранить последние секунды игры задним числом.",
+          "textEn": "One button in the game or in Studio records the picture and game sound to MP4 with the platform's hardware encoder. The last seconds of play can also be saved after the fact.",
+          "date": "2026-12-12"
         }
       ],
       "taglineEn": "Cameras and cinematic frames",
@@ -6870,6 +6880,16 @@
           "titleEn": "Close-up MACRO shadows without stair steps",
           "text": "Для релиза 4.1.0: убрать оставшиеся ступенчатые края теней травинок и почвы на крупных планах MACRO в музейной сцене.",
           "textEn": "For release 4.1.0: remove the remaining stair-stepped shadow edges of grass blades and soil in MACRO close-ups of the museum scene.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "reel-video-playback",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Видео в движке: видеотекстуры, экраны в мире и ролики",
+          "titleEn": "Video in the engine: video textures, in-world screens and clips",
+          "text": "Видео играет на любой поверхности, на экранах в мире и во весь экран, звук синхронизирован с кадром. Декодирует системный кодек платформы: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. Перевод цвета YUV в RGB идёт на GPU с проверкой по CPU.",
+          "textEn": "Video plays on any surface, on in-world screens and full screen, with sound in sync with the picture. Each platform's system codec decodes it: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. YUV to RGB conversion runs on the GPU and is checked against the CPU.",
           "date": "2026-12-12"
         }
       ]
