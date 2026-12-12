@@ -58,6 +58,7 @@
 #include "engine/livepatch/ObjectPatch.h"
 #include "engine/livepatch/StudioObjectAuthority.h"
 #include "engine/livepatch/LogicPatch.h"
+#include "engine/livepatch/TypesPatch.h"
 #include "engine/livepatch/Relaunch.h"
 #include "engine/game/LiveRules.h"
 #include "engine/livepatch/AssetPatch.h"
@@ -81,6 +82,7 @@
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
 #include "engine/view/game/GameViewScript.h"
+#include "engine/compute/ComputeRuntime.h"
 
 // Heavy members are held through Indirect<T> (engine/core/Indirect.h) and only forward-declared here, so
 // the client's units that do not use them do not compile their headers (build memory: this header used
@@ -132,6 +134,8 @@ public:
     bool mapLoading() const { return mapLoading_; }
     static float initWeight(int step);   // share of the loading progress bar
     void frame(gfx::Device& dev, double dt);
+    // Runtime CPU/GPU selection of compute algorithms (engine/compute/ComputeRuntime.h); null until the first match.
+    compute::ComputeRuntime* computeRuntime() const { return computeRuntime_.get(); }
     // Presentation-only native API. Invoke on the graphics owner thread;
     // graph generation is asynchronous and the exact target is rechecked at commit.
     Json startRuntimeTextureMaterial(size_t type,size_t choice,size_t material,
@@ -338,6 +342,11 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaGraph(const livepatch::PrismaGraphCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaStack(const livepatch::PrismaStackCandidate&);
+    // Stage 46: new types on a paused frame. Reopens the match at the same tick with `rules` (save-state path).
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTypes(const livepatch::TypesCandidate&,std::string* why);
+    bool reopenPausedWithRules(const Json& rules,const MatchFile& paused,std::string* why);
+    bool livePatchTypesActive_=false;
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0,markupOpaqueOnlyEpoch_=0;
     markup::OpaqueMetadataReadback::Ptr markupOpaqueCapture_;
@@ -726,6 +735,9 @@ private:
     bool netMatch_ = false, prevSpectator_ = false;
 
     Screen screen_ = Screen::Menu;
+    // Before sim_: outlives the simulation whose GameCore holds buffers on its compute device.
+    std::unique_ptr<compute::ComputeRuntime> computeRuntime_;
+    void computeFrame(gfx::Device& dev, double cpuFrameMs);   // GameClient.cpp: attach to the match, re-decide paths
     std::unique_ptr<Simulation> sim_;
     std::unique_ptr<net::NetClient> net_;     // after sim_: destroyed first, so it never outlives the sim it drives
     struct CityLink;                          // a persistent city on a server (ClientCity.cpp, docs/city-server.md)

@@ -1902,6 +1902,16 @@
           "textEn": "Stars, the Milky Way and lunar phases have been checked on Linux. Other GPUs and Studio controls remain open."
         },
         {
+          "id": "prisma-sun-shafts-offscreen",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Лучи солнца без ступенек при солнце за кадром",
+          "titleEn": "Sun shafts without steps when the sun is off screen",
+          "text": "sunShafts: каждый пиксель начинает радиальный путь со своей доли шага, поэтому вместо копий яркой маски остаётся мелкий шум. Лучи гаснут, когда солнце уходит далеко в сторону от кадра (issue #477).",
+          "textEn": "sunShafts: each pixel starts the radial path at its own fraction of a step, so copies of a bright mask become fine noise; the shafts fade when the sun moves far to the side of the frame (issue #477)."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Сократить время GPU на облачные тени в объёмных солнечных лучах",
@@ -3093,6 +3103,16 @@
           "titleEn": "GPU twins of compute algorithms outside SPATIUM and NAV",
           "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и плотность пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Меш пещер, запекание лайтмапов и ткань (теперь и на Vulkan и OpenGL ES) сверяются с CPU по допуску.",
           "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave density run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. Cave meshes, lightmap baking and cloth (now also on Vulkan and OpenGL ES) are checked against the CPU within a tolerance."
+        },
+        {
+          "id": "compute-profiler",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Профайлер GPU-двойников и автоматический выбор CPU/GPU",
+          "titleEn": "GPU twin profiler and automatic CPU/GPU selection",
+          "text": "Окно Studio показывает, где каждый вычислительный алгоритм выполнился, на CPU или через GPU-двойник, и сколько это стоило по времени, а также сравнивает оба пути на одних данных. В режиме Auto движок сам переключает алгоритм между CPU и GPU по текущей нагрузке устройства.",
+          "textEn": "A Studio window shows where each compute algorithm ran, on the CPU or through its GPU twin, and what it cost in time, and compares both paths on the same data. In Auto mode the engine moves an algorithm between CPU and GPU by the device's current load."
         }
       ]
     },
@@ -4353,6 +4373,36 @@
           "text": "Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса. значения правил меняются на паузе с записью в игру и точным откатом; генератор создаёт C++-модуль проекта с параметрами, которые тоже меняются на лету, а логику между отметками дописывает агент.",
           "textEn": "Gameplay logic from an edit is saved as a project C++ module with a test and goes into the next build. Lua stays only for UI logic. Rules values change while paused, recorded in the game with exact rollback; a generator creates a project C++ module whose parameters can also change live, and the agent writes the logic between markers.",
           "date": "2026-12-10"
+        },
+        {
+          "id": "markup-change-everything",
+          "status": "planned",
+          "target": null,
+          "title": "MARKUP: на паузе меняется абсолютно всё, вплоть до новой игры (4.1.0)",
+          "titleEn": "MARKUP: on pause everything can change, up to a whole new game (4.1.0)",
+          "text": "В режиме MARKUP на паузе можно заливать новые меши, текстуры, материалы и шейдеры и как угодно менять логику игры, без пересборки, на всех платформах. Условно в этом режиме можно написать новую игру целиком.",
+          "textEn": "In MARKUP, while paused, you can upload new meshes, textures, materials and shaders and change the game logic in any way, without a rebuild, on every platform. In principle you could write a whole new game in this mode.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "markup-lua-to-cpp",
+          "status": "planned",
+          "target": null,
+          "title": "MARKUP: правка логики в Lua сама переносится в C++ (4.1.0)",
+          "titleEn": "MARKUP: a Lua logic edit is carried over to C++ (4.1.0)",
+          "text": "После того как агент исправил логику в Lua-близнеце на паузе, он переносит те же правки в C++-модуль, и тест сверяет их по тикам.",
+          "textEn": "After the agent fixes the logic in the Lua twin on pause, it ports the same change to the C++ module, and a test compares them tick by tick.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "markup-multiplayer-pause",
+          "status": "planned",
+          "target": null,
+          "title": "MARKUP в сетевой игре: пауза у всех игроков (4.1.0)",
+          "titleEn": "MARKUP in multiplayer: everyone pauses (4.1.0)",
+          "text": "Когда любой игрок открывает MARKUP, игра встаёт на паузу у всех, и на экране у остальных написано, кто поставил паузу. Снять паузу может только тот, кто открыл MARKUP.",
+          "textEn": "When any player opens MARKUP, the game pauses for everyone and the others see on screen who paused it. Only the player who opened MARKUP can resume.",
+          "date": "2026-12-12"
         },
         {
           "id": "livepatch-lua-twins",
@@ -6200,6 +6250,16 @@
           "titleEn": "The quality governor steps down on a device that is slow from its first frame and manages the material tier",
           "text": "Кадр медленнее 30 fps (длиннее 36,7 мс) считается медленным на любом устройстве (ровные 30 fps не трогаются), уровень материалов вошёл в ступени после верхних уровней теней и света. Issue #312.",
           "textEn": "A frame slower than 30 fps (over 36.7 ms) counts as slow on any device (a steady 30 fps cap is left alone), and the material tier (also the terrain shader tier) joined the ladder after the top shadow and light tiers. Issue #312."
+        },
+        {
+          "id": "quality-governor-noisy-no-gain",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Регулятор качества возвращает бесполезно сниженные уровни и на телефоне с квантованными кадрами",
+          "titleEn": "The quality governor gives back useless steps on a phone with quantized frames too",
+          "text": "На телефоне 90 Гц кадры идут по 22 и 33 мс, и среднее окна в 2 с прыгает примерно на 5 %. Правило #319 (вернуть лестницу, если она ничего не дала за 70 с) почти никогда не срабатывало: каждое отдельное окно сбрасывало ожидание. Теперь решает среднее за 70 с, а промах по минимуму, явный выигрыш или смена нагрузки учитываются только после трёх окон подряд.",
+          "textEn": "On a 90 Hz phone frames come at 22 and 33 ms, so the 2 s window mean moves by about 5%. The #319 rule (give the ladder back when 70 s at the floor gained nothing) almost never fired: single windows restarted the wait. The 70 s mean now decides, and a missed minimum, a clear gain or a workload change counts only after three windows in a row."
         },
         {
           "id": "gles-light-grid-out-of-programs",
