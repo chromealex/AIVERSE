@@ -165,6 +165,7 @@
     "docs/evidence/speech-synthesis-s1-tests.json",
     "docs/evidence/speech-synthesis-s2-gpu-vulkan.json",
     "docs/evidence/speech-synthesis-s3-audio-tests.json",
-    "docs/evidence/speech-synthesis-s4-tests.json"
+    "docs/evidence/speech-synthesis-s4-audio-tests.json",
+    "docs/evidence/speech-synthesis-s4-lua-tests.json"
   ]
 }
