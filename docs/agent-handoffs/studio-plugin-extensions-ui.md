@@ -1,7 +1,7 @@
 # studio-plugin-extensions — Plugin Manager search, plugin page, download progress
 
 Branch: claude/project-thread-yjy40b
-Tested SHA: (see the evidence file docs/evidence/studio-plugin-extensions-ui-linux.json)
+Tested SHA: 10a8ed0a2ff7ac0898222d2adaa8d08c5811d460
 
 ## What changed
 - tools/studio-plugins/manager.py: streamed download with size/sha checks and a throttled progress file
