@@ -6,6 +6,22 @@
     "CMakeLists.txt",
     "apps/client/GameClient.cpp",
     "apps/client/GameClient.h",
+    "apps/client/HostedClient.cpp",
+    "apps/client/HostedClient.h",
+    "apps/editor/core/StudioPlayTools.cpp",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioGameSurface.cpp",
+    "apps/studio-native/StudioGameSurface.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/nestedDock.ts",
+    "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
+    "apps/studio-web/src/panels/generated/ComputeProfilerPanel.css",
+    "apps/studio-web/src/panels/generated/ComputeProfilerPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/windowGroups.ts",
+    "apps/studio-web/tests/nested-dock.mjs",
     "apps/twinbench/GlesHeadless.h",
     "apps/twinbench/TwinBenchCases.h",
     "apps/twinbench/TwinBenchReport.h",
@@ -15,16 +31,24 @@
     "docs/agent-handoffs/compute-profiler-c0.md",
     "docs/agent-handoffs/compute-profiler-c1.md",
     "docs/agent-handoffs/compute-profiler-c2.md",
+    "docs/agent-handoffs/compute-profiler-c3.md",
     "docs/agent-handoffs/compute-profiler-c4.md",
     "docs/agent-handoffs/compute-profiler-c5a.md",
     "docs/agent-handoffs/compute-profiler-initial.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
+    "docs/evidence/compute-profiler/README.md",
+    "docs/evidence/compute-profiler/game-orca-vulkan-report.json",
+    "docs/evidence/compute-profiler/studio-coverage.png",
+    "docs/evidence/compute-profiler/studio-live-narrow.png",
+    "docs/evidence/compute-profiler/studio-live.png",
+    "docs/evidence/compute-profiler/studio-switches.png",
     "docs/features/compute-profiler.json",
     "docs/vulkan.md",
     "engine/compute/ComputePolicy.h",
     "engine/compute/ComputeProfile.h",
+    "engine/compute/ComputeReport.h",
     "engine/compute/ComputeRuntime.h",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/compute/TwinBench.h",
@@ -34,13 +58,17 @@
     "engine/gfx/vulkan/VkApi.cpp",
     "engine/gfx/vulkan/VkApi.h",
     "engine/nav/OrcaGpuBatch.h",
+    "skills/catalog.json",
+    "skills/core/aiverse-compute-profiler/SKILL.md",
     "tests/compute/GameOrcaGpuCheck.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/compute/compute_profile_test.cpp",
     "tests/compute/game_orca_gpu_gles.cpp",
+    "tests/compute/game_orca_gpu_metal.mm",
     "tests/compute/game_orca_gpu_vulkan.cpp",
     "tools/compute/check_twin_catalog.py",
-    "tools/compute/gpu_support_headers.json"
+    "tools/compute/gpu_support_headers.json",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
@@ -165,10 +193,18 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-compute-profiler"
+    ],
+    "mcp_tools": [
+      "studio_compute_profile"
+    ],
+    "studio_panels": [
+      "compute_profiler"
+    ],
+    "studio_methods": [
+      "studio.computeProfile"
+    ]
   },
   "test_reports": []
 }

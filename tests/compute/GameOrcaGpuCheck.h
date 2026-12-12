@@ -4,10 +4,14 @@
 // Shared by the Vulkan / GLES / Metal runners; returns a process exit code (77 = the device cannot run the twin).
 #pragma once
 #include "engine/compute/ComputePolicy.h"
+#include "engine/compute/ComputeReport.h"
 #include "engine/game/GameCore.h"
 #include "engine/nav/GpuOrca.h"
 #include "engine/sim/Simulation.h"
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -81,7 +85,62 @@ inline RunResult playCrowd(gfx::Device* device, Run mode, int perSide, uint32_t 
     return r;
 }
 
-inline int runGameOrcaGpuCheck(gfx::Device& device, const char* backend) {
+// The host path: a ComputeRuntime owns the compute device (from `factory`), starts in Auto, and the Studio action
+// "mode nav.orca gpu" arrives halfway. Checksums must still match `reference`; the report must show the switch.
+inline bool runtimeRun(const compute::ComputeRuntime::DeviceFactory& factory, int perSide, uint32_t ticks,
+                       const std::vector<uint64_t>& reference) {
+    SimConfig cfg;
+    cfg.seed = 7;
+    auto sim = std::make_unique<Simulation>(cfg, std::make_unique<game::GameCore>());
+    sim->setup(Json::parse(kCrowdRules), Json::parse(crowdMap(perSide)));
+    auto& core = static_cast<game::GameCore&>(sim->module());
+    compute::ComputeRuntime rt(factory, compute::ComputeMode::Auto);
+    core.setCompute(rt.context(), rt.device());
+    for (uint8_t p = 1; p <= 2; ++p) {
+        Command c;
+        c.player = p;
+        c.type = game::kCmdMove;
+        sim->world().each<game::Unit, Owner>([&](Entity e, game::Unit&, Owner& o) { if (o.player == p) c.units.push_back(e); });
+        c.point = {Fixed::fromInt(p == 1 ? 44 : 4), Fixed{}, Fixed::fromInt(10)};
+        sim->submit(c);
+    }
+    bool ok = rt.device() != nullptr;
+    if (!ok) std::printf("FAIL runtime has no compute device\n");
+    for (uint32_t t = 0; t < ticks && ok; ++t) {
+        if (t == ticks / 2) compute::applyComputeAction(rt, "mode", "nav.orca", "gpu", 0);
+        if (t == ticks / 2 + 10) compute::applyComputeAction(rt, "capture", "", "", 30);
+        const auto t0 = std::chrono::steady_clock::now();
+        sim->step();
+        rt.frame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), 0.0);
+        if (sim->checksum() != reference[t]) { std::printf("FAIL runtime run checksum differs at tick %u\n", t); ok = false; }
+    }
+    core.setCompute({}, nullptr);
+    const Json report = compute::computeReportJson(&rt);
+    const int orca = compute::computeTwinIndex("nav.orca");
+    const Json& row = report["twins"][size_t(orca)];
+    const Json& cap = row["captured"];
+    bool switched = false;
+    for (const auto& e : report["switches"].items())
+        switched = switched || (e.getStr("twin") == "nav.orca" && e.getStr("to") == "gpu" && e.getStr("reason") == "mode");
+    const bool reportOk = report["available"].boolean() && row.getStr("id") == "nav.orca" && row["live"].boolean() &&
+                          row.getStr("path") == "gpu" && row.getStr("mode") == "gpu" && row["gpuAvailable"].boolean() &&
+                          switched && report["capture"]["frames"].toDouble() == 30 && cap["gpuCalls"].toDouble() == 30 &&
+                          report["history"].size() == compute::ComputeRuntime::kHistory && row["avgGpuMs"].toDouble() > 0 &&
+                          cap["gpuHostMs"].toDouble() > 0;
+    std::printf("runtime run: device %s, %zu switch(es), nav.orca path %s, captured %g GPU calls (%g ms GPU host)\n",
+                report["device"].isString() ? report.getStr("device").c_str() : "none", report["switches"].size(),
+                row.getStr("path").c_str(), cap["gpuCalls"].toDouble(), cap["gpuHostMs"].toDouble());
+    if (!reportOk) std::printf("FAIL compute report: %s\n", row.dump().c_str());
+    if (const char* out = std::getenv("AIVERSE_COMPUTE_REPORT_OUT")) {   // evidence: the report as Studio receives it
+        Json evidence = report;
+        evidence.set("epoch", Json::string("1"));
+        evidence.set("controllable", Json::fromBool(true));
+        std::ofstream(out, std::ios::binary) << evidence.dump() << '\n';
+    }
+    return ok && reportOk;
+}
+
+inline int runGameOrcaGpuCheck(gfx::Device& device, const char* backend, const compute::ComputeRuntime::DeviceFactory& factory = {}) {
     if (!nav::GpuOrca::supported(device)) { std::printf("SKIP %s: no GPU ORCA on this device\n", backend); return 77; }
     const int perSide = 48;
     const uint32_t ticks = 240;
@@ -103,6 +162,7 @@ inline int runGameOrcaGpuCheck(gfx::Device& device, const char* backend) {
     if (!gpu.gpuCalls || gpu.cpuCalls) { std::printf("FAIL gpu run did not solve on the GPU every tick\n"); ok = false; }
     if (!flip.gpuCalls || !flip.cpuCalls) { std::printf("FAIL flip run did not use both paths\n"); ok = false; }
     if (!cpu.cpuCalls) { std::printf("FAIL no ORCA solves in the scene\n"); ok = false; }
+    if (factory && !runtimeRun(factory, perSide, ticks, cpu.checksums)) ok = false;
     if (ok) std::printf("OK checksums identical on CPU, GPU and alternating paths (final %016llx)\n", (unsigned long long)cpu.checksums.back());
     return ok ? 0 : 1;
 }

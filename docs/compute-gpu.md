@@ -152,6 +152,22 @@ match's `GameCore` (`GameCore::setCompute(ctx, device)`) and calls `runtime.fram
 
 Every other catalogued twin still runs only in tests and the twin bench; each new call site adds a row here.
 
+### Studio window, RPC and MCP
+
+`engine/compute/ComputeReport.h` turns a `ComputeRuntime` into JSON and applies actions. Studio window
+**Compute Profiler** (Runtime group; `apps/studio-web/src/panels/generated/ComputeProfilerPanel.tsx`) polls
+`studio.computeProfile` (`StudioGameSurface::computeProfile` over the Game window's `GameClient`):
+
+- Live: compute device, CPU/GPU frame time, the algorithms' share over the last 120 frames, each algorithm that ran
+  in the match with path, mode (auto/cpu/gpu), average cost, cost per element, and a capture of 1-600 frames
+  (calls, CPU, GPU host and GPU timeline per frame, transfer bytes).
+- Switches: the policy's last 64 decisions with reason and the estimated costs at that moment.
+- Coverage: all catalogued algorithms, their check kind, whether they ran here and whether a runtime call site uses
+  the twin.
+
+MCP: `studio_compute_profile {expectedProject, action: status|mode|capture|stop, twin, mode, frames}` routes to the
+same RPC. Modes and captures need a controllable local match. Skill: `skills/core/aiverse-compute-profiler`.
+
 ## Integer noise
 
 `libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).

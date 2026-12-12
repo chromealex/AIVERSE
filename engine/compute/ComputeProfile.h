@@ -89,6 +89,12 @@ public:
             l.gpuHostNs.fetch_add(ns, std::memory_order_relaxed);
         }
     }
+    // Host time of a call already counted (e.g. upload, wait and readback around a GpuComputeScope that covers only
+    // the encode): a synchronous GPU path blocks the caller for all of it.
+    void addHostTime(int twin, ComputePath path, uint64_t ns) {
+        if (!valid(twin)) return;
+        (path == ComputePath::Cpu ? live_[size_t(twin)].cpuNs : live_[size_t(twin)].gpuHostNs).fetch_add(ns, std::memory_order_relaxed);
+    }
     void addTransfer(int twin, uint64_t uploadBytes, uint64_t readbackBytes) {
         if (!valid(twin)) return;
         live_[size_t(twin)].upload.fetch_add(uploadBytes, std::memory_order_relaxed);

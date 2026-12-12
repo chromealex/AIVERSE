@@ -117,6 +117,8 @@ public:
     // Estimated per-element costs (ms), 0 when unknown.
     double cpuCostPerElement(int twin) const { return valid(twin) ? twins_[size_t(twin)].cpu.perElementMs : 0; }
     double gpuCostPerElement(int twin) const { return valid(twin) ? twins_[size_t(twin)].gpu.perElementMs : 0; }
+    // Input size of the last call (or the seeded size), 0 when the algorithm was never called nor seeded.
+    uint32_t lastElements(int twin) const { return valid(twin) ? twins_[size_t(twin)].lastElements.load(std::memory_order_relaxed) : 0; }
 
     // Path for one call (any thread). Applies the switch-safety rules to the path the policy wants.
     ComputePath choose(int twin, const ComputeCall& call = {}) {
@@ -205,11 +207,14 @@ private:
     // Forced modes and availability.
     void apply(int twin) {
         Twin& t = twins_[size_t(twin)];
-        if (t.mode == ComputeMode::Cpu) setPath(twin, ComputePath::Cpu, SwitchReason::Mode);
+        // the log keeps the current estimates at the call size, so a manual switch can be compared afterwards
+        const double e = double(t.lastElements.load(std::memory_order_relaxed));
+        const double cpu = t.cpu.perElementMs * e, gpu = std::max(t.gpu.perElementMs, t.gpuHost.perElementMs) * e;
+        if (t.mode == ComputeMode::Cpu) setPath(twin, ComputePath::Cpu, SwitchReason::Mode, cpu, gpu);
         else if (t.mode == ComputeMode::Gpu)
             setPath(twin, t.gpuAvailable ? ComputePath::Gpu : ComputePath::Cpu,
-                    t.gpuAvailable ? SwitchReason::Mode : SwitchReason::GpuUnavailable);
-        else if (!t.gpuAvailable) setPath(twin, ComputePath::Cpu, SwitchReason::GpuUnavailable);
+                    t.gpuAvailable ? SwitchReason::Mode : SwitchReason::GpuUnavailable, cpu, gpu);
+        else if (!t.gpuAvailable) setPath(twin, ComputePath::Cpu, SwitchReason::GpuUnavailable, cpu, gpu);
     }
 
     void decide(int twin, const ComputeLoad& load) {

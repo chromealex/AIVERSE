@@ -7,6 +7,7 @@
 #pragma once
 #include "GpuOrca.h"
 #include "engine/compute/ComputeProfile.h"
+#include <chrono>
 #include <span>
 #include <vector>
 
@@ -32,16 +33,21 @@ public:
         const auto th = gpuFixedWords(invTimeHorizon), dt = gpuFixedWords(invDt);
         p.horizon = {th[0], th[1], dt[0], dt[1]};
         static const int kTwin = compute::computeTwinIndex("nav.orca");
+        using Clock = std::chrono::steady_clock;
+        const auto t0 = Clock::now();
+        Clock::duration scoped{};
         bool ok = false;
         {
             d.beginFrame(8, 8);
             d.updateBuffer(b_.agents, agents.data(), agents.size_bytes(), 0);
             d.updateBuffer(b_.neighbours, neighbours.data(), neighbours.size_bytes(), 0);
+            const auto s0 = Clock::now();
             {
                 compute::GpuComputeScope<gfx::Device> scope(profiler, kTwin, d);
                 scope.transfer(agents.size_bytes() + neighbours.size_bytes(), size_t(n) * 32);
                 ok = orca_.encode(d, b_, p);
             }
+            scoped = Clock::now() - s0;
             d.endFrame();
             ok = ok && d.waitForSubmittedGpuWork() && d.gpuHealthy();
         }
@@ -53,6 +59,10 @@ public:
             const auto& v = raw_[2 * a];
             out[a] = {gpuFixedFromWords(v[0], v[1]), gpuFixedFromWords(v[2], v[3])};
         }
+        // the caller waited for upload, GPU work and readback too: that is the GPU path's host cost
+        if (profiler)
+            profiler->addHostTime(kTwin, compute::ComputePath::Gpu,
+                                  uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t0 - scoped).count()));
         return true;
     }
     bool ready(const gfx::Device& d) const { return owner_ == &d; }

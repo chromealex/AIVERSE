@@ -9,11 +9,14 @@
 #pragma once
 #include "ComputePolicy.h"
 #include "engine/gfx/Gfx.h"
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace aiverse::compute {
 
@@ -59,8 +62,37 @@ public:
         load.gpuFrameMs = gpuFrameMs;
         load.thermalThrottled = thermalThrottled;
         policy_.endFrame(profiler_, load);
+        // Studio view: per-algorithm cost per frame (EWMA), whether it ever ran here, and a short frame history.
+        const ComputeFrame& f = profiler_.lastFrame();
+        HistoryFrame h{float(cpuFrameMs), float(gpuFrameMs), 0, 0};
+        for (size_t i = 0; i < kComputeTwinCount; ++i) {
+            const TwinFrameStats& s = f.twins[i];
+            if (s.calls()) seen_[i] = true;
+            const double cpu = double(s.cpuNs) / 1e6, gpu = double(s.gpuNs ? s.gpuNs : s.gpuHostNs) / 1e6;
+            h.computeCpuMs += float(cpu);
+            h.computeGpuMs += float(gpu);
+            if (seen_[i]) {
+                avgCpuMs_[i] += (cpu - avgCpuMs_[i]) * kAverage;
+                avgGpuMs_[i] += (gpu - avgGpuMs_[i]) * kAverage;
+            }
+        }
+        history_[size_t(frame_ % kHistory)] = h;
         ++frame_;
     }
+    // Studio / MCP view.
+    static constexpr size_t kHistory = 120;
+    static constexpr double kAverage = 0.1;   // EWMA weight of the newest frame
+    struct HistoryFrame { float cpuFrameMs, gpuFrameMs, computeCpuMs, computeGpuMs; };
+    // Oldest first, at most kHistory frames.
+    std::vector<HistoryFrame> history() const {
+        std::vector<HistoryFrame> out;
+        const uint64_t n = std::min<uint64_t>(frame_, kHistory);
+        for (uint64_t k = frame_ - n; k < frame_; ++k) out.push_back(history_[size_t(k % kHistory)]);
+        return out;
+    }
+    bool seen(int twin) const { return twin >= 0 && size_t(twin) < kComputeTwinCount && seen_[size_t(twin)]; }
+    double averageCpuMs(int twin) const { return seen(twin) ? avgCpuMs_[size_t(twin)] : 0; }
+    double averageGpuMs(int twin) const { return seen(twin) ? avgGpuMs_[size_t(twin)] : 0; }
     uint64_t frames() const { return frame_; }
     void shutdown() {
         if (device_) device_->waitForSubmittedGpuWork();
@@ -74,6 +106,9 @@ private:
     std::unique_ptr<gfx::Device> device_;
     bool tried_ = false;
     uint64_t frame_ = 0;
+    std::array<bool, kComputeTwinCount> seen_{};
+    std::array<double, kComputeTwinCount> avgCpuMs_{}, avgGpuMs_{};
+    std::array<HistoryFrame, kHistory> history_{};
 };
 
 }  // namespace aiverse::compute
