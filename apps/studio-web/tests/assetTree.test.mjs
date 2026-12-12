@@ -63,3 +63,24 @@ test('content-relative root shows top-level imported assets without a content/ p
   assert.deepEqual(visibleAssetFiles(listed,'textures','').map(x=>x.path),['textures/rock.png']);
   assert.equal(visibleAssetFiles(listed,'','tank').length,1);
 });
+
+import {selectFolders,folderUnion} from '../src/assetTree.ts';
+test('folder ranges keep their anchor, toggle removes, extend merges',()=>{
+  const order=['A','A/B','C','D'];
+  const first=selectFolders({paths:[],anchor:''},'C',order,'replace');
+  const range=selectFolders(first,'A',order,'range');
+  assert.deepEqual(range.paths,['A','A/B','C']);
+  assert.deepEqual(selectFolders(range,'D',order,'range').paths,['C','D']);
+  const extended=selectFolders(range,'D',order,'extend');
+  assert.deepEqual(selectFolders(extended,'A/B',order,'toggle').paths,['A','C','D']);
+  assert.deepEqual(selectFolders(first,'C',order,'toggle').paths,[]);
+  assert.equal(selectFolders(range,'missing',order,'range'),range);
+});
+test('multi-folder results include descendants once, respect segments, scope search and reject traversal',()=>{
+  const fs=['a/x','a/b/y','a/b/y','ab/z','c/Y','c/../bad','top'].map(path=>({path,bytes:0}));
+  const list=(paths,q='')=>folderUnion(fs,paths,q).map(a=>a.path);
+  assert.deepEqual(list(['a','a/b']),['a/b/y','a/x']);
+  assert.deepEqual(list(['a','c'],'y'),['a/b/y','c/Y']);
+  assert.equal(list(['','c']).length,5);
+  assert.deepEqual(list([]),[]);
+});

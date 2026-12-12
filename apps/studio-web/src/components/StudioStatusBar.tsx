@@ -4,7 +4,8 @@ import BuildStatus from './BuildStatus';
 import { ExtensionSlot, StudioPart } from './ExtensionSlot';
 
 /** Status bar: problems (opens Console), unsaved map, build progress, selection, simulation state, host. */
-export default function StudioStatusBar({ snapshot, connected, game, action = '', onOpenConsole, onOpenBuild }: {
+export default function StudioStatusBar({ onMaps, mapsLabel, snapshot, connected, game, action = '', onOpenConsole, onOpenBuild }: {
+  onMaps:()=>void; mapsLabel:string;
   snapshot: StudioSnapshot | null; connected: boolean; game: StudioGameState | null; action?: string; onOpenConsole: () => void;
   onOpenBuild: () => void;
 }) {
@@ -14,6 +15,7 @@ export default function StudioStatusBar({ snapshot, connected, game, action = ''
   const map = snapshot?.scene.name || snapshot?.project.name || '';
   const slotProps = { projectPath: snapshot?.project.path ?? '', selectedId: snapshot?.selectedId ?? null, playing: !!game?.active };
   return <StudioPart part="statusbar" props={slotProps}><footer className="statusbar studio-statusbar">
+    <button type="button" className="studio-statusbar__problems" onClick={onMaps}>{mapsLabel}</button>
     <button type="button" className={'studio-statusbar__problems' + (errors ? ' has-errors' : '')}
       onClick={onOpenConsole} title="Open Console">
       <CircleX size={12}/> {errors} {errors === 1 ? 'error' : 'errors'}

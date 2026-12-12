@@ -4,7 +4,29 @@
 
 Each docked, floating and standalone tool uses its available panel width as the layout boundary. Place file actions near the document name, keep primary controls reachable in narrow docks and allow long forms to scroll. At wider sizes, keep the model preview alongside its properties. A tool with a GPU preview owns the drawable in its own window so artists can keep working in Scene independently.
 
-> **Approved visual baseline: First Cinematic Concept (2026-11-20).** The user selected the FIRST, more atmospheric AIVERSE Studio design, not the later stricter/flat variant. For layout, screen-level rules, palette and visual acceptance criteria, read [Visual Direction](studio-visual-direction.md). For file paths, panel generation and agent steps, read [UI Agent Guide](studio-ui-agent-guide.md).
+### Graphite workspace update (2026-12-13)
+
+Graphite is the default for fresh profiles. Window → Appearance keeps the previous themes and accent
+choices. The Studio shell shares the same controls and tokens across panels. The scene and graphs receive
+the space reclaimed by compact tabs, wrapping tool groups and the collapsible dock.
+
+* Window lists common tools first and groups registered windows by task. Maps opens the Project map
+  catalog. The status bar provides the same shortcut. Frame Capture remains a separate diagnostics tool.
+* Click Assets in the default bottom stack. Drag the existing split to resize. Pin to keep it open when
+  returning to the scene and across reloads. Unpin and click the scene to close. Moved stacks use normal
+  docking. The temporary shelf reflows the native viewport to keep its picking rectangle accurate.
+* The left tree contains folders. A single folder shows immediate subfolders and files in the center.
+  Ctrl or Command toggles folders, Shift selects a range and combining both extends the selection.
+  Multiple folders show the union of descendant files once per content path. Select one destination
+  before importing. Clicking a file uses the main Inspector when available and the local settings view
+  when a pinned entity, gameplay or a detached window owns the Inspector.
+* On shared graph canvases, select a node and toggle Trace branch to follow incoming and outgoing
+  connections. Compact nodes hides thumbnails. Minimap is optional on canvases with enhanced navigation.
+  Focus graph expands the canvas to the current window. Restore graph returns to the previous dock size.
+
+### Earlier visual reference
+
+> **Previous visual baseline: First Cinematic Concept (2026-11-20).** The user selected the FIRST, more atmospheric AIVERSE Studio design, not the later stricter/flat variant. For layout, screen-level rules, palette and visual acceptance criteria, read [Visual Direction](studio-visual-direction.md). For file paths, panel generation and agent steps, read [UI Agent Guide](studio-ui-agent-guide.md).
 >
 > This document specifies the **existing code library**. A chosen reference design is not proof that every window has already been migrated to it.
 

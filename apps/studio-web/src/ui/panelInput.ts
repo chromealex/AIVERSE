@@ -15,8 +15,8 @@ export type PanelVoiceReply = {supported:boolean;phase:'idle'|'starting'|'listen
   text?:string;error?:string;matched?:boolean;events:PanelInputEvent[]};
 export type PanelVoiceInvoke = (method:'studio.panelInput.voice',params:{panel:string;viewport:string;action:'grammar'|'start'|'poll'|'stop'|'cancel';
   commands?:PanelVoiceCommand[];language?:string})=>Promise<PanelVoiceReply>;
-export type PanelInputInvoke = (method:'studio.panelInput',params:{panel:string;viewport:string;samples:PanelInputSample[]})=>
-  Promise<{events:PanelInputEvent[];focused?:false}>;
+export type PanelInputInvoke = (method:'studio.panelInput',params:{panel:string;viewport:string;widgetSelection?:boolean;samples:PanelInputSample[]})=>
+  Promise<{events:PanelInputEvent[];focused?:false;selection?:'replace'|'toggle'|'range'|'extend'}>;
 export type PanelInputOptions = {
   panel:string;               // stable owner ID, e.g. the package ID
   viewport:string;            // one InputFlow context per drawing surface

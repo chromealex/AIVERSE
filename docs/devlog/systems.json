@@ -6022,6 +6022,15 @@
           "date": "2026-12-12"
         },
         {
+          "id": "studio-graphite",
+          "status": "in-progress",
+          "title": "Рабочее пространство Studio и браузер ресурсов",
+          "titleEn": "Studio workspace and asset browser",
+          "text": "Выдвижная панель ресурсов, выбор нескольких папок, общий инспектор и больше места для графов.",
+          "textEn": "A dockable asset drawer, multi-folder selection, shared Inspector and larger graph canvases.",
+          "date": "2026-12-13"
+        },
+        {
           "id": "studio-plugin-signed-catalog",
           "status": "done",
           "title": "Подписанный каталог плагинов Studio",

@@ -561,6 +561,13 @@ existing test target names remain unchanged for test-runner compatibility.
 
 ## 2D Studio Web panels (`studio.panelInput`)
 
+List widgets may send an isolated activation to `studio.panelInput` with `widgetSelection: true`, a
+dedicated viewport for that widget and one sample carrying the currently held modifier codes. The host resolves
+`Command` and `Shift` in InputFlow and returns `selection` as `replace`, `toggle`, `range` or `extend`.
+It cancels the widget owner immediately afterwards. An unfocused sender receives `focused: false` and no
+selection intent. Keep the range anchor, ordering and selected records in the widget. Cancel pending replies
+when focus or project changes. See the Assets folder list in `components/AssetsPanel.tsx`.
+
 Plans, schematics and site maps drawn in HTML or SVG by Studio or by an installed package use one shared
 native owner, `apps/studio-native/StudioPanelInput.h`. The browser side, `createPanelInput` from the Studio UI
 library (`apps/studio-web/src/ui/panelInput.ts`, imported as `studio-ui`), only captures pointer, wheel and key

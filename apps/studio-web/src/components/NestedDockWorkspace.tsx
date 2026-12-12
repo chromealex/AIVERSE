@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppWindow, Columns2, Maximize2, Minimize2, MoreVertical, Plus, Rows2, X } from 'lucide-react';
+import {useAssetShelf} from './AssetShelf';
+import {useLocale,tr} from '../locale';
+import {StudioIconButton} from '../ui';
+import { Pin,PinOff,ChevronDown,ChevronUp,AppWindow, Columns2, Maximize2, Minimize2, MoreVertical, Plus, Rows2, X } from 'lucide-react';
 import { StudioContextMenu, type StudioMenuItem } from '../ui';
 import type { Dispatch, DragEvent, PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, SetStateAction } from 'react';
 import { concealNativeViews, setDockDrag } from '../nativeOverlay';
@@ -64,6 +67,15 @@ function ModelingTab({active,renderPanel}:{active:boolean;renderPanel:Properties
 
 function DockTabs({ node, tree, setTree, renderPanel, dragging, setDragging,
                     stacks, onFloat, onAdopt, onDockBack, foreign, setForeign, beginDrag, maximized, toggleMaximize }: BranchProperties & { node: DockStack }) {
+  const shelf=useAssetShelf();
+  const locale=useLocale();
+  const bottom=shelf&&node.id==='dock-bottom'&&node.active==='assets'&&!maximized?shelf:null;
+  const collapsed=bottom?.mode==='closed';
+  function activate(panel:StudioPanel){
+    if(shelf&&node.id==='dock-bottom'&&panel==='assets'&&shelf.mode!=='pinned')
+      shelf.setMode(bottom?.mode==='temporary'?'closed':'temporary');
+    setTree(t=>activateTab(t,node.id,panel));
+  }
   const [hover, setHover] = useState<DockEdge | 'center' | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; panel: StudioPanel; opener?: HTMLElement } | null>(null);
   const stackRef = useRef<HTMLElement>(null);
@@ -142,10 +154,10 @@ function DockTabs({ node, tree, setTree, renderPanel, dragging, setDragging,
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-    setTree(current => activateTab(current, node.id, node.tabs[next]));
+    activate(node.tabs[next]);
   };
   const showEdges = foreign || (dragging !== null && (panelStack(tree, dragging) !== node.id || node.tabs.length > 1));
-  return <section ref={stackRef} className="nested-stack" aria-label={'Dock '+node.id} data-stack={node.id} data-maximized={maximized===node.id||undefined}
+  return <section ref={stackRef} className="nested-stack" aria-label={'Dock '+node.id} data-stack={node.id} data-shelf={bottom?.mode} data-maximized={maximized===node.id||undefined}
     onDragOver={event => {event.preventDefault();event.dataTransfer.dropEffect='move';}}
     onDrop={event => transfer(event)}>
     <div className="dock-tab-bar">
@@ -164,14 +176,23 @@ function DockTabs({ node, tree, setTree, renderPanel, dragging, setDragging,
         onAuxClick={event=>{if(event.button===1)event.preventDefault();}}
         onPointerDown={event=>beginDrag(event, panel)}
         onContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY,panel});}}>
-        <span role="tab" aria-selected={node.active===panel} tabIndex={node.active === panel ? 0 : -1}
-          onClick={()=>setTree(t=>activateTab(t,node.id,panel))}
+        <span role="tab" aria-selected={node.active===panel&&!collapsed} tabIndex={node.active === panel ? 0 : -1}
+          onClick={()=>activate(panel)}
           onKeyDown={event => selectWithKeyboard(event, panel)}>{STUDIO_PANEL_TITLES[panel]}<PluginTabMark panel={panel}/></span>
         <button className="nested-tab-close" tabIndex={node.active === panel ? 0 : -1} title={'Close '+STUDIO_PANEL_TITLES[panel]}
           aria-label={'Close '+STUDIO_PANEL_TITLES[panel]} onPointerDown={event=>event.stopPropagation()}
           onClick={()=>setTree(t=>closeTab(t,panel))}>×</button>
       </div>)}
     </div>
+      {bottom&&<>
+        <StudioIconButton size="sm" variant="ghost" aria-label={tr(locale,bottom.mode==='pinned'?'Unpin assets':'Pin assets')}
+          title={tr(locale,bottom.mode==='pinned'?'Unpin assets':'Pin assets')} aria-pressed={bottom.mode==='pinned'}
+          icon={bottom.mode==='pinned'?<PinOff size={14}/>:<Pin size={14}/>}
+          onClick={()=>bottom.setMode(bottom.mode==='pinned'?'temporary':'pinned')}/>
+        <StudioIconButton size="sm" variant="ghost" aria-label={tr(locale,collapsed?'Show assets':'Hide assets')}
+          aria-expanded={!collapsed} icon={collapsed?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
+          onClick={()=>bottom.setMode(collapsed?'temporary':'closed')}/>
+      </>}
       {node.active && <button type="button" className="nested-stack-menu" draggable={false}
         aria-label="Dock area menu" title="Dock area menu"
         onClick={event=>{const r=event.currentTarget.getBoundingClientRect();

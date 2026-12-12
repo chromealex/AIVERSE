@@ -713,7 +713,7 @@ export interface StudioSpectraPreviewState {
 }
 export interface StudioParams {
   'studio.sceneInput.get': Record<string,never>;
-  'studio.panelInput': {panel:string;viewport:string;samples:StudioPanelInputSample[]};
+  'studio.panelInput': {panel:string;viewport:string;widgetSelection?:boolean;samples:StudioPanelInputSample[]};
   'studio.panelInput.voice': {panel:string;viewport:string;action:'grammar'|'start'|'poll'|'stop'|'cancel';
     commands?:{id:number;name:string;patterns:string[]}[];language?:string};
   'studio.panelInput.get': Record<string,never>;
@@ -1100,7 +1100,7 @@ export interface StudioParams {
 }
 export interface StudioResult {
   'studio.sceneInput.get': StudioPreviewInputSettings;
-  'studio.panelInput': {events:StudioPanelInputEvent[];focused?:false};
+  'studio.panelInput': {events:StudioPanelInputEvent[];focused?:false;selection?:'replace'|'toggle'|'range'|'extend'};
   'studio.panelInput.voice': StudioPanelVoiceReply;
   'studio.panelInput.get': StudioPanelInputSettings;
   'studio.panelInput.set': StudioPanelInputSettings;

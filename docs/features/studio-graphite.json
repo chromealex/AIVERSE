@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "id": "studio-graphite",
+  "owner": "studio",
+  "changed_paths": [
+    "apps/studio-web/src",
+    "apps/studio-web/tests",
+    "apps/studio-native/StudioPanelInput.h",
+    "apps/studio-native/StudioPanelInputHost.h",
+    "apps/studio-native/tests/StudioPanelInputTests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The shared Studio shell, project browser and GraphCanvas compile in the production bundle.",
+      "evidence": [
+        "apps/studio-web/src/App.tsx",
+        "apps/studio-web/src/ui/graphite.css"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation only. Reuses dock state, asset catalog, InputFlow and existing graph projections. No engine compute or simulation change.",
+      "evidence": [
+        "apps/studio-web/src/components/AssetShelf.ts",
+        "apps/studio-web/src/graphs/graphGeometry.ts"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The existing per-view panel input host resolves list selection intents and cancels one-shot state. Verified with CTest.",
+      "evidence": [
+        "apps/studio-native/StudioPanelInputHost.h",
+        "apps/studio-native/tests/StudioPanelInputTests.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Documented the shared dock and one-shot list input.",
+      "evidence": [
+        "skills/ui/aiverse-input/SKILL.md",
+        "skills/editor/studio-ui/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Local workspace presentation exposes no new project editing or engine operations.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Browser smoke passed. Desktop project acceptance is pending.",
+      "evidence": [
+        "apps/studio-web/src/components/NestedDockWorkspace.tsx"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Test catalog selection reached the settings portal. Pending live native metadata, locks and game mode.",
+      "evidence": [
+        "apps/studio-web/src/components/AssetsPanel.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Pin retained on browser reload and released after unpin. Uses a workspace preference.",
+      "evidence": [
+        "apps/studio-web/src/components/AssetShelf.ts"
+      ]
+    },
+    "graphs": {
+      "status": "pass",
+      "note": "Trace, compact geometry and cycle coverage. Browser fixture checked focus and restore.",
+      "evidence": [
+        "apps/studio-web/src/graphs/GraphCanvas.tsx",
+        "apps/studio-web/tests/graphFramework.test.mjs"
+      ]
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Port lookup indexed per node. Large project timings and native drawing pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "macOS input target passed. Full desktop hosts are unverified.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No changes to package dependencies. The build reuses declared packages, including jsonc-parser.",
+      "evidence": [
+        "apps/studio-web/package.json"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Only local Studio UI is affected.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Interaction examples cover folder selection, graph controls and maps.",
+      "evidence": [
+        "docs/studio-design-system.md"
+      ]
+    },
+    "tests": {
+      "status": "fail",
+      "note": "461 web tests and native studio_panel_input passed. Python suite has the same 3 failures and 1 skip on the base commit. Main integration gate pending.",
+      "evidence": [
+        "apps/studio-web/tests/assetTree.test.mjs",
+        "apps/studio-web/tests/graphFramework.test.mjs",
+        "apps/studio-native/tests/StudioPanelInputTests.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Recorded scope. Commit-specific stage handoff follows the implementation.",
+      "evidence": [
+        "docs/agent-handoffs/studio-graphite-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Shared controls and panel input protocol documented.",
+      "evidence": [
+        "docs/studio-design-system.md",
+        "docs/enhanced-input.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending native captures, review and main integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "studio-ui",
+      "aiverse-input"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [
+      "assets",
+      "project",
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.panelInput",
+      "studio.assets",
+      "studio.assetByGuid",
+      "studio.project"
+    ]
+  },
+  "test_reports": []
+}

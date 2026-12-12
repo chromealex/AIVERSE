@@ -20,6 +20,9 @@ Read in order:
 5. Current `docs/handoff/studio-html5/` stage before editing.
 
 ## File map
+- Studio Graphite uses the shared dock, Window categories and the existing GraphCanvas. Keep the bottom
+  Assets stack collapsible, preserve custom and floating layouts and respect pinned inspectors. See
+  `docs/studio-design-system.md` for the December 2026 workspace update.
 - Theme and spacing: `apps/studio-web/src/theme/tokens.css` (`--au-*` semantic tokens; preserve legacy `--studio-*` aliases).
 - Shared CSS components: `apps/studio-web/src/ui/studio-ui.css` (`.au-*` classes).
 - Shared React component exports: `apps/studio-web/src/ui/index.ts` and `StudioUI.tsx`.

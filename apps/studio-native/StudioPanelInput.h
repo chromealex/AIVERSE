@@ -168,6 +168,12 @@ public:
         primary_=false;dragging_=false;travel_=0;hasPosition_=false;
         return out;
     }
+    // The host can query modifiers after an ordinary list widget activation.
+    // These are the same effective actions used for canvas gestures.
+    const char* selectionIntent() const {
+        if(value("Shift").actuated())return value("Command").actuated()?"extend":"range";
+        return value("Command").actuated()?"toggle":"replace";
+    }
     static void validate(const std::vector<Sample>& samples){
         if(samples.size()>64)throw std::invalid_argument("Panel input batch limit");
         for(const auto& s:samples)
