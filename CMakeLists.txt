@@ -7062,6 +7062,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_spatium_structures48_tests PRIVATE cxx_std_20)
     add_test(NAME spatium_structures48 COMMAND aiverse_spatium_structures48_tests)
     set_tests_properties(spatium_structures48 PROPERTIES LABELS "SPATIUM" TIMEOUT 240)
+    # Stage 49: spherical cell topology (cube-sphere and geodesic sphere).
+    add_executable(aiverse_spatium_topology49_tests tests/libraries/spatium_topology49.cpp
+        engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_spatium_topology49_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_topology49_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_topology49 COMMAND aiverse_spatium_topology49_tests)
+    set_tests_properties(spatium_topology49 PROPERTIES LABELS "SPATIUM" TIMEOUT 240)
     add_executable(aiverse_spatium_migrations_tests tests/libraries/spatium_migrations.cpp)
     target_include_directories(aiverse_spatium_migrations_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
     target_compile_features(aiverse_spatium_migrations_tests PRIVATE cxx_std_20)
