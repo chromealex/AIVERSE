@@ -8,6 +8,9 @@
 #include "voice/VoiceTransmitter.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <new>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +20,17 @@
 #include <vector>
 
 using namespace aiverse::voice;
+
+// Allocation counter for the hot-path budget (testBudget): counts operator new while g_countAllocs is set.
+static std::atomic<bool> g_countAllocs{false};
+static std::atomic<long> g_allocs{0};
+void* operator new(std::size_t n) {
+    if (g_countAllocs.load(std::memory_order_relaxed)) g_allocs.fetch_add(1, std::memory_order_relaxed);
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 int g_failed = 0;
@@ -383,6 +397,53 @@ void testTransmitterGate() {
         CHECK(sentSilence <= silenceFrames / 10, "open mic silence sent %d/%d", sentSilence, silenceFrames);
     }
 }
+
+// Stage V5 budget: CPU per speaker for the client's own chain (HPF + denoise + VAD + AGC + Opus encode) and per remote
+// speaker (jitter buffer + Opus decode), and heap allocations per frame after warm-up. Release build; the bound is loose
+// (a 20 ms frame must cost well under 20 ms on a slow phone), the measured value goes to the handoff.
+void testBudget() {
+    const auto sig = makeSignal(12.f, -45.f, 77);
+    const int frames = int(sig.noisy.size()) / F;
+    CaptureChain chain;
+    VoiceEncoder enc;
+    JitterBuffer jb;
+    std::vector<float> frame(F), out(F);
+    std::vector<uint8_t> pkt;
+    pkt.reserve(kVoiceMaxPayload);
+    VoicePacket vp;
+    vp.payload.reserve(kVoiceMaxPayload);
+    double sendNs = 0, recvNs = 0;
+    long sendAllocs = 0, recvAllocs = 0;
+    const int warm = 50;
+    for (int f = 0; f < frames; ++f) {
+        std::copy_n(sig.noisy.begin() + size_t(f) * F, F, frame.begin());
+        const bool count = f >= warm;
+        auto t0 = std::chrono::steady_clock::now();
+        g_allocs = 0; g_countAllocs = count;
+        chain.process(frame);
+        const int bytes = enc.encode(frame, pkt);
+        g_countAllocs = false;
+        auto t1 = std::chrono::steady_clock::now();
+        if (count) { sendNs += std::chrono::duration<double, std::nano>(t1 - t0).count(); sendAllocs += g_allocs; }
+        vp.seq = uint16_t(f);
+        vp.payload.assign(pkt.begin(), pkt.begin() + std::max(bytes, 0));
+        t0 = std::chrono::steady_clock::now();
+        g_allocs = 0; g_countAllocs = count;
+        jb.push(vp, uint64_t(f) * kVoiceFrameMs);
+        jb.pull(out);
+        g_countAllocs = false;
+        t1 = std::chrono::steady_clock::now();
+        if (count) { recvNs += std::chrono::duration<double, std::nano>(t1 - t0).count(); recvAllocs += g_allocs; }
+    }
+    const int n = frames - warm;
+    const double sendUs = sendNs / n / 1000.0, recvUs = recvNs / n / 1000.0;
+    std::printf("budget: send chain %.1f us/frame (%.2f%% of a 20 ms frame), %.2f allocs/frame; remote speaker %.1f us/frame "
+                "(%.2f%%), %.2f allocs/frame; %d frames\n", sendUs, sendUs / 200.0, double(sendAllocs) / n, recvUs,
+                recvUs / 200.0, double(recvAllocs) / n, n);
+    CHECK(sendUs < 4000.0, "send chain %.1f us per 20 ms frame (bound 4 ms)", sendUs);
+    CHECK(recvUs < 2000.0, "remote speaker %.1f us per 20 ms frame (bound 2 ms)", recvUs);
+    CHECK(sendAllocs == 0, "send chain allocated %ld times after warm-up", sendAllocs);
+}
 } // namespace
 
 int main() {
@@ -393,6 +454,7 @@ int main() {
     testCodecRoundTrip();
     testJitterBuffer();
     testTransmitterGate();
+    testBudget();
     if (g_failed) { std::printf("voice_core: %d check(s) failed\n", g_failed); return 1; }
     std::printf("voice_core: all checks passed\n");
     return 0;

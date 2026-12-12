@@ -1,6 +1,6 @@
 # Voice chat in multiplayer (VOICE, 4.2.0)
 
-Status: **in progress — V1 (codec, DSP, jitter buffer), V2 (datagrams, relay, server) and V3 (capture, playback, InputFlow) on the branch**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
+Status: **in progress — V1 (codec, DSP, jitter buffer), V2 (datagrams, relay, server), V3 (capture, playback, InputFlow), V4 (microphone permission, game.json) and V5 (GPU twin, budget) on the branch**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
 roadmap item `network/voice-chat`.
 
 Players talk to their team, to everyone or to whoever stands nearby. The voice of a nearby player comes from their
@@ -99,9 +99,11 @@ for (auto& s : chat.speakers()) ui.setSpeaking(s.id, s.speaking);
 
 | Algorithm | Twin | Check |
 |---|---|---|
-| `voice.denoise` spectral noise suppression (STFT gain) | compute shader, batched speakers/frames | Tolerance: max error and PSNR stated in the test |
+| `voice.denoise` spectral noise suppression (per-bin minimum statistics + Wiener gain, `denoiseBinUpdate`) | `engine/voice/GpuDenoise.h`: one thread per (stream, bin) runs a batch of hops; FFTs stay with the caller. For batches (server/offline cleanup, Studio previews); the client's own microphone stays on the CPU (about 0.2 ms per 20 ms frame) | Tolerance: max gain error 1e-4, max relative state error 1e-3 after 64 hops (`tests/render/compute_gpu_voice_fixture.h`); measured 0 on lavapipe and llvmpipe GLES |
 | Opus encode/decode | none | `GPU-TWIN: exempt — third-party bitstream codec with sequential range coding on 20 ms frames; latency-bound` |
 | Jitter buffer, VAD, AGC, packet routing | none | control code, out of scope of the twin rule |
+
+Budget (V5, `testBudget` in `voice_core`, Linux x86_64 Release): own chain HPF+denoise+VAD+AGC+Opus encode 214 us per 20 ms frame (1.1%), each remote speaker (jitter buffer + decode) 15 us (0.08%), zero heap allocations per frame after warm-up on both paths. The test fails above 4 ms / 2 ms or on any allocation in the send chain.
 
 ## Stages
 
