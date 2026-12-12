@@ -24,7 +24,12 @@
     "tools/agent_bridge/native_module.py",
     "tests/agent_bridge/test_native_module.py",
     "examples/native/income/income.twin.lua",
-    "docs/devlog/systems.json"
+    "docs/devlog/systems.json",
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientLivePatch.cpp",
+    "apps/client/main.cpp",
+    "docs/markup.md"
   ],
   "traits": {
     "editable": true,
@@ -72,8 +77,10 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "MARKUP \"Edit logic in Lua\" entry point is Stage 3.",
-      "evidence": []
+      "note": "MARKUP (device UI) shows lua: proposals and lists logic owners in the task text (Linux E2E passed); no Studio editor panel for twins yet.",
+      "evidence": [
+        "apps/client/MarkupDebugHost.h"
+      ]
     },
     "inspector": {
       "status": "not_run",
@@ -99,8 +106,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux Debug only so far; Mac quick gate and a device run pending.",
-      "evidence": []
+      "note": "Linux desktop Debug (no code loading) E2E through MARKUP + bridge passed; Mac quick gate, Android and iOS devices not run.",
+      "evidence": [
+        "docs/livepatch.md"
+      ]
     },
     "dependencies": {
       "status": "pass",

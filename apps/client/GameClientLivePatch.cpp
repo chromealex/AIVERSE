@@ -1013,4 +1013,32 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 }
 #endif
 
+std::string GameClient::livePatchLogicContext() const {
+    if(!sim_)return {};
+    auto* core=dynamic_cast<game::GameCore*>(&sim_->module());
+    if(!core)return {};
+    const auto ids=core->native().ids();
+#if AIVERSE_NATIVE_HOT_RELOAD
+    std::string out="This build loads code (desktop Debug hot reload): code:ID is available.";
+#else
+    std::string out="This build cannot load code: logic edits use rules, native:ID or lua:ID.";
+#endif
+    out+=" Logic owners:";
+    if(sim_->liveDataOwner("rules"))out+=" rules";
+    for(const auto& id:ids) {
+        out+=" "+id+"(";
+        out+=sim_->liveDataOwner("native:"+id)?"native:"+id+" ":"";
+        if(sim_->liveDataOwner("lua:"+id))out+=std::string("lua:")+id+(core->native().luaTwinActive(id)?" twin active":"");
+        out+=")";
+        if(out.size()>4000){out+=" ...";break;}
+    }
+    if(ids.empty())out+=" (no native modules)";
+    for(const auto& id:ids) {
+        std::string last;
+        if(const auto n=core->native().luaTwinErrors(id,&last))
+            out+="\nLua twin "+id+": "+std::to_string(n)+" runtime error(s), last: "+last.substr(0,300);
+    }
+    return out+"\n";
+}
+
 } // namespace aiverse::client
