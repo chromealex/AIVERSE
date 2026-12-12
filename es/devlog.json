@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T11:26:36+00:00",
+ "generated": "2026-12-12T11:48:26+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -318,6 +318,28 @@
     }
    ],
    "links": []
+  },
+  {
+   "id": "2026-12-12-navigation-unit-paths-scheduler",
+   "date": "2026-12-12",
+   "system": "navigation",
+   "title": "NAV: unit paths through the request scheduler",
+   "summary": "A project can opt in to have units get their paths through the NAV queue: at most a set number of searches per tick, orders before re-paths. By default everything works as before.",
+   "body": [
+    "The rule movement.pathRequests: \"async\" sends unit path searches (orders and re-paths) to the NAV queue. A unit waits for its turn, and a tick runs at most movement.pathBudget searches, eight by default. Orders go before re-paths, and old requests move up over time.",
+    "Waiting requests are kept on the units themselves, so saves, replays and checksums stay exact. Under load units start a few ticks later, so the mode is opt-in."
+   ],
+   "status": "done",
+   "verified": "Linux: without the rule no unit ever waits, and the engine's full test suite (279655 checks) passes with the old reference results. With the rule and a budget of 4, thirty orders are served at most four per tick, every unit reaches its goal, and a save and load while requests wait continues the match bit for bit.",
+   "limits": "Each search runs whole in its tick; spreading one long search over several ticks is not used in the simulation yet.",
+   "commit": "bef9e720",
+   "media": [],
+   "links": [
+    {
+     "title": "Формат игры",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
+    }
+   ]
   },
   {
    "id": "2026-12-12-ecs-spatium-sphere-topology",
