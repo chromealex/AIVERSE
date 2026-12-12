@@ -108,9 +108,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "xr_openxr_input added; evidence recorded after commit.",
+      "status": "pass",
+      "note": "xr_openxr_input at 6fa2c570 on Linux GCC -Werror -pedantic against Monado 21 headless: table checks, 5 core profiles accepted by the runtime, lifecycle to READY. Focused sync path and real devices NOT RUN.",
       "evidence": [
+        "docs/evidence/xr-openxr-input-x2-linux-monado.json",
         "tests/xr/openxr_input_tests.cpp"
       ]
     },
@@ -143,5 +144,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/xr-openxr-input-x2-linux-monado.json"
+  ]
 }
