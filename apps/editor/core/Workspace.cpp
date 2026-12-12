@@ -1,5 +1,6 @@
 #include "TimeSeriesPreview.h"
 #include "ModelingOps.h"
+#include "ModelingImageOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
 #include "PhysisNatureCommandSchema.h"
@@ -23,6 +24,7 @@ namespace aiverse::editor { void registerBattleNetOps(Workspace& ws); }   // age
 namespace aiverse::editor { void registerLockstepOps(Workspace& ws); }    // lockstep-module
 namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
 #endif
+namespace aiverse::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
 namespace aiverse::editor { void registerCampaignOps(Workspace& ws); }   // CampaignOps.cpp
 namespace aiverse::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
 namespace aiverse::editor { void registerUiOps(Workspace& ws); }         // UiOps.cpp (screens, ui_preview)
@@ -437,7 +439,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 // ================================================================= workspace
 
 void registerLensOps(Workspace& ws);
-Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerAnimationOps(*this);
+Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
 #if AIVERSE_MOTION_DIRECTOR
     registerMotionDirectorOps(*this);   // 4.1.0 preview, off by default
 #endif
@@ -447,6 +449,7 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
 #endif
     registerLockstepOps(*this);
     registerModsOps(*this);
+    registerPlaytestOps(*this);
     // Discoverable, genre-independent SpectraFX native Studio tools.
     // Headless MCP hosts retain the schemas but receive an explicit
     // no-native-viewport error from spectraPreview().

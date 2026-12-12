@@ -25,6 +25,7 @@ REQUIRED = {
     "haptics": ("haptics_get", "haptics_validate", "haptics_set", "haptics_preview"),
     "lockstep": ("lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"),
     "mods": ("mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"),
+    "playtest": ("playtest_run", "playtest_report_get"),
     "spectrafx": ("fx_graph_list", "fx_graph_set"),
     "postfx": ("postfx_get",),
     "geometry": ("modeling_inspector_preview", "geometry_catalog", "strata_capabilities"),

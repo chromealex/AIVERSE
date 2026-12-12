@@ -66,9 +66,7 @@ import { useLivePlay } from './livePlay';
 import NereidFlowPanel from './generated/NereidFlowPanel';
 
 import WindPanel from './generated/WindPanel';
-import HumanAppearancePanel from './generated/HumanAppearancePanel';
 
-import HumanCreatorPanel from './generated/HumanCreatorPanel';
 
 import WorldPersistencePanel from './WorldPersistencePanel';
 import WorldExplorerPanel from './generated/WorldExplorerPanel';
@@ -238,7 +236,7 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'overlays': return <OverlayPlacement selectionKey={JSON.stringify([snapshot?.selectedIds,snapshot?.scene.entities.filter(e=>e.visible===false).map(e=>e.id),snapshot?.project.historyVersion])} key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument} tools={<ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>}/>;
       case 'terrain': case 'water': case 'tiles': case 'generate':
       case 'models':
-      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'lockstep': case 'mods': case 'modeling':
+      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'lockstep': case 'playtest': case 'mods': case 'modeling':
       case 'model_anim':
         return <ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot} natureRoute={panel==='physis'?ctx.natureRoute:undefined} animationRoute={panel==='modeling'?ctx.animationRoute:undefined} openAttachments={()=>ctx.showPanel('attachments')}/>;
       case 'fx_functions': return <SpectraGpuFiles key={snapshot?.project.path} project={snapshot?.project.path??''}
@@ -291,8 +289,6 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'runtime': return <RuntimePanel snapshot={snapshot}/>;
       case 'nereid_flow': return <NereidFlowPanel snapshot={snapshot}/>;
       case 'wind': return <WindPanel snapshot={snapshot}/>;
-      case 'human_appearance': return <HumanAppearancePanel snapshot={snapshot}/>;
-      case 'human_creator': return <HumanCreatorPanel snapshot={snapshot}/>;
       case 'caverns': return <CavernsPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'terraweave_generator': return <TerraweaveGeneratorPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'building_generator': return <BuildingGeneratorPanel snapshot={snapshot} showPanel={ctx.showPanel} commitSnapshot={ctx.commitSnapshot}/>;
