@@ -1,7 +1,7 @@
 # studio-plugin-extensions — verified author and Mac review fixes
 
 Branch: claude/project-thread-yjy40b
-Tested SHA: pending
+Tested SHA: a9a1fb69f606361bbeb83b378791d7cf1b86aacb
 
 ## What changed
 - Verified author: tools/studio-plugins/verified-authors.json (chromealex by default, copied next to manager.py by
