@@ -4,7 +4,7 @@ Owner: physics/liqua (thread "Объёмные жидкости")
 Branch: claude/project-thread-tf8bqe
 Roadmap: physics/liqua-volumetric-liquids in-progress, target 4.2.0 (landed in main e4aee726).
 
-## F1: CPU reference solver
+## F1: CPU reference solver (stage commit 68ed51c2)
 - `engine/fluid/Liqua.h`: `BasicLiquaSolver<S>` (Fixed or FloatReal), `LiquaSolver = BasicLiquaSolver<Real>`;
   Position Based Fluids in kernel units, neighbour lists from SPATIUM `gpuNeighborReference`.
 - `engine/fluid/CMakeLists.txt`: INTERFACE target `aiverse_fluid`, CTest `liqua_cpu`.
