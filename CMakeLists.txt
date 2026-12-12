@@ -514,7 +514,11 @@ add_library(aiverse_game STATIC
     engine/game/FidelityData.cpp
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
-    engine/game/Modes.cpp)
+    engine/game/Modes.cpp
+    engine/game/PlaytestIntent.cpp     # agent playtest (docs/playtest.md): intent source, match driver, observer, report
+    engine/game/PlaytestHost.cpp
+    engine/playtest/Playtest.cpp
+    engine/playtest/PlaytestReport.cpp)
 # World-space actor host is optional in packaged clients; shared world
 # geometry, streaming and collision remain available independently.
 option(AIVERSE_GAME_WITH_ACTOR_SYSTEMS "Include world-space actor simulation systems" ON)
@@ -569,6 +573,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         aiverse_engine AIVERSE::libraries)
     add_test(NAME ecs_cross_host_mechanics_test
         COMMAND aiverse_ecs_cross_host_mechanics_test)
+endif()
+# Agent playtest observer, report and frames (engine/playtest, docs/playtest.md).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_playtest_test tests/playtest_test.cpp)
+    target_link_libraries(aiverse_playtest_test PRIVATE aiverse_game)
+    add_test(NAME playtest_test COMMAND aiverse_playtest_test)
+    if(AIVERSE_BUILD_HEADLESS)
+        add_test(NAME playtest_headless COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_headless.py
+            $<TARGET_FILE:aiverse_headless> ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(playtest_headless PROPERTIES TIMEOUT 600 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
+    endif()
 endif()
 # Shared AI planning acceptance (native independent ECS hosts).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -674,12 +689,23 @@ target_sources(aiverse_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIContr
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # RtsLocalize maps RTS data (types, resources, maps...) to string keys.
+# aiverse_text: right-to-left shaping/reorder and font coverage/metrics (no dependencies; the UI
+# font engine and the tools share it). Translation.cpp: the agent translation round trip.
+add_library(aiverse_text STATIC engine/i18n/TextDirection.cpp engine/i18n/FontSet.cpp)
+target_include_directories(aiverse_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 add_library(aiverse_i18n STATIC
     engine/i18n/Localization.cpp
     engine/i18n/GameLanguage.cpp
     engine/i18n/SystemLanguage.cpp
+    engine/i18n/Translation.cpp
+    engine/i18n/ProjectLocalization.cpp
     engine/game/Localize.cpp)
-target_link_libraries(aiverse_i18n PUBLIC aiverse_game)
+target_link_libraries(aiverse_i18n PUBLIC aiverse_game aiverse_text)
+if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_i18n_text_tests tests/i18n/i18n_text_tests.cpp)
+    target_link_libraries(aiverse_i18n_text_tests PRIVATE aiverse_i18n)
+    add_test(NAME i18n_text COMMAND aiverse_i18n_text_tests ${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/fonts/ui.ttf)
+endif()
 if(APPLE)
     target_link_libraries(aiverse_i18n PUBLIC "-framework CoreFoundation")
 endif()
@@ -2453,6 +2479,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingModuleOps.cpp) # building_module_* (runtime functional modules)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LockstepOps.cpp)       # lockstep_* (engine/net/lockstep)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_net)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_models)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
@@ -2913,10 +2940,10 @@ if(NOT MSVC)
     target_compile_options(aiverse_rmlui_lua PRIVATE -w)
 endif()
 
-add_library(aiverse_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
+add_library(aiverse_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
     engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
 target_include_directories(aiverse_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(aiverse_ui PUBLIC aiverse_rmlui aiverse_rmlui_lua aiverse_lua aiverse_engine)
+target_link_libraries(aiverse_ui PUBLIC aiverse_rmlui aiverse_rmlui_lua aiverse_lua aiverse_engine aiverse_text)
 option(AIVERSE_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -2955,7 +2982,7 @@ aiverse_game_module(AIVERSE_GAME_WITH_2D_VIEW "Include the 2D view (sprite types
 target_link_libraries(aiverse_game_view PUBLIC aiverse_render2d)
 if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/TileOps.cpp)
-    target_sources(aiverse_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp)   # terrain agent: sculpt, materials, heightmaps
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/TerrainScatterOps.cpp)   # terrain agent: sculpt, materials, heightmaps
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/GenOps.cpp)       # terrain-gen agent: map_generate, gen_presets
 endif()
 
@@ -3096,6 +3123,7 @@ if(TARGET aiverse_editor_core)
     target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_devicelink)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_branding)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/UiOps.cpp)   # UI agent: game screens + ui_preview
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/LocalizationOps.cpp)   # i18n_*: languages, agent translation, fonts, fit
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
         apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
@@ -5186,6 +5214,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME msvc_string_limits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/msvc/check_string_limits.py ${CMAKE_CURRENT_SOURCE_DIR})   # C2026: no string literal piece over 16380 bytes
     # tools behind workflow skills (skills/ai/aiverse-bots-tune, verification/aiverse-determinism-triage, aiverse-visual-qa)
     add_test(NAME tool_bot_sweep COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bots/test_sweep.py)
+    add_test(NAME tool_playtest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/playtest/test_playtest.py)   # agent playtest driver (docs/playtest.md)
     add_test(NAME tool_determinism_diff COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/determinism/test_diff.py)
     add_test(NAME tool_screenshot_compare COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/visual/test_compare.py)
     add_test(NAME tool_economy_model COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/balance/test_economy_model.py)
@@ -6847,6 +6876,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_grass_meadow_test PRIVATE aiverse_engine aiverse_models aiverse_zstd_dec)
     aiverse_keep_test_asserts(aiverse_terraweave_grass_meadow_test)
     add_test(NAME terraweave_grass_meadow COMMAND aiverse_terraweave_grass_meadow_test)
+    # terrain editor (4.1.0): shared brush kernel vs the frozen editor kernel, scatter rules, LivePatch terrain payloads
+    add_executable(aiverse_terrain_brush_test tests/world/terrain_brush_test.cpp)
+    target_link_libraries(aiverse_terrain_brush_test PRIVATE aiverse_engine)
+    aiverse_keep_test_asserts(aiverse_terrain_brush_test)
+    add_test(NAME terrain_brush COMMAND aiverse_terrain_brush_test)
     add_executable(aiverse_terraweave_heightmap_test tests/terraweave_heightmap_test.cpp)
     target_link_libraries(aiverse_terraweave_heightmap_test PRIVATE aiverse_engine)
     aiverse_keep_test_asserts(aiverse_terraweave_heightmap_test)
@@ -7017,6 +7051,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/simulation_budget_mcp_test.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(simulation_budget_mcp PROPERTIES LABELS "MCP;World" TIMEOUT 60)
+    add_test(NAME playtest_mcp COMMAND ${Python3_EXECUTABLE}   # agent playtest: playtest_run / playtest_report_get (docs/playtest.md)
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(playtest_mcp PROPERTIES LABELS "MCP" TIMEOUT 600 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
     if(TARGET aiverse_headless)   # lockstep-module: project mode, replay verify, desync report/diff
         add_test(NAME lockstep_mcp COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/lockstep_mcp.py
@@ -8517,6 +8554,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_livepatch_ui_tests PRIVATE cxx_std_20)
     add_test(NAME livepatch_ui COMMAND aiverse_livepatch_ui_tests)
     set_tests_properties(livepatch_ui PROPERTIES LABELS "LIVEPATCH")
+    # Terrain editor (4.1.0): terrain strokes on a paused frame (Kind Logic, target terrain)
+    add_executable(aiverse_livepatch_terrain_tests tests/livepatch/terrain_patch.cpp)
+    target_include_directories(aiverse_livepatch_terrain_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_terrain_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_terrain_tests PRIVATE aiverse_engine)
+    add_test(NAME livepatch_terrain COMMAND aiverse_livepatch_terrain_tests)
+    set_tests_properties(livepatch_terrain PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 # LivePatch Stage 40: type look authoring and per-entity looks (Kind Material look:/entity-look: targets).

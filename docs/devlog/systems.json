@@ -413,6 +413,16 @@
           "titleEn": "GPU caves on mobile GPUs (Adreno), release 4.1.0",
           "text": "На Adreno 610 сетка и треугольники пещер пока строятся на CPU: длинные вычислительные проходы упираются в сторожевой таймер GPU. Новые ядра считают каждую вершину ребра в своём потоке, удешевляют расчёт плотности и дают меш, бит в бит совпадающий с CPU.",
           "textEn": "On Adreno 610 the cave grid and triangles are still built on the CPU: long compute dispatches hit the GPU watchdog. New kernels compute each edge vertex in its own thread, make the density cheaper and give a mesh bit-identical to the CPU."
+        },
+        {
+          "id": "terrain-editor",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Редактор ландшафта в Studio: кисти высоты, материалы, растительность, правка на паузе",
+          "titleEn": "Studio terrain editor: height brushes, materials, vegetation, edits on pause",
+          "text": "Общее ядро кистей рельефа и материалов в движке с GPU-двойником, кисть растительности и объектов (плотность, интервал, уклон, высота, поворот и масштаб, стирание), те же операции для агента через MCP и правка рельефа на паузе в MARKUP без пересборки.",
+          "textEn": "One terrain and material brush kernel in the engine with a GPU twin, a vegetation and objects brush (density, spacing, slope, height, rotation and scale, erase), the same operations for agents through MCP, and terrain edits on pause in MARKUP without a rebuild."
         }
       ],
       "taglineEn": "Procedural terrain and nature",
@@ -2283,6 +2293,15 @@
           "titleEn": "Guided animation: timeline, target points, root paths",
           "text": "Редактор движений для релиза 4.1.0: дорожки таймлайна, целевые точки для рук и ног, сплайн-траектория корня, ключевые позы, ретаргет на скелет проекта и интерфейс провайдера движения, к которому позже подключится генеративная модель. Готовы документ последовательности и траектория с параметризацией по длине дуги.",
           "textEn": "A motion editor for release 4.1.0: timeline tracks, target points for hands and feet, a spline root path, key poses, retargeting to the project skeleton and a motion provider interface that a generative model will plug into later. The sequence document and the arc-length parameterised root path are done."
+        },
+        {
+          "id": "video-mocap",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Мокап по обычному видео и веб-камере",
+          "titleEn": "Motion capture from ordinary video and a webcam",
+          "text": "Анимация из ролика с телефона или с веб-камеры без костюма и маркеров: позы тела, кистей и лица по кадрам, сглаживание без дрожания, стопы без скольжения, перенос на любой скелет проекта и правка результата в Motion Director. Работает с готовыми ключевыми точками, внешним распознавателем или нейросетью на устройстве; у каждого вычислительного шага есть GPU-двойник.",
+          "textEn": "Animation from a phone clip or a webcam with no suit or markers: body, hand and face poses per frame, jitter-free smoothing, feet that do not slide, retargeting to any project skeleton and editing the result in Motion Director. Works from ready keypoints, an external estimator or an on-device neural network; every computational step has a GPU twin."
         }
       ],
       "taglineEn": "Character animation",
@@ -2707,6 +2726,15 @@
           "titleEn": "Lockstep multiplayer as a ready module",
           "text": "Для релиза 4.1.0: существующие откат по вводу, сверка чексумм, детектор рассинхрона и реплеи собираются в один модуль. Он работает только в детерминированном числовом режиме и отказывается стартовать во float-сборке; рассинхрон показывает, какая часть мира разошлась; клиент записывает свои реплеи с перемоткой; есть настройка проекта, MCP, панель Studio и skill.",
           "textEn": "For release 4.1.0: the existing input rollback, checksum comparison, desync detector and replays become one module. It runs only in the deterministic numeric mode and refuses to start in a float build; a desync shows which part of the world diverged; the client records its own replays with seeking; there is a project setting, MCP, a Studio panel and a skill."
+        },
+        {
+          "id": "voice-chat",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Голосовой чат в мультиплеере",
+          "titleEn": "Voice chat in multiplayer",
+          "text": "Командный, общий и позиционный голос: голос ближнего игрока звучит от его персонажа в 3D. Кодек Opus, шумоподавление, определение речи, push-to-talk и мут через InputFlow, блокировки на сервере. Голос идёт отдельными датаграммами и не задерживает ввод симуляции. Работает на macOS, Windows, Linux, Android, iOS и в вебе; у шумоподавления есть GPU-двойник.",
+          "textEn": "Team, all and proximity voice: a nearby player's voice comes from their character in 3D. Opus codec, noise suppression, voice activity detection, push-to-talk and mute through InputFlow, server-enforced blocking. Voice travels as separate datagrams and never delays simulation input. Works on macOS, Windows, Linux, Android, iOS and the web; noise suppression has a GPU twin."
         }
       ],
       "name": "Сеть и сервер",
@@ -2924,6 +2952,15 @@
           "titleEn": "Full destructibility: the SHATTER system",
           "text": "Любой объект, конструкция или кусок рельефа разрушается по одному пути: урон, расчёт нагрузки, разлом на заранее нарезанные или созданные на лету куски, потеря опоры и обломки. Коллизии, навигация, рендер и сеть обновляются сами. Работает во float и в детерминированном режиме для lockstep; у каждого вычислительного шага есть GPU-двойник.",
           "textEn": "Any object, structure or piece of terrain breaks along one path: damage, load, fracture into pre-cut or runtime pieces, loss of support and debris. Collision, navigation, rendering and networking update on their own. Works in float and in deterministic mode for lockstep; every computational step has a GPU twin."
+        },
+        {
+          "id": "liqua-volumetric-liquids",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Объёмные жидкости: система LIQUA",
+          "titleEn": "Volumetric liquids: the LIQUA system",
+          "text": "Частичная жидкость, которая течёт по любой геометрии: вода в сосудах, струи и фонтаны, вязкая лава, которая остывает и застывает, грязь и мёд. Жидкость толкает физические тела, держит их на плаву и переходит в реки и океан NEREID. Работает во float и в детерминированном режиме для lockstep; у шага решателя есть GPU-двойник на Vulkan, GLES и Metal. Рендер поверхности, панель в Studio, MCP и навык агентов.",
+          "textEn": "Particle liquid that flows over any geometry: water in vessels, jets and fountains, viscous lava that cools and solidifies, mud and honey. The liquid pushes physics bodies, keeps them afloat and hands over to NEREID rivers and oceans. Works in float and in deterministic mode for lockstep; the solver step has a GPU twin on Vulkan, GLES and Metal. Surface rendering, a Studio panel, MCP and an agent skill."
         }
       ],
       "name": "Физика и ткань",
@@ -3152,6 +3189,15 @@
           "titleEn": "GPU twin profiler and automatic CPU/GPU selection",
           "text": "Окно Studio показывает, где каждый вычислительный алгоритм выполнился, на CPU или через GPU-двойник, и сколько это стоило по времени, а также сравнивает оба пути на одних данных. В режиме Auto движок сам переключает алгоритм между CPU и GPU по текущей нагрузке устройства.",
           "textEn": "A Studio window shows where each compute algorithm ran, on the CPU or through its GPU twin, and what it cost in time, and compares both paths on the same data. In Auto mode the engine moves an algorithm between CPU and GPU by the device's current load."
+        },
+        {
+          "id": "neural-inference",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Нейросети на устройстве: рантайм SYNAPSE",
+          "titleEn": "On-device neural networks: the SYNAPSE runtime",
+          "text": "Движок сам запускает обученные модели ONNX на CPU и на GPU (Vulkan, OpenGL ES, Metal) без сторонних библиотек: ботов, обученных на записях матчей, нейро-локомоцию персонажей, апскейл и шумоподавление кадров, распознавание поз на видео и синтез речи. В детерминированном режиме политики считаются в целых числах и дают один результат бит в бит на всех машинах; у каждого оператора есть GPU-двойник.",
+          "textEn": "The engine runs trained ONNX models on the CPU and the GPU (Vulkan, OpenGL ES, Metal) with no third-party libraries: bots trained on recorded matches, neural character locomotion, frame upscaling and denoising, pose detection in video and speech synthesis. In deterministic mode policies run in integers and give bit-identical results on every machine; every operator has a GPU twin."
         }
       ]
     },
@@ -4104,6 +4150,15 @@
           "text": "Планы и схемы в панелях Studio и пакетов получают выбор, перетаскивание, панорамирование, масштаб, поворот, удаление и отмену через общий InputFlow с переназначением клавиш.",
           "textEn": "Plans and schematics in Studio and package panels get select, drag, pan, zoom, rotate, delete and cancel through the shared InputFlow with rebindable keys.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "xr-ar",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Полноценное XR и AR на телефонах",
+          "titleEn": "Full XR and phone AR",
+          "text": "Ввод контроллерами и руками через InputFlow, захват и бросок предметов, телепорт и интерфейс в пространстве для шлемов OpenXR и WebXR. На телефонах AR с плоскостями, якорями и перекрытием реальной глубиной через ARKit и ARCore. Симулятор XR позволяет проверять всё без шлема.",
+          "textEn": "Controller and hand input through InputFlow, grabbing and throwing objects, teleport and in-world UI for OpenXR and WebXR headsets. Phones get AR with planes, anchors and real-depth occlusion through ARKit and ARCore. An XR simulator lets you test everything without a headset."
         }
       ],
       "name": "InputFlow",
@@ -4227,7 +4282,18 @@
         "captionEn": "The HUD of the Mushroom Battle template: score, timer, minimap and buttons in RmlUi",
         "approved": false
       },
-      "roadmap": []
+      "roadmap": [
+        {
+          "id": "game-localization",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Локализация игр: 9 языков, перевод агентом, CJK и RTL, проверка, что текст влезает",
+          "titleEn": "Game localization: 9 languages, agent translation, CJK and RTL, text fit check",
+          "text": "Строки движка переведены на все 9 языков сайта. Агент переводит таблицы игры пакетами (i18n_pending / i18n_apply) с проверкой плейсхолдеров и форм множественного числа. Интерфейс берёт шрифты для китайского, японского, корейского и арабского из таблицы языка, соединяет арабские буквы и выводит строки справа налево. Клиент сообщает о тексте, который не влез в свой блок на экране телефона. Язык переключается на лету.",
+          "textEn": "Engine strings are translated into all 9 site languages. An agent translates a game's tables in batches (i18n_pending / i18n_apply) with placeholder and plural-form checks. The UI takes fonts for Chinese, Japanese, Korean and Arabic from the language's table, joins Arabic letters and lays lines out right to left. The client reports text that does not fit its box on a phone screen. The language switches on the fly."
+        }
+      ]
     },
     {
       "id": "audio",
@@ -4282,7 +4348,26 @@
         "Make music that builds up with the battle.",
         "Shrink the build with per-platform compression."
       ],
-      "roadmap": []
+      "roadmap": [
+        {
+          "id": "speech-synthesis",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Синтез речи: голоса персонажей с синхронными губами",
+          "titleEn": "Speech synthesis: character voices with synced lips",
+          "text": "Любой персонаж говорит из текста прямо в движке, без сети и без записей: русский и английский, голоса с пресетами и сидом на каждого NPC, реплики из диалогов и LLM. Губы VIVID двигаются точно по фонемам, субтитры подсвечивают слова вовремя. У синтеза есть GPU-двойник, а для главных героев можно запечь голос внешней моделью.",
+          "textEn": "Any character speaks from text right in the engine, with no network and no recordings: Russian and English, voice presets plus a per-NPC seed, lines from dialogues and LLMs. VIVID lips follow the phonemes exactly and subtitles highlight each word on time. The synthesizer has a GPU twin, and lead characters can bake a voice from an external model."
+        },
+        {
+          "id": "screen-reader",
+          "status": "planned",
+          "target": "4.2.0",
+          "title": "Озвучка интерфейса для незрячих игроков",
+          "titleEn": "Screen reader for blind players",
+          "text": "Экранный диктор читает элемент меню в фокусе, переходы и значения, повторяет последнюю фразу и читает экран целиком. Управление через действия InputFlow, голос встроенный или системный (VoiceOver, TalkBack, Web Speech, SAPI), настройки в разделе доступности.",
+          "textEn": "A screen reader speaks the focused menu element, transitions and values, repeats the last phrase and reads the whole screen. It is driven by InputFlow actions, uses the built-in or the system voice (VoiceOver, TalkBack, Web Speech, SAPI), and its settings live in the accessibility options."
+        }
+      ]
     },
     {
       "id": "studio",
@@ -5209,6 +5294,16 @@
           "titleEn": "Skill search for gameplay wordings",
           "text": "Глоссарий намерений покрывает геймплей: сохранения, лут, инвентарь и крафт, строительство, боты, магазин, боссы, лидерборды, квесты, звук. Поиск учитывает слова из названия навыка и при равенстве ставит выше совпадение по большему числу слов; plan по свободному тексту больше не строит план для того, чего нет. Мастер «Сделать игру» предупреждает, когда шаблон не подходит к описанию, а правило агента уточняет, кем управляют боссы encounters.",
           "textEn": "The intent glossary covers gameplay: saves, loot, inventory and crafting, construction, bots, shop, bosses, leaderboards, quests, sound. Search counts words inside skill ids and breaks ties by the number of matched words; plan from free text no longer plans features the engine lacks. The Make a game wizard warns when no template fits the idea, and the agent rule says whom encounters bosses steer."
+        },
+        {
+          "id": "agent-playtest",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Автоплейтест агентами",
+          "titleEn": "Agent playtest",
+          "text": "Боты сами играют в проект по всем картам и сидам через обычный ввод игрока и ищут падения, ошибки скриптов, застрявших юнитов, тупики, простой, замёрзший мир, матчи без победителя и расхождение реплея. Каждая находка с кадром сверху и реплеем, вместе со статистикой баланса по слотам; отчёт HTML/Markdown, aiverse_headless --playtest, tools/playtest/playtest.py, MCP playtest_run, панель Studio и skill.",
+          "textEn": "Bots play the project on every map and seed through ordinary player input and look for crashes, script errors, stuck units, dead ends, idle players, a frozen world, matches nobody wins and replays that diverge. Every finding has a top-down frame and a replay, plus balance numbers per slot; an HTML/Markdown report, aiverse_headless --playtest, tools/playtest/playtest.py, MCP playtest_run, a Studio panel and a skill."
         }
       ]
     },
@@ -6394,6 +6489,15 @@
           "titleEn": "Shared texture budget and browser memory detection",
           "text": "Один бюджет памяти текстур на основную, дополнительные и подгружаемые модели; каждая модель уменьшается до первой загрузки, ничего уже загруженного не подменяется. Без явного бюджета веб-сборка берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB. Отчёт textureBudget показывает источник и размеры по моделям.",
           "textEn": "One texture memory budget for the main, additional and streamed models; each model is reduced before its first upload and nothing already resident is replaced. Without an explicit budget the web build derives one from navigator.deviceMemory: up to 2 GiB 128 MiB, up to 4 GiB 256 MiB. The textureBudget report shows the source and per-model sizes."
+        },
+        {
+          "id": "cloud-build",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Облачная сборка из Studio без своего Mac и SDK",
+          "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
+          "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у AIVERSE нет, минуты идут из аккаунта разработчика.",
+          "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; AIVERSE runs no servers, the minutes come from the developer's account."
         }
       ]
     },
@@ -6879,6 +6983,16 @@
           "titleEn": "Close-up MACRO shadows without stair steps",
           "text": "Для релиза 4.1.0: убрать оставшиеся ступенчатые края теней травинок и почвы на крупных планах MACRO в музейной сцене.",
           "textEn": "For release 4.1.0: remove the remaining stair-stepped shadow edges of grass blades and soil in MACRO close-ups of the museum scene.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "gaussian-splat-scenes",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Сцены из сканов: Gaussian splatting",
+          "titleEn": "Scenes from scans: Gaussian splatting",
+          "text": "Снимите место на телефон и поставьте фотореалистичный скан в Studio. Импорт .ply, .splat, .spz и glTF KHR_gaussian_splatting, сортировка сплатов на GPU (Vulkan, Metal, GLES) с запасным путём для WebGL2, LOD и стриминг больших сканов. Персонажи, модели, свет и тени работают поверх скана, а прокси-меш даёт коллизии и навигацию.",
+          "textEn": "Capture a place on your phone and drop a photoreal scan into Studio. Import of .ply, .splat, .spz and glTF KHR_gaussian_splatting, GPU splat sorting (Vulkan, Metal, GLES) with a WebGL2 fallback, LOD and streaming for large scans. Characters, models, lights and shadows work on top of the scan, and a proxy mesh provides collision and navigation.",
           "date": "2026-12-12"
         }
       ]
