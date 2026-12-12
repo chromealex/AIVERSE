@@ -3,18 +3,13 @@
   "id": "compute-gpu-twins",
   "owner": "ecs",
   "changed_paths": [
+    "docs/agents/render-resources.md",
     "docs/compute-gpu.md",
-    "docs/evidence/compute-gpu-twins-s2-gles.json",
-    "docs/evidence/compute-gpu-twins-s2-gles.log.txt",
-    "docs/evidence/compute-gpu-twins-s2-vulkan.json",
-    "docs/evidence/compute-gpu-twins-s2-vulkan.log.txt",
-    "docs/features/compute-gpu-twins.json",
-    "libraries/catalog.json",
-    "libraries/include/aiverselib/algorithms/GpuGridFields.h",
-    "libraries/include/aiverselib/algorithms/GridWatershed.h",
-    "skills/core/aiverse-grid/SKILL.md",
-    "tests/render/compute_gpu_fixture.h",
-    "tests/render/compute_gpu_grid_fixture.h"
+    "engine/render/TextureBcGpu.h",
+    "skills/visuals/aiverse-texture-rhi/SKILL.md",
+    "tests/render/compute_gpu_bc_fixture.h",
+    "tests/render/compute_gpu_common.h",
+    "tests/render/compute_gpu_fixture.h"
   ],
   "traits": {
     "editable": false,
@@ -25,10 +20,11 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key).",
+      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key). Stage 3: GpuBcEncoder (TextureBcGpu.h), encodeLevel bit-identical on all backends, nextMip tolerance-verified (baked output).",
       "evidence": [
         "libraries/include/aiverselib/algorithms/GpuNoise.h",
-        "libraries/include/aiverselib/algorithms/GpuGridFields.h"
+        "libraries/include/aiverselib/algorithms/GpuGridFields.h",
+        "engine/render/TextureBcGpu.h"
       ]
     },
     "architecture": {
@@ -40,17 +36,18 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells).",
+      "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells); GpuBcEncoder (encode, downsample, gpuBcPackPixels).",
       "evidence": [
         "libraries/include/aiverselib/algorithms/GpuNoise.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-noise and aiverse-grid skills document the GPU twins.",
+      "note": "aiverse-noise, aiverse-grid and aiverse-texture-rhi skills document the GPU twins.",
       "evidence": [
         "skills/core/aiverse-noise/SKILL.md",
-        "skills/core/aiverse-grid/SKILL.md"
+        "skills/core/aiverse-grid/SKILL.md",
+        "skills/visuals/aiverse-texture-rhi/SKILL.md"
       ]
     },
     "mcp": {
@@ -120,7 +117,7 @@
       "status": "pass",
       "note": "Stage handoffs in docs/agent-handoffs.",
       "evidence": [
-        "docs/agent-handoffs/compute-gpu-twins-stage2.md"
+        "docs/agent-handoffs/compute-gpu-twins-stage3.md"
       ]
     },
     "documentation": {
@@ -139,7 +136,8 @@
   "integrations": {
     "skills": [
       "aiverse-noise",
-      "aiverse-grid"
+      "aiverse-grid",
+      "aiverse-texture-rhi"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -71,3 +71,16 @@ caller stops after a pass that changed nothing.
 `gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
 extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
 defines the result, and an exact parallel version needs one round per distinct key.
+
+## BC texture encoding
+
+`engine/render/TextureBcGpu.h` `GpuBcEncoder`, twin of `engine/render/TextureBcEncode.h`.
+
+- `encode(device, w, h, format, pixels, blocks)`: `encodeLevel` for BC1, BC3, BC4 and BC5, any size up to 1024 x 1024.
+  Integer only; blocks are bit-identical. The block functions (`kGpuBcFunctions`) are the same text the texture
+  graph's Metal/Vulkan BC pass (`gpuBcSource`) uses.
+- `downsample(device, w, h, color, normal, pixels, next)`: `nextMip`. `GPU-TWIN: exempt — baked texture output, not
+  sim state; tolerance-verified`: the filter runs in float with `pow`, so the check is each channel within 2 units and
+  PSNR >= 50 dB of the CPU mip.
+
+Pixels are packed RGBA8, one `uint` per pixel (`gpuBcPackPixels`).

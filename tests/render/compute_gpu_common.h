@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/spatial/GpuComputeKernel.h"
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
