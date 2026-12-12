@@ -2707,6 +2707,16 @@
           "titleEn": "Lockstep multiplayer as a ready module",
           "text": "Для релиза 4.1.0: существующие откат по вводу, сверка чексумм, детектор рассинхрона и реплеи собираются в один модуль. Он работает только в детерминированном числовом режиме и отказывается стартовать во float-сборке; рассинхрон показывает, какая часть мира разошлась; клиент записывает свои реплеи с перемоткой; есть настройка проекта, MCP, панель Studio и skill.",
           "textEn": "For release 4.1.0: the existing input rollback, checksum comparison, desync detector and replays become one module. It runs only in the deterministic numeric mode and refuses to start in a float build; a desync shows which part of the world diverged; the client records its own replays with seeking; there is a project setting, MCP, a Studio panel and a skill."
+        },
+        {
+          "id": "online-backend",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Готовый онлайн-бэкенд",
+          "titleEn": "Ready-made online backend",
+          "text": "Для релиза 4.1.0: аккаунты (гость, логин и пароль, привязка гостя), облачные сохранения с меткой числового режима, лидерборды на мета-сервисе и матчмейкинг, который выдаёт билеты на бой и не смешивает сборки с разными compatibilityKey. Эталонный сервер в комплекте, клиентский API в движке и Lua, MCP, панель Studio и skill.",
+          "textEn": "For release 4.1.0: accounts (guest, name and password, guest linking), cloud saves that carry the numeric-mode mark, leaderboards on the meta service and matchmaking that issues battle tickets and never mixes builds with different compatibility keys. A reference server ships with it, plus a client API in the engine and Lua, MCP, a Studio panel and a skill."
         }
       ],
       "name": "Сеть и сервер",

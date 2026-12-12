@@ -876,6 +876,12 @@ add_library(aiverse_net_server STATIC
     engine/net/server/ServerExtension.cpp)
 target_link_libraries(aiverse_net_server PUBLIC aiverse_net)
 target_link_libraries(aiverse_lockstep INTERFACE aiverse_net_server)   # lockstep module: the room server too
+
+# Online backend client (engine/net/online/Online.h, docs/online-backend.md): accounts, cloud saves, leaderboards and
+# matchmaking against tools/online/server.py. Host code: the platform HTTP stack, match tickets, meta codecs.
+add_library(aiverse_online STATIC engine/net/online/Online.cpp)
+target_link_libraries(aiverse_online PUBLIC aiverse_net aiverse_pack aiverse_meta_client PRIVATE aiverse_meta_codec)
+add_library(AIVERSE::online ALIAS aiverse_online)
 # Game data on the network side: match loading like the game (tile maps) and the server's verdict
 # (re-simulating a match nobody settled). Server, bot client and net tests share it.
 # Not part of the game client: exported source trees (aiversebuild iOS / Android / web) don't ship apps/server.
@@ -2721,6 +2727,12 @@ if(AIVERSE_BUILD_TESTS)
         target_compile_definitions(aiverse_battle_tests PRIVATE AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
         add_test(NAME aiverse_battle_tests COMMAND aiverse_battle_tests)
     endif()
+    # Online backend: the C++ client against the reference server (tools/online/server.py) with a real battle server
+    # allocation and tickets; the driver starts the servers and skips the meta part without the meta service binary.
+    if(NOT EMSCRIPTEN)
+        add_executable(aiverse_online_tests tests/online/online_client_tests.cpp)
+        target_link_libraries(aiverse_online_tests PRIVATE aiverse_online)
+    endif()
     # Remote backend hooks: MessagePack / encodings, request-response HTTP, plain HTTP server, external
     # matches (Server::reserve, tickets, spectators, ExternalMatchEnd), server extensions.
     add_executable(aiverse_remote_tests tests/remote_tests.cpp)
@@ -3507,6 +3519,13 @@ endif()
 if(AIVERSE_BUILD_TOOLS)
     add_executable(aiverse_meta_service tools/meta/service_main.cpp)
     target_link_libraries(aiverse_meta_service PRIVATE aiverse::meta)
+endif()
+# Online backend end to end (docs/online-backend.md): reference server + battle server + meta service + C++ client.
+if(AIVERSE_BUILD_TESTS AND TARGET aiverse_online_tests AND TARGET aiverse_battle AND TARGET aiverse_server AND TARGET aiverse_meta_service)
+    add_test(NAME online_backend COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/online/online_backend_test.py
+        --client $<TARGET_FILE:aiverse_online_tests> --battle $<TARGET_FILE:aiverse_battle> --server $<TARGET_FILE:aiverse_server>
+        --meta $<TARGET_FILE:aiverse_meta_service>)
+    set_tests_properties(online_backend PROPERTIES LABELS "NET" TIMEOUT 300)
 endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_meta_service_tests tests/meta/service_tests.cpp)
