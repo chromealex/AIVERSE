@@ -2539,6 +2539,24 @@
           "text": "Карта-сетка ищет пути через очередь NAV с бюджетом на такт, приоритетами, отменой и кэшем; на GPU проверено и на Metal.",
           "textEn": "The map grid searches paths through the NAV queue with a per-tick budget, priorities, cancel and a cache; on the GPU also checked on Metal.",
           "date": "2026-12-11"
+        },
+        {
+          "id": "nav-sparse-volume",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "title": "Поиск пути в больших разреженных 3D-объёмах",
+          "titleEn": "Path search in large sparse 3D volumes",
+          "text": "Иерархический поиск по брикам SPATIUM, объёмные поля потоков для групп и Theta* под любым углом в 3D, у каждого алгоритма двойник на GPU.",
+          "textEn": "Hierarchical search over SPATIUM bricks, 3D flow fields for groups and any-angle Theta* in 3D, each with a GPU twin."
+        },
+        {
+          "id": "nav-planet",
+          "status": "planned",
+          "date": "2026-12-12",
+          "title": "Поиск пути на планетах",
+          "titleEn": "Path search on planets",
+          "text": "A*, HPA* и поля потоков на кубосфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU.",
+          "textEn": "A*, HPA* and flow fields on a cube sphere without the game map grid, great-circle path smoothing, GPU twins."
         }
       ]
     },
