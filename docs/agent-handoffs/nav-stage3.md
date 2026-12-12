@@ -23,6 +23,9 @@ nav-stage3-volume-initial.md.
   smoothing 24 identical).
 - Genre check: exit 0 (only the pre-existing debt entry).
 
+- Numeric mode gate (main 86a30a2b): SphereNavigation.h uses Fixed::fromRatio(v, 2^16) (exact) instead of fromRaw;
+  check_numeric_mode.py ok, ctest numeric_mode_debt passed; ctest -L NAV 16/16 again on the re-merged tree.
+
 ## Not run / limits
 - Metal (aiverse_nav_gpu_metal), Mac quick gate, Android: pending, requested via the coordinator (Mac thread).
 - Game golden tests not rebuilt: engine/game untouched; the moved route baker is used by the GPU cells fixture, which

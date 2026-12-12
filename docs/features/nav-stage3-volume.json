@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/nav-stage3-volume-initial.md",
+    "docs/agent-handoffs/nav-stage3.md",
     "docs/agent-handoffs/nav-stage3a.md",
     "docs/agent-handoffs/nav-stage3b.md",
     "docs/agent-handoffs/nav-stage3c.md",
