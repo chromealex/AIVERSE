@@ -105,10 +105,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "xr_grab added; evidence recorded after commit.",
+      "status": "pass",
+      "note": "xr_grab: GCC -Werror -pedantic in Fixed and float modes; root ctest xr_ 3/3.",
       "evidence": [
-        "tests/xr/xr_grab_tests.cpp"
+        "tests/xr/xr_grab_tests.cpp",
+        "docs/evidence/xr-grab-x4-linux.json"
       ]
     },
     "handoff": {
@@ -139,5 +140,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/xr-grab-x4-linux.json"
+  ]
 }
