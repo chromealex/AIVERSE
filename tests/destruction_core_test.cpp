@@ -1,6 +1,6 @@
 // SHATTER D1: damage inbox, hierarchical chunks, pending bonds, FRACTURE cascade, events, dirty region,
 // save/load, rollback and checksums.
-#include "engine/destruction/Destruction.h"
+#include "engine/destruction/Asset.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <memory>
@@ -133,6 +133,45 @@ int main() {
     AIVERSE_TEST_CHECK(ds::stats(c->world()).broken == 1);
     c->loadState(cs);
     AIVERSE_TEST_CHECK(ds::stats(c->world()).broken == 0 && ds::stats(c->world()).queuedDamage == 0);
+
+    // D2: a destruction asset placed from JSON. Root (anchored) splits into two pieces, left one anchored.
+    {
+        const char* text = R"({"format":"aiverse.destruction","version":1,"id":"crate","material":4,
+            "chunks":[{"id":"crate","parent":-1,"anchored":true,"health":10,"box":[0,0,0,2,1,1]},
+                      {"id":"l","parent":0,"anchored":true,"health":5,"box":[0,0,0,1,1,1]},
+                      {"id":"r","parent":0,"health":5,"box":[1,0,0,2,1,1]}],
+            "bonds":[{"a":1,"b":2,"strength":3}]})";
+        ds::Asset asset;
+        std::string err;
+        AIVERSE_TEST_CHECK(ds::parseAsset(Json::parse(text), asset, &err));
+        AIVERSE_TEST_CHECK(asset.chunks.size() == 3 && asset.bonds.size() == 1 && asset.material == 4);
+        ds::Asset again;
+        AIVERSE_TEST_CHECK(ds::parseAsset(ds::assetJson(asset), again) && ds::assetJson(again) == ds::assetJson(asset));
+        // Rejections leave the output untouched.
+        auto bad = [&](const char* t) { ds::Asset x; x.id = "keep"; return !ds::parseAsset(Json::parse(t), x, &err) && x.id == "keep"; };
+        AIVERSE_TEST_CHECK(bad(R"({"format":"aiverse.destruction","version":2,"id":"a","chunks":[]})"));
+        AIVERSE_TEST_CHECK(bad(R"({"format":"aiverse.destruction","version":1,"id":"a","chunks":[{"id":"x","parent":0,"box":[0,0,0,1,1,1]}]})"));
+        AIVERSE_TEST_CHECK(bad(R"({"format":"aiverse.destruction","version":1,"id":"a","chunks":[{"id":"x","box":[1,0,0,0,1,1]}]})"));
+        AIVERSE_TEST_CHECK(bad(R"({"format":"aiverse.destruction","version":1,"id":"a","chunks":[{"id":"x","box":[0,0,0,1,1,1]}],"bonds":[{"a":0,"b":0,"strength":1}]})"));
+
+        auto s = make();
+        auto& sw = s->world();
+        std::vector<Entity> chunks;
+        const Entity crate = ds::instantiate(sw, asset, {Real::fromInt(10), Real{}, Real{}}, ds::DebrisMode::Cosmetic, &chunks);
+        AIVERSE_TEST_CHECK(crate.valid() && chunks.size() == 3);
+        AIVERSE_TEST_CHECK(sw.tryGetConst<ds::Destructible>(crate)->asset == ds::assetKey("crate"));
+        AIVERSE_TEST_CHECK(sw.tryGetConst<ds::Chunk>(chunks[2])->box.min.x == Real::fromInt(11));
+        AIVERSE_TEST_CHECK(ds::applyDamage(sw, {1, chunks[0], 10}));
+        s->step();
+        AIVERSE_TEST_CHECK(!sw.tryGetConst<ds::Chunk>(chunks[1])->dormant && !sw.tryGetConst<fr::Member>(chunks[2])->detached);
+        AIVERSE_TEST_CHECK(ds::applyDamage(sw, {2, chunks[1], 5}));
+        s->step();
+        AIVERSE_TEST_CHECK(sw.tryGetConst<fr::Member>(chunks[2])->detached);  // right piece lost its anchor
+        // A budget too small for the asset creates nothing.
+        sw.get<ds::Settings>(ds::root(sw)).maxChunks = static_cast<std::uint32_t>(ds::stats(sw).chunks + 2);
+        const auto before = ds::stats(sw).chunks;
+        AIVERSE_TEST_CHECK(!ds::instantiate(sw, asset, {}).valid() && ds::stats(sw).chunks == before);
+    }
 
     std::cout << "PASS SHATTER D1 core: damage inbox, hierarchy, pending bonds, cascade, events, dirty region, "
                  "save, rollback, COW\n";

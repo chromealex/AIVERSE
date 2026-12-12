@@ -14,6 +14,7 @@
 // with one ECS write per hit chunk; the bulk work (area falloff, load propagation, island labelling) arrives in D3
 // with its GPU twins (docs/agents/destruction.md).
 #pragma once
+#include "engine/destruction/Load.h"
 #include "engine/world/FractureEcs.h"
 #include "engine/world/SpatialWorld.h"
 #include <algorithm>
@@ -50,6 +51,7 @@ struct Chunk {
     std::int64_t health = 100, maxHealth = 100;
     std::int64_t armor = 0;  // subtracted from each hit, never below zero damage
     world::Bounds box{};
+    std::uint32_t mass = 1;  // load units carried through bonds (D3), 1..2^19
 };
 
 // On a fracture::Bond entity: enable the bond once both of its chunks are active.
@@ -68,10 +70,18 @@ struct DamageRequest {
     Entity target = kNullEntity;
     std::int64_t amount = 0;
 };
+// Damage around a point (D3): full amount at the centre, falling to 0 at the radius (see Load.h).
+struct AreaDamageRequest {
+    std::uint64_t key = 0;
+    Vec3 centre{};
+    Real radius{};  // 1/256 m .. 128 m
+    std::int64_t amount = 0;  // 1 .. 2^30
+};
 
 // World singletons, on the entity install() creates.
 struct DamageInbox {
     std::vector<DamageRequest> requests;
+    std::vector<AreaDamageRequest> areas;
     std::uint64_t lastKey = 0;  // keys must grow: a replayed or delayed duplicate never applies twice
 };
 struct DirtyRegion {
@@ -81,6 +91,8 @@ struct DirtyRegion {
 };
 struct Settings {
     std::uint32_t maxChunks = static_cast<std::uint32_t>(fracture::kMaxMembers);
+    bool loadPaths = true;    // D3: bonds break when the weight they carry exceeds their remaining strength
+    bool loadPending = true;  // structure changed: solve load paths on the next tick
 };
 struct Root {};  // marks the singleton entity
 
@@ -89,9 +101,9 @@ inline void io(Archive& a, Destructible& v) {
     if (!a.writing() && static_cast<std::uint8_t>(v.debris) > 1) a.fail();
 }
 inline void io(Archive& a, Chunk& v) {
-    a(v.owner, v.parent, v.level, v.dormant, v.anchored, v.health, v.maxHealth, v.armor, v.box.min, v.box.max);
+    a(v.owner, v.parent, v.level, v.dormant, v.anchored, v.health, v.maxHealth, v.armor, v.box.min, v.box.max, v.mass);
     if (!a.writing() && (v.level >= kMaxLevels || v.maxHealth <= 0 || v.maxHealth > kMaxHealth || v.health < 0 ||
-                         v.health > v.maxHealth || v.armor < 0 || v.armor > kMaxHealth))
+                         v.health > v.maxHealth || v.armor < 0 || v.armor > kMaxHealth || v.mass < 1 || v.mass > kMaxChunkMass))
         a.fail();
 }
 inline void io(Archive&, PendingBond&) {}
@@ -101,13 +113,14 @@ inline void io(Archive& a, Breakage& v) {
         a.fail();
 }
 inline void io(Archive& a, DamageRequest& v) { a(v.key, v.target, v.amount); }
+inline void io(Archive& a, AreaDamageRequest& v) { a(v.key, v.centre, v.radius, v.amount); }
 inline void io(Archive& a, DamageInbox& v) {
-    a(v.requests, v.lastKey);
-    if (!a.writing() && v.requests.size() > kMaxRequestsPerTick) a.fail();
+    a(v.requests, v.areas, v.lastKey);
+    if (!a.writing() && (v.requests.size() > kMaxRequestsPerTick || v.areas.size() > kMaxAreaRequests)) a.fail();
 }
 inline void io(Archive& a, DirtyRegion& v) { a(v.tick, v.any, v.box.min, v.box.max); }
 inline void io(Archive& a, Settings& v) {
-    a(v.maxChunks);
+    a(v.maxChunks, v.loadPaths, v.loadPending);
     if (!a.writing() && (v.maxChunks == 0 || v.maxChunks > fracture::kMaxMembers)) a.fail();
 }
 inline void io(Archive&, Root&) {}
@@ -144,13 +157,15 @@ struct ChunkSpec {
     std::int64_t health = 100, armor = 0;
     bool anchored = false;
     world::Bounds box{};
+    std::uint32_t mass = 1;
 };
 // Children of a parent chunk start dormant. Returns kNullEntity on invalid input or a full budget.
 inline Entity addChunk(World& world, Entity owner, const ChunkSpec& spec) {
     const World& read = world;
     const Entity r = ensureRoot(world);
     if (!world.alive(owner) || !read.has<Destructible>(owner) || spec.health <= 0 || spec.health > kMaxHealth ||
-        spec.armor < 0 || spec.armor > kMaxHealth || !validBox(spec.box))
+        spec.armor < 0 || spec.armor > kMaxHealth || !validBox(spec.box) || spec.mass < 1 ||
+        spec.mass > kMaxChunkMass)
         return kNullEntity;
     if (read.countExisting<Chunk>() >= read.tryGetConst<Settings>(r)->maxChunks ||
         read.countExisting<Chunk>() >= fracture::kMaxMembers)
@@ -164,7 +179,8 @@ inline Entity addChunk(World& world, Entity owner, const ChunkSpec& spec) {
     const Entity e = world.create();
     const bool dormant = spec.parent.valid();
     world.add<Chunk>(e, Chunk{owner, spec.parent, level, dormant, spec.anchored, spec.health, spec.health,
-                              spec.armor, spec.box});
+                              spec.armor, spec.box, spec.mass});
+    world.get<Settings>(r).loadPending = true;
     // A dormant chunk is not in the support graph yet: it gets its Member when its parent breaks.
     if (!dormant) world.add<fracture::Member>(e, fracture::Member{spec.anchored, false, false});
     world.add<fracture::Collapse>(e);
@@ -181,6 +197,7 @@ inline Entity addBond(World& world, Entity a, Entity b, std::int64_t strength) {
         return kNullEntity;
     const bool pending = ca->dormant || cb->dormant;
     const Entity e = world.create();
+    world.get<Settings>(ensureRoot(world)).loadPending = true;
     world.add<fracture::Bond>(e, fracture::Bond{a, b, strength, 0, !pending});
     if (pending) world.add<PendingBond>(e);
     return e;
@@ -199,7 +216,55 @@ inline bool applyDamage(World& world, const DamageRequest& request) {
         return false;
     for (const auto& q : inbox->requests)
         if (q.key == request.key) return false;
+    for (const auto& q : inbox->areas)
+        if (q.key == request.key) return false;
     world.get<DamageInbox>(r).requests.push_back(request);
+    return true;
+}
+
+// Q8 quantization for the Load.h kernels; false outside +-2^30 (the chunk or request is then ignored).
+inline bool quantize(Real v, std::int32_t& out) {
+    const std::int64_t q = (v * Real::fromInt(256)).floorInt();
+    if (q < -kMaxQuantized || q > kMaxQuantized) return false;
+    out = static_cast<std::int32_t>(q);
+    return true;
+}
+inline bool quantizeBox(const world::Bounds& b, std::int64_t armor, AreaChunk& out) {
+    AreaChunk a;
+    if (!quantize(b.min.x, a.lo[0]) || !quantize(b.min.y, a.lo[1]) || !quantize(b.min.z, a.lo[2]) ||
+        !quantize(b.max.x, a.hi[0]) || !quantize(b.max.y, a.hi[1]) || !quantize(b.max.z, a.hi[2]))
+        return false;
+    a.lo[3] = static_cast<std::int32_t>(std::clamp<std::int64_t>(armor, 0, kMaxAreaAmount));
+    a.hi[3] = 1;
+    out = a;
+    return true;
+}
+inline bool quantizeArea(const AreaDamageRequest& q, AreaRequest& out) {
+    AreaRequest a;
+    std::int32_t radius = 0;
+    if (!quantize(q.centre.x, a.centre[0]) || !quantize(q.centre.y, a.centre[1]) || !quantize(q.centre.z, a.centre[2]) ||
+        !quantize(q.radius, radius) || radius < 1 || radius > static_cast<std::int32_t>(kMaxAreaRadius) ||
+        q.amount < 1 || q.amount > static_cast<std::int64_t>(kMaxAreaAmount))
+        return false;
+    a.centre[3] = radius;
+    a.amount[0] = static_cast<std::uint32_t>(q.amount);
+    out = a;
+    return true;
+}
+// Queue damage around a point. Same key rule as applyDamage (keys of both kinds grow together).
+inline bool applyAreaDamage(World& world, const AreaDamageRequest& request) {
+    const World& read = world;
+    const Entity r = ensureRoot(world);
+    const auto* inbox = read.tryGetConst<DamageInbox>(r);
+    AreaRequest q;
+    if (!request.key || request.key <= inbox->lastKey || !quantizeArea(request, q) ||
+        inbox->areas.size() >= kMaxAreaRequests)
+        return false;
+    for (const auto& x : inbox->requests)
+        if (x.key == request.key) return false;
+    for (const auto& x : inbox->areas)
+        if (x.key == request.key) return false;
+    world.get<DamageInbox>(r).areas.push_back(request);
     return true;
 }
 
@@ -231,25 +296,64 @@ inline void applyStage(World& world, std::uint32_t tick) {
         const auto* d = read.tryGetConst<DirtyRegion>(r);
         if (d->any || d->tick != tick) world.get<DirtyRegion>(r) = DirtyRegion{tick, false, {}};
     }
-    if (read.tryGetConst<DamageInbox>(r)->requests.empty()) return;
+    const auto* inbox = read.tryGetConst<DamageInbox>(r);
+    if (inbox->requests.empty() && inbox->areas.empty()) return;
     auto requests = std::move(world.get<DamageInbox>(r).requests);
+    auto areas = std::move(world.get<DamageInbox>(r).areas);
     world.get<DamageInbox>(r).requests.clear();
+    world.get<DamageInbox>(r).areas.clear();
     std::sort(requests.begin(), requests.end(), [](const DamageRequest& a, const DamageRequest& b) {
         return a.key != b.key ? a.key < b.key : a.target.packed() < b.target.packed();
     });
-    world.get<DamageInbox>(r).lastKey = std::max(read.tryGetConst<DamageInbox>(r)->lastKey, requests.back().key);
+    std::sort(areas.begin(), areas.end(), [](const AreaDamageRequest& a, const AreaDamageRequest& b) { return a.key < b.key; });
+    std::uint64_t last = read.tryGetConst<DamageInbox>(r)->lastKey;
+    if (!requests.empty()) last = std::max(last, requests.back().key);
+    if (!areas.empty()) last = std::max(last, areas.back().key);
+    world.get<DamageInbox>(r).lastKey = last;
 
-    std::vector<Entity> broken;
+    // Total hit per chunk: direct hits (armor per hit) plus area hits (Load.h kernel). Health is clamped once,
+    // which equals applying the hits one by one.
+    std::map<std::uint64_t, std::pair<Entity, std::int64_t>> total;
     for (const auto& q : requests) {
         if (!world.alive(q.target)) continue;
         const auto* c = read.tryGetConst<Chunk>(q.target);
         const auto* m = read.tryGetConst<fracture::Member>(q.target);
         if (!c || !m || c->dormant || c->health <= 0 || m->broken) continue;
         const std::int64_t hit = std::max<std::int64_t>(0, q.amount - c->armor);
-        if (!hit) continue;
-        auto& chunk = world.get<Chunk>(q.target);
-        chunk.health = std::max<std::int64_t>(0, chunk.health - hit);
-        if (chunk.health == 0) broken.push_back(q.target);
+        auto& t = total[q.target.packed()];
+        t.first = q.target;
+        t.second = std::min<std::int64_t>(kMaxHealth, t.second + hit);
+    }
+    if (!areas.empty()) {
+        std::vector<Entity> ids;
+        std::vector<AreaChunk> chunks;
+        read.eachExistingConst<Chunk>([&](Entity e, const Chunk& c) {
+            const auto* m = read.alive(e) ? read.tryGetConst<fracture::Member>(e) : nullptr;
+            AreaChunk a;
+            if (!m || c.dormant || c.health <= 0 || m->broken || !quantizeBox(c.box, c.armor, a)) return;
+            ids.push_back(e);
+            chunks.push_back(a);
+        });
+        std::vector<AreaRequest> quantized;
+        for (const auto& q : areas) {
+            AreaRequest a;
+            if (quantizeArea(q, a)) quantized.push_back(a);
+        }
+        const auto hits = areaDamageReference(chunks, quantized);
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            if (!hits[i]) continue;
+            auto& t = total[ids[i].packed()];
+            t.first = ids[i];
+            t.second = std::min<std::int64_t>(kMaxHealth, t.second + static_cast<std::int64_t>(hits[i]));
+        }
+    }
+    std::vector<Entity> broken;
+    for (const auto& [packed, t] : total) {
+        (void)packed;
+        if (!t.second) continue;
+        auto& chunk = world.get<Chunk>(t.first);
+        chunk.health = std::max<std::int64_t>(0, chunk.health - t.second);
+        if (chunk.health == 0) broken.push_back(t.first);
     }
     if (broken.empty()) return;
     std::sort(broken.begin(), broken.end(), [](Entity a, Entity b) { return a.packed() < b.packed(); });
@@ -292,6 +396,84 @@ inline void applyStage(World& world, std::uint32_t tick) {
     }
 }
 
+// The load graph of active chunks (not dormant, not broken, not detached) in packed entity order.
+struct LoadInput {
+    std::vector<Entity> chunks;
+    LoadGraph graph;
+};
+inline bool buildLoadInput(const World& world, LoadInput& out) {
+    LoadInput in;
+    world.eachExistingConst<Chunk>([&](Entity e, const Chunk& c) {
+        const auto* m = world.alive(e) ? world.tryGetConst<fracture::Member>(e) : nullptr;
+        if (m && !c.dormant && !m->broken && !m->detached) in.chunks.push_back(e);
+    });
+    std::sort(in.chunks.begin(), in.chunks.end(), [](Entity a, Entity b) { return a.packed() < b.packed(); });
+    if (in.chunks.size() > kMaxLoadChunks) return false;
+    std::map<std::uint64_t, std::uint32_t> index;
+    for (std::uint32_t i = 0; i < in.chunks.size(); ++i) index.emplace(in.chunks[i].packed(), i);
+    const auto n = static_cast<std::uint32_t>(in.chunks.size());
+    std::vector<std::vector<std::uint32_t>> next(n);
+    world.eachExistingConst<fracture::Bond>([&](Entity e, const fracture::Bond& b) {
+        if (!world.alive(e) || !fracture::validBond(b)) return;
+        const auto x = index.find(b.first.packed()), y = index.find(b.second.packed());
+        if (x == index.end() || y == index.end()) return;
+        next[x->second].push_back(y->second);
+        next[y->second].push_back(x->second);
+    });
+    in.graph.offsets.push_back(0);
+    for (std::uint32_t i = 0; i < n; ++i) {
+        const auto* c = world.tryGetConst<Chunk>(in.chunks[i]);
+        in.graph.mass.push_back(std::min(c->mass, kMaxChunkMass));
+        in.graph.anchor.push_back(world.tryGetConst<fracture::Member>(in.chunks[i])->anchored ? 1u : 0u);
+        auto& v = next[i];
+        std::sort(v.begin(), v.end());
+        v.erase(std::unique(v.begin(), v.end()), v.end());
+        in.graph.adjacency.insert(in.graph.adjacency.end(), v.begin(), v.end());
+        in.graph.offsets.push_back(static_cast<std::uint32_t>(in.graph.adjacency.size()));
+    }
+    out = std::move(in);
+    return true;
+}
+
+// System stage 2, before fracture::advance: when the structure changed, solve load paths and sever every bond whose
+// carried load exceeds its remaining strength (the lowest-id valid bond between a chunk and its parent carries it).
+inline void loadStage(World& world, std::uint32_t tick) {
+    (void)tick;
+    const World& read = world;
+    const Entity r = root(world);
+    if (!r.valid()) return;
+    const auto* settings = read.tryGetConst<Settings>(r);
+    if (!settings->loadPaths || (!settings->loadPending && !read.tryGetConst<DirtyRegion>(r)->any)) return;
+    world.get<Settings>(r).loadPending = false;
+    LoadInput in;
+    if (!buildLoadInput(read, in)) return;
+    const auto solved = loadPathsReference(in.graph);
+    std::map<std::pair<std::uint64_t, std::uint64_t>, Entity> carrier;  // (child, parent) -> bond
+    for (std::uint32_t i = 0; i < in.graph.size(); ++i)
+        if (solved.parent[i] != kNone) carrier[{in.chunks[i].packed(), in.chunks[solved.parent[i]].packed()}] = kNullEntity;
+    if (carrier.empty()) return;
+    read.eachExistingConst<fracture::Bond>([&](Entity e, const fracture::Bond& b) {
+        if (!read.alive(e) || !fracture::validBond(b)) return;
+        for (const auto& key : {std::pair{b.first.packed(), b.second.packed()}, std::pair{b.second.packed(), b.first.packed()}}) {
+            auto it = carrier.find(key);
+            if (it != carrier.end() && (!it->second.valid() || e.packed() < it->second.packed())) it->second = e;
+        }
+    });
+    std::vector<Entity> sever;
+    for (std::uint32_t i = 0; i < in.graph.size(); ++i) {
+        if (solved.parent[i] == kNone) continue;
+        const Entity bond = carrier[{in.chunks[i].packed(), in.chunks[solved.parent[i]].packed()}];
+        const auto* b = read.tryGetConst<fracture::Bond>(bond);
+        if (b && static_cast<std::int64_t>(solved.load[i]) > b->strength - b->damage) sever.push_back(bond);
+    }
+    std::sort(sever.begin(), sever.end(), [](Entity a, Entity b) { return a.packed() < b.packed(); });
+    sever.erase(std::unique(sever.begin(), sever.end()), sever.end());
+    for (const Entity e : sever) {
+        auto& b = world.get<fracture::Bond>(e);
+        b.damage = b.strength;
+    }
+}
+
 // System stage 3, after fracture::advance: chunks detached this tick join the dirty region.
 inline void publishStage(World& world, std::uint32_t tick) {
     const World& read = world;
@@ -303,6 +485,7 @@ inline void publishStage(World& world, std::uint32_t tick) {
         if (chunk && c.delivery == fracture::Delivery::Pending && c.detachedTick == tick) boxes.push_back(chunk->box);
     });
     if (boxes.empty()) return;
+    world.get<Settings>(r).loadPending = true;  // support changed: loads may reroute on the next tick
     auto& dirty = world.get<DirtyRegion>(r);
     for (const auto& b : boxes) grow(dirty, b);  // union is order independent
 }
@@ -376,11 +559,12 @@ inline void registerPersistence(Simulation& sim) {
     sim.registerPersistentComponent<Settings>("destruction.settings", 1);
     sim.registerPersistentComponent<Root>("destruction.root", 1);
 }
-// Install once in Simulation::setup. Also installs FRACTURE (do not install it a second time).
+// Install once in Simulation::setup: apply -> load -> fracture.support -> publish. Also installs FRACTURE (do not install it a second time).
 inline void install(Simulation& sim) {
     registerPersistence(sim);
     ensureRoot(sim.world());
     sim.addSystem("destruction.apply", [](Simulation& s) { applyStage(s.world(), s.tick()); });
+    sim.addSystem("destruction.load", [](Simulation& s) { loadStage(s.world(), s.tick()); });
     fracture::install(sim);
     sim.addSystem("destruction.publish", [](Simulation& s) { publishStage(s.world(), s.tick()); });
 }
