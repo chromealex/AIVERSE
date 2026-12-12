@@ -32,6 +32,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/XrWorldUi.h` | a handful of panels × two hands of ray/plane tests per frame |
 | `engine/xr/ArSession.h` | tens of planes with ≤ 64-vertex convex outlines (fan triangulation), a few updates per second |
 | `engine/xr/WebXrProtocol.h` | decodes one small buffer per frame (I/O) |
+| `engine/xr/XrTools.h` | tool-time inspection of small recordings (I/O) |
 
 Planned and to be recorded here when they land: AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
 occlusion and the camera background are render passes and are compared to reference frames by PSNR.
@@ -158,3 +159,40 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   Fixed and float modes, Clang. NOT RUN: an Emscripten build, a real browser XR session, a headset or phone.
 - Next: X9b web host (session buttons for immersive-vr/ar, requestAnimationFrame loop, heap buffer, XRAnchor
   creation, WebGL layer), verified by the web build in CI.
+
+### X10a — skill aiverse-xr (2026-12-12)
+- `skills/ui/aiverse-xr/SKILL.md`: VR and phone AR recipes over the landed pieces (InputFlow XR, rig, grab,
+  teleport, world UI, AR session, WebXR), with do-nots; registered in `tools/skills/catalog.py` and regenerated
+  `skills/catalog.json` (`catalog.py check` passes; search "vr headset teleport" ranks it first).
+- Next: X10b MCP ops and Studio panels (rig/grabbable/teleporter/panel inspectors, AR recording playback).
+
+### X10b — MCP ops (2026-12-12)
+- `engine/xr/XrTools.h`: `arRecordingInfo()`, `arRecordingHit()`, `xrReferenceBindings()` (pure, no device, no files).
+- `apps/editor/core/XrOps.{h,cpp}`: `xr_bindings`, `xr_ar_recording_info`, `xr_ar_recording_hit` (read-only; paths
+  stay inside the game folder), registered in `Workspace.cpp`, Studio tool group `xr` in
+  `apps/studio-native/StudioTools.h`, family `xr` in `tools/mcp/audit_registry.py`.
+- Checks: `xr_tools` PASS (GCC -Werror -pedantic in Fixed and float modes); `XrOps.cpp` compiled with
+  `-fsyntax-only -Werror`. NOT RUN: a built `aiversemcp` (editor core is not built in the cloud container) and the
+  `audit_registry.py` xr family — needs the Mac/CI build.
+- Next: Studio inspectors for XrRig / XrGrabbable / XrTeleporter / XrWorldPanel, X9b web host, X8 native AR.
+
+### X9b — WebXR session host (2026-12-12)
+- `engine/platform/web/WebXrHost.{h,cpp}`: opt-in with CMake `AIVERSE_WEB_XR` (default OFF, so other web games keep
+  their startup size; aiversebuild should set it when game.json enables XR). `available()/supported(mode)` (async
+  isSessionSupported), `start(Vr|Ar)` from a user gesture, `end()`. While a session runs the window loop pauses and the
+  session's frame loop runs the platform frame (`platform::detail::runWebFrame()` in PlatformWeb.cpp); inside it
+  `views()` (viewport, eye pose, frustum tangents for `CameraXrEye`) and `present(device, targets)` copy one RGBA8
+  target per view into the XR layer framebuffer. Input goes to the attached `XrInput`, AR frames to the attached
+  `WebXrArBackend`; `decoded().screen` has phone taps. Session end calls `XrInput::focusLost()` and resumes the loop.
+- `engine/platform/web/webxr.js`: `createHost(gl, hooks)` (session request with local-floor and optional features per
+  mode, makeXRCompatible, XRWebGLLayer, light probe in AR, frame loop) and `packViews()`.
+- `engine/gfx/gl/GlExternalBlit.h` + `GLDevice::blitToFramebuffer`: copy a render target into a borrowed framebuffer
+  at a viewport (GL / GLES / WebGL2).
+- `engine/xr/WebXrProtocol.h`: `webXrTangents()` / `decodeWebXrViews()`.
+- Checks: `tests/xr/web/test.sh` PASS — Emscripten 6.0.13 build of the host + headless Chromium with a mocked
+  navigator.xr: install, support query, VR session (window loop paused, 2 views, present into the layer framebuffer,
+  controller trigger → InputFlow UseRightAmount 0.60), end resumes the loop, AR session (screen pointer, plane).
+  `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, GfxGL, WebXrHost) compile in an
+  `emcmake` configure with `AIVERSE_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
+- Not yet: game client wiring (render two eye views with `makeXrCameraViews` and call `present`) — X11 sample; the
+  native OpenXrStereo host is likewise not wired into a game client yet.
