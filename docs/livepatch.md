@@ -431,6 +431,52 @@ Kind PresentationSettings, target `prisma-stack:PUBLICATION` (same view publicat
 
 Tests: `tests/render/prisma_volume.cpp` (`prisma_volume`): address, payload refusals (unknown id, empty edit, graph add, wrong value types, strict values), stale revision, disable/remove/add-with-values/add-with-defaults, catalog order, base profile and other view untouched, unencoded pass reported, rollback, all disabled (inactive receipt), empty profile gets an effect, external upscaler refused. E2E (Linux, Vulkan, MARKUP + bridge + MCP agent): empty profile, `{"colorGrade":{"saturation":0.1,"contrast":1.3},"vignette":{...},"grain":{...}}` turned the paused frame noir, accepted; profile with colorGrade (saturation 0) and vignette, `{"colorGrade":false,"vignette":null}` returned the colour and removed the vignette, accepted. Metal/GLES/web: not run.
 
+## Stage 45 — the C++ port of an accepted Lua twin edit, proven by parity
+
+Owner rule (docs/markup.md "4.1.0 scope"): after the agent fixes logic in the Lua twin, it ports the same change to C++. The bridge now treats an accepted `lua:<id>` edit (not `static`) as owing that port:
+
+- `livepatch_patch_state` / MARKUP history: Logic state `live_twin` with `cpp_port` = `required` (nothing recorded) → `recorded` → `committed` → `in_build` (with `twin_parity`), or `refused`; `live_twin_static` for `static`. MARKUP's Edit history shows "C++ port: ..." and "Lua twin = C++ for N ticks".
+- `livepatch_record_project_patch` for that patch must carry `native/[<module>/]<id>.twin.lua` with exactly the accepted bytes (sha256 and size) and a C++ change of the same module folder; a missing twin, a different twin or a twin without C++ is refused with the reason.
+- `livepatch_mark_project_patch(..., "carried_over", ..., parity)` needs the `LUA TWIN PARITY` JSON of that build: `ok`, at least 300 ticks, the module in `twinned`, not refused, `firstDivergence` −1. The kept summary (ok, ticks, twinned, seed) is shown in the state.
+- `tools/agent_bridge/carry_over.py --parity-cmd "<aiverse_headless> --project . --lua-twin-parity --twin-ticks 600"`: when the bundle carries a twin, a passing build counts as carried only when the parity command reports ok for every carried twin; the report is printed and recorded. Without `--parity-cmd` such a bundle is refused after the commit (branch left for review); a failing parity leaves it `applied`.
+
+Agent loop: propose the edited twin as `lua:<id>`, owner previews/accepts on the paused frame → edit the module's C++ the same way and copy the accepted twin into the project → build the headless target and run `--lua-twin-parity` until it reports ok → record the project patch (C++ + twin) → `carry_over.py` with `--build-cmd` and `--parity-cmd`.
+
+Tests: `tests/agent_bridge/test_carry_over.py` (`test_lua_twin_edit_is_ported_to_cpp`: required/recorded/committed/in_build, the four refusals, seven bad parity reports, `static`), `tests/agent_bridge/test_native_module.py` (generated module with twin needs `--parity-cmd`; failing parity stays applied; parser). E2E (Linux, Vulkan, MARKUP + bridge + MCP agent, scratch project with the generated `reinforce` module): `lua:reinforce` with a twin that counts a reinforcement wave every `cfg.period` ticks, accepted on the paused frame (state `live_twin`, `cpp_port` required); a wrong C++ port (+2) diverged at tick 1 (`spawned` cpp 2, lua 1); the right port matched for 600 ticks; recorded (`recorded`), `carry_over.py` built `aiverse_headless` with the new C++, parity ok, state `in_build` with the build id and `twin_parity` 600 ticks.
+
+## Stage 46 — new types from scratch on a paused frame (target `types`)
+
+Owner rule (docs/markup.md "4.1.0 scope"): new types, meshes and components are added on the pause, without a rebuild. Kind Logic, target `types` (`engine/livepatch/TypesPatch.h`), payload ≤256 KiB:
+
+```json
+{"add": {"beacon": {"structure": {"footprint": [1, 1]}, "health": {"max": 200},
+                    "view": {"model": "models/tower.gltf", "scale": 1.3, "materials": {"*": "gold"}}}},
+ "spawn": [{"type": "beacon", "owner": 1, "x": 4, "z": 4}]}
+```
+
+- `add`: 1..16 new type ids (letters, digits, `_`), each a regular rules type block with its `view` block (shape or model, scale, materials, components...). Ids the rules already have are refused (existing types are edited with `look:`, `model:`, `entity-look:` and `rules`). The types are appended after the existing ones, so every type index, entity and saved value keeps its meaning.
+- Prepare (nothing changes yet): the composed rules plus the new types must parse with `loadRules`, keep the existing type order and add exactly these types; the paused match is saved for the publish and for the exact rollback.
+- Publish: the client reopens the match at the same tick with the extended rules through the save-state path of the Stage 36 relaunch, in process (`GameClient::reopenPausedWithRules`: display rules, `GameView::init`, effects, `startMatch` with the in-memory save, then the type assets load at once because MARKUP owns the frames). The restored `stateChecksum()` must equal the paused one, otherwise the previous rules are reopened and the patch is refused. Then each `spawn` entry is applied as a recorded object live edit (Stage 31 spawn). Rollback reopens the paused save with the previous rules.
+- Save load (`engine/game/Save.cpp`): a save of the same types first loads into rules with appended types; per-player per-type arrays (`typeCount`, `typeCountAll`, `typeDisabled`, `mods`) are padded to the rules (neutral modifiers). A save of the same rules is unchanged.
+- A new type's mesh: reference a project model in its `view`, or upload one afterwards with Kind Model `model:<new id>` (the type exists after the publish); materials come from materials.json or `look:`; components through the type block or Kind Object `add-component` on the spawned objects.
+- The MARKUP context lists the existing type ids under "New types"; the task text documents the payload.
+
+Tests: `tests/livepatch/types_patch.cpp` (`livepatch_types`): payload refusals (empty, bad id, non-object, id mismatch, unknown key, spawn shape, owner range, size), append order and existing/unknown ids, the mushrooms template saved at tick 200 loads into rules with an appended type at the same tick and state hash, padded per-type arrays, the new type spawns as a live edit and runs 300 ticks. E2E (Linux, Vulkan, MARKUP + bridge + MCP agent): `types` with `beacon` (tower model, gold) and `runner` (soldier shape, crimson, speed 5) and five spawns; the match reopened at the paused tick, preview verified, accepted, the new objects visible and the match continued after Resume; a second run rolled back and the original frame came back. Not run: Mac, phones, web, network matches (refused: local match only).
+
+## Stage 48 — several edits on one pause, and a new game from an empty project
+
+Owner rule (docs/markup.md "4.1.0 scope"): a whole new game can be written while paused. Until now MARKUP took one patch per pause ("Capture a new MARKUP frame for another patch"): the LivePatch session advances its revision on every publish, and feedback is always sent at revision 0.
+
+- **Next edit (stay paused).** After a patch is accepted, rolled back, rejected or failed, MARKUP shows "Next edit (stay paused)". It closes that LivePatch session (as Resume does, with no tick), captures the current paused frame again (it shows the accepted edits), clears the marks and the comment, and a new mark + comment + Send to Agent starts on that frame. The tick never moves; the next agent proposal stages at revision 0 of a new session on the same scope. The recapture is requested at the start of the frame, before anything draws (`nextEditRequested_`). The count of edits on this pause is shown.
+- **Look of a type that is not loaded yet.** `look:<type>` loads the type on the pause when nothing on the map has made it load (a producible unit, or every type after a `types` patch reopened the match while MARKUP owns the frames), instead of refusing with "no loaded type".
+- Acceptance driver: `AIVERSE_MARKUP_E2E_PATCHES=N` accepts N agent edits one after another on one pause (comments from `AIVERSE_MARKUP_E2E_COMMENT_2`, `_3`, ...); `e2e_agent.py --after <unix time>` takes only feedback created after that time, so one agent run per edit picks the right frame.
+
+E2E (Linux, Vulkan/lavapipe, MARKUP + bridge + MCP agent), "new game from an empty project": the Studio "empty" project (rules, map and game.json exactly as `apps/editor/core/Projects.cpp` writes them: one HQ, one worker type, a mine, an empty map) paused at tick 27; four agent edits accepted one after another on that pause: (1) Logic `types`: tower, knight and raider types with weapons and views, 11 spawns (towers and knights by the HQ, raiders in the east); (2) Logic `rules`: HQ health 3000, worker and raider speed; (3) Material `look:hq`: the HQ becomes a town hall; (4) Ui `ui:hud.rml`: the goal on screen. The tick stayed 27 through all four; after Resume the new game ran. Frames: project files `markup-livepatch/18-new-game-one-pause.png`. Not run: Mac, phones, web. Not covered by this run: new game logic beyond data (a C++ module needs a build; an existing module's logic changes through `lua:` and is ported to C++, Stage 45).
+
+## Stage 47 — MARKUP pause in a network match
+
+Owner rule (docs/markup.md "4.1.0 scope"): when any client enters MARKUP, every client pauses and is told who paused; only that client resumes. Protocol `Msg::MarkupPause` (client) and `Msg::MatchPause` (server), appended so older peers ignore them; the server picks the stop tick at its horizon, confirms input up to it and freezes the match clock; `RollbackSession::setStopTick` holds every simulation at that tick. An orphaned pause (the pauser dropped) can be taken over by another player's MARKUP. `MarkupDebugHost` waits for the asynchronous pause before capturing, and the client keeps its network session alive while MARKUP holds the frame. LivePatch edits stay refused in a network match (command sink): marking up and sending to the agent work. Details and evidence: docs/markup.md "Multiplayer", docs/lockstep.md "MARKUP pause".
+
 ## Stage 36b — MARKUP read model: field values, local patches, carry-over and Logic state
 
 Requested by MARKUP (its Stage 4A). All of it is generic:

@@ -85,6 +85,9 @@ public:
         e2e_.on=std::getenv("AIVERSE_MARKUP_E2E")!=nullptr;
 #endif
     }
+    // Network match (docs/markup.md "Multiplayer"): the pause is asynchronous. The host asks the server, every
+    // client runs on to one stop tick, and only then does paused() turn true; MARKUP waits for it before capturing.
+    void setPauseAsync(std::function<bool()> async) {pauseAsync_=std::move(async);}
     // Optional real renderer evidence, delivered on the UI/render owner.
     // Native opaque replay results remain explicitly limited to opaque depth.
     bool acceptPixelOwnership(markup::PixelOwnership map) {
@@ -172,6 +175,7 @@ public:
             }
             return false;
         }
+        if (pauseWaiting_) {pollPauseWait();if(pauseWaiting_||gate_.phase()!=markup::PauseGate::Phase::AwaitFrame)return false;}
         ContextScope scope;
         if (!authority_.controllable() || !authority_.paused()) {
             leave();
@@ -231,10 +235,13 @@ public:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(clipIndex_<0){
             bridge_.update(key_,authority_.tick());
+            // "Next edit" pressed last frame: recapture before anything draws over the old frame.
+            if(std::exchange(nextEditRequested_,false)&&nextEdit())return false;
             processPatchAction();
             if(e2e_.on)e2eStep();
         }else bridge_.update({},{});
         if(refreshRequested_)return false;
+        if(!gate_.canDraw(epoch_,authority_.paused())||!key_.valid())return false;   // a new frame is being captured
 #endif
         pollRefresh(dev);
         if(clipSelect_){selectClipFrame(dev,*clipSelect_);clipSelect_.reset();}
@@ -443,10 +450,36 @@ private:
         auto action=gate_.enter(epoch_,true,authority_.paused());
         if (action==markup::PauseGate::Action::Pause) {
             if (!authority_.setPaused(true)) {gate_.pauseRejected(epoch_);return;}
+            if (!authority_.paused()&&pauseAsync_&&pauseAsync_()) {
+                // Every player's match runs on to the server's stop tick; frame() finishes entering.
+                pauseWaitStarted_=std::chrono::steady_clock::now();pauseWaiting_=true;
+                authority_.clearInput();
+                return;
+            }
             if (gate_.pauseConfirmed(epoch_,authority_.paused())!=markup::PauseGate::Action::Capture) {
                 authority_.setPaused(false);gate_.runtimeReplaced();return;
             }
         }
+        finishEnter();
+    }
+    // Waiting for an asynchronous (network) pause: false while the game keeps rendering normally.
+    void pollPauseWait() {
+        if(!pauseWaiting_)return;
+        if(authority_.controllable()&&authority_.paused()) {
+            pauseWaiting_=false;
+            if(gate_.pauseConfirmed(epoch_,true)!=markup::PauseGate::Action::Capture){authority_.setPaused(false);gate_.runtimeReplaced();return;}
+            finishEnter();
+            return;
+        }
+        if(!authority_.controllable()||std::chrono::steady_clock::now()-pauseWaitStarted_>std::chrono::seconds(10)) cancelPauseWait();
+    }
+    void cancelPauseWait() {
+        pauseWaiting_=false;
+        authority_.setPaused(false);
+        if(!gate_.pauseRejected(epoch_))gate_.runtimeReplaced();
+        if(authority_.restoreInput)authority_.restoreInput();
+    }
+    void finishEnter() {
         focused_=true;
         applyDrawing(drawing_.clear());
         authority_.clearInput();
@@ -459,6 +492,7 @@ private:
     }
     void leave() {
         if (!gate_.blocksGameplayInput()) return;
+        if (pauseWaiting_) {cancelPauseWait();return;}   // closed before every player reached the stop tick
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(!patchSession_.resumeAllowed()||patchAction_!=PatchAction::None) {
             status_="Resolve the LivePatch preview before resuming.";
@@ -506,7 +540,7 @@ private:
         if(localProposal_&&patchSession_.phase()==livepatch::Phase::Idle){
             (void)history_.outcome(localProposal_->envelope.patchId,markup::EditOutcome::Rejected);localProposal_.reset();
         }
-        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
+        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;editsThisPause_=0;nextEditRequested_=false;
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -799,7 +833,8 @@ private:
             *text+="Scheduler spawn: Kind Effect, spawn-effect:PUBLICATION, exact JSON {publication,version,particlesPerSecond,particlesPerMeter,particleLifetime,particleSpeed,spread}. Both rates [0,100000] particles (not bursts), lifetime (0,3600] seconds, speed [0,10000], spread [0,1]. Future births only, same paused-frame rule. Startup burst, seed, caps and current pose unchanged.\n";
             *text+="Program migration: Kind Effect, program-effect:PUBLICATION, exact JSON {publication,version,program}. Program is bounded validated particleProgram v1 Spawn/Update only; cannot introduce parameter lanes. Up to four retained private generations per eligible CPU/GPU-owned source, no raw shader or graph resource paths. ParticleProgram expressions support bounded {curve:[[t,value],...],t:expression} with 2..8 ordered normalized keys; default input ageNormalized. Curves can drive size, velocity components and tint, within GPU VM budgets. New births only; old particles retain old VM. One source appearance applies to all retained generations; each must draw or have a published empty stream before optical preview verification. Paused program-edit image unchanged; rollback before the next normal presentation frame.\n";
             *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
-            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form: make the same change in the module's C++, keep the twin equal (aiverse_headless --lua-twin-parity) and record both files in one project patch. On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
+            *text+="New types from scratch: Kind Logic, target types, exact JSON {\"add\":{\"<new id>\":{<rules type block with its view block: shape or model, scale, materials...>}},\"spawn\":[{\"type\",\"owner\",\"x\",\"z\"}]} (spawn optional, <=16 types, <=64 spawns, <=256 KiB). New ids only, appended after the listed ones; existing types are edited with look:/model:/rules. The match reopens at the same paused tick with the extended rules (state hash checked), then the spawns are recorded as object edits; rollback reopens the previous rules. A new type's model can be uploaded first with Kind Model or reference a project file. See docs/livepatch.md Stage 46.\n";
+            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form and owes a C++ port once accepted: make the same change in the module's C++, record one project patch with that C++ and native/[MODULE/]ID.twin.lua holding exactly the accepted bytes, build, and mark it carried_over with the passing aiverse_headless --lua-twin-parity report of that build (carry_over.py --parity-cmd; Stage 45). On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
             if(authority_.logicContext)*text+=authority_.logicContext();
             *text+="Look correction: Kind Material, target look:TYPE_ID; payload {\"set\":{KEY:VALUE},\"remove\":[KEY]} over the type view authoring keys shape (built-in procedural shape), scale, color, materials ({\"*\":NAME} or {SLOT:NAME|{...}} with NAME from materials.json), assign (node glob -> material), variant, team, offset, yaw, height, forward, fit, center. Whole type, reloaded through the appearance hot-reload; a failed stage keeps the old look. One object only: target entity-look:INDEX:GEN, payload {type,variant,scale,materials:{SLOT|\"*\":NAME|null}} (NAME from materials.json; null clears).\n";
             *text+="Object correction: Kind Object, target entity:INDEX:GEN (or world for spawn); payload {\"ops\":[...]}, at most 16 ops, all or nothing: set {component,field,value} for listed fields (Unit.type, Owner.player, Transform.pos, Unit.hp, ...), remove (entity), spawn {type,owner,point} on world; any registered persistent ECS component: add-component {component[,value|hex]}, set-component {component, slots {INDEX:INT} | value [INT...] | hex}, remove-component {component}. Slots are the component's io(Archive) primitives in order (Fixed = raw integer, 8-byte slots signed); keep the slot shape, use hex to change container lengths. Values must re-encode identically and pass the persistent ECS validators.\n";
@@ -1121,8 +1156,16 @@ private:
         const auto& logic=state["logic"];
         if(logic.isObject()) {
             const auto label=historyLabel(logic.getStr("state"),{"pending","live_data","live_module","live_module_static",
-                "preview_only","hot_relaunch_required","relaunched","rejected","rolled_back","failed"});
+                "live_twin","live_twin_static","preview_only","hot_relaunch_required","relaunched","rejected","rolled_back","failed"});
             ImGui::TextWrapped("Logic: %s",label.c_str());
+            if(label=="live_twin") {
+                // The Lua twin runs now; the C++ stays the source and is owed the same edit.
+                const auto port=historyLabel(logic.getStr("cpp_port"),{"required","recorded","committed","in_build","refused"});
+                ImGui::TextWrapped("C++ port: %s",port.c_str());
+                const auto& tp=logic["twin_parity"];
+                if(tp.isObject()&&tp.getBool("ok")&&tp["ticks"].isNumber())
+                    ImGui::Text("Lua twin = C++ for %lld ticks",static_cast<long long>(tp.getInt("ticks")));
+            }
             if(label=="live_module"&&logic.getInt("version",0)>0)
                 ImGui::Text("Module version: %lld",static_cast<long long>(logic.getInt("version")));
             if(logic.getBool("previous_kept"))ImGui::TextUnformatted("Previous module retained.");
@@ -1215,6 +1258,10 @@ private:
             const bool ok=session_.beginStroke(key_,markup::Tool::Rectangle,{.04f,.08f})&&
                 session_.appendPoint(key_,{.96f,.92f})&&session_.finishStroke(key_);
             const char* comment=std::getenv("AIVERSE_MARKUP_E2E_COMMENT");   // optional task text for the agent
+            if(editsThisPause_>0) {   // AIVERSE_MARKUP_E2E_COMMENT_2, _3, ... for the next edits on the same pause
+                const std::string key="AIVERSE_MARKUP_E2E_COMMENT_"+std::to_string(editsThisPause_+1);
+                if(const char* c=std::getenv(key.c_str());c&&*c)comment=c;
+            }
             std::snprintf(comment_.data(),comment_.size(),"%s",comment&&*comment?comment:
                 "E2E check: the marked units look too dark. Make their material brighter.");
             if(!ok){e2eFail("mark refused");return;}
@@ -1247,13 +1294,37 @@ private:
         case 9:
             if(age<8)return;
             if(!patchSession_.staged()){e2eFail("preview lost");return;}
+            if(std::getenv("AIVERSE_MARKUP_E2E_ROLLBACK")) {   // optional: check the exact rollback instead
+                patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
+                e2eNext(20,"Rollback patch pressed");
+                return;
+            }
             patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
             e2eNext(10,"Accept patch pressed");
             return;
+        case 20:
+            if(patchSession_.phase()==livepatch::Phase::Idle&&!refreshRequested_&&!refreshShot_&&age>=8)
+                e2eNext(21,"rolled back; original frame refreshed","DONE");
+            return;
         case 10:
             if(patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.receiptPending()&&!bridge_.busy()&&
-               bridge_.status().find("recorded on the bridge")!=std::string::npos)
+               bridge_.status().find("recorded on the bridge")!=std::string::npos) {
+                // Optional AIVERSE_MARKUP_E2E_PATCHES=N: N agent edits one after another on the same pause.
+                int patches=1;
+                if(const char* n=std::getenv("AIVERSE_MARKUP_E2E_PATCHES"))patches=std::clamp(std::atoi(n),1,32);
+                if(editsThisPause_+1<patches) {
+                    if(age<4)return;
+                    if(!nextEdit()){e2eFail("next edit refused");return;}
+                    e2eNext(13,"accepted; next edit on the same pause",std::to_string(editsThisPause_+1)+"/"+std::to_string(patches));
+                    return;
+                }
                 e2eNext(11,"accepted; receipt recorded on the bridge","DONE");
+            }
+            return;
+        case 13:
+            if(key_.valid()&&texture_.valid()&&gate_.canDraw(epoch_,authority_.paused()))
+                e2eNext(3,"new frame captured on the same pause");
+            else if(age>30)e2eFail("next frame not captured");
             return;
         case 11:
             // Optional (AIVERSE_MARKUP_E2E_RESUME=1): leave MARKUP like the Resume button, so the accepted change
@@ -1362,8 +1433,13 @@ private:
                 }
                 if(patchSession_.phase()==livepatch::Phase::RecoveryRequired)
                     ImGui::TextUnformatted("Recovery required; resume blocked.");
-                if(patchUsed_&&patchSession_.resumeAllowed())
-                    ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
+                if(patchUsed_&&patchSession_.resumeAllowed()) {
+                    const bool can=nextEditAllowed();
+                    if(!can)ImGui::BeginDisabled();
+                    if(ImGui::Button("Next edit (stay paused)"))nextEditRequested_=true;
+                    if(!can)ImGui::EndDisabled();
+                    ImGui::TextWrapped("Edits on this pause: %d. The next one starts from the frame with them applied.",editsThisPause_+1);
+                }
                 if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
                 if(patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_&&!bridge_.proposalReady()&&
                    !refreshShot_&&!refreshRequested_)
@@ -1878,7 +1954,11 @@ private:
         applyDrawing(drawing_.clear());
         if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable; camera kept.";return;}
         cameraMode_=false;cameraDrag_.reset();cameraBack_={};
-        // Frame-local state belongs to the old image; the comment and scrub words stay.
+        forgetFrameState();
+        status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
+    }
+    // Frame-local state belongs to the old image; the comment and scrub words stay.
+    void forgetFrameState() {
         session_.invalidate();key_={};
         redactions_.clear();redactStart_.reset();redactEnd_.reset();
         pixelOwnership_.reset();opaqueReadback_.reset();sceneContext_.reset();
@@ -1888,8 +1968,33 @@ private:
         bridge_.forgetFrame();
         editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
 #endif
-        status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
     }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    // Next edit on the same pause (4.1.0 "a whole new game in this mode"): after a patch was accepted, rolled
+    // back, rejected or failed, close that LivePatch session (as Resume does, without a tick), capture the current
+    // paused frame again (it shows the accepted edits) and start a new mark + comment + Send to Agent on it.
+    bool nextEditAllowed() const {
+        return patchUsed_&&patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.busy()&&!bridge_.receiptPending()&&
+            !refreshRequested_&&!refreshShot_&&patchAction_==PatchAction::None&&!localProposal_&&clipIndex_<0&&
+            !cameraMode_&&gate_.canDraw(epoch_,authority_.paused());
+    }
+    bool nextEdit() {
+        if(!nextEditAllowed())return false;
+        if(patchSessionOpen_) {
+            if(patchSession_.close(patchBarrier())!=livepatch::Result::Ok){status_="LivePatch scope changed; recovery required.";return false;}
+            patchSessionOpen_=false;
+        }
+        applyDrawing(drawing_.clear());
+        if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable.";return false;}
+        patchUsed_=false;patchPreviewCaptured_=false;showPreview_=false;
+        forgetFrameState();
+        comment_.fill(0);
+        ++editsThisPause_;
+        status_="Next edit: mark the new frame and send it to the agent (the game stays paused).";
+        toastAt_=std::chrono::steady_clock::now();
+        return true;
+    }
+#endif
     void applyCameraView() {
         auto v=drawing_.takeView();
         if(!v||!authority_.cameraNavigate)return;
@@ -1966,6 +2071,8 @@ private:
     agent_bridge::DeviceClient bridge_;
     livepatch::Session patchSession_;
     bool patchSessionOpen_=false,patchUsed_=false,patchPreviewCaptured_=false;
+    int editsThisPause_=0;
+    bool nextEditRequested_=false;
     PatchAction patchAction_=PatchAction::None;
     std::string patchActionId_;
     std::array<char,33> pairingCode_{};
@@ -2030,6 +2137,9 @@ private:
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
     std::vector<std::array<char,markup::MaxNoteBytes+1>> noteBuf_;
     std::string status_,toastText_;
+    std::function<bool()> pauseAsync_;
+    bool pauseWaiting_=false;
+    std::chrono::steady_clock::time_point pauseWaitStarted_{};
     std::chrono::steady_clock::time_point toastAt_{};
 };
 } // namespace aiverse::client

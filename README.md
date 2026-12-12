@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img alt="Release 3.2.0" src="https://img.shields.io/badge/release-3.2.0-2ea44f">
+  <img alt="Release 4.0.0" src="https://img.shields.io/badge/release-4.0.0-2ea44f">
   <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
   <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
   <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
@@ -44,6 +44,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/overview.md">Full overview</a>
 </p>
+
+> **Using AIVERSE from another project?** Agents and people starting in an empty project: begin with [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md). It gives the first command, which rules apply and how to find a ready engine feature by intent.
 
 ---
 
@@ -340,6 +342,7 @@ Reference documents are in English. The overview, the game wizard, Unity migrati
 | [FPS](docs/fps.md) · [Large worlds](docs/large-worlds.md) | FPS module |
 | [Top-down heroes](docs/direct-control.md) · [Driving](docs/driving.md) · [City traffic](docs/traffic.md) | city games: cars, traffic lights, pedestrians, services, citizens with jobs |
 | [AGENTS.md](AGENTS.md) | rules for agents that change the engine itself |
+| [Using AIVERSE](docs/agents/using-aiverse.md) | using the engine from another project: first steps, rules, intent search |
 | [Migrating from Unity](docs/engine-import.md) | importing scenes, prefabs and assets, then porting the logic with an agent |
 
 ## 📄 License

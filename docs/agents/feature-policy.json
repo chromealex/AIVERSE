@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "quality-governor-noisy-no-gain": {"requires": ["quality-governor-absolute-materials"], "roadmap": {"system": "render", "id": "quality-governor-noisy-no-gain"}, "api_paths": []},
     "project-history-utf8-label": {"requires": [], "roadmap": {"system": "studio", "id": "project-history-utf8-label"}, "api_paths": []},
     "vivid-layers-facade": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-layers-facade"}, "api_paths": ["apps/studio-web/src/humanCreatorApi.ts", "apps/studio-native/StudioHumanCreator.h"]},
     "human-creator-plugin": {"requires": ["vivid-layers-facade", "studio-plugin-extensions"], "roadmap": {"system": "vivid", "id": "human-creator-plugin"}, "api_paths": ["apps/studio-web/src/pluginHost.ts"]},
@@ -2579,6 +2580,102 @@
       "roadmap": {
         "system": "studio",
         "id": "wizard-agent-utf8-clip"
+      },
+      "api_paths": []
+    },
+    "prisma-sun-shafts-offscreen": {
+      "requires": [],
+      "roadmap": {
+        "system": "prisma",
+        "id": "prisma-sun-shafts-offscreen"
+      },
+      "api_paths": []
+    },
+    "agent-onboarding-discovery": {
+      "requires": [],
+      "roadmap": {
+        "system": "agents",
+        "id": "agent-onboarding-discovery"
+      },
+      "api_paths": []
+    },
+    "web-walk-iteration": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-walk-iteration"
+      },
+      "api_paths": []
+    },
+    "renderbench-scene-check": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "renderbench-scene-check"
+      },
+      "api_paths": []
+    },
+    "renderbench-gi-webgl2": {
+      "requires": [],
+      "roadmap": {
+        "system": "lighting",
+        "id": "renderbench-gi-webgl2"
+      },
+      "api_paths": []
+    },
+    "prisma-bright-sun-defaults": {
+      "requires": [],
+      "roadmap": {
+        "system": "prisma",
+        "id": "prisma-bright-sun-defaults"
+      },
+      "api_paths": []
+    },
+    "walk-bodycam-bar": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "walk-bodycam-bar"
+      },
+      "api_paths": []
+    },
+    "web-walk-starter": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-walk-starter"
+      },
+      "api_paths": []
+    },
+    "walk-regression-poses": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "walk-regression-poses"
+      },
+      "api_paths": []
+    },
+    "web-walk-stats-textures": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-walk-stats-textures"
+      },
+      "api_paths": []
+    },
+    "web-texture-budget-shared": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-texture-budget-shared"
+      },
+      "api_paths": []
+    },
+    "skill-search-gameplay": {
+      "requires": [],
+      "roadmap": {
+        "system": "agents",
+        "id": "skill-search-gameplay"
       },
       "api_paths": []
     }

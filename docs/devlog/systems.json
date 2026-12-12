@@ -403,6 +403,16 @@
           "text": "Толщина упавшего ствола зависит от остатка древесины. Видимая модель следует за физическим телом именно этого падения.",
           "textEn": "A fallen trunk narrows as its remaining wood decreases. Its visible model follows the physics body for that specific fall.",
           "date": "2026-11-25"
+        },
+        {
+          "id": "caverns-gpu-mobile",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "GPU-пещеры на мобильных GPU (Adreno), релиз 4.1.0",
+          "titleEn": "GPU caves on mobile GPUs (Adreno), release 4.1.0",
+          "text": "На Adreno 610 сетка и треугольники пещер пока строятся на CPU: длинные вычислительные проходы упираются в сторожевой таймер GPU. Новые ядра считают каждую вершину ребра в своём потоке, удешевляют расчёт плотности и дают меш, бит в бит совпадающий с CPU.",
+          "textEn": "On Adreno 610 the cave grid and triangles are still built on the CPU: long compute dispatches hit the GPU watchdog. New kernels compute each edge vertex in its own thread, make the density cheaper and give a mesh bit-identical to the CPU."
         }
       ],
       "taglineEn": "Procedural terrain and nature",
@@ -1537,7 +1547,7 @@
           "titleEn": "Human Creator as a Studio plugin",
           "text": "Редактор персонажей ставится из каталога как доверенный плагин и заменяет встроенные окна; рантайм VIVID и MCP остаются в движке.",
           "textEn": "Human Creator installs from the catalog as a trusted plugin and replaces the built-in windows; the VIVID runtime and MCP stay in the engine.",
-          "target": null
+          "target": "4.1.0"
         }
       ],
       "taglineEn": "Digital humans",
@@ -1691,6 +1701,16 @@
           "id": "reflection-probes",
           "text": "Снимок комнаты добавляет в отражение объекты за пределами кадра. При смене освещения его можно обновить. Эффект проверен на Metal, а также с программным рендерингом OpenGL ES и Vulkan.",
           "textEn": "A room capture adds off-screen objects to reflections. Refresh it after lighting changes. Verified on Metal and with software rendering on OpenGL ES and Vulkan."
+        },
+        {
+          "id": "renderbench-gi-webgl2",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Динамический GI на WebGL2: прогресс, лимит проб, множитель",
+          "titleEn": "Dynamic GI on WebGL2: progress, probe cap, indirect multiplier",
+          "text": "CPU-GI пишет прогресс сходимости каждые 10 %, лимит проб за кадр задаётся в рецепте и по умолчанию растёт с сеткой, showWhileConverging показывает GI до сходимости, indirectIntensity масштабирует отражённый свет без изменения прямого солнца.",
+          "textEn": "CPU GI logs convergence progress every 10 %, the per-frame probe cap is a recipe key whose default grows with the grid, showWhileConverging presents GI before convergence, and indirectIntensity scales bounce light without changing the direct sun."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -1900,6 +1920,26 @@
           "titleEn": "Night sky: stars, Milky Way and a phased moon",
           "text": "На Linux проверены звёзды, полоса Млечного Пути и фазы Луны. Остаются проверка на других GPU и настройка в Studio.",
           "textEn": "Stars, the Milky Way and lunar phases have been checked on Linux. Other GPUs and Studio controls remain open."
+        },
+        {
+          "id": "prisma-sun-shafts-offscreen",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.0.0",
+          "title": "Лучи солнца без ступенек при солнце за кадром",
+          "titleEn": "Sun shafts without steps when the sun is off screen",
+          "text": "sunShafts: каждый пиксель начинает радиальный путь со своей доли шага, поэтому вместо копий яркой маски остаётся мелкий шум. Лучи гаснут, когда солнце уходит далеко в сторону от кадра (issue #477).",
+          "textEn": "sunShafts: each pixel starts the radial path at its own fraction of a step, so copies of a bright mask become fine noise; the shafts fade when the sun moves far to the side of the frame (issue #477)."
+        },
+        {
+          "id": "prisma-bright-sun-defaults",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Яркое солнце: autoScale линзы и подсказки для бликов",
+          "titleEn": "Bright sun: lens autoScale and flare hints",
+          "text": "lensDistortion autoScale подбирает минимальный зум без чёрных углов; проверка рецепта предупреждает о пороге lensFlare в HDR, гайд даёт стартовые значения бликов, автоэкспозиции у окон и баланса отражённого света.",
+          "textEn": "lensDistortion autoScale picks the smallest zoom without black corners; the recipe check warns about the lensFlare threshold in HDR, and a guide gives starting values for flares, auto exposure next to windows and bounce balance."
         },
         {
           "status": "in-progress",
@@ -2238,7 +2278,7 @@
         {
           "id": "motion-director",
           "status": "in-progress",
-          "target": null,
+          "target": "4.1.0",
           "title": "Управляемая анимация: таймлайн, целевые точки, траектории",
           "titleEn": "Guided animation: timeline, target points, root paths",
           "text": "Редактор движений для релиза 4.1.0: дорожки таймлайна, целевые точки для рук и ног, сплайн-траектория корня, ключевые позы, ретаргет на скелет проекта и интерфейс провайдера движения, к которому позже подключится генеративная модель. Готовы документ последовательности и траектория с параметризацией по длине дуги.",
@@ -2572,7 +2612,7 @@
           "id": "nav-unit-paths-scheduler",
           "status": "done",
           "date": "2026-12-12",
-          "target": "4.1.0",
+          "target": "4.0.0",
           "title": "Пути юнитов через планировщик запросов",
           "titleEn": "Unit paths through the request scheduler",
           "text": "Опция проекта movement.pathRequests: \"async\": поиски путей юнитов идут через очередь NAV с бюджетом на такт и приоритетами; сохранения и реплеи точные. По умолчанию поведение прежнее.",
@@ -2600,7 +2640,7 @@
           "id": "nav-planet-polish",
           "status": "done",
           "date": "2026-12-12",
-          "target": "4.1.0",
+          "target": "4.0.0",
           "title": "Планетная навигация: уровни детализации и плавные маршруты",
           "titleEn": "Planet navigation: levels of detail and smooth routes",
           "text": "Поиск по грубому уровню сферы с уточнением на мелком, обновление только изменённых кластеров, плавное движение по дугам большого круга с поворотами, всё с двойниками на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
@@ -3068,7 +3108,7 @@
           "id": "fixed-point-float-engine",
           "status": "planned",
           "date": null,
-          "target": null,
+          "target": "4.1.0",
           "title": "Весь движок во float-режиме",
           "titleEn": "The whole engine in float mode",
           "text": "Все системы движка, включая навигацию и пространственные структуры, собираются и проходят тесты во float-режиме. Битовые эталоны проверяются только в детерминированном режиме.",
@@ -3076,9 +3116,9 @@
         },
         {
           "id": "spatium-spherical",
-          "status": "planned",
-          "date": null,
-          "target": null,
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.0.0",
           "title": "SPATIUM: сферические структуры и икосфера",
           "titleEn": "SPATIUM: spherical structures and icosphere",
           "text": "Пространственные структуры на сфере, включая разбиение на икосфере, для запросов по поверхности планет; у каждой будет версия для видеокарты.",
@@ -4288,7 +4328,7 @@
           "id": "project-history-utf8-label",
           "status": "done",
           "date": "2026-12-12",
-          "target": "4.1.0",
+          "target": "4.0.0",
           "title": "Подписи истории проекта обрезаются по целым символам UTF-8",
           "titleEn": "Project history labels are cut at whole UTF-8 characters",
           "text": "Подписи истории проекта обрезаются по целым символам UTF-8.",
@@ -4366,7 +4406,7 @@
         },
         {
           "id": "markup-change-everything",
-          "status": "planned",
+          "status": "done",
           "target": null,
           "title": "MARKUP: на паузе меняется абсолютно всё, вплоть до новой игры (4.1.0)",
           "titleEn": "MARKUP: on pause everything can change, up to a whole new game (4.1.0)",
@@ -4376,7 +4416,7 @@
         },
         {
           "id": "markup-lua-to-cpp",
-          "status": "planned",
+          "status": "done",
           "target": null,
           "title": "MARKUP: правка логики в Lua сама переносится в C++ (4.1.0)",
           "titleEn": "MARKUP: a Lua logic edit is carried over to C++ (4.1.0)",
@@ -4386,7 +4426,7 @@
         },
         {
           "id": "markup-multiplayer-pause",
-          "status": "planned",
+          "status": "done",
           "target": null,
           "title": "MARKUP в сетевой игре: пауза у всех игроков (4.1.0)",
           "titleEn": "MARKUP in multiplayer: everyone pauses (4.1.0)",
@@ -4397,7 +4437,7 @@
         {
           "id": "livepatch-lua-twins",
           "status": "in-progress",
-          "target": null,
+          "target": "4.1.0",
           "title": "LivePatch: Lua-близнецы C++-модулей для правки логики на телефоне",
           "titleEn": "LivePatch: Lua twins of C++ modules to change logic on a phone",
           "text": "У каждого C++-модуля игры может быть Lua-близнец с той же логикой. На Android, iOS и в вебе, где код не загружается, правка логики применяется на паузе через близнеца с предпросмотром, принятием и откатом, а та же правка уходит в C++ для следующей сборки. Тест сверяет близнеца с C++ на каждом тике, чтобы копии не расходились.",
@@ -4427,7 +4467,7 @@
         {
           "id": "livepatch-web-wasm",
           "status": "in-progress",
-          "target": null,
+          "target": "4.1.0",
           "title": "LivePatch: правки логики в веб-сборке через WebAssembly",
           "titleEn": "LivePatch: logic edits in web builds through WebAssembly",
           "text": "Подключение обновлённого кода в веб-сборке как модуля WebAssembly. Пока решено использовать в браузере тот же путь, что на телефонах: пересборка и продолжение с того же тика. Замер подключаемых модулей WebAssembly ещё впереди.",
@@ -4930,7 +4970,7 @@
           "id": "wizard-agent-utf8-clip",
           "status": "done",
           "date": "2026-12-12",
-          "target": "4.1.0",
+          "target": "4.0.0",
           "title": "Строки агента мастера обрезаются по целым символам UTF-8",
           "titleEn": "Wizard agent lines are cut at whole UTF-8 characters",
           "text": "Строки агента мастера обрезаются по целым символам UTF-8.",
@@ -4942,16 +4982,99 @@
           "titleEn": "Forma model import",
           "text": "Перенос деталей и материалов из Forma в редактируемый документ модели.",
           "textEn": "Import Forma parts and materials into an editable model document.",
-          "id": "forma-modeling"
+          "id": "forma-modeling",
+          "target": "4.1.0"
         },
         {
           "id": "modeling-library",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Библиотека моделирования: от простых предметов до сложных объектов",
           "titleEn": "Modeling library: from simple props to complex objects",
-          "text": "Ядро моделирования переезжает в слой библиотек (AIVERSE::lib_modeling) и растёт по этапам M0–M8: SDF-объёмы с гладкими булевыми операциями и GPU-двойниками, операции над сеткой, процедурный граф и библиотека деталей с сокетами, UV, материалы и LOD, правка моделей на паузе через LivePatch, гизмо и граф в Studio, генерация по описанию агентом и коллизии для физики.",
-          "textEn": "The modeling core moves into the libraries layer (AIVERSE::lib_modeling) and grows in stages M0–M8: SDF volumes with smooth booleans and GPU twins, mesh operations, a procedural graph and a part library with sockets, UVs, materials and LODs, live model edits on pause through LivePatch, gizmos and a graph in Studio, agent generation from a description and collision shapes for physics."
+          "text": "Ядро моделирования переехало в слой библиотек (AIVERSE::lib_modeling): SDF-объёмы с гладкими булевыми операциями и GPU-двойниками, операции над сеткой, параметрические детали и узоры, развёртка UV, пресеты материалов и LOD, Lua-скрипты моделей и правка на паузе через LivePatch, рабочая панель в Studio с выбором грани и гизмо, модели по описанию с проверкой размеров и коллизии и заготовки разрушений для физики.",
+          "textEn": "The modeling core moved into the libraries layer (AIVERSE::lib_modeling): SDF volumes with smooth booleans and GPU twins, mesh operations, parametric parts and patterns, UV unwrap, material presets and LODs, Lua model scripts and live edits on pause through LivePatch, a Studio workbench with face picking and gizmos, models from a description with size checks, and collision shapes and pre-fractured pieces for physics."
+        },
+        {
+          "id": "modeling-curves",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: кривые, лофт и протяжка по сплайну",
+          "titleEn": "Modeling: curves, loft and spline sweeps",
+          "text": "Сплайны в документе модели, протяжка профиля по кривой, лофт между сечениями и тело вращения по кривой.",
+          "textEn": "Splines in the model document, profile sweeps along a curve, lofts between sections and lathes from a curve."
+        },
+        {
+          "id": "modeling-edges",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: фаски, скругления, симметрия и привязки",
+          "titleEn": "Modeling: bevels, fillets, symmetry and snapping",
+          "text": "Фаски и скругления выбранных рёбер, симметричное редактирование и привязки к сетке, граням и деталям.",
+          "textEn": "Bevels and fillets on selected edges, symmetric editing and snapping to a grid, faces and parts."
+        },
+        {
+          "id": "modeling-bake",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: запекание нормалей, AO и износа",
+          "titleEn": "Modeling: baking normals, AO and wear",
+          "text": "Запекание карт нормалей и AO с детальной модели на упрощённую, маски износа и грязи по кривизне.",
+          "textEn": "Normal and AO maps baked from a detailed model onto a simplified one, wear and dirt masks from curvature."
+        },
+        {
+          "id": "modeling-joints",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: подвижные части и шарниры",
+          "titleEn": "Modeling: moving parts and joints",
+          "text": "Шарниры и оси между деталями модели, их использование в анимации и физике.",
+          "textEn": "Hinges and axes between model parts, used by animation and physics."
+        },
+        {
+          "id": "modeling-generators",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: генераторы и варианты по seed",
+          "titleEn": "Modeling: generators and seeded variants",
+          "text": "Генераторы зданий и комнат, лестниц, заборов, растительности и камней с вариантами по seed.",
+          "textEn": "Generators for buildings and rooms, stairs, fences, plants and rocks with seeded variants."
+        },
+        {
+          "id": "modeling-sculpt",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: скульптинг кистями в Studio",
+          "titleEn": "Modeling: brush sculpting in Studio",
+          "text": "Кисти скульптинга по модели в Studio через InputFlow.",
+          "textEn": "Sculpting brushes on a model in Studio through InputFlow."
+        },
+        {
+          "id": "modeling-from-image",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: модель по картинке или скетчу",
+          "titleEn": "Modeling: models from an image or sketch",
+          "text": "Модель по фотографии, рисунку или скетчу: силуэты, пропорции и детали.",
+          "textEn": "A model from a photo, drawing or sketch: silhouettes, proportions and parts."
+        },
+        {
+          "id": "modeling-text-logos",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: объёмный текст и логотипы",
+          "titleEn": "Modeling: 3D text and logos",
+          "text": "Объёмный текст из шрифта и логотипы из SVG.",
+          "textEn": "3D text from a font and logos from SVG."
+        },
+        {
+          "id": "modeling-packages",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Моделирование: экспорт наборами в AIVERSE-PACKAGES",
+          "titleEn": "Modeling: exporting sets to AIVERSE-PACKAGES",
+          "text": "Экспорт моделей наборами в пакеты AIVERSE-PACKAGES.",
+          "textEn": "Exporting models as sets into AIVERSE-PACKAGES packages."
         }
       ],
       "enablesEn": [
@@ -5044,6 +5167,26 @@
           "titleEn": "Agent reaches ready engine features",
           "text": "Поиск по каталогу скиллов больше не учитывает служебные слова (по, не, можно, of, add) ни в алиасах, ни в запросе. Задание агента мастера велит сначала проверить rules_schema и настроить готовый блок данных, а Lua писать только если его нет (#443).",
           "textEn": "Skill catalog search ignores function words (по, не, можно, of, add) in aliases and queries. The wizard agent task tells the agent to check rules_schema and configure a ready data block before writing Lua (#443)."
+        },
+        {
+          "id": "agent-onboarding-discovery",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.0.0",
+          "title": "Агенты из других проектов находят правила и готовые фичи",
+          "titleEn": "Agents from other projects find the rules and ready features",
+          "text": "Страница docs/agents/using-aiverse.md и шаблон правил для проекта, проверка consumer_check.py; глоссарий намерений (тени под предметами, затенение углов, мокрый пол, золотой час, HDR в браузере...) в поиске скиллов, catalog.py intent и MCP skill_intent / skill_search / skill_read; сравнение теней, контактных теней и AO с таблицей WebGL2 в скилле PRISMA; гайд по стенам вблизи (#443, #479, #482, #483).",
+          "textEn": "docs/agents/using-aiverse.md and a project rules template, consumer_check.py; an intent glossary (contact shadows, darken corners, wet floor, golden hour, HDR in browser...) in skill search, catalog.py intent and MCP skill_intent / skill_search / skill_read; sun shadows vs contact shadows vs AO with a WebGL2 table in the PRISMA skill; a close-up wall guide (#443, #479, #482, #483)."
+        },
+        {
+          "id": "skill-search-gameplay",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Поиск навыков по словам игрока для геймплея",
+          "titleEn": "Skill search for gameplay wordings",
+          "text": "Глоссарий намерений покрывает геймплей: сохранения, лут, инвентарь и крафт, строительство, боты, магазин, боссы, лидерборды, квесты, звук. Поиск учитывает слова из названия навыка и при равенстве ставит выше совпадение по большему числу слов; plan по свободному тексту больше не строит план для того, чего нет. Мастер «Сделать игру» предупреждает, когда шаблон не подходит к описанию, а правило агента уточняет, кем управляют боссы encounters.",
+          "textEn": "The intent glossary covers gameplay: saves, loot, inventory and crafting, construction, bots, shop, bosses, leaderboards, quests, sound. Search counts words inside skill ids and breaks ties by the number of matched words; plan from free text no longer plans features the engine lacks. The Make a game wizard warns when no template fits the idea, and the agent rule says whom encounters bosses steer."
         }
       ]
     },
@@ -5062,7 +5205,7 @@
         {
           "id": "forma-modeling",
           "status": "in-progress",
-          "target": null,
+          "target": "4.1.0",
           "title": "Импорт сцен Forma в редактируемые модели",
           "titleEn": "Importing Forma scenes as editable models",
           "text": "Сцены Forma открываются в рабочем пространстве моделирования Studio как именованные части с PBR-материалами, повторный импорт сохраняет ручные правки, модель экспортируется в GLB. В игре новой зависимости нет. Проверено на Mac; общий тестовый прогон перед слиянием ещё впереди.",
@@ -5221,11 +5364,20 @@
           "id": "ci-main-stable",
           "status": "in-progress",
           "date": "2026-12-12",
-          "target": null,
+          "target": "4.1.0",
           "title": "Стабильный CI на main и свой macOS-раннер",
           "titleEn": "Stable CI on main and an own macOS runner",
           "text": "Прогоны CI на main больше не отменяют друг друга: идёт один прогон и ждёт самый свежий. PR только с документацией не запускают сборку, кеш компилятора ускоряет повторные сборки, macOS-джобы для main идут на собственном раннере.",
           "textEn": "CI runs on main no longer cancel each other: one run proceeds and the newest push waits. Documentation-only PRs skip the build, a compiler cache speeds up repeat builds, and macOS jobs for main run on an own runner."
+        },
+        {
+          "id": "build-size",
+          "status": "in-progress",
+          "target": "4.1.0",
+          "title": "Меньший размер собранных игр",
+          "titleEn": "Smaller shipped games",
+          "text": "Для релиза 4.1.0 Release-сборки на всех платформах становятся меньше: линкер выбрасывает недостижимый код, таблица символов срезается, шейдеры Metal не попадают в сборки для Android, Windows и Linux, APK для Android содержит только arm64, а текстуры огня PHYSIS попадают в пак только проектам с блоком physis. Дальше: автоотбор модулей движка по умолчанию, сжатые копии для веба и шейдеры только нужного бэкенда.",
+          "textEn": "For release 4.1.0 Release builds get smaller on every platform: the linker drops unreached code, the symbol table is stripped, Metal shaders stay out of Android, Windows and Linux builds, the Android APK carries arm64 only, and the PHYSIS fire textures go into the pack only for projects with a physis block. Next: automatic engine module selection by default, compressed copies for the web and shaders of the active backend only."
         },
         {
           "id": "gamecore-view-modules",
@@ -5250,7 +5402,7 @@
         {
           "id": "protected-build",
           "status": "in-progress",
-          "target": null,
+          "target": "4.1.0",
           "date": "2026-12-11",
           "title": "Защищённая сборка",
           "titleEn": "Protected build",
@@ -5798,11 +5950,20 @@
         {
           "id": "studio-plugin-extensions",
           "status": "in-progress",
-          "target": null,
+          "target": "4.1.0",
           "title": "Плагины, которые расширяют Studio",
           "titleEn": "Plugins that extend Studio",
           "text": "Плагины устанавливаются в Studio и добавляют окна, пункты меню, команды и разделы во встроенные окна, а также меняют или скрывают встроенные пункты. Плагины с полным доступом ставятся только из каталога или в режиме разработчика, остальные работают в песочнице.",
           "textEn": "Plugins install into Studio and add windows, menu items, commands and sections in built-in windows, and change or hide built-in items. Plugins with full access install only from the catalog or in developer mode; the rest run in a sandbox."
+        },
+        {
+          "id": "asset-packs",
+          "status": "planned",
+          "target": "4.1.0",
+          "title": "Наборы ассетов в каталоге: персонажи VIVID и сцены",
+          "titleEn": "Asset packs in the catalog: VIVID characters and scenes",
+          "text": "Каталог AIVERSE-PACKAGES получает готовые наборы без кода: персонажи VIVID, гардероб и сцены. Набор ставится в проект только для чтения, правка создаёт локальную копию; в Studio это вкладка «Наборы» рядом с плагинами.",
+          "textEn": "The AIVERSE-PACKAGES catalog gets ready-made packs without code: VIVID characters, wardrobe and scenes. A pack installs into the project read-only and editing makes a local copy; in Studio it is a Packs tab next to plugins."
         },
         {
           "id": "studio-plugin-registry",
@@ -5906,6 +6067,15 @@
           "textEn": "Hospital SDK code, panels and scenarios live in the separate AIVERSE-SDK-Hospital repository and plug into Studio as a plugin that depends on the Medical SDK. Version 0.2.0 with a hospital preview window on Studio's native preview sessions is in the plugin catalog (macOS)."
         },
         {
+          "id": "simulation-sdk-plugin",
+          "status": "in-progress",
+          "target": "4.1.0",
+          "title": "Simulation SDK как плагин Studio",
+          "titleEn": "Simulation SDK as a Studio plugin",
+          "text": "Решатель процессов AIVERSE собран в WebAssembly и работает в изолированной панели Studio; операции simulation_sdk_run, simulation_sdk_compare и simulation_sdk_examples доступны агентам. Плагин ставится из каталога как переносимый ZIP.",
+          "textEn": "The AIVERSE process solver is built to WebAssembly and runs in a sandboxed Studio panel; the simulation_sdk_run, simulation_sdk_compare and simulation_sdk_examples ops are available to agents. The plugin installs from the catalog as a portable ZIP."
+        },
+        {
           "id": "studio-plugin-manager",
           "status": "done",
           "title": "Менеджер плагинов Studio и каталог на сайте",
@@ -5928,7 +6098,8 @@
         },
         {
           "id": "engine-release-400",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-12",
           "title": "Версия 4.0.0 в системе сборки",
           "titleEn": "Version 4.0.0 in the build system"
         },
@@ -6115,12 +6286,82 @@
         {
           "id": "web-shader-warmup-default-all",
           "status": "done",
-          "target": "4.1.0",
+          "target": "4.0.0",
           "title": "Web: по умолчанию все шейдеры линкуются на экране загрузки",
           "titleEn": "Web: all shaders link on the loading screen by default",
           "text": "Режим after-first-frame недолго был умолчанием для 4.1.0, но замеры на Nord 2 (issue #427) показали: карта видна на 2,8 с раньше, зато следующие 3,3 с идёт на 2–3 FPS, а плавной становится тогда же, что и с all. Умолчание снова all; after-first-frame остаётся настройкой проекта shaderWarmup.",
           "textEn": "after-first-frame was briefly the 4.1.0 default, but Nord 2 measurements (issue #427) showed the map 2.8 s sooner followed by 3.3 s at 2-3 FPS, smooth at about the same time as all. The default is all again; after-first-frame stays a project shaderWarmup setting.",
           "date": "2026-12-12"
+        },
+        {
+          "id": "web-walk-iteration",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.0.0",
+          "title": "Веб-итерации walk-сцен: URL-параметры, снимки, предупреждения",
+          "titleEn": "Web walk iteration: URL parameters, stills, warnings",
+          "text": "Одна версия Emscripten с ранней проверкой, контент сцены как зависимость линковки, URL-параметры start/tier/profile/capture, ключи walk.graphicsTier, webProfile и autoExposureEnabled, предупреждения о проигнорированных настройках рецепта и снимок с фиксированной точки.",
+          "textEn": "One Emscripten version checked at configure time, scene content as a link dependency, start/tier/profile/capture URL parameters, walk.graphicsTier, webProfile and autoExposureEnabled recipe keys, warnings for ignored recipe settings and fixed-view stills."
+        },
+        {
+          "id": "renderbench-scene-check",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Справочник scene.json и офлайн-проверка рецепта",
+          "titleEn": "scene.json reference and offline recipe check",
+          "text": "aiverse_scene_check сообщает все ошибки рецепта renderbench за один проход теми же диапазонами, что и движок (PRISMA, physicalSky и interiorVolumes проверяют их собственные парсеры), подсказывает опечатки в ключах; справочник ключей генерируется из той же таблицы, renderbench печатает тот же список при загрузке.",
+          "textEn": "aiverse_scene_check reports every renderbench recipe problem in one pass with the engine's own ranges (PRISMA, physicalSky and interiorVolumes use their own parsers) and suggests the intended key for typos; the key reference is generated from the same table, and renderbench prints the same list at load."
+        },
+        {
+          "id": "walk-bodycam-bar",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Walk: body-cam и настраиваемая панель",
+          "titleEn": "Walk: body cam and configurable control bar",
+          "text": "walk.bodyCam даёт движение носимой камеры (шаг, покачивание, крен, приземление, дыхание), panel/help/crosshair настраиваются из рецепта, ?still и снимки остаются неподвижными.",
+          "textEn": "walk.bodyCam adds worn-camera motion (footfalls, sway, roll, landing, breathing), the control bar, help text and crosshair are recipe keys, and ?still and stills stay steady."
+        },
+        {
+          "id": "web-walk-starter",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Шаблон внешнего веб-проекта и статический хостинг",
+          "titleEn": "External web project template and static hosting",
+          "text": "Пример examples/web-walk-project: движок как подмодуль, проверка consumer_check, пресет web-walk, сцена и сборка в браузере. tools/web/stage_static.py готовит сборку для GitHub Pages и любого статического хостинга: изоляция через service worker, загрузка данных частями с проверкой целостности. tools/web/serve.py — локальный сервер с нужными заголовками.",
+          "textEn": "Example examples/web-walk-project: engine as a submodule, consumer_check, the web-walk preset, a scene and a browser build. tools/web/stage_static.py stages the build for GitHub Pages and any static host: isolation through a service worker, data loaded in integrity-checked parts. tools/web/serve.py is a local server with the right headers."
+        },
+        {
+          "id": "walk-regression-poses",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Регрессионные снимки веб-прогулки и устаревшая геометрия",
+          "titleEn": "Web walk regression captures and stale geometry",
+          "text": "Именованные позы walk.poses и ?start=имя; tools/web/walk_regress.mjs снимает позы в браузере до и после правки и сравнивает картинку (PSNR, доля изменённых пикселей) и темп кадров p50/p95. Отчёт прогона доступен странице как window.aiverseReport. Кэш запечённого света учитывает всё содержимое файлов геометрии: перестановка вершин без изменения размера запекает свет заново, а консоль и отчёт называют изменённые файлы. Таблица неполадок освещения для веба.",
+          "textEn": "Named poses walk.poses and ?start=name; tools/web/walk_regress.mjs captures the poses in the browser before and after an edit and compares images (PSNR, changed pixels) and frame pacing p50/p95. The run report reaches the page as window.aiverseReport. The baked light cache covers the whole content of geometry files: a same-size vertex reorder bakes again, and the console and report name the changed files. Web lighting troubleshooting table."
+        },
+        {
+          "id": "web-walk-stats-textures",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Оверлей производительности, бюджет текстур и проверка запуска в браузере",
+          "titleEn": "Performance overlay, texture budget and browser startup check",
+          "text": "?stats в веб-прогулке показывает темп кадров p50/p95, CPU-секции кадра и время GPU по проходам там, где устройство его даёт (на WebGL2 оверлей честно пишет, что нет). Бюджет памяти текстур (?texture-mib=, textureBudgetMiB) уменьшает крупные текстуры до первой загрузки и пишет в отчёт исходный и итоговый размер. tools/web/smoke.mjs проверяет холодный и повторный запуск в браузере и для известных сбоев (кучи Emscripten, изоляция, MIME wasm, шейдеры) сразу предлагает исправление.",
+          "textEn": "?stats in the web walk shows frame pacing p50/p95, the CPU sections of the frame and GPU time per pass where the device has it (on WebGL2 the overlay says it is unavailable). A texture memory budget (?texture-mib=, textureBudgetMiB) reduces large textures before the first upload and reports source and resident sizes. tools/web/smoke.mjs checks a cold and a repeat browser start and gives the fix for known failures (Emscripten heap views, isolation, wasm MIME type, shaders)."
+        },
+        {
+          "id": "web-texture-budget-shared",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Общий бюджет текстур и автоопределение памяти в браузере",
+          "titleEn": "Shared texture budget and browser memory detection",
+          "text": "Один бюджет памяти текстур на основную, дополнительные и подгружаемые модели; каждая модель уменьшается до первой загрузки, ничего уже загруженного не подменяется. Без явного бюджета веб-сборка берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB. Отчёт textureBudget показывает источник и размеры по моделям.",
+          "textEn": "One texture memory budget for the main, additional and streamed models; each model is reduced before its first upload and nothing already resident is replaced. Without an explicit budget the web build derives one from navigator.deviceMemory: up to 2 GiB 128 MiB, up to 4 GiB 256 MiB. The textureBudget report shows the source and per-model sizes."
         }
       ]
     },
@@ -6249,6 +6490,16 @@
           "titleEn": "The quality governor steps down on a device that is slow from its first frame and manages the material tier",
           "text": "Кадр медленнее 30 fps (длиннее 36,7 мс) считается медленным на любом устройстве (ровные 30 fps не трогаются), уровень материалов вошёл в ступени после верхних уровней теней и света. Issue #312.",
           "textEn": "A frame slower than 30 fps (over 36.7 ms) counts as slow on any device (a steady 30 fps cap is left alone), and the material tier (also the terrain shader tier) joined the ladder after the top shadow and light tiers. Issue #312."
+        },
+        {
+          "id": "quality-governor-noisy-no-gain",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.0.0",
+          "title": "Регулятор качества возвращает бесполезно сниженные уровни и на телефоне с квантованными кадрами",
+          "titleEn": "The quality governor gives back useless steps on a phone with quantized frames too",
+          "text": "На телефоне 90 Гц кадры идут по 22 и 33 мс, и среднее окна в 2 с прыгает примерно на 5 %. Правило #319 (вернуть лестницу, если она ничего не дала за 70 с) почти никогда не срабатывало: каждое отдельное окно сбрасывало ожидание. Теперь решает среднее за 70 с, а промах по минимуму, явный выигрыш или смена нагрузки учитываются только после трёх окон подряд.",
+          "textEn": "On a 90 Hz phone frames come at 22 and 33 ms, so the 2 s window mean moves by about 5%. The #319 rule (give the ladder back when 70 s at the floor gained nothing) almost never fired: single windows restarted the wait. The 70 s mean now decides, and a missed minimum, a clear gain or a workload change counts only after three windows in a row."
         },
         {
           "id": "gles-light-grid-out-of-programs",
@@ -6952,9 +7203,9 @@
         },
         {
           "id": "lua-mobile-twins",
-          "status": "planned",
-          "date": null,
-          "target": null,
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.0.0",
           "title": "Lua-версия игровой логики для мобильных",
           "titleEn": "Lua version of game logic for mobile",
           "text": "У игровой логики на C++ появится равноценный двойник на Lua, чтобы её можно было менять на телефонах без пересборки.",

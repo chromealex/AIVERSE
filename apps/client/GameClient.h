@@ -58,6 +58,7 @@
 #include "engine/livepatch/ObjectPatch.h"
 #include "engine/livepatch/StudioObjectAuthority.h"
 #include "engine/livepatch/LogicPatch.h"
+#include "engine/livepatch/TypesPatch.h"
 #include "engine/livepatch/Relaunch.h"
 #include "engine/game/LiveRules.h"
 #include "engine/livepatch/AssetPatch.h"
@@ -240,6 +241,16 @@ public:
     bool hostCanDebug() const;
     bool hostPaused() const;
     bool hostCanStep() const;
+    // MARKUP's pause authority (docs/markup.md "Multiplayer"): the local pause in single player; in a network
+    // match the whole match pauses for every player at one tick (Msg::MarkupPause), only the pausing client
+    // resumes it. markupPaused() is true once this client stopped at that tick.
+    bool markupCanControl() const;
+    bool markupPaused() const;
+    bool setMarkupPaused(bool paused);
+    bool markupPauseAsync() const { return netMatch_; }
+    // While MARKUP owns the frame the game frame does not run: keep the network session alive (pings,
+    // the pause / resume messages, other players' notices). The sim stays at the stop tick.
+    void markupNetKeepAlive() { if (netMatch_ && net_) { bool advanced = false; updateNet(0, advanced); } }
     size_t hostMapIndex() const{return mapIndex_;}
 #if !defined(NDEBUG)
     // Debug-only, one-shot presentation frame under the existing local pause.
@@ -342,6 +353,10 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaGraph(const livepatch::PrismaGraphCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaStack(const livepatch::PrismaStackCandidate&);
+    // Stage 46: new types on a paused frame. Reopens the match at the same tick with `rules` (save-state path).
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTypes(const livepatch::TypesCandidate&,std::string* why);
+    bool reopenPausedWithRules(const Json& rules,const MatchFile& paused,std::string* why);
+    bool livePatchTypesActive_=false;
     bool markupContextRequested_=false;
     std::uint64_t markupContextEpoch_=0,markupOpaqueOnlyEpoch_=0;
     markup::OpaqueMetadataReadback::Ptr markupOpaqueCapture_;
@@ -728,6 +743,10 @@ private:
     std::vector<std::string> chat_;
     uint64_t netKey_ = 0;
     bool netMatch_ = false, prevSpectator_ = false;
+    bool markupNetMatch() const;
+    void netPauseChanged(bool paused, const std::string& text);
+    bool markupWantsNetPause_ = false;                // MARKUP on this client asked for the match pause
+    size_t netPauseNotice_ = SIZE_MAX;                // the on-screen pause notice, kept until the match resumes
 
     Screen screen_ = Screen::Menu;
     // Before sim_: outlives the simulation whose GameCore holds buffers on its compute device.
