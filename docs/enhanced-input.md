@@ -564,8 +564,18 @@ xr.focusLost();                     // headset off / XR focus lost: Canceled for
 - Rig (stage X3, `engine/xr/XrRig.h`): ECS `XrRig` + `Transform` moves only through validated `XrRigCommand`s;
   `XrRigDriver` turns `Move`/`Turn` into commands, keeps head and hand poses in rig space, recenters and reports
   a comfort vignette.
+- Grab and throw (stage X4, `engine/xr/XrGrab.h`): `XrGrabbable` entities are held through validated
+  `XrGrabCommand`s; `XrGrabDriver` turns GrabLeft/GrabRight into commands and estimates throw velocity; physics
+  follows the held target by velocity (`driveHeldBodies`) and launches throws (`applyXrThrows`).
+- Teleport (stage X5, `engine/xr/XrTeleport.h`): `XrTeleportDriver` reads TeleportAim, draws a ballistic arc
+  checked for slope, range and an optional navigation snap, fades out and emits an `XrTeleportCommand` that
+  `applyXrTeleportCommands()` validates in the tick (range, cooldown, server check).
+- In-world UI (stage X6, `engine/xr/XrWorldUi.h`): `XrWorldPanel` entities; `XrWorldUiDriver` points with the aim
+  ray (UiSelectLeft/UiSelectRight in the XR.UI context, active only while pointing at a panel) or pokes with the
+  fingertip, and emits ordinary pointer events for the panel's `UiLayer`.
 - Not yet (next stages, see the 4.2.0 roadmap item `xr-ar` and `docs/agents/xr.md`): Android OpenXR host, WebXR
-  input sources, grab/throw, teleport, in-world UI and AR.
+  input sources, drawing in-world panels and native AR backends (the AR core with recorded sessions is in
+  `engine/xr/ArSession.h`, stage X7).
 
 ## Canonical InputFlow native API
 
