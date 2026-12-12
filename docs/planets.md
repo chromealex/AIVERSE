@@ -90,8 +90,7 @@ Face order and basis (cubemap convention). A face point is `n + u * s' + v * t'`
   loaders average duplicates defensively; tools must write them equal.
 - Per-face gameplay layers use the flat-map characters (`rows`, `levels`, fields, ...) per face.
 - Neighbours across a face edge follow from the basis above (helper functions live in the sim; the view and
-  the generator use the same code, `engine/game/Sphere.h`, owned by agent-planet-sim — until it lands,
-  agents implement against this table).
+  the generator use the same code, `engine/spatial/CubeSphere.h` (SPATIUM, namespace `aiverse::spatial`)).
 - Map objects/players on a planet: `"at": {"body": "terra", "face": 2, "x": 10.5, "y": 7}` (cell coordinates).
 
 ## 3. Simulation model (agent-planet-sim) — implemented
@@ -163,7 +162,7 @@ Face order and basis (cubemap convention). A face point is `n + u * s' + v * t'`
 | fog per body | `GameCore::cellVision(sim, player, body, face, x, y)` (0/1/2), or `GameState::vision[player][surface->gridCell(body, face, x, y)]` |
 | place players / objects (generator, map JSON) | `"at": {"body", "face", "x", "y"}` on entities / players' `start` / waves (`GameCore::mapPos`); fields per face |
 | sphere paths (fair starts) | `MapGrid::findPath(fromPos, toPos, layer, out, maxNodes)` (HPA\* on big bodies; raw cells: `sphereCellPath(s, g, layer, hpa, cells)`) with positions from `Surface::cellCenter(gridCell(...))` or `anchor(b) + facePoint(...)`; after `Simulation::setup`, the module's `state(sim).grid` |
-| cube-sphere maths | `CubeSphere` (`Sphere.h`): cells, dirs, seams, `offset`, corners |
+| cube-sphere maths | `spatial::CubeSphere` (`engine/spatial/CubeSphere.h`, SPATIUM): cells, dirs, seams, `offset`, corners; GPU `GpuCubeSphere.h`; points on a sphere `SphereIndex.h` |
 
 ## 4. Terrain generation (agent-terrain-gen)
 

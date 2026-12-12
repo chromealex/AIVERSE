@@ -348,6 +348,7 @@ endif()
 add_library(aiverse_engine STATIC
     engine/core/Fixed.cpp
     engine/core/FixedMath.cpp
+    engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
     engine/sim/Simulation.cpp
@@ -452,7 +453,6 @@ add_library(aiverse_game STATIC
     engine/game/MapGridSphere.cpp
     engine/game/MapHpaSphere.cpp
     engine/game/FlowField.cpp
-    engine/game/Sphere.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
     engine/game/LiveEdits.cpp
@@ -696,9 +696,27 @@ endif()
 # Protected build (docs/protected-build.md): aiversebuild passes the build's scrambled resource key
 # as a comma-separated byte list; the runtime reconstructs it in ProtectedKey.cpp. Empty = ordinary
 # build (no encryption, protectedBuildKey() returns null).
-set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Scrambled per-build resource key (byte list), set by aiversebuild --protect")
+set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Wrapped per-build resource key (byte list), set by aiversebuild --protect")
+# Stage 5: the key is wrapped with the build's own layout (random share + byte order), the binary pins its
+# content pack (TOC digest) and can refuse to unlock under a debugger. All set by aiversebuild.
+set(AIVERSE_PROTECT_SHARE "" CACHE STRING "Protected build: 32-byte key layout share (byte list)")
+set(AIVERSE_PROTECT_PERM "" CACHE STRING "Protected build: 32-byte key layout byte order (byte list)")
+set(AIVERSE_PROTECT_CONTENT "" CACHE STRING "Protected build: BLAKE2b-256 TOC digest of the build's content pack (byte list)")
+set(AIVERSE_PROTECT_ANTIDEBUG "" CACHE STRING "Protected build: refuse to unlock content under a debugger (1/0)")
 if(AIVERSE_PROTECTED_KEY)
-    target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}")
+    if(NOT AIVERSE_PROTECT_SHARE OR NOT AIVERSE_PROTECT_PERM)
+        message(FATAL_ERROR "AIVERSE_PROTECTED_KEY needs AIVERSE_PROTECT_SHARE and AIVERSE_PROTECT_PERM (set by aiversebuild)")
+    endif()
+    target_compile_definitions(aiverse_pack PRIVATE
+        "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}"
+        "AIVERSE_PROTECT_SHARE=${AIVERSE_PROTECT_SHARE}"
+        "AIVERSE_PROTECT_PERM=${AIVERSE_PROTECT_PERM}")
+    if(AIVERSE_PROTECT_CONTENT)
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_CONTENT=${AIVERSE_PROTECT_CONTENT}")
+    endif()
+    if(NOT AIVERSE_PROTECT_ANTIDEBUG STREQUAL "")
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_ANTIDEBUG=${AIVERSE_PROTECT_ANTIDEBUG}")
+    endif()
 endif()
 # Online ("server") key source, Stage 4: AIVERSE_PROTECTED_KEY then holds the scrambled build secret, and
 # the runtime fetches the build's grant from the key server before mounting the pack (ProtectedKey.cpp).
@@ -952,7 +970,7 @@ else()
     target_compile_definitions(aiverse_models PRIVATE AIVERSE_NO_FBX=1)
 endif()
 # TextureCodec reads KTX2 with the same decoder target used by resource packs.
-target_link_libraries(aiverse_models PUBLIC aiverse_engine PRIVATE aiverse_zstd_dec)
+target_link_libraries(aiverse_models PUBLIC aiverse_engine aiverse_pack PRIVATE aiverse_zstd_dec)   # aiverse_pack: protected-build wipe after upload
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
@@ -2825,6 +2843,7 @@ aiverse_game_module(AIVERSE_GAME_WITH_MAPGEN "Include the map generator (map \"g
     engine/game/gen/GenContent.cpp engine/game/gen/GenCity.cpp engine/game/gen/GenPlanet.cpp engine/game/gen/GenWorld.cpp engine/game/gen/MapGen.cpp)
 add_library(aiverse_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(aiverse_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
+target_link_libraries(aiverse_render2d PUBLIC aiverse_pack)   # protected build: wipe plaintext pixels after upload
 target_sources(aiverse_game_view PRIVATE engine/view/game/GameSprites.cpp engine/view/game/GameTileView.cpp engine/view/game/GameSpriteShadow.cpp)
 target_link_libraries(aiverse_game_view PUBLIC aiverse_render2d)
 if(TARGET aiverse_editor_core)
@@ -6058,7 +6077,7 @@ if(AIVERSE_BUILD_TESTS)
     set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
     # Link the actual shared canonical sphere topology without a genre host.
     add_executable(aiverse_physis_planet_snowpack_test tests/physis_planet_snowpack_test.cpp
-        engine/game/Sphere.cpp engine/game/Surface.cpp)
+        engine/game/Surface.cpp)
     target_link_libraries(aiverse_physis_planet_snowpack_test PRIVATE aiverse_engine)
     add_test(NAME physis_planet_snowpack COMMAND aiverse_physis_planet_snowpack_test)
     set_tests_properties(physis_planet_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
@@ -6071,7 +6090,7 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME physis_snow_contact_model COMMAND aiverse_physis_snow_contact_model_test)
     set_tests_properties(physis_snow_contact_model PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(aiverse_physis_snow_contacts_test tests/physis_snow_contacts_test.cpp
-        engine/game/Sphere.cpp engine/game/Surface.cpp)
+        engine/game/Surface.cpp)
     target_link_libraries(aiverse_physis_snow_contacts_test PRIVATE aiverse_engine)
     add_test(NAME physis_snow_contacts COMMAND aiverse_physis_snow_contacts_test)
     set_tests_properties(physis_snow_contacts PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
@@ -6110,12 +6129,12 @@ if(AIVERSE_BUILD_TESTS)
     set_tests_properties(planet_snow_leaf_publication PROPERTIES LABELS "TerraWeave;MACRO;Renderer3D;RHI")
     if(TARGET AIVERSE::physics)
         add_executable(aiverse_physis_snow_box3d_test tests/physis_snow_box3d_test.cpp
-            engine/game/Sphere.cpp engine/game/Surface.cpp)
+            engine/game/Surface.cpp)
         target_link_libraries(aiverse_physis_snow_box3d_test PRIVATE aiverse_engine AIVERSE::physics)
         add_test(NAME physis_snow_box3d COMMAND aiverse_physis_snow_box3d_test)
         set_tests_properties(physis_snow_box3d PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO;Box3D")
         add_executable(aiverse_terraweave_planet_snow_collision_test
-            tests/terraweave_planet_snow_collision_test.cpp engine/game/Sphere.cpp engine/game/Surface.cpp)
+            tests/terraweave_planet_snow_collision_test.cpp engine/game/Surface.cpp)
         target_include_directories(aiverse_terraweave_planet_snow_collision_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
         target_link_libraries(aiverse_terraweave_planet_snow_collision_test PRIVATE aiverse_engine AIVERSE::physics)
         add_test(NAME terraweave_planet_snow_collision COMMAND aiverse_terraweave_planet_snow_collision_test)
@@ -7036,6 +7055,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     # (structures44: 53 s on the Mac Debug gate); give them headroom.
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(aiverse_spatium_trees_lists_tests PRIVATE Threads::Threads)
+    # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).
+    add_executable(aiverse_spatium_structures48_tests tests/libraries/spatium_structures48.cpp
+        engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_spatium_structures48_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_structures48_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_structures48 COMMAND aiverse_spatium_structures48_tests)
+    set_tests_properties(spatium_structures48 PROPERTIES LABELS "SPATIUM" TIMEOUT 240)
     add_executable(aiverse_spatium_migrations_tests tests/libraries/spatium_migrations.cpp)
     target_include_directories(aiverse_spatium_migrations_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
     target_compile_features(aiverse_spatium_migrations_tests PRIVATE cxx_std_20)
