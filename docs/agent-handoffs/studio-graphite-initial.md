@@ -11,3 +11,10 @@ The [stage record](../handoff/studio-html5/graphite-workspace.md) lists changed 
 commands, evidence and next checks. Production web build, 461 web tests and the native InputFlow target passed.
 Three pre-existing Python failures persist. Next verify native webview focus, project metadata and renderer sizing.
 No main merge or CI publication.
+
+## 2026-12-13 · Inspector fields
+
+Follow-up on aa5d774426. Make transform values readable in a narrow Inspector, align scalar editors,
+preserve existing input and validation and remove legacy blue from Graphite scene placeholders.
+Check the actual Studio web build with Playwright, including numeric edits and resizing.
+Include hierarchy grouping in the search toolbar and preserve project modes and preview refresh.

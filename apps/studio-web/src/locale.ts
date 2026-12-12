@@ -68,6 +68,8 @@ const RU: Strings = {
   'Gameplay & Logic':'Игра и логика', 'Runtime & Diagnostics':'Выполнение и диагностика', 'Project & Publishing':'Проект и публикация',
   'Focus graph':'Развернуть граф', 'Restore graph':'Свернуть граф', 'Compact nodes':'Компактные узлы',
   'Trace branch':'Подсветить ветвь', 'Minimap':'Мини-карта', 'Asset thumbnail size':'Размер миниатюр',
+  'Group scene objects by':'Группировка объектов', 'Scene order':'Порядок сцены',
+  'Type':'Тип', 'Owner → type':'Владелец → тип',
   'Pin assets':'Закрепить ресурсы', 'Unpin assets':'Открепить ресурсы',
   'Hide assets':'Скрыть ресурсы','Show assets':'Показать ресурсы','Maps':'Карты','Graphite':'Графит',
   'Project Hub…': 'Центр проектов…', 'Open Project…': 'Открыть проект…', 'New / Open Map…': 'Создать / открыть карту…',

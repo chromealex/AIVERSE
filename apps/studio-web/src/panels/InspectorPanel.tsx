@@ -86,7 +86,7 @@ function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChang
       {rows.map(row => <div key={row.label} className="insp-row insp-row--vector"
         title={row.fields.map(({field}) => field.description).filter(Boolean).join('\n') || undefined}>
         <span className="insp-row__label">{row.label}</span>
-        <div className="insp-vector">
+        <div className="insp-vector" role="group" aria-label={row.label}>
           {row.fields.map(({field, axis}) => <PropertyField key={entityId + component.id + field.key} variant="axis"
             className={'insp-axis--' + axis}
             property={{ ...field, label: axis, description: undefined }}

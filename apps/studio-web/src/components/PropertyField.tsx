@@ -121,6 +121,7 @@ export default function PropertyField({ property, disabled, onChange, variant = 
           disabled={locked}
           type={property.type === 'number' ? 'number' : 'text'}
           value={draft}
+          title={property.type === 'number' && draft ? draft : undefined}
           placeholder={property.mixed ? '—' : undefined}
           min={property.type === 'number' ? property.min : undefined}
           max={property.type === 'number' ? property.max : undefined}

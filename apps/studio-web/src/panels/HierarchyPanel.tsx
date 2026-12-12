@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import {useLocale, tr} from '../locale';
 import { shortcutKey } from '../keyboard';
-import { Box, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Plus, RefreshCw, Search, Shield, Trash2, User, X } from 'lucide-react';
+import { Box, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Focus, Lightbulb, ListTree, Lock, LockOpen, Plus, RefreshCw, Search, Shield, Trash2, User, X } from 'lucide-react';
 import { nestedDocumentRows, groupedHierarchy, matchesHierarchy, parseHierarchyFilter, rangeIds, type HierarchyGrouping } from '../hierarchyFilter';
 import { HierarchyPreviewRow } from './HierarchyPreviewRow';
 import { invoke } from '../bridge';
@@ -18,6 +19,7 @@ const kindIcon = (node: StudioEntity) => node.kind === 'Light' ? Lightbulb
 /** Compact, content-first Hierarchy: search on top, dense rows, drag reorder, context menu. */
 export default function HierarchyPanel({ snapshot, busy, connected, search, setSearch,
   rows, select, selectIds, hoverId, updateSnapshot, setBusy, showPanel }: StudioPanelContext) {
+  const locale=useLocale();
   const [grouping, setGrouping] = useState<HierarchyGrouping>('scene');
   const [preview,setPreview]=useState<StudioEntity[]>([]);
   const [paths,setPaths]=useState<StudioHierarchyPaths>();
@@ -322,6 +324,11 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
   const currentItems = useRef(menuItems);
   currentItems.current = menuItems;
 
+  const groupingLabels: Record<HierarchyGrouping,string> = {
+    scene: tr(locale,'Scene order'), type: tr(locale,'Type'), 'owner-type': tr(locale,'Owner → type'),
+    ...Object.fromEntries((snapshot?.scene.groupings ?? []).map((title,i)=>['project:'+i,title])),
+  };
+  const groupLabel=tr(locale,'Group scene objects by');
   const toolbarProps = { projectPath: project ?? '', selectedIds: [...selectedSet] };
   return <div className="hier" onKeyDown={onKeyDown} onContextMenu={event => {
     const row = (event.target as Element).closest<HTMLElement>('[data-hierarchy-label]');
@@ -335,21 +342,23 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
           onKeyDown={event => { if (event.key === 'Escape' && search) { event.stopPropagation(); setSearch(''); } }}/>
         {search && <button type="button" aria-label="Clear search" onClick={() => setSearch('')}><X size={11}/></button>}
       </label>
+      {project && <label className="hier__grouping" data-grouped={grouping!=='scene'||undefined}
+        title={groupLabel+' · '+(groupingLabels[grouping]??groupingLabels.scene)}>
+        <ListTree size={15} aria-hidden="true"/>
+        <StudioSelect value={grouping} aria-label={groupLabel} onChange={event=>{
+          setGrouping(event.target.value as HierarchyGrouping);
+          setCollapsed(new Set()); anchor.current=null; setDrop(null);
+        }}>
+          {Object.entries(groupingLabels).map(([id,title])=><option key={id} value={id}>{title}</option>)}
+        </StudioSelect>
+      </label>}
+      {project && mapEntities && <StudioIconButton className="hier__tool" aria-label="Refresh preview"
+        title="Refresh preview from project files" icon={<RefreshCw size={13}/>} onClick={()=>refreshGroups(v=>v+1)}/>}
       <StudioIconButton className="hier__tool" aria-label="Create entity" title="Create entity"
         icon={<Plus size={14}/>} disabled={busy || !canCreate} aria-expanded={creating}
         onClick={() => setCreating(value => !value)}/>
       <ExtensionSlot slot="hierarchy.toolbar" props={toolbarProps}/>
     </div></StudioPart>
-    {project && <div className="hier__grouping"><span>Group by</span>
-      <StudioSelect value={grouping} aria-label="Group scene objects by" onChange={event => {
-        setGrouping(event.target.value as HierarchyGrouping); setCollapsed(new Set()); anchor.current = null; setDrop(null);
-      }}>
-        <option value="scene">Scene order</option><option value="type">Type</option><option value="owner-type">Owner → type</option>
-        {snapshot?.scene.groupings?.map((title,i)=><option key={i} value={'project:'+i}>{title}</option>)}
-      </StudioSelect>
-      {mapEntities && <StudioIconButton className="hier__tool" aria-label="Refresh preview" title="Refresh preview from project files"
-        icon={<RefreshCw size={13}/>} onClick={()=>refreshGroups(v=>v+1)}/>}
-    </div>}
     {group>=0&&!paths&&!error&&<div className="hier__create" role="status">Reading preview…</div>}
     {creating && <form className="hier__create" onSubmit={event => { event.preventDefault(); create(); }}>
       <StudioSelect aria-label="Entity type" value={type} disabled={busy} onChange={event => setType(event.target.value)}>

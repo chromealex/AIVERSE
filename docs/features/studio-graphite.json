@@ -18,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The shared Studio shell, project browser and GraphCanvas compile in the production bundle.",
+      "note": "The Studio shell, responsive Inspector, compact Hierarchy, project browser and GraphCanvas compile in the production bundle.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css"
@@ -62,7 +62,7 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Test catalog selection reached the settings portal. Pending live native metadata, locks and game mode.",
+      "note": "Test catalog selection reached the settings portal. Chromium checks covered grouping, numeric input, dragging, focus and narrow dock widths. Live metadata and locks remain pending.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx"
       ]
@@ -149,6 +149,7 @@
     ],
     "mcp_tools": [],
     "studio_panels": [
+      "hierarchy",
       "assets",
       "project",
       "inspector"

@@ -76,3 +76,30 @@
 
 [data-multiple] .studio-assets-items--grid .studio-assets-meta{display:block;color:var(--au-text-muted)}
 .studio-assets-items--list .studio-assets-meta{max-width:45%}
+
+/* Override legacy cinematic surfaces without covering the native scene. */
+:root[data-theme=graphite] {
+  & .viewport-toolbar{background:var(--au-panel);border-color:var(--au-line)}
+  & .viewport-control,& .viewport-label,& .render-badge{color:var(--au-text-muted)}
+  & .viewport-control:not(:disabled):hover{background:var(--au-hover);color:var(--au-text)}
+  & .viewport-control.selected{color:var(--au-accent);background:var(--au-active)}
+  & .viewport-grid{
+    --grid-line:color-mix(in srgb,var(--au-line-strong) 18%,transparent);
+    background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px)
+  }
+  & .viewport-placeholder{color:var(--au-text-muted)}
+  & .viewport-placeholder h2{color:var(--au-text)}
+  & .viewport-cube,& .viewport-tag{background:var(--au-panel);border-color:var(--au-line);color:var(--au-text-soft);
+    box-shadow:none;border-radius:var(--au-radius-xs)}
+  & .viewport-cube{width:54px;height:54px;margin-bottom:var(--au-space-3)}
+  & .viewport-tag{padding:var(--au-space-1) var(--au-space-2);margin-top:var(--au-space-3)}
+  & .property-row:not(.property-row--axis) :is(input:not([type=checkbox]),select),
+  & .insp__name.au-input:not([readonly]),& .asset-inspection .studio-asset-setting select{
+    background-color:var(--au-field);border-color:var(--au-line);color:var(--au-text);
+    border-radius:var(--au-radius-xs);box-shadow:none;caret-color:var(--au-accent);
+    &:hover:not(:disabled){border-color:var(--au-line-strong)}
+    &:focus{border-color:var(--au-accent);outline:none;box-shadow:none}
+    &[aria-invalid=true]{border-color:var(--au-danger)}
+  }
+  & .insp .property-row input[type=checkbox]{accent-color:var(--au-accent)}
+}
