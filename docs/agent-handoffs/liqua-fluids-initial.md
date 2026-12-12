@@ -35,3 +35,11 @@ compute runner parity.
   compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe): liqua fixed bit-identical incl. 908 body contacts,
   float max error 5.8e-7 / 7.3e-5; COMPUTE GPU twins PASS. Metal / Android NOT RUN.
 - Next: F4 materials (viscosity per material, cohesion, lava temperature and solidifying, mud), emitters, drains.
+
+## F4: materials, emitters, drains (stage commit 27456cf0)
+- engine/fluid/Liqua.h (materials, presets, temperature, frozen, wall drag, emitter, drain), engine/fluid/GpuLiqua.h
+  (state buffer, heat + material passes), fixture and CPU tests.
+- Tests (Linux x86_64 GCC Release): liqua_cpu PASS; compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe):
+  COMPUTE GPU twins PASS, liqua fixed 564 particles x 40 substeps bit-identical (positions, velocities,
+  temperatures, body impulses; 36 frozen lava); float max error x 7.9e-7, v 9.1e-5, T 6.8e-5. Metal / Android NOT RUN.
+- Next: F5 ECS host (components FluidVolume/Emitter/Drain/Body, systems, persistence, Box3D bridge, headless).
