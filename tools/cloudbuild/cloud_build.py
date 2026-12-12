@@ -48,7 +48,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-WORKFLOW_FILE = 'aiverse-build.yml'
+WORKFLOW_FILE = os.environ.get('AIVERSE_CLOUD_WORKFLOW') or 'aiverse-build.yml'   # override: follow another caller (engine self-test)
 WORKFLOW_PATH = '.github/workflows/' + WORKFLOW_FILE
 ENGINE_REPOSITORY = 'chromealex/AIVERSE'
 REUSABLE = '.github/workflows/game-build.yml'
