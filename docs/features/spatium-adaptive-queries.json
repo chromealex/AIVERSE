@@ -475,7 +475,8 @@
     "tests/libraries/spatium_topology49.cpp",
     "tests/render/spatium_gpu49_fixture.h",
     "docs/agent-handoffs/spatium-stage49.md",
-    "docs/devlog/entries/2026-12-12-ecs-spatium-sphere-topology.json"
+    "docs/devlog/entries/2026-12-12-ecs-spatium-sphere-topology.json",
+    "docs/agent-handoffs/spatium-sphere-shader-functions.md"
   ],
   "traits": {
     "editable": false,

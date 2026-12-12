@@ -27,43 +27,75 @@ inline GpuGeodesicSpherePacket packGpuGeodesicSphere(const GeodesicSphere& g){
     return p;
 }
 
+// Reusable shader functions (for NAV and other kernels that need the geodesic cell of a direction on the GPU):
+//   std::string gpuGeodesicSphereFunctions(bool metal, const std::string& centres = "centres",
+//                                          const std::string& faces = "faces", const std::string& first = "first",
+//                                          const std::string& adj = "adj")
+// returns declarations to append after kGpuFixedFunctions and after the caller's own declarations (it contains the
+// "// @functions" marker of gpuKernelSource). The kernel binds the packGpuGeodesicSphere tables (read-only) under
+// those names and calls
+//   uint geodesicCellFromDir(GEODESIC_TABLES uvec2 x, uvec2 y, uvec2 z, uint cellCount)
+// with x, y, z the Fixed raw components as uvec2 {lo, hi}. GEODESIC_TABLES expands to the table arguments on Metal
+// and to nothing on GLSL. The result equals GeodesicSphere::cellFromDir bit for bit.
 namespace gpu_geodesic_sphere_detail {
 inline constexpr char kDecl[]=R"S(
-uvec2 sMul(int a,int b){
+uvec2 geodesicMul(int a,int b){
     uvec2 m=mul32(uint(a<0?-a:a),uint(b<0?-b:b));
     return ((a<0)!=(b<0))?xNeg(m):m;
 }
-uvec2 sDot(ivec3 a,ivec3 b){return xAdd(xAdd(sMul(a.x,b.x),sMul(a.y,b.y)),sMul(a.z,b.z));}
-uvec2 sShr1(uvec2 a){return uvec2((a.x>>1)|(a.y<<31),uint(int(a.y)>>1));}
-bool sBig(uvec2 a){return xLe(uvec2(0x01000000u,0u),a)||xLe(a,uvec2(0xff000000u,0xffffffffu));}
-)S";
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    uvec4 a0=dirs[2u*i],a1=dirs[2u*i+1u];
-    uvec2 x=a0.xy,y=a0.zw,z=a1.xy;
-    for(int k=0;k<64&&(sBig(x)||sBig(y)||sBig(z));++k){x=sShr1(x);y=sShr1(y);z=sShr1(z);}
+uvec2 geodesicDot(ivec3 a,ivec3 b){return xAdd(xAdd(geodesicMul(a.x,b.x),geodesicMul(a.y,b.y)),geodesicMul(a.z,b.z));}
+uvec2 geodesicShr1(uvec2 a){return uvec2((a.x>>1)|(a.y<<31),uint(int(a.y)>>1));}
+bool geodesicBig(uvec2 a){return xLe(uvec2(0x01000000u,0u),a)||xLe(a,uvec2(0xff000000u,0xffffffffu));}
+// @functions
+uint geodesicCellFromDir(GEODESIC_PARAMS uvec2 x,uvec2 y,uvec2 z,uint cellCount){
+    for(int k=0;k<64&&(geodesicBig(x)||geodesicBig(y)||geodesicBig(z));++k){x=geodesicShr1(x);y=geodesicShr1(y);z=geodesicShr1(z);}
     ivec3 d=ivec3(int(x.x),int(y.x),int(z.x));
-    uint face=0u;uvec2 best=sDot(ivec3(int(faces[0].x),int(faces[0].y),int(faces[0].z)),d);
+    uvec4 f0=GEODESIC_FACES[0];
+    uint face=0u;uvec2 best=geodesicDot(ivec3(int(f0.x),int(f0.y),int(f0.z)),d);
     for(uint f=1u;f<20u;++f){
-        uvec2 s=sDot(ivec3(int(faces[f].x),int(faces[f].y),int(faces[f].z)),d);
+        uvec4 fv=GEODESIC_FACES[f];
+        uvec2 s=geodesicDot(ivec3(int(fv.x),int(fv.y),int(fv.z)),d);
         if(xLt(best,s)){best=s;face=f;}
     }
-    uint cur=faces[face].w;
-    uvec4 cv=centres[cur];uvec2 cd=sDot(ivec3(int(cv.x),int(cv.y),int(cv.z)),d);
-    for(uint guard=0u;guard<=p.info.y;++guard){
+    uint cur=GEODESIC_FACES[face].w;
+    uvec4 cv=GEODESIC_CENTRES[cur];uvec2 cd=geodesicDot(ivec3(int(cv.x),int(cv.y),int(cv.z)),d);
+    for(uint guard=0u;guard<=cellCount;++guard){
         uint next=cur;uvec2 nd=cd;
-        for(uint j=first[cur];j<first[cur+1u];++j){
-            uint u=adj[j];uvec4 uv=centres[u];uvec2 s=sDot(ivec3(int(uv.x),int(uv.y),int(uv.z)),d);
+        for(uint j=GEODESIC_FIRST[cur];j<GEODESIC_FIRST[cur+1u];++j){
+            uint u=GEODESIC_ADJ[j];uvec4 uv=GEODESIC_CENTRES[u];uvec2 s=geodesicDot(ivec3(int(uv.x),int(uv.y),int(uv.z)),d);
             if(xLt(nd,s)||(!xLt(s,nd)&&!xLt(nd,s)&&u<next)){next=u;nd=s;}
         }
         if(next==cur)break;
         cur=next;cd=nd;
     }
-    cells[i]=cur;
+    return cur;
+}
 )S";
+inline constexpr char kBody[]=R"S(
+    if(i>=p.info.x)return;
+    uvec4 a0=dirs[2u*i],a1=dirs[2u*i+1u];
+    cells[i]=geodesicCellFromDir(GEODESIC_TABLES a0.xy,a0.zw,a1.xy,p.info.y);
+)S";
+} // namespace gpu_geodesic_sphere_detail
+inline std::string gpuGeodesicSphereFunctions(bool metal,const std::string& centres="centres",const std::string& faces="faces",
+                                              const std::string& first="first",const std::string& adj="adj"){
+    std::string m;
+    if(metal){
+        m+="#define GEODESIC_PARAMS device const uvec4* "+centres+"_gs,device const uvec4* "+faces+"_gs,device const uint* "+
+           first+"_gs,device const uint* "+adj+"_gs,\n";
+        m+="#define GEODESIC_CENTRES "+centres+"_gs\n#define GEODESIC_FACES "+faces+"_gs\n#define GEODESIC_FIRST "+first+
+           "_gs\n#define GEODESIC_ADJ "+adj+"_gs\n";
+        m+="#define GEODESIC_TABLES "+centres+","+faces+","+first+","+adj+",\n";
+    }else{
+        m+="#define GEODESIC_PARAMS\n#define GEODESIC_CENTRES "+centres+"\n#define GEODESIC_FACES "+faces+"\n#define GEODESIC_FIRST "+
+           first+"\n#define GEODESIC_ADJ "+adj+"\n#define GEODESIC_TABLES\n";
+    }
+    return m+gpu_geodesic_sphere_detail::kDecl;
+}
+namespace gpu_geodesic_sphere_detail {
 inline std::string source(bool metal){
     return gpuKernelSource(metal,{{"uvec4","dirs"},{"uvec4","centres"},{"uvec4","faces"},{"uint","first"},{"uint","adj"},
-                                  {"uint","cells",false}},"uvec4 info;",std::string(kGpuFixedFunctions)+kDecl,kBody);
+                                  {"uint","cells",false}},"uvec4 info;",std::string(kGpuFixedFunctions)+gpuGeodesicSphereFunctions(metal),kBody);
 }
 } // namespace gpu_geodesic_sphere_detail
 

@@ -32,37 +32,29 @@ inline GridLinks links(Rng& r, SphereNavigation& nav, int count) {
 struct Counts { size_t astar = 0, partial = 0, flows = 0, descents = 0, hpa = 0, lines = 0, clear = 0, smooth = 0; };
 
 // Line walks of (a, b) pairs on the GPU: samples, SPATIUM cellFromDir, walk.
-inline std::vector<std::array<uint32_t, 4>> gpuLines(gfx::Device& d, GpuSphereLines& gl, spatial::GpuCubeSphere& gc, spatial::GpuGeodesicSphere& gg,
-                                                     SphereNavigation& nav, const std::vector<std::pair<int, int>>& qs, std::vector<uint32_t>* countsOut) {
-    uint32_t S = 1;
-    for (auto [a, b] : qs) S = std::max(S, nav.lineSamples(a, b));
+inline std::vector<std::array<uint32_t, 4>> gpuLines(gfx::Device& d, GpuSphereLines& gl, SphereNavigation& nav, const std::vector<std::pair<int, int>>& qs) {
     Buffers b(d);
     std::vector<std::array<uint32_t, 4>> qw;
     for (auto [x, y] : qs) qw.push_back({uint32_t(x), uint32_t(y), 0u, 0u});
-    const auto cb = b.upload(packGpuSphereCentres(nav)), qb = b.upload(qw);
-    const size_t slots = qs.size() * S;
-    const auto db = b.make(slots * 32), nb = b.make(qs.size() * 4), cellsb = b.make(slots * 4), rb = b.make(qs.size() * 16);
+    const auto centres = packGpuSphereCentres(nav);
+    const auto cb = b.upload(centres), qb = b.upload(qw), rb = b.make(qs.size() * 16);
     GpuCellData surf; surf.add(nav.surfaceTable());
     const auto sb = b.upload(surf.words);
-    const GpuSphereLineParams p = gpuSphereLineParams(nav, uint32_t(qs.size()), S);
-    submit(d, [&] { return gl.encodeSamples(d, cb, qb, db, nb, p); });
+    const GpuSphereLineParams p = gpuSphereLineParams(nav, uint32_t(qs.size()));
     if (const auto* cube = dynamic_cast<const spatial::CubeSphereTopology*>(&nav.topology())) {
         const auto wb = b.upload(spatial::packGpuCubeSphereWarp(cube->cubeSphere()));
-        spatial::GpuCubeSphereParams cp; cp.info = {uint32_t(slots), uint32_t(cube->cubeSphere().faceSize()), 0, 0};
-        submit(d, [&] { return gc.cellFromDir(d, db, wb, cellsb, cp); });
+        submit(d, [&] { return gl.encodeCube(d, cb, qb, sb, wb, rb, p); });
     } else {
         const auto& geo = dynamic_cast<const spatial::GeodesicSphere&>(nav.topology());
         const auto pk = spatial::packGpuGeodesicSphere(geo);
-        const auto ceb = b.upload(pk.centres), fb = b.upload(pk.faces), firstb = b.upload(pk.first), adjb = b.upload(pk.adj);
-        spatial::GpuGeodesicSphereParams gp; gp.info = {uint32_t(slots), uint32_t(geo.cellCount()), 0, 0};
-        submit(d, [&] { return gg.cellFromDir(d, db, ceb, fb, firstb, adjb, cellsb, gp); });
+        require(pk.centres == centres, "geodesic centres == navigation centres", d);
+        const auto fb = b.upload(pk.faces), firstb = b.upload(pk.first), adjb = b.upload(pk.adj);
+        submit(d, [&] { return gl.encodeGeodesic(d, cb, qb, sb, fb, firstb, adjb, rb, p); });
     }
-    submit(d, [&] { return gl.encodeWalk(d, sb, qb, nb, cellsb, rb, p); });
-    if (countsOut) *countsOut = b.read<uint32_t>(nb, qs.size());
     return b.read<std::array<uint32_t, 4>>(rb, qs.size());
 }
 
-inline void runTopology(gfx::Device& d, GpuCellSearch& gs, GpuSphereLines& gl, spatial::GpuCubeSphere& gc, spatial::GpuGeodesicSphere& gg,
+inline void runTopology(gfx::Device& d, GpuCellSearch& gs, GpuSphereLines& gl,
                         const spatial::SphereCellTopology& topo, const std::string& name, uint32_t seed, Counts& n) {
     Rng r(seed);
     SphereNavigation nav(topo);
@@ -178,12 +170,11 @@ inline void runTopology(gfx::Device& d, GpuCellSearch& gs, GpuSphereLines& gl, s
                 for (size_t i = 0; i < paths[pi].cells.size(); ++i)
                     for (size_t j = i + 2; j < paths[pi].cells.size() && j <= i + window; ++j) { qs.push_back({paths[pi].cells[i], paths[pi].cells[j]}); who.push_back({pi, i, j}); }
             for (int k = 0; k < 64; ++k) qs.push_back({openCell(r, nav), openCell(r, nav)});   // long arcs across the planet
-            std::vector<uint32_t> counts;
-            const auto res = gpuLines(d, gl, gc, gg, nav, qs, &counts);
+            const auto res = gpuLines(d, gl, nav, qs);
             for (size_t q = 0; q < qs.size(); ++q) {
                 const SphereLine l = nav.lineWalk(qs[q].first, qs[q].second);
                 const std::array<uint32_t, 4> want{l.clear ? 1u : 0u, uint32_t(l.stop), l.cost, l.entered};
-                require(counts[q] == l.samples && res[q] == want, at + " line " + std::to_string(q), d);
+                require(res[q] == want, at + " line " + std::to_string(q), d);
                 n.clear += l.clear;
             }
             n.lines += qs.size();
@@ -210,23 +201,21 @@ inline void runTopology(gfx::Device& d, GpuCellSearch& gs, GpuSphereLines& gl, s
 
 inline void runSphere(gfx::Device& d) {
     using namespace sphere_fixture;
-    if (!GpuCellSearch::supported(d) || !GpuSphereLines::supported(d) || !spatial::GpuGeodesicSphere::supported(d)) {
+    if (!GpuCellSearch::supported(d) || !GpuSphereLines::supported(d)) {
         std::cout << "NAV GPU sphere SKIP\n";
         return;
     }
     GpuCellSearch gs;
     GpuSphereLines gl;
-    spatial::GpuCubeSphere gc;
-    spatial::GpuGeodesicSphere gg;
-    require(gs.initialize(d) && gl.initialize(d) && gc.initialize(d) && gg.initialize(d), "compile sphere kernels", d);
+    require(gs.initialize(d) && gl.initialize(d), "compile sphere kernels", d);
     Counts n;
     {
         spatial::CubeSphereTopology cube(10);
         spatial::GeodesicSphere geo(9);
-        runTopology(d, gs, gl, gc, gg, cube, "cube", 9300, n);
-        runTopology(d, gs, gl, gc, gg, geo, "geodesic", 9400, n);
+        runTopology(d, gs, gl, cube, "cube", 9300, n);
+        runTopology(d, gs, gl, geo, "geodesic", 9400, n);
     }
-    gs.shutdown(d); gl.shutdown(d); gc.shutdown(d); gg.shutdown(d);
+    gs.shutdown(d); gl.shutdown(d);
     std::cout << "NAV GPU sphere PASS: A* " << n.astar << " (" << n.partial << " partial), flow fields " << n.flows << " (" << n.descents
               << " descents), HPA* " << n.hpa << " (costs, routes, refined paths), line walks " << n.lines << " (" << n.clear << " clear), smoothing "
               << n.smooth << " identical\n";
