@@ -29,6 +29,8 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/XrRig.h` | one rig per local player, a few commands per tick |
 | `engine/xr/XrGrab.h` | ≤ 2 held objects per player, 16-sample velocity fit per hand |
 | `engine/xr/XrTeleport.h` | one arc per local player per frame, ≤ 120 ray segments by default |
+| `engine/xr/XrWorldUi.h` | a handful of panels × two hands of ray/plane tests per frame |
+| `engine/xr/ArSession.h` | tens of planes with ≤ 64-vertex convex outlines (fan triangulation), a few updates per second |
 
 Planned and to be recorded here when they land: AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
 occlusion and the camera background are render passes and are compared to reference frames by PSNR.
@@ -111,3 +113,32 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Checks: `xr_teleport` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang); `physicsArcRay` instantiated
   against `physics::Scene` with `-fsyntax-only`. NOT RUN: a live Box3D level, a headset.
 - Next: X6 in-world UI, X2b Android OpenXR host.
+
+### X6 — in-world UI panels, input side (2026-12-12)
+- `engine/xr/XrWorldUi.h`: scene component `XrWorldPanel` (size in metres, pitch, pixel size and density of its
+  UiLayer target, ray/poke flags, document path); `panelFrame()` / `collectXrPanels()`; `rayPanel()` (front face,
+  optional clamp for a captured pointer) and `pokePanel()` (signed fingertip depth).
+- `XrWorldUiDriver`: per hand, poke (index fingertip, press on touch, release 12 mm back) wins over the aim ray;
+  select comes from UiSelectLeft/UiSelectRight of the XR.UI context, which the driver activates only while a ray
+  is on a panel. Output is ordinary `platform::Event` MouseMove/MouseDown/MouseUp in the panel's logical points,
+  for the panel's `UiLayer::handleEvent()`: one UI system, no second widget resolver. A pressed pointer stays
+  captured by its panel; leaving releases and sends a hover-clearing move; one hand owns a panel at a time;
+  `pointing()` lets grab/teleport stand down; `hoverEntered()`/`pressedThisFrame()` for a vibration tick;
+  `cancel()` on focus loss.
+- `engine/xr/XrRigPersistence.h`: adds `aiverse.xr.panel` v1.
+- Checks: `xr_world_ui` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang). NOT RUN: events into a live
+  UiLayer, a headset.
+- Next: X6b drawing panels in the world (UiLayer into an offscreen target via `setViewport`, textured quad pass
+  in the scene, laser and cursor), then X7 AR core.
+
+### X7 — phone AR core (2026-12-12)
+- `engine/xr/ArSession.h`: one AR model for every platform. `ArBackend` (ARCore, ARKit and WebXR come in X8/X9),
+  `ArSession` (camera pose, tracking state, planes with convex outlines, anchors, light estimate; per-frame
+  `ArChanges`; hit tests against plane outlines done by the session itself, so every backend and playback answer
+  the same; anchors created from a hit survive plane removal like on ARCore/ARKit), `ArRecorder` and
+  `ArRecordedBackend` (JSON format `aiverse-ar-recording` v1, played back by time, optional loop) for desktop and
+  CI development without a phone, `ArSceneSync` (planes and anchors as client scene entities with Transform +
+  `ArPlane` / `ArAnchor`; entities with `ArAttached` follow their anchor). AR state is device-local presentation,
+  never authoritative simulation, and is not persisted (tracking restarts each session).
+- Checks: `xr_ar_session` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang). NOT RUN: real phones.
+- Next: X8 ARCore/ARKit backends (device checks go through the coordinator), X9 WebXR, X6b panel drawing.
