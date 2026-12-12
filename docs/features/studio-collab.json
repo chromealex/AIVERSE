@@ -3,8 +3,17 @@
   "id": "studio-collab",
   "owner": "studio",
   "changed_paths": [
+    "CMakeLists.txt",
     "docs/collab.md",
-    "engine/collab"
+    "engine/collab/Document.cpp",
+    "engine/collab/Document.h",
+    "engine/collab/Link.cpp",
+    "engine/collab/Link.h",
+    "engine/collab/Session.cpp",
+    "engine/collab/Session.h",
+    "engine/compute/ComputeTwinCatalog.h",
+    "tests/collab/collab_link_tests.cpp",
+    "tests/collab/collab_tests.cpp"
   ],
   "traits": {
     "editable": true,
@@ -15,18 +24,25 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "C1 core (engine/collab) done; Studio integration C3-C6 pending.",
+      "evidence": [
+        "engine/collab/Session.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Core is genre-free, transport-agnostic, depends only on engine/data Json; GPU-TWIN exempt (control/I/O) stated in docs/collab.md. Studio wiring pending.",
+      "evidence": [
+        "docs/collab.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "AIVERSE::collab: Op/Host/Client (Session.h), HostServer/ParticipantLink/Invite (Link.h). Studio wiring pending (C3).",
+      "evidence": [
+        "engine/collab/Session.h",
+        "engine/collab/Link.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -75,8 +91,11 @@
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Host and participants run headless (tests drive HostServer + ParticipantLink over loopback and WebSocket).",
+      "evidence": [
+        "docs/evidence/studio-collab-c2-linux.json",
+        "docs/evidence/studio-collab-c2-core-linux.json"
+      ]
     },
     "examples": {
       "status": "not_run",
@@ -85,8 +104,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Linux at ec35395a: aiverse_collab_tests (core, 40 seeds x 1500 steps convergence) and aiverse_collab_link_tests (invite, sealed frames, loopback with latency/drop/reconnect/wrong key/raw tampering, 3 MiB welcome in frames, real WebSocket on 127.0.0.1) passed. Mac not run.",
+      "evidence": [
+        "docs/evidence/studio-collab-c2-linux.json",
+        "docs/evidence/studio-collab-c2-core-linux.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -110,5 +132,9 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-collab-c1-linux.json",
+    "docs/evidence/studio-collab-c2-linux.json",
+    "docs/evidence/studio-collab-c2-core-linux.json"
+  ]
 }
