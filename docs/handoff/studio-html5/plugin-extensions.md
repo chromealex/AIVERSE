@@ -46,7 +46,7 @@ extracted.
 ```json
 {
   "abi": "aiverse-studio-plugin-1", "id": "outline-pro", "version": "1.0.0", "title": "Outline Pro",
-  "studio": ">=3.3.0 <4.0.0",
+  "studio": ">=4.0.0 <5.0.0",
   "trust": "trusted",
   "permissions": ["project.read", "ops:outline_pro_*"],
   "requires": {"outline": ">=1.0.0"},
@@ -56,6 +56,9 @@ extracted.
 }
 ```
 
+- `studio`: the Studio versions the plugin supports, as a semver range. The next Studio release is 4.0.0, so
+  write `>=4.0.0 <5.0.0` (one major line). The manager checks only the range syntax today; the loader will
+  refuse an out-of-range plugin from P2, so never publish an upper bound below `5.0.0` for 4.x.
 - `trust`: `sandboxed` or `trusted`. A native module needs `trusted`. Trusted plugins install only from the
   AIVERSE-PACKAGES catalog (Dev mode comes in P5); Plugin Manager asks for confirmation before installing one.
 - `permissions`: recorded at installation in `state.json`, shown in Plugin Manager. Enforced by the sandboxed runtime (P3).
@@ -88,7 +91,7 @@ knows no plugin id. The ABI selects the entry points:
 
 A plugin that fails to load (damaged file, missing or out-of-range requirement, invalid operation, sandboxed native
 code, circular requirement) keeps its windows in the menu, disabled, with the reason; status reports it as `loadError`.
-The two legacy ABIs stay for 3.3.0 so the published Medical SDK 1.5.3 and Hospital SDK 0.2.0 packages keep working.
+The two legacy ABIs stay for the 4.x line so the published Medical SDK 1.5.3 and Hospital SDK 0.2.0 packages keep working.
 
 Tests: `python3 tests/studio_plugin_manager.py`; CTest `studio_plugin_loader` (`tests/studio_plugins/`, fake legacy and
 current modules).

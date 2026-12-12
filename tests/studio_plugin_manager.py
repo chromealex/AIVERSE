@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if native:
             files["plugin.dylib"] = (pid + version).encode()
             entry["native"] = {m.TARGET: "plugin.dylib"}
-        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=3.3.0 <4.0.0", trust=trust,
+        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=4.0.0 <5.0.0", trust=trust,
                     permissions=list(permissions), requires=requires or {}, entry=entry,
                     contributes={"windows": [{"id": "main", "title": pid.title()}]},
                     files={k: sha(v) for k, v in files.items()})
