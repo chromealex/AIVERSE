@@ -339,7 +339,7 @@ def feature_page(s, it, body_html, ctx):
 FEATURE_JS = """<script>
 (function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
 function close(){lb.classList.remove('open');im.removeAttribute('src');}
-document.querySelectorAll('.fp-gallery a, .blog-media a, .gal-grid a.gal-img, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
 im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
 document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
@@ -748,8 +748,14 @@ def releases_page(data, entries, systems, ctx, repo):
 
 
 def gallery_page(entries, systems, ctx):
-    """Every engine frame from the development log, newest first, filterable by system."""
+    """Every engine frame from the development log, newest first, as a masonry of uncropped frames.
+
+    Each frame keeps its own aspect ratio (--r) and a fixed width/height, so the columns lay out before any image
+    loads. Without scripts the frames flow in CSS columns; GALLERY_JS places them in order into the shortest
+    column, so the newest frames stay at the top. Frames load lazily and open in a viewer with previous/next,
+    a counter and a link to the entry."""
     names = {s['id']: ctx.loc(s, 'name') for s in systems}
+    T = ctx.T
     shots = []
     for e in entries:   # already newest first
         for m in e['media']:
@@ -757,31 +763,67 @@ def gallery_page(entries, systems, ctx):
                 continue
             shots.append((e, m))
     used = [s for s in systems if any(e['system'] == s['id'] for e, _ in shots)]
-    chips = [f'<button class="filter" type="button" data-sys="" aria-pressed="true">{ctx.T["rmAll"]}</button>']
+    chips = [f'<button class="filter" type="button" data-sys="" aria-pressed="true">{T["rmAll"]}</button>']
     chips += [f'<button class="filter" type="button" data-sys="{esc(s["id"])}" aria-pressed="false">{esc(names[s["id"]])}</button>'
               for s in used]
     items = []
     for e, m in shots:
         cap = esc(m.get('caption') or e['title'])
         src = esc(m['src'])
-        items.append(f'<figure class="gal-item" data-sys="{esc(e["system"])}">'
-                     f'<a class="gal-img" href="{src}" data-cap="{cap}"><img src="{src}" alt="{cap}" loading="lazy"></a>'
+        w, h = m.get('w'), m.get('h')
+        r = w / h if w and h else 1.6
+        size = f' width="{w}" height="{h}"' if w and h else ''
+        sysname = esc(names.get(e['system'], e['system']))
+        href = f'devblog-{esc(e["system"])}.html#{esc(e["id"])}'
+        date = ctx.fmt_date(e['date'])
+        items.append(f'<figure class="gal-item" data-sys="{esc(e["system"])}" style="--r:{r:.3f}">'
+                     f'<a class="gal-img" href="{src}" data-cap="{cap}" data-entry="{href}" data-meta="{sysname} · {date}">'
+                     f'<img src="{src}" alt="{cap}"{size} loading="lazy" decoding="async"></a>'
                      f'<figcaption><span class="gal-cap">{cap}</span>'
-                     f'<a class="gal-meta mono" href="devblog-{esc(e["system"])}.html#{esc(e["id"])}">'
-                     f'<span>{esc(names.get(e["system"], e["system"]))}</span><span>{ctx.fmt_date(e["date"])}</span></a></figcaption></figure>')
-    return (f'<section class="dl-hero"><div><p class="eyebrow">{ctx.T["navGallery"]}</p><h1>{ctx.T["galTitle"]}</h1>'
-            f'<p>{ctx.T["galLead"]}</p></div>'
-            f'<div class="dl-stats"><div><strong>{len(shots)}</strong><span>{ctx.T["galShots"]}</span></div>'
-            f'<div><strong>{len(used)}</strong><span>{ctx.T["rmSystems"]}</span></div></div></section>'
-            f'<div class="dl-filters gal-filters" role="group" aria-label="{ctx.T["rmFilter"]}">{"".join(chips)}</div>'
-            f'<div class="gal-grid">{"".join(items)}</div>{LIGHTBOX}')
+                     f'<a class="gal-meta mono" href="{href}"><span>{sysname}</span><span>{date}</span></a></figcaption></figure>')
+    viewer = (f'<div class="lightbox gal-lb" id="gal-lb" role="dialog" aria-modal="true" aria-label="{esc(T["navGallery"])}">'
+              f'<button type="button" class="lb-btn lb-close" aria-label="{esc(T["galClose"])}">×</button>'
+              f'<button type="button" class="lb-btn lb-prev" aria-label="{esc(T["galPrev"])}">‹</button>'
+              f'<button type="button" class="lb-btn lb-next" aria-label="{esc(T["galNext"])}">›</button>'
+              '<figure class="lb-fig"><img class="lb-img" alt=""><figcaption><span class="lb-cap"></span>'
+              f'<span class="lb-meta mono"><span class="lb-count" aria-live="polite"></span><span class="lb-sys"></span>'
+              f'<a class="lb-entry" href="#">{esc(T["galOpenEntry"])} →</a></span></figcaption></figure></div>')
+    return (f'<section class="dl-hero"><div><p class="eyebrow">{T["navGallery"]}</p><h1>{T["galTitle"]}</h1>'
+            f'<p>{T["galLead"]}</p></div>'
+            f'<div class="dl-stats"><div><strong>{len(shots)}</strong><span>{T["galShots"]}</span></div>'
+            f'<div><strong>{len(used)}</strong><span>{T["rmSystems"]}</span></div></div></section>'
+            f'<div class="dl-filters gal-filters" role="group" aria-label="{T["rmFilter"]}">{"".join(chips)}</div>'
+            f'<div class="gal-grid">{"".join(items)}</div>{viewer}')
 
 
 GALLERY_JS = """<script>
 (function(){var b=document.querySelectorAll('.gal-filters .filter');function set(id){b.forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.sys===id));});
 document.querySelectorAll('.gal-item').forEach(function(p){p.hidden=!!id&&p.dataset.sys!==id;});history.replaceState(null,'',id?'#system='+id:location.pathname);}
 b.forEach(function(x){x.addEventListener('click',function(){set(x.dataset.sys);});});
-var m=location.hash.match(/^#system=(.+)$/);if(m&&document.querySelector('.gal-filters [data-sys="'+m[1]+'"]'))set(m[1]);})();
+var m=location.hash.match(/^#system=(.+)$/);if(m&&document.querySelector('.gal-filters [data-sys="'+m[1]+'"]'))set(m[1]);
+var g=document.querySelector('.gal-grid'),all=Array.prototype.slice.call(g.querySelectorAll('.gal-item')),cols=0;
+function lay(force){var n=Math.max(2,Math.min(5,Math.floor((g.clientWidth+12)/(272))));if(n===cols&&!force)return;cols=n;
+var c=[],h=[];g.textContent='';g.classList.add('gal-js');for(var k=0;k<n;k++){var d=document.createElement('div');d.className='gal-col';g.appendChild(d);c.push(d);h.push(0);}
+all.forEach(function(it){if(it.hidden){c[0].appendChild(it);return;}var j=h.indexOf(Math.min.apply(null,h));c[j].appendChild(it);h[j]+=1/parseFloat(it.style.getPropertyValue('--r')||1.6)+0.05;});}
+lay(true);var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){lay(false);},120);});
+b.forEach(function(x){x.addEventListener('click',function(){lay(true);});});if(m)lay(true);
+var lb=document.getElementById('gal-lb');if(!lb)return;var im=lb.querySelector('.lb-img'),list=[],i=0,opener=null,x0=null;
+function q(c){return lb.querySelector(c);}
+function show(n){i=(n+list.length)%list.length;var a=list[i];im.src=a.getAttribute('href');im.alt=a.dataset.cap||'';
+q('.lb-cap').textContent=a.dataset.cap||'';q('.lb-sys').textContent=a.dataset.meta||'';q('.lb-entry').href=a.dataset.entry;
+q('.lb-count').textContent=(i+1)+' / '+list.length;[i-1,i+1].forEach(function(k){var n2=list[(k+list.length)%list.length];if(n2)(new Image()).src=n2.getAttribute('href');});}
+function open(a){list=all.filter(function(it){return !it.hidden;}).map(function(it){return it.querySelector('a.gal-img');});
+opener=a;lb.classList.add('open');document.body.style.overflow='hidden';show(list.indexOf(a));q('.lb-close').focus();}
+function close(){lb.classList.remove('open');im.removeAttribute('src');document.body.style.overflow='';if(opener)opener.focus();}
+document.querySelectorAll('.gal-grid a.gal-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();open(a);});});
+q('.lb-close').addEventListener('click',close);q('.lb-prev').addEventListener('click',function(){show(i-1);});q('.lb-next').addEventListener('click',function(){show(i+1);});
+lb.addEventListener('click',function(e){if(e.target===lb||e.target.classList.contains('lb-fig'))close();});
+document.addEventListener('keydown',function(e){if(!lb.classList.contains('open'))return;
+if(e.key==='Escape')close();else if(e.key==='ArrowLeft')show(i-1);else if(e.key==='ArrowRight')show(i+1);
+else if(e.key==='Tab'){var f=lb.querySelectorAll('button,a[href]'),first=f[0],last=f[f.length-1];
+if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
+lb.addEventListener('touchstart',function(e){x0=e.touches.length===1?e.touches[0].clientX:null;},{passive:true});
+lb.addEventListener('touchend',function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>50)show(dx<0?i+1:i-1);});})();
 </script>"""
 
 

@@ -700,6 +700,10 @@ def cmd_build(args):
     for e in entries:
         for m in e['media']:
             copy_media(m['src'])
+            # Intrinsic size lets the gallery lay out its justified rows before any image loads.
+            size = image_size(repo_file(m['src'])) if re.search(r'\.(png|jpe?g)$', m['src'], re.I) else None
+            if size:
+                m['w'], m['h'] = size
             m['src'] = 'media/' + m['src']
         for link in e.get('links') or []:
             if not link['href'].startswith('https://'):
