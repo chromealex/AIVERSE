@@ -46,3 +46,18 @@ Owner decision 2026-12-12 11:44: 4.0.0 ships the core and saves; the whole engin
 - Next (4.0.0, after lockstep L2 / PR 458 lands in main): save header records the mode (float builds write
   version 15 with a mode byte, deterministic keeps <= 14 and refuses float saves), PersistentEcs nested archives
   inherit `numericMode`, Simulation/GameCore hashes and Command point encoding via bits()/Archive.
+
+## Stage 2b: numeric mode in saves (stage commit `62cf6ee4a15d10c9aa5f96eaec50af994a4a4b32`)
+
+- `engine/sim/Simulation.cpp`: `kSaveVersion` 15; float builds write version >= 15 with a mode byte after the tick
+  rate; deterministic builds keep writing <= 14 (bytes, checksums and replays unchanged). The reader sets
+  `Archive::numericMode` from the header (older saves: deterministic), refuses a float save in a deterministic build
+  with a clear error, rejects an unknown mode byte, and skips the stored-checksum comparison only for a save converted
+  from the other mode (Q47.16 vs IEEE hashing).
+- `engine/sim/PersistentEcs.h`: nested component archives inherit the enclosing save's mode.
+- Test: `save_numeric_mode_header` in tests/tests.cpp.
+- Evidence: docs/evidence/numeric-mode-stage2b-unit-tests.json (deterministic build: numeric_mode, numeric_mode_float,
+  aiverse_tests 279661 checks, 0 failed). Lockstep L2 already merged in (main 0b1e94b5).
+- 4.0.0 scope (owner decision) is complete with this stage: core scalar and build option, save/hash codecs and the
+  save mode tag; Replay v2 and match compatibility are in the lockstep module. NOT RUN: Mac quick gate, float build
+  of the whole engine (4.1.0, roadmap ecs/fixed-point-float-engine).
