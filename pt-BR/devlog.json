@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T16:07:13+00:00",
+ "generated": "2026-12-12T17:12:41+00:00",
  "lang": "pt-BR",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,35 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-sun-shafts-smooth",
+   "date": "2026-12-12",
+   "system": "prisma",
+   "title": "PRISMA: sun shafts without steps when the sun is off screen",
+   "summary": "sunShafts no longer draws a fan of separate copies of a bright window when the sun is far past the screen edge, and fades out when the sun moves far to the side of the frame.",
+   "body": [
+    "The radial blur stepped towards the sun at a uniform interval, so long paths showed separate copies of the mask (issue #477). Each pixel now starts at its own fraction of a step, and the steps become fine noise.",
+    "With the sun in front of the camera but far to the side of the frame, the shafts weaken and are gone at 5.2 NDC. Top-down cameras with the sun above and behind see the shafts as before."
+   ],
+   "status": "done",
+   "verified": "Shader run in WebGL2 (Chromium, SwiftShader) on a slatted-window mask before and after; fade unit test.",
+   "limits": "The issue's scene (interior with a panorama) was not captured in the engine; phones not checked.",
+   "commit": "fdb8d2a4",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-sun-shafts-smooth/before-after.jpg",
+     "caption": "Left the previous radial pass, right the new one (brightness ×3)",
+     "w": 850,
+     "h": 420
+    }
+   ],
+   "links": [
+    {
+     "title": "Issue #477",
+     "href": "https://github.com/chromealex/AIVERSE/issues/477"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-studio-plugin-slots",
    "date": "2026-12-12",
@@ -361,6 +390,115 @@
     {
      "title": "Формат игры",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-markup-multiplayer-pause",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "MARKUP in a network match: everyone pauses",
+   "summary": "When a player opens MARKUP in a network match, the game pauses for everyone at the same tick, and every screen says who paused it. Only that player can resume.",
+   "body": [
+    "The server picks a stop tick nobody has reached yet, confirms input up to it and stops the match clock. Every client stops exactly there with the same state. Another player may open MARKUP on that frame, but closing it does not resume. If the player who paused disconnects, any remaining player takes the pause over."
+   ],
+   "status": "done",
+   "verified": "Linux: a network test (both clients at one tick with equal checksums, another player's resume refused, take-over after a drop, the match without desync); a live run of the server and two clients: the notice on both, 15 seconds of pause without a disconnect.",
+   "limits": "LivePatch edits in a network match stay closed for now. Mac, phones and web were not checked.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-multiplayer-pause/two-clients.jpg",
+     "caption": "Left: the player in MARKUP; right: the other player is paused with the notice",
+     "w": 1200,
+     "h": 1080
+    }
+   ],
+   "links": [
+    {
+     "title": "MARKUP",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/markup.md"
+    },
+    {
+     "title": "Lockstep",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/lockstep.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-markup-lua-to-cpp",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "MARKUP: a logic edit in Lua is ported to C++",
+   "summary": "When the agent fixes logic through a Lua twin on pause, it owes the same edit in C++. The edit reaches a build only together with the C++ and a passing per-tick parity check.",
+   "body": [
+    "After Accept a lua:<id> edit gets the state \"C++ port required\". The agent edits the C++ module, runs the twin vs C++ parity check (at least 300 ticks with no divergence) and records the port. Carrying it into the next build without that check is refused."
+   ],
+   "status": "done",
+   "verified": "Linux: the full loop — a lua:reinforce edit accepted on pause, a wrong C++ port diverged at tick 1, the right one matched for 600 ticks, the port built with a real build; bridge tests.",
+   "limits": "Mac and phones were not checked.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-lua-to-cpp/lua-twin-proposal.png",
+     "caption": "The agent's proposal: logic through the Lua twin, C++ next",
+     "w": 840,
+     "h": 800
+    }
+   ],
+   "links": [
+    {
+     "title": "LivePatch",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/livepatch.md"
+    },
+    {
+     "title": "Native modules",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/native-modules.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-markup-change-everything",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "MARKUP: everything changes on pause, up to a new game",
+   "summary": "On one pause the agent adds new unit and building types and edits the rules, looks, per-object materials, the PRISMA stack and the UI. Edits follow one another with no rebuild and no time passing.",
+   "body": [
+    "New types from scratch: the agent sends the type blocks with their look and placement, the match reopens at the same tick and the new objects stand on the frame at once. A material can change on one object rather than the whole type. PRISMA effects are added, disabled and removed on pause.",
+    "The Next edit button captures a new frame with the accepted edits, and you mark and send to the agent again without leaving the pause. That way the Studio empty project became a game in four edits on one pause: towers and knights by the HQ, raiders from the east, the HQ as a town hall and the goal on screen."
+   ],
+   "status": "done",
+   "verified": "Linux, Vulkan: end-to-end MARKUP runs with the agent through the bridge for new types (accept and rollback), a per-object material, the PRISMA stack and four edits in a row on one pause in the empty project (tick 27 did not move, the game ran after Resume); livepatch_types, prisma_volume and bridge tests.",
+   "limits": "Mac (Metal), phones and web were not checked in these runs. A new C++ logic module cannot appear on pause: it needs a build.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-change-everything/new-game-one-pause.jpg",
+     "caption": "Empty project, four agent edits on one pause, the game after Resume",
+     "w": 1600,
+     "h": 333
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-change-everything/new-types.jpg",
+     "caption": "New types and their placement at the same tick",
+     "w": 1600,
+     "h": 496
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-change-everything/prisma-stack.jpg",
+     "caption": "PRISMA effects added on pause",
+     "w": 1600,
+     "h": 496
+    }
+   ],
+   "links": [
+    {
+     "title": "MARKUP",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/markup.md"
+    },
+    {
+     "title": "LivePatch",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/livepatch.md"
     }
    ]
   },
