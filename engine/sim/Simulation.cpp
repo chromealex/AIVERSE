@@ -357,7 +357,7 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
             return a.player != b.player ? a.player < b.player : a.seq < b.seq;
         });
         liveDataAssembly_.reset();
-        // Stage 49: live commands this client already applied at this tick's boundary (its own MARKUP edit, or one
+        // Stage 50: live commands this client already applied at this tick's boundary (its own MARKUP edit, or one
         // relayed by the server) come again in the confirmed input of the tick: run them once.
         std::vector<Command> boundary=boundaryLiveCommands();
         size_t boundaryAt=0;
@@ -371,7 +371,7 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
             else if(c.type==kLiveEditCommand){
                 // Replay of a LivePatch object edit: same writer, same tick; never forwarded to the module,
                 // never from a player, and in a networked session only when the session agrees on live edits
-                // (Stage 49); its events are dropped as in the live path.
+                // (Stage 50); its events are dropped as in the live path.
                 if(!c.player&&agreedLiveEdits()){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
             }
             else if(shared!=sharedCommands_.end())shared->second(*this,c);

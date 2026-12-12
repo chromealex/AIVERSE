@@ -411,6 +411,19 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
   indirect term by 0.7 fails the check.
 - Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
 
+## SpectraFX particle evolution
+
+`engine/fx/SpectraFxGpuEvolution.h` (catalog id `fx.particle_evolution`, Tolerance) runs one kernel body
+(`AIVERSE_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
+reference is `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`), the same function the CPU twin mode
+runs. Metal writes the RGBA32F position texture directly, Vulkan through its rgba32f storage image, GLES into a storage
+buffer that is copied into the same texture (`copyStorageBufferToTexture2D`; portable GLES compute has no RGBA32F image
+writes). Presentation-only float work, so no fixed point: the twin fixture in `compute_gpu_vulkan`, `compute_gpu_gles`
+and `compute_gpu_metal` integrates 3000 particles (not a multiple of 64; dormant, nearly expired and bouncing ones) for
+90 steps and allows 2e-3 + 2e-4·|x| per component (GPU compilers may fuse multiply-adds), at most 0.5% boundary
+outliers and 0.5% differing ground-hit flags. Measured on lavapipe and llvmpipe: max error 0, no outliers. Vulkan and
+GLES stay opt-in in `chooseSpectraFxBackend` (explicit GPU preference); Auto keeps the CPU twin there.
+
 ## Cloth
 
 `engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/cloth/ClothComputeShaders.h`) on Metal, Vulkan
@@ -419,3 +432,24 @@ and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied fr
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
 per particle; measured worst 1.4 mm on lavapipe / llvmpipe; cloth is presentation-only float simulation) and check
 GPU sleep. Details: docs/cloth.md.
+
+## Video color conversion
+
+`engine/video/GpuVideoColor.h` (`GpuVideoColor`), twins of `engine/video/VideoColor.h` for REEL video
+(docs/video.md): `video.yuv_to_rgb` (NV12 or I420 to RGBA8, BT.601 / BT.709, limited or full range) and
+`video.rgb_to_nv12` (RGBA8 to NV12 for encoders, 2x2 chroma average). Both sides use the same integer arithmetic
+(coefficients in 1/16384, round half up, clamp), so the check is BitExact. One thread per output pixel or per output
+word of four samples; frames larger than one dispatch are sliced. Measured on lavapipe: bit-identical for four color
+spaces, odd sizes with padded strides and a 2688x1600 frame (tests/render/compute_gpu_video_fixture.h). The container,
+the media clock and the built-in Motion-JPEG/PCM codec are exempt (`video.container`, `video.media_clock`,
+`video.builtin_codec`): control and I/O, and the platform hardware codecs do the production compression.
+
+## Speech synthesis
+
+`engine/audio/speech/GpuSpeechRender.h` (`GpuSpeechRender`), twin of `renderSample` in `engine/audio/speech/Speech.h`
+(VOCE, catalog `audio.speech_render`, Tolerance: max abs error 2e-3 and PSNR >= 70 dB per line). One invocation per
+output sample reads the control track (per-frame phase and linear F0, harmonic amplitudes, noise kernels); the noise
+hash is integer and identical, the harmonic phase is computed in cycles and wrapped per harmonic. Measured on lavapipe
+over seven presets: max error 5.3e-6, min PSNR 129 dB. The text front end (`audio.speech_text`) and the control track
+build (`audio.speech_controls`, one sequential pass per 2.9 ms frame) are exempt: control path, well under a millisecond
+per line. Fixture: `tests/render/compute_gpu_speech_fixture.h`.

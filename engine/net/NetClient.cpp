@@ -341,7 +341,7 @@ void NetClient::attach(Simulation& sim) {
     }
     early_.clear();
     if (haveEarlyRate_) { session_->clockRate(earlyRate_.tick, earlyRate_.rate, conn_ ? conn_->rttMs() : 0, now_); haveEarlyRate_ = false; }
-    sim.setNetworkLiveEdits(true);   // agreed live commands (Stage 49) run in this session
+    sim.setNetworkLiveEdits(true);   // agreed live commands (Stage 50) run in this session
     refreshStop();
     pendingMatch_ = false;
 }

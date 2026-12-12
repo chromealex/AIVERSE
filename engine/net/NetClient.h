@@ -109,7 +109,7 @@ public:
     bool canResumePause() const { return pause_ && (pausedByMe() || (pause_->orphaned && match_ && match_->localSlot)); }
     // Every client is at the stop tick: the shown frame is the same for all players.
     bool pauseReached() const { return pause_ && session_ && session_->atStop(); }
-    // LivePatch in the paused match (Stage 49): the pausing client sends the live commands its accepted edit
+    // LivePatch in the paused match (Stage 50): the pausing client sends the live commands its accepted edit
     // recorded at the stop tick; the other players apply them there (advance()) before the match runs on.
     bool commitLivePatch(const std::vector<Command>& commands);
     uint32_t livePatchTick() const { return liveTick_; }
@@ -165,7 +165,7 @@ private:
     uint64_t now_ = 0, lastPing_ = 0;
     std::optional<MatchPayloadMsg> payload_;
     std::optional<MatchPauseMsg> pause_;            // the match is paused (Msg::MatchPause)
-    uint32_t liveTick_ = UINT32_MAX;                // Stage 49: live commands of the stop tick, and how many ran here
+    uint32_t liveTick_ = UINT32_MAX;                // Stage 50: live commands of the stop tick, and how many ran here
     std::vector<Command> liveAll_;
     size_t liveApplied_ = 0;
     size_t liveAcked_ = 0;                          // our own commit: how many the server acknowledged

@@ -195,7 +195,7 @@ void GameClient::updateNet(double dt, bool& advanced) {
         case K::MatchPaused:
             if (netMatch_) netPauseChanged(e.value != 0, text);
             break;
-        case K::LivePatchApplied:   // another player's MARKUP edits ran here at the stop tick (Stage 49)
+        case K::LivePatchApplied:   // another player's MARKUP edits ran here at the stop tick (Stage 50)
             if (netMatch_ && sim_) {
                 game::copyRulesTuning(static_cast<GameCore&>(sim_->module()).rules(), rules_);   // display copy follows
                 notice(text);
@@ -225,7 +225,7 @@ void GameClient::updateNet(double dt, bool& advanced) {
         startNetMatch();
     }
     if (!netMatch_ || !sim_ || !net_ || !net_->session()) return;
-    sim_->setLiveEditHold(netLiveEditHold());   // Stage 49: only the pausing client authors live edits
+    sim_->setLiveEditHold(netLiveEditHold());   // Stage 50: only the pausing client authors live edits
     if (!net_->session()->confirmedResult())
         for (auto& b : bots_) b.update(*sim_);
     net_->advance(dt);   // instead of sim_->advance(): predicted ticks, rollbacks, confirmed input

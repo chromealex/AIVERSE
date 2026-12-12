@@ -183,7 +183,7 @@ public:
     using CommandSink = std::function<uint32_t(Command&&)>;
     void setCommandSink(CommandSink sink) { sink_ = std::move(sink); }
     bool hasCommandSink() const { return bool(sink_); }
-    // Lockstep LivePatch (docs/livepatch.md Stage 49): the session lets live edits through its command sink while the
+    // Lockstep LivePatch (docs/livepatch.md Stage 50): the session lets live edits through its command sink while the
     // whole match is paused for MARKUP at one stop tick; the server relays them so every client applies them there.
     // setNetworkLiveEdits: the session runs agreed live commands (relayed or in the confirmed input).
     // setLiveEditHold: this client holds the match pause at the stop tick and may author live edits now.

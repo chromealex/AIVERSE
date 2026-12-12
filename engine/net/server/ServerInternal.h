@@ -65,7 +65,7 @@ struct Match {
     uint32_t pauseAt = 0, pausedBy = 0;
     uint8_t pausedSlot = 0;
     std::string pausedName;
-    std::vector<Command> livePatch;   // Stage 49: live commands accepted at pauseAt, the first input of that tick
+    std::vector<Command> livePatch;   // Stage 50: live commands accepted at pauseAt, the first input of that tick
     size_t livePatchArgs = 0;
     uint32_t nominal(uint64_t now, uint32_t tickRate) const {
         if (frozen) return clockTick;

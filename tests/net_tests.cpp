@@ -819,7 +819,7 @@ TEST(net_markup_pause_stops_everyone_at_one_tick) {
     if (sa) CHECK(verifyLatestReplay(sa->resultHash()));
 }
 
-// ---------------- LivePatch edits in a paused network match (Stage 49) ----------------
+// ---------------- LivePatch edits in a paused network match (Stage 50) ----------------
 TEST(net_markup_live_edit_reaches_everyone_at_the_stop_tick) {
     {
         net::LivePatchMsg m; m.tick = 77; m.byClient = 5; m.first = 2;

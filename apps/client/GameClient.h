@@ -54,6 +54,7 @@
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
 #include "engine/livepatch/EffectPatch.h"
+#include "engine/livepatch/EntityEffectsPatch.h"
 #include "engine/livepatch/PrismaPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
 #include "engine/livepatch/StudioObjectAuthority.h"
@@ -356,6 +357,7 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchSpawn(uint64_t,const livepatch::SpawnCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchProgram(uint64_t,const livepatch::ProgramCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchGraphEffect(uint64_t,const livepatch::GraphEffectCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEntityEffects(const livepatch::EntityEffectsCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrisma(const livepatch::PrismaCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
@@ -753,7 +755,7 @@ private:
     uint64_t netKey_ = 0;
     bool netMatch_ = false, prevSpectator_ = false;
     bool markupNetMatch() const;
-    // Stage 49: this client holds the network match pause at the stop tick, so its MARKUP may author live edits;
+    // Stage 50: this client holds the network match pause at the stop tick, so its MARKUP may author live edits;
     // accepted ones go to the other players (commitNetLivePatch).
     bool netLiveEditHold() const;
     void commitNetLivePatch();

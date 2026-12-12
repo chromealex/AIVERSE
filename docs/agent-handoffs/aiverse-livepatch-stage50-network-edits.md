@@ -1,4 +1,4 @@
-# LivePatch Stage 49 — LivePatch edits in a network match (handoff)
+# LivePatch Stage 50 — LivePatch edits in a network match (handoff)
 
 Branch: `claude/project-thread-c97vtr` (from main f4b9c000). Owner rule: docs/markup.md "4.1.0 scope" (an edit in a
 multiplayer match reaches every client at one tick and applies identically, within lockstep and checksums).

@@ -100,7 +100,7 @@ public:
         if (!host_.sim || !host_.editable || !host_.editable() || !host_.sim->liveEditsAllowed() ||
             e.tick != host_.sim->tick() || !supports(e.kind, e.target))
             return nullptr;
-        if (host_.sim->hasCommandSink() && e.target.starts_with("code:")) {   // a network match (Stage 49)
+        if (host_.sim->hasCommandSink() && e.target.starts_with("code:")) {   // a network match (Stage 50)
             lastError_ = "a code: module is loaded on this machine only; in a network match use lua:<id> or native:<id>";
             return nullptr;
         }

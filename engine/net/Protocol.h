@@ -19,14 +19,14 @@ enum class Msg : uint8_t {
     ResultReport, Away,   // hosted battles (BattleProtocol.h); older servers ignore them
     ClockRate,            // game speed the client's simulation asks for (match modes); older servers ignore it
     MarkupPause,          // MARKUP on a player's client: pause (1) / resume (0) the match for everyone; older servers ignore it
-    LivePatchCommit,      // the pausing client's accepted LivePatch edits at the stop tick (Stage 49); older servers ignore it
+    LivePatchCommit,      // the pausing client's accepted LivePatch edits at the stop tick (Stage 50); older servers ignore it
     // server -> client
     Welcome = 64, Error, RoomList, RoomState, QueueStatus, MatchStart, TickBatch, SlotControl,
     PlayerStatus, Desync, MatchEnd, ChatMsg, Pong,
     MatchPayload,         // hosted battles: start payload before MatchStart (BattleProtocol.h)
     ClockRateSet,         // the match clock now runs at this rate from this tick; older clients ignore it
     MatchPause,           // the match is paused at a tick by a player's MARKUP (or resumed); older clients ignore it
-    LivePatchApply,       // edits another player accepted in MARKUP, to apply at the stop tick (Stage 49)
+    LivePatchApply,       // edits another player accepted in MARKUP, to apply at the stop tick (Stage 50)
 };
 
 enum class ErrorCode : uint16_t {
@@ -127,7 +127,7 @@ struct MatchPauseMsg {
     uint32_t tick = 0, byClient = 0;
     std::string byName;
 };
-// LivePatch in a network match (Stage 49, docs/livepatch.md): the pausing client sends the player-0 live commands its
+// LivePatch in a network match (Stage 50, docs/livepatch.md): the pausing client sends the player-0 live commands its
 // accepted edit recorded at the stop tick (LivePatchCommit); the server checks them, keeps them as the first input of
 // that tick (replays, the arbiter, late joiners) and relays them (LivePatchApply) to the other players, who apply
 // them at the same tick before the match runs on.
