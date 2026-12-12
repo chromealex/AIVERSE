@@ -1,11 +1,11 @@
 // Modeling library: volume field program (docs/modeling.md, "Volume CSG geometry").
 // A volume is a flat list of field operations in dependency order; every operation reads only earlier values, so
-// one pass evaluates the whole program at a point. The same layout feeds the GPU twin (SdfFieldGpu.h).
+// one pass evaluates the whole program at a point. The same layout feeds the GPU twin (GpuSdfField.h).
 // Values are positive inside the solid. Exact signed-distance primitives store -distance; the legacy box and
 // cylinder keep their original slab formulas so existing documents build the same mesh.
 #pragma once
 #include "engine/render/Model.h"
-#include <aiverselib/algorithms/Noise.h>
+#include "../algorithms/Noise.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -198,6 +198,20 @@ inline float evaluateSdf(const SdfProgram& program, render::float3 p) {
         }
     }
     return fields.empty() ? 0.f : values[fields.size() - 1];
+}
+
+// CPU reference of the GPU twin (GpuSdfField.h): values of nodes [first, first + count) of an nx x ny x nz lattice,
+// x fastest, node (x, y, z) at origin + spacing * (x, y, z).
+inline std::vector<float> sampleSdfLattice(const SdfProgram& program, render::float3 origin, float spacing,
+                                           std::array<uint32_t, 3> dims, uint32_t first, uint32_t count) {
+    std::vector<float> out(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t node = first + i;
+        const render::float3 p{origin.x + spacing * float(node % dims[0]), origin.y + spacing * float((node / dims[0]) % dims[1]),
+                               origin.z + spacing * float(node / (dims[0] * dims[1]))};
+        out[i] = evaluateSdf(program, p);
+    }
+    return out;
 }
 
 } // namespace aiverse::modeling

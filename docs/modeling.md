@@ -315,6 +315,14 @@ at most 4096 in total), `twist` (radians per metre around local Y) and `bend` (r
 Ellipsoids, mesh fields, density textures, repeats, twists and bends are not exact distances, so volumes using them
 mesh every brick; keep their resolution moderate.
 
+GPU twin (stage M1): `libraries/include/aiverselib/modeling/GpuSdfField.h` (`GpuSdfField`) evaluates the compiled
+field program on a lattice on Vulkan, GLES 3.1 and Metal from one kernel body (catalog `modeling.sdf_field`,
+Tolerance). CPU reference: `sampleSdfLattice` in `SdfField.h`. Every operation kind, frame, density texture, baked
+mesh field and the integer value noise (GpuNoise's lattice, bit-identical) run on the GPU; the check allows
+`2e-4 + 2e-5 |value|` metres (measured on lavapipe and llvmpipe: 1.2e-6). Surface extraction stays on the shared
+Caverns mesher (`GPU-TWIN: exempt` in `VolumeCsg.cpp`, catalog `modeling.volume_mesh`); a field-agnostic GPU
+mesher is part of stage M2.
+
 Use modeling_create or modeling_edit to persist the document and modeling_export with expectedRevision to produce models/<name>.glb. Changing a native parameter binding updates the extracted mesh on the next build.
 
 ## Import a Forma-Pipe scene
@@ -366,7 +374,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | Stage | Scope |
 |---|---|
 | M0 | Core moved from `tools/modeling` to `libraries/modeling` as `AIVERSE::lib_modeling`; behaviour unchanged. Surface proxies stay a host tool (`aiverse_surface_proxy`). |
-| M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twins for field evaluation and surface extraction. |
+| M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation (surface extraction twin moved to M2). |
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
 | M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |

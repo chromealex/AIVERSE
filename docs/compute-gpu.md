@@ -298,6 +298,23 @@ results, so it was not done.
 - Limits: r <= 4096, map side <= 32768. A line-of-sight eye must be on the map, as in the reference.
 - Planet vision (`visionSphereRef`) has no twin yet: its cube-sphere cell walk belongs to SPATIUM's `CubeSphere`.
 
+## Modeling volume fields
+
+`libraries/include/aiverselib/modeling/GpuSdfField.h` (`GpuSdfField`), twin of `sampleSdfLattice` /
+`evaluateSdf` in `libraries/include/aiverselib/modeling/SdfField.h` (catalog `modeling.sdf_field`, Tolerance: geometry
+input, not simulation state).
+
+- One thread per lattice node runs the whole field program: legacy sphere/box/cylinder/density/noise and hard booleans,
+  exact primitives, smooth booleans, shell, offset, and the primitive frames (rotation, mirror, repeat, twist, bend).
+- Operations are packed as 12 `uvec4` each (`gpuSdfPackProgram`); density texels and baked mesh distance grids share one
+  float buffer. Each thread keeps its operation values in a scratch buffer row, not in a dynamically indexed private
+  array (Adreno).
+- Noise reuses GpuNoise's `latticeSample` (bit-identical integer value noise); only the input coordinate is rounded from
+  a float product on the GPU. Nodes whose noise coordinate exceeds 32768 m report `ok = 0` (callers use the CPU).
+- Check: `|gpu - cpu| <= 2e-4 + 2e-5 |cpu|`, fixture `tests/render/compute_gpu_modeling_fixture.h` in
+  `compute_gpu_vulkan` / `compute_gpu_gles` / `compute_gpu_metal`; 16384 nodes per submission.
+- Surface extraction (`modeling.volume_mesh`) is exempt for now: the Caverns mesher's twin is bound to the cave field.
+
 ## Cave density and mesh
 
 `engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.

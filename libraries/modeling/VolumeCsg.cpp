@@ -177,6 +177,10 @@ void fromCave(const terraweave::caverns::CaveMesh& surface,float3 lo,float3 step
 }
 }
 
+// Field evaluation has a GPU twin (GpuSdfField.h, catalog modeling.sdf_field, Tolerance).
+// GPU-TWIN: exempt — surface extraction: derived visual geometry, meshed by the shared Caverns marching-tetrahedra
+// mesher (generateCaveMeshSampled) on the lattice samples; its GPU twin (caverns.mesh) is bound to the cave field,
+// a field-agnostic GPU mesher for modeling volumes is stage M2 (docs/modeling.md).
 Mesh volumeCsgGeometry(const Json& source,const std::atomic<bool>* cancel) {
     const auto program=compileFields(source,cancel);
     const int n=integer(source["resolution"],16,4,512,"volume resolution must be an integer in [4,512]");

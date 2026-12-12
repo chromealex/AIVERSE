@@ -11,13 +11,21 @@
     "apps/studio-native/StudioHumanCharacterBuild.h",
     "apps/studio-native/StudioModelingPreview.h",
     "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+    "apps/studio-web/src/graphs/VolumeCsgEditor.tsx",
+    "docs/agent-handoffs/modeling-library-m0.md",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
+    "docs/compute-gpu.md",
     "docs/devlog/systems.json",
+    "docs/evidence/model-triplanar-grid.cpp",
+    "docs/features/modeling-library.json",
     "docs/model-inspector.md",
     "docs/modeling.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "libraries/include/aiverselib/modeling/GpuSdfField.h",
     "libraries/include/aiverselib/modeling/Inspector.h",
     "libraries/include/aiverselib/modeling/Modeling.h",
+    "libraries/include/aiverselib/modeling/SdfField.h",
     "libraries/modeling/Advanced.cpp",
     "libraries/modeling/Boolean.cpp",
     "libraries/modeling/Cable.cpp",
@@ -32,6 +40,9 @@
     "tests/geometry/SurfaceFixture.h",
     "tests/modeling/inspector.cpp",
     "tests/modeling/modeling.cpp",
+    "tests/modeling/volume_fields.cpp",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_modeling_fixture.h",
     "tests/render/model_triplanar_frame.cpp",
     "tests/tests_script_commands.cpp",
     "tests/vivid/human_face_shape.cpp",
@@ -61,7 +72,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "M0 of M0-M8: core moved from tools/modeling to libraries/modeling (AIVERSE::lib_modeling), callers switched, behaviour unchanged; GLB PNG encoding calls the same stb_image_write encoder directly instead of tools/branding. M1-M8 pending.",
+      "note": "M0+M1 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program (SdfField.h): exact primitives, smooth booleans, shell/offset, frames, mesh fields, sparse 16-cell bricks up to 512^3 with Lipschitz skipping; GPU twin GpuSdfField.h. M2-M8 pending.",
       "evidence": [
         "docs/modeling.md"
       ]
@@ -116,8 +127,11 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "M1: GPU twin of field evaluation (modeling.sdf_field, Tolerance) passes on lavapipe and llvmpipe (260924 nodes, max error 1.2e-6); Metal not run (Mac gate via coordinator). Brick skipping equals full meshing (test). No timing benchmark yet.",
+      "evidence": [
+        "tests/render/compute_gpu_modeling_fixture.h",
+        "docs/compute-gpu.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -141,21 +155,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "M0 at 62cffcd5 (Linux GCC Release, CPU): modeling_authoring (630 checks), model_inspector, model_inspector_mcp, modeling_volume_csg, modeling_forma, surface_proxy, vivid_human_wardrobe, vivid_face_shape — 8/8 PASS. Mac/Windows/Android and GPU checks NOT RUN; feature stays not_run until M1-M8 tests exist.",
+      "note": "M0 at 62cffcd5 (8/8 modeling ctests). M1: modeling_volume_fields (27 checks), legacy volume bit-identity vs main (harness), compute_gpu_vulkan + compute_gpu_gles modeling field parity, compute_twin_catalog; records docs/evidence/modeling-library-*.json. Full suite, Mac/Windows/Android not run.",
       "evidence": [
         "docs/evidence/modeling-library-m0-62cffcd5.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md (M0 done).",
+      "note": "Stage handoffs docs/agent-handoffs/modeling-library-*.md (M0, M1 done).",
       "evidence": [
         "docs/agent-handoffs/modeling-library-m0.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "docs/modeling.md: library location and M0-M8 plan.",
+      "note": "docs/modeling.md: library location, M0-M8 plan, M1 volume operations and GPU twin; docs/compute-gpu.md modeling section.",
       "evidence": [
         "docs/modeling.md"
       ]
