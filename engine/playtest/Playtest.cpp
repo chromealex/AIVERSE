@@ -208,11 +208,13 @@ void Observer::sample(Simulation& sim) {
             Mover& mv = it->second;
             mv.seen = 1;
             if (fresh || std::hypot(x - mv.ax, z - mv.az) > cfg_.stuckDistance) { mv.ax = x; mv.az = z; mv.anchorTick = tick; mv.reported = false; continue; }
+            const double gx = row[size_t(3)].toDouble(), gz = row[size_t(4)].toDouble();
+            if (std::hypot(x - gx, z - gz) <= cfg_.stuckArriveRadius) { mv.anchorTick = tick; continue; }   // waiting at the destination
             if (!mv.reported && tick - mv.anchorTick >= stuckTicks) {
                 mv.reported = true;
                 uint8_t owner = 0;
                 if (const auto* o = world.tryGetConst<Owner>(Entity::fromPacked(id))) owner = o->player;
-                hits.push_back({id, x, z, row[size_t(3)].toDouble(), row[size_t(4)].toDouble(), owner});
+                hits.push_back({id, x, z, gx, gz, owner});
             }
         }
         for (auto it = movers_.begin(); it != movers_.end();) it = it->second.seen ? std::next(it) : movers_.erase(it);
@@ -221,6 +223,16 @@ void Observer::sample(Simulation& sim) {
         const double cell = std::max(1.0, cfg_.stuckClusterCell);
         for (auto& h : hits) cells[{int64_t(std::floor(h.x / cell)), int64_t(std::floor(h.z / cell))}].push_back(h);
         for (auto& [key, list] : cells) {
+            if (auto seen = stuckCells_.find(key); seen != stuckCells_.end() && seen->second < incidents_.size()) {   // same spot again
+                Incident& st = incidents_[seen->second];
+                st.count += uint32_t(list.size());
+                st.repeats += 1;
+                char buf[240];
+                std::snprintf(buf, sizeof buf, "%u objects got stuck near (%.1f, %.1f) %u times (each over %.0f s), trying to reach (%.1f, %.1f)",
+                              st.count, st.x, st.z, st.repeats, cfg_.stuckSeconds, st.goalX, st.goalZ);
+                st.detail = buf;
+                continue;
+            }
             Incident st; st.kind = IncidentKind::Stuck;
             st.entity = list.front().e; st.player = list.front().owner; st.count = uint32_t(list.size());
             double sx = 0, sz = 0;
@@ -231,7 +243,9 @@ void Observer::sample(Simulation& sim) {
             std::snprintf(buf, sizeof buf, "%u object%s stuck near (%.1f, %.1f) for %.0f s, trying to reach (%.1f, %.1f)", st.count,
                           st.count == 1 ? "" : "s", st.x, st.z, cfg_.stuckSeconds, st.goalX, st.goalZ);
             st.detail = buf;
+            const size_t before = incidents_.size();
             addIncident(sim, st);
+            if (incidents_.size() > before) stuckCells_[key] = before;
         }
     }
     // the whole world froze
@@ -304,7 +318,9 @@ int Observer::captureFrame(Simulation& sim, const std::string& label, const Inci
     const double span = std::max(b[2] - b[0], b[3] - b[1]);
     const double scale = double(N - 1) / std::max(1e-6, span);
     auto toPx = [&](double x, double z, int& px, int& py) { px = int(std::lround((x - b[0]) * scale)); py = int(std::lround((z - b[1]) * scale)); };
-    Canvas c(N, N);
+    // the canvas follows the world rectangle's aspect: the long side is frameSize pixels
+    const int W = std::max(16, int(std::lround((b[2] - b[0]) * scale)) + 1), H = std::max(16, int(std::lround((b[3] - b[1]) * scale)) + 1);
+    Canvas c(W, H);
     const uint8_t bg[3] = {22, 26, 32}, grid[3] = {38, 44, 54}, rock[3] = {70, 64, 58}, red[3] = {255, 60, 60}, gold[3] = {255, 210, 70};
     c.fill(bg);
     if (terrain_.isObject()) {   // blocked cells over bounds
@@ -325,8 +341,9 @@ int Observer::captureFrame(Simulation& sim, const std::string& label, const Inci
         }
     }
     for (int i = 1; i < 8; ++i) {   // light grid, 1/8 of the span
-        const int p = i * N / 8;
-        for (int k = 0; k < N; k += 2) { c.put(p, k, grid, 140); c.put(k, p, grid, 140); }
+        const int px = i * W / 8, py = i * H / 8;
+        for (int k = 0; k < H; k += 2) c.put(px, k, grid, 140);
+        for (int k = 0; k < W; k += 2) c.put(k, py, grid, 140);
     }
     world.eachExistingConst<Transform>([&](Entity e, const Transform& t) {
         uint8_t col[3];
@@ -348,12 +365,12 @@ int Observer::captureFrame(Simulation& sim, const std::string& label, const Inci
         }
         c.ring(px, py, std::max(6, N / 40), red);
     } else if (focus) {   // world / player incidents: red border
-        for (int k = 0; k < 3; ++k) { c.rect(k, 0, k, N - 1, red); c.rect(N - 1 - k, 0, N - 1 - k, N - 1, red); c.rect(0, k, N - 1, k, red); c.rect(0, N - 1 - k, N - 1, N - 1 - k, red); }
+        for (int k = 0; k < 3; ++k) { c.rect(k, 0, k, H - 1, red); c.rect(W - 1 - k, 0, W - 1 - k, H - 1, red); c.rect(0, k, W - 1, k, red); c.rect(0, H - 1 - k, W - 1, H - 1 - k, red); }
     }
     Frame f;
     f.tick = sim.tick();
     f.label = label;
-    f.png = encodePng(N, N, c.px);
+    f.png = encodePng(W, H, c.px);
     frames_.push_back(std::move(f));
     return int(frames_.size()) - 1;
 }
@@ -398,6 +415,7 @@ Json Observer::toJson(const Simulation& sim, const std::string& framePrefix) con
         if (i.player) j.set("player", Json::number(int64_t(i.player)));
         if (i.entity) j.set("entity", Json::number(int64_t(i.entity)));
         if (i.count > 1) j.set("count", Json::number(int64_t(i.count)));
+        if (i.repeats > 1) j.set("repeats", Json::number(int64_t(i.repeats)));
         if (i.hasPos) { Json p = Json::array(); p.push(Json::number(i.x, 2)); p.push(Json::number(i.z, 2)); j.set("pos", p); }
         if (i.hasGoal) { Json g = Json::array(); g.push(Json::number(i.goalX, 2)); g.push(Json::number(i.goalZ, 2)); j.set("goal", g); }
         j.set("detail", Json::string(i.detail));

@@ -37,7 +37,7 @@ Knobs (all three): difficulty 0/1/2, `stuckSeconds` (30), `deadEndSeconds` (180)
 | `crash` | exception, signal, abort, hang or setup failure | yes |
 | `script-error` | a game script reported an error | yes |
 | `nondeterministic` | the run's recorded commands, re-simulated in a fresh simulation, end with a different checksum | yes |
-| `stuck` | objects that want to move (the module's intent source) but stay within 1 world unit for `stuckSeconds`; nearby ones form one finding with their goal | no |
+| `stuck` | objects that want to move (the module's intent source) but stay within 1 world unit for `stuckSeconds`, farther than 2 units from their goal (closer is waiting in a crowd at the destination); nearby ones form one finding with their goal, and later jams at the same spot add to it (`repeats`) | no |
 | `dead-end` | a player keeps issuing commands, but for `deadEndSeconds` none of their objects appear or disappear and no event is theirs | no |
 | `idle` | an alive player issues no command for `idleSeconds` (sides the map marks `waves` / `monsters` are exempt) | no |
 | `frozen` | nothing moves and no event happens anywhere for `frozenSeconds` | no |

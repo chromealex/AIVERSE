@@ -218,7 +218,7 @@ main{max-width:1100px;margin:0 auto;padding:24px 16px 64px}h1{font-size:24px;mar
 .bad{background:#3a1d22;color:var(--bad)}.ok{background:#173326;color:var(--ok)}.warn{background:#3a3218;color:var(--warn)}
 .tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border-radius:8px}
 th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--muted);font-weight:600}
-code{font:12px ui-monospace,Menlo,monospace;color:#c9d1d9;white-space:normal}a{color:#7cb7ff}
+code{font:12px ui-monospace,Menlo,monospace;color:#c9d1d9;white-space:normal}details summary{cursor:pointer;color:var(--muted)}details code{display:block;max-width:420px;margin-top:4px}a{color:#7cb7ff}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 figure img{display:block;width:100%;image-rendering:pixelated;background:#16191f}figcaption{padding:8px 10px;font-size:13px}
@@ -234,7 +234,7 @@ figure img{display:block;width:100%;image-rendering:pixelated;background:#16191f
         o += "<tr><td>" + esc(runName(r)) + "</td><td><span class=\"pill " + pill + "\">" + c + "</span></td><td>" + esc(r.getStr("winner", "-")) + "</td><td>" +
              num1(r["seconds"].toDouble()) + "</td><td>" + std::to_string(r["incidents"].size()) + "</td><td>" +
              (r.has("replay") ? "<a href=\"" + esc(r.getStr("replay")) + "\">" + esc(r.getStr("replay")) + "</a>" : "-") + "</td><td>" +
-             (r.has("repro") ? "<code>" + esc(r.getStr("repro")) + "</code>" : "-") + "</td></tr>";
+             (r.has("repro") ? "<details><summary>command</summary><code>" + esc(r.getStr("repro")) + "</code></details>" : "-") + "</td></tr>";
     }
     o += "</table></div><h2>Balance (bot vs bot)</h2><div class=\"tbl\"><table><tr><th>Slot</th><th>Name</th><th>Games</th><th>Decided</th><th>Wins</th><th>Win rate</th><th>95% interval</th><th>Expected</th><th></th><th>Commands/game</th><th>Peak objects/game</th></tr>";
     for (auto& p : s["slots"].items())

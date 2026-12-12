@@ -31,14 +31,15 @@ struct Config {
     uint32_t sampleTicks = 0;        // observation period; 0 = one game second
     double stuckSeconds = 30;        // a mover that stays within stuckDistance this long is stuck
     double stuckDistance = 1.0;      // world units
-    double stuckClusterCell = 8.0;   // stuck movers within one cell of this size form one incident
+    double stuckClusterCell = 8.0;   // stuck movers within one cell of this size form one incident; later ones there add to it
+    double stuckArriveRadius = 2.0;  // a mover this close to its goal is waiting at the destination (crowd), not stuck
     double deadEndSeconds = 180;     // a player that keeps commanding but sees no own event / object count change
     double idleSeconds = 240;        // an alive player that issues no command at all
     double frozenSeconds = 90;       // nothing moves and no event happens anywhere
     std::vector<uint8_t> passiveSlots;   // slots that legitimately never command (waves, monsters): no idle / dead end
     size_t maxIncidents = 64;
     bool frames = true;              // top-down PNG frame of every incident (up to maxFrames) and a timeline
-    int frameSize = 384;             // pixels, square
+    int frameSize = 384;             // pixels on the long side (the frame keeps the world's aspect)
     size_t maxFrames = 24;
     double timelineSeconds = 120;    // overview frame every N game seconds (0 = none); always one at the end
 };
@@ -48,7 +49,8 @@ struct Incident {
     uint32_t tick = 0;
     uint8_t player = 0;              // 0 = world / not one player
     uint64_t entity = 0;             // Entity::packed() of the first object involved (0 = none)
-    uint32_t count = 1;              // objects in a stuck cluster
+    uint32_t count = 1;              // objects in a stuck cluster (all episodes at that spot)
+    uint32_t repeats = 1;            // stuck: how many times objects got stuck at this spot in the run
     double x = 0, z = 0;             // where (world units), when known
     double goalX = 0, goalZ = 0;     // stuck: where the objects wanted to go
     bool hasPos = false, hasGoal = false;
@@ -116,6 +118,7 @@ private:
     std::vector<PlayerStats> players_;
     std::vector<Watch> watch_;
     std::map<uint64_t, Mover> movers_;
+    std::map<std::pair<int64_t, int64_t>, size_t> stuckCells_;   // cluster cell -> incident index (repeats merge)
     size_t commandCursor_ = 0;
     uint32_t lastActivityTick_ = 0, nextTimeline_ = 0;
     bool frozenReported_ = false, finished_ = false;
