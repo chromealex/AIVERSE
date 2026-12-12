@@ -111,7 +111,8 @@
       "status": "not_run",
       "note": "Stage handoffs per stage; S1 done.",
       "evidence": [
-        "docs/agent-handoffs/speech-synthesis-s1-2026-12-12.md"
+        "docs/agent-handoffs/speech-synthesis-s1-2026-12-12.md",
+        "docs/agent-handoffs/speech-synthesis-s2-2026-12-12.md"
       ]
     },
     "documentation": {
@@ -132,6 +133,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/speech-synthesis-s1-tests.json"
+    "docs/evidence/speech-synthesis-s1-tests.json",
+    "docs/evidence/speech-synthesis-s2-gpu-vulkan.json"
   ]
 }
