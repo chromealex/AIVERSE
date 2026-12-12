@@ -28,7 +28,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(AIVERSE VERSION 3.3.0 LANGUAGES C CXX)
+project(AIVERSE VERSION 4.0.0 LANGUAGES C CXX)
 include(platform/cmake/WebExceptions.cmake)
 include(platform/cmake/WebShaderWarmup.cmake)
 if(EMSCRIPTEN AND AIVERSE_BUILD_RENDERBENCH)
