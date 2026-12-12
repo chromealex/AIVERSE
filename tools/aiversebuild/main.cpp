@@ -753,6 +753,7 @@ uint64_t treeSize(const fs::path& p) {
         if (it->is_regular_file(ec)) n += it->file_size(ec);
     return n;
 }
+bool releaseSizeOn(const Options& o);   // shipped build size, defined with the CMake variables below
 void reportSize(const Options& o, const std::string& target, const fs::path& artifact) {
     std::error_code ec;
     if (!fs::exists(artifact, ec)) return;
@@ -766,6 +767,18 @@ void reportSize(const Options& o, const std::string& target, const fs::path& art
         info("части для докачки: " + (o.out / target / "chunks").string());
     }
     std::string report = line + "\n";
+    // Shipped build size (docs/build-size.md): without packaging.engineModules every optional engine module is
+    // linked; "auto" keeps only what the project's data needs (a small web demo: -18 % download).
+    const Json& pkgModules = o.gameJson["packaging"]["targets"][o.profile].has("engineModules")
+                                 ? o.gameJson["packaging"]["targets"][o.profile]["engineModules"]
+                                 : o.gameJson["packaging"]["engineModules"];
+    if (!sceneClient(o) && pkgModules.isNull()) {
+        const std::string hint = "подсказка: в game.json нет packaging.engineModules — собраны все модули движка; "
+                                 "\"engineModules\": [\"auto\"] оставит только нужные проекту (docs/build-size.md)";
+        info(hint);
+        report += hint + "\n";
+    }
+    if (!releaseSizeOn(o) && o.config == "Release") report += "оптимизация размера выключена (packaging.optimizeSize: false)\n";
     if (o.pack && fs::exists(packDir(o) / "size-report.txt", ec)) report += "\nконтент (content.rpak):\n" + readText(packDir(o) / "size-report.txt");
     if (const std::string p = audioProfile(o); p != "off" && fs::exists(tempDir(o) / "audio" / (p + "-report.txt"), ec))
         report += "\nзвук (профиль " + p + "):\n" + readText(tempDir(o) / "audio" / (p + "-report.txt"));

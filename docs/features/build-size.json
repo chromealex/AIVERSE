@@ -5,7 +5,16 @@
   "changed_paths": [
     ".github/workflows/build-size-contract.yml",
     "CMakeLists.txt",
+    "apps/editor/core/Projects.cpp",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/panels/BuildPanel.tsx",
+    "apps/studio-web/src/panels/BuildSize.tsx",
+    "apps/studio-web/src/panels/buildSizeLogic.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/buildSize.test.mjs",
     "docs/agent-handoffs/build-size-stage1.md",
+    "docs/agent-handoffs/build-size-stage2.md",
     "docs/build-size.md",
     "docs/devlog/systems.json",
     "engine/fx/FxDisplayShaders.h",
@@ -66,6 +75,7 @@
     "tests/build/build-size/msl_gate.cpp",
     "tests/build/build-size/run.sh",
     "tests/build/build-size/settings.cpp",
+    "tests/tests_editor.cpp",
     "tools/aiversebuild/BuildSize.h",
     "tools/aiversebuild/main.cpp"
   ],
@@ -78,9 +88,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 1: CMake AIVERSE_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the AIVERSE_PROTECT_STRIP visibility+strip block; AIVERSE_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; aiversebuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block.",
+      "note": "Stage 1: CMake AIVERSE_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the AIVERSE_PROTECT_STRIP visibility+strip block; AIVERSE_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; aiversebuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block. Stage 2: new projects get packaging.engineModules [\"auto\"]; size report hint when engineModules is missing; Studio Size card.",
       "evidence": [
-        "docs/agent-handoffs/build-size-stage1.md"
+        "docs/agent-handoffs/build-size-stage1.md",
+        "docs/agent-handoffs/build-size-stage2.md"
       ]
     },
     "architecture": {
@@ -112,9 +123,12 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Studio Build panel toggle for optimizeSize and ABI list planned for stage 2; the settings are already editable through the project manifest.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build panel \"Size\" card (BuildSize.tsx): optimise Release size, automatic engine modules, Android x86_64; native studio.buildSize writes game.json packaging through set_manifest with a revision check; studio.buildInfo exposes size/sizeRevision. Captures from the real component and theme in docs/evidence/build-size/.",
+      "evidence": [
+        "docs/agent-handoffs/build-size-stage2.md",
+        "docs/evidence/build-size/studio-size-auto-android.png"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -198,8 +212,13 @@
       "set_manifest",
       "build_start"
     ],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "build"
+    ],
+    "studio_methods": [
+      "studio.buildSize",
+      "studio.buildInfo"
+    ]
   },
   "test_reports": [
     "docs/evidence/build-size-stage1-contract.json"

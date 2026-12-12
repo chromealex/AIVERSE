@@ -927,6 +927,12 @@ TEST(project_file_create_resolve_migrate) {
     // a new project from a template: its own <Title>.aiverse, the template's one is not copied
     const std::string dir = createProject(AIVERSE_SOURCE_DIR, "skirmish", "Моя стратегия", (home.dir / "Projects").string(), "", &err);
     CHECK(!dir.empty());
+    {   // shipped build size (docs/build-size.md): a new blank project selects engine modules automatically
+        const std::string blank = createProject(AIVERSE_SOURCE_DIR, "empty", "Blank size", (home.dir / "Projects").string(), "", &err);
+        CHECK(!blank.empty());
+        const Json m = Json::parseFile((fs::path(blank) / "game.json").string());
+        CHECK(m["packaging"]["engineModules"].size() == 1 && m["packaging"]["engineModules"][size_t(0)].str() == "auto");
+    }
     const fs::path file = fs::path(dir) / "Моя стратегия.aiverse";
     CHECK(fs::exists(file) && projectFileName("Моя стратегия") == "Моя стратегия.aiverse");
     CHECK(!fs::exists(fs::path(dir) / "Iron and Gold.aiverse") && !fs::exists(fs::path(dir) / "Моя стратегия.rtsproj"));

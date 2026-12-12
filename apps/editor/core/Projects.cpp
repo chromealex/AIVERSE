@@ -292,6 +292,17 @@ std::string createProject(const std::string& engineDir, const std::string& templ
             maps.push(e);
             m.set("maps", maps);
         }
+        // Shipped build size (docs/build-size.md): a new project links only the optional engine modules its data
+        // needs. A template that already chose its modules keeps them.
+        {
+            Json packaging = m.has("packaging") && m["packaging"].isObject() ? m["packaging"] : Json::object();
+            if (!packaging.has("engineModules")) {
+                Json modules = Json::array();
+                modules.push(Json::string("auto"));
+                packaging.set("engineModules", modules);
+                m.set("packaging", packaging);
+            }
+        }
         if (templateId != "empty") m.set("template", Json::string(isCatalogTemplate(templateId) ? templateId.substr(4) : templateId));
         if (templateId == "empty") {
             // New blank projects start with a neutral scale reference, never procedural grass.

@@ -43,6 +43,10 @@ Bridge and debuggers need the symbols). It adds:
 
 Editor, tools and test builds are unchanged.
 
+Studio: Build panel → **Size** card (optimise Release size, select engine modules automatically, Android
+`x86_64` for the emulator). New projects start with `packaging.engineModules: ["auto"]`; the size report of a
+project without the field suggests it.
+
 ## What a project can do
 
 - **Select engine modules.** `"packaging": {"engineModules": ["auto"]}` builds only the optional modules the
