@@ -8,8 +8,6 @@
     "docs/agents/contracts/release-site.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/README.md",
-    "docs/devlog/live/entries.json",
-    "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/evidence/site-live-lists-20261212b.json",
     "docs/evidence/site-live-lists-20261212b.log.txt",
@@ -143,8 +141,8 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Publish and first Site workflow run happen after the squash into main; recorded in the handoff.",
+      "status": "pass",
+      "note": "Squashed into main 4513f477e; build.py publish pushed gh-pages 207de0f33 from main 22cf3f39e (the first Site workflow run was still queued). The published page hashes equal sha256 of docs/devlog/live/*.json on raw main; headless Chromium with the published live.js fetched site.json/entries.json from raw main (200) and re-rendered next release (12 items) and devlog (182 entries).",
       "evidence": [
         "docs/agent-handoffs/site-live-lists-20261212.md"
       ]
