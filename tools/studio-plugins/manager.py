@@ -58,6 +58,8 @@ ARCHIVE_LIMIT = 300 << 20
 MEDIA_LIMIT = 16
 TEXT_LIMIT = 16 << 10
 PROGRESS_FILE = "progress.json"
+VERIFIED_FILE = HERE / "verified-authors.json"
+OWNER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 
 
 def home():
@@ -303,7 +305,9 @@ def retire(directory):
         directory.rename(moved)
         for name in names:
             (moved / name).unlink(missing_ok=True)
-        moved.rmdir()
+        # check_owned already refused foreign files; one that appears meanwhile goes with the temporary folder.
+        with contextlib.suppress(OSError):
+            moved.rmdir()
 
 
 def installed_packages(root):
@@ -355,7 +359,7 @@ class Progress:
     def report(self, plugin_id, phase, received=0, total=0, force=False):
         now = time.time()
         changed = (plugin_id, phase) != (self.state.get("id"), self.state.get("phase"))
-        if not (force or changed or now - self.last >= 0.15):
+        if not (force or changed or now - self.last >= 0.1):
             return
         self.last = now
         self.state = dict(id=plugin_id, phase=phase, received=int(received), total=int(total), time=now)
@@ -380,9 +384,11 @@ def fetch(url, dest, expect_sha, expect_size, on_progress):
             if pkg.offline():
                 raise pkg.PkgError("offline (AIVERSE_PACKAGES_OFFLINE): " + dest.name + " is not in the cache")
             source = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "aiverse-pkg/1"}), timeout=120)
+        on_progress(0, expect_size)  # connected: the "connect" phase ends
         with source, open(part, "wb") as out:
             while True:
-                block = source.read(256 << 10)
+                # read1 returns what has arrived (at most 64 KB), so progress moves on a slow link too.
+                block = (source.read1 if hasattr(source, "read1") else source.read)(64 << 10)
                 if not block:
                     break
                 received += len(block)
@@ -468,7 +474,7 @@ def install(root, catalog, archive_url, plugin_id, chain=(), progress=None):
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             staged = Path(temp) / "download.zip"
             if progress:
-                progress.report(plugin_id, "download", 0, build["size"], force=True)
+                progress.report(plugin_id, "connect", 0, build["size"], force=True)
             fetch(archive_url(build), staged, build["sha256"], build["size"],
                   lambda got, total: progress and progress.report(plugin_id, "download", got, total))
             staged.replace(archive)
@@ -487,6 +493,7 @@ def install(root, catalog, archive_url, plugin_id, chain=(), progress=None):
     state = read_state(root)
     state["permissions"][plugin_id] = list(info.get("permissions", []))
     write_state(root, state)
+    prune_state(root)
 
 
 def remove(root, catalog, plugin_id):
@@ -499,11 +506,20 @@ def remove(root, catalog, plugin_id):
         needs = set(item["requires"]) | set(catalog.get(other, {}).get("requires", []))
         if other != plugin_id and plugin_id in needs:
             raise ValueError("Remove " + title(other) + " first. It requires " + title(plugin_id) + ".")
-    retire(target)
+    try:
+        retire(target)
+    finally:
+        prune_state(root)
+
+
+def prune_state(root):
+    """Drops disabled flags and permissions of plugins that are no longer installed."""
+    installed = installed_packages(root)
     state = read_state(root)
-    state["disabled"] = [d for d in state["disabled"] if d != plugin_id]
-    state["permissions"].pop(plugin_id, None)
-    write_state(root, state)
+    kept = dict(state, disabled=[d for d in state["disabled"] if d in installed],
+                permissions={k: v for k, v in state["permissions"].items() if k in installed})
+    if kept != state:
+        write_state(root, kept)
 
 
 # ------------------------------------------------------------------ enable / disable
@@ -575,6 +591,42 @@ def https(value):
     return value if url.scheme == "https" and url.hostname and not url.username and not url.password else ""
 
 
+def github_owner(url):
+    """The GitHub account that hosts an https URL (github.com or raw.githubusercontent.com), lower case, or ""."""
+    if not https(url):
+        return ""
+    parts = urlparse(url)
+    owner = parts.path.strip("/").split("/")[0] if parts.hostname in ("github.com", "raw.githubusercontent.com") else ""
+    return owner.lower() if OWNER_RE.fullmatch(owner) else ""
+
+
+def verified_authors():
+    """{github account: display name} from verified-authors.json next to this script; chromealex if it is unreadable."""
+    try:
+        data = json.loads(VERIFIED_FILE.read_bytes())
+        return {a["github"].lower(): (a.get("name") or a["github"])[:64] for a in data["authors"]
+                if isinstance(a, dict) and isinstance(a.get("github"), str) and OWNER_RE.fullmatch(a["github"])}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {"chromealex": "AIVERSE"}
+
+
+def author_of(entry, archive_url, authors):
+    """(author, verified). The author is the GitHub owner of the plugin's repository, never a field the entry claims.
+    Verified: the author is in verified-authors.json and this machine's build downloads from that account's GitHub
+    (or from the package catalog repository); a plugin without a build here is judged by its repository alone."""
+    author = github_owner(entry.get("repository"))
+    if author not in authors:
+        return author, False
+    build = entry.get("build")
+    if not build:
+        return author, True
+    try:
+        host = github_owner(archive_url(build))
+    except (KeyError, TypeError, ValueError):
+        host = ""
+    return author, host in (author, pkg.CATALOG_REPO.split("/")[0].lower())
+
+
 def media(entry):
     """Screenshots and videos for the plugin page: [{type: image|video, url, poster, caption}], https only."""
     out = []
@@ -590,11 +642,12 @@ def media(entry):
 def status(root, refresh=False):
     warning = ""
     try:
-        catalog, source, _, warning = read_catalog(root, refresh)
+        catalog, source, archive_url, warning = read_catalog(root, refresh)
     except Exception as error:
         if refresh:
             raise
-        catalog, source, warning = {}, "", str(error)
+        catalog, source, archive_url, warning = {}, "", None, str(error)
+    authors = verified_authors()
     installed = installed_packages(root)
     disabled = set(read_state(root)["disabled"])
     plugins = []
@@ -604,12 +657,14 @@ def status(root, refresh=False):
         build = entry.get("build")
         version = local["version"] if local else ""
         latest = build["version"] if build else ""
+        author, verified = author_of(entry, archive_url, authors) if entry else ("", False)
         update = bool(local and build and version != "unknown"
                       and pkg.parse_version(latest) > pkg.parse_version(version))
         plugins.append(dict(
             id=plugin_id, title=entry.get("title") or (local or {}).get("title", plugin_id),
             summary=text(entry.get("summary")), note=text(entry.get("note")),
             repository=https(entry.get("repository")),
+            author=author, authorName=authors.get(author, author), verified=verified,
             description=text(entry.get("description")), media=media(entry),
             logo=https(entry.get("logo")), logoDark=https(entry.get("logo-dark")),
             credit=entry.get("credit", "")[:512] if isinstance(entry.get("credit"), str) else "",

@@ -22,3 +22,22 @@ AIVERSE-PACKAGES index does not carry these yet, so `tools/studio-plugins/catalo
 While install or update runs, the manager writes `<plugin home>/.downloads/progress.json` (phase, received, total)
 at most every 0.15 s and removes it at the end. `studio.pluginProgress` reads it (ignored when older than 30 s) and the
 panel polls it every 250 ms to draw a progress bar on the button's page and in the list.
+
+## Verified author
+
+Each catalog plugin shows its author: the GitHub account that owns its `repository` URL (a catalog field named
+`author` or `verified` is ignored). `tools/studio-plugins/verified-authors.json` ships with Studio and lists verified
+accounts; it holds `chromealex` (AIVERSE), so every AIVERSE plugin is verified by default. A plugin is verified when
+its author is listed and this machine's build downloads from that account on GitHub or from the AIVERSE-PACKAGES
+repository; a plugin from a local catalog or a foreign download host is not. The list and the plugin page show a check
+after the title, the page names the author, and search matches it. The confirmation for a full-access plugin names
+a verified author or says the author is not verified. Verification does not change trust tiers: full access still
+needs the AIVERSE-PACKAGES catalog (or Dev mode, P5) and the user's confirmation.
+
+## Removal, disabling and progress details
+
+Remove is disabled while an installed plugin requires this one, and Disable while an enabled one does; the page
+says which plugin to remove or disable first. Leaving a plugin page clears its error and pending confirmations.
+Removing a plugin drops its disabled flag and permissions from `state.json`, also when its files were already gone;
+installing prunes entries of plugins that are no longer installed. The progress file has a `connect` phase until
+the server answers; the download is read in pieces of at most 64 KB and reported every 0.1 s.

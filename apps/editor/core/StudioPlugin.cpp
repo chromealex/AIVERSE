@@ -486,7 +486,8 @@ Json manageStudioPlugins(const std::string& engineDir, const std::string& action
                 if (pluginId(state.getStr("id"))) {
                     out.set("active",Json::fromBool(true));
                     out.set("id",Json::string(state.getStr("id")));
-                    out.set("phase",Json::string(state.getStr("phase")=="install" ? "install" : "download"));
+                    const auto phase=state.getStr("phase");
+                    out.set("phase",Json::string(phase=="install"||phase=="connect" ? phase : "download"));
                     out.set("received",Json::number(std::max<int64_t>(0,state.getInt("received"))));
                     out.set("total",Json::number(std::max<int64_t>(0,state.getInt("total"))));
                 }

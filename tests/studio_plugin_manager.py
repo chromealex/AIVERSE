@@ -94,6 +94,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [(x["type"], x["url"], x["poster"]) for x in vision["media"]] == [
         ("image", "https://example.org/a.png", ""), ("video", "https://example.org/b.mp4", "")], vision["media"]
 
+    # Verified author: the repository's GitHub owner, listed in verified-authors.json, with a build from that account.
+    authors = m.verified_authors()
+    assert authors.get("chromealex") == "AIVERSE", authors
+    gh = lambda u: "https://github.com/" + u
+    entry = dict(repository=gh("chromealex/x"), build=dict(url=gh("chromealex/x/releases/download/v1/x.zip")))
+    url = lambda b: b["url"]
+    assert m.author_of(entry, url, authors) == ("chromealex", True)
+    assert m.author_of(dict(entry, build=dict(url=gh("someone/x/releases/download/v1/x.zip"))), url, authors) == ("chromealex", False)
+    assert m.author_of(dict(entry, build=dict(url="https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/x.zip")), url, authors) == ("chromealex", True)
+    assert m.author_of(dict(entry, build=dict(url="/local/x.zip")), url, authors) == ("chromealex", False)
+    assert m.author_of(dict(entry, build=None), url, authors) == ("chromealex", True)
+    assert m.author_of(dict(repository=gh("someone/x"), build=None, verified=True, author="chromealex"), url, authors) == ("someone", False)
+    assert m.author_of(dict(repository="https://example.org/chromealex/x", build=None), url, authors) == ("", False)
+    assert m.github_owner("https://user:pw@github.com/chromealex/x") == ""
+    by = {p["id"]: p for p in m.manage("status")["plugins"]}
+    assert all(p["verified"] is False for p in by.values()), by  # local catalog: archives are local files
+
     # Download progress is reported while installing and cleared afterwards.
     reports = []
     original = m.Progress.report
@@ -102,9 +119,36 @@ with tempfile.TemporaryDirectory() as tmp:
     by = {p["id"]: p for p in m.manage("install", "vision")["plugins"]}
     m.Progress.report = original
     size = entries["vision"]["builds"][0]["size"]
-    assert reports[0] == ("vision", "download", 0, size), reports
+    assert reports[0] == ("vision", "connect", 0, size) and reports[1] == ("vision", "download", 0, size), reports
     assert ("vision", "download", size, size) in reports and reports[-1] == ("vision", "install", size, size), reports
     assert not (home / ".downloads" / "progress.json").exists()
+
+    # A slow link: the response arrives in small pieces over seconds and every 0.1 s gets a report.
+    class Slow:
+        def __init__(self, data): self.data, self.at = data, 0
+        def read1(self, n):
+            clock[0] += 0.05
+            piece = self.data[self.at:self.at + min(n, 20000)]
+            self.at += len(piece)
+            return piece
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    payload = os.urandom(300000)
+    clock = [1000.0]
+    saved = (m.urllib.request.urlopen, m.time.time, m.pkg.offline)
+    m.urllib.request.urlopen, m.time.time, m.pkg.offline = (lambda *a, **k: Slow(payload)), (lambda: clock[0]), (lambda: False)
+    try:
+        slow, seen = m.Progress(home), []
+        slow.report("x", "connect", 0, len(payload), force=True)
+        m.fetch("https://example.org/x.zip", home / "slow.zip", hashlib.sha256(payload).hexdigest(), len(payload),
+                lambda got, total: (slow.report("x", "download", got, total),
+                                    seen.append(json.loads((home / ".downloads" / "progress.json").read_text())["received"])))
+    finally:
+        m.urllib.request.urlopen, m.time.time, m.pkg.offline = saved
+        slow.clear()
+        (home / "slow.zip").unlink(missing_ok=True)
+    steps = sorted(set(seen))
+    assert len(steps) >= 6 and steps[0] == 0 and steps == sorted(steps), steps
 
     # HTML panel: only the listed files are extracted.
     assert by["vision"]["installed"] == "0.7.38" and by["vision"]["requiredBy"] == []
@@ -158,6 +202,7 @@ with tempfile.TemporaryDirectory() as tmp:
     m.manage("remove", "hospital")
     m.manage("remove", "medical")
     m.manage("remove", "vision")
+    assert m.read_state(home) == {"schema": 1, "disabled": [], "permissions": {}}, m.read_state(home)
     assert not any(p.name in ("vision", "medical", "hospital") for p in home.iterdir())
     assert all(not p["installed"] for p in m.manage("status")["plugins"])
     fails("remove", "vision", text="Not installed")
