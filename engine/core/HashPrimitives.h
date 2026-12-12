@@ -2,7 +2,7 @@
 //   FNV-1a 32 / 64 over bytes, FNV-1a fed with little-endian integers, the word-wise FNV mix
 //   (h ^= word; h *= prime: NOT FNV-1a of the bytes, a separate function some caches use), and the SplitMix64
 //   finalizer / step. No dependencies, so platform, data and library code can use them.
-// GPU-TWIN: exempt — ids, cache keys and checksums (control and I/O); GPU noise keeps its own hashes in its twins.
+// No GPU twin (outside the GPU-twin rule): ids, cache keys and checksums (control and I/O); GPU noise keeps its own hashes in its twins.
 #pragma once
 #include <cstddef>
 #include <cstdint>
