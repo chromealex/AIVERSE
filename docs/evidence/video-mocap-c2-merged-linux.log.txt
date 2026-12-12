@@ -1,0 +1,14 @@
+video_mocap_core: rms 0.0236 -> 0.0138 m, jitter 0.0455 -> 0.0090, rejected 16 filled 264 missing 42
+video_mocap_core: OK
+video_mocap_solve: Walk source rig: max joint error 0.0099 m, root 0.0018 m
+video_mocap_solve: Walk variant rig: max limb direction error 0.040 deg, knee plane 0.028 deg, foot 0.0000 m
+video_mocap_solve: TurnLeft source rig: max joint error 0.0099 m, root 0.0000 m
+video_mocap_solve: TurnLeft variant rig: max limb direction error 0.034 deg, knee plane 0.034 deg, foot 0.0000 m
+video_mocap_solve: noisy end to end: mean hand/foot error 0.0177 m, max 0.0982 m
+video_mocap_solve: OK
+layer edges by debt id: {}
+layers: OK
+apps/editor/core/LocalizationOps.cpp: 2 new use(s) of Fixed::raw/fromRaw/kFracBits/kOne; use Real, bits(), fromRatio
+engine/i18n/ProjectLocalization.cpp: 3 new use(s) of Fixed::raw/fromRaw/kFracBits/kOne; use Real, bits(), fromRatio
+tools/i18n/main.cpp: 2 new use(s) of Fixed::raw/fromRaw/kFracBits/kOne; use Real, bits(), fromRatio
+numeric mode debt: FAIL (3 problem(s); 422 files, 3589 uses)
