@@ -90,4 +90,4 @@ Shape-only operators (Shape, Constant, ConstantOfShape, Identity, Cast of consta
 
 ## Status
 
-N0 in progress.
+N0 done (main 1a32f350). N1 done on the branch: ONNX reader, planner, CPU reference of the operator set, `neural_tests` against onnxruntime outputs. Next: N2 GPU twins.
