@@ -25,8 +25,8 @@ export type PluginState =
 export interface RuntimeHost {
   list(): Promise<StudioPluginRuntimeInfo>;
   module(id: string): Promise<{ version: string; script: string; style: string }>;
-  /** Evaluates module text as an ES module. */
-  load(script: string, id: string): Promise<PluginModule>;
+  /** Evaluates module text: in the page for trusted plugins, in an isolated frame for sandboxed ones. */
+  load(script: string, plugin: PluginInfo): Promise<PluginModule>;
   /** The `studio` object for one plugin; `track` keeps what it returns for disposal. */
   api(plugin: PluginInfo, track: (d: Disposable | (() => void)) => void): unknown;
   style(id: string, css: string | null): void;
@@ -104,7 +104,7 @@ export function createPluginRuntime(host: RuntimeHost) {
     const stamp = beginStart(key);
     try {
       const source = await host.module(plugin.id);
-      const module = await host.load(source.script, plugin.id);
+      const module = await host.load(source.script, plugin);
       if (typeof module.activate !== 'function') throw new Error('The module does not export activate(studio).');
       entry.module = module;
       running.set(plugin.id, entry);

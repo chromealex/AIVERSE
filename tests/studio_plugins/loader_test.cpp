@@ -141,14 +141,24 @@ int main(int argc, char** argv) {
     for (const auto& w : windows.items())
         if (w.getStr("panel") == "plugin:hospital-kit/main") AIVERSE_TEST_CHECK(w.getStr("title") == "Hospital Kit");
 
-    // A package installed after start waits for a restart.
+    // A UI plugin installed after start is ready at once (P2/P3); one with native code waits for a restart.
     package(root, "late", R"({"id":"late","abi":"aiverse-studio-plugin-1","version":"1.0.0","trust":"sandboxed",
         "entry":{"ui":"main.js"},"contributes":{"windows":[{"id":"main","title":"Late"}]}})", ui);
-    AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:late/main", false, "Restart Studio"));
+    AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:late/main", true));
+    package(root, "late-native", R"({"id":"late-native","abi":"aiverse-studio-plugin-1","version":"1.0.0","trust":"trusted",
+        "requires":["medical-kit"],"entry":{"ui":"main.js","native":{")" + target + R"(":"plugin.module"}},
+        "contributes":{"windows":[{"id":"main","title":"Late native"}]}})", native);
+    AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:late-native/main", false, "Restart Studio"));
 
     // Trusted UI plugins (P2): read from disk on every call, so one installed after start is ready at once.
     package(root, "hot-ui", R"({"id":"hot-ui","abi":"aiverse-studio-plugin-1","version":"1.2.0","trust":"trusted",
         "title":"Hot UI","entry":{"ui":"main.js","style":"main.css"},"contributes":{"windows":[{"id":"panel","title":"Hot"}]}})", ui);
+    // Sandboxed (P3): only permissions both declared and accepted at installation reach the runtime.
+    package(root, "perm", R"({"id":"perm","abi":"aiverse-studio-plugin-1","version":"1.0.0","trust":"sandboxed",
+        "permissions":["project.read","ops:perm_*"],"entry":{"ui":"main.js"}})", ui);
+    std::ofstream(root / "state.json") << R"({"schema":1,"disabled":["switched-off"],"permissions":{"perm":["project.read","project.write"]}})";
+    for (const auto& p : ed::studioPluginRuntime()["plugins"].items())
+        if (p.getStr("id") == "perm") AIVERSE_TEST_CHECK(p["permissions"].dump() == R"(["project.read"])");
     {
         const Json rt = ed::studioPluginRuntime();
         std::cout << rt.dump() << "\n";
@@ -159,7 +169,9 @@ int main(int argc, char** argv) {
         AIVERSE_TEST_CHECK(by["hot-ui"].getStr("title") == "Hot UI" && by["hot-ui"].getStr("version") == "1.2.0");
         AIVERSE_TEST_CHECK(by.count("outline-pro") && by["outline-pro"].getBool("ready") && by["outline-pro"].getBool("native"));
         AIVERSE_TEST_CHECK(by.count("rogue") && !by["rogue"].getBool("ready") && by["rogue"].getStr("reason").find("Invalid operation") != std::string::npos);
-        AIVERSE_TEST_CHECK(!by.count("outline") && !by.count("switched-off") && !by.count("medical-kit"));  // sandboxed, disabled, legacy
+        AIVERSE_TEST_CHECK(!by.count("switched-off") && !by.count("medical-kit"));  // disabled, legacy
+        AIVERSE_TEST_CHECK(by.count("outline") && by["outline"].getStr("trust") == "sandboxed" && by["outline"].getBool("ready"));
+        AIVERSE_TEST_CHECK(by["hot-ui"].getStr("trust") == "trusted");
         const Json mod = ed::studioPluginModule("hot-ui");
         AIVERSE_TEST_CHECK(mod.getStr("script") == "export function mount(){}" && mod.getStr("style") == "/* css */" && mod.getStr("version") == "1.2.0");
         AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:hot-ui/panel", true));
@@ -169,12 +181,13 @@ int main(int argc, char** argv) {
             try { ed::studioPluginModule(id); } catch (const std::exception& e) { return std::string(e.what()).find(text) != std::string::npos; }
             return false;
         };
-        AIVERSE_TEST_CHECK(refused("outline", "trusted plugin") && refused("../x", "Invalid plugin id") && refused("rogue", "Invalid operation"));
+        AIVERSE_TEST_CHECK(ed::studioPluginModule("outline").getStr("script") == "export function mount(){}");
+        AIVERSE_TEST_CHECK(refused("../x", "Invalid plugin id") && refused("rogue", "Invalid operation"));
         std::ofstream(root / "hot-ui" / "main.js") << "tampered";
         AIVERSE_TEST_CHECK(refused("hot-ui", "Damaged"));
         std::ofstream(root / "state.json") << R"({"schema":1,"disabled":["switched-off","hot-ui"],"permissions":{}})";
         for (const auto& p : ed::studioPluginRuntime()["plugins"].items()) AIVERSE_TEST_CHECK(p.getStr("id") != "hot-ui");
-        AIVERSE_TEST_CHECK(refused("hot-ui", "trusted plugin"));
+        AIVERSE_TEST_CHECK(refused("hot-ui", "enabled plugin"));
 #ifdef _WIN32
         _putenv_s("AIVERSE_STUDIO_SAFE_MODE", "1");
 #else
@@ -207,6 +220,6 @@ int main(int argc, char** argv) {
 
     std::error_code ec;
     fs::remove_all(root, ec);
-    std::cout << "PASS studio plugin loader: legacy and studio-plugin-1 packages, dependencies, ranges, state, digests, ops, windows, progress, trusted UI runtime\n";
+    std::cout << "PASS studio plugin loader: legacy and studio-plugin-1 packages, dependencies, ranges, state, digests, ops, windows, progress, UI runtime, sandbox permissions\n";
     return 0;
 }

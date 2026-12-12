@@ -47,6 +47,8 @@ NATIVE_ABIS = ("aiverse-medical-1", "aiverse-studio-1")
 PLUGIN_ABI = "aiverse-studio-plugin-1"
 TRUST = ("sandboxed", "trusted")
 PERMISSION_RE = re.compile(r"[a-z][a-z0-9_.:*-]{0,63}")
+# Permissions a sandboxed plugin may declare; Studio refuses everything else (apps/studio-web/src/pluginPermissions.ts).
+KNOWN_PERMISSION_RE = re.compile(r"project\.read|project\.write|ops:[a-z][a-z0-9_]{0,63}\*?")
 RANGE_RE = re.compile(r"(>=|>|<=|<|=)?\s*(\d+\.\d+\.\d+)")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
 FILE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
@@ -201,6 +203,9 @@ def plugin_files(info):
     permissions = info.get("permissions", [])
     if not isinstance(permissions, list) or not all(isinstance(p, str) and PERMISSION_RE.fullmatch(p) for p in permissions):
         raise ValueError("Invalid plugin permissions")
+    unknown = [p for p in permissions if not KNOWN_PERMISSION_RE.fullmatch(p)]
+    if unknown:
+        raise ValueError("Unknown plugin permission: " + unknown[0])
     if "studio" in info and (not isinstance(info["studio"], str)
                              or not all(RANGE_RE.fullmatch(part.strip()) for part in info["studio"].split())):
         raise ValueError("Invalid Studio version range")

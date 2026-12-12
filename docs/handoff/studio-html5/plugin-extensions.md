@@ -134,3 +134,42 @@ did not start, skipped and off states on the plugin page.
 
 Tests: `npm run test:dock` (`tests/pluginRuntime.test.mjs`), `tests/studio_plugins/run_standalone.sh` (runtime list,
 module digests, disabled, safe mode, window kind).
+
+## Sandboxed plugins (P3)
+
+A sandboxed `aiverse-studio-plugin-1` package (`trust: sandboxed`, `entry.ui`, no native code) runs in an
+opaque-origin frame (`sandbox="allow-scripts"`): it cannot reach Studio's page, storage or the native bridge, and it
+installs from the catalog or a local package without the full-access confirmation. It talks to Studio only by
+postMessage RPC (`apps/studio-web/src/pluginSandbox.ts`), and each bridge call is checked against the permissions the
+user accepted at installation (`state.json`, intersected with what the package still declares):
+
+```js
+export async function activate(studio) {            // hidden background frame
+  studio.menus.add('window', { id: 'count', label: 'Count entities', async run() {
+    const snap = await studio.invoke('studio.snapshot', {});   // needs project.read
+    await studio.storage.set('last', String(snap.entities.length));
+  } });
+  studio.windows.register('main');                  // a window from contributes.windows
+}
+export async function mount(window, element, studio) {  // one visible frame per open window
+  element.textContent = 'Window ' + window;
+}
+```
+
+Frame API (promises): `plugin`, `locale()`, `invoke(method, params)`, `menus.add/override` and `windows.register`
+(background frame only), `storage.get/set/remove`, `log`. Menu items keep only plain fields; their `run` executes in
+the frame. Permissions (`apps/studio-web/src/pluginPermissions.ts`, mirrored in the manager's install check):
+
+| Permission | Allows |
+| --- | --- |
+| `project.read` | `studio.project`, `snapshot`, `inspect`, `propertiesFor`, `assets`, `assetByGuid`, `hierarchyGroups`, `entityCatalog`, `componentCatalog`, `history` |
+| `project.write` | `studio.select`, `setProperty`, `setProperties`, `entityCreate`, `entityDelete`, `entityDuplicate`, `undo`, `redo` |
+| `ops:<name>` / `ops:<prefix>*` | `studio.op` for that operation or prefix |
+
+Anything else is refused ("Permission denied"), and the manager refuses packages that declare unknown permissions.
+Sandboxed plugins share the P2 runtime: hot reload, error reporting, stale-start skip and safe mode work the same,
+and everything a frame added is removed when the plugin stops. Their windows have kind `plugin` and are ready without
+a restart.
+
+Tests: `npm run test:dock` (`tests/pluginSandbox.test.mjs`: permission table, RPC checks, plain menu fields, handles,
+window-frame limits), loader test (sandboxed runtime entries, accepted permissions), manager test (unknown permissions).

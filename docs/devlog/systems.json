@@ -3027,13 +3027,13 @@
         },
         {
           "id": "compute-gpu-twins",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": null,
           "title": "GPU-двойники вычислительных алгоритмов вне SPATIUM и NAV",
           "titleEn": "GPU twins of compute algorithms outside SPATIUM and NAV",
-          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и меш пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Запекание лайтмапов на GPU сверяется с CPU по допуску.",
-          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave meshes run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. GPU lightmap baking is checked against the CPU within a tolerance."
+          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и плотность пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Меш пещер, запекание лайтмапов и ткань (теперь и на Vulkan и OpenGL ES) сверяются с CPU по допуску.",
+          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave density run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. Cave meshes, lightmap baking and cloth (now also on Vulkan and OpenGL ES) are checked against the CPU within a tolerance."
         }
       ]
     },
@@ -5675,6 +5675,15 @@
           "date": "2026-12-12"
         },
         {
+          "id": "studio-plugin-sandbox",
+          "status": "done",
+          "title": "Плагины Studio в песочнице с правами",
+          "titleEn": "Sandboxed Studio plugins with permissions",
+          "text": "Плагины без полного доступа работают в изолированном фрейме и обращаются к проекту только в рамках принятых прав.",
+          "textEn": "Plugins without full access run in an isolated frame and reach the project only within the accepted permissions.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",
@@ -5890,8 +5899,9 @@
         },
         {
           "id": "site-live-lists",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
+          "date": "2026-12-12",
           "title": "Сайт: живые списки из main",
           "titleEn": "Site: live lists from main",
           "text": "«В следующем релизе», роадмап и ход разработки подгружаются из main без перепубликации; остальной сайт публикуется автоматически при пуше в main.",

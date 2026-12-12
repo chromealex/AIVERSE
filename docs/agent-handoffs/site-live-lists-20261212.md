@@ -31,3 +31,13 @@ re-rendered, a new entry in main appears in releases + devlog (media from raw ma
 - Videos of not-yet-published entries come from raw with a generic content type; may not play.
 - Next: squash into main, confirm the first `Site` workflow run and pages-build-deployment, open the
   live site and check the lists.
+
+## Landed (2026-12-12)
+- Squashed into main as `4513f477e`. `build.py publish` from main `22cf3f39e` pushed gh-pages
+  `207de0f33` (the first `Site` workflow run sat in the runner queue for 10+ minutes, so published by hand).
+- Published `ru/releases.html` carries the SHA-256 of both feed files; they equal raw main. Headless
+  Chromium with the published `live.js`/`devlog.js` against real raw main (hash zeroed to force a
+  re-render): `site.json` and `entries.json` 200, next release re-rendered (12 items), devlog 182 entries.
+- Roadmap item `build/site-live-lists` set to done in a follow-up commit; that change itself reaches the
+  site through the live feed.
+- Not checked: the Site workflow's own publish run, Safari/Firefox.
