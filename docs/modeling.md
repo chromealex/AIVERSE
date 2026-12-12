@@ -258,6 +258,17 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   preview renderer uses the same `previewCamera`. Picking and gizmos are interactive control code (one ray, one node),
   so they have no GPU twin. Test: `aiverse_modeling_viewport_tests`.
 
+## Models from a description (4.1.0, stage M7)
+
+- Agent workflow: `skills/visuals/aiverse-modeling/references/text-to-model.md` (plan real sizes → Lua script →
+  `modeling_describe` and previews → fix loop → finish). Example scripts: `examples/modeling/scripts/` (chair, table,
+  lamp, crate, barrel, bookshelf, rocket, mug, cart from built-in parts).
+- `modeling_describe {name | document, parameters?}` returns the overall `size`/`min`/`max`, per-node world bounds,
+  material and triangles (bind pose), `floating` parts and `warnings`: parts not connected to the ground through
+  touching bounds, parts smaller than 0.2 % of the model, and a model bottom off y = 0. Library: `describeModel`.
+- Test `modeling_examples` runs every example script twice (same document), builds it and requires no describe
+  warnings.
+
 ## Rig and animation
 
 Bones use ordinary nodes. A skin is `{id,joints:[nodeId,...]}` (1–80 joints). A mesh
@@ -490,5 +501,5 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |
 | M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
 | M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
-| M7 | Generation from a description: agent skill, operation catalog, edit and preview loop. |
+| M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |
 | M8 | Collision shapes for Box3D and pre-fractured pieces for FRACTURE. |

@@ -62,6 +62,9 @@ struct PickHit {
 };
 PickHit pickModel(const Model &model, const render::Camera &camera, float x, float y, float aspect = 1);
 Json pickJson(const Model &model, const PickHit &hit);
+// Stage M7. Overall and per-node world bounds, materials and triangle counts of a built model, with warnings for
+// floating parts, tiny parts and a bottom off y = 0 (checks for models generated from a description).
+Json describeModel(const Model &model);
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch);
 std::string exportGlb(const Model &model);

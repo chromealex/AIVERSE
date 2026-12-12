@@ -585,6 +585,28 @@ void registerModelingOps(Workspace &ws) {
                 r.set("revision", revisionValue);
             return r;
         });
+    // Stage M7: numbers an agent checks against its plan after generating a model from a description.
+    add("modeling_describe",
+        "Describe a built model (name or document): overall size, per-node world bounds, materials, triangles, and "
+        "warnings for floating parts, tiny parts and a bottom off y=0.",
+        [&ws, service](const Json &p) {
+            Json doc = p["document"];
+            Json revisionValue;
+            if (!doc.isObject()) {
+                auto state = read(path(ws, p.getStr("name")));
+                doc = state["document"];
+                revisionValue = state["revision"];
+            }
+            if (p["parameters"].isObject())
+                for (auto &[k, v] : p["parameters"].members())
+                    doc.member("parameters").set(k, v);
+            auto built = modeling::build(doc, nullptr, &service->cache);
+            auto r = modeling::describeModel(*built.model);
+            r.set("triangles", built.report["triangles"]);
+            if (!revisionValue.isNull())
+                r.set("revision", revisionValue);
+            return r;
+        });
     add("modeling_gizmo",
         "Move, rotate or scale one document node by a drag dx,dy (fractions of the preview view, yaw/pitch as in "
         "modeling_preview) and save the next revision; requires expectedRevision.",

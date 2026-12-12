@@ -24,16 +24,27 @@
     "docs/agent-handoffs/modeling-library-m4.md",
     "docs/agent-handoffs/modeling-library-m5.md",
     "docs/agent-handoffs/modeling-library-m6.md",
+    "docs/agent-handoffs/modeling-library-m7.md",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
     "docs/evidence/model-triplanar-grid.cpp",
     "docs/evidence/modeling-library-m5-70bfccac.json",
+    "docs/evidence/modeling-library-m6-8a84ff25.json",
     "docs/features/modeling-library.json",
     "docs/model-inspector.md",
     "docs/modeling.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "examples/modeling/scripts/barrel.lua",
+    "examples/modeling/scripts/bookshelf.lua",
+    "examples/modeling/scripts/cart.lua",
+    "examples/modeling/scripts/chair.lua",
+    "examples/modeling/scripts/crate.lua",
+    "examples/modeling/scripts/lamp.lua",
+    "examples/modeling/scripts/mug.lua",
+    "examples/modeling/scripts/rocket.lua",
+    "examples/modeling/scripts/table.lua",
     "libraries/include/aiverselib/modeling/GpuMeshOps.h",
     "libraries/include/aiverselib/modeling/GpuSdfField.h",
     "libraries/include/aiverselib/modeling/GpuVolumeMesh.h",
@@ -45,6 +56,7 @@
     "libraries/modeling/Boolean.cpp",
     "libraries/modeling/Cable.cpp",
     "libraries/modeling/Clips.cpp",
+    "libraries/modeling/Describe.cpp",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Export.cpp",
     "libraries/modeling/Geometry.cpp",
@@ -56,7 +68,9 @@
     "libraries/modeling/Viewport.cpp",
     "libraries/modeling/VolumeCsg.cpp",
     "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/aiverse-modeling/references/text-to-model.md",
     "tests/geometry/SurfaceFixture.h",
+    "tests/modeling/examples.cpp",
     "tests/modeling/inspector.cpp",
     "tests/modeling/mesh_ops.cpp",
     "tests/modeling/modeling.cpp",
@@ -96,7 +110,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "M0-M4 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program; M2 mesh operations; M3 parts, instances, geometry ref, multi-operand booleans, selection extrude; M4 seam-aware unwrap (xatlas), material presets and part material slots, document LOD chains (GLB extras.aiverseLods). M5 Lua model scripts (runModelingScript, sandboxed) and LivePatch model packets (livePatchModelPacket). GPU twins GpuSdfField.h, GpuVolumeMesh.h, GpuMeshOps.h. M6 viewport (previewCamera, pickModel, gizmoEdit) and Studio workbench. M7-M8 pending.",
+      "note": "M0-M4 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program; M2 mesh operations; M3 parts, instances, geometry ref, multi-operand booleans, selection extrude; M4 seam-aware unwrap (xatlas), material presets and part material slots, document LOD chains (GLB extras.aiverseLods). M5 Lua model scripts (runModelingScript, sandboxed) and LivePatch model packets (livePatchModelPacket). GPU twins GpuSdfField.h, GpuVolumeMesh.h, GpuMeshOps.h. M6 viewport (previewCamera, pickModel, gizmoEdit) and Studio workbench. M7 describeModel + example scripts + text-to-model reference. M8 pending.",
       "evidence": [
         "docs/modeling.md"
       ]
@@ -124,7 +138,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Existing modeling_* operations; modeling_catalog lists built-in parts and new kinds, modeling_edit gains the parts collection (M3). M5: modeling_script (Lua) and modeling_live_packet (LPMDL1 for livepatch_propose). M6: modeling_pick, modeling_gizmo. More in M7.",
+      "note": "Existing modeling_* operations; modeling_catalog lists built-in parts and new kinds, modeling_edit gains the parts collection (M3). M5: modeling_script (Lua) and modeling_live_packet (LPMDL1 for livepatch_propose). M6: modeling_pick, modeling_gizmo. M7: modeling_describe.",
       "evidence": [
         "apps/editor/core/ModelingOps.cpp"
       ]
@@ -220,6 +234,7 @@
     "docs/evidence/modeling-library-m2-4c0bc0f2.json",
     "docs/evidence/modeling-library-m3-79b0d560.json",
     "docs/evidence/modeling-library-m4-4878861d.json",
-    "docs/evidence/modeling-library-m5-70bfccac.json"
+    "docs/evidence/modeling-library-m5-70bfccac.json",
+    "docs/evidence/modeling-library-m6-8a84ff25.json"
   ]
 }

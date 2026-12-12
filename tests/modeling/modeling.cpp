@@ -262,6 +262,13 @@ int main() {
         check(moved.getInt("revision") == 3 && moved["document"]["nodes"][0]["translation"][1].toDouble() > 0.1,
               "gizmo saves the moved node");
         check(ws.call("modeling_gizmo", pick).has("error"), "gizmo needs the current revision");
+        // Stage M7: describe reports bounds and flags the crates' bottom below y = 0.
+        auto describe = Json::object();
+        describe.set("name", Json::string("crates"));
+        auto described = call("modeling_describe", describe);
+        check(described["parts"].size() == 5 && described.getInt("revision") == 3 &&
+                  described["warnings"].dump(-1).find("y = ") != std::string::npos,
+              "describe lists parts and the ground warning");
         auto list = ws.toolList().dump(-1);
         check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos,
               "headless MCP discovery");
