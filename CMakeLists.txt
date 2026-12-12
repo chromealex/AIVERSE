@@ -482,7 +482,7 @@ endif()
 
 # The one gameplay host: grid systems (units, orders, economy, combat, garrisons, AI) and, on world-space maps, actor systems
 add_library(aiverse_game STATIC
-    engine/game/HostSystems.cpp   # whole-match systems chosen by data: actor (engine/actor), voxel (engine/voxel)
+    engine/game/HostSystems.cpp   # whole-match systems chosen by data: actor (engine/actor), registered game systems
     engine/game/GameData.cpp
     engine/game/MapGrid.cpp
     engine/game/MapHpa.cpp
@@ -531,11 +531,9 @@ else()
     endif()
     target_compile_definitions(aiverse_game PUBLIC AIVERSE_GAME_NO_ACTOR_SYSTEMS=1)
 endif()
-# The voxel match host is independent of reusable block-world libraries.
+# The voxel sandbox game (games/voxel-sandbox/native) registers its match systems with the game host itself.
 option(AIVERSE_GAME_WITH_VOXEL_SYSTEMS "Include voxel match simulation systems" ON)
-if(AIVERSE_GAME_WITH_VOXEL_SYSTEMS)
-    target_link_libraries(aiverse_game PUBLIC aiverse_voxelgame)
-else()
+if(NOT AIVERSE_GAME_WITH_VOXEL_SYSTEMS)
     if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TESTS OR AIVERSE_BUILD_HEADLESS OR AIVERSE_BUILD_SERVER OR AIVERSE_BUILD_STUDIO_HTML5)
         message(FATAL_ERROR "AIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF is for packaged clients only")
     endif()
@@ -979,6 +977,7 @@ add_library(aiverse_audio STATIC
     engine/audio/gen/DescribeWords.cpp
     engine/audio/gen/MusicCompose.cpp
     engine/audio/gen/ProceduralSound.cpp
+    engine/audio/SpeechPlayer.cpp
     ${AIVERSE_MINIAUDIO_IMPL})
 target_link_libraries(aiverse_audio PUBLIC aiverse_engine)
 set_source_files_properties(${AIVERSE_MINIAUDIO_IMPL} PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
@@ -1012,6 +1011,12 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_sound_gen_core_tests tests/audio/sound_gen_core.cpp)
     target_link_libraries(aiverse_sound_gen_core_tests PRIVATE aiverse_audio)
     add_test(NAME audio_sound_gen_core COMMAND aiverse_sound_gen_core_tests)
+endif()
+
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_speech_audio_tests tests/speech/speech_audio_test.cpp)
+    target_link_libraries(aiverse_speech_audio_tests PRIVATE aiverse_audio)
+    add_test(NAME speech_audio COMMAND aiverse_speech_audio_tests)
 endif()
 
 add_library(aiverse_game_audio STATIC engine/audio/GameAudio.cpp engine/audio/AudioScriptSound.cpp)
@@ -2481,7 +2486,7 @@ if(AIVERSE_BUILD_CLIENT)
                 target_compile_definitions(aiverse_client PRIVATE AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")   # actor / voxel hosts: engine dir in a dev build
         endif()
         # actor (first / third person) and voxel projects run in the same client (apps/client/main.cpp dispatches
-        # on game.json "module"); their hosts are added in engine/actor and engine/voxel (aiverse_client_hosts)
+        # on game.json "module"); their hosts are added in engine/actor and games/voxel-sandbox/native (aiverse_client_hosts)
     endif()
     if(AIVERSE_BRIDGE_ORIGIN OR AIVERSE_BRIDGE_BUILD OR AIVERSE_BRIDGE_PROJECT)
         if(AIVERSE_SCENE_CLIENT)
@@ -2576,7 +2581,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     add_library(aiverse_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
     apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/HapticsOps.cpp apps/editor/core/ShellCommand.cpp
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
-    apps/editor/core/ToolchainOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
+    apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_game aiverse_pack) # Studio history uses shared SHA-256
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/ProjectFileEdits.cpp apps/editor/core/ProjectHistoryPersistence.cpp apps/editor/core/MapHistoryPersistence.cpp)
     target_link_libraries(aiverse_editor_core PUBLIC AIVERSE::lib_nereid_water)   # erosion zone ops (NereidErosion soils)
@@ -2891,6 +2896,13 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_remote_tests PRIVATE aiverse_meta_codec aiverse_net_game aiverse_pack)
     target_compile_definitions(aiverse_remote_tests PRIVATE AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     add_test(NAME aiverse_remote_tests COMMAND aiverse_remote_tests)
+    # The engine's one copy of CRC-32 / Adler-32 / PNG writer / base64 / SHA-256 (engine/data): vectors and goldens.
+    add_executable(aiverse_byte_codecs_test tests/data/byte_codecs_test.cpp)
+    target_include_directories(aiverse_byte_codecs_test PRIVATE ${PROJECT_SOURCE_DIR})
+    add_test(NAME byte_codecs COMMAND aiverse_byte_codecs_test)
+    add_executable(aiverse_core_kernels_test tests/core/core_kernels_test.cpp)   # hash/curve kernels vs replaced copies
+    target_include_directories(aiverse_core_kernels_test PRIVATE ${PROJECT_SOURCE_DIR})
+    add_test(NAME core_kernels COMMAND aiverse_core_kernels_test)
     # One suite in ordered parts (build memory; run order = part order, see tests/UnitTests.h).
     add_subdirectory(games/bunker-wars/tests)   # a game's own module tests, outside the engine suite
     add_executable(aiverse_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
@@ -3480,6 +3492,8 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     # Package catalog client (tools/pkg): local index, no network
     add_test(NAME aiverse_pkg COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/test_aiverse_pkg.py)
     add_test(NAME aiverse_signing COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/test_aiverse_signing.py)
+    # Cloud build tool (tools/cloudbuild): fake gh, real git repos, no network
+    add_test(NAME cloud_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/cloudbuild/test_cloud_build.py)
     add_test(NAME branding_loader COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/branding/logo/loader.py --check)
     # Total Annihilation importer + HPI unpacker on made-up data (tools/importers/ta)
     add_test(NAME ta_importer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/importers/ta/test_ta.py)
@@ -3527,6 +3541,25 @@ if(AIVERSE_BUILD_TESTS AND NOT AIVERSE_PLATFORM STREQUAL "web")
     target_include_directories(aiverse_xr_teleport_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(aiverse_xr_teleport_tests PRIVATE cxx_std_20)
     add_test(NAME xr_teleport COMMAND aiverse_xr_teleport_tests)
+    # XR stage X6: in-world UI panels (hit tests, pointer events, XR.UI context, poke, persistence).
+    add_executable(aiverse_xr_world_ui_tests tests/xr/xr_world_ui_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_world_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_world_ui_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_world_ui COMMAND aiverse_xr_world_ui_tests)
+    # XR stage X7: phone AR core (recorded sessions, planes, hit tests, anchors, ECS mirror).
+    add_executable(aiverse_xr_ar_session_tests tests/xr/ar_session_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_ar_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_ar_session_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_ar_session COMMAND aiverse_xr_ar_session_tests)
+    # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
+    add_executable(aiverse_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_webxr_protocol_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_webxr_protocol COMMAND aiverse_xr_webxr_protocol_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/fixtures/webxr_frames.json)
+    find_program(AIVERSE_XR_NODE node)
+    if(AIVERSE_XR_NODE)
+        add_test(NAME xr_webxr_pack COMMAND ${AIVERSE_XR_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/webxr_pack.mjs)
+    endif()
 endif()
 
 # The game client's core (GameClient: menus, script UI, view scripts, input, audio): AiverseGame's
@@ -4122,7 +4155,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_fixed_regeneration_policy_test
         COMMAND aiverse_ecs_fixed_regeneration_policy_test)
 endif()
-add_subdirectory(engine/voxel)
+add_subdirectory(games/voxel-sandbox/native games/voxel-sandbox)   # a game's own code, outside the engine
 
 # Opt-in end-to-end reusable library host, excluded from normal builds.
 option(AIVERSE_BUILD_LIBRARY_SHOWCASE "Build native library integration showcase" OFF)

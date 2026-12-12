@@ -991,6 +991,19 @@
       },
       "api_paths": []
     },
+    "engine-refactor-4-1": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "engine-refactor-4-1"
+      },
+      "api_paths": [
+        "engine/core/HashPrimitives.h",
+        "engine/core/WorkerPool.h",
+        "engine/data/Checksums.h",
+        "engine/platform/KeyNames.h"
+      ]
+    },
     "motionweave-walk-cycle-loop": {
       "requires": [],
       "roadmap": {
@@ -2080,6 +2093,42 @@
       },
       "api_paths": [
         "engine/xr/XrTeleport.h"
+      ]
+    },
+    "xr-world-ui": {
+      "requires": [
+        "inputflow-xr"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrWorldUi.h"
+      ]
+    },
+    "xr-ar-session": {
+      "requires": [],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/ArSession.h"
+      ]
+    },
+    "xr-webxr-protocol": {
+      "requires": [
+        "inputflow-xr",
+        "xr-ar-session"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/WebXrProtocol.h",
+        "engine/platform/web/webxr.js"
       ]
     },
     "macro-slab-shader-scope": {
