@@ -95,7 +95,7 @@ bool MapGrid::hpaPathSphere(int sc, int gc, uint8_t layer, std::vector<int>& cel
     if (cs < 0 || cg < 0 || cs == cg || T.clusters[size_t(cs)].body != T.clusters[size_t(cg)].body) return false;
     const int N = surf->cubeOf(T.clusters[size_t(cs)].body).faceSize();
     const Vec3 gd = surf->cellDir(gc);
-    const Fixed hk = Fixed::fromInt(9 * 4 * N) / kFxTwoPi;   // same heuristic as astarSphere
+    const Fixed hk = Fixed::fromInt(9 * 4 * N) / spatial::kFxTwoPi;   // same heuristic as astarSphere
     std::vector<int> way;
     if (!nav::cellClusterHpaRoute(G, T, w, sc, gc, [&](int cell, int k) { return surf->neighbor(cell, k); },
                                   [&](int cell, int k) { return canMoveDir(cell, k, layer); },

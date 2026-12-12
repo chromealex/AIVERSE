@@ -92,3 +92,8 @@
 .plugin-manager .pm-card dd { margin: 0; font-variant-numeric: tabular-nums; }
 .plugin-manager .pm-deps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .plugin-manager .pm-deps li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Verified author: a check after the title in the list and on the page. */
+.plugin-manager .pm-verified { display: inline-flex; vertical-align: -2px; margin-left: 5px; color: var(--au-accent); }
+.plugin-manager .pm-page__title h2 .pm-verified svg { width: 18px; height: 18px; }
+.plugin-manager .pm-blocked { flex-basis: 100%; }

@@ -1,5 +1,6 @@
-// Deterministic cube-sphere maths (docs/planets.md §2), shared by the simulation, the view and the terrain
-// generator. Fixed-point / integer only: identical results on every platform.
+// Deterministic cube-sphere maths (SPATIUM, moved from engine/game/Sphere.h; docs/planets.md §2), shared by the
+// simulation, the view, the terrain generator and NAV planet paths. Fixed-point / integer only: identical
+// results on every platform.
 //
 // Conventions
 // - Six faces, each N x N cells (N = faceSize). Cell id = face * N * N + y * N + x.
@@ -15,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::game {
+namespace aiverse::spatial {
 
 struct IVec3 {
     int x = 0, y = 0, z = 0;
@@ -83,4 +84,9 @@ private:
     std::vector<Fixed> warp_;   // N + 1 cell-edge values, strictly increasing; inverse warp by binary search
 };
 
-} // namespace aiverse::game
+// Cells within a k x k offset window of cell c (continued across seams; past a cube corner the walk in the other
+// order is tried), the whole sphere when k >= faceSize; ids + base, sorted and unique. A coarse neighbourhood for
+// bucket grids (Surface spatial hash), not an exact disc. Replaces out.
+void cubeSphereCellsAround(const CubeSphere& cs, int c, int k, int base, std::vector<int32_t>& out);
+
+} // namespace aiverse::spatial

@@ -13,7 +13,7 @@ replays and checksums. Plan and audit: https://claude.ai/artifact/JkMuke1F8P2Bnv
   moveTowards. `engine/core/FixedMath.h`: float overloads of turn trig, fxNormalize, fxCross (Fixed versions now
   take FxVec3). CMake `AIVERSE_NUMERIC_MODE=deterministic|float` (default deterministic until the areas migrate).
 - Guard: CTest `numeric_mode_debt`, `tools/numeric/check_numeric_mode.py`, debt `tools/numeric/numeric_mode_debt.json`
-  (417 files, 3562 uses of raw/fromRaw/kFracBits/kOne outside engine/core; only shrinks, `--lower`).
+  (baseline rewritten on the merged tree: 421 files, 3584 uses of raw/fromRaw/kFracBits/kOne outside engine/core, including SPATIUM sphere code that landed in parallel; only shrinks, `--lower`).
 - Tests: CTest `numeric_mode`, `numeric_mode_float` (`tests/numeric_mode_test.cpp`).
 - Changed paths: CMakeLists.txt, engine/core/{Fixed.h,Fixed.cpp,FixedMath.h,FixedMath.cpp,NumericMode.h},
   tests/numeric_mode_test.cpp, tools/numeric/*, docs/numeric-mode.md, docs/features/numeric-mode.json,

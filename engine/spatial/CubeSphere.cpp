@@ -1,7 +1,8 @@
-#include "Sphere.h"
+#include "CubeSphere.h"
 #include "engine/core/FixedMath.h"
+#include <algorithm>
 
-namespace aiverse::game {
+namespace aiverse::spatial {
 
 const SphereFace kSphereFaces[6] = {
     {{+1, 0, 0}, {0, 0, -1}, {0, -1, 0}},
@@ -209,4 +210,25 @@ Vec3 sphereRotateToward(Vec3 from, Vec3 to, Fixed maxTurns, bool* reached) {
     return fxNormalize(from * fxCosTurns(maxTurns) + t * fxSinTurns(maxTurns));
 }
 
-} // namespace aiverse::game
+// Moved from engine/game/Surface.cpp (Surface::bucketsAround), bit-identical.
+void cubeSphereCellsAround(const CubeSphere& cs, int c, int k, int base, std::vector<int32_t>& out) {
+    out.clear();
+    const int M = cs.faceSize();
+    if (k >= M) { // whole body
+        for (int i = 0; i < cs.cellCount(); ++i) out.push_back(base + i);
+        return;
+    }
+    for (int dy = -k; dy <= k; ++dy)
+        for (int dx = -k; dx <= k; ++dx) {
+            int o = cs.offset(c, dx, dy);
+            if (o < 0) { // past a cube corner: the walk in the other order usually gets there
+                const int mid = cs.offset(c, 0, dy);
+                o = mid < 0 ? -1 : cs.offset(mid, dx, 0);
+            }
+            if (o >= 0) out.push_back(base + o);
+        }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+}
+
+} // namespace aiverse::spatial

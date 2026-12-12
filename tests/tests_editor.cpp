@@ -5,7 +5,7 @@
 #include "UnitTests.h"
 #include "engine/render/CameraPostFxPool.h"
 #include "engine/render/CameraFrameRecorder.h"
-#include "engine/game/Sphere.h"
+#include "engine/spatial/CubeSphere.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/render/Animation.h"
 #include "engine/fx/ParticleSystem.h"
@@ -1139,7 +1139,7 @@ TEST(planet_detail_grid_seams_and_height) {
     aiverse::game::PlanetBody b;
     b.id = "m"; b.kind = aiverse::game::PlanetBody::Kind::Moon; b.radius = 12; b.faceSize = 8;
     const int N = 8, S = (N + 1) * (N + 1);
-    aiverse::game::CubeSphere cs(N);
+    aiverse::spatial::CubeSphere cs(N);
     b.corners.assign(size_t(6 * S), 0);
     for (int f = 0; f < 6; ++f)   // smooth relief as a function of the direction: seam duplicates equal
         for (int j = 0; j <= N; ++j)
@@ -1159,7 +1159,7 @@ TEST(planet_detail_grid_seams_and_height) {
     const int M = N * 4;
     CHECK(s.detailScale() == 4 && s.gridSize() == M);
     // seam samples: one direction (bit-identical) and one height on every face that has them
-    aiverse::game::CubeSphere ds(M);
+    aiverse::spatial::CubeSphere ds(M);
     bool same = true;
     for (int f = 0; f < 6; ++f)
         for (int j = 0; j <= M; ++j)
@@ -1254,7 +1254,7 @@ TEST(planet_detail_editor_sculpt_seams_save) {
     Json r = ws.call("terrain_sculpt", Json::parse(R"({"body": "luna", "op": "raise", "face": 0, "x": 0.0, "y": 6, "radius": 1.5, "strength": 1})"));
     CHECK(ok(r) && r["samples"].integer() > 50);
     const int N = b->faceSize, M = N * 4;
-    aiverse::game::CubeSphere cs(M);
+    aiverse::spatial::CubeSphere cs(M);
     int bad = 0, faces = 0;
     bool touched[6] = {};
     const std::vector<int16_t> fresh = b->detail;

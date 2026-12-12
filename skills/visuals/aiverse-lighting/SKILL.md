@@ -42,6 +42,8 @@ Animated benchmark poses wait for convergence; that is not realtime gameplay
 performance. Opaque snapshots do not model transparency or shader displacement.
 
 For static GI, use lightbake_get, lightbake_set, lightbake_bake and lightbake_status.
+Offline/headless bakes can integrate on a GPU with bake::bakeLightingGpu (engine/bake/GpuBaker.h;
+tolerance-checked against the CPU baker, see docs/lightbake.md "GPU path").
 Enable directional for normal-mapped models and followDaylight for global scaling
 outside subtractive mode. Capture fixed cutouts with bake::StaticSurface. For
 Unity-compatible full HDR exports, map each renderer as described in docs/lightbake.md.
