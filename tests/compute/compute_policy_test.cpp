@@ -1,5 +1,6 @@
 // CTest compute_policy: automatic CPU/GPU selection by device load, switch safety and hysteresis (no GPU needed).
 #include "engine/compute/ComputePolicy.h"
+#include "engine/compute/ComputeRuntime.h"
 #include <cstdio>
 
 using namespace aiverse::compute;
@@ -124,6 +125,23 @@ int main() {
         CHECK(std::abs(p.cpuCostPerElement(orca) - 2.0 / 500) < 1e-9);
         CHECK(prof.lastFrame().twins[size_t(orca)].cpuCalls == 1);
         CHECK(prof.frames().empty());                          // monitoring keeps no capture
+    }
+
+    // Host bundle: modes from the setting, no device without a factory, frames advance the policy and profiler.
+    {
+        CHECK(parseComputeMode("cpu") == ComputeMode::Cpu && parseComputeMode("off") == ComputeMode::Cpu);
+        CHECK(parseComputeMode("gpu") == ComputeMode::Gpu && parseComputeMode("bogus") == ComputeMode::Auto);
+        ComputeRuntime rt({}, ComputeMode::Gpu);
+        CHECK(rt.device() == nullptr && !rt.deviceCreated());
+        CHECK(rt.policy().mode(orca) == ComputeMode::Gpu);
+        CHECK(rt.context().choose(orca) == ComputePath::Cpu);   // no device: GPU never confirmed
+        rt.profiler().addCall(orca, ComputePath::Cpu, 1000000);
+        rt.frame(10.0, 4.0);
+        CHECK(rt.frames() == 1 && rt.profiler().lastFrame().twins[size_t(orca)].cpuCalls == 1);
+        CHECK(rt.profiler().lastFrame().cpuFrameMs == 10.0);
+        int made = 0;
+        ComputeRuntime failing([&]() -> std::unique_ptr<aiverse::gfx::Device> { ++made; return nullptr; });
+        CHECK(failing.device() == nullptr && failing.device() == nullptr && made == 1);   // tried once only
     }
 
     if (failures) { std::printf("compute_policy: %d failure(s)\n", failures); return 1; }

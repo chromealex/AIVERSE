@@ -137,6 +137,21 @@ Switch safety:
 `policy.switches()` returns the last 64 decisions (frame, algorithm, from, to, reason, estimated costs) for Studio and
 MCP. Test: CTest `compute_policy`.
 
+### Runtime owner and wired call sites
+
+`engine/compute/ComputeRuntime.h` bundles the profiler, the policy and a dedicated compute device for one host. The
+device is separate from the window's render device (a twin opens and waits for its own GPU frame) and is created by a
+host-supplied factory: headless Vulkan on Vulkan builds, Metal on Apple; GL backends get none, so their algorithms stay
+on the CPU. `GameClient` (standalone client and Studio's Game window) owns one: every frame it attaches it to the
+match's `GameCore` (`GameCore::setCompute(ctx, device)`) and calls `runtime.frame(cpuFrameMs, device.gpuFrameMs())`.
+`AIVERSE_COMPUTE=auto|cpu|gpu` sets the starting mode of every algorithm (`cpu` also skips creating the device).
+
+| call site | twin | GPU path | evidence |
+|---|---|---|---|
+| `GameCore::moveAgents` (`engine/game/Avoidance.cpp`) ORCA solve | `nav.orca` (bit-exact) | neighbour lists recorded in the loop, one `nav::OrcaGpuBatch` (`engine/nav/OrcaGpuBatch.h`) solves all moving agents; static colliders go in as zero-velocity neighbours with full responsibility; if the device refuses, the same lines are solved on the CPU and the twin is marked unavailable | CTests `game_orca_gpu_vulkan`, `game_orca_gpu_gles`: per-tick checksums identical on CPU, GPU and alternating paths |
+
+Every other catalogued twin still runs only in tests and the twin bench; each new call site adds a row here.
+
 ## Integer noise
 
 `libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
