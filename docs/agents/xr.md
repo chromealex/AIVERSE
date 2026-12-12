@@ -27,9 +27,10 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/OpenXrBindings.h` | static data read once per session |
 | `engine/xr/OpenXrInput.*` | runtime queries only, no bulk computation |
 | `engine/xr/XrRig.h` | one rig per local player, a few commands per tick |
+| `engine/xr/XrGrab.h` | ≤ 2 held objects per player, 16-sample velocity fit per hand |
+| `engine/xr/XrTeleport.h` | one arc per local player per frame, ≤ 120 ray segments by default |
 
-Planned and to be recorded here when they land: throw velocity (ring buffer of 8–16 poses), teleport arc (≤ 2 arcs
-× 32 segments, Box3D queries), AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
+Planned and to be recorded here when they land: AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
 occlusion and the camera background are render passes and are compared to reference frames by PSNR.
 
 Every exempt file has a row in `engine/compute/ComputeTwinCatalog.h` (area `xr`). Before each landing run
@@ -80,3 +81,33 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   Clang: PASS. NOT RUN: a game using the rig, collision with the world while moving (Character integration comes
   with X5 teleport validation), vignette in PRISMA, Studio/MCP (X10).
 - Next: X4 grab and throw.
+
+### X4 — grab and throw (2026-12-12)
+- `engine/xr/XrGrab.h`: simulation components `XrGrabbable` (near/remote reach, max hold distance from the rig,
+  max throw speed and spin, allowRemote, twoHanded) and `XrHeld` (holding rig, hand bits, target pose).
+  `applyXrGrabCommands()` validates Grab (reach from the hand, hand within hold distance of the rig, one owner
+  rig, two-handed or hand switch), Hold (clamped target) and Release (returns `XrThrow` with clamped velocities).
+  Physics bridge `driveHeldBodies()` / `applyXrThrows()` steer dynamic bodies by linear and angular velocity
+  toward the target, templated on the scene (works with `physics::Scene`, b3Quat `{v, s}`).
+  Presentation `XrThrowEstimator` (least squares over the last 0.1 s, angular from the orientation change) and
+  `XrGrabDriver` (GrabLeft/GrabRight actions, game-supplied near and ray queries, grab offset kept, remote grabs
+  pull into the hand, `grabbedThisFrame()` for a vibration pulse, `releaseAll()` on focus loss).
+- `engine/xr/XrRigPersistence.h`: adds `aiverse.xr.grabbable` and `aiverse.xr.held` v1.
+- Checks: `xr_grab` PASS (GCC, Clang, float numeric mode); bridge instantiated against `physics::Scene` with
+  `-fsyntax-only`. NOT RUN: a live Box3D world with held bodies, a headset.
+- Next: X5 teleport.
+
+### X5 — teleport (2026-12-12)
+- `engine/xr/XrTeleport.h`: `computeTeleportArc()` casts a ballistic arc from an aim pose through a ray callback
+  and checks the landing point (walkable flag, max slope, horizontal range, optional navigation snap callback;
+  statuses NoHit/Invalid/TooSteep/TooFar/OffNav/Valid). `physicsArcRay()` adapts `physics::Scene::raycast`.
+  Navigation stays a callback so NavMesh, VoxelNav, caves or game rules decide where a player may stand.
+- Simulation: `XrTeleporter` component (max distance, cooldown) and `applyXrTeleportCommands()` (finite, cooldown,
+  range from the current rig position, optional server-side validator, turn clamped to ±0.5; sets
+  `prevPos = pos` so the renderer does not interpolate a streak). Results carry a reject reason.
+- Presentation: `XrTeleportDriver` (TeleportAim action, Idle → Aiming → FadingOut → jump → FadingIn, head offset
+  so the head lands on the target, `arc()` for drawing, `fade()` for the post stack, `cancel()` on focus loss).
+- `engine/xr/XrRigPersistence.h`: adds `aiverse.xr.teleporter` v1.
+- Checks: `xr_teleport` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang); `physicsArcRay` instantiated
+  against `physics::Scene` with `-fsyntax-only`. NOT RUN: a live Box3D level, a headset.
+- Next: X6 in-world UI, X2b Android OpenXR host.

@@ -2755,6 +2755,16 @@
           "titleEn": "Voice chat in multiplayer",
           "text": "Командный, общий и позиционный голос: голос ближнего игрока звучит от его персонажа в 3D. Кодек Opus, шумоподавление, определение речи, push-to-talk и мут через InputFlow, блокировки на сервере. Голос идёт отдельными датаграммами и не задерживает ввод симуляции. Работает на macOS, Windows, Linux, Android, iOS и в вебе; у шумоподавления есть GPU-двойник.",
           "textEn": "Team, all and proximity voice: a nearby player's voice comes from their character in 3D. Opus codec, noise suppression, voice activity detection, push-to-talk and mute through InputFlow, server-enforced blocking. Voice travels as separate datagrams and never delays simulation input. Works on macOS, Windows, Linux, Android, iOS and the web; noise suppression has a GPU twin."
+        },
+        {
+          "id": "time-travel-debugger",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Отладчик с перемоткой времени в Studio",
+          "titleEn": "Time-travel debugger in Studio",
+          "text": "Реплей открывается на любом тике: перемотка назад и вперёд, состояние симуляции на тике с компонентами и значениями, входы игроков. Для двух прогонов одного матча (или двух машин по трассе чексумм) показывается первый расходящийся тик, сущность, компонент и значение. Проверка, что откат снапшота и сохранение воспроизводят прогон. Окно Studio, MCP-операции и skill.",
+          "textEn": "A replay opens at any tick: rewind and step, the simulation state there with components and values, player inputs. For two runs of one match (or two machines via a checksum trace) it shows the first divergent tick, entity, component and value. A check that snapshot restores and saves reproduce the run. Studio window, MCP operations and a skill."
         }
       ],
       "name": "Сеть и сервер",
@@ -4386,6 +4396,15 @@
           "titleEn": "Screen reader for blind players",
           "text": "Экранный диктор читает элемент меню в фокусе, переходы и значения, повторяет последнюю фразу и читает экран целиком. Управление через действия InputFlow, голос встроенный или системный (VoiceOver, TalkBack, Web Speech, SAPI), настройки в разделе доступности.",
           "textEn": "A screen reader speaks the focused menu element, transitions and values, repeats the last phrase and reads the whole screen. It is driven by InputFlow actions, uses the built-in or the system voice (VoiceOver, TalkBack, Web Speech, SAPI), and its settings live in the accessibility options."
+        },
+        {
+          "id": "sound-generation",
+          "status": "in-progress",
+          "target": "4.1.0",
+          "title": "Генерация звука и музыки по описанию",
+          "titleEn": "Sound and music generated from a description",
+          "text": "Эффекты, эмбиент и адаптивная музыка по словам на русском или английском: встроенные провайдеры работают в любой сборке без сети, внешние модели подключаются через провайдер и запекаются в файлы. Звук для наушников с задержкой между ушами и эффектом Доплера, правка звука в MARKUP на паузе, панель Sound Generator в Studio.",
+          "textEn": "Effects, ambience and adaptive music from words in English or Russian: built-in providers run in any build without a network, external models plug in as providers and are baked into files. Headphone 3D sound with a per-ear delay and Doppler, sound edits in MARKUP on pause, a Sound Generator panel in Studio."
         }
       ]
     },
@@ -6519,6 +6538,16 @@
           "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
           "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у AIVERSE нет, минуты идут из аккаунта разработчика.",
           "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; AIVERSE runs no servers, the minutes come from the developer's account."
+        },
+        {
+          "id": "device-telemetry",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Телеметрия с устройств игроков",
+          "titleEn": "Telemetry from players' devices",
+          "text": "С согласия игрока игра собирает темп кадров p50/p95, память, падения со стеками, нагрев и троттлинг на реальных телефонах и компьютерах. Без личных данных и путей файловой системы. Эталонный сервер сбора, панель «Телеметрия устройств» в Studio и MCP-операция, чтобы агент видел самые частые падения и устройства, где игра тормозит.",
+          "textEn": "With the player's consent the game collects frame pacing p50/p95, memory, crashes with stacks, heat and throttling on real phones and computers. No personal data and no file system paths. A reference collection server, a Device Telemetry window in Studio and an MCP operation so an agent sees the most frequent crashes and the devices where the game is slow."
         }
       ]
     },
