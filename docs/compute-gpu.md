@@ -147,3 +147,19 @@ results, so it was not done.
   unchanged from `Vision.cpp`, which now calls it from both `visionFlatRef` and the fast path's large-radius fallback.
 - Limits: r <= 4096, map side <= 32768. A line-of-sight eye must be on the map, as in the reference.
 - Planet vision (`visionSphereRef`) has no twin yet: its cube-sphere cell walk belongs to SPATIUM's `CubeSphere`.
+
+## Cave density and mesh
+
+`engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.
+
+- `field` (points) and `gridValues` (chunk lattice): `caveFieldCmUnchecked`, bit-identical. Every hash, floor division,
+  Q16 capsule projection and truncating division runs in int64 on `uvec2`. These values are the signed-centimetre
+  authority (docs/agents/caverns.md).
+- `countTriangles` -> `gpuCavePrefix` -> `emitTriangles` -> `gpuCaveCompact`: the marching-tetrahedra mesh in the
+  CPU's triangle order and layout. `GPU-TWIN: exempt — derived visual/collision geometry, not the authoritative field;
+  tolerance-verified`. Classification and order come from integer signs and are exact. Vertex positions are the exact
+  rational edge crossing rounded half away from zero (the CPU rounds a double). The two agree except where a double
+  could misround an exact x.5 tie; such triangles are flagged, and the check allows those vertices 1 cm. Normals are
+  float instead of double (check 1e-4). Zero-area facets are culled from integer centimetres like the CPU.
+- Measured on lavapipe and llvmpipe: every sample bit-identical; every vertex position identical (4743 tie-flagged
+  candidate triangles, none differed); normals within 6e-8.
