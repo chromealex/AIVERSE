@@ -894,6 +894,17 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
     target_link_libraries(aiverse_net_game PUBLIC aiverse_net_server aiverse_game)
 endif()
 
+# SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
+add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp)
+target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(aiverse_neural PUBLIC cxx_std_20)
+add_library(AIVERSE::neural ALIAS aiverse_neural)
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_neural_tests tests/neural/neural_tests.cpp)
+    target_link_libraries(aiverse_neural_tests PRIVATE aiverse_neural)
+    add_test(NAME neural_tests COMMAND aiverse_neural_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # SYNAPSE CPU reference vs onnxruntime outputs
+endif()
+
 # ---------------------------------------------------------------------------
 # Audio (presentation only): software mixer, sound banks from data, procedural synth, music
 # streaming; the output device comes from miniaudio (CoreAudio, AAudio/OpenSL ES, Web Audio,
