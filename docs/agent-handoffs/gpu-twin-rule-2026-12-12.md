@@ -9,3 +9,11 @@
   `python3 tools/skills/catalog.py check` → 317 skills validated. Mac quick gate not applicable (docs only).
 - Next: optional lightweight guard — a script that lists engine algorithm headers without a `Gpu*` twin or a
   `GPU-TWIN: exempt` marker, as a ratchet like `tools/genre/engine_genre_debt.json`. Not built.
+
+## Addition: tolerance class (stage commit `c68b123589d0ba38008f49b60ef24ec72defac29`)
+
+- Owner: if a result does not affect the simulation, no fixed point. Bit-for-bit parity only for results that feed
+  simulation state (replays, lockstep, checksums); baked data, rendering and VFX stay float and their GPU twin is
+  compared by a stated tolerance (max abs/rel error or PSNR) written in the fixture and area doc.
+- Paths: `AGENTS.md`, `docs/agents/contracts/architecture-common.md`, `skills/workflow/aiverse-new-feature/SKILL.md`.
+- Evidence: `check_contracts.py` 0 errors; `catalog.py check` 317 skills validated. Docs only.
