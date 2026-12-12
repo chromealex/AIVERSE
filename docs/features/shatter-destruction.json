@@ -3,7 +3,20 @@
   "id": "shatter-destruction",
   "owner": "physics",
   "changed_paths": [
-    "engine/destruction/Destruction.h"
+    "AGENTS.md",
+    "CMakeLists.txt",
+    "docs/agent-handoffs/shatter-destruction-D0-2026-12-13.md",
+    "docs/agent-handoffs/shatter-destruction-D1-2026-12-13.md",
+    "docs/agents/destruction.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/releases.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/shatter-destruction-d1-tests-2026-12-13.json",
+    "docs/evidence/shatter-destruction-d1-tests-2026-12-13.log.txt",
+    "docs/features/shatter-destruction.json",
+    "engine/destruction/Destruction.h",
+    "tests/destruction_core_test.cpp"
   ],
   "traits": {
     "editable": true,
@@ -14,18 +27,25 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "D1 core (damage inbox, hierarchy, pending bonds, events, dirty region) done on top of FRACTURE; D2-D9 (assets, load, debris, runtime fracture, render, world, network, tools) pending.",
+      "evidence": [
+        "engine/destruction/Destruction.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "One owner engine/destruction; FRACTURE support reused in place; ECS authority, deterministic ordering, engine only (layers check OK). Old destruction code stays as adapters (docs/agents/destruction.md).",
+      "evidence": [
+        "docs/agents/destruction.md",
+        "engine/destruction/Destruction.h"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "install/applyDamage/pending/acknowledge/dirtyRegion/stats exist; asset loader and area damage API arrive in D2/D3.",
+      "evidence": [
+        "engine/destruction/Destruction.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -48,9 +68,12 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "All SHATTER components registered persistent (destruction.*), save/deserialize checksum and COW/rollback covered by destruction_core.",
+      "evidence": [
+        "docs/evidence/shatter-destruction-d1-tests-2026-12-13.json",
+        "tests/destruction_core_test.cpp"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -84,18 +107,25 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "destruction_core + FRACTURE tests pass on Linux x64 gcc (deterministic build); float build and later stages not run.",
+      "evidence": [
+        "docs/evidence/shatter-destruction-d1-tests-2026-12-13.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoffs D0, D1.",
+      "evidence": [
+        "docs/agent-handoffs/shatter-destruction-D0-2026-12-13.md",
+        "docs/agent-handoffs/shatter-destruction-D1-2026-12-13.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Area contract written; user guide docs/destruction.md comes with D9.",
+      "evidence": [
+        "docs/agents/destruction.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -109,5 +139,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/shatter-destruction-d1-tests-2026-12-13.json"
+  ]
 }
