@@ -1,7 +1,7 @@
 # Motion Director — stage G3 handoff (2026-12-12)
 
 Branch `claude/project-thread-jxw6nw`. Evidence on the tree merged with main:
-`docs/evidence/motion-director-g3-merged-linux.json` (flag ON) and `docs/evidence/motion-director-g3-flag-off-linux.json`
+`docs/evidence/motion-director-g3-on-linux.json` (flag ON) and `docs/evidence/motion-director-g3-flag-off-linux.json`
 (flag OFF, the default and what CI builds).
 
 ## What landed
