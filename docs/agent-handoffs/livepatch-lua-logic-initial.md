@@ -2,7 +2,7 @@
 
 Owner: livepatch. Owner decision 2026-12-12: every C++ module may keep a Debug-only Lua twin (full duplicate), kept
 equal to the C++ by a per-tick parity check; C++ stays the source of truth.
-Branch: claude/project-thread-mbs81z (from main afe606c28; not part of 3.3.0). SHA: the commit that adds this file.
+Branch: claude/project-thread-mbs81z (from main afe606c28; not part of 3.3.0). Stage commit: 30cf49547db26c716b6fb3aecc8700bb076e0c14.
 
 Architecture/API:
 - engine/game/NativeLua.{h,cpp}: makeLuaTwin(base, id, source) wraps the active C++ instance; twin hook functions
