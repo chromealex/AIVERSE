@@ -319,6 +319,13 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   human faces, not this mesh brush. Tests: `modeling_sculpt`, `modeling_authoring` (MCP), the GPU fixture in
   `compute_gpu_vulkan` / `compute_gpu_gles`, `studio_panel_input` (pen pressure).
 
+## Asset packs for the package catalog (4.1.0)
+
+`modeling_pack_save` / `modeling_pack_export` turn a set of models into one `models` package of AIVERSE-PACKAGES
+(GLB with LODs, previews, metadata, licence, editable sources); `modeling_pack_publish` opens the catalog pull
+request only after the user confirmed a summary. Studio: Modeling panel → Package catalog. Details:
+[modeling-packages.md](modeling-packages.md).
+
 ## Rig and animation
 
 Bones use ordinary nodes. A skin is `{id,joints:[nodeId,...]}` (1–80 joints). A mesh

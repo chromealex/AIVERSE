@@ -103,7 +103,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.sculpt", "modeling", "libraries/include/aiverselib/modeling/Sculpt.h", "libraries/include/aiverselib/modeling/GpuSculpt.h", Tolerance) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
-    X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt)
+    X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
+    X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt)
 
 struct TwinInfo {
     std::string_view id, area, cpu, gpu;
