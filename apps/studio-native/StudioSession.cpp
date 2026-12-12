@@ -2951,11 +2951,12 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             if (key=="optimizeSize") {
                 if (value.boolean(true)) next.erase("optimizeSize"); else next.set("optimizeSize",value);
             } else if (key=="autoModules") {
+                // Since 4.1.0 a missing list means ["auto"]; ["all"] links every optional module (docs/build-size.md).
                 const Json& cur=next["engineModules"];
-                const bool isAuto=cur.isArray() && cur.size()==1 && cur[size_t(0)].isString() && cur[size_t(0)].str()=="auto";
-                if (!cur.isNull() && !isAuto) throw std::runtime_error("The project lists its engine modules itself; edit packaging.engineModules.");
-                if (value.boolean(false)) { Json a=Json::array(); a.push(str("auto")); next.set("engineModules",a); }
-                else next.erase("engineModules");
+                auto only=[&](const char* n){return cur.isArray() && cur.size()==1 && cur[size_t(0)].isString() && cur[size_t(0)].str()==n;};
+                if (!cur.isNull() && !only("auto") && !only("all")) throw std::runtime_error("The project lists its engine modules itself; edit packaging.engineModules.");
+                if (value.boolean(true)) next.erase("engineModules");
+                else { Json a=Json::array(); a.push(str("all")); next.set("engineModules",a); }
             } else if (key=="androidEmulatorAbi") {
                 Json targets=next["targets"].isObject()?next["targets"]:Json::object();
                 Json android=targets["android"].isObject()?targets["android"]:Json::object();
@@ -3022,8 +3023,8 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             Json size=Json::object(), rev=Json::object();
             size.set("optimizeSize",Json::fromBool(pk["optimizeSize"].boolean(true)));
             const Json& mods=pk["engineModules"];
-            const bool isAuto=mods.isArray() && mods.size()==1 && mods[size_t(0)].isString() && mods[size_t(0)].str()=="auto";
-            size.set("engineModules",str(mods.isNull()?"all":isAuto?"auto":"custom"));
+            auto only=[&](const char* n){return mods.isArray() && mods.size()==1 && mods[size_t(0)].isString() && mods[size_t(0)].str()==n;};
+            size.set("engineModules",str(mods.isNull()||only("auto")?"auto":only("all")?"all":"custom"));
             size.set("androidAbis",pk["targets"]["android"]["abis"]);
             rev.set("optimizeSize",pk["optimizeSize"]);rev.set("engineModules",mods);rev.set("abis",pk["targets"]["android"]["abis"]);
             out.set("size",size);

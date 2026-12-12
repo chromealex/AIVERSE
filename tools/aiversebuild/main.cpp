@@ -767,17 +767,6 @@ void reportSize(const Options& o, const std::string& target, const fs::path& art
         info("части для докачки: " + (o.out / target / "chunks").string());
     }
     std::string report = line + "\n";
-    // Shipped build size (docs/build-size.md): without packaging.engineModules every optional engine module is
-    // linked; "auto" keeps only what the project's data needs (a small web demo: -18 % download).
-    const Json& pkgModules = o.gameJson["packaging"]["targets"][o.profile].has("engineModules")
-                                 ? o.gameJson["packaging"]["targets"][o.profile]["engineModules"]
-                                 : o.gameJson["packaging"]["engineModules"];
-    if (!sceneClient(o) && pkgModules.isNull()) {
-        const std::string hint = "подсказка: в game.json нет packaging.engineModules — собраны все модули движка; "
-                                 "\"engineModules\": [\"auto\"] оставит только нужные проекту (docs/build-size.md)";
-        info(hint);
-        report += hint + "\n";
-    }
     if (!releaseSizeOn(o) && o.config == "Release") report += "оптимизация размера выключена (packaging.optimizeSize: false)\n";
     if (o.pack && fs::exists(packDir(o) / "size-report.txt", ec)) report += "\nконтент (content.rpak):\n" + readText(packDir(o) / "size-report.txt");
     if (const std::string p = audioProfile(o); p != "off" && fs::exists(tempDir(o) / "audio" / (p + "-report.txt"), ec))
@@ -1039,20 +1028,29 @@ std::string engineModuleVars(const Options& o) {
     const Json& perTarget = packaging["targets"][o.profile];
     const Json& modules = perTarget.has("engineModules") ? perTarget["engineModules"] : packaging["engineModules"];
     // A build folder reused after "module" changed must not keep the scene client.
-    if (modules.isNull()) {
+    // Since 4.1.0 (user decision 2026-12-12, docs/build-size.md) a project without packaging.engineModules is
+    // built as ["auto"]: only the optional modules its data needs. ["all"] keeps the earlier default, every
+    // optional module the CMake defaults link.
+    const bool everyModule = modules.isArray() && modules.size() == 1 && modules[size_t(0)].isString() && modules[size_t(0)].str() == "all";
+    if (everyModule) {
+        info("модули движка: все (packaging.engineModules: [\"all\"])");
         // A reused CMake cache must not retain an explicit previous module selection.
         std::string flags = " -DAIVERSE_SCENE_CLIENT=OFF";
         for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=ON";
         return flags;
     }
-    if (!modules.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
+    static const Json kAutoModules = Json::parse("[\"auto\"]");
+    if (modules.isNull()) info("модули движка: автоотбор (в game.json нет packaging.engineModules; [\"all\"] собирает все)");
+    const Json& list = modules.isNull() ? kAutoModules : modules;
+    if (!list.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
     bool strata = false, autolod = false, vulkan = false, spine = false, gamepad = false, fx = false, fbx = false, legacyModels = false, obj = false, blp = false, city = false;
     std::array<bool, kSimModuleCount> sim{};
     bool automatic = false;
-    for (const auto& item : modules.items()) {
+    for (const auto& item : list.items()) {
         if (!item.isString()) die("packaging.engineModules: каждое имя должно быть строкой");
         const std::string name = item.str();
         if (name == "auto") automatic = true;
+        else if (name == "all") die("packaging.engineModules: \"all\" пишется один, без других имён");
         else if (name == "strata") strata = true;
         else if (name == "runtime-autolod") autolod = true;
         else if (name == "vulkan") vulkan = true;

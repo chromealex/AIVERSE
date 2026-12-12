@@ -43,15 +43,15 @@ Bridge and debuggers need the symbols). It adds:
 
 Editor, tools and test builds are unchanged.
 
-Studio: Build panel → **Size** card (optimise Release size, select engine modules automatically, Android
-`x86_64` for the emulator). New projects start with `packaging.engineModules: ["auto"]`; the size report of a
-project without the field suggests it.
+Studio: Build panel → **Size** card (optimise Release size, select engine modules automatically — off writes
+`["all"]` — and Android `x86_64` for the emulator).
 
 ## What a project can do
 
-- **Select engine modules.** `"packaging": {"engineModules": ["auto"]}` builds only the optional modules the
-  project's data needs ([overview](overview.md#split-builds-and-content-download)). Without the field every
-  optional module is linked. Under `auto` the Vulkan backend (with glslang and the SPIR-V optimizer, about
+- **Engine modules.** Since 4.1.0 a project without `packaging.engineModules` is built as `["auto"]`: only the
+  optional modules the project's data needs ([overview](overview.md#split-builds-and-content-download)).
+  `["all"]` links every optional module, as before 4.1.0; name a module explicitly
+  (`["auto", "spine"]`) when only a script uses it. Under `auto` the Vulkan backend (with glslang and the SPIR-V optimizer, about
   7 MB of a Linux client: SPIRV-Tools 5.0 MB, glslang 1.9 MB) is linked only when `game.json` `"graphics"`
   asks for Vulkan on that target; other projects run on OpenGL as before.
 - **Per-file rules.** `packaging.files` excludes files, sets their zstd level, shrinks images or compresses them
@@ -66,9 +66,10 @@ Ordered by payoff per effort. Savings are measured where stated, otherwise expec
 1. **Linker and strip (this page, done in branch):** section GC, symbol strip, Metal text outside Apple,
    arm64-only Android Release. Linux measured below; Android expected: half of the native code in the APK from
    the ABI alone.
-2. **Module selection by default:** `["auto"]` for new projects, a size hint in the build report, and narrower
-   automatic detection (native project code currently keeps every world-space and voxel host). Measured −18 %
-   web download on the demo.
+2. **Module selection by default (done in branch):** `auto` for every project without a list (user decision),
+   Vulkan only when `"graphics"` asks for it, Studio Size card. Measured: web −18 % download, Linux client with
+   Stage 1 37.0 MB instead of 65.7 MB. Next: narrower detection (native project code keeps every world-space and
+   voxel host).
 3. **Engine assets on demand:** ship the PHYSIS fire and smoke flipbooks only to projects that can start a fire,
    subset the UI font. Measured: 1.6 MB of the demo's 2.0 MB pack.
 4. **Web delivery:** brotli and gzip copies next to the files, transfer sizes in the size report, JavaScript

@@ -31,3 +31,9 @@ squash waits until the 4.0.0 tag (coordinator), then Mac/Android checks run on m
 ## Next
 
 Stage 3: web transfer size in the report and precompressed copies; then GLSL text out of Metal-only Apple builds.
+
+## Superseded by Stage 4
+
+The user chose automatic engine modules for every project, not only new ones. Stage 4 removed the new-project
+`engineModules` entry in `Projects.cpp`, its `tests_editor.cpp` check and the size-report hint (both files are back
+to main); see `docs/agent-handoffs/build-size-stage4.md`.

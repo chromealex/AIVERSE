@@ -5,7 +5,6 @@
   "changed_paths": [
     ".github/workflows/build-size-contract.yml",
     "CMakeLists.txt",
-    "apps/editor/core/Projects.cpp",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-web/package.json",
     "apps/studio-web/src/panels/BuildPanel.tsx",
@@ -16,8 +15,11 @@
     "docs/agent-handoffs/build-size-stage1.md",
     "docs/agent-handoffs/build-size-stage2.md",
     "docs/agent-handoffs/build-size-stage3.md",
+    "docs/agent-handoffs/build-size-stage4.md",
+    "docs/agents/contracts/build-testing.md",
     "docs/build-size.md",
     "docs/devlog/systems.json",
+    "docs/overview.md",
     "engine/fx/FxDisplayShaders.h",
     "engine/fx/FxReactiveShaders.h",
     "engine/fx/ParticleShaders.h",
@@ -76,7 +78,6 @@
     "tests/build/build-size/msl_gate.cpp",
     "tests/build/build-size/run.sh",
     "tests/build/build-size/settings.cpp",
-    "tests/tests_editor.cpp",
     "tools/aiversebuild/BuildSize.h",
     "tools/aiversebuild/main.cpp"
   ],
@@ -89,7 +90,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 1: CMake AIVERSE_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the AIVERSE_PROTECT_STRIP visibility+strip block; AIVERSE_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; aiversebuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block. Stage 2: new projects get packaging.engineModules [\"auto\"]; size report hint when engineModules is missing; Studio Size card.",
+      "note": "Stage 1: CMake AIVERSE_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the AIVERSE_PROTECT_STRIP visibility+strip block; AIVERSE_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; aiversebuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block. Stage 2: Studio Size card. Stage 4 (user decision): a missing packaging.engineModules means [\"auto\"] for every project; [\"all\"] keeps the old link-everything set.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md",
         "docs/agent-handoffs/build-size-stage2.md",
@@ -154,6 +155,8 @@
       "note": "Same optimisation level; Linux size-optimised auto client runs a match under Xvfb (llvmpipe). Device frame times not measured.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage3.md",
+    "docs/agent-handoffs/build-size-stage4.md",
+    "docs/agents/contracts/build-testing.md",
         "docs/evidence/build-size/linux-auto-size-match.png"
       ]
     },
@@ -229,6 +232,8 @@
   },
   "test_reports": [
     "docs/evidence/build-size-stage2-studio-web.json",
-    "docs/evidence/build-size-stage3-contract.json"
+    "docs/evidence/build-size-stage3-contract.json",
+    "docs/evidence/build-size-stage4-contract.json",
+    "docs/evidence/build-size-stage4-studio-web.json"
   ]
 }
