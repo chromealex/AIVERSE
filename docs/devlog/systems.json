@@ -5069,7 +5069,7 @@
         },
         {
           "id": "modeling-packages",
-          "status": "planned",
+          "status": "in-progress",
           "target": "4.1.0",
           "title": "Моделирование: экспорт наборами в AIVERSE-PACKAGES",
           "titleEn": "Modeling: exporting sets to AIVERSE-PACKAGES",
