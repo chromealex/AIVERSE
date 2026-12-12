@@ -1,7 +1,7 @@
 # studio-plugin-extensions — P2 trusted plugin runtime
 
 Branch: claude/project-thread-yjy40b
-Tested SHA: pending
+Tested SHA: 5307727fbfcab3eb00d08388e265277cb573df45
 
 ## What changed
 - apps/editor/core/StudioPlugin.cpp/.h: studioPluginRuntime() and studioPluginModule(id) read trusted UI plugins
