@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T22:52:52+00:00",
+ "generated": "2026-12-12T22:58:47+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,39 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-vfx-editor-gpu-twin-markup",
+   "date": "2026-12-12",
+   "system": "spectrafx",
+   "title": "SpectraFX: одно ядро частиц для Metal, Vulkan и GLES и новые эффекты объектов на паузе MARKUP",
+   "summary": "Ядро движения частиц SpectraFX теперь написано один раз для трёх графических API и сверяется с CPU по допуску. В MARKUP на паузе агент или разработчик может дать объектам новый эффект или убрать старый без пересборки.",
+   "body": [
+    "Раньше ядро эволюции частиц существовало в двух копиях (Metal и Vulkan), на GLES его не было, а сравнение с CPU гонялось только на Metal. Теперь тело ядра одно, к нему добавлены короткие обёртки для Metal, Vulkan и GLES 3.1. Тест берёт 3000 частиц, 90 шагов, отскоки от земли и истёкшие частицы и сравнивает GPU с CPU-эталоном: на Vulkan и GLES расхождение нулевое. На GLES и Vulkan GPU-путь включается явно, по умолчанию остаётся CPU-двойник.",
+    "Новая цель LivePatch fx-entities принимает блок spectraFx того же формата, что в правилах и карте, и кладёт его поверх них. Так можно повесить эффект на тип объекта, на всех юнитов или убрать вложения (attach: []). Объекты, которые уже на экране, не проигрывают повторно эффект появления, старые частицы плавно гаснут, новые начинают двигаться после Resume. Откат возвращает прежний набор."
+   ],
+   "status": "done",
+   "verified": "Linux: тесты compute_gpu_vulkan и compute_gpu_gles (ошибка 0), старый тест Vulkan 4096 частиц на новом ядре, livepatch_entity_effects. Полный прогон MARKUP: Debug-клиент, мост агента и агент через MCP повесили огоньки на разведчика и башни на паузе; принятие и откат прошли.",
+   "limits": "Metal, Android и Windows на новом ядре ещё не запускались. Правка fx-entities живёт до конца матча; чтобы сохранить её, блок переносят в карту или правила.",
+   "commit": "bf896a77",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-vfx-editor-gpu-twin-markup/before-after.jpg",
+     "caption": "Слева кадр MARKUP, который получил агент, справа игра после принятия правки и Resume: огоньки над разведчиком и башнями",
+     "w": 1600,
+     "h": 500
+    }
+   ],
+   "links": [
+    {
+     "title": "LivePatch Stage 49",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/livepatch.md"
+    },
+    {
+     "title": "GPU twins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-terrain-editor",
    "date": "2026-12-12",

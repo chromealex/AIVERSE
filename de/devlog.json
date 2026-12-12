@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T22:52:52+00:00",
+ "generated": "2026-12-12T22:58:47+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,39 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-vfx-editor-gpu-twin-markup",
+   "date": "2026-12-12",
+   "system": "spectrafx",
+   "title": "SpectraFX: one particle kernel for Metal, Vulkan and GLES, and new object effects on a MARKUP pause",
+   "summary": "The SpectraFX particle motion kernel is now written once for three graphics APIs and checked against the CPU within a tolerance. On a MARKUP pause an agent or developer can give objects a new effect or remove one without a rebuild.",
+   "body": [
+    "The particle evolution kernel used to exist in two copies (Metal and Vulkan), had no GLES version, and the CPU comparison ran only on Metal. Now there is one kernel body with short wrappers for Metal, Vulkan and GLES 3.1. The test takes 3000 particles over 90 steps with ground bounces and expired particles and compares the GPU with the CPU reference: zero difference on Vulkan and GLES. On GLES and Vulkan the GPU path is opt-in; the CPU twin stays the default.",
+    "The new LivePatch target fx-entities takes a spectraFx block in the same format as rules and maps and lays it over them. It can attach an effect to an object type or to every unit, or remove attachments (attach: []). Objects already on screen do not replay their appear effect, old particles fade out, and new ones start moving after Resume. Rollback restores the previous set."
+   ],
+   "status": "done",
+   "verified": "Linux: compute_gpu_vulkan and compute_gpu_gles (error 0), the existing Vulkan 4096-particle test on the new kernel, livepatch_entity_effects. Full MARKUP run: Debug client, agent bridge and an agent over MCP attached embers to the scout and the towers on a pause; accept and rollback both passed.",
+   "limits": "Metal, Android and Windows have not run the new kernel yet. An fx-entities edit lasts until the match ends; to keep it, copy the block into the map or the rules.",
+   "commit": "bf896a77",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-vfx-editor-gpu-twin-markup/before-after.jpg",
+     "caption": "Left the MARKUP frame the agent received, right the game after the edit was accepted and resumed: embers over the scout and the towers",
+     "w": 1600,
+     "h": 500
+    }
+   ],
+   "links": [
+    {
+     "title": "LivePatch Stage 49",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/livepatch.md"
+    },
+    {
+     "title": "GPU twins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-terrain-editor",
    "date": "2026-12-12",
