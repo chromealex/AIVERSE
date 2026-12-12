@@ -1,6 +1,6 @@
 # agent-playtest — final handoff (2026-12-12)
 
-Branch `claude/project-thread-u6al7d`; code tested at 449977d6 (stage 1 6daa6f2e, stage 2 449977d6).
+Branch `claude/project-thread-u6al7d`; stage 1 6daa6f2e, stage 2 449977d6; evidence re-recorded at 8dcaec1c after merging origin/main (6256865a).
 
 Delivered: `engine/playtest` (Observer, report), `engine/game/PlaytestIntent.cpp` + `PlaytestHost.cpp`, `aiverse_headless
 --playtest/--playtest-report`, `tools/playtest/playtest.py`, MCP `playtest_run` / `playtest_report_get`, Studio tool
