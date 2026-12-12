@@ -1,0 +1,11 @@
+# Handoff: GPU twin agent rule (2026-12-12)
+
+- Stage commit: `d8184ea05170a7f0cf4703f7c3c0279923e4db9c` on `claude/project-thread-xx1z5o`.
+- Paths: `AGENTS.md` (universal rule bullet), `docs/agents/contracts/architecture-common.md` (section
+  "GPU twin for every computational algorithm"), `docs/agents/contracts/index.json` (baseline section, so
+  `tools/agents/check_contracts.py` fails if it is removed), `skills/workflow/aiverse-new-feature/SKILL.md`.
+- Docs only; no code, no algorithm touched. Not a feature: no roadmap entry or feature manifest.
+- Evidence (real runs): `python3 tools/agents/check_contracts.py` → 0 errors;
+  `python3 tools/skills/catalog.py check` → 317 skills validated. Mac quick gate not applicable (docs only).
+- Next: optional lightweight guard — a script that lists engine algorithm headers without a `Gpu*` twin or a
+  `GPU-TWIN: exempt` marker, as a ratchet like `tools/genre/engine_genre_debt.json`. Not built.
