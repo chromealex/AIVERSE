@@ -178,10 +178,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "tests/build/build-size/run.sh: settings.cpp (optimizeSize, per-target override, Android ABIs, rejections) and msl_gate.cpp (Metal text kept / dropped with AIVERSE_STRIP_FOREIGN_SHADERS). Linux packaged client builds and links with AIVERSE_RELEASE_SIZE=ON (handoff).",
+      "note": "tests/build/build-size/run.sh: settings.cpp (optimizeSize, per-target override, Android ABIs, rejections) and msl_gate.cpp (Metal text kept / dropped with AIVERSE_STRIP_FOREIGN_SHADERS). Linux packaged client builds and links with AIVERSE_RELEASE_SIZE=ON (handoff). Stage 2: apps/studio-web npm run test:shell 70/70 incl. buildSize.test.mjs.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md",
-        "docs/evidence/build-size-stage1-contract.json"
+        "docs/agent-handoffs/build-size-stage2.md",
+        "docs/evidence/build-size-stage1-contract.json",
+        "docs/evidence/build-size-stage2-studio-web.json"
       ]
     },
     "handoff": {
@@ -221,6 +223,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/build-size-stage1-contract.json"
+    "docs/evidence/build-size-stage1-contract.json",
+    "docs/evidence/build-size-stage2-studio-web.json"
   ]
 }

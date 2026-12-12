@@ -1,6 +1,6 @@
 # Shipped build size — Stage 2 handoff
 
-Owner: build. Branch `claude/project-thread-6whn87` on top of Stage 1 (`a7dc4c66`). Not on main yet: the
+Owner: build. Branch `claude/project-thread-6whn87`: stage commit `2d802067` on top of Stage 1 (`a7dc4c66`). Not on main yet: the
 squash waits until the 4.0.0 tag (coordinator), then Mac/Android checks run on main.
 
 ## What changed
