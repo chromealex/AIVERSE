@@ -348,7 +348,9 @@ for any project; nothing in them is tied to a genre.
   "parameters":{"floors":{"param":"storeys"}},"materials":{"roof":"slate"},"vary":true}}` expands at build time (before
   parts and parameters) into `house.<name>` children with materials `house.<material>` unless `materials` maps them to
   document materials. Generator parameters may reference document parameters, so a document slider drives them.
-  `fence` also takes `"path":[[x,z],...]` (up to 256 points). At most 64 generator nodes per document.
+  `fence` also takes `"path"`: `[[x,z],...]` (up to 256 points) or any 2D curve from "Curves" (`catmullRom`,
+  `bezier`, `circle`, rounded `rect` / `polyline`), resampled by arclength so posts keep their spacing. The spiral
+  staircase handrail is a `sweep` along a Catmull-Rom curve through the post tops. At most 64 generator nodes per document.
 - **Element geometry.** Generators emit a few nodes whose geometry is a list of elements, available to any document:
   `boxes` (`[cx,cy,cz, sx,sy,sz, rx,ry,rz, taperX,taperZ, shiftX,shiftZ]`, 6/9/11/13 numbers; the top face is scaled by
   the tapers and moved by the shifts: wedges, gable ends, hip roofs), `skeleton` (`sides` 3..16, `segments`

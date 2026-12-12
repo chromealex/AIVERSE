@@ -5,8 +5,9 @@ local seed = parameter("seed", 4)
 material{id = "grass", color = {0.33, 0.5, 0.22, 1}, roughness = 0.95}
 node{id = "lawn", material = "grass", translation = {0, 0.025, 0}, geometry = {kind = "box", size = {w, 0.05, d}}}
 local hw, hd = w / 2, d / 2
+-- The fence follows a rounded rectangle curve (Curves: rect with corner radius); posts keep their spacing.
 generator{id = "fence", kind = "fence", seed = seed, parameters = {style = 0},
-          path = {{-hw, -hd}, {hw, -hd}, {hw, hd}, {1, hd}}}
+          path = {type = "rect", size = {w - 0.4, d - 0.4}, radius = 1.5}}
 for i = 0, 5 do
   local a = i / 6 * math.pi * 2
   generator{id = "bush" .. i, kind = "bush", seed = seed + i,
