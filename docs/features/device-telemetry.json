@@ -3,13 +3,46 @@
   "id": "device-telemetry",
   "owner": "build",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/ClientTelemetry.cpp",
+    "apps/client/ClientTelemetry.h",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientInput.cpp",
+    "apps/editor/core/StudioPlayTools.cpp",
+    "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioHost.h",
+    "apps/studio-native/StudioTelemetry.cpp",
+    "apps/studio-native/StudioTelemetry.h",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioTelemetryTests.cpp",
+    "apps/studio-web/src/nestedDock.ts",
+    "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
+    "apps/studio-web/src/panels/generated/DeviceTelemetryPanel.css",
+    "apps/studio-web/src/panels/generated/DeviceTelemetryPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/windowGroups.ts",
+    "apps/studio-web/tests/nested-dock.mjs",
+    "docs/agents/feature-policy.json",
+    "docs/device-telemetry.md",
+    "docs/devlog/systems.json",
     "engine/platform/CrashCapture.cpp",
     "engine/platform/CrashCapture.h",
     "engine/platform/DeviceVitals.cpp",
     "engine/platform/DeviceVitals.h",
+    "engine/services/ServicesLua.cpp",
+    "engine/services/ServicesLua.h",
     "engine/services/Telemetry.cpp",
     "engine/services/Telemetry.h",
     "engine/services/TelemetryReport.h",
+    "skills/catalog.json",
+    "skills/core/aiverse-device-telemetry/SKILL.md",
+    "tests/services/DeviceTelemetry.cpp",
+    "tests/telemetry_server_test.py",
+    "tools/skills/catalog.py",
+    "tools/telemetry/symbolize.py",
     "tools/telemetry/telemetry_server.py"
   ],
   "traits": {
@@ -20,101 +53,142 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Session, vitals, crash capture, client host, reference server, Studio reader/window and MCP op implemented; real AiverseGame runs on Linux sent interval and crash reports to the reference server.",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json",
+        "docs/evidence/device-telemetry-server.json",
+        "docs/evidence/device-telemetry/linux-e2e-summary.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No genre code; services layer (like analytics) plus platform vitals/crash capture; client owns the session; tools/layers/check_layers.py OK. Not simulation state: no Real/fixed point needed. GPU-TWIN: not applicable (diagnostics I/O, no bulk computation).",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "engine/services/Telemetry.h, engine/platform/DeviceVitals.h, engine/platform/CrashCapture.h; UI Lua telemetry.*.",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/core/aiverse-device-telemetry/SKILL.md registered in skills/catalog.json (catalog.py check OK).",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "studio_device_telemetry registered with StudioPlayTools (aiverse_editor_core); live aiversemcp audit not run on Linux (Studio needs WebKitGTK). Host logic covered by aiverse_studio_telemetry_test.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Device Telemetry window (Runtime group), typed studio.deviceTelemetry; tsc and dock tests pass; rendered at 860/320 px in Chromium with real server answers (not native Studio capture).",
+      "evidence": [
+        "docs/evidence/device-telemetry-studio-web.json",
+        "docs/evidence/device-telemetry/studio-devices.png",
+        "docs/evidence/device-telemetry/studio-crashes-narrow.png"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No scene object or component: reports are not authored data.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Consent and queue in userDataDir()/telemetry/<game id>; opt-out deletes queue and crash record; tested (consentGate, reportsAndQueue).",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph domain involved.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Frame recording is a fixed-array histogram (no allocation, 10^6 frames test); vitals sampled once per second; one HTTP request in flight. No device performance numbers claimed (software Vulkan).",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Linux x64 run end to end. Android (AThermal, /proc), iOS/macOS (thermalState, task_info, signals), Windows (exception filter, K32GetProcessMemoryInfo) and web compile paths written but not built here; Mac/Android/Windows gates pending.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new third-party dependency; links ${CMAKE_DL_LIBS} (dladdr) and objc on Apple.",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Session, scrubber, queue and server tested without a window.",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json",
+        "docs/evidence/device-telemetry-server.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "docs/device-telemetry.md: game.json section, Lua consent dialog, server command, schema examples.",
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "device_telemetry, studio_telemetry, telemetry_server and studio-web tsc + dock tests (80/80) on the recorded commit.",
+      "evidence": [
+        "docs/evidence/device-telemetry-native-linux.json",
+        "docs/evidence/device-telemetry-server.json",
+        "docs/evidence/device-telemetry-studio-web.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "docs/agent-handoffs/device-telemetry-stage1.md",
+      "evidence": [
+        "docs/agent-handoffs/device-telemetry-stage1.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "docs/device-telemetry.md",
       "evidence": []
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Devlog entry and site publish after the squash into main.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-device-telemetry"
+    ],
+    "mcp_tools": [
+      "studio_device_telemetry"
+    ],
+    "studio_panels": [
+      "device_telemetry"
+    ],
+    "studio_methods": [
+      "studio.deviceTelemetry"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/device-telemetry-native-linux.json",
+    "docs/evidence/device-telemetry-server.json",
+    "docs/evidence/device-telemetry-studio-web.json"
+  ]
 }
