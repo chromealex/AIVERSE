@@ -413,6 +413,16 @@
           "titleEn": "GPU caves on mobile GPUs (Adreno), release 4.1.0",
           "text": "На Adreno 610 сетка и треугольники пещер пока строятся на CPU: длинные вычислительные проходы упираются в сторожевой таймер GPU. Новые ядра считают каждую вершину ребра в своём потоке, удешевляют расчёт плотности и дают меш, бит в бит совпадающий с CPU.",
           "textEn": "On Adreno 610 the cave grid and triangles are still built on the CPU: long compute dispatches hit the GPU watchdog. New kernels compute each edge vertex in its own thread, make the density cheaper and give a mesh bit-identical to the CPU."
+        },
+        {
+          "id": "terrain-editor",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Редактор ландшафта в Studio: кисти высоты, материалы, растительность, правка на паузе",
+          "titleEn": "Studio terrain editor: height brushes, materials, vegetation, edits on pause",
+          "text": "Общее ядро кистей рельефа и материалов в движке с GPU-двойником, кисть растительности и объектов (плотность, интервал, уклон, высота, поворот и масштаб, стирание), те же операции для агента через MCP и правка рельефа на паузе в MARKUP без пересборки.",
+          "textEn": "One terrain and material brush kernel in the engine with a GPU twin, a vegetation and objects brush (density, spacing, slope, height, rotation and scale, erase), the same operations for agents through MCP, and terrain edits on pause in MARKUP without a rebuild."
         }
       ],
       "taglineEn": "Procedural terrain and nature",
@@ -5152,6 +5162,15 @@
           "titleEn": "Modeling: exporting sets to AIVERSE-PACKAGES",
           "text": "Экспорт моделей наборами в пакеты AIVERSE-PACKAGES.",
           "textEn": "Exporting models as sets into AIVERSE-PACKAGES packages."
+        },
+        {
+          "id": "studio-collab",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Совместное редактирование в Studio",
+          "titleEn": "Collaborative editing in Studio",
+          "text": "Несколько людей и агентов правят одну сцену и один проект одновременно. Видны курсоры, выделение и камеры друг друга, у агента своя метка и статус. Правки сливаются сами по объектам, полям и тайлам рельефа, Ctrl+Z отменяет только свои правки, а разрыв сети не теряет работу.",
+          "textEn": "Several people and agents edit one scene and one project at the same time. Everyone sees each other's cursors, selections and cameras; an agent has its own badge and status. Edits merge by object, field and terrain tile, Ctrl+Z undoes only your own edits, and a dropped connection loses no work."
         }
       ],
       "enablesEn": [
@@ -5264,6 +5283,16 @@
           "titleEn": "Skill search for gameplay wordings",
           "text": "Глоссарий намерений покрывает геймплей: сохранения, лут, инвентарь и крафт, строительство, боты, магазин, боссы, лидерборды, квесты, звук. Поиск учитывает слова из названия навыка и при равенстве ставит выше совпадение по большему числу слов; plan по свободному тексту больше не строит план для того, чего нет. Мастер «Сделать игру» предупреждает, когда шаблон не подходит к описанию, а правило агента уточняет, кем управляют боссы encounters.",
           "textEn": "The intent glossary covers gameplay: saves, loot, inventory and crafting, construction, bots, shop, bosses, leaderboards, quests, sound. Search counts words inside skill ids and breaks ties by the number of matched words; plan from free text no longer plans features the engine lacks. The Make a game wizard warns when no template fits the idea, and the agent rule says whom encounters bosses steer."
+        },
+        {
+          "id": "agent-playtest",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Автоплейтест агентами",
+          "titleEn": "Agent playtest",
+          "text": "Боты сами играют в проект по всем картам и сидам через обычный ввод игрока и ищут падения, ошибки скриптов, застрявших юнитов, тупики, простой, замёрзший мир, матчи без победителя и расхождение реплея. Каждая находка с кадром сверху и реплеем, вместе со статистикой баланса по слотам; отчёт HTML/Markdown, aiverse_headless --playtest, tools/playtest/playtest.py, MCP playtest_run, панель Studio и skill.",
+          "textEn": "Bots play the project on every map and seed through ordinary player input and look for crashes, script errors, stuck units, dead ends, idle players, a frozen world, matches nobody wins and replays that diverge. Every finding has a top-down frame and a replay, plus balance numbers per slot; an HTML/Markdown report, aiverse_headless --playtest, tools/playtest/playtest.py, MCP playtest_run, a Studio panel and a skill."
         },
         {
           "id": "agent-windows-no-focus",
@@ -6459,6 +6488,15 @@
           "titleEn": "Shared texture budget and browser memory detection",
           "text": "Один бюджет памяти текстур на основную, дополнительные и подгружаемые модели; каждая модель уменьшается до первой загрузки, ничего уже загруженного не подменяется. Без явного бюджета веб-сборка берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB. Отчёт textureBudget показывает источник и размеры по моделям.",
           "textEn": "One texture memory budget for the main, additional and streamed models; each model is reduced before its first upload and nothing already resident is replaced. Without an explicit budget the web build derives one from navigator.deviceMemory: up to 2 GiB 128 MiB, up to 4 GiB 256 MiB. The textureBudget report shows the source and per-model sizes."
+        },
+        {
+          "id": "cloud-build",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Облачная сборка из Studio без своего Mac и SDK",
+          "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
+          "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у AIVERSE нет, минуты идут из аккаунта разработчика.",
+          "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; AIVERSE runs no servers, the minutes come from the developer's account."
         }
       ]
     },
@@ -6944,6 +6982,16 @@
           "titleEn": "Close-up MACRO shadows without stair steps",
           "text": "Для релиза 4.1.0: убрать оставшиеся ступенчатые края теней травинок и почвы на крупных планах MACRO в музейной сцене.",
           "textEn": "For release 4.1.0: remove the remaining stair-stepped shadow edges of grass blades and soil in MACRO close-ups of the museum scene.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "gaussian-splat-scenes",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Сцены из сканов: Gaussian splatting",
+          "titleEn": "Scenes from scans: Gaussian splatting",
+          "text": "Снимите место на телефон и поставьте фотореалистичный скан в Studio. Импорт .ply, .splat, .spz и glTF KHR_gaussian_splatting, сортировка сплатов на GPU (Vulkan, Metal, GLES) с запасным путём для WebGL2, LOD и стриминг больших сканов. Персонажи, модели, свет и тени работают поверх скана, а прокси-меш даёт коллизии и навигацию.",
+          "textEn": "Capture a place on your phone and drop a photoreal scan into Studio. Import of .ply, .splat, .spz and glTF KHR_gaussian_splatting, GPU splat sorting (Vulkan, Metal, GLES) with a WebGL2 fallback, LOD and streaming for large scans. Characters, models, lights and shadows work on top of the scan, and a proxy mesh provides collision and navigation.",
           "date": "2026-12-12"
         }
       ]
