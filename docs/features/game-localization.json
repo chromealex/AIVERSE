@@ -21,6 +21,10 @@
     "apps/studio-web/tests/nested-dock.mjs",
     "docs/agent-handoffs/game-localization-s1.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-12-game-localization.json",
+    "docs/devlog/media/2026-12-12-game-localization/fit-report-de.png",
+    "docs/devlog/media/2026-12-12-game-localization/live-switch-ja.png",
+    "docs/devlog/media/2026-12-12-game-localization/menu-en-ja-ar.png",
     "docs/devlog/systems.json",
     "docs/evidence/game-localization-linux-i18n.json",
     "docs/evidence/game-localization-linux-i18n.log.txt",
@@ -218,9 +222,10 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Real client screenshots in docs/evidence/localization; devlog entry and roadmap done after squash into main.",
+      "status": "pass",
+      "note": "Devlog entry 2026-12-12-game-localization with real client frames; roadmap ui/game-localization done; feed regenerated.",
       "evidence": [
+        "docs/devlog/entries/2026-12-12-game-localization.json",
         "docs/evidence/localization/menu-en-ja-ar.png"
       ]
     }

@@ -4221,7 +4221,7 @@
       "roadmap": [
         {
           "id": "game-localization",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Локализация игр: 9 языков, перевод агентом, CJK и RTL, проверка, что текст влезает",
