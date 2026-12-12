@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T10:25:48+00:00",
+ "generated": "2026-12-12T10:42:19+00:00",
  "lang": "ja",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,50 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-studio-plugin-slots",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Studio plugins change built-in windows",
+   "summary": "Plugins now add their own sections to the Inspector, Hierarchy, Assets, the Scene toolbar and the status bar, and wrap, replace or hide built-in parts and whole windows.",
+   "body": [
+    "Built-in windows have named places for plugins: under the entity name and after the components in the Inspector, in the Hierarchy toolbar and rows, in the Assets and Scene toolbars, and on both sides of the status bar. The list of places and their data is published as part of the plugin API.",
+    "A trusted plugin can wrap, replace or hide a component card, the Add component control, the Hierarchy toolbar, the status bar or any built-in window. An error in plugin code brings back the original content, and Plugin Manager cannot be changed, so a plugin can always be turned off. A sandboxed plugin shows its own frame in the Inspector and the status bar and can hide built-in parts."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: tests of wrap order, replace and hide rules, protected parts, placement of every place in the windows and sandbox limits; Chromium: the status bar showed a trusted plugin's section and a sandboxed plugin's frame, the Hierarchy window was replaced by a plugin, a broken wrap fell back to the original window, and everything came back after the plugins stopped.",
+   "limits": "Not yet checked on Mac. The signed catalog is next.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-studio-plugin-sandbox",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Sandboxed Studio plugins with permissions",
+   "summary": "Plugins without full access now run inside Studio in an isolated sandbox: they add menu items and their own windows and reach the project only within the permissions accepted at installation.",
+   "body": [
+    "Such a plugin runs in an isolated frame with no access to Studio's page, its storage or the bridge to the engine. It talks to Studio by messages: it adds menu items, registers windows and draws them in its own frame, and reads or changes the project only through allowed calls.",
+    "The permissions are simple: read the project, change it through undoable edits and call its own shared operations by name. Studio refuses everything else, and the manager does not install a package with unknown permissions. Hot reload, start error reports and safe mode work as for trusted plugins."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: tests of the permission table and the request handler, the loader's plugin list and the manager's permission check; Chromium: a real isolated frame added a menu item and a window, read the project, was refused a delete, could not reach Studio's page and was removed by safe mode.",
+   "limits": "Not yet checked on Mac. Sections in built-in windows and the signed catalog are next.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-studio-plugin-manager-runtime",
    "date": "2026-12-12",
