@@ -1522,11 +1522,21 @@
         },
         {
           "id": "vivid-layers-facade",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-12",
           "title": "Слои VIVID и фасад редактора персонажей",
           "titleEn": "VIVID layers and Human Creator facade",
           "text": "Разделить VIVID на ядро, данные, рантайм и авторинг с проверкой границ. Подключить окна редактора персонажей к Studio через один фасад, чтобы позже вынести их в плагин из каталога.",
           "textEn": "Split VIVID into core, asset data, runtime and authoring with checked boundaries. Route the Human Creator windows through one Studio facade so they can later move to a catalog plugin.",
+          "target": null
+        },
+        {
+          "id": "human-creator-plugin",
+          "status": "in-progress",
+          "title": "Редактор персонажей как плагин Studio",
+          "titleEn": "Human Creator as a Studio plugin",
+          "text": "Редактор персонажей ставится из каталога как доверенный плагин и заменяет встроенные окна; рантайм VIVID и MCP остаются в движке.",
+          "textEn": "Human Creator installs from the catalog as a trusted plugin and replaces the built-in windows; the VIVID runtime and MCP stay in the engine.",
           "target": null
         }
       ],

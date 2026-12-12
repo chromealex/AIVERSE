@@ -30,9 +30,14 @@ A game that only plays VIVID characters links `AIVERSE::vivid_runtime`; Studio, 
   bare `invoke('studio.human…')`; `tests/humanCreatorFacade.test.mjs` checks that and that every typed
   `studio.human*` method has a native handler.
 
-The MCP `human_*` tools (`apps/editor/core/HumanCreatorOps.cpp`) and the runtime stay in the engine. The facade is the
-seam a catalog plugin (`AIVERSE-SDK-HumanCreator`) will take over once trusted plugins and window slots land
-(Studio plugin stages P2–P4); the plan is in `docs/agent-handoffs/vivid-layers-facade-initial.md`.
+The MCP `human_*` tools (`apps/editor/core/HumanCreatorOps.cpp`) and the runtime stay in the engine.
+
+**Human Creator plugin.** The catalog plugin [AIVERSE-SDK-HumanCreator](https://github.com/chromealex/AIVERSE-SDK-HumanCreator)
+(trusted, Studio `>=4.1.0 <5.0.0`) replaces `window.human_creator` and `window.human_appearance` through
+`studio.parts.replace`. It bundles these panels from an engine revision pinned in its `engine.lock.json` (SHA-256 per
+file, plus the facade files as a contract) and takes React, the UI kit, the bridge and `studio.components`
+(`NativeViewport`, `AssetReferencePicker`) from Studio. Disabling it restores the built-in windows. When you change the
+facade or these panels, re-lock and release the plugin (`AIVERSE_ROOT=<checkout> python3 tools/engine.py lock`).
 
 **GPU twin and numeric mode.** The layer split moves no algorithm. Sparse-morph evaluation keeps its GPU path
 (`GpuMorph`, Metal/Vulkan/GLES from one shader body) and CPU reference (`CpuActorStream`). VIVID is presentation in the
