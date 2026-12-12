@@ -40,39 +40,45 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
+      "status": "pass",
       "note": "Brushes push/pull/smooth/flatten/mask/unmask/maskInvert/maskClear, x/y/z symmetry, pen pressure; strokes stored as the sculpt modifier and replayed on build.",
       "evidence": [
         "libraries/include/aiverselib/modeling/Sculpt.h",
-        "libraries/modeling/Sculpt.cpp"
+        "libraries/modeling/Sculpt.cpp",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "architecture": {
-      "status": "not_run",
+      "status": "pass",
       "note": "Library layer (AIVERSE::lib_modeling) only; engine untouched except the twin catalog entry. Studio input through InputFlow panel input (Pressure action). Authoring geometry, not simulation state: float with a tolerance-checked GPU twin.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/SculptDocument.h"
+        "libraries/include/aiverselib/modeling/SculptDocument.h",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "native_api": {
-      "status": "not_run",
+      "status": "pass",
       "note": "Sculpt.h (sculptDabs, sculptDab, sculptApply), GpuSculpt.h, SculptDocument.h (sculptStroke, sculptDocument, sculptScreenStroke, sculptOperation).",
       "evidence": [
-        "libraries/include/aiverselib/modeling/SculptDocument.h"
+        "libraries/include/aiverselib/modeling/SculptDocument.h",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "skill": {
-      "status": "not_run",
+      "status": "pass",
       "note": "aiverse-modeling skill lists modeling_sculpt and the remesh-first rule.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/aiverse-modeling/SKILL.md",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "modeling_sculpt (preview points or node-local stroke; one revision per stroke), allowlisted in the Studio modeling panel.",
+      "status": "pass",
+      "note": "modeling_sculpt (preview points or node-local stroke; one revision per stroke), allowlisted in the Studio modeling panel. Built aiversemcp registry audit: registered. MCP stroke/undo/stale-revision checks in modeling_authoring.",
       "evidence": [
-        "apps/editor/core/ModelingOps.cpp"
+        "apps/editor/core/ModelingOps.cpp",
+        "docs/evidence/modeling-sculpt-s1-mcp-ecd32b2c.json",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "studio": {
@@ -83,17 +89,19 @@
       ]
     },
     "inspector": {
-      "status": "not_run",
+      "status": "pass",
       "note": "The sculpt modifier and its strokes appear in the model document shown by the Modeling panel and modeling_get; no separate inspector widget.",
       "evidence": [
-        "apps/studio-web/src/panels/ModelingSculpt.tsx"
+        "apps/studio-web/src/panels/ModelingSculpt.tsx",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "persistence": {
-      "status": "not_run",
+      "status": "pass",
       "note": "Strokes persist in the model document (sculpt modifier) with model revisions, undo and redo.",
       "evidence": [
-        "docs/modeling.md"
+        "docs/modeling.md",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "graphs": {
@@ -114,46 +122,53 @@
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
+      "status": "pass",
       "note": "No new third-party dependencies: uses MeshOps.h topology, the existing pick/preview camera and GpuComputeKernel.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Sculpt.h"
+        "libraries/include/aiverselib/modeling/Sculpt.h",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "headless": {
-      "status": "not_run",
+      "status": "pass",
       "note": "modeling_sculpt and the library run headless (aiversemcp, tests).",
       "evidence": [
-        "tests/modeling/sculpt.cpp"
+        "tests/modeling/sculpt.cpp",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "examples": {
-      "status": "not_run",
+      "status": "pass",
       "note": "docs/modeling.md Sculpting section shows the stroke and MCP formats.",
       "evidence": [
-        "docs/modeling.md"
+        "docs/modeling.md",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "modeling_sculpt, modeling_authoring (MCP), compute_gpu_vulkan / compute_gpu_gles sculpt fixture, studio_panel_input pen case.",
+      "status": "pass",
+      "note": "Linux ctest modeling|model_inspector|surface_proxy|compute_gpu_vulkan|compute_gpu_gles 17/17 PASS at ecd32b2c (incl. modeling_sculpt 41 checks, modeling_authoring MCP, GPU sculpt fixture max error 0 on lavapipe and llvmpipe); studio_panel_input sources incl. pen case PASS. compute_twin_catalog fails on clean main 06ba516f for engine/render/ModelTextureBudget.h (not this feature); the sculpt entry itself is accepted.",
       "evidence": [
-        "tests/modeling/sculpt.cpp"
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json",
+        "docs/evidence/modeling-sculpt-s1-mcp-ecd32b2c.json",
+        "docs/evidence/modeling-sculpt-s1-panel-input-ecd32b2c.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
+      "status": "pass",
       "note": "docs/agent-handoffs/modeling-sculpt.md",
       "evidence": [
-        "docs/agent-handoffs/modeling-sculpt.md"
+        "docs/agent-handoffs/modeling-sculpt.md",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "documentation": {
-      "status": "not_run",
+      "status": "pass",
       "note": "docs/modeling.md Sculpting, docs/compute-gpu.md modeling.sculpt.",
       "evidence": [
         "docs/modeling.md",
-        "docs/compute-gpu.md"
+        "docs/compute-gpu.md",
+        "docs/evidence/modeling-sculpt-s1-ecd32b2c.json"
       ]
     },
     "publishing": {
@@ -177,5 +192,9 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/modeling-sculpt-s1-ecd32b2c.json",
+    "docs/evidence/modeling-sculpt-s1-mcp-ecd32b2c.json",
+    "docs/evidence/modeling-sculpt-s1-panel-input-ecd32b2c.json"
+  ]
 }

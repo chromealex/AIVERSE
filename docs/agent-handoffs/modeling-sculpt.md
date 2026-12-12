@@ -45,7 +45,15 @@ Before the commit, on the same sources (built from the c1zkqs tip, identical scu
 - Studio web `npx tsc --noEmit` and `npm run build`: PASS.
 - Static: `check_twin_catalog.py` OK (76), `check_numeric_mode.py` ok, `check_layers.py` OK, genre guard unchanged.
 
-Evidence records on the committed tree: see "Evidence" below.
+Evidence on the committed tree `ecd32b2c` (code `bd7560d990` + manifest/handoff):
+- `docs/evidence/modeling-sculpt-s1-ecd32b2c.json`: ctest `modeling|model_inspector|surface_proxy|compute_gpu_vulkan|
+  compute_gpu_gles` 17/17 PASS (modeling_sculpt, modeling_authoring with the MCP sculpt/undo checks, GPU fixture).
+- `docs/evidence/modeling-sculpt-s1-mcp-ecd32b2c.json`: `tools/mcp/audit_registry.py` on the built aiversemcp,
+  `modeling_sculpt` registered.
+- `docs/evidence/modeling-sculpt-s1-panel-input-ecd32b2c.json`: studio_panel_input sources with the pen case PASS.
+- `compute_twin_catalog` FAILS on clean main `06ba516f` too: `engine/render/ModelTextureBudget.h` has an exempt marker
+  but no catalog entry (another thread's file). The `modeling.sculpt` entry passes the checker (76 algorithms) on the
+  c1zkqs base before that file arrived.
 
 NOT RUN here: `compute_gpu_metal`, Studio native build and live WebView sculpting, pen hardware, Windows, Android.
 
