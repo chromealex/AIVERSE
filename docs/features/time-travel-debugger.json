@@ -109,9 +109,13 @@
       ]
     },
     "inspector": {
-      "status": "not_applicable",
-      "note": "No per-entity editable data: the debugger reads replayed state; the state view in the Time Travel panel is its own inspector (read-only by design).",
-      "evidence": []
+      "status": "pass",
+      "note": "Read-only inspector of replayed state: the Time Travel State tab lists per-entity sections with values grouped by component at any tick (filter, paging); editing replayed state is deliberately not offered (diagnosis only).",
+      "evidence": [
+        "apps/studio-web/src/panels/generated/TimeTravelPanel.tsx",
+        "docs/devlog/media/2026-12-12-time-travel-debugger/state.jpg",
+        "docs/evidence/time-travel-mcp-2026-12-12.json"
+      ]
     },
     "persistence": {
       "status": "pass",
