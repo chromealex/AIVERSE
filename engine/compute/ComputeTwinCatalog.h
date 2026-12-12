@@ -7,7 +7,7 @@
 //
 // Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world, video, audio).
+//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world, video, xr, audio).
 //   cpu    repository-relative header of the CPU reference.
 //   gpu    repository-relative header of the GPU twin; "" when exempt.
 //   check  how the twin is verified against the CPU:
@@ -94,6 +94,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.container", "video", "engine/video/Mp4.h", "", Exempt) \
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
+    X("animation.landmark_json", "animation", "engine/animation/capture/LandmarkJson.h", "", Exempt) \
     X("vision.flat_line_of_sight", "vision", "engine/game/VisionLos.h", "engine/game/GpuVision.h", BitExact) \
     X("caverns.density", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("caverns.mesh", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
@@ -125,6 +126,11 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
     X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt) \
+    X("xr.hand_gestures", "xr", "engine/platform/input/XrInput.h", "", Exempt) \
+    X("xr.simulator", "xr", "engine/platform/XrSimulator.h", "", Exempt) \
+    X("xr.openxr_bindings", "xr", "engine/xr/OpenXrBindings.h", "", Exempt) \
+    X("xr.openxr_input", "xr", "engine/xr/OpenXrInput.h", "", Exempt) \
+    X("xr.rig", "xr", "engine/xr/XrRig.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
     X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
     X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt)
