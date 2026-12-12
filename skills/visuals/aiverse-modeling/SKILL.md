@@ -13,7 +13,8 @@ Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/mode
 
 1. Documents: `modeling_create`, `modeling_list`, `modeling_get`, `modeling_edit`, `modeling_duplicate`,
    `modeling_apply`, `modeling_build`, `modeling_lod`, `modeling_export`; node graphs `modeling_graph_import`,
-   `modeling_graph_set`, `modeling_graph_publish`; catalog `modeling_catalog`.
+   `modeling_graph_set`, `modeling_graph_publish`; catalog `modeling_catalog`; Lua `modeling_script`; live on a paused
+   game `modeling_live_packet` -> `livepatch_propose`.
 2. Rigs and motion: `rig_edit`, `rig_auto_weights`, `animation_generate`, `animation_edit`, `animation_sample`,
    `animation_bake`; graphs `animation_graph_set` / `animation_graph_validate`.
 3. Standalone: `aiverse_modeling <project-dir> [engine-dir]` reads JSON lines.
@@ -109,3 +110,7 @@ In Modeling → Graph choose Motion Lab. Call anatomy_atlas_preview with motion:
 ## Hospital Lab (optional Medical SDK 1.5)
 
 Use Modeling → Graph → Hospital Lab or anatomy_atlas_preview with hospital:{}. Reuse the returned document with action route, flow, compare (repeats) or capture (tick). The first three return projections of stable room IDs and synthetic arrival journals. Capture returns files as Base64 and metadata with COCO annotations. Check the source tick, viewProjectionRowMajor, ID image and depth before using joint visibility. Use synthetic examples only. Planning widths, scheduled transit, sampled tracks and VIVID reference figures are illustrative. See https://github.com/chromealex/AIVERSE-SDK-Medical/blob/main/docs/medical-hospital.md.
+For many similar nodes write a Lua script with `modeling_script` (`node`, `material`, `part`, `instance`, `parameter`,
+`set`, loops and math; sandboxed). To show a change on a paused game, call `modeling_live_packet {name, target:
+"model:TYPE"}` (optionally with `parameters`) and pass its `kind`, `target`, `payload_base64` to `livepatch_propose`;
+save the accepted values with `modeling_edit`.

@@ -4298,9 +4298,9 @@ if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
         libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp libraries/modeling/Boolean.cpp
         libraries/modeling/Advanced.cpp libraries/modeling/Document.cpp libraries/modeling/Export.cpp
         libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
-        libraries/modeling/Parts.cpp)
+        libraries/modeling/Parts.cpp libraries/modeling/Script.cpp)
     add_library(AIVERSE::lib_modeling ALIAS aiverse_modeling)
-    target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
+    target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise aiverse_lua)
     target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
         PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb_image_write)
 endif()
@@ -4370,6 +4370,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     add_executable(aiverse_modeling_parts_tests tests/modeling/parts.cpp)
     target_link_libraries(aiverse_modeling_parts_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_parts COMMAND aiverse_modeling_parts_tests)
+    add_executable(aiverse_modeling_script_tests tests/modeling/script.cpp)
+    target_link_libraries(aiverse_modeling_script_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    add_test(NAME modeling_script COMMAND aiverse_modeling_script_tests)
     add_executable(aiverse_modeling_surface_tests tests/modeling/surface.cpp)
     target_link_libraries(aiverse_modeling_surface_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_surface COMMAND aiverse_modeling_surface_tests)

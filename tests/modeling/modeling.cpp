@@ -225,6 +225,28 @@ int main() {
         auto imported = call("modeling_graph_import", p);
         check(imported.getInt("revision") == 5 && imported["document"]["graph"].isObject(),
               "graph roundtrip into model source");
+        // Stage M5: live packet for livepatch_propose and Lua model scripts through MCP.
+        auto live = Json::object();
+        live.set("name", Json::string("robot"));
+        live.set("target", Json::string("model:robot"));
+        auto packet = call("modeling_live_packet", live);
+        check(packet.getStr("kind") == "Model" && packet.getStr("target") == "model:robot" &&
+                  packet.getStr("payload_base64").rfind("TFBNREwxC", 0) == 0 && packet.getInt("revision") == 5,
+              "live packet is an LPMDL1 frame of the saved revision");
+        live.set("target", Json::string("robot"));
+        check(ws.call("modeling_live_packet", live).has("error"), "live packet needs a model: target");
+        auto script = Json::object();
+        script.set("source", Json::string("for i=0,parameter('n',3)-1 do node{id='c'..i,translation={i,0,0},"
+                                          "geometry={kind='box',size={0.5,0.5,0.5}}} end print('ok')"));
+        auto scripted = call("modeling_script", script);
+        check(scripted["document"]["nodes"].size() == 3 && scripted["log"][0].str() == "ok", "script returns document");
+        script.set("name", Json::string("crates"));
+        check(call("modeling_script", script).getInt("revision") == 1, "script creates a model source");
+        script.set("parameters", Json::parse(R"({"n":5})"));
+        check(ws.call("modeling_script", script).has("error"), "existing model needs expectedRevision");
+        script.set("expectedRevision", Json::number(int64_t(1)));
+        auto saved = call("modeling_script", script);
+        check(saved.getInt("revision") == 2 && saved["document"]["nodes"].size() == 5, "script saves next revision");
         auto list = ws.toolList().dump(-1);
         check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos,
               "headless MCP discovery");

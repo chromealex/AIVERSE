@@ -213,6 +213,31 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   `extras.aiverseLods` (the loader's preferred key; the older `rtsLods` key is still read). `modeling_lod` keeps making
   a separate simplified asset.
 
+## Lua scripts and live edits on pause (4.1.0, stage M5)
+
+- `modeling_script {source, parameters?, name?, expectedRevision?}` runs a Lua 5.4 model script and returns the model
+  document it builds (with `name` it is saved as the next revision, or created; an existing model needs
+  `expectedRevision`). Functions: `node{...}`, `material{...}`, `part{...}`, `clip{...}`, `skin{...}` append one entry
+  (same keys as the document; a missing `id` becomes `node1`, `material2`, …) and return its id;
+  `instance(id, part, parameters?, nodeKeys?)` places a part; `parameter(name, default)` reads a caller parameter (or
+  the default) and records it under `parameters`, so `{param=name}` references keep working; `set(key, value)` sets a
+  document key such as `lod`; `print(...)` lines come back in `log`; `parts` is the built-in part library (read only).
+  A script may also `return {...}` document keys. Lists are Lua sequences, objects are string-keyed tables (written
+  in sorted key order, so the text is the same on every run).
+- Sandbox: base, string, table, math and utf8 only (no `load`, `dofile`, `require`, `os`, `io`, `string.dump`), 256 KiB
+  of source, 64 MiB of memory and 50 million VM instructions. Floats are allowed: a model script is authoring, not
+  simulation. The result is validated like any document (ids, references, parts, parameters) before it is returned.
+- `modeling_live_packet {name | document, target, parameters?}` builds the model, exports GLB and frames it as a
+  LivePatch Model packet (`LPMDL1`, see `docs/livepatch.md`) for `target` `model:TYPE[:INDEX]`. Pass the returned
+  `kind`, `target` and `payload_base64` to `livepatch_propose`: the paused game validates the GLB with the engine
+  importer and hot-reloads that type's model through the LivePatch preview/accept flow.
+  `parameters` override the document's own for this packet only, so an agent can try sizes on a paused game before
+  saving them with `modeling_edit`.
+- The game build never links the modeling library: the device receives an ordinary GLB, as with `pack_asset.py`.
+- Library API: `runModelingScript(source, parameters, &log)`, `livePatchModelPacket(glb)`, `liveModelTarget(target)`
+  in `<aiverselib/modeling/Modeling.h>`. Test: `aiverse_modeling_script_tests` (also checks that the engine's
+  `parseModelPacket` and model importer accept the packet).
+
 ## Rig and animation
 
 Bones use ordinary nodes. A skin is `{id,joints:[nodeId,...]}` (1–80 joints). A mesh
@@ -443,7 +468,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
 | M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |
-| M5 | Live edits on pause: LivePatch model-document patches, MARKUP targets, rollback and carry-over; Lua API. |
+| M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
 | M6 | Studio: InputFlow gizmos, ray face selection, graph editor, part panel, live parameter sliders. |
 | M7 | Generation from a description: agent skill, operation catalog, edit and preview loop. |
 | M8 | Collision shapes for Box3D and pre-fractured pieces for FRACTURE. |

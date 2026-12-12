@@ -42,6 +42,13 @@ Mesh remeshVolume(const Mesh &source, int resolution, int dimension, const std::
 // Parts (stage M3, Parts.cpp): built-in part library and instance expansion (run by build before parameters).
 Json builtinParts();
 Json expandParts(const Json &document);
+// Stage M5. Run a sandboxed Lua model script (node/material/part/clip/skin/instance/parameter/set/print) and return
+// the model document it builds; `parameters` override parameter() defaults; print() lines go to *log.
+Json runModelingScript(const std::string &source, const Json &parameters = Json(), Json *log = nullptr);
+// Stage M5. Frame an exported GLB as a LivePatch model packet (LPMDL1, engine/livepatch/AssetPatch.h) and check a
+// live target "model:TYPE[:INDEX]".
+std::string livePatchModelPacket(const std::string &glb);
+bool liveModelTarget(const std::string &target);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

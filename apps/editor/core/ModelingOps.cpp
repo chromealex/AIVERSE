@@ -1,4 +1,5 @@
 #include "ModelingOps.h"
+#include "BrandingOps.h"
 #include "StudioPlugin.h"
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
@@ -123,7 +124,7 @@ void registerModelingOps(Workspace &ws) {
     registerStudioPlugins(ws);
     auto service = std::make_shared<Service>();
     auto schema = Json::parse(
-        R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"}}})");
+        R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"},"source":{"type":"string"}}})");
     auto add = [&](const char *name, const char *description, Workspace::OpFn fn) {
         ws.registerOp({name, description, schema, std::move(fn)});
     };
@@ -494,6 +495,74 @@ void registerModelingOps(Workspace &ws) {
         r.set("revision", state["revision"]);
         return r;
     };
+    // Stage M5: Lua model scripts. Without name the document is returned; with name it is saved as the next
+    // revision (expectedRevision required when the model exists) or created.
+    add("modeling_script",
+        "Run a sandboxed Lua model script (node/material/part/instance/parameter/set/print, loops and math) and "
+        "return the document; with name save it as a new revision (expectedRevision if it exists).",
+        [&ws](const Json &p) {
+            Json log;
+            auto doc = modeling::runModelingScript(p.getStr("source"), p["parameters"], &log);
+            Json r;
+            if (p.getStr("name").empty()) {
+                modeling::build(doc);
+                r = Json::object();
+                r.set("document", doc);
+                r.set("ok", Json::fromBool(true));
+            } else {
+                auto file = path(ws, p.getStr("name"));
+                Lock lock(file);
+                if (fs::exists(file)) {
+                    auto state = read(file);
+                    revision(state, p);
+                    r = commit(file, state, doc);
+                } else {
+                    modeling::build(doc);
+                    auto state = Json::object();
+                    state.set("revision", Json::number(int64_t(1)));
+                    state.set("document", doc);
+                    state.set("undo", Json::array());
+                    state.set("redo", Json::array());
+                    atomicWrite(file, state.dump(2));
+                    r = response(state);
+                }
+            }
+            r.set("log", log);
+            return r;
+        });
+    // Stage M5: live model on a paused game. Builds the saved model (or a given document; parameters override the
+    // document's), exports GLB and frames it as a LivePatch model packet for livepatch_propose.
+    add("modeling_live_packet",
+        "Build a model (name or document, optional parameters) as a LivePatch Model packet for target "
+        "model:TYPE[:INDEX]; pass kind/target/payload_base64 to livepatch_propose.",
+        [&ws, service](const Json &p) {
+            const auto target = p.getStr("target");
+            require(modeling::liveModelTarget(target), "target must be model:TYPE[:INDEX]");
+            Json doc;
+            Json revisionValue;
+            if (p["document"].isObject()) {
+                doc = p["document"];
+            } else {
+                auto state = read(path(ws, p.getStr("name")));
+                doc = state["document"];
+                revisionValue = state["revision"];
+            }
+            if (p["parameters"].isObject())
+                for (auto &[k, v] : p["parameters"].members())
+                    doc.member("parameters").set(k, v);
+            auto built = modeling::build(doc, nullptr, &service->cache);
+            require(!built.model->meshes.empty(), "cannot send an empty model");
+            const auto packet = modeling::livePatchModelPacket(modeling::exportGlb(*built.model));
+            auto r = Json::object();
+            r.set("kind", Json::string("Model"));
+            r.set("target", Json::string(target));
+            r.set("payload_base64", Json::string(base64Encode(packet)));
+            r.set("bytes", Json::number(int64_t(packet.size())));
+            if (!revisionValue.isNull())
+                r.set("revision", revisionValue);
+            r.set("report", built.report);
+            return r;
+        });
     add("modeling_export",
         "Export current model to models/<name>.glb with nodes, PBR, skins and clips; requires expectedRevision.",
         exportAsset);
