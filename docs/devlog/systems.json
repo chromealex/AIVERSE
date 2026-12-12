@@ -2976,7 +2976,7 @@
         },
         {
           "id": "shatter-destruction",
-          "status": "planned",
+          "status": "in-progress",
           "target": "4.2.0",
           "title": "Полная разрушаемость: отдельная система SHATTER",
           "titleEn": "Full destructibility: the SHATTER system",
@@ -6550,7 +6550,8 @@
         },
         {
           "id": "engine-refactor-4-1",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Рефакторинг движка: одна копия общих алгоритмов и проверки слоёв",
           "titleEn": "Engine refactor: one copy of shared algorithms and layer checks",

@@ -77,7 +77,8 @@
     "spine",
     "ui",
     "video",
-    "xr"
+    "xr",
+    "destruction"
    ],
    "what": "rendering, world assembly, animation, audio"
   },
@@ -137,6 +138,7 @@
   "engine/nav/CaveEcsRouteFollow.h (simulation) -> engine/world/TerraWeaveCavernsPathRouter.h (presentation)": "T2",
   "engine/nav/CaveMovementPhysics.h (simulation) -> engine/world/SpatialWorld.h (presentation)": "T2",
   "engine/nav/CavePathQueryCache.h (simulation) -> engine/world/TerraWeaveCavernsPathRouter.h (presentation)": "T2",
+  "engine/physics/DestructionDebris.h (simulation) -> engine/destruction/Destruction.h (presentation)": "T2",
   "engine/physics/PhysisSnowBox3D.h (simulation) -> engine/world/PhysisPlanetSnowContacts.h (presentation)": "T2",
   "engine/physics/TerraWeaveCavernsPlanetMotorBridge.h (simulation) -> engine/world/TerraWeaveCavernsPlanetEnvironmentEpoch.h (presentation)": "T2",
   "engine/physics/TerraWeaveCavernsPlanetMotorBridge.h (simulation) -> engine/world/TerraWeaveCavernsPlanetRuntimeFrame.h (presentation)": "T2",
