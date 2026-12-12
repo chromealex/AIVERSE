@@ -77,3 +77,41 @@ before running the readiness and integration gates.
 - `docs/studio-design-system.md`
 - `skills/editor/studio-ui/SKILL.md`
 - `skills/ui/aiverse-input/SKILL.md`
+
+## Inspector and Hierarchy follow-up, 2026-12-13
+
+Local branch `feature/studio_graphite`, implementation `4accec832998045debd1cd727086e396f282d3a2` on aa5d774426.
+Integrated axis handles, compact numeric controls and responsive labels share the existing property editor.
+A tree icon in the search toolbar hosts the native grouping select, including project choices.
+The scene placeholder uses the theme canvas color in Graphite. No native rectangle changes, action changes,
+project serialization changes, new packages or API changes.
+
+* PASS `npm run build -- --outDir "$BUILD_ROOT/dist"` (includes typecheck) and `npm run test:web` (461/461).
+  The large bundle warning remains. Nine generated files checked for path privacy.
+* PASS Playwright on the served build. With a 237 px Inspector, each numeric input grew from 23 to 53 px.
+  Verified -123.45 fits from 191 to 332 px at sampled widths, a 28 px single row at 298 px,
+  and no horizontal Inspector or Hierarchy toolbar overflow through 416 px. Checked Enter, Escape,
+  Tab and dragging Y from 0 to 1.9. Verified Type, Owner then type, search, reset to Scene order and
+  localized Russian options. Hierarchy list starts at the toolbar edge, reclaiming the previous 32 px.
+  Graphite preview canvas computed to rgb(16, 17, 18) without a gradient.
+* FAIL `python3 -m unittest discover -s tools/studio -p 'test_*.py'` ran 74 with the same three baseline
+  failures listed above and one skip. PASS `python3 tools/agents/check_feature.py docs/features/studio-graphite.json`.
+* NOT RUN hosted CI, native WebView, merged-tree Mac quick gate or release. Local UI stage only.
+  Next verify the grouping picker with a native project supplying custom groups, locked fields, mixed
+  values and scaled controls in WKWebView before full host acceptance.
+
+Changed files
+
+- `apps/studio-web/src/components/PropertyField.tsx`
+- `apps/studio-web/src/locale.ts`
+- `apps/studio-web/src/panels/HierarchyPanel.css`
+- `apps/studio-web/src/panels/HierarchyPanel.tsx`
+- `apps/studio-web/src/panels/InspectorPanel.css`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `apps/studio-web/src/styles.css`
+- `apps/studio-web/src/theme/tokens.css`
+- `apps/studio-web/src/ui/graphite.css`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/features/studio-graphite.json`
+- `docs/studio-design-system.md`

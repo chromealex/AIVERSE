@@ -18,3 +18,7 @@ Follow-up on aa5d774426. Make transform values readable in a narrow Inspector, a
 preserve existing input and validation and remove legacy blue from Graphite scene placeholders.
 Check the actual Studio web build with Playwright, including numeric edits and resizing.
 Include hierarchy grouping in the search toolbar and preserve project modes and preview refresh.
+
+Implemented on `feature/studio_graphite` in `4accec832998045debd1cd727086e396f282d3a2`.
+See the [Inspector and Hierarchy stage](../handoff/studio-html5/graphite-workspace.md) for affected paths,
+browser measurements and remaining host checks. 461 web tests passed. Three prior Python failures remain.
