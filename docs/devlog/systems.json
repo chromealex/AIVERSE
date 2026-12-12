@@ -5657,6 +5657,24 @@
           "date": "2026-12-11"
         },
         {
+          "id": "studio-plugin-browse",
+          "status": "done",
+          "title": "Менеджер плагинов: поиск, страница плагина, прогресс, подтверждённые авторы",
+          "titleEn": "Plugin Manager: search, plugin page, progress, verified authors",
+          "text": "Поиск и фильтры, страница плагина с галереей, описанием и карточками версии и зависимостей, прогресс скачивания, галочка подтверждённого автора.",
+          "textEn": "Search and filters, a plugin page with a gallery, description and version and dependency cards, download progress and a verified author mark.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-runtime",
+          "status": "done",
+          "title": "Плагины Studio: доверенные плагины внутри Studio",
+          "titleEn": "Studio plugins: trusted plugins inside Studio",
+          "text": "activate(studio) добавляет меню, окна и разделы на React Studio; изменения применяются без перезапуска; пропуск зависших плагинов и безопасный режим.",
+          "textEn": "activate(studio) adds menus, windows and sections with Studio's React; changes apply without a restart; hung plugins are skipped and there is a safe mode.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",

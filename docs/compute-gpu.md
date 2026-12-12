@@ -184,9 +184,11 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
   indirect term by 0.7 fails the check.
 - Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
 
-## Cloth parity
+## Cloth
 
-`engine/cloth/ClothGpu.h` (`GpuSolver`) existed before this work and runs on Metal only. Test `cloth_gpu_parity_metal`
-compares it with the CPU solver run in the same colour order (tolerance: max 2 mm, RMS 0.5 mm per particle; cloth is
-presentation-only float simulation). Details: docs/cloth.md. Porting GPU cloth to Vulkan / GLES is a separate item.
-
+`engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/cloth/ClothComputeShaders.h`) on Metal, Vulkan
+and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied from a buffer into the RGBA32F texture
+(`copyStorageBufferToTexture2D`, added to the GLES backend). Tests `cloth_gpu_parity_vulkan`, `cloth_gpu_parity_gles`,
+`cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
+per particle; measured worst 1.4 mm on lavapipe / llvmpipe; cloth is presentation-only float simulation) and check
+GPU sleep. Details: docs/cloth.md.

@@ -4,20 +4,28 @@
   "owner": "motionweave",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/MotionDirectorOps.cpp",
+    "apps/editor/core/MotionDirectorOps.h",
+    "apps/editor/core/Workspace.cpp",
     "docs/agent-handoffs/motion-director-g1.md",
     "docs/agent-handoffs/motion-director-g2.md",
+    "docs/agent-handoffs/motion-director-g3.md",
     "docs/agent-handoffs/motion-director-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/motionweave.md",
     "docs/devlog/systems.json",
     "docs/features/motion-director.json",
+    "engine/animation/director/ClipBake.h",
     "engine/animation/director/MotionPath.h",
     "engine/animation/director/MotionProvider.h",
     "engine/animation/director/MotionSequence.h",
     "engine/animation/director/StubMotionProvider.h",
     "engine/core/CurveKernels.h",
     "engine/core/FixedCurves.h",
+    "skills/gameplay/aiverse-motionweave/SKILL.md",
     "tests/animation/motion_director_core.cpp",
+    "tests/animation/motion_director_flag_off.py",
+    "tests/animation/motion_director_ops.py",
     "tests/animation/motion_director_stub.cpp"
   ],
   "traits": {
@@ -29,7 +37,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages G0-G2 implemented: curve kernels, root path, sequence document, MotionProvider interface + registry + director.stub provider. Retarget/bake, editor ops, Studio panel, gizmos and GPU twin are later stages (G3-G7).",
+      "note": "Stages G0-G3 implemented: curve kernels, root path, sequence document, MotionProvider + registry + director.stub, ClipBake, motion_* editor/MCP operations with retarget. Studio panel, gizmos, GPU twin, external provider example are later stages (G4-G7).",
       "evidence": []
     },
     "architecture": {
@@ -41,19 +49,27 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Public headers MotionSequence.h, MotionPath.h, MotionProvider.h, StubMotionProvider.h exist and are tested; native bake/retarget entry points come in G3.",
-      "evidence": []
+      "status": "pass",
+      "note": "Public headers MotionSequence.h, MotionPath.h, MotionProvider.h, StubMotionProvider.h, ClipBake.h, CurveKernels.h; exercised by the core/stub tests and by the editor operations.",
+      "evidence": [
+        "docs/evidence/motion-director-g3-on-linux.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-motionweave skill documents the Motion Director headers, operations, workflow and rules; skills audit --strict passes.",
+      "evidence": [
+        "skills/gameplay/aiverse-motionweave/SKILL.md",
+        "docs/evidence/motion-director-g3-on-linux.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "With AIVERSE_MOTION_DIRECTOR=ON the built aiversemcp lists all 11 motion_* tools (audit_registry --feature-manifest: registered, tools/list == mcp_registry) and motion_director_ops.py runs every operation end to end through the headless Workspace with native reopen, revision conflicts, undo/redo, model writes and error paths. With the flag OFF the tools are absent by design.",
+      "evidence": [
+        "docs/evidence/motion-director-g3-on-linux.json",
+        "tests/animation/motion_director_ops.py"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -67,7 +83,7 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "*.motion.json parse/serialize round trip is byte-stable and keeps every track; validation reports bad values with JSON paths.",
+      "note": "*.motion.json round trip is byte-stable; the editor stores versioned sequence state with undo/redo and reopens it across processes; generated clips persist in the authoring model.",
       "evidence": [
         "docs/evidence/motion-director-g2-merged-linux.json",
         "tests/animation/motion_director_core.cpp"
@@ -107,9 +123,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "animation_motion_director_core (pinned FixedCurves bit hash, path, sampling, validation, JSON) and animation_motion_director_stub (provider registry, stub provider on the procedural humanoid) plus numeric/genre/contract guards on Linux.",
+      "note": "Flag ON: core, stub and motion_director_ops (headless Workspace) tests, MCP registry audit. Flag OFF (default): aiversemcp lists no motion_* tools, core/stub tests pass. Plus numeric/genre/contract/skill guards on Linux.",
       "evidence": [
-        "docs/evidence/motion-director-g2-merged-linux.json"
+        "docs/evidence/motion-director-g3-on-linux.json",
+        "docs/evidence/motion-director-g3-flag-off-linux.json"
       ]
     },
     "handoff": {
@@ -117,7 +134,8 @@
       "note": "Stage handoff committed separately.",
       "evidence": [
         "docs/agent-handoffs/motion-director-g1.md",
-        "docs/agent-handoffs/motion-director-g2.md"
+        "docs/agent-handoffs/motion-director-g2.md",
+        "docs/agent-handoffs/motion-director-g3.md"
       ]
     },
     "documentation": {
@@ -132,12 +150,27 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
+    "skills": [
+      "aiverse-motionweave"
+    ],
+    "mcp_tools": [
+      "motion_create",
+      "motion_generate",
+      "motion_get",
+      "motion_list",
+      "motion_providers",
+      "motion_redo",
+      "motion_retarget",
+      "motion_sample",
+      "motion_set",
+      "motion_undo",
+      "motion_validate"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/motion-director-g2-merged-linux.json"
+    "docs/evidence/motion-director-g3-on-linux.json",
+    "docs/evidence/motion-director-g3-flag-off-linux.json"
   ]
 }

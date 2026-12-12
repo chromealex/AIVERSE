@@ -43,3 +43,13 @@ Mac / Windows / Android: NOT RUN (header-only CPU code).
 G3: retarget the provider output to the project skeleton (`GenericRetarget` / `HumanoidRetarget`), bake into the
 authoring model through the `animation_edit` transaction, editor operations and MCP tools `motion_*` behind
 `AIVERSE_MOTION_DIRECTOR`, skill `aiverse-motion-director`.
+
+## Fix 2026-12-12: layer violation (engine -> libraries)
+
+CI job "Layer dependencies" failed on main after this stage: `StubMotionProvider.h` included
+`aiverselib/animation/HumanoidProfile.h`. The engine no longer depends on libraries/: `MotionRequest` gained an optional
+`suggestRoles` callback (bone-name role suggestion), which hosts fill with `lib::animation::suggestHumanoidRoles`
+(editor op `motion_generate`, test `animation_motion_director_stub`). Bone paths are resolved locally in `BoneResolver`
+with the same "root/hips/spine" spelling as `GenericRetarget` `bonePath`. Evidence (Linux container, flag ON build tree):
+`tools/layers/check_layers.py` OK; ctest animation_motion_director_core / _stub / _ops, genre_free_engine,
+numeric_mode_debt PASS. Not run: Mac / Windows / Android.

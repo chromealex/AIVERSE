@@ -95,3 +95,42 @@ The two legacy ABIs stay for the 4.x line so the published Medical SDK 1.5.3 and
 
 Tests: `python3 tests/studio_plugin_manager.py`; CTest `studio_plugin_loader` (`tests/studio_plugins/`, fake legacy and
 current modules).
+
+## Trusted plugin runtime (P2)
+
+A trusted `aiverse-studio-plugin-1` package with `entry.ui` is an ES module that runs in each Studio page:
+
+```js
+export function activate(studio) {
+  const h = studio.React.createElement;
+  studio.menus.add('window', { id: 'outline', label: 'Outline tools', run: () => {} });
+  studio.menus.override('edit/dup', { hidden: true });
+  studio.windows.register('tools', ({ projectPath }) => h(studio.ui.StudioPanel, { title: 'Outline' }, projectPath));
+  return () => { /* optional cleanup */ };
+}
+export function deactivate() {}
+```
+
+`studio` (apiVersion 1, `apps/studio-web/src/pluginHost.ts`): `plugin` {id, version, title}; `React` and `ui` (Studio's
+own React and UI library; plugins must not bundle React); `menus.add/override` and `slots.add` (the P0 registry with
+the plugin as owner); `windows.register(window, render)` for the windows in `contributes.windows`; `invoke` (the full
+bridge); `events.on`; `locale()`; `storage` (per-plugin keys); `onStop(disposable)`; `log`. Everything it adds is
+removed when it stops (`disposeOwner`), and its `entry.style` is injected while it runs.
+
+Native side (`StudioPlugin.cpp`): `studioPluginRuntime()` lists enabled trusted UI plugins with `ready`/`reason`, and
+`studioPluginModule(id)` returns the verified script and style. Both read the plugin folder on every call, so install,
+update, enable, disable and remove apply without a restart; Plugin Manager calls the runtime's `sync()` after each
+action and other Studio windows follow through the plugin-windows storage event. Plugin windows of these packages
+have kind `plugin` and render what `windows.register` supplied, inside an error boundary. Native code in the same
+package still loads only at start: until a restart the plugin stays off with "Restart Studio to load this plugin's
+native code.", and a native load failure is shown as the reason.
+
+Failure handling (`apps/studio-web/src/pluginRuntime.ts`): an `activate` that throws, has no `activate` export or does
+not finish in 10 s is reported as "did not start" and everything it added is removed. Each start is stamped in
+local storage; a stamp older than 30 s means a page died or froze while starting that version, so it is skipped
+until "Try again". Safe mode: Plugin Manager's Safe mode button (per user, persists) or
+`AIVERSE_STUDIO_SAFE_MODE=1` for the process (also skips native modules). Plugin Manager shows Running, Reload plugin,
+did not start, skipped and off states on the plugin page.
+
+Tests: `npm run test:dock` (`tests/pluginRuntime.test.mjs`), `tests/studio_plugins/run_standalone.sh` (runtime list,
+module digests, disabled, safe mode, window kind).

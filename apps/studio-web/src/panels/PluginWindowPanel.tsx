@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke, nativeConnected } from '../bridge';
 import { isLocaleRequest, localeMessage, tr, useLocale } from '../locale';
 import type { PluginPanel } from '../nestedDock';
 import { StudioAlert, StudioButton, StudioEmptyState, StudioPanel } from '../ui';
 import { discover, StudioExtension } from '../StudioExtension';
 import { pluginWindowInfo, usePluginWindows } from './pluginWindows';
+import { usePluginRuntime, usePluginWindowRender } from '../pluginHost';
 import './PluginWindowPanel.css';
 
 /** A window added by an installed plugin. HTML packages run in a sandboxed frame with no access to Studio,
@@ -22,6 +23,7 @@ export default function PluginWindowPanel({ panel, projectPath }: { panel: Plugi
       description={locale === 'ru' ? 'Плагин удалён. Установите его снова в менеджере плагинов.' : 'The plugin was removed. Install it again in Plugin Manager.'}/>
   </StudioPanel>;
   if (info && !info.ready) return <StudioPanel title={info.title}><StudioAlert tone="warning" title={tr(locale, 'Restart required')}>{info.reason}</StudioAlert></StudioPanel>;
+  if (info?.kind === 'plugin') return <RuntimeWindow plugin={plugin} window={window_} projectPath={projectPath} title={info.title}/>;
   if (info?.kind === 'extension') return <ExtensionWindow plugin={plugin} projectPath={projectPath} title={info.title}/>;
   return <HtmlWindow plugin={plugin} window={window_}/>;
 }
@@ -72,4 +74,29 @@ function ExtensionWindow({ plugin, projectPath, title }: { plugin: string; proje
     <StudioButton size="sm" onClick={() => { setError(''); setMod(undefined); }}>{tr(locale, 'Reload')}</StudioButton></StudioAlert>;
   if (!mod) return <div className="plugin-window__loading" role="status">{tr(locale, 'Loading plugin…')}</div>;
   return <div className="plugin-window__extension"><StudioExtension plugin={mod} slot="package" projectPath={projectPath}/></div>;
+}
+
+/** A window a trusted plugin registered in activate(studio). The plugin renders with Studio's React. */
+function RuntimeWindow({ plugin, window: id, projectPath, title }: { plugin: string; window: string; projectPath: string; title: string }) {
+  const locale = useLocale();
+  const runtime = usePluginRuntime();
+  const render = usePluginWindowRender(plugin, id);
+  const state = runtime.state(plugin);
+  if (render) return <div className="plugin-window__runtime"><RuntimeBoundary key={plugin + '/' + id + '/' + (state?.version ?? '')} title={title} locale={locale}>{render({ projectPath })}</RuntimeBoundary></div>;
+  if (state && state.state !== 'running') return <StudioPanel title={title}><StudioAlert tone="warning" title={tr(locale, 'Plugin did not load')}>
+    {state.error}
+    <StudioButton size="sm" onClick={() => void runtime.reload(plugin)}>{tr(locale, 'Try again')}</StudioButton></StudioAlert></StudioPanel>;
+  if (state?.state === 'running') return <StudioPanel title={title}><StudioEmptyState title={tr(locale, 'Plugin window unavailable')}
+    description={tr(locale, 'The plugin did not register this window.')}/></StudioPanel>;
+  return <div className="plugin-window__loading" role="status">{tr(locale, 'Loading plugin…')}</div>;
+}
+
+class RuntimeBoundary extends Component<{ title: string; locale: ReturnType<typeof useLocale>; children: ReactNode }, { error?: string }> {
+  state: { error?: string } = {};
+  static getDerivedStateFromError(error: unknown) { return { error: error instanceof Error ? error.message : String(error) }; }
+  render() {
+    if (this.state.error) return <StudioAlert tone="danger" title={tr(this.props.locale, 'Plugin window unavailable')}>{this.state.error}
+      <StudioButton size="sm" onClick={() => this.setState({ error: undefined })}>{tr(this.props.locale, 'Reload')}</StudioButton></StudioAlert>;
+    return this.props.children;
+  }
 }

@@ -575,3 +575,12 @@ Provider rules (G2): providers implement `MotionProvider` (`engine/animation/dir
 (`ConstraintReport`) and never hides a missed target. Unresolved bones or clips are errors, not silent skips. The stub
 resolves bones by hierarchy path, unique name or humanoid role (`suggestHumanoidRoles` when the request has no profile),
 moves pelvis/root targets by translation and limb targets with `render::solveTwoBoneIK`.
+
+Editor operations (G3, only with `AIVERSE_MOTION_DIRECTOR=ON`): `apps/editor/core/MotionDirectorOps.cpp`. Sequences are
+stored as `<project>/motion/<name>.motion.json` = `{revision, document, undo, redo}` (history 32). `motion_generate` and
+`motion_retarget` write clips into an authoring model only through the existing `modeling_edit` transaction (model
+revision required, undo works); `dryRun` previews constraint errors without writing. Retarget reuses
+`HumanoidRetargeter` (auto when both rigs have Hips and ≥10 suggested roles) or `GenericRetargetMap` (bone paths +
+aliases). Shared pose → clip → authoring JSON conversion: `engine/animation/director/ClipBake.h`. With the flag OFF none
+of these sources are compiled and `tools/list` is unchanged; the MCP family baseline in `tools/mcp/audit_registry.py`
+is therefore not extended until the flag defaults ON in 4.1.0.
