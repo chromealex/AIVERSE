@@ -82,71 +82,79 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 done: engine/compute/ComputeProfile.h (ComputeProfiler capture window, ComputeScope, GpuComputeScope over gfx::GpuScopeTimingRouter). C2 done: engine/compute/TwinBench.h + apps/twinbench cases (noise, grid distance, jump flood, ORCA) and Vulkan/GLES/Metal runners. C3 Studio/MCP/skill, C4 live call sites, C5 core done ahead of C3/C4: engine/compute/ComputePolicy.h (modes Auto/Cpu/Gpu, load-adaptive Auto, switch safety, hysteresis, probe, switch log) + ComputeContext; profiler monitoring mode.",
+      "status": "pass",
+      "note": "C0-C5 on the branch: catalog (70 rows) + guard, profiler, twin bench (Vulkan/GLES/Metal runners), load-adaptive policy, runtime owner (ComputeRuntime in GameClient), first live call site (GameCore ORCA), Studio window/RPC/MCP/skill.",
       "evidence": [
-        "apps/twinbench/TwinBenchCases.h",
-        "engine/compute/ComputePolicy.h",
-        "engine/compute/ComputeProfile.h",
         "engine/compute/ComputeTwinCatalog.h",
-        "engine/compute/TwinBench.h",
-        "tools/compute/check_twin_catalog.py"
+        "engine/compute/ComputeProfile.h",
+        "engine/compute/ComputePolicy.h",
+        "engine/compute/ComputeRuntime.h",
+        "engine/compute/ComputeReport.h",
+        "engine/nav/OrcaGpuBatch.h",
+        "engine/game/Avoidance.cpp"
       ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Catalog is constexpr data (no static registration, no global mutable state, per architecture-common code style). Profiler/policy will be owned per gfx::Device / host, never written into ECS; bit-exact twins switch live, tolerance/conservative twins only at safe points.",
+      "status": "pass",
+      "note": "Catalog is constexpr data; profiler/policy/compute device owned per host (GameClient), handed to GameCore via setCompute, never ECS state; bit-exact twin switches per call, results identical so checksums do not depend on the path; separate compute device (VkApi supports several Vulkan devices).",
       "evidence": [
-        "engine/compute/ComputeTwinCatalog.h"
+        "docs/compute-gpu.md",
+        "docs/vulkan.md",
+        "docs/agent-handoffs/compute-profiler-c4.md"
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "computeTwins/findComputeTwin/computeTwinIndex/TwinInfo; ComputeProfiler (start/stop/endFrame/resolveGpu/frames/totals), ComputeScope, GpuComputeScope<DeviceLike>. ComputePolicy (setMode/setAllModes/setGpuAvailable/setDeterministic/seed/choose/endFrame/switches), ComputeContext, ComputeCall, ComputeLoad.",
+      "status": "pass",
+      "note": "ComputeTwinCatalog/ComputeProfiler/ComputePolicy/ComputeRuntime/ComputeReport, GameCore::setCompute; exercised by compute_profile, compute_policy, game_orca_gpu_* CTests.",
       "evidence": [
-        "engine/compute/ComputePolicy.h",
-        "engine/compute/ComputeProfile.h",
-        "engine/compute/ComputeTwinCatalog.h"
+        "docs/evidence/compute-profiler-linux-gpu.json"
       ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "skills/core/aiverse-compute-profiler registered; skill catalog check, routing test and audit --strict pass.",
+      "evidence": [
+        "skills/core/aiverse-compute-profiler/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "studio_compute_profile registered (StudioPlayTools, compiled in aiverse_editor_core); routing cases added to StudioSessionTests but the Studio test target was not built on Linux (no WebKitGTK). Mac gate requested.",
+      "evidence": [
+        "apps/editor/core/StudioPlayTools.cpp"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Window compute_profiler: typecheck, vite build, test:web pass; captures from a Chromium harness with the real report. Native Studio build and in-match capture pending (Mac gate).",
+      "evidence": [
+        "docs/evidence/compute-profiler-studio-web.json",
+        "docs/evidence/compute-profiler/README.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Profiler state is host-side and transient (no ECS components); the Studio Compute Profiler window is its inspector surface and awaits the Mac Studio check.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No ECS components, saved state or graph nodes: profiler data is host-side and transient.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No ECS components, saved state or graph nodes: profiler data is host-side and transient.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Bench exists; only software-GPU (llvmpipe) numbers so far, which are not representative and are not claimed. Real Metal/Android numbers pending gates.",
+      "note": "Only software GPUs measured (lavapipe/llvmpipe): not performance evidence. Real-GPU numbers come from the Mac/Android gates.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux x64: Vulkan (lavapipe) and GLES 3.2 (llvmpipe) runners PASS. Metal runner added, NOT RUN. Android NOT RUN.",
+      "note": "Linux x64 only; Metal runners (twin bench, game ORCA) and Mac Studio, Android, Windows pending via the Mac/Android gates.",
       "evidence": []
     },
     "dependencies": {
@@ -157,42 +165,45 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "All checks run headless: CTests on lavapipe/llvmpipe Vulkan and surfaceless GLES; client smoke under Xvfb.",
+      "evidence": [
+        "docs/evidence/compute-profiler-linux-gpu.json"
+      ]
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "tests/compute/GameOrcaGpuCheck.h is the worked call-site example; no sample project yet.",
+      "evidence": [
+        "tests/compute/GameOrcaGpuCheck.h"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "CTest compute_twin_catalog, compute_profile (also -fsanitize=thread), twin_bench_vulkan (lavapipe/llvmpipe Vulkan, GPU timestamps resolved) and twin_bench_gles (llvmpipe; GL scope timestamps unavailable there) PASS on C2; compute_policy (also ASan/UBSan) PASS on C5 core; every case bit-identical. twin_bench_metal NOT RUN (Mac gate).",
+      "status": "pass",
+      "note": "Linux GPU CTests 7/7 and Studio web tests 80/80 on recorded commits.",
       "evidence": [
-        "apps/twinbench/TwinBenchCases.h",
-        "tests/compute/compute_policy_test.cpp",
-        "tests/compute/compute_profile_test.cpp",
-        "tools/compute/check_twin_catalog.py"
+        "docs/evidence/compute-profiler-linux-gpu.json",
+        "docs/evidence/compute-profiler-studio-web.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Stage handoffs docs/agent-handoffs/compute-profiler-c*.md.",
+      "status": "pass",
+      "note": "Stage handoffs c0, c1, c2, c5a, c4, c3 with SHAs and real test evidence.",
       "evidence": [
-        "docs/agent-handoffs/compute-profiler-c0.md"
+        "docs/agent-handoffs/compute-profiler-c3.md",
+        "docs/agent-handoffs/compute-profiler-c4.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "docs/compute-gpu.md 'Twin catalog' section; plan doc https://claude.ai/artifact/W9r3rrhPHa6i3wcRfjxXFd. Further sections per stage.",
+      "status": "pass",
+      "note": "docs/compute-gpu.md (catalog, profiler, bench, automatic selection, runtime owner and call sites, Studio/MCP), docs/vulkan.md (several devices).",
       "evidence": [
         "docs/compute-gpu.md"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Devlog entry with frames and roadmap done after squash into main (C6).",
       "evidence": []
     }
   },
