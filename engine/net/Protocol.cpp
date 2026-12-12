@@ -185,7 +185,7 @@ Bytes encode(const VoiceControlMsg& m) {
 }
 bool decode(ByteReader& r, VoiceControlMsg& m) {
     const uint8_t op = r.u8();
-    if (op < uint8_t(VoiceOp::Mute) || op > uint8_t(VoiceOp::ServerMute)) return false;
+    if (op < uint8_t(VoiceOp::Mute) || op > uint8_t(VoiceOp::Welcome)) return false;
     m.op = VoiceOp(op); m.target = r.u32(); m.on = r.u8();
     if (m.op == VoiceOp::Pose) { m.xCm = int32_t(r.u32()); m.yCm = int32_t(r.u32()); m.zCm = int32_t(r.u32()); }
     return r.ok() && m.on <= 1 && r.atEnd();

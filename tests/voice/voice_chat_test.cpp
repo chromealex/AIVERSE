@@ -6,12 +6,21 @@
 #include "engine/platform/Microphone.h"
 #include "voice/VoiceChat.h"
 #include "voice/VoiceChatInput.h"
+#include "voice/VoiceChatLua.h"
 #include "voice/VoiceNetLink.h"
+#include "voice/VoiceRelayServer.h"
+#include "engine/net/SimNet.h"
 
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
 #include <cmath>
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <set>
 #include <numbers>
 #include <random>
 
@@ -300,6 +309,131 @@ void testThroughServer() {
     }
     CHECK(srv.voiceRelay().stats().forwarded == fwd);
 }
+
+// Party voice through the standalone relay (VoiceRelayServer) over secure UDP on a simulated network: voice tickets,
+// rooms, teams, Welcome ids, refusal of foreign tickets and full rooms, reconnect keeps the member id, kick.
+void testStandaloneRelay() {
+    net::SimNetwork simnet(21);
+    const net::Key key = net::randomKey();
+    const uint64_t unix0 = 1'800'000'000'000ull;
+    uint64_t now = 1000;
+    VoiceRelayServerConfig rc;
+    rc.serverKey = key;
+    rc.maxRoomSize = 3;
+    rc.clock = [&] { return unix0 + now; };
+    VoiceRelayServer relay(rc);
+    relay.attach(simnet.open("10.0.0.1", 27030));
+    const auto server = net::SimNetwork::address("10.0.0.1", 27030);
+    uint16_t nextPort = 41000;
+    auto connect = [&](const net::ClientTicket& t) {
+        auto c = std::make_unique<VoiceRelayClient>(
+            net::connectSecure(simnet.open("10.2.0." + std::to_string(nextPort % 200 + 1), nextPort, net::linkPreset("wifi")), server, t));
+        ++nextPort;
+        return c;
+    };
+    auto ticket = [&](uint64_t room, const char* player, uint8_t team) {
+        auto t = issueVoiceTicket(key, room, player, team, "10.0.0.1:27030", 3600000, unix0 + now);
+        return t;
+    };
+    std::vector<std::unique_ptr<VoiceRelayClient>> cl;
+    cl.push_back(connect(ticket(7, "alice", 1)));
+    cl.push_back(connect(ticket(7, "bob", 1)));
+    cl.push_back(connect(ticket(7, "dave", 2)));
+    cl.push_back(connect(ticket(8, "carol", 1)));
+    auto tick = [&](int steps) {
+        for (int i = 0; i < steps; ++i) { now += 10; simnet.setTime(now); for (auto& c : cl) if (c) c->update(now); relay.update(now); }
+    };
+    tick(100);
+    bool welcomed = true;
+    for (auto& c : cl) welcomed = welcomed && c->connected() && c->localId() != 0;
+    CHECK(welcomed && relay.members().size() == 4);
+    // A battle ticket for the same key (other compatibility hash) and a fourth member of room 7 are refused.
+    net::TicketClaims battle; battle.matchId = 7; battle.playerId = "mallory"; battle.slot = 1;
+    battle.compatHash = net::compatibilityHash("1.0|protocol:3|map:x"); battle.expiresAtMs = unix0 + now + 600000;
+    auto foreign = connect(net::issueTicket(key, battle, "10.0.0.1:27030"));
+    auto extra = connect(ticket(7, "erin", 1));
+    for (int i = 0; i < 200; ++i) { now += 10; simnet.setTime(now); foreign->update(now); extra->update(now); tick(1); }
+    CHECK(!foreign->connected() && !extra->connected());
+    CHECK(relay.stats().refusedFull >= 1 && relay.members().size() == 4);
+
+    VoiceChatSettings sa; sa.mode = TalkMode::OpenMic;   // Team channel
+    VoiceChat a(nullptr, cl[0]->link(), sa, cl[0]->localId());
+    VoiceChat b(nullptr, cl[1]->link(), {}, cl[1]->localId());
+    VoiceChat d(nullptr, cl[2]->link(), {}, cl[2]->localId());
+    VoiceChat c(nullptr, cl[3]->link(), {}, cl[3]->localId());
+    a.capture().openSource();
+    std::map<char, int> heard;
+    uint32_t bFrom = 0;
+    b.setFrameSink([&](uint32_t id, std::span<const float>) { ++heard['b']; bFrom = id; });
+    d.setFrameSink([&](uint32_t, std::span<const float>) { ++heard['d']; });
+    c.setFrameSink([&](uint32_t, std::span<const float>) { ++heard['c']; });
+    Talker talker;
+    std::vector<float> chunk(480);
+    auto talk = [&](int steps) {
+        for (int step = 0; step < steps; ++step) {
+            talker.fill(chunk.data(), 480, true);
+            a.capture().push(chunk.data(), chunk.size());
+            tick(1);
+            a.update(0.01, now); b.update(0.01, now); c.update(0.01, now); d.update(0.01, now);
+        }
+    };
+    talk(250);
+    std::printf("standalone relay (wifi preset): team channel: bob %d frames (from %u, alice is %u), dave (other team) %d, carol (other room) %d\n",
+                heard['b'], bFrom, cl[0]->localId(), heard['d'], heard['c']);
+    CHECK(heard['b'] >= 90 && bFrom == cl[0]->localId());
+    CHECK(heard['d'] == 0 && heard['c'] == 0);
+    a.setChannel(uint8_t(VoiceChannel::All));
+    heard.clear();
+    talk(150);
+    std::printf("standalone relay: all channel: bob %d, dave %d, carol %d\n", heard['b'], heard['d'], heard['c']);
+    CHECK(heard['b'] >= 60 && heard['d'] >= 60 && heard['c'] == 0);
+    // Reconnect with the same ticket (new address): same member id.
+    const uint32_t bobId = cl[1]->localId();
+    cl[1] = connect(ticket(7, "bob", 1));
+    tick(100);
+    CHECK(cl[1]->connected() && cl[1]->localId() == bobId && relay.stats().reconnects >= 1);
+    // Kick: dave leaves the relay.
+    const uint32_t daveId = cl[2]->localId();
+    CHECK(relay.kick(daveId));
+    tick(5);
+    CHECK(!relay.relay().hasMember(daveId));
+}
+// Lua table `voice` (VoiceChatLua.h) on a headless session: mode, channel, speakers, mute, settings, permission, and
+// a nil session.
+void testLua() {
+    std::vector<std::vector<uint8_t>> sent;
+    VoiceLink link;
+    link.send = [&](const std::vector<uint8_t>& b) { sent.push_back(b); return true; };
+    link.recv = [](std::vector<uint8_t>&) { return false; };
+    std::set<uint32_t> relayMuted;
+    link.control.mute = [&](uint32_t id, bool on) { if (on) relayMuted.insert(id); else relayMuted.erase(id); };
+    auto session = std::make_unique<VoiceChat>(nullptr, link);
+    VoiceChat* current = session.get();
+    lua_State* L = luaL_newstate();
+    luaL_openlibs(L);
+    openVoiceLua(L, [&] { return current; });
+    auto run = [&](const char* code) {
+        const bool ok = luaL_dostring(L, code) == LUA_OK;
+        if (!ok) std::printf("lua error: %s\n", lua_tostring(L, -1));
+        lua_settop(L, 0);
+        return ok;
+    };
+    CHECK(run("assert(voice.available()) assert(voice.mode() == 'ptt') assert(voice.channel() == 'team')"));
+    CHECK(run("voice.setMode('open') voice.setChannel('proximity') assert(voice.mode() == 'open') assert(voice.channel() == 'proximity')"));
+    CHECK(session->mode() == TalkMode::OpenMic && session->channel() == uint8_t(VoiceChannel::Proximity));
+    CHECK(run("voice.setChannel(20) assert(voice.channel() == 20)"));
+    CHECK(!run("voice.setChannel(3 + 4)"));   // custom channels start at 16
+    CHECK(!run("voice.setMode('loud')"));
+    CHECK(run("voice.mute(7, true) voice.setVolume(7, 1.5) assert(type(voice.speakers()) == 'table')"));
+    CHECK(relayMuted.count(7) == 1 && session->settings().muted.count(7) == 1);
+    CHECK(run("local s = voice.saveSettings() assert(s:find('\"mode\"')) assert(voice.loadSettings(s))"));
+    CHECK(run("assert(voice.permission() == 'granted') assert(voice.requestPermission() == 'granted')"));
+    CHECK(run("assert(voice.micLevel() <= 0) assert(voice.talking() == false) voice.pushToTalk(true) voice.pushToTalk(false)"));
+    current = nullptr;
+    CHECK(run("assert(not voice.available()) assert(voice.mode() == nil) assert(#voice.speakers() == 0) assert(voice.setMode('open') == false)"));
+    lua_close(L);
+    std::printf("lua: voice.* table OK\n");
+}
 } // namespace
 
 void testMicrophonePermission() {
@@ -317,6 +451,8 @@ int main() {
     testEngineProximity();
     testSettings();
     testThroughServer();
+    testStandaloneRelay();
+    testLua();
     if (g_failed) { std::printf("voice_chat: %d check(s) failed\n", g_failed); return 1; }
     std::printf("voice_chat: all checks passed\n");
     return 0;

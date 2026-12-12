@@ -132,7 +132,8 @@ struct MatchPauseMsg {
 // Msg::Voice (client -> server) / Msg::VoiceRelayed (server -> client) carrying the same bytes after the type byte.
 // VoiceControlMsg drives the server's VoiceRelay for this client. Pose is in centimetres (presentation data, never
 // simulation state). ServerMute is honoured only from the room host.
-enum class VoiceOp : uint8_t { Mute = 1, Block = 2, Whisper = 3, Pose = 4, ClearPose = 5, Subscribe = 6, ServerMute = 7 };
+// Welcome (relay -> client only): target is the id the relay knows this client by (standalone relay, VoiceRelayServer.h).
+enum class VoiceOp : uint8_t { Mute = 1, Block = 2, Whisper = 3, Pose = 4, ClearPose = 5, Subscribe = 6, ServerMute = 7, Welcome = 8 };
 struct VoiceControlMsg {
     VoiceOp op = VoiceOp::Mute;
     uint32_t target = 0;          // client id (Mute, Block, Whisper, ServerMute) or channel id (Subscribe)

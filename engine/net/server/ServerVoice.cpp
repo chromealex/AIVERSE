@@ -55,6 +55,7 @@ void Server::Impl::onVoiceControl(Client& c, ByteReader& r) {
         }
         break;
     }
+    case VoiceOp::Welcome: break;   // relay -> client only
     }
 }
 
