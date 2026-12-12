@@ -21,6 +21,7 @@
 #include "apps/studio-native/StudioMarkupAgentJournal.h"
 #include "apps/studio-native/StudioLuaPanel.h"
 #include "apps/studio-native/StudioSpectraErrorReport.h"
+#include "apps/studio-native/StudioPluginOpCalls.h"
 namespace aiverse::studio {
 struct StudioHumanCreatorState;   // StudioHumanCreator.h
 struct StudioHumanCreatorStateDeleter { void operator()(StudioHumanCreatorState*) const noexcept; };
@@ -154,6 +155,9 @@ public:
     }
     using SceneViewAgentProvider=std::function<Json(const std::string&,const Json&)>;
     void setSceneViewAgentProvider(SceneViewAgentProvider provider){sceneViewAgent_=std::move(provider);}
+    // JS plugin operations (Studio plugins P5): the host sends {ticket, plugin, op, args} to the Studio pages
+    // ("plugin.op" event); the first page that claims the ticket runs the plugin's handler and replies.
+    void setPluginOpForwarder(std::function<void(const Json&)> forward){pluginOpForward_=std::move(forward);}
     using PreviewAgentProvider=std::function<Json(uint64_t,const Json&)>;
     void setPreviewAgentProvider(PreviewAgentProvider provider,std::function<void(uint64_t)> disconnect){
         previewAgent_=std::move(provider);previewAgentDisconnect_=std::move(disconnect);
@@ -198,6 +202,9 @@ private:
     MaterialSlotProvider materialSlots_;
     SceneViewAgentProvider sceneViewAgent_;
     PreviewAgentProvider previewAgent_;
+    std::function<void(const Json&)> pluginOpForward_;
+    StudioPluginOpCalls pluginOps_;
+    Json pluginOpRequest(const std::string& method,const Json& params);
     std::function<void(uint64_t)> previewAgentDisconnect_;
     std::map<uint64_t,int> previewAgentConnections_;
     int indexFor(const std::string& id) const;
