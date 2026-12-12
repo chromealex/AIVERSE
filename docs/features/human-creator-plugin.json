@@ -158,6 +158,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/human-creator-plugin-linux.json"
+    "docs/evidence/human-creator-plugin-linux.json",
+    "docs/evidence/human-creator-plugin-s2-linux.json"
   ]
 }
