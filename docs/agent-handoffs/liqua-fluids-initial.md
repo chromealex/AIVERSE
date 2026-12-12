@@ -16,3 +16,14 @@ within 1% of fixed. Mac/Android NOT RUN.
 
 Next: F2 GPU twin `engine/fluid/GpuLiqua.h` (one shader body, shared real scalar helper), catalog row,
 compute runner parity.
+
+## F2: GPU twin (stage commit 7bf0032d)
+- `engine/fluid/GpuLiqua.h` (`GpuLiquaSolver`), `engine/compute/GpuReal.h` (mode-generic shader scalar, support
+  header), catalog row `fluid.liqua_substep`, fixture `tests/render/compute_gpu_liqua_fixture.h`, docs/compute-gpu.md.
+- Tests (Linux x86_64, GCC, Release, this branch at 7bf0032d):
+  - `aiverse_compute_gpu_vulkan` on lavapipe: COMPUTE GPU twins PASS; liqua fixed 504 particles x 40 substeps
+    bit-identical; float one substep max error x 8.2e-7, v 9.5e-5.
+  - `aiverse_compute_gpu_gles` on Mesa llvmpipe (EGL surfaceless): same numbers, PASS.
+  - `aiverse_liqua_tests` (CTest liqua_cpu): PASS. `check_twin_catalog.py`: OK (84 rows). `check_numeric_mode.py`: ok.
+  - Metal (`compute_gpu_metal`), Android: NOT RUN (requested from the Mac thread through the coordinator).
+- Next: F3 colliders (container walls with boundary density, static SDF, kinematic shapes, Box3D coupling, buoyancy).
