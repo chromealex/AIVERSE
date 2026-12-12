@@ -8151,6 +8151,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_relaunch PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# LivePatch Stage 39: Lua twin of a native module (lua:<id>): parity with C++ and with the rebuilt C++ edit.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_lua_twin_tests tests/livepatch/lua_twin.cpp
+        tests/livepatch/generated/PulseModule.cpp tests/livepatch/relaunch_v2_module.cpp)
+    target_include_directories(aiverse_livepatch_lua_twin_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_lua_twin_tests PRIVATE cxx_std_20)
+    target_compile_definitions(aiverse_livepatch_lua_twin_tests PRIVATE
+        AIVERSE_LUA_TWIN_DIR="${PROJECT_SOURCE_DIR}/tests/livepatch/twins")
+    target_link_libraries(aiverse_livepatch_lua_twin_tests PRIVATE aiverse_game aiverse_actor)
+    add_test(NAME livepatch_lua_twin COMMAND aiverse_livepatch_lua_twin_tests)
+    set_tests_properties(livepatch_lua_twin PROPERTIES LABELS "LIVEPATCH")
+endif()
+
 # LivePatch Stage 35: desktop shared-library hot reload of a generated native module (code:<id> live data target).
 # Not on Windows: a DLL cannot leave engine symbols to be resolved from the host at load time, as the module
 # does on Linux and macOS (-undefined dynamic_lookup), so pulse.dll does not link with MSVC or MinGW.
