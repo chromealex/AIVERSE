@@ -944,7 +944,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp)
+add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp)
 target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_neural PUBLIC cxx_std_20)
 add_library(AIVERSE::neural ALIAS aiverse_neural)
@@ -952,6 +952,10 @@ add_library(AIVERSE::neural ALIAS aiverse_neural)
 add_library(aiverse_neural_policy STATIC engine/neural/NeuralPolicy.cpp)
 target_link_libraries(aiverse_neural_policy PUBLIC aiverse_neural aiverse_engine)
 add_library(AIVERSE::neural_policy ALIAS aiverse_neural_policy)
+# SYNAPSE N5: neural locomotion provider for Motion Director.
+add_library(aiverse_neural_motion STATIC engine/neural/NeuralMotion.cpp)
+target_link_libraries(aiverse_neural_motion PUBLIC aiverse_neural aiverse_motionweave_core)
+add_library(AIVERSE::neural_motion ALIAS aiverse_neural_motion)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_tests tests/neural/neural_tests.cpp)
     target_link_libraries(aiverse_neural_tests PRIVATE aiverse_neural)
@@ -959,6 +963,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_policy_test tests/neural/neural_policy_test.cpp)
     target_link_libraries(aiverse_neural_policy_test PRIVATE aiverse_neural_policy)
     add_test(NAME neural_policy_test COMMAND aiverse_neural_policy_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # trained policy in a headless match
+    add_executable(aiverse_neural_motion_test tests/neural/neural_motion_test.cpp)
+    target_link_libraries(aiverse_neural_motion_test PRIVATE aiverse_neural_motion aiverse_zstd_dec)
+    add_test(NAME neural_motion_test COMMAND aiverse_neural_motion_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # neural locomotion at an unseen speed
 endif()
 
 # ---------------------------------------------------------------------------
