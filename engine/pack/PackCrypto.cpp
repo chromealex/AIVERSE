@@ -65,6 +65,16 @@ std::array<uint8_t, 24> deriveNonce(uint64_t contentHash, uint8_t chunk, uint64_
     return nonce;
 }
 
+std::array<uint8_t, 24> tocNonce(uint64_t contentHash) {
+    static const char kDomain[] = "aiverse-pack-toc-nonce-v1";
+    uint8_t msg[sizeof kDomain - 1 + 8];
+    std::memcpy(msg, kDomain, sizeof kDomain - 1);
+    put64(msg + sizeof kDomain - 1, contentHash);
+    std::array<uint8_t, 24> nonce{};
+    crypto_blake2b(nonce.data(), nonce.size(), msg, sizeof msg);
+    return nonce;
+}
+
 std::string sealBytes(const Key& key, const std::array<uint8_t, 24>& nonce, const std::string& plain) {
     std::string out(plain.size() + kPackMacSize, '\0');
     auto* cipher = reinterpret_cast<uint8_t*>(out.data());

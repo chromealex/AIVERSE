@@ -776,7 +776,7 @@ std::string packVar(Options& o) {
     std::string out = " -DAIVERSE_CONTENT_PACK=" + quote(pack), digest;
     if (protectionOn(o) && o.keyReady) {
         std::string err;
-        auto p = aiverse::pack::Pack::openFile(pack.string(), &err);
+        auto p = aiverse::pack::Pack::openFile(pack.string(), &o.protectKey, &err);   // the TOC is sealed too
         if (!p) die("защищённая сборка: не открыть ресурс-пак для привязки: " + err);
         if (!p->encrypted()) die("защищённая сборка: ресурс-пак не зашифрован");
         digest = byteList(p->tocDigest().data(), p->tocDigest().size());
