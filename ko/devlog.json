@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T22:49:42+00:00",
+ "generated": "2026-12-12T22:52:52+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,42 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-terrain-editor",
+   "date": "2026-12-12",
+   "system": "terraweave",
+   "title": "Studio terrain editor: brushes, vegetation and terrain edits on pause",
+   "summary": "Height and material brushes moved into one engine kernel with a GPU twin. A new Vegetation brush places trees, rocks and any objects by density, spacing, slope and height. Terrain can now be edited on pause in MARKUP without a rebuild.",
+   "body": [
+    "Raise, lower, smooth, flatten, noise, set height, erode and stamps (crater, mesa, dunes, rocks) now live in the engine, not the editor. Studio, MCP and the paused game share one code path. The GPU twin for Vulkan, GLES and Metal from one shader gives the same heights and material weights as the CPU.",
+    "The Vegetation brush in Studio and the MCP operation terrain_scatter place the chosen object types at a set density and minimum spacing, only on suitable slope and height, with random rotation and scale. Shift erases. One stroke undoes in one step.",
+    "In MARKUP an agent can raise a hill, carve a channel or repaint the ground on the frozen frame: preview, accept or roll back, with no rebuild."
+   ],
+   "status": "done",
+   "verified": "Linux: 320 terrain dabs and 200 material dabs bit-identical to the old editor code; GPU twin on lavapipe and llvmpipe: 0 differences in 100104 samples; MARKUP end to end (pause, agent terrain edit, preview, accept) and an MCP pass that saved the map and ran it in game.",
+   "limits": "Studio on Mac and Metal not yet checked live. On maps with height-grid simulation only materials change on pause.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-terrain-editor/markup-before-after.png",
+     "caption": "MARKUP: terrain before and after an agent's edit on pause.",
+     "w": 1280,
+     "h": 400
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-terrain-editor/scatter-in-game.png",
+     "caption": "A hill raised with the brush, with oaks and boulders from the vegetation brush, in game.",
+     "w": 640,
+     "h": 400
+    }
+   ],
+   "links": [
+    {
+     "title": "Редактор ландшафта",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/terrain-editor.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-sun-shafts-smooth",
    "date": "2026-12-12",
@@ -843,6 +879,47 @@
    "limits": null
   },
   {
+   "id": "2026-12-12-game-localization",
+   "date": "2026-12-12",
+   "system": "ui",
+   "title": "Game localization: 9 languages, agent translation, Chinese, Japanese, Korean and Arabic",
+   "summary": "Engine strings are translated into all 9 site languages. An agent translates a game's tables with checks, the UI draws CJK and joined Arabic right to left, and the client reports text that does not fit the screen.",
+   "body": [
+    "The engine's menus, lobby, pause screen, HUD and network messages now come in English, Russian, Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German and French, 571 strings per language.",
+    "Languages are added with one command. i18n_pending gives the agent a batch of strings with their placeholders, the plural forms needed and rules; i18n_apply checks each answer and writes it into the table, keeping comments. A translation that loses a {placeholder} or a plural form is refused with the reason.",
+    "A language's font is named in its table with \"@font\". The UI takes from it only the characters the game font lacks. Other languages' fonts are read only when needed, so the language picker shows each language's name in itself. Arabic letters join, lines run right to left, documents get class rtl.",
+    "i18n_fit_check runs the real client on a small phone for each language and the pseudo-locale and lists text that overflows its box or is clipped. The language switches on the fly. Everything is available from the CLI, MCP, the Studio Localization panel and the skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64: i18n tests (UTF-8, direction, Hebrew, Arabic shaping, fonts, translation), check of the 9 engine tables, check_layers, site check. Client on Vulkan (lavapipe): Japanese and Arabic menus, language picker, en→ja switch, overflow report.",
+   "limits": "Mac, Windows, phones, web and the Studio window not checked. Bidi is simplified (no explicit embeddings); layouts mirror only through .rtl rules. The engine tables have no Arabic or Hebrew.",
+   "commit": "6c533d11",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-game-localization/menu-en-ja-ar.png",
+     "caption": "The engine menu in English, Japanese and Arabic",
+     "w": 1520,
+     "h": 460
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-game-localization/live-switch-ja.png",
+     "caption": "Switching to Japanese after the screen loaded",
+     "w": 800,
+     "h": 600
+    }
+   ],
+   "links": [
+    {
+     "title": "Руководство по локализации",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/localization.md"
+    },
+    {
+     "title": "PR #501",
+     "href": "https://github.com/chromealex/AIVERSE/pull/501"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-ecs-spatium-sphere-topology",
    "date": "2026-12-12",
    "system": "ecs",
@@ -1067,6 +1144,48 @@
     }
    ],
    "limits": null
+  },
+  {
+   "id": "2026-12-12-agent-playtest",
+   "date": "2026-12-12",
+   "system": "agents",
+   "title": "Agent playtest: bots play on their own and write a report with frames",
+   "summary": "Bots play the project on every map and seed through ordinary player input and look for crashes, script errors, stuck units, dead ends, a frozen world and diverging replays. Each finding has a frame, each run a replay, together balance per slot.",
+   "body": [
+    "Three ways to run it: tools/playtest/playtest.py over every map of a game (each run in its own process, so a process crash or hang also lands in the report with the last tick and a partial replay), aiverse_headless --playtest for one run, and MCP playtest_run with the Playtest panel in Studio for the open map. Output: report.html, report.md and summary.json.",
+    "The observer only reads the simulation and is not part of the checksum: tests compare it with a run without the observer. For stuck detection a gameplay module reports who wants to go where through the playtest.intent diagnostic source; GameCore already does. Every replay is re-simulated in a fresh simulation, and a different checksum fails the run.",
+    "The first pass over ten template games (2 seeds, up to 900 game seconds) found no crashes or errors. In skirmish, on every map and seed, Red workers get stuck several times at the same spot of their base; Blue won 6 of 8 matches (interval 41–93%, not yet flagged as imbalance)."
+   ],
+   "status": "done",
+   "verified": "Linux x64 Release: observer test on a probe module, driver test (signal and hang), headless on a copy of skirmish (replay verifies, same checksum as without the observer), MCP playtest_run / playtest_report_get, check_layers, Studio web tests; a pass over 10 template games.",
+   "limits": "Frames are a top-down diagram of the state, not a render. Studio on macOS, Windows, phones and web not checked. Projects of the separate actor module are not covered yet; the cause of the skirmish jams was not investigated.",
+   "commit": "449977d6",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-agent-playtest/findings.jpg",
+     "caption": "Findings in the report: Red workers get stuck at their base on every skirmish map (red ring: where, gold line: where they were going)",
+     "w": 1600,
+     "h": 493
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-agent-playtest/report.jpg",
+     "caption": "Top of report.html: runs with replays and repro commands, balance per slot",
+     "w": 1600,
+     "h": 1200
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-agent-playtest/stuck-frame.png",
+     "caption": "Frame of one finding",
+     "w": 768,
+     "h": 576
+    }
+   ],
+   "links": [
+    {
+     "title": "docs/playtest.md",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/playtest.md"
+    }
+   ]
   },
   {
    "id": "2026-12-11-studio-plugin-extensions",
