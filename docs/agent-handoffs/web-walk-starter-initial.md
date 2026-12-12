@@ -1,7 +1,7 @@
 # web-walk-starter — initial handoff
 
 Owner: build
-Branch/SHA: claude/project-thread-mm3bcr-template, stage commit recorded in the follow-up handoff commit.
+Branch/SHA: claude/project-thread-mm3bcr-template @ bf556ec88b3965aa50a540d8b984babe22a73077
 Issues: #482, #485 item 6, #486 item 6 (agent feedback from external WebGL2 demos).
 
 ## What changed
