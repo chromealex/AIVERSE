@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T08:26:41+00:00",
+ "generated": "2026-12-12T08:31:29+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,29 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-ecs-spatium-sphere-topology",
+   "date": "2026-12-12",
+   "system": "ecs",
+   "title": "SPATIUM: a common sphere grid interface and a geodesic grid",
+   "summary": "Searches, fields and queries on a sphere now work through one grid interface. The cube-sphere stays the default grid; the second option is a geodesic grid built from an icosahedron. GPU cell lookup matches the CPU bit for bit.",
+   "body": [
+    "The interface gives the cell count, the cell of a direction, the centre, neighbours, area and the step length between neighbours. The cube-sphere answers through it unchanged, so the world, rendering and editors work as before.",
+    "The geodesic grid subdivides the icosahedron at a chosen frequency: it has 10 n² + 2 cells, all hexagons except twelve pentagons, and neighbours sit at nearly equal distances. This suits movement on a sphere that should behave the same in every direction. The whole grid is built in integers, so it is identical on every platform.",
+    "Any grid can produce a table of steps between neighbours with their lengths. Path search in the navigation library is built on it."
+   ],
+   "status": "done",
+   "verified": "On Linux the cell lookup matches full brute force for frequencies 1 to 40 and the cube-sphere on face sizes 1-16; cell counts, adjacency and areas are checked (GCC, Clang, memory checks). The GPU cell lookup of the geodesic grid (57742 directions, including points between neighbours and very long vectors) matches the CPU bit for bit on Vulkan (lavapipe) and OpenGL ES (llvmpipe).",
+   "limits": "Metal and Android are not checked. Cell areas use planar triangles, so on coarse grids they sum to less than the full sphere. The world and rendering still use only the cube-sphere.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Планеты",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/planets.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-ecs-spatium-sphere",
    "date": "2026-12-12",
