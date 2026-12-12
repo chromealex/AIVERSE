@@ -39,3 +39,13 @@ if(AIVERSE_DESKTOP)
     target_link_libraries(aiverse_cloth_demo PRIVATE aiverse_cloth_render aiverse_runtime aiverse_i18n)
     target_compile_definitions(aiverse_cloth_demo PRIVATE AIVERSE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()
+# GPU cloth vs the colour-ordered CPU solver on a real device (tolerance; presentation-only float simulation).
+# GpuSolver executes on Metal only today (docs/cloth.md), so the parity runner is Metal-only.
+if(AIVERSE_BUILD_TESTS AND APPLE AND AIVERSE_SPATIUM_METAL_GPU_TESTS)
+    add_executable(aiverse_cloth_gpu_parity_metal ${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm)
+    target_compile_features(aiverse_cloth_gpu_parity_metal PRIVATE cxx_std_20)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(aiverse_cloth_gpu_parity_metal PRIVATE AIVERSE::cloth_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+    add_test(NAME cloth_gpu_parity_metal COMMAND aiverse_cloth_gpu_parity_metal)
+    set_tests_properties(cloth_gpu_parity_metal PROPERTIES LABELS "GPU;METAL;CLOTH" TIMEOUT 600 SKIP_RETURN_CODE 77)
+endif()

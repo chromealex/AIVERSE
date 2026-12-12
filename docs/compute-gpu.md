@@ -180,3 +180,9 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
   indirect term by 0.7 fails the check.
 - Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
 
+## Cloth parity
+
+`engine/cloth/ClothGpu.h` (`GpuSolver`) existed before this work and runs on Metal only. Test `cloth_gpu_parity_metal`
+compares it with the CPU solver run in the same colour order (tolerance: max 2 mm, RMS 0.5 mm per particle; cloth is
+presentation-only float simulation). Details: docs/cloth.md. Porting GPU cloth to Vulkan / GLES is a separate item.
+
