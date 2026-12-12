@@ -2716,6 +2716,15 @@
           "titleEn": "Lockstep multiplayer as a ready module",
           "text": "Для релиза 4.1.0: существующие откат по вводу, сверка чексумм, детектор рассинхрона и реплеи собираются в один модуль. Он работает только в детерминированном числовом режиме и отказывается стартовать во float-сборке; рассинхрон показывает, какая часть мира разошлась; клиент записывает свои реплеи с перемоткой; есть настройка проекта, MCP, панель Studio и skill.",
           "textEn": "For release 4.1.0: the existing input rollback, checksum comparison, desync detector and replays become one module. It runs only in the deterministic numeric mode and refuses to start in a float build; a desync shows which part of the world diverged; the client records its own replays with seeking; there is a project setting, MCP, a Studio panel and a skill."
+        },
+        {
+          "id": "voice-chat",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Голосовой чат в мультиплеере",
+          "titleEn": "Voice chat in multiplayer",
+          "text": "Командный, общий и позиционный голос: голос ближнего игрока звучит от его персонажа в 3D. Кодек Opus, шумоподавление, определение речи, push-to-talk и мут через InputFlow, блокировки на сервере. Голос идёт отдельными датаграммами и не задерживает ввод симуляции. Работает на macOS, Windows, Linux, Android, iOS и в вебе; у шумоподавления есть GPU-двойник.",
+          "textEn": "Team, all and proximity voice: a nearby player's voice comes from their character in 3D. Opus codec, noise suppression, voice activity detection, push-to-talk and mute through InputFlow, server-enforced blocking. Voice travels as separate datagrams and never delays simulation input. Works on macOS, Windows, Linux, Android, iOS and the web; noise suppression has a GPU twin."
         }
       ],
       "name": "Сеть и сервер",
@@ -4122,6 +4131,15 @@
           "text": "Планы и схемы в панелях Studio и пакетов получают выбор, перетаскивание, панорамирование, масштаб, поворот, удаление и отмену через общий InputFlow с переназначением клавиш.",
           "textEn": "Plans and schematics in Studio and package panels get select, drag, pan, zoom, rotate, delete and cancel through the shared InputFlow with rebindable keys.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "xr-ar",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Полноценное XR и AR на телефонах",
+          "titleEn": "Full XR and phone AR",
+          "text": "Ввод контроллерами и руками через InputFlow, захват и бросок предметов, телепорт и интерфейс в пространстве для шлемов OpenXR и WebXR. На телефонах AR с плоскостями, якорями и перекрытием реальной глубиной через ARKit и ARCore. Симулятор XR позволяет проверять всё без шлема.",
+          "textEn": "Controller and hand input through InputFlow, grabbing and throwing objects, teleport and in-world UI for OpenXR and WebXR headsets. Phones get AR with planes, anchors and real-depth occlusion through ARKit and ARCore. An XR simulator lets you test everything without a headset."
         }
       ],
       "name": "InputFlow",
@@ -4300,7 +4318,26 @@
         "Make music that builds up with the battle.",
         "Shrink the build with per-platform compression."
       ],
-      "roadmap": []
+      "roadmap": [
+        {
+          "id": "speech-synthesis",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Синтез речи: голоса персонажей с синхронными губами",
+          "titleEn": "Speech synthesis: character voices with synced lips",
+          "text": "Любой персонаж говорит из текста прямо в движке, без сети и без записей: русский и английский, голоса с пресетами и сидом на каждого NPC, реплики из диалогов и LLM. Губы VIVID двигаются точно по фонемам, субтитры подсвечивают слова вовремя. У синтеза есть GPU-двойник, а для главных героев можно запечь голос внешней моделью.",
+          "textEn": "Any character speaks from text right in the engine, with no network and no recordings: Russian and English, voice presets plus a per-NPC seed, lines from dialogues and LLMs. VIVID lips follow the phonemes exactly and subtitles highlight each word on time. The synthesizer has a GPU twin, and lead characters can bake a voice from an external model."
+        },
+        {
+          "id": "screen-reader",
+          "status": "planned",
+          "target": "4.2.0",
+          "title": "Озвучка интерфейса для незрячих игроков",
+          "titleEn": "Screen reader for blind players",
+          "text": "Экранный диктор читает элемент меню в фокусе, переходы и значения, повторяет последнюю фразу и читает экран целиком. Управление через действия InputFlow, голос встроенный или системный (VoiceOver, TalkBack, Web Speech, SAPI), настройки в разделе доступности.",
+          "textEn": "A screen reader speaks the focused menu element, transitions and values, repeats the last phrase and reads the whole screen. It is driven by InputFlow actions, uses the built-in or the system voice (VoiceOver, TalkBack, Web Speech, SAPI), and its settings live in the accessibility options."
+        }
+      ]
     },
     {
       "id": "studio",
