@@ -693,9 +693,27 @@ add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engi
 # Protected build (docs/protected-build.md): aiversebuild passes the build's scrambled resource key
 # as a comma-separated byte list; the runtime reconstructs it in ProtectedKey.cpp. Empty = ordinary
 # build (no encryption, protectedBuildKey() returns null).
-set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Scrambled per-build resource key (byte list), set by aiversebuild --protect")
+set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Wrapped per-build resource key (byte list), set by aiversebuild --protect")
+# Stage 5: the key is wrapped with the build's own layout (random share + byte order), the binary pins its
+# content pack (TOC digest) and can refuse to unlock under a debugger. All set by aiversebuild.
+set(AIVERSE_PROTECT_SHARE "" CACHE STRING "Protected build: 32-byte key layout share (byte list)")
+set(AIVERSE_PROTECT_PERM "" CACHE STRING "Protected build: 32-byte key layout byte order (byte list)")
+set(AIVERSE_PROTECT_CONTENT "" CACHE STRING "Protected build: BLAKE2b-256 TOC digest of the build's content pack (byte list)")
+set(AIVERSE_PROTECT_ANTIDEBUG "" CACHE STRING "Protected build: refuse to unlock content under a debugger (1/0)")
 if(AIVERSE_PROTECTED_KEY)
-    target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}")
+    if(NOT AIVERSE_PROTECT_SHARE OR NOT AIVERSE_PROTECT_PERM)
+        message(FATAL_ERROR "AIVERSE_PROTECTED_KEY needs AIVERSE_PROTECT_SHARE and AIVERSE_PROTECT_PERM (set by aiversebuild)")
+    endif()
+    target_compile_definitions(aiverse_pack PRIVATE
+        "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}"
+        "AIVERSE_PROTECT_SHARE=${AIVERSE_PROTECT_SHARE}"
+        "AIVERSE_PROTECT_PERM=${AIVERSE_PROTECT_PERM}")
+    if(AIVERSE_PROTECT_CONTENT)
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_CONTENT=${AIVERSE_PROTECT_CONTENT}")
+    endif()
+    if(NOT AIVERSE_PROTECT_ANTIDEBUG STREQUAL "")
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_ANTIDEBUG=${AIVERSE_PROTECT_ANTIDEBUG}")
+    endif()
 endif()
 # Online ("server") key source, Stage 4: AIVERSE_PROTECTED_KEY then holds the scrambled build secret, and
 # the runtime fetches the build's grant from the key server before mounting the pack (ProtectedKey.cpp).

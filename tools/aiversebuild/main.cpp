@@ -70,6 +70,7 @@
 
 #include "engine/data/Json.h"
 #include "engine/pack/FileCopy.h"
+#include "engine/pack/Pack.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/pack/ProtectedKey.h"
 #include "engine/pack/Unpacker.h"
@@ -146,6 +147,8 @@ struct Options {
     aiverse::pack::Key buildSecret{};
     aiverse::pack::BuildId buildId{};
     aiverse::pack::GrantNonce grantNonce{};
+    // Stage 5: the build's own layout for the key compiled into the binary (random share + byte order).
+    aiverse::pack::KeyLayout keyLayout{};
 };
 
 // Physical memory in GiB, 0 when unknown.
@@ -764,7 +767,22 @@ void reportSize(const Options& o, const std::string& target, const fs::path& art
     writeText(o.out / target / "size-report.json", j.dump(2) + "\n");
 }
 
-std::string packVar(Options& o) { return o.pack ? " -DAIVERSE_CONTENT_PACK=" + quote(contentPack(o)) : std::string(" -DAIVERSE_CONTENT_PACK="); }
+std::string byteList(const uint8_t* data, size_t size);
+// The content pack of the target, plus (protected build, Stage 5) AIVERSE_PROTECT_CONTENT: the pack's TOC digest,
+// so the binary accepts only its own pack. Empty clears a cached value on reconfigure.
+std::string packVar(Options& o) {
+    if (!o.pack) return " -DAIVERSE_CONTENT_PACK= -DAIVERSE_PROTECT_CONTENT=";
+    const fs::path pack = contentPack(o);
+    std::string out = " -DAIVERSE_CONTENT_PACK=" + quote(pack), digest;
+    if (protectionOn(o) && o.keyReady) {
+        std::string err;
+        auto p = aiverse::pack::Pack::openFile(pack.string(), &err);
+        if (!p) die("защищённая сборка: не открыть ресурс-пак для привязки: " + err);
+        if (!p->encrypted()) die("защищённая сборка: ресурс-пак не зашифрован");
+        digest = byteList(p->tocDigest().data(), p->tocDigest().size());
+    }
+    return out + " -DAIVERSE_PROTECT_CONTENT=" + digest;
+}
 
 // Protected build (docs/protected-build.md). On when --protect or game.json "protection.encryptAssets".
 bool protectionOn(const Options& o) {
@@ -799,13 +817,19 @@ std::string byteList(const uint8_t* data, size_t size) {
 //   AIVERSE_PROTECT_STRIP        hidden symbol visibility + symbol-table strip (Stage 3)
 //   AIVERSE_PROTECTED_KEY        scrambled resource key ("derived") or scrambled build secret ("server")
 //   AIVERSE_PROTECT_SERVER_URL / _BUILD_ID / _KCV / _CACHE   online key source (Stage 4)
+//   AIVERSE_PROTECT_SHARE / _PERM   the build's own key layout (Stage 5): KEY is wrapped with it
+//   AIVERSE_PROTECT_ANTIDEBUG      refuse to unlock the content under a debugger (game.json protection.antiDebug)
+// AIVERSE_PROTECT_CONTENT (the pack's TOC digest) comes with packVar, since it is per target.
 // The key material is generated eagerly in main() before any configure, so this reads it const.
 std::string protectVar(const Options& o) {
     std::string out = std::string(" -DAIVERSE_PROTECT_STRIP=") + (stripOn(o) ? "ON" : "OFF");
-    std::string key, url, build, kcv, cache;
+    std::string key, url, build, kcv, cache, share, perm, antiDebug;
     if (protectionOn(o) && o.keyReady) {
+        share = byteList(o.keyLayout.share.data(), o.keyLayout.share.size());
+        perm = byteList(o.keyLayout.perm.data(), o.keyLayout.perm.size());
+        antiDebug = o.gameJson["protection"].getBool("antiDebug", false) ? "1" : "0";
         if (serverKeyOn(o)) {
-            const aiverse::pack::Key s = aiverse::pack::scrambleKey(o.buildSecret);
+            const aiverse::pack::Key s = aiverse::pack::wrapBuildKey(o.buildSecret, o.keyLayout);
             key = byteList(s.data(), s.size());
             const std::string u = keyServerOf(o);
             url = byteList(reinterpret_cast<const uint8_t*>(u.data()), u.size());
@@ -814,12 +838,13 @@ std::string protectVar(const Options& o) {
             kcv = byteList(c.data(), c.size());
             cache = o.gameJson["protection"].getBool("offlineAfterActivation", true) ? "1" : "0";
         } else {
-            const aiverse::pack::Key s = aiverse::pack::scrambleKey(o.protectKey);
+            const aiverse::pack::Key s = aiverse::pack::wrapBuildKey(o.protectKey, o.keyLayout);
             key = byteList(s.data(), s.size());
         }
     }
     out += " -DAIVERSE_PROTECTED_KEY=" + key + " -DAIVERSE_PROTECT_SERVER_URL=" + url + " -DAIVERSE_PROTECT_BUILD_ID=" + build +
-           " -DAIVERSE_PROTECT_KCV=" + kcv + " -DAIVERSE_PROTECT_CACHE=" + cache;
+           " -DAIVERSE_PROTECT_KCV=" + kcv + " -DAIVERSE_PROTECT_CACHE=" + cache + " -DAIVERSE_PROTECT_SHARE=" + share +
+           " -DAIVERSE_PROTECT_PERM=" + perm + " -DAIVERSE_PROTECT_ANTIDEBUG=" + antiDebug;
     return out;
 }
 // Online key: the grant for the developer's key server, written next to the builds — never inside a
@@ -1171,7 +1196,7 @@ void buildMac(const Game& g, Options& o) {
     std::string pack = packVar(o);
     if (o.precompileMetal) {
         if (o.pack) info("macOS: --precompile-metal собирает с распакованным контентом (без content.rpak)");
-        pack = " -DAIVERSE_CONTENT_PACK=";
+        pack = " -DAIVERSE_CONTENT_PACK= -DAIVERSE_PROTECT_CONTENT=";
         metalVars = " -DAIVERSE_PRECOMPILE_METAL=ON";
     }
     mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), gen) + pack + metalVars + pluginsVar(o, "macos", gen) + " -DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");
@@ -1730,7 +1755,11 @@ int main(int argc, char** argv) {
         } else {
             const std::string ks = keySourceOf(o);
             if (ks != "derived" && ks != "server") die("protection.keySource: ожидается \"derived\" (офлайн) или \"server\" (онлайн), получено \"" + ks + "\"");
+            // A protected game reads only its own encrypted pack (no loose files), so it needs content.rpak.
+            if (!o.pack) die("защищённая сборка: --no-pack несовместим с защитой (игра читает только свой зашифрованный content.rpak)");
+            if (o.precompileMetal) die("защищённая сборка: --precompile-metal собирает с распакованным контентом и несовместим с защитой");
             protectedKey(o);   // eager: fills o.protectKey / keyReady
+            o.keyLayout = aiverse::pack::randomKeyLayout();
             if (ks == "server") {
                 const std::string url = keyServerOf(o);
                 if (!validKeyServer(url))

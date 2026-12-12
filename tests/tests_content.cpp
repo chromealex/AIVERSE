@@ -598,8 +598,64 @@ TEST(protected_key_scramble) {
     // An all-zero key still scrambles to the keystream (not zero), and back.
     Key z{};
     CHECK(scrambleKey(z) != z && scrambleKey(scrambleKey(z)) == z);
-    // Ordinary (unprotected) build: no key is compiled in.
-    CHECK(protectedBuildKey() == nullptr);
+    // Ordinary (unprotected) build: no key is compiled in, nothing is refused.
+    Key none{};
+    CHECK(!protectedBuildKey(none) && !isProtectedBuild() && !protectedAntiDebug());
+}
+
+TEST(protected_key_layout_and_binding) {
+    using namespace aiverse::pack;
+    // Stage 5: each build wraps the key with its own random layout (share + byte order).
+    Key k{};
+    for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
+    KeyLayout a = randomKeyLayout(), b = randomKeyLayout();
+    CHECK(validKeyLayout(a) && validKeyLayout(b));
+    CHECK(a.share != b.share || a.perm != b.perm);                 // two builds, two layouts
+    Key wa = wrapBuildKey(k, a), wb = wrapBuildKey(k, b);
+    CHECK(wa != k && wb != k && wa != wb);                         // same key, different bytes in each binary
+    CHECK(unwrapBuildKey(wa, a) == k && unwrapBuildKey(wb, b) == k);
+    CHECK(unwrapBuildKey(wa, b) != k);                             // another build's layout does not open it
+    KeyLayout broken = a;
+    broken.perm[1] = broken.perm[0];                               // not a permutation
+    CHECK(!validKeyLayout(broken));
+
+    // Encrypted pack: TOC digest pins the exact content; unencrypted packs have none.
+    PackWriter w;
+    CHECK(w.addData("game.json", R"({"name":"bound"})"));
+    CHECK(w.addData("data/a.txt", std::string(3000, 'q')));
+    WriteOptions opt;
+    opt.encrypt = true;
+    opt.key = k;
+    std::string bytes, plain;
+    CHECK(w.writeToString(bytes, opt));
+    CHECK(w.writeToString(plain, WriteOptions{}));
+    auto p = Pack::open(memorySource(bytes), &k);
+    auto u = Pack::open(memorySource(plain));
+    CHECK(p && u);
+    if (!p || !u) return;
+    const std::array<uint8_t, 32> zero{};
+    CHECK(p->tocDigest() != zero && u->tocDigest() == zero);
+    auto again = Pack::open(memorySource(bytes));                  // digest needs no key
+    CHECK(again && again->tocDigest() == p->tocDigest());
+    PackWriter w2;
+    CHECK(w2.addData("game.json", R"({"name":"other"})"));
+    CHECK(w2.addData("data/a.txt", std::string(3000, 'q')));
+    std::string other;
+    CHECK(w2.writeToString(other, opt));
+    auto o = Pack::open(memorySource(other), &k);
+    CHECK(o && o->tocDigest() != p->tocDigest());                  // other content, other digest
+
+    // Ordinary build: acceptProtectedPack lets any pack through; reads still work with forced verify.
+    std::string why, out;
+    CHECK(acceptProtectedPack(*u, &why) && acceptProtectedPack(*p, &why));
+    p->setVerifyReads(true);
+    CHECK(p->read("game.json", out) && out == R"({"name":"bound"})");
+    CHECK(p->read("data/a.txt", out) && out == std::string(3000, 'q'));   // key stays usable across reads (masked)
+
+    // Buffer wipe helpers.
+    std::string secret = "plaintext";
+    wipeString(secret);
+    CHECK(secret == std::string(9, '\0'));                    // zeroed in place
 }
 
 TEST(protected_server_grant) {
