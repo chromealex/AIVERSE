@@ -659,8 +659,10 @@ def performance_scene(directory, source, *, balanced=False):
                 json.dumps({"independentShadowLod": True}) + "\n")
         target.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
         model["path"] = target.name
+    # Grass blades are two-sided thin-subsurface cards with heavy overdraw: a depth-only
+    # replay first lets each covered pixel shade once (grass 325 camera 89 -> 17 ms on M3 Ultra).
     scene.setdefault("modelOptimization", {}).update(
-        rigidHeroTriangleBudget=12000000, rigidHeroRadiusMetres=.40)
+        rigidHeroTriangleBudget=12000000, rigidHeroRadiusMetres=.40, depthPrepass=True)
     # Crouched at the planter, a local sun map: the whole-museum map has 30 mm texels there, so
     # the oak's leaf shadows read as grey blur and stair-stepped patches on the soil. Altitude
     # counts from the soil; a standing eye keeps the whole-museum map (the gallery's far wall).

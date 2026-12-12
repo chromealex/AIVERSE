@@ -1202,6 +1202,7 @@ struct Bench {
         renderer.setModelLodEnabled(config["look"].getBool("lod",optim.getBool("lod",true)));   // look.lod/culling: draw-only
         renderer.setModelCullingEnabled(config["look"].getBool("culling",optim.getBool("culling",true)));
         renderer.setModelInstancingEnabled(optim.getBool("instancing",true));
+        renderer.setFoliageDepthPrepass(optim.getBool("depthPrepass",false));
         // Compare the same native ordinary source route in both demo
         // modes. Do not silently let MACRO-off enter GPU ICB/MDI.
         if(config.has("macroMode")){

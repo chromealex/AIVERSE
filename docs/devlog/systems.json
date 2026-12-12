@@ -2550,14 +2550,22 @@
           "date": "2026-12-11"
         },
         {
-          "id": "nav-planet-3d",
-          "status": "planned",
-          "date": null,
-          "target": null,
-          "title": "Навигация по планетам и в 3D",
-          "titleEn": "Planet and 3D navigation",
-          "text": "Поиск пути по поверхности планеты и в объёме, с теми же связями, очередью запросов и версиями для видеокарты, что у остальных алгоритмов NAV.",
-          "textEn": "Pathfinding on planet surfaces and in volumes, with the same links, request queue and GPU versions as the other NAV algorithms."
+          "id": "nav-sparse-volume",
+          "status": "done",
+          "date": "2026-12-12",
+          "title": "Поиск пути в больших разреженных 3D-объёмах",
+          "titleEn": "Path search in large sparse 3D volumes",
+          "text": "Иерархический поиск по брикам SPATIUM, объёмные поля потоков для групп и Theta* под любым углом в 3D, у каждого алгоритма двойник на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "Hierarchical search over SPATIUM bricks, 3D flow fields for groups and any-angle Theta* in 3D, each with a GPU twin. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-planet",
+          "status": "done",
+          "date": "2026-12-12",
+          "title": "Поиск пути на планетах",
+          "titleEn": "Path search on planets",
+          "text": "A*, HPA* и поля потоков на кубосфере и геодезической сфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "A*, HPA* and flow fields on cube-sphere and geodesic cells without the game map grid, great-circle path smoothing, GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
         }
       ]
     },
