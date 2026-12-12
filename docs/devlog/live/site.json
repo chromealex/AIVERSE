@@ -11,6 +11,7 @@
 {"id":"2026-12-12-prisma-bright-sun","date":"2026-12-12","system":"prisma","title":"PRISMA: яркое солнце без чёрных углов и подсказки для бликов","titleEn":"PRISMA: bright sun without black corners, with flare hints"},
 {"id":"2026-12-12-optional-fixed-point","date":"2026-12-12","system":"ecs","title":"Fixed point стал выбором проекта","titleEn":"Fixed point became a project choice"},
 {"id":"2026-12-12-navigation-unit-paths-scheduler","date":"2026-12-12","system":"navigation","title":"NAV: пути юнитов через планировщик запросов","titleEn":"NAV: unit paths through the request scheduler"},
+{"id":"2026-12-12-modeling-library","date":"2026-12-12","system":"studio","title":"Библиотека моделирования: от формы до физики","titleEn":"Modeling library: from shape to physics"},
 {"id":"2026-12-12-markup-multiplayer-pause","date":"2026-12-12","system":"studio","title":"MARKUP в сетевой игре: пауза у всех игроков","titleEn":"MARKUP in a network match: everyone pauses"},
 {"id":"2026-12-12-markup-lua-to-cpp","date":"2026-12-12","system":"studio","title":"MARKUP: правка логики в Lua переносится в C++","titleEn":"MARKUP: a logic edit in Lua is ported to C++"},
 {"id":"2026-12-12-markup-change-everything","date":"2026-12-12","system":"studio","title":"MARKUP: на паузе меняется всё, вплоть до новой игры","titleEn":"MARKUP: everything changes on pause, up to a new game"},
