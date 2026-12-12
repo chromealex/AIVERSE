@@ -53,3 +53,21 @@ auto results = gpuNoiseDecode(readBack);            // GpuNoiseResult: ok, value
 The map generator noise (`engine/game/gen/GenNoise`) and the voxel generator noise (`engine/systems/voxelgen`) are
 separate algorithms with different hashes. They are not merged into `Noise.h`, because that would change generated
 maps and worlds; each gets its own twin.
+
+## Grid fields
+
+`libraries/include/aiverselib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
+`gridComponents` in `Grid.h` (package `grid`).
+
+| GPU call | CPU reference | How it stays bit-identical |
+|---|---|---|
+| `squaredDistance`, `signedSquaredDistance` | `gridSquaredDistance`, `gridSignedSquaredDistance` | The same separable lower envelope, one thread per row, then one per column. Finite values are at most 2 x 4096^2, so the line transform is exact in 32-bit integers with the CPU's ceiling division. |
+| `propagate` | `gridPropagate` | The same Jacobi passes. The CPU stops when a pass changes nothing; later passes are then the identity. |
+| `volumeBegin` + `volumeStep` | `volumeDistance`, `volumeFloodFill`, `volumeComponents`, `gridComponents` | Hop distance and labels (the smallest cell index of a component) are unique, so min-relaxation until no pass changes anything reproduces them. |
+
+Each `volumeStep(pass)` reads buffer `pass % 2`, writes the other and sets `flags[pass]` when a cell changed; the
+caller stops after a pass that changed nothing.
+
+`gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
+extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
+defines the result, and an exact parallel version needs one round per distinct key.

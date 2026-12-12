@@ -3,25 +3,13 @@
   "id": "compute-gpu-twins",
   "owner": "ecs",
   "changed_paths": [
-    "CMakeLists.txt",
-    "docs/agent-handoffs/compute-gpu-twins-initial.md",
-    "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
-    "docs/devlog/systems.json",
-    "docs/evidence/compute-gpu-twins-s1-gles.json",
-    "docs/evidence/compute-gpu-twins-s1-gles.log.txt",
-    "docs/evidence/compute-gpu-twins-s1-vulkan.json",
-    "docs/evidence/compute-gpu-twins-s1-vulkan.log.txt",
-    "docs/features/compute-gpu-twins.json",
     "libraries/catalog.json",
-    "libraries/include/aiverselib/algorithms/GpuNoise.h",
-    "skills/core/aiverse-noise/SKILL.md",
-    "tests/render/compute_gpu_common.h",
+    "libraries/include/aiverselib/algorithms/GpuGridFields.h",
+    "libraries/include/aiverselib/algorithms/GridWatershed.h",
+    "skills/core/aiverse-grid/SKILL.md",
     "tests/render/compute_gpu_fixture.h",
-    "tests/render/compute_gpu_gles.cpp",
-    "tests/render/compute_gpu_metal.mm",
-    "tests/render/compute_gpu_noise_fixture.h",
-    "tests/render/compute_gpu_vulkan.cpp"
+    "tests/render/compute_gpu_grid_fixture.h"
   ],
   "traits": {
     "editable": false,
@@ -32,9 +20,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel (value, gradient, simplex, simplex skew, fractal, domain warp, cellular, curl, vector).",
+      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key).",
       "evidence": [
-        "libraries/include/aiverselib/algorithms/GpuNoise.h"
+        "libraries/include/aiverselib/algorithms/GpuNoise.h",
+        "libraries/include/aiverselib/algorithms/GpuGridFields.h"
       ]
     },
     "architecture": {
@@ -46,16 +35,17 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GpuNoise, GpuNoiseRequest, gpuNoiseParams, gpuNoiseReference, gpuNoisePackPoints, gpuNoiseDecode.",
+      "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells).",
       "evidence": [
         "libraries/include/aiverselib/algorithms/GpuNoise.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-noise skill documents the GPU twin.",
+      "note": "aiverse-noise and aiverse-grid skills document the GPU twins.",
       "evidence": [
-        "skills/core/aiverse-noise/SKILL.md"
+        "skills/core/aiverse-noise/SKILL.md",
+        "skills/core/aiverse-grid/SKILL.md"
       ]
     },
     "mcp": {
@@ -116,7 +106,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe) PASS on the stage commit; Metal pending.",
+      "note": "compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe) PASS on the stage commits; Metal pending.",
       "evidence": [
         "tests/render/compute_gpu_noise_fixture.h"
       ]
@@ -125,7 +115,7 @@
       "status": "pass",
       "note": "Stage handoffs in docs/agent-handoffs.",
       "evidence": [
-        "docs/agent-handoffs/compute-gpu-twins-initial.md"
+        "docs/agent-handoffs/compute-gpu-twins-stage1.md"
       ]
     },
     "documentation": {
@@ -143,7 +133,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-noise"
+      "aiverse-noise",
+      "aiverse-grid"
     ],
     "mcp_tools": [],
     "studio_panels": [],
