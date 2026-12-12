@@ -5371,6 +5371,16 @@
           "textEn": "A v4.1.0 tag builds the release by itself: the engine for Windows, Linux and macOS as one universal package (arm64 and x86_64, no Rosetta on M chips) and the sample game for Android, the iOS Simulator and the web. The GitHub release is created with the notes from the release list and the builds branch is updated. The packager refuses an x86_64-only macOS package."
         },
         {
+          "id": "ci-perf-regress",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Регрессии производительности и картинки в CI",
+          "titleEn": "Performance and image regressions in CI",
+          "text": "На каждый пуш в main собственный Mac снимает именованные позы прогулки из рецептов сцен и сравнивает время кадра и картинку с эталоном. Заметная просадка или изменение картинки валят проверку, эталон обновляется только явно.",
+          "textEn": "On every push to main the own Mac captures the named walk poses of scene recipes and compares frame time and the image with a baseline. A noticeable slowdown or image change fails the check; the baseline changes only on request."
+        },
+        {
           "id": "ci-main-stable",
           "status": "in-progress",
           "date": "2026-12-12",
