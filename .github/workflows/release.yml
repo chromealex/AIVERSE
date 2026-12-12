@@ -89,6 +89,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: '${{ needs.info.outputs.commit }}' }
+      - name: Template packages (the game player's default content)
+        shell: bash
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Studio HTML5 frontend
@@ -115,6 +118,9 @@ jobs:
           ref: ${{ needs.info.outputs.commit }}
           # the own Mac keeps the ignored build/ tree between runs, so a release rebuilds incrementally
           clean: ${{ vars.AIVERSE_MAC_RUNNER != '1' }}
+      - name: Template packages (the game player's default content)
+        shell: bash
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Build and package (arm64 + x86_64)
@@ -133,6 +139,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: '${{ needs.info.outputs.commit }}' }
+      - name: Template packages (the game player's default content)
+        shell: bash
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
       - name: Build and package (tools, no Studio)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev libxrandr-dev libxi-dev libxcursor-dev libasound2-dev
