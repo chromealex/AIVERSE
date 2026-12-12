@@ -2649,6 +2649,30 @@
         "id": "walk-regression-poses"
       },
       "api_paths": []
+    },
+    "web-walk-stats-textures": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-walk-stats-textures"
+      },
+      "api_paths": []
+    },
+    "web-texture-budget-shared": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-texture-budget-shared"
+      },
+      "api_paths": []
+    },
+    "skill-search-gameplay": {
+      "requires": [],
+      "roadmap": {
+        "system": "agents",
+        "id": "skill-search-gameplay"
+      },
+      "api_paths": []
     }
   },
   "claims": []

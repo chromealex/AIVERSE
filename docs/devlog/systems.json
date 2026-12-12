@@ -3116,8 +3116,8 @@
         },
         {
           "id": "spatium-spherical",
-          "status": "planned",
-          "date": null,
+          "status": "done",
+          "date": "2026-12-12",
           "target": null,
           "title": "SPATIUM: сферические структуры и икосфера",
           "titleEn": "SPATIUM: spherical structures and icosphere",
@@ -5085,6 +5085,16 @@
           "titleEn": "Agents from other projects find the rules and ready features",
           "text": "Страница docs/agents/using-aiverse.md и шаблон правил для проекта, проверка consumer_check.py; глоссарий намерений (тени под предметами, затенение углов, мокрый пол, золотой час, HDR в браузере...) в поиске скиллов, catalog.py intent и MCP skill_intent / skill_search / skill_read; сравнение теней, контактных теней и AO с таблицей WebGL2 в скилле PRISMA; гайд по стенам вблизи (#443, #479, #482, #483).",
           "textEn": "docs/agents/using-aiverse.md and a project rules template, consumer_check.py; an intent glossary (contact shadows, darken corners, wet floor, golden hour, HDR in browser...) in skill search, catalog.py intent and MCP skill_intent / skill_search / skill_read; sun shadows vs contact shadows vs AO with a WebGL2 table in the PRISMA skill; a close-up wall guide (#443, #479, #482, #483)."
+        },
+        {
+          "id": "skill-search-gameplay",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Поиск навыков по словам игрока для геймплея",
+          "titleEn": "Skill search for gameplay wordings",
+          "text": "Глоссарий намерений покрывает геймплей: сохранения, лут, инвентарь и крафт, строительство, боты, магазин, боссы, лидерборды, квесты, звук. Поиск учитывает слова из названия навыка и при равенстве ставит выше совпадение по большему числу слов; plan по свободному тексту больше не строит план для того, чего нет. Мастер «Сделать игру» предупреждает, когда шаблон не подходит к описанию, а правило агента уточняет, кем управляют боссы encounters.",
+          "textEn": "The intent glossary covers gameplay: saves, loot, inventory and crafting, construction, bots, shop, bosses, leaderboards, quests, sound. Search counts words inside skill ids and breaks ties by the number of matched words; plan from free text no longer plans features the engine lacks. The Make a game wizard warns when no template fits the idea, and the agent rule says whom encounters bosses steer."
         }
       ]
     },
@@ -5969,7 +5979,8 @@
         },
         {
           "id": "engine-release-400",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-12",
           "title": "Версия 4.0.0 в системе сборки",
           "titleEn": "Version 4.0.0 in the build system"
         },
@@ -6212,6 +6223,26 @@
           "titleEn": "Web walk regression captures and stale geometry",
           "text": "Именованные позы walk.poses и ?start=имя; tools/web/walk_regress.mjs снимает позы в браузере до и после правки и сравнивает картинку (PSNR, доля изменённых пикселей) и темп кадров p50/p95. Отчёт прогона доступен странице как window.aiverseReport. Кэш запечённого света учитывает всё содержимое файлов геометрии: перестановка вершин без изменения размера запекает свет заново, а консоль и отчёт называют изменённые файлы. Таблица неполадок освещения для веба.",
           "textEn": "Named poses walk.poses and ?start=name; tools/web/walk_regress.mjs captures the poses in the browser before and after an edit and compares images (PSNR, changed pixels) and frame pacing p50/p95. The run report reaches the page as window.aiverseReport. The baked light cache covers the whole content of geometry files: a same-size vertex reorder bakes again, and the console and report name the changed files. Web lighting troubleshooting table."
+        },
+        {
+          "id": "web-walk-stats-textures",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Оверлей производительности, бюджет текстур и проверка запуска в браузере",
+          "titleEn": "Performance overlay, texture budget and browser startup check",
+          "text": "?stats в веб-прогулке показывает темп кадров p50/p95, CPU-секции кадра и время GPU по проходам там, где устройство его даёт (на WebGL2 оверлей честно пишет, что нет). Бюджет памяти текстур (?texture-mib=, textureBudgetMiB) уменьшает крупные текстуры до первой загрузки и пишет в отчёт исходный и итоговый размер. tools/web/smoke.mjs проверяет холодный и повторный запуск в браузере и для известных сбоев (кучи Emscripten, изоляция, MIME wasm, шейдеры) сразу предлагает исправление.",
+          "textEn": "?stats in the web walk shows frame pacing p50/p95, the CPU sections of the frame and GPU time per pass where the device has it (on WebGL2 the overlay says it is unavailable). A texture memory budget (?texture-mib=, textureBudgetMiB) reduces large textures before the first upload and reports source and resident sizes. tools/web/smoke.mjs checks a cold and a repeat browser start and gives the fix for known failures (Emscripten heap views, isolation, wasm MIME type, shaders)."
+        },
+        {
+          "id": "web-texture-budget-shared",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Общий бюджет текстур и автоопределение памяти в браузере",
+          "titleEn": "Shared texture budget and browser memory detection",
+          "text": "Один бюджет памяти текстур на основную, дополнительные и подгружаемые модели; каждая модель уменьшается до первой загрузки, ничего уже загруженного не подменяется. Без явного бюджета веб-сборка берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB. Отчёт textureBudget показывает источник и размеры по моделям.",
+          "textEn": "One texture memory budget for the main, additional and streamed models; each model is reduced before its first upload and nothing already resident is replaced. Without an explicit budget the web build derives one from navigator.deviceMemory: up to 2 GiB 128 MiB, up to 4 GiB 256 MiB. The textureBudget report shows the source and per-model sizes."
         }
       ]
     },
@@ -7053,8 +7084,8 @@
         },
         {
           "id": "lua-mobile-twins",
-          "status": "planned",
-          "date": null,
+          "status": "done",
+          "date": "2026-12-12",
           "target": null,
           "title": "Lua-версия игровой логики для мобильных",
           "titleEn": "Lua version of game logic for mobile",
