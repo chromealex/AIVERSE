@@ -4,6 +4,11 @@
   "owner": "ecs",
   "changed_paths": [
     "docs/compute-gpu.md",
+    "docs/evidence/compute-gpu-twins-s2-gles.json",
+    "docs/evidence/compute-gpu-twins-s2-gles.log.txt",
+    "docs/evidence/compute-gpu-twins-s2-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s2-vulkan.log.txt",
+    "docs/features/compute-gpu-twins.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/algorithms/GpuGridFields.h",
     "libraries/include/aiverselib/algorithms/GridWatershed.h",
@@ -115,7 +120,7 @@
       "status": "pass",
       "note": "Stage handoffs in docs/agent-handoffs.",
       "evidence": [
-        "docs/agent-handoffs/compute-gpu-twins-stage1.md"
+        "docs/agent-handoffs/compute-gpu-twins-stage2.md"
       ]
     },
     "documentation": {
@@ -141,7 +146,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/compute-gpu-twins-s1-vulkan.json",
-    "docs/evidence/compute-gpu-twins-s1-gles.json"
+    "docs/evidence/compute-gpu-twins-s2-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s2-gles.json"
   ]
 }
