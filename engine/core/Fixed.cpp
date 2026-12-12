@@ -61,14 +61,41 @@ Fixed Fixed::parse(const std::string& s, bool* ok) {
     return fromRaw(neg ? -raw : raw);
 }
 
+FloatReal FloatReal::parse(const std::string& s, bool* ok) {
+    // Same grammar as Fixed::parse; digits accumulate in integers, one division at the end.
+    size_t i = 0;
+    bool neg = false, good = false;
+    if (i < s.size() && (s[i] == '-' || s[i] == '+')) { neg = s[i] == '-'; ++i; }
+    double ip = 0.0;
+    while (i < s.size() && s[i] >= '0' && s[i] <= '9') { ip = ip * 10.0 + (s[i] - '0'); ++i; good = true; }
+    int64_t frac = 0, scale = 1;
+    if (i < s.size() && s[i] == '.') {
+        ++i;
+        while (i < s.size() && s[i] >= '0' && s[i] <= '9') {
+            if (scale < 1000000000000000000LL / 10) { frac = frac * 10 + (s[i] - '0'); scale *= 10; }
+            ++i; good = true;
+        }
+    }
+    if (i != s.size()) good = false;
+    if (ok) *ok = good;
+    const double v = ip + static_cast<double>(frac) / static_cast<double>(scale);
+    return fromDouble(neg ? -v : v);
+}
+
+std::string FloatReal::toString() const {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.4f", v);
+    return buf;
+}
+
 std::string Fixed::toString() const {
     char buf[64];
     std::snprintf(buf, sizeof buf, "%.4f", toDouble());
     return buf;
 }
 
-bool moveTowards(Vec3& from, Vec3 to, Fixed step) {
-    Vec3 d = to - from;
+bool moveTowards(FxVec3& from, FxVec3 to, Fixed step) {
+    FxVec3 d = to - from;
     Fixed dist = d.length();
     if (dist <= step || dist.raw == 0) { from = to; return true; }
     from += d * (step / dist);
