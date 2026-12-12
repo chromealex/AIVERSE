@@ -63,6 +63,11 @@ game rules (`movement.pathfinding`).
 - Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.
+- Sparse volume any-angle (large sparse 3D space on `SparseNavVolume.h`): `SparseVolumeAnyAngle.h`
+  (`sparseLineWalk` / `sparseLineOfSight`: exact integer DDA with the 26-neighbour no-corner-cutting rule, skips
+  free bricks in closed form; `sparseThetaStar`, `sparseLazyThetaStar`, `sparseAnyAngleSearch` with budget and
+  partial path; links via `makeSparseVolumeLinks` (GridLinks over endpoint voxels, never shortcut);
+  `sparseStringPull`). GPU twin `GpuSparseVolumeAnyAngle.h` (line walks and searches, one thread each).
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
