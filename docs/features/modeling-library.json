@@ -13,6 +13,7 @@
     "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
     "apps/studio-web/src/graphs/VolumeCsgEditor.tsx",
     "docs/agent-handoffs/modeling-library-m0.md",
+    "docs/agent-handoffs/modeling-library-m1.md",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -189,6 +190,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/modeling-library-m0-62cffcd5.json"
+    "docs/evidence/modeling-library-m0-62cffcd5.json",
+    "docs/evidence/modeling-library-m1-cb1069ed.json"
   ]
 }
