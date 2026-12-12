@@ -25,6 +25,35 @@ static Vec3 randomVec(std::mt19937& r,int q,const SphereCellTopology& t){
     return {Fixed::fromRaw(std::llround(nd(r)*s)),Fixed::fromRaw(std::llround(nd(r)*s)),Fixed::fromRaw(std::llround(nd(r)*s))};
 }
 
+// The baked table (centres cached once) equals the topology's own neighbours and stepChord for every step.
+static void checkSteps(const SphereCellTopology& t){
+    const SphereSteps steps=bakeSphereSteps(t);
+    CHECK(steps.first.size()==size_t(t.cellCount())+1&&steps.to.size()==steps.first.back()&&steps.cost.size()==steps.to.size());
+    for(int c=0;c<t.cellCount();++c){
+        int nb[8];const int k=t.neighbors(c,nb);
+        CHECK(int(steps.first[size_t(c)+1]-steps.first[size_t(c)])==k);
+        for(int i=0;i<k;++i){
+            const uint32_t j=steps.first[size_t(c)]+uint32_t(i);
+            CHECK(steps.to[j]==uint32_t(nb[i]));CHECK(int64_t(steps.cost[j])==t.stepChord(c,nb[i]));
+        }
+    }
+}
+// The isqrt fast path (double estimate + exact correction) equals the bit-by-bit reference.
+static uint64_t isqrtReference(ExactU128 v){
+    uint64_t r=0;
+    for(int bit=63;bit>=0;--bit){const uint64_t c=r|(uint64_t(1)<<bit);if(exactMul64(c,c)<=v)r=c;}
+    return r;
+}
+static void testIsqrt(){
+    std::mt19937_64 r{49};
+    for(int q=0;q<200000;++q){
+        const uint64_t v=q%4==0?r()>>12:q%4==1?r()>>(r()%64):q%4==2?[&]{const uint64_t a=(r()>>38);return a*a+uint64_t(int(r()%3)-1);}():(uint64_t(1)<<52)-1-(r()%1000);
+        CHECK(sphereIsqrtU128({0,v})==isqrtReference({0,v}));
+    }
+    for(uint64_t v:{uint64_t(0),uint64_t(1),uint64_t(2),uint64_t(3),uint64_t(4),(uint64_t(1)<<52)-1,uint64_t(1)<<52,~uint64_t(0)})
+        CHECK(sphereIsqrtU128({0,v})==isqrtReference({0,v}));
+}
+
 static void testGeodesic(int n,int queries){
     GeodesicSphere g(n);
     CHECK(g.cellCount()==10*n*n+2);
@@ -53,8 +82,7 @@ static void testGeodesic(int n,int queries){
         for(int c=0;c<g.cellCount();++c){const auto p=g.cellCentre(c);const int64_t s=p[0]*rd[0]+p[1]*rd[1]+p[2]*rd[2];if(s>bd){bd=s;best=c;}}
         CHECK(g.cellFromDir(d)==best);
     }
-    const SphereSteps steps=bakeSphereSteps(g);
-    CHECK(steps.first.size()==size_t(g.cellCount())+1&&steps.to.size()==steps.first.back());
+    checkSteps(g);
 }
 
 static void testCube(int faceSize){
@@ -70,11 +98,13 @@ static void testCube(int faceSize){
     }
     const double frac=double(area/4294967296.0L/(4*M_PI));
     CHECK(frac<=1.0001);if(faceSize>=8)CHECK(frac>0.99);
+    if(faceSize<=16)checkSteps(t);
     std::mt19937 r{uint32_t(faceSize)};
     for(int q=0;q<2000;++q){const Vec3 d=randomVec(r,q,t);if(d.x.raw|d.y.raw|d.z.raw)CHECK(t.cellFromDir(d)==cs.cellFromDir(d));}
 }
 
 int main(){
+    testIsqrt();
     for(int n:{1,2,3,4,5,8,13,16,40})testGeodesic(n,n>=40?3000:8000);
     for(int f:{1,2,4,16})testCube(f);
     if(failures){std::fprintf(stderr,"%d failures\n",failures);return 1;}
