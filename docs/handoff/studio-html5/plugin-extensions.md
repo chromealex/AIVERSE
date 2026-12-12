@@ -173,3 +173,47 @@ a restart.
 
 Tests: `npm run test:dock` (`tests/pluginSandbox.test.mjs`: permission table, RPC checks, plain menu fields, handles,
 window-frame limits), loader test (sandboxed runtime entries, accepted permissions), manager test (unknown permissions).
+
+## Slots and parts in built-in windows (P4)
+
+Built-in windows now have named places that plugins extend. The catalogue is `apps/studio-web/src/studioSurfaces.ts`;
+its ids and props are plugin API (renaming one is a breaking change), and a test checks that each one is placed.
+Props are plain data, so trusted and sandboxed plugins see the same values.
+
+| Slot | Where | Props | Sandboxed frame |
+| --- | --- | --- | --- |
+| `inspector.header` | under the entity name | `{entityId, kind, name, components}` | yes |
+| `inspector.sections` | after the component cards | same | yes |
+| `hierarchy.toolbar` | after Create entity | `{projectPath, selectedIds}` | no |
+| `hierarchy.row` | each row, before the flags | `{entityId, name, kind}` | no |
+| `assets.toolbar` | before Reload | `{projectPath, folder}` | no |
+| `scene.toolbar` | after Scene actions | `{projectPath, selectedId}` | no |
+| `statusbar.left` / `statusbar.right` | status bar | `{projectPath, selectedId, playing}` | yes |
+
+Parts are built-in content a plugin may wrap, replace or hide (`overridePart` in `contributions.ts`, rendered by
+`<StudioPart>` in `components/ExtensionSlot.tsx`): `window.<kind>` (any whole built-in window, props `{panel,
+projectPath}`), `inspector.component` (`{entityId, component, title}`), `inspector.addComponent`, `hierarchy.toolbar`,
+`statusbar`. Rules: one override sets exactly one of `hidden`, `replace`, `wrap`; any `hidden` hides the part; the last
+registered `replace` wins and receives the original content; wraps compose with lower `order` inside. Each replace
+and wrap runs inside an error boundary that falls back to the content it changed. `window.plugin_manager` is
+protected so the user can always reach Plugin Manager.
+
+```js
+export function activate(studio) {              // trusted
+  const h = studio.React.createElement;
+  studio.slots.add('inspector.sections', { id: 'notes', render: p => h(studio.ui.StudioSection, { title: 'Notes' }, p.name) });
+  studio.parts.wrap('inspector.component', 'badge', (p, inner) => h('div', { 'data-component': p.component }, inner));
+  studio.parts.replace('window.console', 'console', (p, original) => h('div', null, 'My console', original));
+  studio.parts.hide('inspector.addComponent');
+}
+```
+
+Sandboxed plugins (from `activate` only): `studio.slots.add(slot, {id, order, height})` in slots marked "yes" above
+(height 16–480 px, default 32) and `studio.parts.hide(part)`. Each slot place opens one frame that calls the module's
+`mountSlot(slot, element, studio, props)`; new props arrive through `studio.slot.onProps(listener)`. A slot frame has
+the same invoke permissions as the plugin and cannot add contributions. Sandboxed plugins cannot wrap or replace
+parts (that needs Studio's React).
+
+Tests: `npm run test:dock` (`tests/contributions.test.mjs`: part plan order, replace/hide rules, protected and unknown
+parts, every catalogued id placed; `tests/pluginSandbox.test.mjs`: slot RPC limits, height bounds, part hide, slot
+frames add nothing, plain props).
