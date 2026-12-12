@@ -130,3 +130,20 @@ the SpectraFX static SDF baker and the `bakeSdf` graph action).
 For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
 `JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
 results, so it was not done.
+
+## Flat vision
+
+`engine/game/GpuVision.h` (`GpuVisionFlat`), twin of the flat-map vision test (docs/terrain.md "Vision").
+
+- Input: per cell the occlusion height, ground height (int64, 1/64 units) and cliff level (`gpuVisionPackCells`);
+  per viewer its cell, sight radius, eye height and mode (`VisionFlatViewer`, `gpuVisionPackViewers`).
+- Output: one flag per cell of each viewer's (2r+1)^2 sight box, in the order the reference visits them. Replaying the
+  flags viewer by viewer gives the reference's `see()` calls, so `vision` and the ordered `visibleCells` come out the
+  same.
+- Bit-identical: the same ellipse test, the same sample cells (C++ truncating division written out, since GLSL leaves
+  negative integer division to the driver), and every height product in int64 on `uvec2`. Mode 1 is the cliff-level rule
+  (target level not above the eye level).
+- CPU reference: `visionFlatViewerCells` / `visionFlatLineOfSight` in `engine/game/VisionLos.h`. The march was moved there
+  unchanged from `Vision.cpp`, which now calls it from both `visionFlatRef` and the fast path's large-radius fallback.
+- Limits: r <= 4096, map side <= 32768. A line-of-sight eye must be on the map, as in the reference.
+- Planet vision (`visionSphereRef`) has no twin yet: its cube-sphere cell walk belongs to SPATIUM's `CubeSphere`.
