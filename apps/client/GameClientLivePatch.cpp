@@ -1013,6 +1013,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 }
 #endif
 
+#if !defined(NDEBUG)   // declared with the other MARKUP hooks (GameClient.h)
 std::string GameClient::livePatchLogicContext() const {
     if(!sim_)return {};
     auto* core=dynamic_cast<game::GameCore*>(&sim_->module());
@@ -1040,5 +1041,6 @@ std::string GameClient::livePatchLogicContext() const {
     }
     return out+"\n";
 }
+#endif
 
 } // namespace aiverse::client
