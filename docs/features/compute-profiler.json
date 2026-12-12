@@ -5,12 +5,15 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/compute-profiler-c0.md",
+    "docs/agent-handoffs/compute-profiler-c1.md",
     "docs/agent-handoffs/compute-profiler-initial.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
     "docs/features/compute-profiler.json",
+    "engine/compute/ComputeProfile.h",
     "engine/compute/ComputeTwinCatalog.h",
+    "tests/compute/compute_profile_test.cpp",
     "tools/compute/check_twin_catalog.py",
     "tools/compute/gpu_support_headers.json"
   ],
@@ -23,8 +26,9 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 ComputeScope, C2 TwinBench, C3 Studio/MCP/skill, C4 live call sites, C5 load-adaptive ComputePolicy (Auto/CPU/GPU) pending.",
+      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 done: engine/compute/ComputeProfile.h (ComputeProfiler capture window, ComputeScope, GpuComputeScope over gfx::GpuScopeTimingRouter). C2 TwinBench, C3 Studio/MCP/skill, C4 live call sites, C5 load-adaptive ComputePolicy (Auto/CPU/GPU) pending.",
       "evidence": [
+        "engine/compute/ComputeProfile.h",
         "engine/compute/ComputeTwinCatalog.h",
         "tools/compute/check_twin_catalog.py"
       ]
@@ -38,8 +42,11 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "computeTwins/findComputeTwin/computeTwinIndex/TwinInfo; ComputeProfiler (start/stop/endFrame/resolveGpu/frames/totals), ComputeScope, GpuComputeScope<DeviceLike>. Policy API in C5.",
+      "evidence": [
+        "engine/compute/ComputeProfile.h",
+        "engine/compute/ComputeTwinCatalog.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -100,8 +107,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "CTest compute_twin_catalog and compute_profile (Linux x64 GCC, also under -fsanitize=thread) PASS on C1; GPU-backed runs in C2.",
+      "evidence": [
+        "tests/compute/compute_profile_test.cpp",
+        "tools/compute/check_twin_catalog.py"
+      ]
     },
     "handoff": {
       "status": "not_run",

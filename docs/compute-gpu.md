@@ -50,6 +50,29 @@ render pipeline, resource lifetime), when a row names a missing header, or when 
 file the catalog does not name. A new twin therefore adds one catalog row next to its fixture.
 `check_twin_catalog.py --json` prints the parsed table for tools.
 
+## Compute profiler
+
+`engine/compute/ComputeProfile.h` records, for a bounded capture window, which path every catalogued algorithm took
+(CPU reference or GPU twin) and what it cost. A host (game runtime, tool, bench) owns a `ComputeProfiler` and passes
+a pointer to its call sites; a null or idle profiler makes every scope a no-op without allocation.
+
+```cpp
+ComputeProfiler profiler;                       // owned by the host, not a global
+profiler.start(120);                            // capture 120 frames (1..600)
+static constexpr int kOrca = computeTwinIndex("nav.orca");
+{ ComputeScope s(&profiler, kOrca, ComputePath::Cpu); orcaStep(...); }
+{ GpuComputeScope g(&profiler, kOrca, device);    // host time + GPU timestamp scope, inside a GPU frame
+  g.transfer(uploadBytes, readbackBytes); gpuOrca.dispatch(device, ...); }
+profiler.endFrame(device, frameIndex, cpuFrameMs, gpuFrameMs);   // once per frame/tick
+for (const ComputeFrame& f : profiler.frames()) { /* f.twins[i]: cpuCalls, cpuNs, gpuCalls, gpuNs, bytes */ }
+```
+
+- CPU counters are relaxed atomics per catalog row, so worker threads are counted without locks.
+- GPU time comes from the device's own `gfx::GpuScopeTimingRouter` (Vulkan, GL/GLES, Metal timestamp scopes). It
+  arrives a few frames late and is written into the frame that issued it. A nested scope, which backends reject, is
+  counted as `gpuUntimed` instead of failing; `gpuHostNs` is the CPU time spent encoding the GPU path.
+- Profiles never enter ECS or simulation state. Test: CTest `compute_profile` (device double, no GPU).
+
 ## Integer noise
 
 `libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
