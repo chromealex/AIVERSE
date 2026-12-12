@@ -1543,8 +1543,8 @@ TEST(lighting_quality_governor_no_gain_and_recovery_hysteresis) {
             run(noisy,1.5,constant(45));
             run(noisy,200,quantized(seed+10,22.2,33.3));
             CHECK(noisy.stepsDown()==3 && noisy.netStepsDown()==0); // held: noise and one bad window are no change
-            // the same phone under the minimum after the restore (mean ~39 ms): steps down again within 8 s
-            run(noisy,8,quantized(seed,33.3,44.4));
+            // the same phone under the minimum after the restore (mean ~39 ms): steps down again within 8 s (+ a frame)
+            run(noisy,9,quantized(seed,33.3,44.4));
             CHECK(noisy.stepsDown()==4);
         }
     // a real gain at the floor (20 % faster) keeps the steps on the same noisy phone
@@ -1553,6 +1553,14 @@ TEST(lighting_quality_governor_no_gain_and_recovery_hysteresis) {
     run(gain,3,constant(16.5));
     run(gain,300,quantized(7,22.2,33.3,0.2));
     CHECK(gain.stepsDown()==3 && gain.netStepsDown()==3);
+    // and a 15 % gain after an abrupt load onset, where the slow run's first window is half light frames
+    for (double warm : {4.9, 6.9}) {
+        QualityGovernor onset;
+        onset.reset(2,2,1);
+        run(onset,warm,constant(12));
+        run(onset,200,[](const QualityGovernor& g) { return g.netStepsDown()==3 ? 27*0.85 : 27.0; });
+        CHECK(onset.stepsDown()==3 && onset.netStepsDown()==3);
+    }
     // a sustained workload change (18 % lighter, minimum still met) ends the hold after three windows
     QualityGovernor lighter;
     lighter.reset(2,2,1);

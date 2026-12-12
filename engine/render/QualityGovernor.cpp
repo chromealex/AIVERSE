@@ -178,8 +178,11 @@ bool QualityGovernor::update(double dt) {
                          windowMeanMs_ > absoluteMs_ * 1.4f;
     if (relativeHoldMs_ == 0 &&
         (slowWindows_ >= 2 || (farOver && slowWindows_ >= 1)) && stepDown(windowMeanMs_)) {
-        if (depth == 0) {   // the mean of the slow run's last windows, not the one window that tipped it
-            const int n = std::min(slowWindows_, kSustainedWindows);
+        if (depth == 0) {
+            // the mean of the slow run's last windows (after a held restore its sustained windows), not only the one
+            // that tipped it; never the run's first window, which can straddle the load's onset
+            static_assert(sizeof(slowRunMs_) / sizeof(slowRunMs_[0]) == kSustainedWindows);
+            const int n = std::min(slowWindows_ - 1, kSustainedWindows);
             float sum = 0;
             for (int i = 0; i < n; ++i) sum += slowRunMs_[(slowWindows_ - i) % kSustainedWindows];
             ladderBaselineMs_ = n > 0 ? sum / float(n) : windowMeanMs_;
