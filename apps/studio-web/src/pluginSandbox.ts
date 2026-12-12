@@ -13,7 +13,8 @@ import { knownSlot } from './studioSurfaces.ts';
  *   export function mount(window, element, studio)  // one visible frame per open plugin window
  *   export function mountSlot(slot, element, studio, props)  // one frame per slot place (P4)
  * `studio` in the frame: apiVersion, plugin, locale(), invoke(method, params), menus.add/override (background),
- * windows.register(id), slots.add(slot, {id, order, height}) and parts.hide(part) (background),
+ * windows.register(id), slots.add(slot, {id, order, height}), parts.hide(part) and ops.register(name, handler)
+ * (background; handler(args) answers a declared JS operation, P5),
  * slot.onProps(listener) (slot frames), storage.get/set/remove, log. Calls return promises.
  */
 export const SANDBOX_ATTR = 'allow-scripts';
@@ -21,7 +22,7 @@ export const SANDBOX_ATTR = 'allow-scripts';
 /** The frame document: receives the module once, then runs it. Kept self-contained (no Studio code inside). */
 export const FRAME_BOOTSTRAP = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:#dfe6f3;background:transparent}</style></head><body><script type="module">
 let token = null, seq = 0;
-const pending = new Map(), commands = new Map(), propsListeners = new Set();
+const pending = new Map(), commands = new Map(), propsListeners = new Set(), opHandlers = new Map();
 const send = message => parent.postMessage(Object.assign({ token }, message), '*');
 const call = (op, args) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); send({ type: 'aiverse-plugin-rpc', id, op, args }); });
 const handle = promise => ({ dispose() { promise.then(h => call('dispose', { handle: h })).catch(() => {}); } });
@@ -44,6 +45,7 @@ addEventListener('message', async event => {
       windows: Object.freeze({ register: window => handle(call('window.register', { window })) }),
       slots: Object.freeze({ add: (slot, content) => handle(call('slot.add', { slot, content: content ?? {} })) }),
       parts: Object.freeze({ hide: part => handle(call('part.hide', { part })) }),
+      ops: Object.freeze({ register(name, fn) { opHandlers.set(name, fn); return handle(call('op.register', { name })); } }),
       slot: Object.freeze({ onProps: listener => { propsListeners.add(listener); return { dispose: () => propsListeners.delete(listener) }; } }),
       storage: Object.freeze({ get: key => call('storage.get', { key }), set: (key, value) => call('storage.set', { key, value: String(value) }), remove: key => call('storage.remove', { key }) }),
       log: Object.freeze({ info: (...a) => console.info('[' + m.plugin.id + ']', ...a), warn: (...a) => console.warn('[' + m.plugin.id + ']', ...a), error: (...a) => console.error('[' + m.plugin.id + ']', ...a) }),
@@ -70,6 +72,15 @@ addEventListener('message', async event => {
   if (m.type === 'aiverse-plugin-reply') {
     const p = pending.get(m.id); if (!p) return; pending.delete(m.id);
     if ('error' in m) p.reject(new Error(m.error)); else p.resolve(m.result);
+  } else if (m.type === 'aiverse-plugin-op') {
+    let outcome;
+    try {
+      const fn = opHandlers.get(m.name);
+      if (!fn) throw new Error('No handler for ' + m.name);
+      const result = await fn(m.args || {});
+      outcome = { call: m.call, result: result === undefined ? null : result };
+    } catch (e) { outcome = { call: m.call, error: e && e.message ? e.message : String(e) }; }
+    call('op.result', outcome).catch(() => {});
   } else if (m.type === 'aiverse-plugin-props') {
     for (const listener of [...propsListeners]) { try { listener(m.props); } catch (e) { console.error(e); } }
   } else if (m.type === 'aiverse-plugin-command') {
@@ -90,6 +101,8 @@ export interface SandboxContext {
   /** Puts a frame of this plugin into a built-in slot that allows frames (studioSurfaces.ts). */
   addSlot(slot: string, content: { id: string; order: number; height: number }): Disposable;
   hidePart(part: string): Disposable;
+  /** Registers a declared JS operation whose calls run in this frame (`run` sends them there). */
+  registerOp(name: string, run: (args: unknown) => Promise<unknown>): Disposable;
   storage: { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void };
   /** Sends a message into the frame. */
   post(message: Record<string, unknown>): void;
@@ -111,6 +124,13 @@ export function createSandboxRpc(ctx: SandboxContext) {
   const handles = new Map<number, Disposable>();
   let next = 0;
   const keep = (d: Disposable) => { handles.set(++next, d); return next; };
+  const opCalls = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  let nextCall = 0;
+  const runInFrame = (name: string) => (args: unknown) => new Promise<unknown>((resolve, reject) => {
+    const id = ++nextCall;
+    opCalls.set(id, { resolve, reject });
+    ctx.post({ type: 'aiverse-plugin-op', call: id, name, args: args ?? {} });
+  });
   const background = () => { if (ctx.mode !== 'background') throw new Error('Only activate(studio) may add menus, windows, slots and part changes.'); };
 
   async function run(op: string, args: Record<string, unknown>): Promise<unknown> {
@@ -140,6 +160,14 @@ export function createSandboxRpc(ctx: SandboxContext) {
           height: Number.isFinite(height) ? Math.min(SLOT_MAX_HEIGHT, Math.max(SLOT_MIN_HEIGHT, height)) : SLOT_HEIGHT }));
       }
       case 'part.hide': background(); return keep(ctx.hidePart(String(args.part ?? '')));
+      case 'op.register': { background(); const name = String(args.name ?? ''); return keep(ctx.registerOp(name, runInFrame(name))); }
+      case 'op.result': {
+        const pendingCall = opCalls.get(Number(args.call));
+        if (!pendingCall) return null;
+        opCalls.delete(Number(args.call));
+        if ('error' in args) pendingCall.reject(new Error(String(args.error))); else pendingCall.resolve(args.result);
+        return null;
+      }
       case 'dispose': { const h = handles.get(Number(args.handle)); handles.delete(Number(args.handle)); h?.dispose(); return null; }
       case 'storage.get': return ctx.storage.get(String(args.key ?? ''));
       case 'storage.set': ctx.storage.set(String(args.key ?? ''), String(args.value ?? '')); return null;
@@ -160,7 +188,12 @@ export function createSandboxRpc(ctx: SandboxContext) {
       }
     },
     /** Removes everything the frame added. */
-    dispose() { for (const h of handles.values()) h.dispose(); handles.clear(); },
+    dispose() {
+      for (const h of handles.values()) h.dispose();
+      handles.clear();
+      for (const c of opCalls.values()) c.reject(new Error('The plugin stopped'));
+      opCalls.clear();
+    },
   };
 }
 

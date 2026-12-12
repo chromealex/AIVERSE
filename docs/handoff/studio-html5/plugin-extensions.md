@@ -250,3 +250,40 @@ replaces the shipped trust file for hosts and tests.
 
 Tests: `tools/pkg/test_aiverse_signing.py` (RFC 8032 vectors), `tests/studio_plugin_manager.py` (unsigned, invalid,
 changed and signed catalogs; full-access refusal; author key verification; key file permissions).
+
+## JS operations of UI plugins (P5a)
+
+A UI plugin (trusted or sandboxed) may declare operations it implements in JS; agents call them as MCP tools while
+the plugin runs in Studio.
+
+```json
+"contributes": {"ops": [{"name": "simulation_sdk_run", "description": "Run a simulation", "schema": {"type": "object"}}]}
+```
+
+Names are lower-case, at most 64 characters and start with the plugin id with `-` as `_` plus `_` (the rule native
+plugin operations already follow); at most 32 per plugin; `schema` defaults to `{"type":"object"}`. The manager and
+the native loader refuse anything else (the plugin shows "Invalid plugin operation").
+
+```js
+export function activate(studio) {           // trusted; a sandboxed activate uses the same call
+  studio.ops.register('simulation_sdk_run', async args => ({ steps: args.steps ?? 1 }));
+}
+```
+
+- Every Workspace (Studio, aiversemcp) registers the declared names at start as `studioLinkOnly` tools, so they are
+  in `tools/list`; outside a linked Studio a call returns "runs in the <plugin> plugin inside Studio".
+- Through the Studio agent link (`StudioSession::pollAgentLink`) a call becomes a ticket (`StudioPluginOpCalls.h`,
+  at most 16 pending, 60 s deadline). The host sends `plugin.op` {ticket, plugin, op, args} to every Studio page;
+  a page whose runtime has that plugin's handler claims it (`studio.pluginOpClaim`, first claim wins), runs it
+  (55 s limit, `pluginOps.ts`) and answers with `studio.pluginOpReply` {ticket, result | error}. Results must be JSON.
+- `studio.op` for such a name from a Studio page (another plugin, or the plugin itself) runs locally without the
+  native round trip. Sandboxed handlers run in the plugin's background frame, and their own `invoke` calls keep the
+  plugin's permissions; registering is allowed only from `activate`.
+- A plugin installed or enabled after Studio or aiversemcp started becomes callable at once through Studio, but appears
+  in `tools/list` after a restart of the MCP server.
+- `studio_plugin_runtime` (MCP) lists the runtime view: ready/reason, trust, accepted permissions and declared ops.
+
+Tests: loader test (declared ops in the runtime, prefix rule, lookup by name), `tests/studio_plugins/op_calls_test.cpp`
+(CTest `studio_plugin_op_calls`: tickets, single claim, replies, expiry, dropped clients), `tests/pluginOps.test.mjs`
+(declared names, timeout, claim/answer flow), `tests/pluginSandbox.test.mjs` (frame-run operations), manager test
+(invalid declarations).

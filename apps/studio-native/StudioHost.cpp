@@ -687,6 +687,8 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
         if (reveal) sendEventPayload("ui.showPanel", Json::parse(R"({"panel":"overlays"})"));
     });
     session_->setSceneViewAgentProvider([this](const std::string& name,const Json& args){return sceneViewAgentRequest(name,args);});
+    // JS plugin operations called by an agent: every Studio page hears it, the first to claim runs it (P5).
+    session_->setPluginOpForwarder([this](const Json& call){sendEventPayload("plugin.op",call);});
     session_->setPreviewAgentProvider([this](uint64_t connection,const Json& args){return runPreviewAgent(connection,args);},
         [this](uint64_t connection){closePreviewOwner(previewAgentOwner(connection));});
     session_->setMaterialSlotProvider([this](const std::string& asset) {
@@ -891,6 +893,7 @@ void StudioHost::shutdown() {
     cancelSpectraCapture();
     if(session_) {
         session_->setPreviewAgentProvider({},{});
+        session_->setPluginOpForwarder({});
         editor::registerLightBakeRuntimeOps(session_->workspace());
         session_->workspace().setSpectraPreviewHandler({});
         editor::registerStudioPlayTools(session_->workspace());

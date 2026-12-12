@@ -276,7 +276,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # A sandboxed plugin cannot ship native code; entries must be listed files.
     publish_plugin("bad-native", "1.0.0", trust="sandboxed", native=True)
     fails("install", "bad-native", text="trust: trusted")
-    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"permissions": ["fs.write"]}, {"permissions": ["ops:*"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
+    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"permissions": ["fs.write"]}, {"permissions": ["ops:*"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"},
+                {"contributes": {"ops": [{"name": "studio_save", "description": "not mine"}]}},
+                {"contributes": {"ops": [{"name": "x_run"}]}}, {"contributes": {"ops": [{"name": "x_run", "description": "a"}] * 2}},
+                {"contributes": {"ops": "x_run"}}):
         info = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
                     entry={"ui": "main.js"}, files={"main.js": "0" * 64})
         info.update(bad)
@@ -286,6 +289,10 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError:
             pass
     assert not (home / "bad-native").exists()
+    good = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
+                entry={"ui": "main.js"}, files={"main.js": "0" * 64},
+                contributes={"ops": [{"name": "x_run", "description": "Run", "schema": {"type": "object"}}]})
+    assert m.plugin_files(good) == {"main.js": "0" * 64}
 
     # Signed catalog (P6): catalog keys enforce a signed index for full-access packages; author keys decide verified.
     import sign as signer

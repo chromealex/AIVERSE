@@ -328,7 +328,32 @@ const Package* packageForOp(const std::string& op) {
 // A trusted aiverse-studio-plugin-1 package with entry.ui runs its module in Studio's page through activate(studio).
 // Unlike native modules it is read from disk on every request, so installing, updating, enabling or disabling one
 // takes effect without a restart. Its native module, if any, still loads at start.
-struct UiPlugin { std::string id,version,title,reason,trust; bool native=false; Json info; std::vector<std::string> permissions; };
+struct UiPlugin { std::string id,version,title,reason,trust; bool native=false; Json info; std::vector<std::string> permissions; Json ops=Json::array(); };
+// Operations a UI plugin implements in JS (contributes.ops): {name, description, schema}, names under the plugin's
+// own prefix (id with '-' as '_'). They run in the plugin's Studio page; the agent link routes calls there (P5).
+Json uiOperations(const std::string& id, const Json& info) {
+    auto out=Json::array();
+    const auto& list=info["contributes"]["ops"];
+    if (list.isNull()) return out;
+    if (!list.isArray() || list.size()>32) throw std::runtime_error("Invalid plugin operations");
+    std::string prefix=id;
+    std::replace(prefix.begin(),prefix.end(),'-','_');
+    std::set<std::string> seen;
+    for (const auto& op:list.items()) {
+        const auto name=op.getStr("name");
+        const auto& schema=op["schema"];
+        if (!op.isObject() || !opName(name) || name.rfind(prefix+"_",0)!=0 || !seen.insert(name).second ||
+            !op["description"].isString() || op.getStr("description").size()>1024 || !(schema.isNull() || schema.isObject()))
+            throw std::runtime_error("Invalid plugin operation: "+name);
+        auto item=Json::object();
+        item.set("name",Json::string(name));
+        item.set("description",Json::string(op.getStr("description")));
+        if (schema.isObject()) item.set("schema",schema);
+        else { auto any=Json::object(); any.set("type",Json::string("object")); item.set("schema",std::move(any)); }
+        out.push(std::move(item));
+    }
+    return out;
+}
 // Permissions the user accepted at installation (state.json) that the package still declares.
 std::vector<std::string> acceptedPermissions(const fs::path& root, const std::string& id, const Json& info) {
     std::set<std::string> declared;
@@ -392,6 +417,7 @@ std::vector<UiPlugin> uiPlugins() {
             if (u.native && u.trust!="trusted") u.reason="A native module needs trust: trusted";
             if (disabled.count(id)) continue;  // a disabled plugin is not listed at all
             if (safeMode()) u.reason="Safe mode: plugins are off for this session.";
+            if (u.reason.empty()) u.ops=uiOperations(id,u.info);
             for (const auto& [req,range]:requirements(u.info)) {
                 if (!u.reason.empty()) break;
                 if (!fs::is_directory(root/req)) u.reason="Install "+req+" first.";
@@ -438,7 +464,36 @@ Json studioPluginExtension(const std::string& panel) {
         }
     return {};
 }
+// Names registered by registerStudioPlugins for JS plugin operations.
+std::set<std::string>& uiOpNames() { static std::set<std::string> names; return names; }
+bool studioPluginUiOpRegistered(const std::string& name) { return uiOpNames().count(name)>0; }
+std::string studioPluginUiOp(const std::string& name) {
+    if (!opName(name)) return {};
+    for (const auto& u:uiPlugins()) {
+        if (!u.reason.empty()) continue;
+        for (const auto& op:u.ops.items()) if (op.getStr("name")==name) return u.id;
+    }
+    return {};
+}
 void registerStudioPlugins(Workspace& ws) {
+    // JS operations of UI plugins: listed for MCP, answered only through the Studio agent link while the plugin runs.
+    for (const auto& u:uiPlugins()) {
+        if (!u.reason.empty()) continue;
+        for (const auto& op:u.ops.items()) {
+            const auto name=op.getStr("name");
+            if (std::any_of(ws.ops().begin(),ws.ops().end(),[&](const auto& o){return o.name==name;})) {
+                std::cerr<<"Studio plugin "<<u.id<<": operation "<<name<<" already exists\n";
+                continue;
+            }
+            const auto title=u.title;
+            uiOpNames().insert(name);
+            ws.registerOp({name,op.getStr("description"),op["schema"],[name,title](const Json&)->Json{
+                auto e=Json::object();
+                e.set("error",Json::string(name+" runs in the "+title+" plugin inside Studio: open Studio with the plugin enabled."));
+                return e;
+            },false,true});
+        }
+    }
     for (const auto& package:packages()) {
         if (!package.invoke) continue;
         for (const auto& op:package.operations.items()) {
@@ -664,6 +719,9 @@ Json studioPluginRuntime() {
         auto permissions=Json::array();
         for (const auto& p:u.permissions) permissions.push(Json::string(p));
         item.set("permissions",std::move(permissions));
+        auto ops=Json::array();
+        for (const auto& op:u.ops.items()) ops.push(Json::string(op.getStr("name")));
+        item.set("ops",std::move(ops));
         list.push(std::move(item));
     }
     out.set("plugins",std::move(list));

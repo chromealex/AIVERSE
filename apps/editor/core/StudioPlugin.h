@@ -26,9 +26,16 @@ bool dependentStudioOp(const std::string&);
 Json dependentStudioPanel(const std::string&);
 // {script, style} of a loaded plugin that extends a built-in tool panel (modeling, simulation_profiler), or null.
 Json studioPluginExtension(const std::string& panel);
+// Registers native plugin operations and, as studioLinkOnly entries, the JS operations UI plugins declare in
+// contributes.ops (an agent call of one reaches the plugin's Studio page through the agent link; anywhere else it
+// returns an error).
 void registerStudioPlugins(Workspace&);
+// The id of the ready UI plugin that declares JS operation `name`, read from disk; empty when none does.
+std::string studioPluginUiOp(const std::string& name);
+// True when registerStudioPlugins registered `name` as a JS plugin operation.
+bool studioPluginUiOpRegistered(const std::string& name);
 // UI plugins for the page's plugin runtime, read from disk on every call so changes apply without a restart:
-// {safeMode, plugins:[{id, version, title, ready, reason, native, trust, permissions}]}. Trusted plugins run in the
+// {safeMode, plugins:[{id, version, title, ready, reason, native, trust, permissions, ops}]} (ops: JS operation names). Trusted plugins run in the
 // page (P2), sandboxed ones in an isolated frame with the permissions accepted at installation (P3).
 // Disabled plugins are left out.
 // AIVERSE_STUDIO_SAFE_MODE=1 turns every plugin off for the session (safeMode true, none ready, no native loading).

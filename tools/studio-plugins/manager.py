@@ -65,6 +65,7 @@ ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
 FILE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
 WINDOW_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
+OP_RE = re.compile(r"[a-z0-9_]{1,64}")
 MANIFEST_LIMIT = 64 << 10
 PANEL_LIMIT = 64 << 20
 NATIVE_LIMIT = 256 << 20
@@ -279,7 +280,26 @@ def plugin_files(info):
             raise ValueError("Plugin entry is not in the file list")
     if native and info["trust"] != "trusted":
         raise ValueError("A native module needs trust: trusted")
+    check_ui_ops(info, entry)
     return files
+
+
+def check_ui_ops(info, entry):
+    """contributes.ops: JS operations of a UI plugin, named under its own prefix (the native loader's rule)."""
+    ops = (info.get("contributes") or {}).get("ops")
+    if ops is None:
+        return
+    prefix = str(info.get("id", "")).replace("-", "_") + "_"
+    if not isinstance(ops, list) or len(ops) > 32 or (ops and not entry.get("ui")):
+        raise ValueError("Invalid plugin operations")
+    seen = set()
+    for op in ops:
+        name = op.get("name") if isinstance(op, dict) else None
+        if (not isinstance(name, str) or not OP_RE.fullmatch(name) or not name.startswith(prefix) or name in seen
+                or not isinstance(op.get("description"), str) or len(op["description"]) > 1024
+                or not isinstance(op.get("schema", {}), dict)):
+            raise ValueError("Invalid plugin operation: " + str(name))
+        seen.add(name)
 
 
 def executables(info):

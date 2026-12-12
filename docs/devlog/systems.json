@@ -5741,6 +5741,15 @@
           "date": "2026-12-12"
         },
         {
+          "id": "studio-plugin-ops",
+          "status": "done",
+          "title": "Операции MCP из плагинов Studio",
+          "titleEn": "MCP operations from Studio plugins",
+          "text": "Плагины объявляют операции, которые агент вызывает как инструменты MCP, пока плагин работает в Studio.",
+          "textEn": "Plugins declare operations that agents call as MCP tools while the plugin runs in Studio.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",

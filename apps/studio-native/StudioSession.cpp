@@ -1734,6 +1734,8 @@ bool StudioSession::pollAgentLink() {
     std::vector<int> dropped;
     auto messages=agentServer_.poll();
     reapPreviewClients();
+    for(const auto& late:pluginOps_.expire())
+        agentServer_.send(late.client,reply(late.id,error(late.name+": the "+late.plugin+" plugin did not answer in time")).dump(-1));
     for(auto& m:messages){
         if(std::find(dropped.begin(),dropped.end(),m.client)!=dropped.end())continue;
         Json msg;
@@ -1820,6 +1822,20 @@ bool StudioSession::pollAgentLink() {
                 result=sceneViewAgent_(name,args);
             }catch(const std::exception& e){result=error(e.what());}
             agentServer_.send(m.client,reply(id,result).dump(-1));continue;
+        }
+        // A JS plugin operation runs in the plugin's Studio page: forward it and answer when the page replies.
+        if(pluginOpForward_){
+            const auto known=std::find_if(ws_.ops().begin(),ws_.ops().end(),[&](const auto& o){return o.name==name;});
+            const auto plugin=(known==ws_.ops().end()||editor::studioPluginUiOpRegistered(name))?editor::studioPluginUiOp(name):std::string();
+            if(!plugin.empty()){
+                if(pluginOps_.full()){agentServer_.send(m.client,reply(id,error("Too many plugin operations are running; retry shortly")).dump(-1));continue;}
+                Json call=Json::object();
+                call.set("ticket",str(pluginOps_.begin(m.client,id,plugin,name)));
+                call.set("plugin",str(plugin));call.set("op",str(name));call.set("args",args);
+                agentLines_.push_back("→ "+name);
+                pluginOpForward_(call);
+                continue;
+            }
         }
         if(stroking_&&brush_.kind=="caverns"){
             agentServer_.send(m.client,reply(id,error("Finish the active Caverns stroke before MCP operations")).dump(-1));continue;
@@ -3216,8 +3232,28 @@ Json StudioSession::assetHistoryJson() const {
     out.set("canRedo",Json::fromBool(!stroking_&&assetHistory_.canRedo()));
     return out;
 }
+Json StudioSession::pluginOpRequest(const std::string& method,const Json& params){
+    const auto ticket=params.getStr("ticket");
+    Json out=Json::object();
+    if(method=="studio.pluginOpClaim"){out.set("granted",Json::fromBool(pluginOps_.claim(ticket)));return out;}
+    auto call=pluginOps_.finish(ticket);
+    if(!call)throw std::runtime_error("Unknown or unclaimed plugin operation");
+    Json answer=Json::object();answer.set("id",call->id);
+    if(params.has("error")){Json e=Json::object();e.set("error",str(params.getStr("error").substr(0,4096)));answer.set("result",std::move(e));}
+    else answer.set("result",params["result"]);
+    agentServer_.send(call->client,answer.dump(-1));
+    out.set("ok",Json::fromBool(true));
+    return out;
+}
 Json StudioSession::dispatch(const Json& request) {
     const std::string method=request.getStr("method");
+    if(method=="studio.pluginOpClaim"||method=="studio.pluginOpReply"){
+        // Plugin pages answer agent calls; never blocked by a Scene stroke (the call itself already ran outside it).
+        Json reply=Json::object();reply.set("id",request["id"]);
+        try{reply.set("result",pluginOpRequest(method,request["params"]));}
+        catch(const std::exception& e){reply.set("error",str(e.what()));}
+        return reply;
+    }
     const bool switching=method=="studio.openProject"||method=="studio.openMap"||method=="studio.newMap"||method=="studio.hubOpen"||method=="studio.hubCreate";
     if(switching){strokeCancel();brush_.fixedTile=-1;brush_.armed=false;brush_.pickHeight=false;brush_.regionBorders=false;agentHistoryUnsafe_=true;agentBatchFenced_=true;}
     if(stroking_){
