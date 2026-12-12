@@ -17,6 +17,8 @@ Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/mode
    game `modeling_live_packet` -> `livepatch_propose`; viewport `modeling_pick` (face under x,y of the preview, with
    a ready `extrude` selection) and `modeling_gizmo` (move/rotate/scale a node by a drag); checks `modeling_describe`;
    physics `modeling_collision` (Box3D bodies) and `modeling_fracture` (Voronoi pieces + bonds for FRACTURE).
+   Sculpt `modeling_sculpt` (push/pull/smooth/flatten/mask strokes with symmetry, one revision per stroke; see
+   "Sculpting" in the doc). Remesh low-poly nodes before sculpting; undo is `modeling_undo`.
 2. Rigs and motion: `rig_edit`, `rig_auto_weights`, `animation_generate`, `animation_edit`, `animation_sample`,
    `animation_bake`; graphs `animation_graph_set` / `animation_graph_validate`.
 3. Standalone: `aiverse_modeling <project-dir> [engine-dir]` reads JSON lines.

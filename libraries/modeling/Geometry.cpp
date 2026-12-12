@@ -1,4 +1,5 @@
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/SculptDocument.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -390,7 +391,7 @@ void modifier(Mesh &m, const Json &op) {
                 v.uv = {p.x, p.y};
             v.uv = {v.uv.x * scale, v.uv.y * scale};
         }
-    } else if (!meshOperation(m, op))
+    } else if (!meshOperation(m, op) && !sculptOperation(m, op))
         throw std::runtime_error("unknown modifier '" + kind + "'");
     budget(m);
     finiteMesh(m);

@@ -8,3 +8,5 @@
 .modeling-workbench__parts{display:flex;flex-wrap:wrap;gap:var(--au-space-2)}
 .modeling-workbench__log{margin:0;max-height:120px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:var(--au-font-sm)}
 .modeling-workbench textarea{width:100%;font-family:ui-monospace,Menlo,monospace}
+.modeling-workbench__stroke{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.modeling-workbench__stroke polyline{fill:none;stroke:var(--au-accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.85}

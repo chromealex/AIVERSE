@@ -1,17 +1,18 @@
 // Modeling workbench (modeling library stage M6): preview with face picking and drag gizmos, document parameters,
 // built-in parts and Lua model scripts. Every change goes through the same MCP operations agents use
-// (modeling_pick, modeling_gizmo, modeling_edit, modeling_script, modeling_preview), so revisions, undo and
+// (modeling_pick, modeling_gizmo, modeling_sculpt, modeling_edit, modeling_script, modeling_preview), so revisions, undo and
 // validation stay in the native host. Pointer input is resolved by InputFlow (studio.panelInput); the DOM only
 // forwards samples.
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioAlert,StudioButton,StudioField,StudioInput,StudioSection,StudioSelect,StudioTabs,StudioTextarea,createPanelInput,type PanelInputEvent} from '../ui';
 import './ModelingWorkbench.css';
+import ModelingSculptControls,{SCULPT_DEFAULTS,sculptMaskShown,sculptRequest,type SculptPoint,type SculptSettings} from './ModelingSculpt';
 
 type Json=Record<string,unknown>;
-type Tool='orbit'|'translate'|'rotate'|'scale';
+type Tool='orbit'|'translate'|'rotate'|'scale'|'sculpt';
 type Pick={node:string;triangle:number;normal:number[];select:Json};
-const TOOLS:ReadonlyArray<{id:Tool;label:string}>=[{id:'orbit',label:'Orbit'},{id:'translate',label:'Move'},{id:'rotate',label:'Rotate'},{id:'scale',label:'Scale'}];
+const TOOLS:ReadonlyArray<{id:Tool;label:string}>=[{id:'orbit',label:'Orbit'},{id:'translate',label:'Move'},{id:'rotate',label:'Rotate'},{id:'scale',label:'Scale'},{id:'sculpt',label:'Sculpt'}];
 const SCRIPT_EXAMPLE=`-- Lua model script: loops, math, parts, parameters
 local n = parameter("count", 6)
 material{id = "metal", preset = "steel"}
@@ -46,10 +47,14 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
   const [distance,setDistance]=useState(0.1);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [sculpt,setSculpt]=useState<SculptSettings>(SCULPT_DEFAULTS);
+  const [sculptNode,setSculptNode]=useState('');
+  const [stroke,setStroke]=useState<SculptPoint[]>([]);
+  const strokeRef=useRef<SculptPoint[]>([]);
   const surface=useRef<HTMLDivElement>(null);
   const drag=useRef({dx:0,dy:0});
-  const state=useRef({name,revision,view,tool,pick});
-  state.current={name,revision,view,tool,pick};
+  const state=useRef({name,revision,view,tool,pick,sculpt,sculptNode});
+  state.current={name,revision,view,tool,pick,sculpt,sculptNode};
 
   const load=useCallback(async(model:string)=>{
     if(!model){setDoc(null);setImage('');return;}
@@ -64,7 +69,7 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
     }).catch(e=>setError(String(e)));
     void op('modeling_catalog',{}).then(r=>setParts(Array.isArray(r.parts)?r.parts.filter(isObject):[])).catch(()=>{});
   },[projectPath]);
-  useEffect(()=>{setPick(null);void load(name).catch(e=>setError(String(e)));},[name,load]);
+  useEffect(()=>{setPick(null);setSculptNode('');void load(name).catch(e=>setError(String(e)));},[name,load]);
   // Preview of the current revision in the bind pose (clip ""), the pose modeling_pick and modeling_gizmo use.
   useEffect(()=>{
     if(!name||!revision)return;
@@ -95,7 +100,28 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
       onEvents:(events:PanelInputEvent[])=>{
         const {width,height}=element.getBoundingClientRect();
         const s=state.current;
+        const at=(e:PanelInputEvent):SculptPoint=>[Math.min(1,Math.max(0,e.x/Math.max(1,width))),Math.min(1,Math.max(0,e.y/Math.max(1,height))),e.amount??1];
+        // Sculpt: one stroke (or one click dab) = one modeling_sculpt call = one revision.
+        const sendStroke=(points:SculptPoint[])=>{
+          strokeRef.current=[];setStroke([]);
+          if(!points.length)return;
+          void run(async()=>{
+            const r=await op('modeling_sculpt',{name:s.name,expectedRevision:s.revision,yaw:s.view.yaw,pitch:s.view.pitch,
+              ...(s.sculptNode?{node:s.sculptNode}:{}),...sculptRequest(s.sculpt,points)});
+            if(typeof r.node==='string')setSculptNode(r.node);
+            return r;
+          });
+        };
         for(const e of events){
+          if(s.tool==='sculpt'){
+            if(e.kind==='select')sendStroke([at(e)]);
+            else if(e.kind==='dragStart'||e.kind==='drag'){
+              strokeRef.current=e.kind==='dragStart'?[at(e)]:[...strokeRef.current,at(e)];setStroke(strokeRef.current);
+            }else if(e.kind==='dragEnd')sendStroke([...strokeRef.current,at(e)]);
+            else if(e.kind==='dragCancel'||e.kind==='cancel'){strokeRef.current=[];setStroke([]);}
+            else if(e.kind==='undo'||e.kind==='redo')void run(()=>op(e.kind==='undo'?'modeling_undo':'modeling_redo',{name:s.name,expectedRevision:s.revision}));
+            continue;
+          }
           if(e.kind==='select'&&width>0&&height>0){
             void run(async()=>{
               const r=await op('modeling_pick',{name:s.name,yaw:s.view.yaw,pitch:s.view.pitch,
@@ -136,6 +162,23 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
     let k=1;while(nodes.some(n=>n.id===part+k))++k;
     void edit([{op:'put',collection:'nodes',id:part+k,value:{instance:{part}}}]);
   };
+  // Sculpt helpers: the trailing sculpt modifier's showMask flag and a remesh before sculpting (one revision each).
+  const nodeGeometry=(node:string)=>{const n=nodes.find(x=>x.id===node);return n&&isObject(n.geometry)?{n,g:n.geometry}:null;};
+  const setShowMask=(node:string,on:boolean)=>{
+    const found=nodeGeometry(node);if(!found)return;
+    const modifiers=Array.isArray(found.g.modifiers)?[...found.g.modifiers]:[];
+    const last=modifiers.length?modifiers[modifiers.length-1]:null;
+    if(!isObject(last)||last.kind!=='sculpt'){setError('Sculpt the node first: the mask view belongs to its sculpt modifier.');return;}
+    modifiers[modifiers.length-1]={...last,showMask:on};
+    void edit([{op:'put',collection:'nodes',id:node,value:{...found.n,geometry:{...found.g,modifiers}}}]);
+  };
+  const prepare=(node:string,resolution:number)=>{
+    const found=nodeGeometry(node);if(!found)return;
+    const modifiers=Array.isArray(found.g.modifiers)?[...found.g.modifiers]:[];
+    modifiers.push({kind:'remesh',resolution,dimension:96});
+    setSculptNode(node);
+    void edit([{op:'put',collection:'nodes',id:node,value:{...found.n,geometry:{...found.g,modifiers}}}]);
+  };
   const runScript=()=>run(async()=>{
     const r=await op('modeling_script',{name,expectedRevision:revision,source:script});
     setLog(Array.isArray(r.log)?r.log.map(String):[]);setPick(null);
@@ -157,8 +200,17 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
       <StudioTabs label="Preview tool" items={TOOLS} selected={tool} onChange={setTool}/>
       <div ref={surface} className="modeling-workbench__preview" aria-label="Model preview: select a face, drag to orbit or edit" aria-busy={busy}>
         {image?<img src={image} alt={'Preview of '+name} draggable={false}/>:<span>Rendering preview…</span>}
+        {stroke.length>0&&<svg className="modeling-workbench__stroke" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+          <polyline points={stroke.map(p=>p[0]+','+p[1]).join(' ')} vectorEffect="non-scaling-stroke"/>
+        </svg>}
       </div>
-      <p className="modeling-workbench__hint">{pick?`Selected ${pick.node} (triangle ${pick.triangle}). Drag with ${TOOLS.find(t=>t.id===tool)!.label} to edit it.`:'Select a face to pick its node; drag to orbit.'}</p>
+      {tool==='sculpt'&&<ModelingSculptControls settings={sculpt} onChange={setSculpt} node={sculptNode||pick?.node||''} busy={busy}
+        showMask={sculptMaskShown(nodes,sculptNode||pick?.node||'')}
+        onShowMask={on=>setShowMask(sculptNode||pick?.node||'',on)}
+        onMask={brush=>{const node=sculptNode||pick?.node||'';
+          void run(async()=>{const r=await op('modeling_sculpt',{name,expectedRevision:revision,node,stroke:{brush}});setSculptNode(node);return r;});}}
+        onPrepare={resolution=>prepare(sculptNode||pick?.node||'',resolution)}/>}
+      {tool!=='sculpt'&&<p className="modeling-workbench__hint">{pick?`Selected ${pick.node} (triangle ${pick.triangle}). Drag with ${TOOLS.find(t=>t.id===tool)!.label} to edit it.`:'Select a face to pick its node; drag to orbit.'}</p>}
       {pick&&picked&&isObject(picked.geometry)&&<div className="au-row">
         <StudioField label="Extrude distance" htmlFor="modeling-extrude">
           <StudioInput id="modeling-extrude" type="number" step={0.01} value={distance} onChange={e=>setDistance(Number(e.target.value))}/>
