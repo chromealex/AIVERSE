@@ -43,3 +43,10 @@ compute runner parity.
   COMPUTE GPU twins PASS, liqua fixed 564 particles x 40 substeps bit-identical (positions, velocities,
   temperatures, body impulses; 36 frozen lava); float max error x 7.9e-7, v 9.1e-5, T 6.8e-5. Metal / Android NOT RUN.
 - Next: F5 ECS host (components FluidVolume/Emitter/Drain/Body, systems, persistence, Box3D bridge, headless).
+
+## F5: ECS, persistence, Box3D bridge (stage commit b596939a)
+- engine/fluid/LiquaEcs.h, LiquaInstall.h, LiquaBox3D.h; tests/fluid/liqua_ecs_test.cpp, liqua_box3d_test.cpp; CMake.
+- Tests (Linux x86_64 GCC Release, build with AIVERSE_ENABLE_PHYSICS=ON): ctest -R liqua -> liqua_cpu, liqua_ecs,
+  liqua_box3d 3/3 passed. Save 21.8 KB mid-run, 20 ticks identical checksums after load. Float-mode syntax check of
+  LiquaEcs.h passed. Metal / Android NOT RUN.
+- Next: F6 rendering (screen-space liquid surface, spray via SpectraFX, NEREID hand-over), then F7 Studio/MCP/skill.
