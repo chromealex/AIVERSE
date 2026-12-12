@@ -1545,8 +1545,8 @@
           "status": "in-progress",
           "title": "Редактор персонажей как плагин Studio",
           "titleEn": "Human Creator as a Studio plugin",
-          "text": "Редактор персонажей ставится из каталога как доверенный плагин и заменяет встроенные окна; рантайм VIVID и MCP остаются в движке.",
-          "textEn": "Human Creator installs from the catalog as a trusted plugin and replaces the built-in windows; the VIVID runtime and MCP stay in the engine.",
+          "text": "Редактор персонажей ставится из каталога как доверенный плагин, а его окна живут только в репозитории плагина; рантайм VIVID, MCP и нативный фасад остаются в движке.",
+          "textEn": "Human Creator installs from the catalog as a trusted plugin, and its windows live only in the plugin repository; the VIVID runtime, MCP and the native facade stay in the engine.",
           "target": "4.1.0"
         }
       ],
@@ -5070,7 +5070,8 @@
         },
         {
           "id": "modeling-packages",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Моделирование: экспорт наборами в AIVERSE-PACKAGES",
           "titleEn": "Modeling: exporting sets to AIVERSE-PACKAGES",
@@ -5361,6 +5362,16 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {
+          "id": "ci-perf-regress",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Регрессии производительности и картинки в CI",
+          "titleEn": "Performance and image regressions in CI",
+          "text": "На каждый пуш в main собственный Mac снимает именованные позы прогулки из рецептов сцен и сравнивает время кадра и картинку с эталоном. Заметная просадка или изменение картинки валят проверку, эталон обновляется только явно.",
+          "textEn": "On every push to main the own Mac captures the named walk poses of scene recipes and compares frame time and the image with a baseline. A noticeable slowdown or image change fails the check; the baseline changes only on request."
+        },
         {
           "id": "ci-main-stable",
           "status": "in-progress",
