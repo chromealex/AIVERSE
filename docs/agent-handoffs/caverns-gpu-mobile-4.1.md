@@ -23,7 +23,11 @@ Tests (real, Linux):
 - `aiverse_compute_gpu_gles` llvmpipe (EGL_PLATFORM=surfaceless) PASS, whole runner 8.1 s.
 - `terraweave_caverns_mesh_test`, `terraweave_caverns_entrances_test` PASS; FNV hash of 14 CPU chunks equal before
   and after the CPU extraction. `check_twin_catalog.py` OK, `check_feature.py` 0 errors.
-NOT RUN: `compute_gpu_metal` (Mac; MSL never compiled here), Android A05s `compute_gpu_vulkan`.
+- Android A05s (Adreno 610), 13e3d6bd, via coordinator: `compute_gpu_vulkan` exit 0, all twins PASS, caves
+  bit-identical. Per chunk (CPU reference included): dense 16^3 806-938 ms, dense 32^3 in 9 edge windows 5814 ms,
+  default 24^3 727 ms, dense 32^3 at {1,0,-1} in one dispatch per stage 5213 ms (no device loss). The "one
+  dispatch" chunk is a different chunk from {0,0,0}, hence other counts. Window defaults kept.
+NOT RUN: `compute_gpu_metal` (Mac; after the 4.0 Mac gate).
 
 Next: Mac Metal + A05s via coordinator; tune the window sizes from the phone timings; squash to main after 4.0 tag;
 flip roadmap `terraweave/caverns-gpu-mobile` to done with a devlog entry.

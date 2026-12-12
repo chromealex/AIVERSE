@@ -108,7 +108,8 @@ inline void runCaves(gfx::Device& d) {
     cave::runMesh(d, gpu, dense, {0, 0, 0}, 32, 75, "dense 32^3", ties);
     cave::runMesh(d, gpu, s, {3, -2, -1}, 24, 200, "default 24^3", ties);
     cave::runMesh(d, gpu, s, {1, -1, 0}, 16, 100, "default band edge", ties);
-    cave::runMesh(d, gpu, dense, {1, 0, -1}, 32, 75, "dense 32^3 one dispatch", ties, false);
+    // a different chunk from {0, 0, 0} above, whole stages in one dispatch each
+    cave::runMesh(d, gpu, dense, {1, 0, -1}, 32, 75, "dense 32^3 {1,0,-1} one dispatch", ties, false);
     gpu.shutdown(d);
     std::cout << "COMPUTE GPU caves PASS (" << ties << " tie vertices finished on the CPU)\n";
 }
