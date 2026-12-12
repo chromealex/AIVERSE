@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T10:42:19+00:00",
+ "generated": "2026-12-12T11:26:36+00:00",
  "lang": "pt-BR",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -148,6 +148,50 @@
    ]
   },
   {
+   "id": "2026-12-12-studio-plugin-signed-catalog",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Signed Studio plugin builds",
+   "summary": "Plugin Manager checks the author's signature on each build: full-access plugins install only with their verified author's signature, and signatures sit in the catalog next to each plugin.",
+   "body": [
+    "Each plugin build carries an Ed25519 signature by its author. The signature covers the whole archive, so also the plugin manifest with its access level and permissions. The public keys ship with Studio, and a catalog cannot replace them. Once keys are published, full-access plugins install only with their verified author's signature; sandboxed plugins install as before. An archive that asks for a permission the catalog did not show is refused.",
+    "Signatures are kept in the catalog repository in each plugin's folder and copied into the index when it is built, so regenerating the index never breaks them (earlier the whole index was signed). The plugin page shows Signed by the author. Publishers get a tool that creates a key, signs builds into the plugin folders and copies signatures into the index."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: RFC 8032 vectors for Ed25519; manager tests: nothing required without keys, unsigned builds and foreign-key signatures get no full access, per-plugin signatures survive index regeneration, stale signatures are not applied, hidden permissions are refused.",
+   "limits": "The author key is not in Studio yet: signatures must appear in the AIVERSE-PACKAGES catalog first. Not checked on Mac yet.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-studio-plugin-sandbox-mac",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Sandboxed plugins start on Mac",
+   "summary": "A sandboxed Studio plugin no longer hangs on start on Mac; a disabled plugin and its tab read clearly, and disabling applies at once.",
+   "body": [
+    "Studio's web view on Mac and Linux allowed only its main page and cancelled the plugin's isolated frame, so a sandboxed plugin waited 10 seconds and failed. Child frames may now load only the inline sandbox document; everything else stays refused.",
+    "A disabled plugin's tab says the plugin is off, not removed. The version card shows no running version when the plugin is off, skipped in safe mode or failed. The catalog check no longer locks the buttons or the plugin folder, so Disable applies at once."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: frame rule, sandbox frame start in Chromium (ready, plugin error, fallback module load), lock-free catalog check, manager and web panel tests.",
+   "limits": "Needs a Mac re-check: WebKit is not available in the cloud.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-studio-plugin-sandbox",
    "date": "2026-12-12",
    "system": "studio",
@@ -160,6 +204,28 @@
    "status": "in-progress",
    "verified": "Linux: tests of the permission table and the request handler, the loader's plugin list and the manager's permission check; Chromium: a real isolated frame added a menu item and a window, read the project, was refused a delete, could not reach Studio's page and was removed by safe mode.",
    "limits": "Not yet checked on Mac. Sections in built-in windows and the signed catalog are next.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-studio-plugin-ops",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "MCP operations from Studio plugins",
+   "summary": "A Studio plugin, sandboxed ones included, now declares its own operations, and an agent calls them as MCP tools while the plugin runs in Studio.",
+   "body": [
+    "A plugin lists operations in its manifest under its own name prefix and registers JavaScript handlers when it starts. Agents see these operations in the tool list. A call through the agent link reaches the Studio window where the plugin runs, and the answer goes back to the agent. A sandboxed plugin's handler runs in its isolated frame and reaches the project only within the accepted permissions.",
+    "If the plugin is not running, the agent gets a clear error, and an unanswered call ends after a minute. The new studio_plugin_runtime operation shows which plugins run and the operations they declare."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: tests of the loader (declared operations and the prefix rule), the call queue (single claim, replies, expiry), the Studio operation registry, operations in the sandbox frame and the manifest check; syntax check of the native Studio files.",
+   "limits": "Studio build and Mac check not run yet. A new operation appears in the MCP tool list after the MCP server restarts.",
    "commit": null,
    "media": [],
    "links": [
@@ -210,6 +276,48 @@
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
     }
    ]
+  },
+  {
+   "id": "2026-12-12-render-museum-walk-perf",
+   "date": "2026-12-12",
+   "system": "render",
+   "title": "Museum: grass and soil 2–5 times cheaper for the GPU",
+   "summary": "Walking through the museum is now much lighter on the GPU: the view over the grass took 70 ms a frame and now takes 14 ms, the view at soil level 22 ms instead of 38. The picture did not change.",
+   "body": [
+    "Dense grass in the planter was drawn in layers: each blade covered the ones behind it, and the GPU shaded many pixels several times only to cover them later. Now, before the main pass, the renderer writes only the depth of opaque grass and foliage, and lighting runs once, for the visible layer. It is the depthPrepass scene setting in modelOptimization, on in the museum.",
+    "The second cause was the shadows of the six atrium lamps around the planter. Their shadows are baked in advance, but every soil and grass pixel smoothed each lamp's shadow with a 6×6 filter plus a blur search for the lamp size: up to a thousand reads per pixel. The new scene setting pointShadowFilter: fast uses a 4×4 filter. It is on in the museum; other scenes render as before."
+   ],
+   "status": "done",
+   "verified": "The museum was captured at 1080p on a Mac (Apple M3 Ultra, Metal), GPU time, median of 30 frames. Grass from 3.25 m: 70.2 → 13.7 ms; soil from 40 mm: 37.5 → 21.8 ms; standing view: 20.1 → 13.5 ms. Before and after frames match by FLIP (0.016, 0.012 and 0.001).",
+   "limits": "Measured on the Mac only. The museum with these settings is not yet checked on Android or weaker GPUs. The MACRO3 grain soil is not on yet and is still expensive at ground level.",
+   "commit": "2cc324eb6a",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-render-museum-walk-perf/01.jpg",
+     "caption": "Grass from 3.25 m before the change: 70.2 ms per frame",
+     "w": 1920,
+     "h": 1080
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-render-museum-walk-perf/02.jpg",
+     "caption": "The same view after: 13.7 ms",
+     "w": 1920,
+     "h": 1080
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-render-museum-walk-perf/03.jpg",
+     "caption": "Soil from 40 mm before the change: 37.5 ms",
+     "w": 1920,
+     "h": 1080
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-render-museum-walk-perf/04.jpg",
+     "caption": "The same view after: 21.8 ms",
+     "w": 1920,
+     "h": 1080
+    }
+   ],
+   "links": []
   },
   {
    "id": "2026-12-12-ecs-spatium-sphere-topology",
