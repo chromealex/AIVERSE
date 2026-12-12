@@ -4,6 +4,7 @@ import { contributeMenuItem, contributeSlot, overrideMenuItem, type Disposable, 
   type MenuItemOverride, type SlotContribution } from './contributions';
 import { createPluginRuntime, type PluginInfo, type PluginRuntime } from './pluginRuntime';
 import * as ui from './ui';
+import { openSandboxFrame, SandboxWindow } from './pluginSandbox';
 
 /**
  * Browser side of the trusted plugin runtime: loads module text from the native host, gives each plugin its
@@ -108,13 +109,38 @@ async function loadModule(script: string) {
   finally { URL.revokeObjectURL(url); }
 }
 
+/** A sandboxed plugin as a runtime module: activate opens its hidden frame, deactivate closes it. The frame acts
+ * through the plugin's own owner-bound API, so everything it adds is removed with it (see pluginSandbox.ts). */
+function sandboxModule(script: string, plugin: PluginInfo) {
+  let opened: ReturnType<typeof openSandboxFrame> | undefined;
+  const sandboxPlugin = { id: plugin.id, version: plugin.version, title: plugin.title, permissions: plugin.permissions ?? [] };
+  return {
+    async activate(studio: unknown) {
+      const api = studio as StudioPluginApi;
+      const context = {
+        invoke: (method: string, params: unknown) => invoke(method as never, params as never) as Promise<unknown>,
+        menus: { add: (menu: string, item: never) => api.menus.add(menu, item), override: (path: string, patch: MenuItemOverride) => api.menus.override(path, patch) },
+        storage: api.storage,
+      };
+      opened = openSandboxFrame({ parent: document.body, hidden: true, script, locale: api.locale(), context: {
+        ...context, plugin: sandboxPlugin, mode: 'background',
+        registerWindow: (window: string) => api.windows.register(window, () => React.createElement(SandboxWindow, {
+          plugin: sandboxPlugin, window, locale: api.locale(), context: { ...context, registerWindow: () => { throw new Error('Windows register from activate'); } },
+          script: () => invoke('studio.pluginModule', { plugin: plugin.id }).then(m => m.script) })),
+      } });
+      await opened.ready;
+    },
+    deactivate() { opened?.close(); opened = undefined; },
+  };
+}
+
 let runtime: PluginRuntime | undefined;
 /** The page's plugin runtime, created on first use. */
 export function pluginRuntime(): PluginRuntime {
   runtime ??= createPluginRuntime({
     list: () => invoke('studio.pluginRuntime', {}),
     module: id => invoke('studio.pluginModule', { plugin: id }),
-    load: script => loadModule(script),
+    load: (script, plugin) => plugin.trust === 'sandboxed' ? Promise.resolve(sandboxModule(script, plugin)) : loadModule(script),
     api: (plugin, track) => makeApi(plugin, track),
     style: setStyle,
     storage: window.localStorage,

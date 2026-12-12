@@ -18,7 +18,8 @@ export default function PluginWindowPanel({ panel, projectPath }: { panel: Plugi
   if (!nativeConnected()) return <StudioPanel title={info?.title ?? plugin}>
     <StudioAlert title={tr(locale, 'Desktop Studio required')}>{tr(locale, 'Open this panel in the desktop app to manage plugins.')}</StudioAlert>
   </StudioPanel>;
-  if (windows && !info) return <StudioPanel title={plugin}>
+  if (!windows) return <div className="plugin-window__loading" role="status">{tr(locale, 'Loading plugin…')}</div>;
+  if (!info) return <StudioPanel title={plugin}>
     <StudioEmptyState title={tr(locale, 'Plugin window unavailable')}
       description={locale === 'ru' ? 'Плагин удалён. Установите его снова в менеджере плагинов.' : 'The plugin was removed. Install it again in Plugin Manager.'}/>
   </StudioPanel>;

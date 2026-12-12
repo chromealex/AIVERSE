@@ -5675,6 +5675,15 @@
           "date": "2026-12-12"
         },
         {
+          "id": "studio-plugin-sandbox",
+          "status": "done",
+          "title": "Плагины Studio в песочнице с правами",
+          "titleEn": "Sandboxed Studio plugins with permissions",
+          "text": "Плагины без полного доступа работают в изолированном фрейме и обращаются к проекту только в рамках принятых прав.",
+          "textEn": "Plugins without full access run in an isolated frame and reach the project only within the accepted permissions.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",
