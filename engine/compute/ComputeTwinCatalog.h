@@ -7,7 +7,7 @@
 //
 // Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling).
+//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, audio).
 //   cpu    repository-relative header of the CPU reference.
 //   gpu    repository-relative header of the GPU twin; "" when exempt.
 //   check  how the twin is verified against the CPU:
@@ -100,6 +100,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.mesh_smooth", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_displace", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
+    X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
+    X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
+    X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
+    X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
