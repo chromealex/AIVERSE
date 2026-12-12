@@ -12,13 +12,15 @@ Rules:
 - **Moved, not rewritten.** The CPU function stays the reference and keeps its results. The twin follows its
   operation order line by line.
 - **One kernel source.** Kernels use the shared GLSL/MSL subset of `engine/spatial/GpuComputeKernel.h`
-  (`gpuKernelSource`, `GpuKernelSet`) and the 64-bit helpers of `engine/spatial/GpuFixedPoint.h`.
+  (`gpuKernelSource`, `GpuKernelSet`) and the 64-bit helpers of `engine/spatial/GpuFixedPoint.h` and `engine/core/GpuInt64.h` (`int64` multiply,
+  arithmetic shift and C++ truncating division on `uvec2`).
 - **Exceptions are named.** Baked presentation output that is not simulation state may be verified within a
   tolerance instead. Such a twin is marked `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`
   in its header and listed below with the reason.
 
 Tests: `compute_gpu_vulkan`, `compute_gpu_gles` (Linux; lavapipe / llvmpipe in CI) and `compute_gpu_metal`
-(macOS, with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend.
+(macOS, with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend (plus
+`engine/game/gen/GenNoise.cpp` for the map generator reference).
 
 ## Integer noise
 
@@ -84,3 +86,20 @@ defines the result, and an exact parallel version needs one round per distinct k
   PSNR >= 50 dB of the CPU mip.
 
 Pixels are packed RGBA8, one `uint` per pixel (`gpuBcPackPixels`).
+
+## Map generation
+
+`engine/game/gen/GpuGen.h`, twins of the map generator's integer algorithms (docs/game-format.md "Map generation").
+
+| GPU call | CPU reference | How it stays bit-identical |
+|---|---|---|
+| `GpuGenNoise::dispatch` (kinds `Value2`, `Gradient2`, `Gradient3`, `Fbm2`, `Fbm3`) | `GenNoise.h` `valueNoise2`, `gradNoise2`, `gradNoise3`, `fbm2`, `fbm3` | Same hash, fade, lerp and gradients line by line. Every `int64` product, arithmetic shift and the final `sum * 65536 / norm` truncating division runs on `uvec2`. Octaves, gain, ridged mix, domain warp and the value basis are uniforms. |
+| `GpuGenDistance::run` | `distanceToSources` (`GenDistance.h`, the terrain stage's capped water distance) | The BFS result is the unique `min(cap, chessboard distance to a source)`; `cap` Jacobi passes of `d = min(d, neighbour + 1)` reproduce it. |
+
+Limits, checked by `gpuGenNoiseParams` and `gpuGenNoiseFits`: octaves 0..30, gain at most 65536 (1.0) and every
+coordinate inside +-2^32 (Q16, 65536 lattice cells). The generator stays far inside them. `distanceToSources` was
+moved out of `GenTerrain.cpp` unchanged so the reference and the twin share one header.
+
+The generator itself keeps running on the CPU at match start: a map is generated once and every peer must get the
+same bits, which the CPU code already guarantees. The twins let tools, previews and large fields use the GPU with the
+same values.

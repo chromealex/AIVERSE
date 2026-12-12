@@ -303,13 +303,13 @@
     },
     {
       "id": "generation",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "engine-reference",
       "source": "engine/game/gen/MapGen.h",
       "skill": "skills/world/aiverse-map-generation/SKILL.md",
       "summary": "Existing deterministic map generator",
-      "notes": "Reuse generation presets and engine seeds. Validate fair starts and connectivity. New Poisson/WFC adapters remain planned.",
+      "notes": "Reuse generation presets and engine seeds. Validate fair starts and connectivity. New Poisson/WFC adapters remain planned. GpuGen.h is a bit-identical GPU twin of GenNoise (valueNoise2, gradNoise2, gradNoise3, fbm2, fbm3) and the capped water distance (GenDistance.h), see docs/compute-gpu.md.",
       "verifiedPlatforms": [],
       "runtime": "none",
       "cmakeTarget": null
