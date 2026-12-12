@@ -66,14 +66,13 @@ import { useLivePlay } from './livePlay';
 import NereidFlowPanel from './generated/NereidFlowPanel';
 
 import WindPanel from './generated/WindPanel';
-import HumanAppearancePanel from './generated/HumanAppearancePanel';
 
-import HumanCreatorPanel from './generated/HumanCreatorPanel';
 
 import WorldPersistencePanel from './WorldPersistencePanel';
 import WorldExplorerPanel from './generated/WorldExplorerPanel';
 import SimulationProfilerPanel from './generated/SimulationProfilerPanel';
 import ComputeProfilerPanel from './generated/ComputeProfilerPanel';
+import LocalizationPanel from './generated/LocalizationPanel';
 import TerraweaveGeneratorPanel from './generated/TerraweaveGeneratorPanel';
 import BuildingGeneratorPanel from './generated/BuildingGeneratorPanel';
 import CavernsPanel from './generated/CavernsPanel';
@@ -238,7 +237,7 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'overlays': return <OverlayPlacement selectionKey={JSON.stringify([snapshot?.selectedIds,snapshot?.scene.entities.filter(e=>e.visible===false).map(e=>e.id),snapshot?.project.historyVersion])} key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument} tools={<ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>}/>;
       case 'terrain': case 'water': case 'tiles': case 'generate':
       case 'models':
-      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'lockstep': case 'modeling':
+      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'lockstep': case 'playtest': case 'mods': case 'modeling':
       case 'model_anim':
         return <ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot} natureRoute={panel==='physis'?ctx.natureRoute:undefined} animationRoute={panel==='modeling'?ctx.animationRoute:undefined} openAttachments={()=>ctx.showPanel('attachments')}/>;
       case 'fx_functions': return <SpectraGpuFiles key={snapshot?.project.path} project={snapshot?.project.path??''}
@@ -291,8 +290,6 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'runtime': return <RuntimePanel snapshot={snapshot}/>;
       case 'nereid_flow': return <NereidFlowPanel snapshot={snapshot}/>;
       case 'wind': return <WindPanel snapshot={snapshot}/>;
-      case 'human_appearance': return <HumanAppearancePanel snapshot={snapshot}/>;
-      case 'human_creator': return <HumanCreatorPanel snapshot={snapshot}/>;
       case 'caverns': return <CavernsPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'terraweave_generator': return <TerraweaveGeneratorPanel snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>;
       case 'building_generator': return <BuildingGeneratorPanel snapshot={snapshot} showPanel={ctx.showPanel} commitSnapshot={ctx.commitSnapshot}/>;
@@ -302,6 +299,7 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'world_explorer': return <WorldExplorerPanel snapshot={snapshot}/>;
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'compute_profiler': return <ComputeProfilerPanel snapshot={snapshot}/>;
+      case 'localization': return <LocalizationPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
       case 'plugin_manager': return <PluginManagerPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
