@@ -121,10 +121,11 @@
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Recorded scope. Commit-specific stage handoff follows the implementation.",
+      "status": "pass",
+      "note": "Stage record includes exact implementation, test outcomes and remaining work.",
       "evidence": [
-        "docs/agent-handoffs/studio-graphite-initial.md"
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "docs/enhanced-input-agent-handoff.md"
       ]
     },
     "documentation": {

@@ -1,0 +1,79 @@
+# Graphite workspace, 2026-12-13
+
+Branch `feature/studio_graphite` from `06ba516f98ef80c0998a550f10c723a9d79a312d`.
+Implementation `86c8634357137fa63a3b99d11767df587bff15eb`. Local stage, pending native acceptance.
+
+## Scope
+
+The Graphite default keeps saved themes. Window exposes the registered groups, quick picks and Maps.
+The status shortcut enters the existing map catalog. The canonical bottom Assets stack collapses to a tab strip,
+opens temporarily and can persist a pin by workspace. Custom layouts and detached tabs keep their own dock behavior.
+Space is allocated through the split including temporary opens to respect the native scene rectangle.
+Folder ranges, additive selection and descendant union use the native catalog. A visible unpinned Inspector can
+host the selected asset settings. No new asset format, project save format, simulation state or renderer.
+Shared graph controls add focus, branch tracing, compact previews and a minimap toggle when supported.
+Specialized canvases still need separate acceptance. This stage does not redesign each domain form.
+
+## Verification
+
+* PASS `npm run typecheck`, `npm run build -- --outDir "$BUILD_ROOT/dist"` and `npm run test:web` in
+  `apps/studio-web`. 461 passed, none skipped. The external dependency tree needed the already declared
+  jsonc-parser 3.3.1. Vite still warns about bundle size. Scanned all nine output files for local paths.
+* PASS `cmake --build "$BUILD_ROOT/native" --target aiverse_studio_panel_input_tests -j 4` followed by
+  `ctest --test-dir "$BUILD_ROOT/native" -R studio_panel_input --output-on-failure`, one test passed.
+* PASS Chromium Playwright on the production web preview. At 1440 × 900 the scene panel was 741 px tall closed
+  and 559 px open. Pin survived reload, unpin and an outside click returned to 741 px. Checked Window → Assets
+  in Russian, Window → Maps and the status shortcut from Types in English. At window widths 1024, 1130,
+  1280, 1440 and 1600 the scene toolbar had zero horizontal overflow.
+* PASS isolated component exercise with a test catalog and stubbed bridge replies. Verified Ctrl and Shift
+  samples, parent plus child deduplication, two visible source folders and the Inspector portal. Checked
+  1440 × 900 graph focus, restore, minimap toggle, hidden thumbnails and emphasis on three connected wires
+  with one unrelated wire muted. Native intent resolution is covered separately in CTest.
+* FAIL `python3 -m unittest discover -s tools/studio -p 'test_*.py'` ran 74, failed 3, skipped 1.
+  Same failures on base Studio sources and test scripts from Git. The tests expect obsolete scene source strings
+  in `test_real_scene_model_render_and_pick_share_instances`, `test_scene_camera_navigation_is_editor_only`
+  and `test_capture_lifecycle_reconciles_external_edits_and_tool_switches`. No test exclusions were added.
+* PASS structural `python3 tools/agents/check_feature.py docs/features/studio-graphite.json`.
+  NOT RUN readiness, full native Studio, native captures, other desktop hosts, merged-tree Mac quick gate
+  and hosted CI. This local branch has no CI run or publication. The desktop app did not register the
+  additional checkout in the chat. Git has the branch and both stage commits.
+
+## Next step
+
+Build `aiverse_studio` against the web bundle in a dedicated compatible macOS build tree and open a project.
+Check real WKWebView Ctrl-click versus the context menu, selecting directories during refresh, GPU viewport
+picking after a resize, pin locks, native drop targets, focus over a live preview and maps in detached windows.
+Record native captures and timings on large catalogs. Resolve the three baseline assertions with their owners
+before running the readiness and integration gates.
+
+## Affected paths
+
+- `apps/studio-native/StudioPanelInput.h`
+- `apps/studio-native/StudioPanelInputHost.h`
+- `apps/studio-native/tests/StudioPanelInputTests.cpp`
+- `apps/studio-web/src/App.tsx`
+- `apps/studio-web/src/assetTree.ts`
+- `apps/studio-web/src/components/AssetShelf.ts`
+- `apps/studio-web/src/components/AssetsPanel.tsx`
+- `apps/studio-web/src/components/NestedDockWorkspace.tsx`
+- `apps/studio-web/src/components/StudioStatusBar.tsx`
+- `apps/studio-web/src/graphs/GraphCanvas.tsx`
+- `apps/studio-web/src/graphs/graphGeometry.ts`
+- `apps/studio-web/src/locale.ts`
+- `apps/studio-web/src/main.tsx`
+- `apps/studio-web/src/panels/generated/ProjectPanel.tsx`
+- `apps/studio-web/src/theme/appearance.ts`
+- `apps/studio-web/src/theme/tokens.css`
+- `apps/studio-web/src/types.ts`
+- `apps/studio-web/src/ui/graphite.css`
+- `apps/studio-web/src/ui/panelInput.ts`
+- `apps/studio-web/tests/assetTree.test.mjs`
+- `apps/studio-web/tests/graphFramework.test.mjs`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/agents/feature-policy.json`
+- `docs/devlog/systems.json`
+- `docs/enhanced-input.md`
+- `docs/features/studio-graphite.json`
+- `docs/studio-design-system.md`
+- `skills/editor/studio-ui/SKILL.md`
+- `skills/ui/aiverse-input/SKILL.md`

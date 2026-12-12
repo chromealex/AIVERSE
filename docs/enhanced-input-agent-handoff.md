@@ -1151,3 +1151,19 @@ Checks (Linux): `library_enhanced_input`, `library_enhanced_input_adapter`, `lib
 name case) and `library_enhanced_rts_input` PASS. NOT RUN: client / editor / Studio builds, Mac quick gate.
 
 Next: none for this rename; rename `tests/libraries/enhanced_rts_input_tests.cpp` with the remaining test names.
+
+## Stage 69 · Studio list selection, 2026-12-13
+
+Local implementation `86c8634357137fa63a3b99d11767df587bff15eb` on `feature/studio_graphite`.
+`apps/studio-native/StudioPanelInput.h` resolves effective Command and Shift actions.
+`apps/studio-native/StudioPanelInputHost.h` handles optional `widgetSelection` on a dedicated viewport
+of `studio.panelInput` and cancels that owner after the reply. Unfocused views return no intent.
+Existing requests and saved key profiles remain compatible. Web types live in `apps/studio-web/src/types.ts`
+and `apps/studio-web/src/ui/panelInput.ts`. The client in `apps/studio-web/src/components/AssetsPanel.tsx`
+orders replies and invalidates on blur. See `apps/studio-native/tests/StudioPanelInputTests.cpp`.
+PASS `cmake --build "$BUILD_ROOT/native" --target aiverse_studio_panel_input_tests -j 4`,
+`ctest --test-dir "$BUILD_ROOT/native" -R studio_panel_input --output-on-failure` (1/1),
+`npm run test:web` (461/461). Three Python baseline failures and remaining work are listed in
+[the Studio handoff](handoff/studio-html5/graphite-workspace.md). Full host and Mac quick gate NOT RUN.
+Next check that `chooseFolder` fires exactly once per Ctrl-click in WKWebView and no pending activation
+crosses a focus change. Verify both Meta and Shift against a real nested catalog.
