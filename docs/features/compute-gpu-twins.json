@@ -3,20 +3,19 @@
   "id": "compute-gpu-twins",
   "owner": "ecs",
   "changed_paths": [
-    "docs/agent-handoffs/compute-gpu-twins-stage5.md",
-    "docs/agents/spectrafx.md",
+    "docs/agent-handoffs/compute-gpu-twins-stage6.md",
     "docs/compute-gpu.md",
-    "docs/evidence/compute-gpu-twins-s5-gles.json",
-    "docs/evidence/compute-gpu-twins-s5-gles.log.txt",
-    "docs/evidence/compute-gpu-twins-s5-vulkan.json",
-    "docs/evidence/compute-gpu-twins-s5-vulkan.log.txt",
-    "engine/bake/GpuMeshDistanceGrid.h",
-    "engine/bake/MeshDistanceGrid.h",
-    "libraries/include/aiverselib/algorithms/Voronoi.h",
-    "skills/core/aiverse-geometry-algorithms/SKILL.md",
-    "skills/visuals/aiverse-spectrafx/SKILL.md",
-    "tests/render/compute_gpu_bake_fixture.h",
-    "tests/render/compute_gpu_fixture.h"
+    "docs/evidence/compute-gpu-twins-s6-gles.json",
+    "docs/evidence/compute-gpu-twins-s6-gles.log.txt",
+    "docs/evidence/compute-gpu-twins-s6-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s6-vulkan.log.txt",
+    "docs/terrain.md",
+    "engine/game/GpuVision.h",
+    "engine/game/Vision.cpp",
+    "engine/game/VisionLos.h",
+    "skills/gameplay/aiverse-stealth-senses/SKILL.md",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_vision_fixture.h"
   ],
   "traits": {
     "editable": false,
@@ -27,13 +26,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key). Stage 3: GpuBcEncoder (TextureBcGpu.h), encodeLevel bit-identical on all backends, nextMip tolerance-verified (baked output). Stage 4: engine/game/gen/GpuGen.h, map generator noise (valueNoise2/gradNoise2/gradNoise3/fbm2/fbm3) and capped water distance bit-identical; distanceTo moved to GenDistance.h. Stage 5: engine/bake/GpuMeshDistanceGrid.h, GPU path of the mesh SDF bake via SPATIUM GpuMeshSdf (tolerance-verified baked output); lib Voronoi exempt (double API).",
+      "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key). Stage 3: GpuBcEncoder (TextureBcGpu.h), encodeLevel bit-identical on all backends, nextMip tolerance-verified (baked output). Stage 4: engine/game/gen/GpuGen.h, map generator noise (valueNoise2/gradNoise2/gradNoise3/fbm2/fbm3) and capped water distance bit-identical; distanceTo moved to GenDistance.h. Stage 5: engine/bake/GpuMeshDistanceGrid.h, GPU path of the mesh SDF bake via SPATIUM GpuMeshSdf (tolerance-verified baked output); lib Voronoi exempt (double API). Stage 6: engine/game/GpuVision.h, flat vision line of sight bit-identical (march moved to VisionLos.h).",
       "evidence": [
         "libraries/include/aiverselib/algorithms/GpuNoise.h",
         "libraries/include/aiverselib/algorithms/GpuGridFields.h",
         "engine/render/TextureBcGpu.h",
         "engine/game/gen/GpuGen.h",
-        "engine/bake/GpuMeshDistanceGrid.h"
+        "engine/bake/GpuMeshDistanceGrid.h",
+        "engine/game/GpuVision.h"
       ]
     },
     "architecture": {
@@ -45,7 +45,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells); GpuBcEncoder (encode, downsample, gpuBcPackPixels); GpuGenNoise, GpuGenDistance, distanceToSources; GpuMeshDistanceGrid, prepareMeshDistanceGrid.",
+      "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells); GpuBcEncoder (encode, downsample, gpuBcPackPixels); GpuGenNoise, GpuGenDistance, distanceToSources; GpuMeshDistanceGrid, prepareMeshDistanceGrid; GpuVisionFlat, visionFlatLineOfSight, visionFlatViewerCells.",
       "evidence": [
         "libraries/include/aiverselib/algorithms/GpuNoise.h"
       ]
@@ -128,7 +128,7 @@
       "status": "pass",
       "note": "Stage handoffs in docs/agent-handoffs.",
       "evidence": [
-        "docs/agent-handoffs/compute-gpu-twins-stage5.md"
+        "docs/agent-handoffs/compute-gpu-twins-stage6.md"
       ]
     },
     "documentation": {
@@ -151,14 +151,15 @@
       "aiverse-texture-rhi",
       "aiverse-map-generation",
       "aiverse-spectrafx",
-      "aiverse-geometry-algorithms"
+      "aiverse-geometry-algorithms",
+      "aiverse-stealth-senses"
     ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/compute-gpu-twins-s5-vulkan.json",
-    "docs/evidence/compute-gpu-twins-s5-gles.json"
+    "docs/evidence/compute-gpu-twins-s6-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s6-gles.json"
   ]
 }
