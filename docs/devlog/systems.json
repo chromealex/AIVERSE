@@ -2569,6 +2569,16 @@
           "date": "2026-12-11"
         },
         {
+          "id": "nav-unit-paths-scheduler",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Пути юнитов через планировщик запросов",
+          "titleEn": "Unit paths through the request scheduler",
+          "text": "Опция проекта movement.pathRequests: \"async\": поиски путей юнитов идут через очередь NAV с бюджетом на такт и приоритетами; сохранения и реплеи точные. По умолчанию поведение прежнее.",
+          "textEn": "Project option movement.pathRequests: \"async\": unit path searches go through the NAV queue with a per-tick budget and priorities; saves and replays stay exact. The default behaviour is unchanged."
+        },
+        {
           "id": "nav-sparse-volume",
           "status": "done",
           "date": "2026-12-12",
@@ -4315,6 +4325,16 @@
           "date": "2026-12-10"
         },
         {
+          "id": "livepatch-lua-twins",
+          "status": "in-progress",
+          "target": null,
+          "title": "LivePatch: Lua-близнецы C++-модулей для правки логики на телефоне",
+          "titleEn": "LivePatch: Lua twins of C++ modules to change logic on a phone",
+          "text": "У каждого C++-модуля игры может быть Lua-близнец с той же логикой. На Android, iOS и в вебе, где код не загружается, правка логики применяется на паузе через близнеца с предпросмотром, принятием и откатом, а та же правка уходит в C++ для следующей сборки. Тест сверяет близнеца с C++ на каждом тике, чтобы копии не расходились.",
+          "textEn": "Every game C++ module can have a Lua twin with the same logic. On Android, iOS and Web, which never load code, a logic edit applies while paused through the twin with preview, accept and rollback, and the same edit goes into the C++ for the next build. A test compares the twin with the C++ on every tick so the copies cannot drift apart.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "livepatch-carry-over",
           "status": "done",
           "target": null,
@@ -5748,6 +5768,15 @@
           "titleEn": "Signed Studio plugin catalog",
           "text": "Подпись Ed25519 у каталога и сборок; полный доступ только из подписанного каталога; подтверждённый автор по подписи.",
           "textEn": "Ed25519 signatures on the catalog and builds; full access only from the signed catalog; verified author by signature.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-ops",
+          "status": "done",
+          "title": "Операции MCP из плагинов Studio",
+          "titleEn": "MCP operations from Studio plugins",
+          "text": "Плагины объявляют операции, которые агент вызывает как инструменты MCP, пока плагин работает в Studio.",
+          "textEn": "Plugins declare operations that agents call as MCP tools while the plugin runs in Studio.",
           "date": "2026-12-12"
         },
         {

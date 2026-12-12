@@ -30,6 +30,7 @@ function fixture(mode = 'background', permissions = ['project.read']) {
     registerWindow: window => { added.push(['window', window]); return disposable('window:' + window); },
     addSlot: (slot, content) => { added.push(['slot', slot, content]); return disposable('slot:' + slot); },
     hidePart: part => { added.push(['part', part]); return disposable('part:' + part); },
+    registerOp: (name, run) => { added.push(['op', name, run]); return disposable('op:' + name); },
     storage: { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v), remove: k => store.delete(k) },
     post: m => posted.push(m),
   });
@@ -103,4 +104,27 @@ test('slot props cross into frames as plain JSON only', () => {
   assert.equal(plainProps(undefined), null);
   const loop = {}; loop.self = loop;
   assert.equal(plainProps(loop), null);
+});
+
+test('rpc: JS operations register from activate and run in the frame', async () => {
+  const f = fixture();
+  await f.rpc.handle({ id: 1, op: 'op.register', args: { name: 'outline_count' } });
+  const [, name, run] = f.added[0];
+  assert.equal(name, 'outline_count');
+  const pending = run({ depth: 2 });
+  const sent = f.posted.at(-1);
+  assert.equal(sent.type, 'aiverse-plugin-op');
+  assert.deepEqual([sent.name, sent.args], ['outline_count', { depth: 2 }]);
+  await f.rpc.handle({ id: 2, op: 'op.result', args: { call: sent.call, result: { count: 7 } } });
+  assert.deepEqual(await pending, { count: 7 });
+  const failing = run({});
+  await f.rpc.handle({ id: 3, op: 'op.result', args: { call: f.posted.at(-1).call, error: 'no project' } });
+  await assert.rejects(failing, /no project/);
+  const orphan = run({});
+  f.rpc.dispose();
+  await assert.rejects(orphan, /stopped/);
+  assert.ok(f.disposed.includes('op:outline_count'));
+  const w = fixture('window');
+  await w.rpc.handle({ id: 1, op: 'op.register', args: { name: 'outline_count' } });
+  assert.match(w.posted[0].error, /Only activate/);
 });
