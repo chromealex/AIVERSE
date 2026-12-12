@@ -176,6 +176,7 @@
   },
   "test_reports": [
     "docs/evidence/motion-director-g3-on-linux.json",
-    "docs/evidence/motion-director-g3-flag-off-linux.json"
+    "docs/evidence/motion-director-g3-flag-off-linux.json",
+    "docs/evidence/motion-director-g4-web-linux.json"
   ]
 }
