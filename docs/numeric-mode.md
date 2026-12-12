@@ -41,9 +41,9 @@ results until the areas are migrated; a whole-engine `float` build does not comp
 |---|---|
 | engine/core (Fixed, FixedMath) | both modes |
 | engine/core (FixedMatrix, FixedQuaternion, FixedLinear, FixedQR, FixedNumerical, FixedCurves, FixedInterpolation) | Fixed only |
-| protocols (Replay, saves, network handshake, Rollback refusal) | planned (stage 3) |
-| mechanics, buildings, vehicles, actor, physis, world, game adapters | planned (stage 4) |
-| NAV (engine/nav), SPATIUM (engine/spatial) | planned with their owners (stage 5) |
-| Studio / MCP project setting, aiversebuild `--numeric-mode` | planned (stage 7) |
+| saves and hashes (Archive / Hasher codecs for FloatReal, mode recorded in saves) | 4.0.0: codecs done; save header after the lockstep module's checksum sections land |
+| Replay header v2, match compatibility key, lockstep / rollback refusal in float | 4.0.0, lockstep module thread |
+| whole engine in float (rename Fixed -> Real with `tools/numeric/migrate_to_real.py`, representation debt, float test gating), NAV and SPATIUM included | 4.1.0 |
+| Studio / MCP project setting, aiversebuild `--numeric-mode` | 4.1.0 |
 
 Plan and audit: https://claude.ai/artifact/JkMuke1F8P2BnvbLkHkJed
