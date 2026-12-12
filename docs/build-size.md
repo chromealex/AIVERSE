@@ -51,7 +51,9 @@ project without the field suggests it.
 
 - **Select engine modules.** `"packaging": {"engineModules": ["auto"]}` builds only the optional modules the
   project's data needs ([overview](overview.md#split-builds-and-content-download)). Without the field every
-  optional module is linked.
+  optional module is linked. Under `auto` the Vulkan backend (with glslang and the SPIR-V optimizer, about
+  7 MB of a Linux client: SPIRV-Tools 5.0 MB, glslang 1.9 MB) is linked only when `game.json` `"graphics"`
+  asks for Vulkan on that target; other projects run on OpenGL as before.
 - **Per-file rules.** `packaging.files` excludes files, sets their zstd level, shrinks images or compresses them
   to ASTC for mobile ([game format](game-format.md)).
 - **Split builds.** Ship only what the game needs to start and download the rest

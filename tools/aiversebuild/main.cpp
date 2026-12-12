@@ -1080,7 +1080,10 @@ std::string engineModuleVars(const Options& o) {
         legacyModels |= found.legacyModels;
         obj |= found.obj;
         blp |= found.blp;
+        vulkan |= aiverse::build::projectRequestsVulkan(o.gameJson, o.profile);   // game.json "graphics"
     }
+    if (!vulkan && aiverse::build::projectRequestsVulkan(o.gameJson, o.profile))
+        info("предупреждение: game.json graphics просит Vulkan, но модуль vulkan не выбран — игра запустится на OpenGL; добавьте \"vulkan\" в packaging.engineModules");
     const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
     for (size_t i = 0; i < kSimModuleCount; ++i) {
         if (automatic) sim[i] = sim[i] || simUsed[i];

@@ -41,5 +41,11 @@ int main(){
                          R"({"packaging":{"targets":{"android":{"abis":["arm64"]}}}})",R"({"packaging":{"targets":{"android":{"abis":[64]}}}})"}){
         if(!rejectsAbis(bad))return 12;
     }
+    // game.json "graphics" -> Vulkan module under "auto" (Windows, Linux, Android only).
+    const Json vkAll=Json::parse(R"({"graphics":"vulkan"})");
+    const Json vkSome=Json::parse(R"({"graphics":{"windows":"vulkan","android":"gl"}})");
+    if(!projectRequestsVulkan(vkAll,"linux")||!projectRequestsVulkan(vkAll,"android")||projectRequestsVulkan(vkAll,"web")||projectRequestsVulkan(vkAll,"macos"))return 13;
+    if(!projectRequestsVulkan(vkSome,"windows")||projectRequestsVulkan(vkSome,"android")||projectRequestsVulkan(vkSome,"linux"))return 14;
+    if(projectRequestsVulkan(none,"linux")||projectRequestsVulkan(Json::parse(R"({"graphics":"gl"})"),"linux"))return 15;
     std::cout<<"PASS shipped build size packaging settings\n";
 }

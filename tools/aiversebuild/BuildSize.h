@@ -51,4 +51,15 @@ inline std::string androidAbiFilters(const Json& game, const std::string& config
     return out;
 }
 
+// game.json "graphics" asks for the Vulkan backend on `target` ("vulkan" for every platform, or per platform:
+// {"windows": "vulkan", "android": "gl"}), as engine/platform/GraphicsSettings.h reads it at run time. Only
+// Windows, Linux and Android have the backend. packaging.engineModules "auto" links Vulkan (glslang and the
+// SPIR-V optimizer, about 7 MB of a Linux client) only for such projects; the others run on GL as before.
+inline bool projectRequestsVulkan(const Json& game, const std::string& target) {
+    if (target != "windows" && target != "linux" && target != "android") return false;
+    const Json& g = game["graphics"];
+    const Json& v = g.isObject() ? g[target] : g;
+    return v.isString() && v.str() == "vulkan";
+}
+
 } // namespace aiverse::build
