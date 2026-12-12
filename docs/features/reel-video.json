@@ -4,28 +4,47 @@
   "owner": "render",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/VideoOps.cpp",
+    "apps/editor/core/VideoOps.h",
+    "apps/editor/core/Workspace.cpp",
     "docs/agent-handoffs/reel-video-initial.md",
     "docs/agent-handoffs/reel-video-v1.md",
+    "docs/agent-handoffs/reel-video-v2a.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/releases.json",
     "docs/devlog/systems.json",
     "docs/features/reel-video.json",
     "docs/video.md",
+    "engine/audio/Audio.h",
+    "engine/audio/AudioEngine.cpp",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/video/GpuVideoColor.h",
     "engine/video/Mp4.cpp",
     "engine/video/Mp4.h",
+    "engine/video/VideoAudio.h",
     "engine/video/VideoClock.h",
     "engine/video/VideoCodec.cpp",
     "engine/video/VideoCodec.h",
     "engine/video/VideoColor.h",
+    "engine/video/VideoComponents.h",
     "engine/video/VideoFrameReader.cpp",
     "engine/video/VideoFrameReader.h",
+    "engine/video/VideoPlayer.cpp",
+    "engine/video/VideoPlayer.h",
+    "engine/video/VideoScreen.h",
+    "engine/video/VideoSystem.cpp",
+    "engine/video/VideoSystem.h",
+    "engine/video/VideoTexture.h",
+    "skills/catalog.json",
+    "skills/visuals/aiverse-video/SKILL.md",
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_video_fixture.h",
     "tests/video/video_core_test.cpp",
-    "tests/video/video_ffmpeg_interop.py"
+    "tests/video/video_ffmpeg_interop.py",
+    "tests/video/video_ops.py",
+    "tests/video/video_player_test.cpp",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
@@ -139,8 +158,14 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
+    "skills": [
+      "aiverse-video"
+    ],
+    "mcp_tools": [
+      "video_codecs",
+      "video_info",
+      "video_frame"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },

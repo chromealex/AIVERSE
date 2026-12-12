@@ -6,6 +6,7 @@
 #include "engine/video/VideoCodec.h"
 #include "engine/video/VideoComponents.h"
 #include "engine/video/VideoPlayer.h"
+#include "engine/video/VideoScreen.h"
 #include "engine/video/VideoSystem.h"
 
 #include <chrono>
@@ -206,9 +207,32 @@ void testPersistence() {
     CHECK(found);
 }
 
+void testScreen() {
+    render::Model m;
+    m.materials.resize(2);
+    m.materials[1].baseTex = -1;
+    const uint64_t rev = m.materialRevision;
+    gfx::TextureHandle t;
+    t.id = 42;
+    CHECK(!bindVideoScreen(m, 2, t, 32, 16));
+    CHECK(bindVideoScreen(m, 1, t, 32, 16));
+    CHECK(m.images.size() == 1 && m.images[0].borrowedTexture && m.images[0].tex == t && m.images[0].width == 32);
+    CHECK(m.materials[1].baseTex == 0 && m.materials[1].emissiveTex == 0 && m.materials[1].emissive.x == 1.0f);
+    CHECK(m.materials[0].baseTex == -1);
+    CHECK(m.materialRevision != rev);
+    const uint64_t rev2 = m.materialRevision;
+    CHECK(bindVideoScreen(m, 1, t, 32, 16) && m.materialRevision == rev2 && m.images.size() == 1);   // same handle: no change
+    gfx::TextureHandle t2;
+    t2.id = 43;
+    CHECK(bindVideoScreen(m, 1, t2, 64, 32) && m.materialRevision != rev2 && m.images[0].tex == t2);
+    unbindVideoScreen(m, 1);
+    CHECK(m.materials[1].baseTex == -1 && m.materials[1].emissiveTex == -1 && !m.images[0].tex.valid());
+}
+
 } // namespace
 
 int main() {
+    testScreen();
     testDeterministic();
     testLoop();
     testThreaded();
