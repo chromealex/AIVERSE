@@ -6,6 +6,20 @@
     "CMakeLists.txt",
     "docs/voice-chat.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/net/Conn.h",
+    "engine/net/Loopback.cpp",
+    "engine/net/NetClient.cpp",
+    "engine/net/NetClient.h",
+    "engine/net/Protocol.cpp",
+    "engine/net/Protocol.h",
+    "engine/net/Reliable.cpp",
+    "engine/net/Reliable.h",
+    "engine/net/SecureUdp.cpp",
+    "engine/net/Udp.cpp",
+    "engine/net/server/Server.cpp",
+    "engine/net/server/Server.h",
+    "engine/net/server/ServerInternal.h",
+    "engine/net/server/ServerVoice.cpp",
     "engine/voice/JitterBuffer.cpp",
     "engine/voice/JitterBuffer.h",
     "engine/voice/VoiceCodec.cpp",
@@ -14,9 +28,12 @@
     "engine/voice/VoiceDsp.h",
     "engine/voice/VoiceFormat.cpp",
     "engine/voice/VoiceFormat.h",
+    "engine/voice/VoiceRelay.cpp",
+    "engine/voice/VoiceRelay.h",
     "engine/voice/VoiceTransmitter.cpp",
     "engine/voice/VoiceTransmitter.h",
     "tests/voice/voice_core_test.cpp",
+    "tests/voice/voice_net_test.cpp",
     "third_party/notices.json",
     "third_party/opus/README.md"
   ],
@@ -29,10 +46,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Partial (V1). Core in engine/voice: wire format, capture DSP (high-pass, spectral noise suppression, VAD, AGC), Opus wrapper, adaptive jitter buffer with FEC/PLC, transmitter gate (open mic / PTT / muted). Transport, relay, audio device integration and UI follow in V2-V4.",
+      "note": "Partial (V2). V1 core (wire format, DSP, Opus, jitter buffer, transmitter) plus V2 transport and routing: Conn::sendDatagram/recvDatagram on UDP, secure UDP and loopback (Msg::Voice / Msg::VoiceRelayed fallback for WebSocket), VoiceRelay (All/Team/Proximity/Direct/custom channels, two-way blocks, listener mutes, host mute, rate limit, speaker id rewrite) and its integration in the lobby/match server (ServerConfig voice, VoiceControlMsg, NetClient sendVoice/recvVoice/voiceControl). Audio device integration and UI follow in V3-V4.",
       "evidence": [
-        "engine/voice/VoiceDsp.h",
+        "engine/net/server/ServerVoice.cpp",
         "engine/voice/JitterBuffer.h",
+        "engine/voice/VoiceDsp.h",
+        "engine/voice/VoiceRelay.h",
         "engine/voice/VoiceTransmitter.h"
       ]
     },

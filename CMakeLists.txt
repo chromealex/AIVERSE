@@ -868,13 +868,14 @@ endif()
 
 add_library(aiverse_net_server STATIC
     engine/net/server/Server.cpp
+    engine/net/server/ServerVoice.cpp
     engine/net/server/ServerMatch.cpp
     engine/net/server/Matchmaker.cpp
     engine/net/server/ServerHosted.cpp
     engine/net/server/BattleControl.cpp
     engine/net/server/ServerReserved.cpp
     engine/net/server/ServerExtension.cpp)
-target_link_libraries(aiverse_net_server PUBLIC aiverse_net)
+target_link_libraries(aiverse_net_server PUBLIC aiverse_net aiverse_voice_relay)
 target_link_libraries(aiverse_lockstep INTERFACE aiverse_net_server)   # lockstep module: the room server too
 # Game data on the network side: match loading like the game (tile maps) and the server's verdict
 # (re-simulating a match nobody settled). Server, bot client and net tests share it.
@@ -1080,20 +1081,25 @@ target_compile_options(aiverse_opus PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
 if(NOT MSVC AND NOT APPLE)
     target_link_libraries(aiverse_opus PUBLIC m)
 endif()
+# Header routing only (no codec): the match server links this part.
+add_library(aiverse_voice_relay STATIC engine/voice/VoiceFormat.cpp engine/voice/VoiceRelay.cpp)
+target_include_directories(aiverse_voice_relay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_library(aiverse_voice STATIC
-    engine/voice/VoiceFormat.cpp
     engine/voice/VoiceDsp.cpp
     engine/voice/VoiceCodec.cpp
     engine/voice/JitterBuffer.cpp
     engine/voice/VoiceTransmitter.cpp)
 target_include_directories(aiverse_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-target_link_libraries(aiverse_voice PRIVATE aiverse_opus)
+target_link_libraries(aiverse_voice PUBLIC aiverse_voice_relay PRIVATE aiverse_opus)
 add_library(AIVERSE::voice ALIAS aiverse_voice)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
     add_executable(aiverse_voice_tests tests/voice/voice_core_test.cpp)
     target_link_libraries(aiverse_voice_tests PRIVATE aiverse_voice)
     add_test(NAME voice_core COMMAND aiverse_voice_tests)
+    add_executable(aiverse_voice_net_tests tests/voice/voice_net_test.cpp)
+    target_link_libraries(aiverse_voice_net_tests PRIVATE aiverse_net_server aiverse_voice_relay)
+    add_test(NAME voice_net COMMAND aiverse_voice_net_tests)
 endif()
 
 add_library(aiverse_game_audio STATIC engine/audio/GameAudio.cpp engine/audio/AudioScriptSound.cpp)

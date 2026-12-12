@@ -103,6 +103,13 @@ public:
     // ---- MARKUP pause (docs/markup.md "Multiplayer"): a player pauses the match for everyone; every client stops
     // at the same tick. Only the pausing client may resume, or any player once it has left (orphaned()).
     void requestMarkupPause(bool on);
+    // Voice chat (docs/voice-chat.md). Bytes are VoicePackets (engine/voice/VoiceFormat.h); the client never decodes
+    // them. sendVoice uses the connection's datagram path, or Msg::Voice where the transport has none (WebSocket).
+    // recvVoice returns relayed packets from either path. voiceControl drives the server relay (mute, block,
+    // whisper, pose, channels; ServerMute from the room host only). Voice is presentation only.
+    bool sendVoice(const Bytes& packet);
+    bool recvVoice(Bytes& packet);
+    void voiceControl(const VoiceControlMsg& m) { send(encode(m)); }
     const std::optional<MatchPauseMsg>& matchPause() const { return pause_; }
     bool pausedByMe() const { return pause_ && pause_->byClient == clientId_; }
     bool canResumePause() const { return pause_ && (pausedByMe() || (pause_->orphaned && match_ && match_->localSlot)); }
@@ -156,7 +163,8 @@ private:
     bool resultSent_ = false;
     uint64_t now_ = 0, lastPing_ = 0;
     std::optional<MatchPayloadMsg> payload_;
-    std::optional<MatchPauseMsg> pause_;            // the match is paused (Msg::MatchPause)
+    std::optional<MatchPauseMsg> pause_;
+    std::deque<Bytes> voiceIn_;                     // Msg::VoiceRelayed (no datagram path)            // the match is paused (Msg::MatchPause)
     std::function<Bytes()> reporter_;
     uint64_t suspendedAt_ = 0;
 };

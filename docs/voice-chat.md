@@ -1,6 +1,6 @@
 # Voice chat in multiplayer (VOICE, 4.2.0)
 
-Status: **planned, stage V0** (plan, manifest, roadmap). Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
+Status: **in progress — V1 (codec, DSP, jitter buffer) and V2 (datagrams, relay, server) on the branch**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
 roadmap item `network/voice-chat`.
 
 Players talk to their team, to everyone or to whoever stands nearby. The voice of a nearby player comes from their
