@@ -844,7 +844,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u);
+    const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u)|uint8_t(depthPrepass_&&phase==1?0x40u:0u);
     const auto pattern=it.mat->macro.appearance.pattern;
     const bool sediment=macroAppearance&&(pattern==macro::AppearancePattern::SedimentLight||pattern==macro::AppearancePattern::SedimentDark);
     // A close particle shoulder replays the primary grain owner on the second
@@ -1232,6 +1232,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.depthWrite = fadeDepth;
         } else if (depthAfter) {
             pd.colorWrite = false;
+        }
+        if (depthPrepass_ && phase == 1) {
+            pd.colorWrite = false;
+            pd.depthBiasConstant = 2.0f; pd.depthBiasSlope = 1.0f;
         }
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
         if (gbufferMrt) {
@@ -6894,7 +6898,7 @@ void Renderer3D::renderModels(int phase) {
          !(diagnosticModelPassMask_ & 2u))) return;
     // Unsupported backends and unarmed Metal counters ignore this marker.
     // Marks bracket GPU commands emitted by renderModels (shadow/main only).
-    const bool sampleModelGpu = !auxiliaryModelPass_ &&
+    const bool sampleModelGpu = !auxiliaryModelPass_ && !depthPrepass_ &&
         (phase == 0 || (phase == 1 && geometryMainView_));
     if (sampleModelGpu) (void)dev_->sampleModelGpuCounter(phase, true);
     // Capture labels have no runtime effect without explicit Metal trace.
@@ -6936,7 +6940,7 @@ void Renderer3D::renderModels(int phase) {
     uint64_t mdiBelowThreshold = 0;
     order_.clear();
     bool submittedParticlePair=false;
-    const bool wantsCheckedMacro=phase==1&&geometryMainView_&&checkedModelMacroPlan_.valid()&&
+    const bool wantsCheckedMacro=phase==1&&!depthPrepass_&&geometryMainView_&&checkedModelMacroPlan_.valid()&&
         checkedReceiverFrame_.plan()==checkedModelMacroPlan_&&
         (!auxiliaryModelPass_||lumaMaterialCapture_||lumaSurfaceCapture_);
     const bool encodedCheckedMacro=wantsCheckedMacro&&encodeCheckedModelMacroReceivers();
@@ -7024,6 +7028,8 @@ void Renderer3D::renderModels(int phase) {
             if (phase == 1 || phase == 2) ++geometryStats_.occluded;
             take = false;
         }
+        if(take&&depthPrepass_)take=phase==1&&it.mat->alpha==AlphaMode::Opaque&&!blended&&!it.particleSide&&
+            (it.mat->doubleSided||subsurfaceShaderActive(*it.mat));
         if(it.particleSide==1)particleOwnerMode_=0;
         if(it.particleSide==2&&phase!=1)take=false;
         if(take&&phase==1&&it.particleSide){

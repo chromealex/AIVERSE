@@ -250,7 +250,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert by["outline-pro"]["trust"] == "trusted" and by["outline"]["trust"] == "sandboxed"
     assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
     assert sorted(f.name for f in (home / "outline-pro").iterdir()) == ["main.css", "main.js", "plugin.dylib", "plugin.json"]
-    assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
+    if os.name != "nt":  # Windows has no executable bit: os.access(X_OK) is true for every existing file
+        assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
     saved = json.loads((home / "state.json").read_text(encoding="utf-8"))
     assert saved["permissions"]["outline-pro"] == ["project.read", "ops:outline_*"], saved
 
