@@ -1,0 +1,41 @@
+# Agent rules: LIQUA volumetric liquids
+
+Mandatory reading before changing `engine/fluid/` or anything that feeds it. Newest stage notes at the end.
+
+## Ownership
+
+- LIQUA owns particle liquids: water in vessels, jets, viscous lava, mud. Module `engine/fluid`, CMake target
+  `aiverse_fluid` (`AIVERSE::fluid`), namespace `aiverse::fluid`. Roadmap: system `physics`, item
+  `liqua-volumetric-liquids` (target 4.2.0). Feature manifest `docs/features/liqua-fluids.json`.
+- NEREID keeps surface water (rivers, ocean, height-field buoyancy). LIQUA never re-implements it; liquid that
+  reaches a NEREID body is handed over (drain), planned in stage F6.
+- AETHER (gas) and GRANULAR (2D cellular solids) are separate mechanics. Do not merge them into LIQUA.
+- Neighbour search is SPATIUM's (`engine/spatial/GpuNeighborGrid.h`: `gpuNeighborReference` on the CPU,
+  `GpuNeighborGrid` on the GPU). Do not write a second neighbour grid and do not modify `engine/spatial` from this
+  area without the SPATIUM owner.
+- Engine code only: no `libraries/` includes, no genre terms.
+
+## Solver contract
+
+- Position Based Fluids in kernel units (length / h). Positions are relative to the container's low corner.
+- Scalar is a template parameter (`BasicLiquaSolver<S>`); simulation uses `LiquaSolver` (`Real`). Hash with
+  `bits()`; never `Fixed::raw`.
+- Each substep: predict (gravity, clamp), neighbour lists on quantised points (`kLiquaGridScale` units per h,
+  query radius `kLiquaGridRadius`, a superset of r < 1), `iterations` x (lambda, delta, apply), velocity, XSPH.
+  Every pass is per particle and reads only the previous pass's buffers (Jacobi), so the GPU twin maps one pass to
+  one dispatch.
+- GPU twin rule: the twin must follow each pass's operation order exactly. In the deterministic mode results are
+  compared bit for bit; in the float mode by tolerance per step (the flow is chaotic, so never compare long runs).
+
+## Stages
+
+Plan F0-F8: project file `liqua/plan.md` (shared folder) and the roadmap item. F0 roadmap + manifest, F1 CPU
+solver, F2 GPU twin, F3 colliders and bodies, F4 materials and emitters, F5 ECS and persistence, F6 rendering and
+NEREID hand-over, F7 Studio/MCP/skill/examples, F8 performance.
+
+### F1 (2026-12-12) CPU reference solver
+
+`engine/fluid/Liqua.h`, test `tests/fluid/liqua_test.cpp` (CTest `liqua_cpu`): kernels, parameter validation,
+resting block, dam break, jet, determinism, Fixed and FloatReal. Known limit: no wall density contribution yet, so
+fluid next to walls compresses (a resting block's mean height drops by about a quarter of a spacing); fixed in F3
+with boundary terms.

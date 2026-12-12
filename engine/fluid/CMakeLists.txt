@@ -1,0 +1,11 @@
+# LIQUA volumetric liquids (4.2.0). Header-only solver core over engine/core and SPATIUM's neighbour grid.
+add_library(aiverse_fluid INTERFACE)
+target_include_directories(aiverse_fluid INTERFACE ${PROJECT_SOURCE_DIR})
+target_compile_features(aiverse_fluid INTERFACE cxx_std_20)
+add_library(AIVERSE::fluid ALIAS aiverse_fluid)
+if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_liqua_tests ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_test.cpp ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
+    target_link_libraries(aiverse_liqua_tests PRIVATE AIVERSE::fluid)
+    add_test(NAME liqua_cpu COMMAND aiverse_liqua_tests)
+    set_tests_properties(liqua_cpu PROPERTIES LABELS "LIQUA" TIMEOUT 300)
+endif()
