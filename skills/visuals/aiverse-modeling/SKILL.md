@@ -18,6 +18,9 @@ Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/mode
    a ready `extrude` selection) and `modeling_gizmo` (move/rotate/scale a node by a drag); checks `modeling_describe`; CPU renders and picture comparison `modeling_view`, picture silhouettes
    `modeling_reference`, text/SVG checks `modeling_outline`;
    physics `modeling_collision` (Box3D bodies) and `modeling_fracture` (Voronoi pieces + bonds for FRACTURE).
+   Curves (M9): profiles/paths may be `{type: catmullRom|bezier|circle|rect|polyline, ...}`; `sweep` (twist, scale,
+   up, closed paths), `loft` (sections at/rotate/scale), partial `lathe` (angle, caps); `modeling_curve` samples one.
+   Examples: examples/modeling/scripts/vase.lua, bottle.lua, hook.lua.
 2. Rigs and motion: `rig_edit`, `rig_auto_weights`, `animation_generate`, `animation_edit`, `animation_sample`,
    `animation_bake`; graphs `animation_graph_set` / `animation_graph_validate`.
 3. Standalone: `aiverse_modeling <project-dir> [engine-dir]` reads JSON lines.

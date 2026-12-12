@@ -18,7 +18,7 @@ Roadmap `studio/modeling-from-image`, `studio/modeling-text-logos` (done with th
   allowlist, Workbench section `apps/studio-web/src/panels/ModelingReferencePanel.tsx`.
 - Shared files touched minimally: `Geometry.cpp` (one dispatch line), `Document.cpp` (catalog kinds),
   `ModelingOps.cpp` (project root for font/SVG paths), `Workspace.cpp` (op registration).
-- Skill references `image-to-model.md`, `text-and-logos.md`; examples `shop_sign.lua`, `logo_badge.lua`, `vase.lua`
+- Skill references `image-to-model.md`, `text-and-logos.md`; examples `shop_sign.lua`, `logo_badge.lua`, `vase_from_picture.lua`
   + `examples/modeling/reference/vase.png`; `docs/modeling.md` sections.
 
 ## Evidence (Linux GCC Release container)

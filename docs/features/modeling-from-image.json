@@ -18,7 +18,7 @@
     "docs/modeling.md",
     "engine/compute/ComputeTwinCatalog.h",
     "examples/modeling/reference/vase.png",
-    "examples/modeling/scripts/vase.lua",
+    "examples/modeling/scripts/vase_from_picture.lua",
     "libraries/include/aiverselib/modeling/GpuImageMatch.h",
     "libraries/include/aiverselib/modeling/ImageMatch.h",
     "libraries/modeling/Document.cpp",
@@ -138,9 +138,9 @@
     },
     "examples": {
       "status": "pass",
-      "note": "examples/modeling/reference/vase.png -> examples/modeling/scripts/vase.lua (profile from modeling_reference, front view IoU 0.989).",
+      "note": "examples/modeling/reference/vase.png -> examples/modeling/scripts/vase_from_picture.lua (profile from modeling_reference, front view IoU 0.989).",
       "evidence": [
-        "examples/modeling/scripts/vase.lua",
+        "examples/modeling/scripts/vase_from_picture.lua",
         "examples/modeling/reference/vase.png",
         "docs/evidence/modeling-image-text.json"
       ]
