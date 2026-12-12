@@ -1,6 +1,6 @@
 # Shipped build size — Stage 1 handoff
 
-Owner: build. Branch `claude/project-thread-6whn87` on main `0bbe8a78`. Target release 4.1.0. Feature doc
+Owner: build. Branch `claude/project-thread-6whn87`: stage commit `1f3990c6`, test runner `1fa443dc`, on main `0bbe8a78`. Target release 4.1.0. Feature doc
 `docs/build-size.md`, manifest `docs/features/build-size.json`.
 
 ## What changed

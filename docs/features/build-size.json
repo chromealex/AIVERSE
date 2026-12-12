@@ -163,9 +163,12 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "tests/build/build-size/settings.cpp and msl_gate.cpp pass locally; evidence report recorded after the stage commit.",
-      "evidence": []
+      "status": "pass",
+      "note": "tests/build/build-size/run.sh: settings.cpp (optimizeSize, per-target override, Android ABIs, rejections) and msl_gate.cpp (Metal text kept / dropped with AIVERSE_STRIP_FOREIGN_SHADERS). Linux packaged client builds and links with AIVERSE_RELEASE_SIZE=ON (handoff).",
+      "evidence": [
+        "docs/agent-handoffs/build-size-stage1.md",
+        "docs/evidence/build-size-stage1-contract.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -198,5 +201,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/build-size-stage1-contract.json"
+  ]
 }
