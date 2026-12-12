@@ -8,10 +8,12 @@
 #include "compute_gpu_cave_fixture.h"
 #include "compute_gpu_modeling_fixture.h"
 #include "compute_gpu_modeling_image_fixture.h"
+#include "compute_gpu_liqua_fixture.h"
 
 // GPU twins of engine/library compute algorithms outside SPATIUM and NAV.
 // Each fixture compares bit for bit with the CPU reference, except the named
-// tolerance-verified exemptions (baked output: BC mips, SDF bake; cave mesh geometry; modeling volume field).
+// tolerance-verified exemptions (baked output: BC mips, SDF bake; cave mesh geometry; modeling volume field)
+// and the float-mode LIQUA substep (tolerance; the deterministic mode is bit for bit).
 namespace aiverse::computegpu::test {
 inline int run(gfx::Device& d){
     try{
@@ -24,6 +26,7 @@ inline int run(gfx::Device& d){
         runCaves(d);
         runModelingSdf(d);
         runModelingImage(d);
+        runLiqua(d);
     }catch(const std::exception& e){
         std::cout<<"COMPUTE GPU FAIL: "<<e.what()<<'\n';
         return 1;

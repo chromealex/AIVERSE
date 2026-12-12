@@ -7,9 +7,16 @@
     "CMakeLists.txt",
     "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
+    "docs/compute-gpu.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/compute/GpuReal.h",
     "engine/fluid/CMakeLists.txt",
+    "engine/fluid/GpuLiqua.h",
     "engine/fluid/Liqua.h",
-    "tests/fluid/liqua_test.cpp"
+    "tests/fluid/liqua_test.cpp",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_liqua_fixture.h",
+    "tools/compute/gpu_support_headers.json"
   ],
   "traits": {
     "editable": true,
@@ -20,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "F1 CPU reference solver done (engine/fluid/Liqua.h); GPU twin, colliders, materials, ECS, rendering pending (stages F2-F8).",
+      "note": "F1 CPU solver and F2 GPU twin done (engine/fluid/Liqua.h, GpuLiqua.h); colliders, materials, ECS, rendering pending (F3-F8).",
       "evidence": [
         "engine/fluid/Liqua.h"
       ]

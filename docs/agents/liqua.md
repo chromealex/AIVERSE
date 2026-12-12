@@ -39,3 +39,12 @@ NEREID hand-over, F7 Studio/MCP/skill/examples, F8 performance.
 resting block, dam break, jet, determinism, Fixed and FloatReal. Known limit: no wall density contribution yet, so
 fluid next to walls compresses (a resting block's mean height drops by about a quarter of a spacing); fixed in F3
 with boundary terms.
+
+### F2 (2026-12-12) GPU twin
+
+`engine/fluid/GpuLiqua.h` (`GpuLiquaSolver`, six passes plus SPATIUM's neighbour grid) over the new shared shader
+scalar `engine/compute/GpuReal.h` (support header, both numeric modes). Catalog row `fluid.liqua_substep`
+(BitExact in the deterministic mode; the float mode is tolerance-checked, so switch CPU/GPU only at safe points
+there). Fixture `tests/render/compute_gpu_liqua_fixture.h` in the compute GPU runners. Linux lavapipe (Vulkan) and
+llvmpipe (GLES 3.1): fixed 504 particles x 40 substeps bit-identical; float one substep max error 8e-7 / 1e-4.
+Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
