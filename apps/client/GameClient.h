@@ -54,11 +54,13 @@
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
 #include "engine/livepatch/EffectPatch.h"
+#include "engine/livepatch/EntityEffectsPatch.h"
 #include "engine/livepatch/PrismaPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
 #include "engine/livepatch/StudioObjectAuthority.h"
 #include "engine/livepatch/LogicPatch.h"
 #include "engine/livepatch/TypesPatch.h"
+#include "engine/livepatch/TerrainPatch.h"
 #include "engine/livepatch/Relaunch.h"
 #include "engine/game/LiveRules.h"
 #include "engine/livepatch/AssetPatch.h"
@@ -79,6 +81,7 @@
 #include "engine/core/Indirect.h"
 #include "ClientSpine.h"
 #include "ClientServices.h"
+#include "ClientTelemetry.h"
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
 #include "engine/view/game/GameViewScript.h"
@@ -248,6 +251,7 @@ public:
     bool markupPaused() const;
     bool setMarkupPaused(bool paused);
     bool markupPauseAsync() const { return netMatch_; }
+    void markupPatchAccepted() { commitNetLivePatch(); }   // MARKUP: a LivePatch edit was accepted
     // While MARKUP owns the frame the game frame does not run: keep the network session alive (pings,
     // the pause / resume messages, other players' notices). The sim stays at the stop tick.
     void markupNetKeepAlive() { if (netMatch_ && net_) { bool advanced = false; updateNet(0, advanced); } }
@@ -331,6 +335,12 @@ private:
     // for the next paused presentation frame (the edit changed the World the prepared scene was built from).
     std::optional<std::pair<std::uint64_t,std::uint64_t>> livePatchObjectExpected_;
     bool livePatchObjectSceneDirty_=false;
+    // Terrain editor on pause (Kind Logic, target "terrain"; engine/livepatch/TerrainPatch.h): the view map the
+    // match was built from, and the terrain state the last terrain patch installed (none = the map's own).
+    Json livePatchTerrainMap_;
+    std::optional<livepatch::TerrainState> livePatchTerrain_;
+    bool currentLivePatchTerrain(livepatch::TerrainState& out,std::string* why);
+    bool installLivePatchTerrain(const livepatch::TerrainState& state);
     // Stage 36 restore at start: <user data>/livepatch/relaunch.lprl (or AIVERSE_LIVEPATCH_RELAUNCH) is loaded once
     // through the save-state path, paused at its tick, and the parity report is written next to it.
     void livePatchRelaunchStep();
@@ -348,6 +358,7 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchSpawn(uint64_t,const livepatch::SpawnCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchProgram(uint64_t,const livepatch::ProgramCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchGraphEffect(uint64_t,const livepatch::GraphEffectCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEntityEffects(const livepatch::EntityEffectsCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrisma(const livepatch::PrismaCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
@@ -551,6 +562,7 @@ private:
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)
     void applyLanguage(const std::string& tag, bool save);
+    std::vector<std::string> pickerFonts() const;   // "@font" of the other languages (language picker)
     std::string tr(std::string_view key, const i18n::Args& a = {}) const { return loc_.tr(key, a); }
 
     // Lobby.cpp
@@ -689,6 +701,7 @@ private:
     bool showPortrait_ = false, portraitFailed_ = false, portraitBlank_ = false;
     void renderSelectionPortrait();
     ClientServices services_;
+    ClientTelemetry telemetry_;           // opt-in device telemetry (ClientTelemetry.cpp, docs/device-telemetry.md)
     ClientGamepad gamepad_;               // pad cursor / pan / zoom / bindings (ClientGamepad.cpp)
     bool padInjecting_ = false;
     float padPanX_ = 0, padPanY_ = 0;
@@ -744,6 +757,10 @@ private:
     uint64_t netKey_ = 0;
     bool netMatch_ = false, prevSpectator_ = false;
     bool markupNetMatch() const;
+    // Stage 50: this client holds the network match pause at the stop tick, so its MARKUP may author live edits;
+    // accepted ones go to the other players (commitNetLivePatch).
+    bool netLiveEditHold() const;
+    void commitNetLivePatch();
     void netPauseChanged(bool paused, const std::string& text);
     bool markupWantsNetPause_ = false;                // MARKUP on this client asked for the match pause
     size_t netPauseNotice_ = SIZE_MAX;                // the on-screen pause notice, kept until the match resumes

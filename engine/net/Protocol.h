@@ -19,6 +19,7 @@ enum class Msg : uint8_t {
     ResultReport, Away,   // hosted battles (BattleProtocol.h); older servers ignore them
     ClockRate,            // game speed the client's simulation asks for (match modes); older servers ignore it
     MarkupPause,          // MARKUP on a player's client: pause (1) / resume (0) the match for everyone; older servers ignore it
+    LivePatchCommit,      // the pausing client's accepted LivePatch edits at the stop tick (Stage 50); older servers ignore it
     Voice,                // voice packet (engine/voice/VoiceFormat.h) when the transport has no datagram path; older servers ignore it
     VoiceControl,         // voice mute / block / whisper / pose / channel subscription (VoiceControlMsg); older servers ignore it
     // server -> client
@@ -27,6 +28,7 @@ enum class Msg : uint8_t {
     MatchPayload,         // hosted battles: start payload before MatchStart (BattleProtocol.h)
     ClockRateSet,         // the match clock now runs at this rate from this tick; older clients ignore it
     MatchPause,           // the match is paused at a tick by a player's MARKUP (or resumed); older clients ignore it
+    LivePatchApply,       // edits another player accepted in MARKUP, to apply at the stop tick (Stage 50)
     VoiceRelayed,         // a relayed voice packet when the transport has no datagram path; older clients ignore it
 };
 
@@ -128,6 +130,12 @@ struct MatchPauseMsg {
     uint32_t tick = 0, byClient = 0;
     std::string byName;
 };
+// LivePatch in a network match (Stage 50, docs/livepatch.md): the pausing client sends the player-0 live commands its
+// accepted edit recorded at the stop tick (LivePatchCommit); the server checks them, keeps them as the first input of
+// that tick (replays, the arbiter, late joiners) and relays them (LivePatchApply) to the other players, who apply
+// them at the same tick before the match runs on.
+struct LivePatchMsg { uint32_t tick = 0, byClient = 0, first = 0; std::vector<Command> commands; };   // first: index in the tick's list
+inline constexpr size_t kLivePatchMaxCommands = 512;
 // Voice chat (docs/voice-chat.md): packets travel as Conn datagrams; on transports without them (WebSocket) as
 // Msg::Voice (client -> server) / Msg::VoiceRelayed (server -> client) carrying the same bytes after the type byte.
 // VoiceControlMsg drives the server's VoiceRelay for this client. Pose is in centimetres (presentation data, never
@@ -178,6 +186,7 @@ Bytes encode(const ClockRateMsg&, bool fromServer);   bool decode(ByteReader&, C
 Bytes encode(const MatchResultMsg&);  bool decode(ByteReader&, MatchResultMsg&);
 Bytes encode(const MarkupPauseMsg&);  bool decode(ByteReader&, MarkupPauseMsg&);
 Bytes encode(const MatchPauseMsg&);   bool decode(ByteReader&, MatchPauseMsg&);
+Bytes encode(const LivePatchMsg&, bool fromServer); bool decode(ByteReader&, LivePatchMsg&);
 Bytes encode(const PlayerStatusMsg&); bool decode(ByteReader&, PlayerStatusMsg&);
 Bytes encode(const DesyncMsg&);       bool decode(ByteReader&, DesyncMsg&);
 Bytes encode(const MatchEndMsg&);     bool decode(ByteReader&, MatchEndMsg&);

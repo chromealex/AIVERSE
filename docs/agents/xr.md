@@ -1,0 +1,198 @@
+# Agent rules: XR and phone AR (roadmap `inputflow/xr-ar`, release 4.2.0)
+
+Read completely before touching `engine/xr/`, `engine/platform/input/XrInput.h`, `engine/platform/XrSimulator.h`
+or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) also apply to every XR control.
+
+## Owner rules
+
+- XR controllers and hands are InputFlow devices (`Device::XrButton`, `Device::XrAxis`). Runtime hosts (OpenXR,
+  WebXR, ARCore/ARKit, the simulator) only sample devices and call `XrInput::submit()`; they never dispatch actions,
+  keep their own bindings or call game code. Losing XR focus calls `XrInput::focusLost()`.
+- Poses (head, grip, aim, hand joints, AR camera) are presentation tracking. They never become authoritative ECS
+  state; interactions send validated Commands. In the deterministic numeric mode, command payloads are quantised to
+  `Real` at the command boundary; shared XR code never hard-wires fixed point.
+- One table of OpenXR suggested bindings: `engine/xr/OpenXrBindings.h`. Add profiles there, never in a host.
+  A profile the runtime rejects is skipped, never fatal. Extension profiles are listed with their extension.
+- `engine/` never includes `libraries/`. No genre names: XR code is shared by every kind of game and tool.
+- Every XR capability exposes native API, skill, MCP and Studio when it reaches users (stage X10 at the latest).
+- Optional SDKs stay behind options that are OFF by default (`AIVERSE_OPENXR`, later `AIVERSE_ARCORE`,
+  `AIVERSE_ARKIT`); a default build must not grow.
+
+## GPU twin exemptions
+
+| Code | Reason |
+| --- | --- |
+| `engine/platform/input/XrInput.h` gestures | per frame 2 hands × 26 joints, control code |
+| `engine/platform/XrSimulator.h` | ≤ 52 synthetic joints per frame for tests |
+| `engine/xr/OpenXrBindings.h` | static data read once per session |
+| `engine/xr/OpenXrInput.*` | runtime queries only, no bulk computation |
+| `engine/xr/XrRig.h` | one rig per local player, a few commands per tick |
+| `engine/xr/XrGrab.h` | ≤ 2 held objects per player, 16-sample velocity fit per hand |
+| `engine/xr/XrTeleport.h` | one arc per local player per frame, ≤ 120 ray segments by default |
+| `engine/xr/XrWorldUi.h` | a handful of panels × two hands of ray/plane tests per frame |
+| `engine/xr/ArSession.h` | tens of planes with ≤ 64-vertex convex outlines (fan triangulation), a few updates per second |
+| `engine/xr/WebXrProtocol.h` | decodes one small buffer per frame (I/O) |
+| `engine/xr/XrTools.h` | tool-time inspection of small recordings (I/O) |
+
+Planned and to be recorded here when they land: AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
+occlusion and the camera background are render passes and are compared to reference frames by PSNR.
+
+Every exempt file has a row in `engine/compute/ComputeTwinCatalog.h` (area `xr`). Before each landing run
+`python3 tools/compute/check_twin_catalog.py` and `python3 tools/numeric/check_numeric_mode.py`.
+
+## Verification without hardware
+
+- `library_inputflow_xr` (standalone `tests/libraries` CMake): devices, gestures, preset, JSON, simulator.
+- `xr_openxr_input` (root CMake, needs the Khronos loader): binding table checks, then a live run against an
+  OpenXR runtime with `XR_MND_headless`. On Linux: install `libopenxr-dev libopenxr1-monado monado-service
+  mesa-vulkan-drivers`, start `XRT_COMPOSITOR_NULL=true monado-service` with a stdin that stays open (for example a
+  FIFO), then run ctest. Monado validates every suggested binding path of the core profiles. Headless sessions stop
+  at READY, so the focused `sync()` path and real controllers still need a headset run.
+
+## Stage log
+
+### X1 — InputFlow Stage 69 (2026-12-12, main 9ac1c9e0)
+XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanced-input-agent-handoff.md`.
+
+### X2 — OpenXR input (2026-12-12)
+- `engine/xr/OpenXrBindings.h`: actions and suggested bindings for khr/simple, oculus/touch, valve/index,
+  htc/vive, microsoft/motion, bytedance/pico4 (`XR_BD_controller_interaction`) and ext/hand_interaction_ext
+  (`XR_EXT_hand_interaction`).
+- `engine/xr/OpenXrInput.{h,cpp}`: action set with per-hand subaction paths, per-profile suggestion, attach,
+  grip/aim action spaces, `XR_EXT_hand_tracking` joints, current profile per hand, vibration, focus tracking.
+  A hand_interaction profile is reported as a tracked hand, not a controller.
+- `engine/render/OpenXrStereo.*`: enables available input extensions, creates `OpenXrInput` after the session
+  (stereo keeps working if the runtime refuses it), forwards session state and profile events, `attachInput()`
+  submits controllers, hands and the head pose (VIEW in LOCAL) after `xrWaitFrame`; focus loss → `focusLost()`.
+- Checks: `xr_openxr_input` PASS on Linux with Monado 21.0.0 (Ubuntu package) headless (all 5 core profiles accepted, lifecycle to
+  READY); `OpenXrInput.cpp` GCC and Clang `-Werror -pedantic`; `OpenXrStereo.cpp` MinGW `-fsyntax-only` (only
+  pre-existing `WglWindow.h` warnings). NOT RUN: Windows MSVC build with `AIVERSE_OPENXR=ON`, any headset, the
+  focused sync path, hand tracking on a real runtime.
+- Next: X2b Android OpenXR GLES host (Quest, Pico, Android XR) and haptics through `engine/platform/Haptics.h`;
+  X3 XR rig in ECS.
+
+### X3 — XR rig in ECS (2026-12-12)
+- `engine/xr/XrRig.h`: simulation component `XrRig` (move speed = server speed limit, snap/smooth turn, turn mode,
+  local user) on an entity with `Transform`; `XrRigCommand` (floor displacement, turn) applied by
+  `applyXrRigCommands(world, commands, tickSeconds)`: dead/foreign entities ignored, displacement clamped to
+  moveSpeed × tick + 5 %, turn clamped, yaw wrapped in turns. `xrReal()` quantises floats at the command boundary
+  (same bits for the same input in both numeric modes). Presentation `XrRigDriver`: head-relative move from the
+  `Move` action, snap turn with hysteresis or smooth turn from `Turn`, rig-space head/grip/aim poses (hands fall
+  back to the palm joint), `recenter()`, `worldPose()`, comfort `vignette()` 0..1 (rises at once, fades out).
+- `engine/xr/XrRigPersistence.h`: `io(Archive&, XrRig&)`, `registerXrRigPersistence(sim)` (schema
+  `aiverse.xr.rig` v1).
+- Checks: `xr_rig` (root CMake) PASS; also built in the float numeric mode (`-DAIVERSE_NUMERIC_FLOAT=1`) and with
+  Clang: PASS. NOT RUN: a game using the rig, collision with the world while moving (Character integration comes
+  with X5 teleport validation), vignette in PRISMA, Studio/MCP (X10).
+- Next: X4 grab and throw.
+
+### X4 — grab and throw (2026-12-12)
+- `engine/xr/XrGrab.h`: simulation components `XrGrabbable` (near/remote reach, max hold distance from the rig,
+  max throw speed and spin, allowRemote, twoHanded) and `XrHeld` (holding rig, hand bits, target pose).
+  `applyXrGrabCommands()` validates Grab (reach from the hand, hand within hold distance of the rig, one owner
+  rig, two-handed or hand switch), Hold (clamped target) and Release (returns `XrThrow` with clamped velocities).
+  Physics bridge `driveHeldBodies()` / `applyXrThrows()` steer dynamic bodies by linear and angular velocity
+  toward the target, templated on the scene (works with `physics::Scene`, b3Quat `{v, s}`).
+  Presentation `XrThrowEstimator` (least squares over the last 0.1 s, angular from the orientation change) and
+  `XrGrabDriver` (GrabLeft/GrabRight actions, game-supplied near and ray queries, grab offset kept, remote grabs
+  pull into the hand, `grabbedThisFrame()` for a vibration pulse, `releaseAll()` on focus loss).
+- `engine/xr/XrRigPersistence.h`: adds `aiverse.xr.grabbable` and `aiverse.xr.held` v1.
+- Checks: `xr_grab` PASS (GCC, Clang, float numeric mode); bridge instantiated against `physics::Scene` with
+  `-fsyntax-only`. NOT RUN: a live Box3D world with held bodies, a headset.
+- Next: X5 teleport.
+
+### X5 — teleport (2026-12-12)
+- `engine/xr/XrTeleport.h`: `computeTeleportArc()` casts a ballistic arc from an aim pose through a ray callback
+  and checks the landing point (walkable flag, max slope, horizontal range, optional navigation snap callback;
+  statuses NoHit/Invalid/TooSteep/TooFar/OffNav/Valid). `physicsArcRay()` adapts `physics::Scene::raycast`.
+  Navigation stays a callback so NavMesh, VoxelNav, caves or game rules decide where a player may stand.
+- Simulation: `XrTeleporter` component (max distance, cooldown) and `applyXrTeleportCommands()` (finite, cooldown,
+  range from the current rig position, optional server-side validator, turn clamped to ±0.5; sets
+  `prevPos = pos` so the renderer does not interpolate a streak). Results carry a reject reason.
+- Presentation: `XrTeleportDriver` (TeleportAim action, Idle → Aiming → FadingOut → jump → FadingIn, head offset
+  so the head lands on the target, `arc()` for drawing, `fade()` for the post stack, `cancel()` on focus loss).
+- `engine/xr/XrRigPersistence.h`: adds `aiverse.xr.teleporter` v1.
+- Checks: `xr_teleport` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang); `physicsArcRay` instantiated
+  against `physics::Scene` with `-fsyntax-only`. NOT RUN: a live Box3D level, a headset.
+- Next: X6 in-world UI, X2b Android OpenXR host.
+
+### X6 — in-world UI panels, input side (2026-12-12)
+- `engine/xr/XrWorldUi.h`: scene component `XrWorldPanel` (size in metres, pitch, pixel size and density of its
+  UiLayer target, ray/poke flags, document path); `panelFrame()` / `collectXrPanels()`; `rayPanel()` (front face,
+  optional clamp for a captured pointer) and `pokePanel()` (signed fingertip depth).
+- `XrWorldUiDriver`: per hand, poke (index fingertip, press on touch, release 12 mm back) wins over the aim ray;
+  select comes from UiSelectLeft/UiSelectRight of the XR.UI context, which the driver activates only while a ray
+  is on a panel. Output is ordinary `platform::Event` MouseMove/MouseDown/MouseUp in the panel's logical points,
+  for the panel's `UiLayer::handleEvent()`: one UI system, no second widget resolver. A pressed pointer stays
+  captured by its panel; leaving releases and sends a hover-clearing move; one hand owns a panel at a time;
+  `pointing()` lets grab/teleport stand down; `hoverEntered()`/`pressedThisFrame()` for a vibration tick;
+  `cancel()` on focus loss.
+- `engine/xr/XrRigPersistence.h`: adds `aiverse.xr.panel` v1.
+- Checks: `xr_world_ui` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang). NOT RUN: events into a live
+  UiLayer, a headset.
+- Next: X6b drawing panels in the world (UiLayer into an offscreen target via `setViewport`, textured quad pass
+  in the scene, laser and cursor), then X7 AR core.
+
+### X7 — phone AR core (2026-12-12)
+- `engine/xr/ArSession.h`: one AR model for every platform. `ArBackend` (ARCore, ARKit and WebXR come in X8/X9),
+  `ArSession` (camera pose, tracking state, planes with convex outlines, anchors, light estimate; per-frame
+  `ArChanges`; hit tests against plane outlines done by the session itself, so every backend and playback answer
+  the same; anchors created from a hit survive plane removal like on ARCore/ARKit), `ArRecorder` and
+  `ArRecordedBackend` (JSON format `aiverse-ar-recording` v1, played back by time, optional loop) for desktop and
+  CI development without a phone, `ArSceneSync` (planes and anchors as client scene entities with Transform +
+  `ArPlane` / `ArAnchor`; entities with `ArAttached` follow their anchor). AR state is device-local presentation,
+  never authoritative simulation, and is not persisted (tracking restarts each session).
+- Checks: `xr_ar_session` PASS (GCC -Werror -pedantic in Fixed and float modes, Clang). NOT RUN: real phones.
+- Next: X8 ARCore/ARKit backends (device checks go through the coordinator), X9 WebXR, X6b panel drawing.
+
+### X9a — WebXR frame protocol (2026-12-12)
+- `engine/platform/web/webxr.js`: captures each XRFrame (viewer pose, ≤ 8 input sources with xr-standard gamepad,
+  grip/aim poses, select/squeeze state from session events, 25 WebXR hand joints; in immersive-ar the tracking
+  state, light estimate and detected planes with stable ids) into one Float32Array. Capture only, no actions.
+- `engine/xr/WebXrProtocol.h`: `decodeWebXrFrame()` → `XrFrame` (controllers in xr-standard mapping, gamepad Y
+  flipped to +up, hand joints shifted to OpenXR order with a synthesized palm; hand-only sources stay hands so
+  XrInput derives pinch/grab) and `ArFrame` (planes with CCW outlines, horizontal up/down from the normal), plus
+  gaze/screen/transient pointers for phone AR taps. `WebXrArBackend` feeds `ArSession`; anchors are requested from
+  the host with `takeAnchorRequests()` and refined with `pushAnchorPose()`.
+- Checks: `xr_webxr_pack` (Node packs mock frames, checks layout, compares with the committed fixture) and
+  `xr_webxr_protocol` (C++ decodes that fixture, drives InputFlow and ArSession) PASS; GCC -Werror -pedantic in
+  Fixed and float modes, Clang. NOT RUN: an Emscripten build, a real browser XR session, a headset or phone.
+- Next: X9b web host (session buttons for immersive-vr/ar, requestAnimationFrame loop, heap buffer, XRAnchor
+  creation, WebGL layer), verified by the web build in CI.
+
+### X10a — skill aiverse-xr (2026-12-12)
+- `skills/ui/aiverse-xr/SKILL.md`: VR and phone AR recipes over the landed pieces (InputFlow XR, rig, grab,
+  teleport, world UI, AR session, WebXR), with do-nots; registered in `tools/skills/catalog.py` and regenerated
+  `skills/catalog.json` (`catalog.py check` passes; search "vr headset teleport" ranks it first).
+- Next: X10b MCP ops and Studio panels (rig/grabbable/teleporter/panel inspectors, AR recording playback).
+
+### X10b — MCP ops (2026-12-12)
+- `engine/xr/XrTools.h`: `arRecordingInfo()`, `arRecordingHit()`, `xrReferenceBindings()` (pure, no device, no files).
+- `apps/editor/core/XrOps.{h,cpp}`: `xr_bindings`, `xr_ar_recording_info`, `xr_ar_recording_hit` (read-only; paths
+  stay inside the game folder), registered in `Workspace.cpp`, Studio tool group `xr` in
+  `apps/studio-native/StudioTools.h`, family `xr` in `tools/mcp/audit_registry.py`.
+- Checks: `xr_tools` PASS (GCC -Werror -pedantic in Fixed and float modes); `XrOps.cpp` compiled with
+  `-fsyntax-only -Werror`. NOT RUN: a built `aiversemcp` (editor core is not built in the cloud container) and the
+  `audit_registry.py` xr family — needs the Mac/CI build.
+- Next: Studio inspectors for XrRig / XrGrabbable / XrTeleporter / XrWorldPanel, X9b web host, X8 native AR.
+
+### X9b — WebXR session host (2026-12-12)
+- `engine/platform/web/WebXrHost.{h,cpp}`: opt-in with CMake `AIVERSE_WEB_XR` (default OFF, so other web games keep
+  their startup size; aiversebuild should set it when game.json enables XR). `available()/supported(mode)` (async
+  isSessionSupported), `start(Vr|Ar)` from a user gesture, `end()`. While a session runs the window loop pauses and the
+  session's frame loop runs the platform frame (`platform::detail::runWebFrame()` in PlatformWeb.cpp); inside it
+  `views()` (viewport, eye pose, frustum tangents for `CameraXrEye`) and `present(device, targets)` copy one RGBA8
+  target per view into the XR layer framebuffer. Input goes to the attached `XrInput`, AR frames to the attached
+  `WebXrArBackend`; `decoded().screen` has phone taps. Session end calls `XrInput::focusLost()` and resumes the loop.
+- `engine/platform/web/webxr.js`: `createHost(gl, hooks)` (session request with local-floor and optional features per
+  mode, makeXRCompatible, XRWebGLLayer, light probe in AR, frame loop) and `packViews()`.
+- `engine/gfx/gl/GlExternalBlit.h` + `GLDevice::blitToFramebuffer`: copy a render target into a borrowed framebuffer
+  at a viewport (GL / GLES / WebGL2).
+- `engine/xr/WebXrProtocol.h`: `webXrTangents()` / `decodeWebXrViews()`.
+- Checks: `tests/xr/web/test.sh` PASS — Emscripten 6.0.13 build of the host + headless Chromium with a mocked
+  navigator.xr: install, support query, VR session (window loop paused, 2 views, present into the layer framebuffer,
+  controller trigger → InputFlow UseRightAmount 0.60), end resumes the loop, AR session (screen pointer, plane).
+  `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, GfxGL, WebXrHost) compile in an
+  `emcmake` configure with `AIVERSE_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
+- Not yet: game client wiring (render two eye views with `makeXrCameraViews` and call `present`) — X11 sample; the
+  native OpenXrStereo host is likewise not wired into a game client yet.
