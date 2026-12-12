@@ -3096,13 +3096,13 @@
         },
         {
           "id": "compute-profiler",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": null,
           "title": "Профайлер GPU-двойников и автоматический выбор CPU/GPU",
           "titleEn": "GPU twin profiler and automatic CPU/GPU selection",
-          "text": "К релизу 4.1.0: окно Studio показывает, где каждый вычислительный алгоритм выполнился, на CPU или через GPU-двойник, и сколько это стоило по времени, а также сравнивает оба пути на одних данных. В режиме Auto движок сам переключает алгоритм между CPU и GPU по текущей нагрузке устройства.",
-          "textEn": "For release 4.1.0: a Studio window shows where each compute algorithm ran, on the CPU or through its GPU twin, and what it cost in time, and compares both paths on the same data. In Auto mode the engine moves an algorithm between CPU and GPU by the device's current load."
+          "text": "Окно Studio показывает, где каждый вычислительный алгоритм выполнился, на CPU или через GPU-двойник, и сколько это стоило по времени, а также сравнивает оба пути на одних данных. В режиме Auto движок сам переключает алгоритм между CPU и GPU по текущей нагрузке устройства.",
+          "textEn": "A Studio window shows where each compute algorithm ran, on the CPU or through its GPU twin, and what it cost in time, and compares both paths on the same data. In Auto mode the engine moves an algorithm between CPU and GPU by the device's current load."
         }
       ]
     },
