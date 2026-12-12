@@ -408,3 +408,15 @@ and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied fr
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
 per particle; measured worst 1.4 mm on lavapipe / llvmpipe; cloth is presentation-only float simulation) and check
 GPU sleep. Details: docs/cloth.md.
+
+## Audio generation
+
+`engine/audio/gen/GpuNoteRender.h` (`audio.note_render`, `Tolerance`) renders a generated score on the GPU from one
+kernel body: every output frame is a closed-form sum of the notes whose span covers it (analytic phase, ADSR,
+pitch drop, vibrato, partials, integer-hash noise), with notes bucketed per 256 frames (CSR), so frames are
+independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`; both share
+`NoteRenderMath.h`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
+4.48e-4, 105.3 dB (`runAudioNotes` in the compute GPU fixture). Exempt, with the reason at the CPU entry point:
+`audio.effect_describe` (word matching, a few hundred bytes of control data), `audio.effect_synth`
+(`engine/audio/Synth.h`: short sequential IIR/delay layers rendered once at load) and `audio.spatial_mix`
+(`engine/audio/AudioMixer.h`: real-time per-voice recursive filters on the audio thread, latency-bound).
