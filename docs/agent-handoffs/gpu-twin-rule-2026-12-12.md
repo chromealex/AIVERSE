@@ -17,3 +17,15 @@
   compared by a stated tolerance (max abs/rel error or PSNR) written in the fixture and area doc.
 - Paths: `AGENTS.md`, `docs/agents/contracts/architecture-common.md`, `skills/workflow/aiverse-new-feature/SKILL.md`.
 - Evidence: `check_contracts.py` 0 errors; `catalog.py check` 317 skills validated. Docs only.
+
+## Addition: fixed point optional, numeric modes (stage commit `a835624186c82dda3e3b4cf112602017fbbd7db9` on `claude/project-thread-89lirq`)
+
+- Owner: fixed point only makes sense for lockstep MP; single-player and authoritative-server MP do not need it.
+  Rule now: two numeric modes per project. Deterministic (Fixed, bit-for-bit twins) for lockstep, rollback over
+  inputs, input replays/checksums across machines, server re-simulation, seed-only content re-run on other devices.
+  Float (default) for everything else, twins by stated tolerance. Shared algorithms must not hard-wire fixed point;
+  existing Fixed code counts as deterministic mode until the switch lands; no mass conversion outside the plan.
+- Paths: `AGENTS.md`, `docs/agents/contracts/architecture-common.md` (GPU twin section + section 3 determinism
+  preamble), `skills/workflow/aiverse-new-feature/SKILL.md`.
+- Evidence: `check_contracts.py` 0 errors; `catalog.py check` passed. Docs only, Mac quick gate not applicable.
+- Next: numeric-mode switch (audit + plan in thread "Сделать fixed point опциональным"), awaiting owner decision.
