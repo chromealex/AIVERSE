@@ -17,7 +17,7 @@ function fakeHost({ plugins, modules, storage = new MemoryStorage(), safeMode = 
   const host = {
     list: async () => ({ safeMode, plugins: plugins() }),
     module: async id => ({ version: plugins().find(p => p.id === id).version, script: 'src:' + id, style: id === 'styled' ? '.x{}' : '' }),
-    load: async (_script, id) => { const m = modules[id]; return typeof m === 'function' ? m() : m; },
+    load: async (_script, plugin) => { const m = modules[plugin.id]; return typeof m === 'function' ? m() : m; },
     api: (plugin, track) => ({ plugin, track, contribute: item => { const d = contributeMenuItem(plugin.id, 'window', item); track(d); return d; } }),
     style: (id, css) => { if (css === null) styles.delete(id); else styles.set(id, css); },
     storage, now: () => clock.now,
@@ -25,7 +25,7 @@ function fakeHost({ plugins, modules, storage = new MemoryStorage(), safeMode = 
   };
   return { host, log, styles, storage, clock };
 }
-const info = (id, version = '1.0.0', extra = {}) => ({ id, version, title: id, ready: true, reason: '', native: false, ...extra });
+const info = (id, version = '1.0.0', extra = {}) => ({ id, version, title: id, ready: true, reason: '', native: false, trust: 'trusted', permissions: [], ...extra });
 const windowItems = () => applyMenuContributions([{ id: 'window', label: 'Window', items: () => [] }])[0].items().map(i => i.id);
 
 test('activate, contributions, styles and disposal on disable', async () => {

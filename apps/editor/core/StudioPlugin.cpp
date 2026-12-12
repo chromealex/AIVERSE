@@ -328,11 +328,33 @@ const Package* packageForOp(const std::string& op) {
 // A trusted aiverse-studio-plugin-1 package with entry.ui runs its module in Studio's page through activate(studio).
 // Unlike native modules it is read from disk on every request, so installing, updating, enabling or disabling one
 // takes effect without a restart. Its native module, if any, still loads at start.
-struct UiPlugin { std::string id,version,title,reason; bool native=false; Json info; };
+struct UiPlugin { std::string id,version,title,reason,trust; bool native=false; Json info; std::vector<std::string> permissions; };
+// Permissions the user accepted at installation (state.json) that the package still declares.
+std::vector<std::string> acceptedPermissions(const fs::path& root, const std::string& id, const Json& info) {
+    std::set<std::string> declared;
+    for (const auto& p:info["permissions"].items()) if (p.isString()) declared.insert(p.str());
+    std::vector<std::string> out;
+    try {
+        const auto state=Json::parse(read(root/"state.json",256<<10));
+        for (const auto& p:state["permissions"][id].items())
+            if (p.isString() && declared.count(p.str())) out.push_back(p.str());
+    } catch (const std::exception&) {}
+    return out;
+}
 std::string versionOf(const fs::path& dir) {
     for (const char* name:{"plugin.json","panel.json"})
         if (fs::is_regular_file(dir/name)) return Json::parse(read(dir/name,64<<10)).getStr("version");
     return {};
+}
+std::string titleOf(const fs::path& dir) {
+    try {
+        for (const char* name:{"plugin.json","panel.json"})
+            if (fs::is_regular_file(dir/name)) {
+                const auto t=Json::parse(read(dir/name,64<<10)).getStr("title");
+                if (!t.empty()) return t;
+            }
+    } catch (const std::exception&) {}
+    return titleFromId(dir.filename().string());
 }
 // An installed aiverse-studio-plugin-1 package with a native module for this machine.
 bool hasNativeModule(const std::string& id) {
@@ -341,7 +363,7 @@ bool hasNativeModule(const std::string& id) {
         return info.getStr("abi")==kPluginAbi && !info["entry"]["native"].getStr(hostTarget()).empty();
     } catch (const std::exception&) { return false; }
 }
-// Every installed trusted UI plugin; reason is empty when it may run now.
+// Every installed UI plugin (trusted runs in the page, sandboxed in an isolated frame); reason is empty when it may run.
 std::vector<UiPlugin> uiPlugins() {
     std::vector<UiPlugin> out;
     const auto root=pluginRoot();
@@ -359,21 +381,29 @@ std::vector<UiPlugin> uiPlugins() {
         UiPlugin u;u.id=id;u.title=titleFromId(id);
         try {
             u.info=Json::parse(read(root/id/"plugin.json",64<<10));
-            if (u.info.getStr("abi")!=kPluginAbi || u.info.getStr("id")!=id || u.info.getStr("trust")!="trusted" ||
+            u.trust=u.info.getStr("trust");
+            if (u.info.getStr("abi")!=kPluginAbi || u.info.getStr("id")!=id || (u.trust!="trusted" && u.trust!="sandboxed") ||
                 u.info["entry"].getStr("ui").empty()) continue;
             u.version=u.info.getStr("version");
             semver(u.version);
             if (!u.info.getStr("title").empty()) u.title=u.info.getStr("title");
             u.native=!u.info["entry"]["native"].getStr(hostTarget()).empty();
+            if (u.trust=="sandboxed") u.permissions=acceptedPermissions(root,id,u.info);
+            if (u.native && u.trust!="trusted") u.reason="A native module needs trust: trusted";
             if (disabled.count(id)) continue;  // a disabled plugin is not listed at all
             if (safeMode()) u.reason="Safe mode: plugins are off for this session.";
             for (const auto& [req,range]:requirements(u.info)) {
                 if (!u.reason.empty()) break;
                 if (!fs::is_directory(root/req)) u.reason="Install "+req+" first.";
                 else if (disabled.count(req)) u.reason="Enable "+req+" first.";
-                else if (!range.empty() && !inRange(versionOf(root/req),range)) u.reason="Needs "+req+" "+range+".";
+                else if (!range.empty() && !inRange(versionOf(root/req),range))
+                    u.reason="Needs "+titleOf(root/req)+" "+range+"; installed "+versionOf(root/req)+".";
             }
-            if (u.reason.empty() && u.native) {
+            if (u.reason.empty()) {  // damaged files show up in the list, not only when the module is requested
+                verifiedFile(root/id,u.info,u.info["entry"].getStr("ui"),4<<20);
+                if (!u.info["entry"].getStr("style").empty()) verifiedFile(root/id,u.info,u.info["entry"].getStr("style"),1<<20);
+            }
+            if (u.reason.empty() && u.native) {  // trusted only
                 // Native code loads at start: report why it failed then, or ask for a restart after a change.
                 const auto at=std::find_if(packages().begin(),packages().end(),[&](const Package& p){return p.id==id;});
                 const bool tried=at!=packages().end() && at->version==u.version && at->reason!="Disabled in Plugin Manager.";
@@ -630,6 +660,10 @@ Json studioPluginRuntime() {
         item.set("ready",Json::fromBool(u.reason.empty()));
         item.set("reason",Json::string(u.reason));
         item.set("native",Json::fromBool(u.native));
+        item.set("trust",Json::string(u.trust));
+        auto permissions=Json::array();
+        for (const auto& p:u.permissions) permissions.push(Json::string(p));
+        item.set("permissions",std::move(permissions));
         list.push(std::move(item));
     }
     out.set("plugins",std::move(list));
@@ -649,7 +683,7 @@ Json studioPluginModule(const std::string& id) {
         out.set("style",Json::string(style.empty() ? std::string() : verifiedFile(dir,u.info,style,1<<20)));
         return out;
     }
-    throw std::runtime_error("Not an installed, enabled trusted plugin with a UI module");
+    throw std::runtime_error("Not an installed, enabled plugin with a UI module");
 }
 
 }

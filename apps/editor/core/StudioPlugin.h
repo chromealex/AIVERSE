@@ -27,10 +27,12 @@ Json dependentStudioPanel(const std::string&);
 // {script, style} of a loaded plugin that extends a built-in tool panel (modeling, simulation_profiler), or null.
 Json studioPluginExtension(const std::string& panel);
 void registerStudioPlugins(Workspace&);
-// Trusted UI plugins for the page's plugin runtime (P2), read from disk on every call so changes apply without a
-// restart: {safeMode, plugins:[{id, version, title, ready, reason, native}]}. Disabled plugins are left out.
+// UI plugins for the page's plugin runtime, read from disk on every call so changes apply without a restart:
+// {safeMode, plugins:[{id, version, title, ready, reason, native, trust, permissions}]}. Trusted plugins run in the
+// page (P2), sandboxed ones in an isolated frame with the permissions accepted at installation (P3).
+// Disabled plugins are left out.
 // AIVERSE_STUDIO_SAFE_MODE=1 turns every plugin off for the session (safeMode true, none ready, no native loading).
 Json studioPluginRuntime();
-// The UI module of one ready trusted plugin, verified against its manifest: {version, script, style}.
+// The UI module of one ready UI plugin, verified against its manifest: {version, script, style}.
 Json studioPluginModule(const std::string& id);
 }

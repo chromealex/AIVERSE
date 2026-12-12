@@ -2,3 +2,4 @@
 .plugin-window__loading { padding: 16px; color: var(--au-text-muted); }
 .plugin-window__extension { height: 100%; min-height: 0; display: grid; }
 .plugin-window__runtime { height: 100%; min-height: 0; overflow: auto; }
+.plugin-window__sandbox { height: 100%; min-height: 0; display: grid; }
