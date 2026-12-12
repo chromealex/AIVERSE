@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T20:34:04+00:00",
+ "generated": "2026-12-12T20:46:45+00:00",
  "lang": "ja",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -308,6 +308,41 @@
    ]
   },
   {
+   "id": "2026-12-12-render-web-texture-budget",
+   "date": "2026-12-12",
+   "system": "render",
+   "title": "Texture memory budget and the ?stats overlay in web builds",
+   "summary": "One texture budget covers the main, added and streamed models and is chosen from device memory on the web; ?stats shows frame pacing, CPU sections and texture memory.",
+   "body": [
+    "When textures do not fit the budget, the largest RGBA8 images are halved before their first upload, so nothing resident is replaced during the walk. Without an explicit budget the web build takes one from navigator.deviceMemory: up to 2 GB gets 128 MiB, up to 4 GB 256 MiB.",
+    "The ?stats overlay shows frame p50 and p95, CPU sections, GPU time per pass where the device supports it, and resident texture memory. tools/web/smoke.mjs checks the first interactive frame in a browser on a cold and a repeat visit."
+   ],
+   "status": "done",
+   "verified": "Web build in Chromium (ANGLE/SwiftShader): a 21.3 MiB texture plus the same in an added model with ?texture-mib=8 came to 6.7 MiB.",
+   "commit": "92fec565",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/texture-budget-shared.png",
+     "caption": "The ?stats overlay: two models fitted into an 8 MiB budget",
+     "w": 640,
+     "h": 360
+    },
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/stats-texture-budget.png",
+     "caption": "One pose without a budget and with a 1 MiB budget",
+     "w": 1280,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "renderbench web walk",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
    "id": "2026-12-12-render-museum-walk-perf",
    "date": "2026-12-12",
    "system": "render",
@@ -348,6 +383,35 @@
     }
    ],
    "links": []
+  },
+  {
+   "id": "2026-12-12-prisma-bright-sun",
+   "date": "2026-12-12",
+   "system": "prisma",
+   "title": "PRISMA: bright sun without black corners, with flare hints",
+   "summary": "lensDistortion autoScale picks the smallest zoom that leaves no black corners; the recipe check gives hints for flares in HDR.",
+   "body": [
+    "Barrel distortion used to leave black areas in the corners, and the zoom had to be tuned by hand. autoScale computes it.",
+    "The recipe check warns about the lensFlare threshold in HDR. A new guide gives starting values for flares, auto exposure next to windows and bounce balance for bright sun and interiors."
+   ],
+   "status": "done",
+   "verified": "renderbench web build in Chromium: one still with autoScale off and on.",
+   "commit": "7ce1db1d",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/lens-autoscale-off-on.png",
+     "caption": "Left autoScale off (black corners), right on",
+     "w": 1280,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "PRISMA",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
+    }
+   ],
+   "limits": null
   },
   {
    "id": "2026-12-12-optional-fixed-point",
@@ -605,6 +669,41 @@
    ]
   },
   {
+   "id": "2026-12-12-lighting-gi-webgl2",
+   "date": "2026-12-12",
+   "system": "lighting",
+   "title": "Dynamic GI on WebGL2: progress, probe cap and bounce strength",
+   "summary": "CPU GI in the web walk reports how far it has converged, can show light before it converges, and bounce light can be boosted without touching the direct sun.",
+   "body": [
+    "The console logs progress every 10 % of convergence. The number of probes updated per frame is a recipe key; by default the cap grows with the probe grid.",
+    "showWhileConverging presents GI right away instead of after full convergence. indirectIntensity scales only the bounce light."
+   ],
+   "status": "done",
+   "verified": "renderbench web build in Chromium (WebGL2): stills with indirectIntensity 0 and 2 from the same pose.",
+   "commit": "6d3c5af3",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/gi-indirect-x2.png",
+     "caption": "Bounce light with indirectIntensity 2",
+     "w": 640,
+     "h": 360
+    },
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/gi-indirect-x0.png",
+     "caption": "The same pose with indirectIntensity 0: direct light only",
+     "w": 640,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "renderbench web walk",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
    "id": "2026-12-12-ecs-spatium-sphere-topology",
    "date": "2026-12-12",
    "system": "ecs",
@@ -720,6 +819,115 @@
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
     }
    ]
+  },
+  {
+   "id": "2026-12-12-build-web-walk-starter",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "External web project template and static hosting",
+   "summary": "examples/web-walk-project shows how to keep the engine as a submodule and build your own scene for the browser; stage_static.py prepares the build for GitHub Pages.",
+   "body": [
+    "The template keeps the engine as a submodule and has consumer_check, the web-walk preset, a scene and a web build.",
+    "tools/web/stage_static.py stages the build for any static host: page isolation through a service worker and data loaded in integrity-checked parts. tools/web/serve.py runs a local server with the right headers."
+   ],
+   "status": "done",
+   "verified": "The template build opened in Chromium from a static server without special headers.",
+   "commit": "ab87d711",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/starter-static-host.png",
+     "caption": "The template scene served from a static host",
+     "w": 640,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "renderbench web walk",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
+   "id": "2026-12-12-build-web-walk-regression",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Web walk regression captures from named poses",
+   "summary": "walk_regress.mjs captures named poses before and after an edit and compares images and frame pacing; baked light is rebaked when geometry content changes.",
+   "body": [
+    "Poses live in walk.poses, and ?start=name opens the scene at one. The script compares frames by PSNR and changed pixels and frame pacing by p50 and p95. The report reaches the page as window.aiverseReport.",
+    "The baked light cache now covers the whole content of geometry files: a vertex reorder that keeps the file size bakes again, and the console and report name the changed files."
+   ],
+   "status": "done",
+   "verified": "walk_regress.mjs in Chromium on the test scene: four poses before and after an edit.",
+   "commit": "bf992a2a",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/regress-poses.png",
+     "caption": "Four named poses captured by the regression script",
+     "w": 1280,
+     "h": 720
+    }
+   ],
+   "links": [
+    {
+     "title": "renderbench web walk",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
+   "id": "2026-12-12-build-web-walk-bodycam",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Web walk: body cam, configurable bar and a scene.json check",
+   "summary": "walk.bodyCam adds worn-camera motion, the bar, help text and crosshair are set in the recipe, and aiverse_scene_check finds every recipe problem in one pass.",
+   "body": [
+    "The body cam adds footfalls, sway, roll, landing and breathing. With ?still and in captures the camera stays steady, so frame comparisons keep working.",
+    "aiverse_scene_check validates scene.json with the engine's own ranges and suggests the intended key for typos. The key reference is generated from the same table, and renderbench prints the same list at load."
+   ],
+   "status": "done",
+   "verified": "renderbench web build in Chromium; aiverse_scene_check on the repository recipes.",
+   "commit": "cadc4d05",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/walk-no-bar-still.png",
+     "caption": "A still without the control bar, turned off by a recipe key",
+     "w": 640,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "scene.json reference",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-scene-reference.md"
+    }
+   ],
+   "limits": null
+  },
+  {
+   "id": "2026-12-12-agents-skill-search-gameplay",
+   "date": "2026-12-12",
+   "system": "agents",
+   "title": "Skill search understands gameplay wordings",
+   "summary": "From words like loot, crafting, boss or leaderboard an agent finds the right engine skill, and the Make a game wizard warns when no template fits the idea.",
+   "body": [
+    "The intent glossary covers saves, loot, inventory and crafting, construction, bots, shop, bosses, leaderboards, quests and sound. Words in skill ids count too, and ties go to the match on more words.",
+    "Plan from free text no longer plans what the engine lacks. The wizard records how well the template fits in WIZARD.md for the agent."
+   ],
+   "status": "done",
+   "verified": "tests/skills/catalog_test.py, catalog.py check (319 skills, 25 intents), planGame on six ideas.",
+   "commit": "48bd34db",
+   "media": [],
+   "links": [
+    {
+     "title": "Make a game wizard",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-wizard.md"
+    }
+   ],
+   "limits": null
   },
   {
    "id": "2026-12-11-studio-plugin-extensions",

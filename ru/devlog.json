@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T20:34:04+00:00",
+ "generated": "2026-12-12T20:46:45+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -308,6 +308,41 @@
    ]
   },
   {
+   "id": "2026-12-12-render-web-texture-budget",
+   "date": "2026-12-12",
+   "system": "render",
+   "title": "Бюджет памяти текстур и оверлей ?stats в веб-сборке",
+   "summary": "Один бюджет текстур покрывает основную, дополнительные и подгружаемые модели, а на вебе выбирается сам по памяти устройства; ?stats показывает темп кадров, секции CPU и память текстур.",
+   "body": [
+    "Если текстуры не помещаются в бюджет, самые большие RGBA8-изображения уменьшаются вдвое ещё до первой загрузки. Поэтому ничего уже загруженного не подменяется во время прогулки. Без явного бюджета веб берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB.",
+    "Оверлей ?stats показывает p50 и p95 кадра, секции CPU, время GPU по проходам там, где устройство это умеет, и занятую память текстур. tools/web/smoke.mjs проверяет первый интерактивный кадр в браузере при холодном и повторном заходе."
+   ],
+   "status": "done",
+   "verified": "Веб-сборка в Chromium (ANGLE/SwiftShader): текстура 21,3 MiB и такая же дополнительная модель с ?texture-mib=8 дали 6,7 MiB.",
+   "commit": "92fec565",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/texture-budget-shared.png",
+     "caption": "Оверлей ?stats: две модели уложены в бюджет 8 MiB",
+     "w": 640,
+     "h": 360
+    },
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/stats-texture-budget.png",
+     "caption": "Одна поза без бюджета и с бюджетом 1 MiB",
+     "w": 1280,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "Веб-прогулка renderbench",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
    "id": "2026-12-12-render-museum-walk-perf",
    "date": "2026-12-12",
    "system": "render",
@@ -348,6 +383,35 @@
     }
    ],
    "links": []
+  },
+  {
+   "id": "2026-12-12-prisma-bright-sun",
+   "date": "2026-12-12",
+   "system": "prisma",
+   "title": "PRISMA: яркое солнце без чёрных углов и подсказки для бликов",
+   "summary": "lensDistortion autoScale сам подбирает минимальный зум, при котором по углам кадра не остаётся чёрных полей; проверка рецепта подсказывает настройки бликов в HDR.",
+   "body": [
+    "Бочкообразная дисторсия раньше оставляла по углам чёрные области, и зум приходилось подбирать вручную. autoScale считает его сам.",
+    "Проверка рецепта предупреждает о пороге lensFlare в HDR. Новый гайд даёт стартовые значения бликов, автоэкспозиции у окон и баланса отражённого света для яркого солнца и интерьеров."
+   ],
+   "status": "done",
+   "verified": "Веб-сборка renderbench в Chromium: один кадр с autoScale выключенным и включённым.",
+   "commit": "7ce1db1d",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/lens-autoscale-off-on.png",
+     "caption": "Слева autoScale выключен (чёрные углы), справа включён",
+     "w": 1280,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "PRISMA",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/prisma.md"
+    }
+   ],
+   "limits": null
   },
   {
    "id": "2026-12-12-optional-fixed-point",
@@ -605,6 +669,41 @@
    ]
   },
   {
+   "id": "2026-12-12-lighting-gi-webgl2",
+   "date": "2026-12-12",
+   "system": "lighting",
+   "title": "Динамический GI на WebGL2: прогресс, лимит проб и сила отражённого света",
+   "summary": "CPU-GI веб-прогулки сообщает, насколько сошёлся, показывает свет ещё до сходимости, а отражённый свет можно усилить, не трогая прямое солнце.",
+   "body": [
+    "Каждые 10 % сходимости консоль пишет прогресс. Сколько проб обновляется за кадр, задаёт ключ рецепта; по умолчанию лимит растёт вместе с сеткой проб.",
+    "showWhileConverging выводит GI сразу, а не после полной сходимости. indirectIntensity масштабирует только отражённый свет."
+   ],
+   "status": "done",
+   "verified": "Веб-сборка renderbench в Chromium (WebGL2): кадры с indirectIntensity 0 и 2 из одной позы.",
+   "commit": "6d3c5af3",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/gi-indirect-x2.png",
+     "caption": "Отражённый свет с indirectIntensity 2",
+     "w": 640,
+     "h": 360
+    },
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/gi-indirect-x0.png",
+     "caption": "Та же поза с indirectIntensity 0: только прямой свет",
+     "w": 640,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "Веб-прогулка renderbench",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
    "id": "2026-12-12-ecs-spatium-sphere-topology",
    "date": "2026-12-12",
    "system": "ecs",
@@ -720,6 +819,115 @@
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
     }
    ]
+  },
+  {
+   "id": "2026-12-12-build-web-walk-starter",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Шаблон внешнего веб-проекта и выкладка на статический хостинг",
+   "summary": "Пример examples/web-walk-project показывает, как держать движок подмодулем и собрать свою сцену для браузера; stage_static.py готовит сборку для GitHub Pages.",
+   "body": [
+    "В шаблоне движок подключён подмодулем, есть проверка consumer_check, пресет web-walk, сцена и веб-сборка.",
+    "tools/web/stage_static.py готовит сборку для любого статического хостинга: изоляция страницы через service worker и загрузка данных частями с проверкой целостности. tools/web/serve.py запускает локальный сервер с нужными заголовками."
+   ],
+   "status": "done",
+   "verified": "Сборка шаблона открыта в Chromium со статического сервера без особых заголовков.",
+   "commit": "ab87d711",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/starter-static-host.png",
+     "caption": "Сцена шаблона со статического хостинга",
+     "w": 640,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "Веб-прогулка renderbench",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
+   "id": "2026-12-12-build-web-walk-regression",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Регрессионные снимки веб-прогулки по именованным позам",
+   "summary": "walk_regress.mjs снимает именованные позы до и после правки и сравнивает картинку и темп кадров; запечённый свет пересчитывается, если поменялось содержимое геометрии.",
+   "body": [
+    "Позы задаются в walk.poses, ?start=имя открывает сцену с нужной точки. Скрипт сравнивает кадры по PSNR и доле изменённых пикселей, а темп кадров по p50 и p95. Отчёт доступен странице как window.aiverseReport.",
+    "Кэш запечённого света теперь учитывает всё содержимое файлов геометрии: перестановка вершин без изменения размера файла запекает свет заново, а консоль и отчёт называют изменённые файлы."
+   ],
+   "status": "done",
+   "verified": "walk_regress.mjs в Chromium на тестовой сцене: четыре позы до и после правки.",
+   "commit": "bf992a2a",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/regress-poses.png",
+     "caption": "Четыре именованные позы, снятые скриптом регрессии",
+     "w": 1280,
+     "h": 720
+    }
+   ],
+   "links": [
+    {
+     "title": "Веб-прогулка renderbench",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-walk-web.md"
+    }
+   ],
+   "limits": null
+  },
+  {
+   "id": "2026-12-12-build-web-walk-bodycam",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Веб-прогулка: носимая камера, настраиваемая панель и проверка scene.json",
+   "summary": "walk.bodyCam добавляет движение носимой камеры, панель, подсказка и прицел задаются в рецепте, а aiverse_scene_check находит все ошибки рецепта за один проход.",
+   "body": [
+    "Носимая камера даёт шаги, покачивание, крен, приземление и дыхание. В режиме ?still и на снимках камера остаётся неподвижной, поэтому сравнение кадров не ломается.",
+    "aiverse_scene_check проверяет scene.json теми же диапазонами, что и движок, и подсказывает правильный ключ при опечатке. Справочник ключей генерируется из той же таблицы, и renderbench печатает тот же список при загрузке."
+   ],
+   "status": "done",
+   "verified": "Веб-сборка renderbench в Chromium; aiverse_scene_check на рецептах из репозитория.",
+   "commit": "cadc4d05",
+   "media": [
+    {
+     "src": "../media/docs/evidence/web-walk-iteration/walk-no-bar-still.png",
+     "caption": "Кадр без панели управления: панель отключена ключом рецепта",
+     "w": 640,
+     "h": 360
+    }
+   ],
+   "links": [
+    {
+     "title": "Справочник scene.json",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/renderbench-scene-reference.md"
+    }
+   ],
+   "limits": null
+  },
+  {
+   "id": "2026-12-12-agents-skill-search-gameplay",
+   "date": "2026-12-12",
+   "system": "agents",
+   "title": "Поиск навыков понимает игровые формулировки",
+   "summary": "Агент по словам вроде «лут», «крафт», «босс» или «лидерборд» находит нужный навык движка, а мастер «Сделать игру» предупреждает, если ни один шаблон не подходит к идее.",
+   "body": [
+    "Глоссарий намерений покрывает сохранения, лут, инвентарь и крафт, строительство, ботов, магазин, боссов, лидерборды, квесты и звук. Слова из названия навыка тоже учитываются, а при равенстве выше идёт совпадение по большему числу слов.",
+    "Plan по свободному тексту больше не строит план для того, чего в движке нет. Мастер записывает оценку того, насколько шаблон подходит, в WIZARD.md для агента."
+   ],
+   "status": "done",
+   "verified": "tests/skills/catalog_test.py, catalog.py check (319 навыков, 25 намерений), planGame на шести идеях.",
+   "commit": "48bd34db",
+   "media": [],
+   "links": [
+    {
+     "title": "Мастер «Сделать игру»",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-wizard.md"
+    }
+   ],
+   "limits": null
   },
   {
    "id": "2026-12-11-studio-plugin-extensions",
