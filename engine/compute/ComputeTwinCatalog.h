@@ -76,6 +76,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.sparse_volume_flow_field", "nav", "engine/nav/SparseVolumeFlowField.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
     X("nav.sparse_volume_hierarchy", "nav", "engine/nav/SparseVolumeHierarchy.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \
     X("nav.sphere_navigation", "nav", "engine/nav/SphereNavigation.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
+    X("nav.sphere_navigation_lod", "nav", "engine/nav/SphereNavigationLod.h", "engine/nav/GpuSphereNavigationLod.h", BitExact) \
+    X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
     X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
     X("noise.integer_noise", "noise", "libraries/include/aiverselib/algorithms/Noise.h", "libraries/include/aiverselib/algorithms/GpuNoise.h", BitExact) \
     X("grid.fields", "grid", "libraries/include/aiverselib/algorithms/GridFields.h", "libraries/include/aiverselib/algorithms/GpuGridFields.h", BitExact) \
@@ -93,7 +95,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("cloth.solver", "cloth", "engine/cloth/Cloth.h", "engine/cloth/ClothGpu.h", Tolerance) \
     X("fx.particles", "fx", "engine/fx/ParticleSystem.h", "engine/fx/SpectraGpuParticles.h", Tolerance) \
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \
-    X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt)
+    X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
+    X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
+    X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt)
 
 struct TwinInfo {
     std::string_view id, area, cpu, gpu;
