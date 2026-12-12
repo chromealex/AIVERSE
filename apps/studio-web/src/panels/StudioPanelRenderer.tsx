@@ -72,7 +72,10 @@ import WorldPersistencePanel from './WorldPersistencePanel';
 import WorldExplorerPanel from './generated/WorldExplorerPanel';
 import SimulationProfilerPanel from './generated/SimulationProfilerPanel';
 import ComputeProfilerPanel from './generated/ComputeProfilerPanel';
+import SoundGeneratorPanel from './SoundGeneratorPanel';
+import DeviceTelemetryPanel from './generated/DeviceTelemetryPanel';
 import LocalizationPanel from './generated/LocalizationPanel';
+import TimeTravelPanel from './generated/TimeTravelPanel';
 import TerraweaveGeneratorPanel from './generated/TerraweaveGeneratorPanel';
 import BuildingGeneratorPanel from './generated/BuildingGeneratorPanel';
 import CavernsPanel from './generated/CavernsPanel';
@@ -299,11 +302,14 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'world_explorer': return <WorldExplorerPanel snapshot={snapshot}/>;
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'compute_profiler': return <ComputeProfilerPanel snapshot={snapshot}/>;
+      case 'device_telemetry': return <DeviceTelemetryPanel snapshot={snapshot}/>;
       case 'localization': return <LocalizationPanel snapshot={snapshot}/>;
+      case 'time_travel': return <TimeTravelPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
       case 'plugin_manager': return <PluginManagerPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       case 'motion_director': return <MotionDirectorPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''} showPanel={ctx.showPanel}/>;
+      case 'sound_generator': return <SoundGeneratorPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       // AI_PANEL_CASES: add new panel renderers above this line.
       case 'game': return <GamePanel {...ctx}/>;
       case 'animation': return <AnimationTimeline key={snapshot?.project.path} route={ctx.animationRoute} snapshot={snapshot} showPanel={ctx.showPanel}/>;

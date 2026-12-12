@@ -1,10 +1,12 @@
-// AIVERSE XR · rig persistence (roadmap xr-ar, stage X3): XrRig is simulation state, so saves, replays,
-// rollback snapshots and live edit carry it. Schema id "aiverse.xr.rig", version 1.
+// AIVERSE XR · rig, grab and teleport persistence (roadmap xr-ar, stages X3-X5): XrRig, XrGrabbable, XrHeld and XrTeleporter are simulation state, so saves, replays,
+// rollback snapshots and live edit carry it. Schema ids "aiverse.xr.rig", "aiverse.xr.grabbable", "aiverse.xr.held", "aiverse.xr.teleporter", version 1.
 #pragma once
 
 #include "engine/core/Archive.h"
 #include "engine/sim/Simulation.h"
+#include "engine/xr/XrGrab.h"
 #include "engine/xr/XrRig.h"
+#include "engine/xr/XrTeleport.h"
 
 namespace aiverse::xr {
 
@@ -14,8 +16,19 @@ inline void io(Archive& a, XrRig& r) {
     r.turnMode = mode <= std::uint8_t(XrTurnMode::Off) ? XrTurnMode(mode) : XrTurnMode::Snap;
 }
 
+inline void io(Archive& a, XrRealQuat& q) { a(q.x, q.y, q.z, q.w); }
+inline void io(Archive& a, XrGrabbable& g) {
+    a(g.nearDistance, g.remoteDistance, g.maxHoldDistance, g.maxThrowSpeed, g.maxThrowSpin, g.allowRemote, g.twoHanded);
+}
+inline void io(Archive& a, XrHeld& h) { a(h.rig, h.hands, h.targetPosition, h.targetOrientation); }
+inline void io(Archive& a, XrTeleporter& t) { a(t.maxDistance, t.cooldownSeconds, t.cooldownLeft); }
+
+// Rig (X3), grabbable tuning and current holds (X4): a save or rollback snapshot restores who holds what.
 inline void registerXrRigPersistence(Simulation& sim) {
     sim.registerPersistentComponent<XrRig>("aiverse.xr.rig", 1);
+    sim.registerPersistentComponent<XrGrabbable>("aiverse.xr.grabbable", 1);
+    sim.registerPersistentComponent<XrHeld>("aiverse.xr.held", 1);
+    sim.registerPersistentComponent<XrTeleporter>("aiverse.xr.teleporter", 1);
 }
 
 } // namespace aiverse::xr
