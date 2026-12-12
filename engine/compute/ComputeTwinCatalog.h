@@ -7,7 +7,7 @@
 //
 // Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world, video, xr, audio, collab).
+//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world, video, xr, audio, collab, neural).
 //   cpu    repository-relative header of the CPU reference.
 //   gpu    repository-relative header of the GPU twin; "" when exempt.
 //   check  how the twin is verified against the CPU:
@@ -121,8 +121,19 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_scatter", "world", "engine/world/TerrainScatter.h", "", Exempt) \
+    X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
+    X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
+    X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
+    X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
+    X("neural.gemm", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.conv", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.pointwise", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.reduce", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.layout", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.recurrent", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
+    X("net.time_travel", "net", "engine/net/lockstep/TimeTravel.h", "", Exempt) \
     X("playtest.observer", "playtest", "engine/playtest/Playtest.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
     X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \

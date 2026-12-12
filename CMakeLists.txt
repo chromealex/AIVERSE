@@ -945,6 +945,17 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
     target_link_libraries(aiverse_net_game PUBLIC aiverse_net_server aiverse_game)
 endif()
 
+# SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
+add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp)
+target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(aiverse_neural PUBLIC cxx_std_20)
+add_library(AIVERSE::neural ALIAS aiverse_neural)
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_neural_tests tests/neural/neural_tests.cpp)
+    target_link_libraries(aiverse_neural_tests PRIVATE aiverse_neural)
+    add_test(NAME neural_tests COMMAND aiverse_neural_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # SYNAPSE CPU reference vs onnxruntime outputs
+endif()
+
 # ---------------------------------------------------------------------------
 # Audio (presentation only): software mixer, sound banks from data, procedural synth, music
 # streaming; the output device comes from miniaudio (CoreAudio, AAudio/OpenSL ES, Web Audio,
@@ -963,6 +974,11 @@ add_library(aiverse_audio STATIC
     engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
+    engine/audio/gen/NoteRender.cpp
+    engine/audio/gen/SoundDescribe.cpp
+    engine/audio/gen/DescribeWords.cpp
+    engine/audio/gen/MusicCompose.cpp
+    engine/audio/gen/ProceduralSound.cpp
     ${AIVERSE_MINIAUDIO_IMPL})
 target_link_libraries(aiverse_audio PUBLIC aiverse_engine)
 set_source_files_properties(${AIVERSE_MINIAUDIO_IMPL} PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
@@ -990,6 +1006,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_speech_tests tests/speech/speech_test.cpp)
     target_link_libraries(aiverse_speech_tests PRIVATE aiverse_speech)
     add_test(NAME speech COMMAND aiverse_speech_tests)
+endif()
+if(AIVERSE_BUILD_TESTS)
+    # Sound generation (release 4.1.0): words -> effects / music, providers, audio.json "generate".
+    add_executable(aiverse_sound_gen_core_tests tests/audio/sound_gen_core.cpp)
+    target_link_libraries(aiverse_sound_gen_core_tests PRIVATE aiverse_audio)
+    add_test(NAME audio_sound_gen_core COMMAND aiverse_sound_gen_core_tests)
 endif()
 
 add_library(aiverse_game_audio STATIC engine/audio/GameAudio.cpp engine/audio/AudioScriptSound.cpp)
@@ -2091,12 +2113,35 @@ add_library(aiverse_plugins STATIC
     engine/services/Analytics.cpp      # analytics / privacy (ATT, consent) services + their Lua tables
     engine/services/Privacy.cpp
     engine/services/ServicesLua.cpp
-    engine/services/Social.cpp engine/services/Push.cpp engine/services/Links.cpp engine/services/Consent.cpp)   # social / push / links / consent services
+    engine/services/Social.cpp engine/services/Push.cpp engine/services/Links.cpp engine/services/Consent.cpp   # social / push / links / consent services
+    # device telemetry (docs/device-telemetry.md): opt-in session/upload queue + platform vitals and crash capture
+    engine/services/Telemetry.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
+set_property(SOURCE engine/services/Telemetry.cpp APPEND PROPERTY COMPILE_DEFINITIONS "AIVERSE_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(aiverse_plugins PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(aiverse_plugins PUBLIC aiverse_lua)   # ServicesLua (analytics.* / privacy.* for the UI Lua)
+target_link_libraries(aiverse_plugins PUBLIC aiverse_lua ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
+if(APPLE)
+    target_link_libraries(aiverse_plugins PUBLIC objc)   # DeviceVitals: NSProcessInfo.thermalState through the ObjC runtime
+endif()
 if(AIVERSE_MOCK_PLUGINS)
     target_sources(aiverse_plugins PRIVATE engine/services/MockPlugins.cpp engine/services/MockClientPlugins.cpp)
     target_compile_definitions(aiverse_plugins PUBLIC AIVERSE_WITH_MOCK_PLUGINS=1)
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    # Device telemetry: histogram, scrubbing, opt-in, queue/retry, vitals, a real crash in a child process.
+    add_executable(aiverse_device_telemetry_test tests/services/DeviceTelemetry.cpp)
+    target_link_libraries(aiverse_device_telemetry_test PRIVATE aiverse_plugins)
+    target_compile_features(aiverse_device_telemetry_test PRIVATE cxx_std_20)
+    aiverse_keep_test_asserts(aiverse_device_telemetry_test)
+    add_test(NAME device_telemetry COMMAND aiverse_device_telemetry_test)
+    # Studio Device Telemetry reader without a window (the Studio app itself needs WebKitGTK / Cocoa / WebView2)
+    add_executable(aiverse_studio_telemetry_test apps/studio-native/tests/StudioTelemetryTests.cpp apps/studio-native/StudioTelemetry.cpp)
+    target_include_directories(aiverse_studio_telemetry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_studio_telemetry_test PRIVATE aiverse_engine aiverse_pack)
+    aiverse_keep_test_asserts(aiverse_studio_telemetry_test)
+    add_test(NAME studio_telemetry COMMAND aiverse_studio_telemetry_test)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME telemetry_server COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/telemetry_server_test.py)
+    endif()
 endif()
 
 # NVIDIA DLSS for the PRISMA "dlss" effect (engine/render/PrismaDlss.h): only with the user's
@@ -2542,6 +2587,8 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LockstepOps.cpp)       # lockstep_* (engine/net/lockstep)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModsOps.cpp)           # mods_* (engine/mods, player mods)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_mods)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/SoundGenOps.cpp)       # audio_generate_* (engine/audio/gen)
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_audio)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/TimeTravelOps.cpp)     # timetravel_* (engine/net/lockstep/TimeTravel.h)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_net)
@@ -3393,6 +3440,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor/selection_targeting_mcp.py
             $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME terraweave_meadow_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/terraweave_meadow_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME audio_sound_gen_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/sound_gen_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     endif()
     if(TARGET aiversemcp AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME release_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/release/test_release.py $<TARGET_FILE:aiversemcp> "${AIVERSE_TEMPLATES_DIR}")
@@ -3473,7 +3521,8 @@ endif()
 # GameClient is split by responsibility (build memory): GameClient.cpp (members, init, frame, render
 # services), input, match lifecycle and the Debug LivePatch / MARKUP hooks.
 set(AIVERSE_GAME_CLIENT_SOURCES apps/client/GameClient.cpp apps/client/GameClientInput.cpp
-    apps/client/GameClientMatch.cpp apps/client/GameClientLivePatch.cpp)
+    apps/client/GameClientMatch.cpp apps/client/GameClientLivePatch.cpp
+    apps/client/ClientTelemetry.cpp)   # opt-in device telemetry host (docs/device-telemetry.md)
 set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientMods.cpp
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
@@ -7638,12 +7687,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME game_orca_gpu_metal COMMAND aiverse_game_orca_gpu_metal)
             set_tests_properties(game_orca_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # GPU twins of library/engine compute algorithms outside SPATIUM and NAV (integer noise, ...)
-            add_executable(aiverse_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp)
+            add_executable(aiverse_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp)
             target_include_directories(aiverse_compute_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(aiverse_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(aiverse_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             target_link_libraries(aiverse_compute_gpu_metal PRIVATE aiverse_speech)
+            target_link_libraries(aiverse_compute_gpu_metal PRIVATE aiverse_neural)
             add_test(NAME compute_gpu_metal COMMAND aiverse_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(aiverse_bake_gpu_metal tests/bake/bake_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
@@ -7669,11 +7719,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_definitions(aiverse_nav_gpu_vulkan PRIVATE AIVERSE_NAV_GPU_MAP_GRID=1)   # map grid request batches
         add_test(NAME nav_gpu_vulkan COMMAND aiverse_nav_gpu_vulkan)
         set_tests_properties(nav_gpu_vulkan PROPERTIES LABELS "NAV;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
-        add_executable(aiverse_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp)
+        add_executable(aiverse_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp)
         target_include_directories(aiverse_compute_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_compute_gpu_vulkan PRIVATE cxx_std_20)
         target_link_libraries(aiverse_compute_gpu_vulkan PRIVATE aiverse_gfx_vulkan)
         target_link_libraries(aiverse_compute_gpu_vulkan PRIVATE aiverse_speech)
+        target_link_libraries(aiverse_compute_gpu_vulkan PRIVATE aiverse_neural)
         add_test(NAME compute_gpu_vulkan COMMAND aiverse_compute_gpu_vulkan)
         set_tests_properties(compute_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # GPU lightmap baker vs the CPU path tracer (tolerance: PSNR / mean error, GPU-TWIN exempt baked output)
@@ -7727,10 +7778,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_features(aiverse_nav_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME nav_gpu_gles COMMAND aiverse_nav_gpu_gles)
         set_tests_properties(nav_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(aiverse_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp)
+        add_executable(aiverse_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp)
         target_include_directories(aiverse_compute_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(aiverse_compute_gpu_gles PRIVATE EGL GLESv2)
         target_link_libraries(aiverse_compute_gpu_gles PRIVATE aiverse_speech)
+        target_link_libraries(aiverse_compute_gpu_gles PRIVATE aiverse_neural)
         target_compile_features(aiverse_compute_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME compute_gpu_gles COMMAND aiverse_compute_gpu_gles)
         set_tests_properties(compute_gpu_gles PROPERTIES LABELS "GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
@@ -8804,6 +8856,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_asset_tests PRIVATE aiverse_models aiverse_audio aiverse_engine)
     add_test(NAME livepatch_asset COMMAND aiverse_livepatch_asset_tests)
     set_tests_properties(livepatch_asset PROPERTIES LABELS "LIVEPATCH")
+endif()
+# Sound generation (4.1.0): sound-gen:/music-gen: edits on pause rendered on the device.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_sound_gen_tests tests/livepatch/sound_gen_patch.cpp)
+    target_include_directories(aiverse_livepatch_sound_gen_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_sound_gen_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_sound_gen_tests PRIVATE aiverse_audio aiverse_engine)
+    add_test(NAME livepatch_sound_gen COMMAND aiverse_livepatch_sound_gen_tests)
+    set_tests_properties(livepatch_sound_gen PROPERTIES LABELS "LIVEPATCH")
+    if(Python3_EXECUTABLE)
+        add_test(NAME livepatch_pack_sound_gen COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/livepatch/pack_sound_gen_test.py)
+        set_tests_properties(livepatch_pack_sound_gen PROPERTIES LABELS "LIVEPATCH")
+    endif()
 endif()
 
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
