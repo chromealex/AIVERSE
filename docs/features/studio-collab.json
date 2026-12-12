@@ -166,6 +166,10 @@
   "test_reports": [
     "docs/evidence/studio-collab-c3-core-linux.json",
     "docs/evidence/studio-collab-c3-link-linux.json",
-    "docs/evidence/studio-collab-c3-studio-linux.json"
+    "docs/evidence/studio-collab-c3-studio-linux.json",
+    "docs/evidence/studio-collab-c6-core-linux.json",
+    "docs/evidence/studio-collab-c6-link-linux.json",
+    "docs/evidence/studio-collab-c6-studio-linux.json",
+    "docs/evidence/studio-collab-c6-mcp-linux.json"
   ]
 }
