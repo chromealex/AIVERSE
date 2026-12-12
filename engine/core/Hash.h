@@ -1,5 +1,7 @@
 // Incremental 64-bit FNV-1a used for simulation checksums (desync detection, replay verification).
+// The hash primitives themselves (FNV-1a, SplitMix64) are in HashPrimitives.h.
 #pragma once
+#include "HashPrimitives.h"
 #include <cstdint>
 #include <cstddef>
 #include <string>
@@ -39,7 +41,7 @@ public:
 
     void bytes(const void* data, size_t n) {
         auto* p = static_cast<const uint8_t*>(data);
-        for (size_t i = 0; i < n; ++i) { h_ ^= p[i]; h_ *= 0x100000001b3ull; }
+        h_ = fnv1a64(p, n, h_);
     }
     // Feed integers byte-by-byte in little-endian order so the hash is endian-independent.
     void u64(uint64_t v) { for (int i = 0; i < 8; ++i) { uint8_t b = uint8_t(v >> (i * 8)); bytes(&b, 1); } }
@@ -53,7 +55,7 @@ public:
     uint64_t value() const { return h_; }
 
 private:
-    static constexpr uint64_t kSeed = 0xcbf29ce484222325ull;
+    static constexpr uint64_t kSeed = kFnv64Offset;
     void closeSection() {
         if (open_) sections_->entries.back().hash = h_;
         else if (h_ != kSeed) sections_->entries.push_back({"(start)", 0, h_});   // bytes before the first mark
