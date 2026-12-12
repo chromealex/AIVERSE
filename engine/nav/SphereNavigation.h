@@ -500,6 +500,14 @@ public:
         auto c = [&](int k) { return sphereQ16(int64_t(A[size_t(k)]) * (n - i) + int64_t(B[size_t(k)]) * i); };
         return {c(0), c(1), c(2)};
     }
+    // Cost of the legal surface step u -> v, first in step order (kSphereNavNone: none): the walks' step rule
+    // (lineWalk here, the smooth-route walks of SphereRoute.h).
+    uint32_t surfaceStep(int u, int v) {
+        prepare();
+        for (uint32_t j = surface_.first[size_t(u)]; j < surface_.first[size_t(u) + 1]; ++j)
+            if (int(surface_.steps[j][0]) == v) return surface_.steps[j][1];
+        return kSphereNavNone;
+    }
     SphereLine lineWalk(int a, int b, std::vector<int>* cells = nullptr) {
         prepare();
         SphereLine r;
@@ -512,9 +520,7 @@ public:
         for (uint32_t i = 1; i <= n; ++i) {
             const int c = topo_.cellFromDir(lineSample(a, b, n, i));
             if (c == cur) continue;
-            uint32_t step = kSphereNavNone;
-            for (uint32_t j = surface_.first[size_t(cur)]; j < surface_.first[size_t(cur) + 1]; ++j)
-                if (int(surface_.steps[j][0]) == c) { step = surface_.steps[j][1]; break; }
+            const uint32_t step = surfaceStep(cur, c);
             if (step == kSphereNavNone) { r.stop = cur; return r; }
             r.cost += step; ++r.entered; cur = c;
             if (cells) cells->push_back(c);
