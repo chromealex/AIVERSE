@@ -269,6 +269,24 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
 - Test `modeling_examples` runs every example script twice (same document), builds it and requires no describe
   warnings.
 
+## Collisions and pre-fractured pieces (4.1.0, stage M8)
+
+- `modeling_collision {name | document, mode?, motion?, prefix?, origin?}` fits Box3D shapes for the physics wrapper
+  (`docs/physics.md`): per part the smallest of a box in the part's own frame, a sphere and a capsule along the
+  longest axis (`excess` = how much larger than the closed mesh), plus one `whole` shape; `mode:"mesh"` adds the
+  welded world mesh (≤ 65536 vertices) for static bodies. `bodies` are ready entries for a physics scene's `bodies`:
+  static scenery gets one body per part (or the mesh), a dynamic or kinematic object one body from `whole` (the
+  wrapper has one shape per body).
+- `modeling_fracture {name, expectedRevision, node, pieces 2..32, seed}` splits a node into Voronoi pieces that stay
+  editable: the node becomes a construction node, each cell a construction mesh node, each piece a boolean intersect
+  of the two (a child of the original, same material). Pieces the shape does not reach are dropped. `bonds` list
+  pieces whose cells share a face with the shared cell-face area: author FRACTURE `Member`s per piece and `Bond`s from
+  this list (`skills/world/aiverse-fracture`). Same seed, same cut.
+- Limits: booleans use the BSP CSG (convex operands up to ~250 faces, e.g. a sphere of 16×8 segments); fitting and
+  fracture are authoring-time and rare, so they have no GPU twin. Library: `collisionShapes`, `physicsBodies`,
+  `fractureDocument`. Test `modeling_physics` (fits, bodies, and, when the build has `AIVERSE_ENABLE_PHYSICS`, balls
+  dropped in a real Box3D scene on a table, a mesh body and a falling dynamic sphere; fracture volumes, bonds, seeds).
+
 ## Rig and animation
 
 Bones use ordinary nodes. A skin is `{id,joints:[nodeId,...]}` (1–80 joints). A mesh
@@ -502,4 +520,4 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
 | M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
 | M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |
-| M8 | Collision shapes for Box3D and pre-fractured pieces for FRACTURE. |
+| M8 | Collision shapes for Box3D (`modeling_collision`) and pre-fractured pieces with bonds for FRACTURE (`modeling_fracture`). |

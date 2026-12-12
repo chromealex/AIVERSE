@@ -124,7 +124,7 @@ void registerModelingOps(Workspace &ws) {
     registerStudioPlugins(ws);
     auto service = std::make_shared<Service>();
     auto schema = Json::parse(
-        R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"},"source":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"mode":{"type":"string","enum":["translate","rotate","scale"]}}})");
+        R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"},"source":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"mode":{"type":"string"},"motion":{"type":"string","enum":["static","dynamic","kinematic"]},"pieces":{"type":"integer"},"seed":{"type":"integer"},"origin":{"type":"array"}}})");
     auto add = [&](const char *name, const char *description, Workspace::OpFn fn) {
         ws.registerOp({name, description, schema, std::move(fn)});
     };
@@ -605,6 +605,47 @@ void registerModelingOps(Workspace &ws) {
             r.set("triangles", built.report["triangles"]);
             if (!revisionValue.isNull())
                 r.set("revision", revisionValue);
+            return r;
+        });
+    // Stage M8: physics colliders and pre-fractured pieces.
+    add("modeling_collision",
+        "Fit Box3D collision shapes to a model (name or document): per-part and whole box/sphere/capsule, mode "
+        "\"mesh\" adds a welded static mesh; returns ready physics scene bodies for motion static|dynamic|kinematic.",
+        [&ws, service](const Json &p) {
+            Json doc = p["document"];
+            Json revisionValue;
+            if (!doc.isObject()) {
+                auto state = read(path(ws, p.getStr("name")));
+                doc = state["document"];
+                revisionValue = state["revision"];
+            }
+            auto built = modeling::build(doc, nullptr, &service->cache);
+            auto options = Json::object();
+            options.set("mode", Json::string(p.getStr("mode", "primitives")));
+            auto r = modeling::collisionShapes(*built.model, options);
+            render::float3 origin{};
+            if (p["origin"].isArray() && p["origin"].size() == 3)
+                origin = {modeling::number(p["origin"][0], 0, "origin"), modeling::number(p["origin"][1], 0, "origin"),
+                          modeling::number(p["origin"][2], 0, "origin")};
+            r.set("bodies", modeling::physicsBodies(r, p.getStr("prefix", p.getStr("name", "model")),
+                                                    p.getStr("motion", "static"), origin));
+            if (!revisionValue.isNull())
+                r.set("revision", revisionValue);
+            return r;
+        });
+    add("modeling_fracture",
+        "Split a node into 2..32 editable Voronoi pieces (seeded) and save the next revision; returns pieces and "
+        "bonds (shared face area) for FRACTURE members/bonds. Requires expectedRevision.",
+        [&ws](const Json &p) {
+            auto file = path(ws, p.getStr("name"));
+            Lock lock(file);
+            auto state = read(file);
+            revision(state, p);
+            auto result = modeling::fractureDocument(state["document"], p.getStr("node"), int(p.getInt("pieces", 8)),
+                                                     uint64_t(p.getInt("seed", 1)));
+            auto r = commit(file, state, result["document"]);
+            r.set("pieces", result["pieces"]);
+            r.set("bonds", result["bonds"]);
             return r;
         });
     add("modeling_gizmo",

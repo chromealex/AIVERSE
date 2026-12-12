@@ -15,7 +15,8 @@ Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/mode
    `modeling_apply`, `modeling_build`, `modeling_lod`, `modeling_export`; node graphs `modeling_graph_import`,
    `modeling_graph_set`, `modeling_graph_publish`; catalog `modeling_catalog`; Lua `modeling_script`; live on a paused
    game `modeling_live_packet` -> `livepatch_propose`; viewport `modeling_pick` (face under x,y of the preview, with
-   a ready `extrude` selection) and `modeling_gizmo` (move/rotate/scale a node by a drag); checks `modeling_describe`.
+   a ready `extrude` selection) and `modeling_gizmo` (move/rotate/scale a node by a drag); checks `modeling_describe`;
+   physics `modeling_collision` (Box3D bodies) and `modeling_fracture` (Voronoi pieces + bonds for FRACTURE).
 2. Rigs and motion: `rig_edit`, `rig_auto_weights`, `animation_generate`, `animation_edit`, `animation_sample`,
    `animation_bake`; graphs `animation_graph_set` / `animation_graph_validate`.
 3. Standalone: `aiverse_modeling <project-dir> [engine-dir]` reads JSON lines.

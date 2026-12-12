@@ -25,6 +25,7 @@
     "docs/agent-handoffs/modeling-library-m5.md",
     "docs/agent-handoffs/modeling-library-m6.md",
     "docs/agent-handoffs/modeling-library-m7.md",
+    "docs/agent-handoffs/modeling-library-m8.md",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -32,6 +33,7 @@
     "docs/evidence/model-triplanar-grid.cpp",
     "docs/evidence/modeling-library-m5-70bfccac.json",
     "docs/evidence/modeling-library-m6-8a84ff25.json",
+    "docs/evidence/modeling-library-m7-15019f37.json",
     "docs/evidence/modeling-library-m7-examples.png",
     "docs/features/modeling-library.json",
     "docs/model-inspector.md",
@@ -57,9 +59,11 @@
     "libraries/modeling/Boolean.cpp",
     "libraries/modeling/Cable.cpp",
     "libraries/modeling/Clips.cpp",
+    "libraries/modeling/Collision.cpp",
     "libraries/modeling/Describe.cpp",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Export.cpp",
+    "libraries/modeling/Fracture.cpp",
     "libraries/modeling/Geometry.cpp",
     "libraries/modeling/Inspector.cpp",
     "libraries/modeling/MeshOps.cpp",
@@ -76,6 +80,7 @@
     "tests/modeling/mesh_ops.cpp",
     "tests/modeling/modeling.cpp",
     "tests/modeling/parts.cpp",
+    "tests/modeling/physics.cpp",
     "tests/modeling/script.cpp",
     "tests/modeling/surface.cpp",
     "tests/modeling/viewport.cpp",
@@ -111,7 +116,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "M0-M4 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program; M2 mesh operations; M3 parts, instances, geometry ref, multi-operand booleans, selection extrude; M4 seam-aware unwrap (xatlas), material presets and part material slots, document LOD chains (GLB extras.aiverseLods). M5 Lua model scripts (runModelingScript, sandboxed) and LivePatch model packets (livePatchModelPacket). GPU twins GpuSdfField.h, GpuVolumeMesh.h, GpuMeshOps.h. M6 viewport (previewCamera, pickModel, gizmoEdit) and Studio workbench. M7 describeModel + example scripts + text-to-model reference. M8 pending.",
+      "note": "M0-M4 of M0-M8: core in libraries/modeling (AIVERSE::lib_modeling); M1 volume field program; M2 mesh operations; M3 parts, instances, geometry ref, multi-operand booleans, selection extrude; M4 seam-aware unwrap (xatlas), material presets and part material slots, document LOD chains (GLB extras.aiverseLods). M5 Lua model scripts (runModelingScript, sandboxed) and LivePatch model packets (livePatchModelPacket). GPU twins GpuSdfField.h, GpuVolumeMesh.h, GpuMeshOps.h. M6 viewport (previewCamera, pickModel, gizmoEdit) and Studio workbench. M7 describeModel + example scripts + text-to-model reference. M8 collisionShapes/physicsBodies/fractureDocument. All stages M0-M8 implemented.",
       "evidence": [
         "docs/modeling.md"
       ]
@@ -139,7 +144,7 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Existing modeling_* operations; modeling_catalog lists built-in parts and new kinds, modeling_edit gains the parts collection (M3). M5: modeling_script (Lua) and modeling_live_packet (LPMDL1 for livepatch_propose). M6: modeling_pick, modeling_gizmo. M7: modeling_describe.",
+      "note": "Existing modeling_* operations; modeling_catalog lists built-in parts and new kinds, modeling_edit gains the parts collection (M3). M5: modeling_script (Lua) and modeling_live_packet (LPMDL1 for livepatch_propose). M6: modeling_pick, modeling_gizmo. M7: modeling_describe. M8: modeling_collision, modeling_fracture.",
       "evidence": [
         "apps/editor/core/ModelingOps.cpp"
       ]
@@ -236,6 +241,7 @@
     "docs/evidence/modeling-library-m3-79b0d560.json",
     "docs/evidence/modeling-library-m4-4878861d.json",
     "docs/evidence/modeling-library-m5-70bfccac.json",
-    "docs/evidence/modeling-library-m6-8a84ff25.json"
+    "docs/evidence/modeling-library-m6-8a84ff25.json",
+    "docs/evidence/modeling-library-m7-15019f37.json"
   ]
 }

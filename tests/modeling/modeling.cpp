@@ -269,6 +269,22 @@ int main() {
         check(described["parts"].size() == 5 && described.getInt("revision") == 3 &&
                   described["warnings"].dump(-1).find("y = ") != std::string::npos,
               "describe lists parts and the ground warning");
+        // Stage M8: colliders and fracture through MCP.
+        auto collide = Json::object();
+        collide.set("name", Json::string("crates"));
+        collide.set("motion", Json::string("static"));
+        auto colliders = call("modeling_collision", collide);
+        check(colliders["shapes"].size() == 5 && colliders["bodies"].size() == 5 &&
+                  colliders["bodies"][0].getStr("id") == "crates.c0",
+              "collision bodies per crate");
+        auto fracture = Json::object();
+        fracture.set("name", Json::string("crates"));
+        fracture.set("expectedRevision", Json::number(int64_t(3)));
+        fracture.set("node", Json::string("c4"));
+        fracture.set("pieces", Json::number(int64_t(5)));
+        auto fractured = call("modeling_fracture", fracture);
+        check(fractured.getInt("revision") == 4 && fractured["pieces"].size() >= 2 && fractured["bonds"].size() >= 1,
+              "fracture saves pieces and bonds");
         auto list = ws.toolList().dump(-1);
         check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos,
               "headless MCP discovery");

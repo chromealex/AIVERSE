@@ -65,6 +65,14 @@ Json pickJson(const Model &model, const PickHit &hit);
 // Stage M7. Overall and per-node world bounds, materials and triangle counts of a built model, with warnings for
 // floating parts, tiny parts and a bottom off y = 0 (checks for models generated from a description).
 Json describeModel(const Model &model);
+// Stage M8. Collision shapes for the Box3D wrapper (docs/physics.md): per-node and whole-model box/sphere/capsule
+// fits (smallest by volume), optional welded static mesh (options.mode "mesh"); physicsBodies turns them into
+// physics scene "bodies" (static: one body per part or the mesh; dynamic/kinematic: one body from "whole").
+Json collisionShapes(const Model &model, const Json &options = Json());
+Json physicsBodies(const Json &collision, const std::string &prefix, const std::string &motion, render::float3 origin = {});
+// Stage M8. Split a node into 2..32 editable Voronoi pieces (boolean intersect of the node and a cell each) and report
+// bonds between pieces whose cells share a face (for FRACTURE members/bonds). Returns {document, pieces, bonds}.
+Json fractureDocument(const Json &document, const std::string &node, int pieces, uint64_t seed);
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch);
 std::string exportGlb(const Model &model);
