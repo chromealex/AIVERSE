@@ -47,7 +47,7 @@ inline void runModelingBake(gfx::Device& d) {
     for (const auto& p : high.p) view.vertices.push_back({p});
     view.indices = high.idx;
     auto topo = meshTopology(view);
-    const auto bumpy = *displaceAlongNormals(topo, topo.positions, DisplaceOptions{true, .06f, 3.f, 5, 3});
+    const auto bumpy = *displaceAlongNormals(topo, topo.positions, DisplaceOptions{true, .15f, 4.f, 5, 3});
     for (auto& v : view.vertices) v.pos = bumpy[topo.remap[&v - view.vertices.data()]];
     topo = meshTopology(view);
     const auto curvature = weldedCurvature(topo);
@@ -135,7 +135,7 @@ inline void runModelingBake(gfx::Device& d) {
     }
     const double tn = total;
     require(hits > total * 99 / 100, "texture bake texels hit the source (" + std::to_string(hits) + ")", d);
-    require(aoMin < .8, "bumpy source produces occlusion", d);
+    require(aoMin < .8, "bumpy source produces occlusion (min " + std::to_string(aoMin) + ")", d);
     if (normalOff > total / 200 || normalSum / tn > 1e-3 || aoOff > total / 100 || aoSum / tn > .01 || curvOff > total / 200 || hitFlip > total / 200)
         require(false, "GPU texture bake trace: normals off " + std::to_string(normalOff) + " (mean " + std::to_string(normalSum / tn) + "), occlusion off " +
                            std::to_string(aoOff) + " (mean " + std::to_string(aoSum / tn) + "), curvature off " + std::to_string(curvOff) + ", hit flips " +
