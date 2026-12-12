@@ -23,12 +23,20 @@
     "docs/devlog/systems.json",
     "docs/evidence/online-backend-e2e-6b231e5f.json",
     "docs/evidence/online-backend-e2e-6b231e5f.log.txt",
+    "docs/evidence/online-backend-e2e-c47c839c.json",
+    "docs/evidence/online-backend-e2e-c47c839c.log.txt",
     "docs/evidence/online-backend-guards-6b231e5f.json",
     "docs/evidence/online-backend-guards-6b231e5f.log.txt",
+    "docs/evidence/online-backend-guards-c47c839c.json",
+    "docs/evidence/online-backend-guards-c47c839c.log.txt",
     "docs/evidence/online-backend-mcp-6b231e5f.json",
     "docs/evidence/online-backend-mcp-6b231e5f.log.txt",
+    "docs/evidence/online-backend-mcp-c47c839c.json",
+    "docs/evidence/online-backend-mcp-c47c839c.log.txt",
     "docs/evidence/online-backend-studio-web-6b231e5f.json",
     "docs/evidence/online-backend-studio-web-6b231e5f.log.txt",
+    "docs/evidence/online-backend-studio-web-c47c839c.json",
+    "docs/evidence/online-backend-studio-web-c47c839c.log.txt",
     "docs/features/online-backend.json",
     "docs/meta-service.md",
     "docs/online-backend.md",
@@ -62,7 +70,7 @@
         "tools/online/server.py",
         "engine/net/online/Online.h",
         "engine/net/online/OnlineLua.h",
-        "docs/evidence/online-backend-e2e-6b231e5f.json"
+        "docs/evidence/online-backend-e2e-c47c839c.json"
       ]
     },
     "architecture": {
@@ -70,7 +78,7 @@
       "note": "No genre code (guard unchanged: ident 0, game 0, word 5); layers OK. Host code only: no ECS state, never called from simulation ticks; completions on pump() on the owning thread. One authority per concern: meta service for boards, battle servers for matches, the online server for accounts/saves/queues. GPU-TWIN: exempt (network I/O and control) in Online.h and docs/online-backend.md. Fixed point stays optional: lockstep queues refuse float compatibility keys; saves follow Archive's mode rule.",
       "evidence": [
         "docs/online-backend.md",
-        "docs/evidence/online-backend-guards-6b231e5f.json"
+        "docs/evidence/online-backend-guards-c47c839c.json"
       ]
     },
     "native_api": {
@@ -86,7 +94,7 @@
       "note": "skills/network/aiverse-online-backend registered in the generated catalog; catalog check passes.",
       "evidence": [
         "skills/network/aiverse-online-backend/SKILL.md",
-        "docs/evidence/online-backend-guards-6b231e5f.json"
+        "docs/evidence/online-backend-guards-c47c839c.json"
       ]
     },
     "mcp": {
@@ -94,7 +102,7 @@
       "note": "online_project_get/set and online_server_config_set/get; CTest online_mcp drives the built aiversemcp on a copied project (https rule, read-back, lockstep refusal before the explicit deterministic mode, config files accepted by server.py's validator, path confinement); audit_registry family PASS.",
       "evidence": [
         "tests/online_mcp.py",
-        "docs/evidence/online-backend-mcp-6b231e5f.json"
+        "docs/evidence/online-backend-mcp-c47c839c.json"
       ]
     },
     "studio": {
@@ -102,7 +110,7 @@
       "note": "Online backend tool panel (gameplay group) over the ops; tsc and Studio web dock/shell tests pass. NOT RUN: native Studio window capture on macOS (Mac gate).",
       "evidence": [
         "apps/studio-web/src/panels/toolPanels.ts",
-        "docs/evidence/online-backend-studio-web-6b231e5f.json"
+        "docs/evidence/online-backend-studio-web-c47c839c.json"
       ]
     },
     "inspector": {
@@ -110,15 +118,15 @@
       "note": "Project-level data, not per entity: game.json online is edited through online_project_set (set_manifest, undoable) and Studio Project settings; online_mcp checks the round trip.",
       "evidence": [
         "apps/editor/core/OnlineOps.cpp",
-        "docs/evidence/online-backend-mcp-6b231e5f.json"
+        "docs/evidence/online-backend-mcp-c47c839c.json"
       ]
     },
     "persistence": {
       "status": "pass",
       "note": "Server: SQLite schema with its own version row next to the meta schema, restart-safe (CLI init/authority then serve in the e2e test). Client: session and device secret files (owner-only, bound to the server URL), read back by a new host in the Lua scenario. game.json online via set_manifest.",
       "evidence": [
-        "docs/evidence/online-backend-e2e-6b231e5f.json",
-        "docs/evidence/online-backend-mcp-6b231e5f.json"
+        "docs/evidence/online-backend-e2e-c47c839c.json",
+        "docs/evidence/online-backend-mcp-c47c839c.json"
       ]
     },
     "graphs": {
@@ -131,14 +139,14 @@
       "note": "No per-frame cost beyond pump() (swap of a completion vector) and a 2 s match poll while queued; no simulation cost. Server is a reference single-process host (one request at a time, meta service subprocess per board call), documented as such; e2e suite runs in seconds on Linux x64.",
       "evidence": [
         "docs/online-backend.md",
-        "docs/evidence/online-backend-e2e-6b231e5f.json"
+        "docs/evidence/online-backend-e2e-c47c839c.json"
       ]
     },
     "platforms": {
       "status": "not_run",
       "note": "Linux x64 gcc Release deterministic: server, client (plain HTTP test transport), Lua, MCP pass; game client TUs compile. NOT RUN: full AiverseGame link, macOS (Mac gate), Windows, Android, iOS, web (platform transport is the existing pack::httpRequest), float build.",
       "evidence": [
-        "docs/evidence/online-backend-e2e-6b231e5f.json"
+        "docs/evidence/online-backend-e2e-c47c839c.json"
       ]
     },
     "dependencies": {
@@ -152,7 +160,7 @@
       "status": "pass",
       "note": "The server and the C++/Lua client run without a window; online_backend runs headless with aiverse_server --hosted-only.",
       "evidence": [
-        "docs/evidence/online-backend-e2e-6b231e5f.json"
+        "docs/evidence/online-backend-e2e-c47c839c.json"
       ]
     },
     "examples": {
@@ -167,15 +175,15 @@
       "status": "pass",
       "note": "CTest online_backend (server HTTP surface, accounts, saves, numeric-mode rule, lockstep refusal, real battle allocation and tickets, Elo, leaderboard, meta /rpc, Lua, signed battle reports), online_mcp, aiverse_online_tests --unit, Studio web tests.",
       "evidence": [
-        "docs/evidence/online-backend-e2e-6b231e5f.json",
-        "docs/evidence/online-backend-mcp-6b231e5f.json",
-        "docs/evidence/online-backend-guards-6b231e5f.json",
-        "docs/evidence/online-backend-studio-web-6b231e5f.json"
+        "docs/evidence/online-backend-e2e-c47c839c.json",
+        "docs/evidence/online-backend-mcp-c47c839c.json",
+        "docs/evidence/online-backend-guards-c47c839c.json",
+        "docs/evidence/online-backend-studio-web-c47c839c.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoffs O1 and O2-O3.",
+      "note": "Stage handoffs O1 and O2-O3; evidence re-recorded on the tree merged with main (c47c839c).",
       "evidence": [
         "docs/agent-handoffs/online-backend-O1-2026-12-12.md",
         "docs/agent-handoffs/online-backend-O2-O3-2026-12-12.md"
@@ -215,9 +223,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/online-backend-e2e-6b231e5f.json",
-    "docs/evidence/online-backend-mcp-6b231e5f.json",
-    "docs/evidence/online-backend-guards-6b231e5f.json",
-    "docs/evidence/online-backend-studio-web-6b231e5f.json"
+    "docs/evidence/online-backend-e2e-c47c839c.json",
+    "docs/evidence/online-backend-mcp-c47c839c.json",
+    "docs/evidence/online-backend-guards-c47c839c.json",
+    "docs/evidence/online-backend-studio-web-c47c839c.json"
   ]
 }

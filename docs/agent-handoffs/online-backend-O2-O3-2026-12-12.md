@@ -1,6 +1,6 @@
 # online-backend O2-O3 — Lua, MCP, Studio, skill, docs
 
-Owner: network. Branch: claude/project-thread-ukzvkn. Stage commit: 6b231e5f (O1: 9c11b351).
+Owner: network. Branch: claude/project-thread-ukzvkn. Stage commit: 6b231e5f (O1: 9c11b351); merged with main at c47c839c and re-tested there (evidence *-c47c839c).
 
 ## What changed
 - `engine/net/online/OnlineLua.h/.cpp` (`aiverse_online_lua`): `OnlineHost` (game.json `online` block with the
