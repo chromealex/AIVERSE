@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MODES, modeChanges, protectionDiff, protectionMode, protectionNotes, protectionSettings, validKeyServer } from '../src/panels/buildProtection.ts';
+import { MODES, modeChanges, protectionDiff, protectionMode, protectionNotes, protectionSettings, validKeyServer } from '../src/panels/buildProtectionLogic.ts';
 
 test('protection defaults match the build tool: off, strip on, offline key, offline start allowed', () => {
   assert.deepEqual(protectionSettings(undefined), {encryptAssets:false,stripSymbols:true,keySource:'derived',keyServer:'',offlineAfterActivation:true});

@@ -1,7 +1,7 @@
 # Studio HTML5 — Build panel Protection card (2026-12-12)
 
 Architecture: `apps/studio-web/src/panels/BuildProtection.tsx` (card, shared `src/ui` controls, `<details>` like the
-Game window card) and `buildProtection.ts` (pure: defaults, mode ↔ fields, key server rule mirroring
+Game window card) and `buildProtectionLogic.ts` (pure: defaults, mode ↔ fields, key server rule mirroring
 `engine/pack/ProtectedKey.cpp validKeyServerUrl`, mode texts, warnings, diff). Edits go only through the native
 `studio.buildProtection {project, revision, changes}` (`apps/studio-native/StudioSession.cpp`): revision check
 against `game.json` "protection", typed validation, `set_manifest`. `studio.buildInfo` adds `protection` and

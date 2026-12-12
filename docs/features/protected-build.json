@@ -23,7 +23,7 @@
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-web/src/panels/BuildProtection.tsx",
-    "apps/studio-web/src/panels/buildProtection.ts",
+    "apps/studio-web/src/panels/buildProtectionLogic.ts",
     "apps/studio-web/src/panels/BuildPanel.tsx",
     "apps/studio-web/src/panels/BuildPanel.css",
     "apps/studio-web/src/types.ts",

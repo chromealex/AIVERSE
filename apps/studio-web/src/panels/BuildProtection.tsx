@@ -4,7 +4,7 @@ import { invoke } from '../bridge';
 import type { StudioBuildInfo, StudioProtection, StudioSnapshot } from '../types';
 import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioField, StudioInput, StudioSelect } from '../ui';
 import { MODES, STRIP_INFO, modeChanges, protectionDiff, protectionMode, protectionNotes, protectionSettings, validKeyServer,
-  type ProtectionMode } from './buildProtection';
+  type ProtectionMode } from './buildProtectionLogic';
 
 type Props = {
   info: StudioBuildInfo; project: string; target: string; config: string; disabled: boolean;

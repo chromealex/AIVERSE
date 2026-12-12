@@ -19,7 +19,7 @@ Stage 3 (`protected-build-stage3.md`, landed to main `847280ca`).
   CMake `AIVERSE_PROTECT_SERVER_URL/_BUILD_ID/_KCV/_CACHE`; Web refuses server keys; `protection.stripSymbols`;
   Debug of a protected project builds unprotected (explicit `--protect` + Debug still fails).
 - **Reference key server** `tools/protected_build/key_server.py` (grants folder, `--revoke`).
-- **Studio** Build panel → Protection card (`BuildProtection.tsx`, pure logic `buildProtection.ts`): mode
+- **Studio** Build panel → Protection card (`BuildProtection.tsx`, pure logic `buildProtectionLogic.ts`): mode
   Off / Basic / Strengthened with what it does, result and cost; strip checkbox; key server; offline start;
   Debug / Web / missing-server warnings. Native `studio.buildProtection` (StudioSession.cpp, revision-checked,
   validated, `set_manifest` path `protection`); `studio.buildInfo` returns `protection` + `protectionRevision`.
