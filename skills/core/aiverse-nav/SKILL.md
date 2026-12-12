@@ -68,6 +68,12 @@ game rules (`movement.pathfinding`).
   free bricks in closed form; `sparseThetaStar`, `sparseLazyThetaStar`, `sparseAnyAngleSearch` with budget and
   partial path; links via `makeSparseVolumeLinks` (GridLinks over endpoint voxels, never shortcut);
   `sparseStringPull`). GPU twin `GpuSparseVolumeAnyAngle.h` (line walks and searches, one thread each).
+- Planets (sphere cell topologies, no map grid): `SphereNavigation.h` over `spatial::CubeSphereTopology` or
+  `spatial::GeodesicSphere` (`setCellCosts` 0 blocked / 1..255, `setLinks` over cell ids, `findPath` A* with an
+  admissible chord heuristic, `buildHpa` + `findPathHpa` (face tiles / coarse geodesic patches / caller clusters),
+  `flowField` + `flowStep` / `flowFollow`, `lineWalk` great-circle line of sight, `smoothPath`, `sampleRoute`). GPU
+  twin `GpuSphereNavigation.h`: searches are `GpuCellSearch` over the baked tables, `GpuSphereLines` + SPATIUM
+  cellFromDir for line walks.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
@@ -77,7 +83,7 @@ game rules (`movement.pathfinding`).
 - Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
   (moved from `engine/game`). GPU twin `GpuCellSearch.h`: bake the rules once (`bakeCellSteps`, `bakeCellMask`,
   `bakeClusterSteps`, `bakeFlowSteps`, `bakeFlowEntrances`, `bakeFlowDescent`, `bakeCellHpaRoute`,
-  `bakeClusterHpaRoute`), then one `Search` thread per query.
+  `bakeClusterHpaRoute`, in `CellRouteGraph.h`), then one `Search` thread per query.
 - Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
 - GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
   one thread per query, bit-identical expansions).

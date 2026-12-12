@@ -20,6 +20,7 @@
 #include "nav_gpu_sparse_hierarchy_fixture.h"
 #include "nav_gpu_sparse_flow_fixture.h"
 #include "nav_gpu_sparse_anyangle_fixture.h"
+#include "nav_gpu_sphere_fixture.h"
 
 namespace aiverse::nav::test {
 inline int run(gfx::Device& d){
@@ -41,6 +42,7 @@ inline int run(gfx::Device& d){
         runSparseHierarchy(d);
         runSparseFlow(d);
         runSparseAnyAngle(d);
+        runSphere(d);
         return 0;
     }catch(const std::exception& e){
         std::cerr<<"NAV GPU FAIL: "<<e.what()<<'\n';
