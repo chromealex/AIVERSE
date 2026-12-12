@@ -23,7 +23,6 @@
 .insp-comp__head:focus-visible{outline:none;box-shadow:inset var(--au-focus)}
 .insp-comp__icon{color:var(--au-text-muted);flex:none}
 .insp-comp__title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.insp-comp__note{color:var(--au-text-faint);display:inline-flex}
 .insp-comp__body{padding:3px var(--au-space-2) 6px}
 .insp-comp__hint{margin:2px 0 4px;color:var(--au-text-faint);font-size:var(--au-font-xs);line-height:1.35}
 /* Leave room for values and keep the first column aligned across components. */

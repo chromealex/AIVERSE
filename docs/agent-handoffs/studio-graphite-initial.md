@@ -31,3 +31,10 @@ and scale and remove the duplicate preview note. Cover inspector state across se
 Implemented on `feature/studio_graphite` in `41fee9b4f19852310229bc994969f4733ffe57e8`.
 See the [Studio stage record](../handoff/studio-html5/graphite-workspace.md) for all affected files and checks.
 463 web tests passed. Three prior Python failures remain. Native acceptance pending.
+
+## 2026-12-13 · Native workspace verification
+
+Follow-up on dc7b4c200c. Exercise the portable macOS host with a copy of the bundled triplanar example,
+including asset selection and the inspector. Preserve native component notes on the entire header without an icon. Native scene picks in the normal Metal sibling bypass browser
+clicks. Use the existing native selection notification for temporary shelf dismissal. Reconcile the three
+outdated Studio verification checks with current project asset resolution, InputFlow and capture lifecycle.

@@ -1,4 +1,5 @@
 import {createContext, useContext, useEffect, useState} from 'react';
+import {onNativeEvent} from '../bridge';
 import type {DockTree} from '../nestedDock';
 
 export type ShelfMode='closed'|'temporary'|'pinned';
@@ -43,7 +44,15 @@ export function useBottomShelf(tree:DockTree, workspace:string) {
       setOpen('');
     };
     document.addEventListener('click',dismiss,true);
-    return ()=>document.removeEventListener('click',dismiss,true);
+    // In the desktop host Metal is a separate view. Wait for the completed
+    // pick so reflow cannot change the coordinates of an in-progress gesture.
+    const unsubscribe=onNativeEvent(event=>{
+      if(event==='selection.changed')setOpen('');
+    });
+    return ()=>{
+      unsubscribe();
+      document.removeEventListener('click',dismiss,true);
+    };
   },[enabled,mode]);
   return {bottom,enabled,mode,setMode};
 }

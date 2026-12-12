@@ -3,6 +3,8 @@
   "id": "studio-graphite",
   "owner": "studio",
   "changed_paths": [
+    "tools/studio/test_reference_pin_zoom.py",
+    "tools/studio/test_scene_tools.py",
     "apps/studio-web/src",
     "apps/studio-web/tests",
     "apps/studio-native/StudioPanelInput.h",
@@ -18,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The Studio shell, responsive Inspector, compact Hierarchy, project browser and GraphCanvas compile in the production bundle.",
+      "note": "The Studio shell, responsive Inspector with header tooltips, compact Hierarchy, project browser and GraphCanvas compile in the production bundle.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css"
@@ -55,7 +57,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Browser smoke passed. Desktop project acceptance is pending.",
+      "note": "Browser smoke passed. Verify dismissal on native selection and project acceptance using the portable macOS build.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx"
       ]
@@ -112,8 +114,8 @@
       ]
     },
     "tests": {
-      "status": "fail",
-      "note": "463 web tests and native studio_panel_input passed. Python suite has the same 3 failures and 1 skip on the base commit. Main integration gate pending.",
+      "status": "not_run",
+      "note": "463 web tests and 76 Studio Python checks passed with the built bundle. Native acceptance and clean commit test evidence pending.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",

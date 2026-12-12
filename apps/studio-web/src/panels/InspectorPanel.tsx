@@ -4,7 +4,7 @@ import { MapInspector } from './MapInspector';
 import { copyText } from '../clipboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box, ChevronDown, ChevronRight, Info, Lightbulb, Lock, LockOpen, MoreVertical, Move3d, Puzzle, Search, Shield, User
+  Box, ChevronDown, ChevronRight, Lightbulb, Lock, LockOpen, MoreVertical, Move3d, Puzzle, Search, Shield, User
 } from 'lucide-react';
 import type { StudioComponentCatalogItem, StudioInspectorComponent, StudioProperty } from '../types';
 import { invoke, onNativeEvent } from '../bridge';
@@ -63,11 +63,11 @@ function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChang
   return <section className={'insp-comp' + (collapsed ? ' is-collapsed' : '')} aria-label={component.title}
     onContextMenu={event => { if ((event.target as HTMLElement).closest('.insp-comp__headrow')) { event.preventDefault(); onMenu(event.clientX, event.clientY); } }}>
     <div className="insp-comp__headrow">
-      <button type="button" className="insp-comp__head" aria-expanded={!collapsed} onClick={onToggle}>
+      <button type="button" className="insp-comp__head" aria-expanded={!collapsed} onClick={onToggle}
+        title={component.note} aria-description={component.note}>
         {collapsed ? <ChevronRight size={12}/> : <ChevronDown size={12}/>}
         <Icon size={13} className="insp-comp__icon"/>
         <span className="insp-comp__title">{component.title}</span>
-        {component.note && <span className="insp-comp__note" title={component.note}><Info size={12}/></span>}
       </button>
       <button type="button" ref={menuButton} className="insp-comp__menu" aria-label={component.title + ' menu'} aria-haspopup="menu"
         onClick={() => { const r = menuButton.current?.getBoundingClientRect(); if (r) onMenu(r.right - 180, r.bottom + 2); }}>

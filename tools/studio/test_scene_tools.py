@@ -100,7 +100,10 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("mouse_.stroke?!session_->strokeActive():sceneEditRevision_!=scope.getStr", guard)
         self.assertIn("if(staleTransform||stalePointer){cancelScenePointer();return false;}", guard)
         self.assertIn("if(!reconcileSceneCapture()&&phase!=0)return;", host)
-        self.assertIn("reconcileSceneCapture();\n    reapPreviewProjects();", host)
+        tick = host[host.index("void StudioHost::tick() {"):]
+        tick = tick[:tick.index("\n}")]
+        self.assertLess(tick.index("reconcileSceneCapture();"), tick.index("pollSceneMarkup();"))
+        self.assertLess(tick.index("pollSceneMarkup();"), tick.index("reapPreviewProjects();"))
         self.assertIn("reconcileSceneCapture();\n    if (reply.has", host)
         self.assertIn("if(int(onScene([&]{return preview_->transformTool();}))==tool)return;", host)
         self.assertIn("if(tool_==tool)return;", scene)

@@ -18,11 +18,14 @@ the space reclaimed by compact tabs, wrapping tool groups and the collapsible do
   Narrow panels place the property name above the axes. Hover a number for its full draft value.
   In the browser preview, Enabled belongs to the entity header. Transform contains Position,
   Rotation in degrees and Scale. Only display an object toggle when the inspector explicitly exposes
-  entity enablement. Component-specific switches retain their own scope.
+  entity enablement. Component-specific switches retain their own scope. Hover the component
+  header for its note. Assistive technology can read the same description on the disclosure button.
   Enter commits a valid edit and Escape cancels. Graphite uses neutral controls and an accent focus border.
 * Click Assets in the default bottom stack. Drag the existing split to resize. Pin to keep it open when
   returning to the scene and across reloads. Unpin and click the scene to close. Moved stacks use normal
   docking. The temporary shelf reflows the native viewport to keep its picking rectangle accurate.
+  Native scene picks close it after selection completes. Selecting the same entity again returns the
+  unlocked Inspector to the scene. The drawer pin and the import settings lock work independently.
 * The left tree contains folders. A single folder shows immediate subfolders and files in the center.
   Ctrl or Command toggles folders, Shift selects a range and combining both extends the selection.
   Multiple folders show the union of descendant files once per content path. Select one destination

@@ -237,6 +237,9 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
   const native=nativeConnected();
   const reload=useCallback(()=>setRefreshToken(t=>t+1),[]);
   useEffect(()=>onNativeEvent((event,payload)=>{
+    // A pick may reselect the same entity. Explicitly return the unlocked
+    // Inspector to the scene and retire outstanding folder activations.
+    if(event==='selection.changed'){++activation.current;setSelected(null)}
     if(event==='workspace.changed'||event==='assets.changed'||event==='ui.assetsChanged')reload();
     if(event==='assets.importPreview' && payload &&
        typeof payload==='object' && 'token' in payload && 'items' in payload){
