@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T10:08:20+00:00",
+ "generated": "2026-12-12T10:25:48+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,48 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-12-studio-plugin-manager-runtime",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Plugin Manager: plugin pages, progress, verified authors and plugins inside Studio",
+   "summary": "The Plugin Manager is now a catalog with search and a page per plugin, shows download progress and verified authors, and trusted plugins now run inside Studio and apply without a restart.",
+   "body": [
+    "Search, All / Installed / Updates / Not installed tabs and a list; a click opens the plugin page with a screenshot and video gallery, the full description and version and dependency cards. A plugin another one needs cannot be removed or disabled, with a hint. Installing shows connecting, downloading with megabytes and percent, and unpacking.",
+    "Verified author mark: the author is the GitHub owner of the plugin's repository, the list of verified authors ships with Studio, and a catalog cannot declare an author verified. All AIVERSE plugins are verified.",
+    "A trusted plugin is a module with activate(studio): it adds menu items, changes or hides built-in ones, registers its windows and sections and draws them with React and Studio components. Install, update, enable and disable apply at once in every Studio window; everything a plugin added is removed when it stops. A start error shows on the plugin page, a plugin that froze or crashed Studio is skipped until Try again, and safe mode runs no plugin code."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: tests of the manager, the loader (trusted plugin list, file checks, safe mode) and the Studio plugin runtime; Chromium: a plugin module added a menu item and a window and removed them in safe mode. Mac: catalog, search, plugin page, install with progress, blocked removal and the author mark checked in the real Studio.",
+   "limits": "Running trusted plugins inside Studio is not yet checked on Mac. The sandbox for other plugins, sections in built-in windows and the signed catalog are next. Plugin descriptions and screenshots still come from Studio's bundled catalog.",
+   "commit": "3421fe7d0",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-studio-plugin-manager-runtime/01.jpg",
+     "caption": "Medical SDK page: verified author, removal blocked while Hospital SDK is installed",
+     "w": 1100,
+     "h": 640
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-studio-plugin-manager-runtime/02.jpg",
+     "caption": "Installing with download progress, version and dependency cards (test data)",
+     "w": 1100,
+     "h": 760
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-studio-plugin-manager-runtime/03.jpg",
+     "caption": "Narrow panel: the page replaces the list, with a back button",
+     "w": 460,
+     "h": 760
+    }
+   ],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-ecs-spatium-sphere-topology",
    "date": "2026-12-12",
