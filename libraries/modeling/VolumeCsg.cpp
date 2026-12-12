@@ -24,6 +24,18 @@ std::array<float,9> eulerXyz(float3 r) {   // R = Rz * Ry * Rx, the convention o
             -sy,   cy*sx,          cy*cx};
 }
 
+// Mesh distance field of a closed mesh (SdfKind::MeshDistance), baked with the engine mesh distance baker.
+void bakeMeshField(const Mesh& source,uint32_t dimension,const std::string& id,SdfOp& f) {
+    std::vector<float3> positions;positions.reserve(source.vertices.size());
+    // Snap to 10 micrometres: faces generated separately can differ by an ulp at shared corners,
+    // and the baker welds exact positions only.
+    auto snap=[](float c){return float(std::round(double(c)*1e5)/1e5);};
+    for (const auto& v:source.vertices) positions.push_back({snap(v.pos.x),snap(v.pos.y),snap(v.pos.z)});
+    bake::MeshDistanceGrid grid;std::string error;
+    const bool baked=bake::bakeMeshDistanceGrid(positions,source.indices,dimension,render::mat4{},grid,error);
+    require(baked,id+": "+error);
+    f.dimension=int(grid.dimension);f.gridOrigin=grid.origin;f.gridSpacing=grid.spacing;f.grid=std::move(grid.samples);
+}
 SdfProgram compileFields(const Json& source,const std::atomic<bool>* cancel) {
     const auto& nodes=source["fields"];
     require(nodes.isArray() && nodes.size()>0 && nodes.size()<=kSdfMaxFields,"volume needs 1..48 fields");
@@ -108,19 +120,11 @@ SdfProgram compileFields(const Json& source,const std::atomic<bool>* cancel) {
                 require(row["geometry"].isObject() && row["geometry"].getStr("kind")!="volumeCsg",
                         id+": mesh needs a non-volume geometry object");
                 const Mesh source=modeling::geometry(row["geometry"],cancel);
-                std::vector<float3> positions;positions.reserve(source.vertices.size());
-                // Snap to 10 micrometres: faces generated separately can differ by an ulp at shared corners,
-                // and the baker welds exact positions only.
-                auto snap=[](float c){return float(std::round(double(c)*1e5)/1e5);};
-                for (const auto& v:source.vertices) positions.push_back({snap(v.pos.x),snap(v.pos.y),snap(v.pos.z)});
                 const uint32_t dimension=uint32_t(integer(row["dimension"],48,4,int(bake::kMeshDistanceMaxDimension),
                     "mesh field dimension must be an integer in [4,128]"));
                 gridCount+=size_t(dimension)*dimension*dimension;
                 require(gridCount<=4u*1024u*1024u,id+": mesh field lattice budget exceeded");
-                bake::MeshDistanceGrid grid;std::string error;
-                const bool baked=bake::bakeMeshDistanceGrid(positions,source.indices,dimension,render::mat4{},grid,error);
-                require(baked,id+": "+error);
-                f.dimension=int(grid.dimension);f.gridOrigin=grid.origin;f.gridSpacing=grid.spacing;f.grid=std::move(grid.samples);
+                bakeMeshField(source,dimension,id,f);
             }
             // Local frame (legacy noise and density textures stay axis aligned).
             if (f.kind!=SdfKind::Noise && f.kind!=SdfKind::Density) {
@@ -179,11 +183,8 @@ void fromCave(const terraweave::caverns::CaveMesh& surface,float3 lo,float3 step
 
 // GPU twins (Tolerance): field evaluation GpuSdfField.h (catalog modeling.sdf_field) and surface extraction
 // GpuVolumeMesh.h (modeling.volume_mesh: the Caverns GPU mesh kernels with this function's lattice sampler).
-Mesh volumeCsgGeometry(const Json& source,const std::atomic<bool>* cancel) {
-    const auto program=compileFields(source,cancel);
-    const int n=integer(source["resolution"],16,4,512,"volume resolution must be an integer in [4,512]");
-    const float3 lo=vector3(source["min"],{-1,-1,-1},"volume min");
-    const float3 hi=vector3(source["max"],{1,1,1},"volume max");
+// Surface of a compiled field program on an n^3 lattice over [lo, hi] (dense up to 64 cells, bricks above).
+static Mesh meshFieldProgram(const SdfProgram& program,int n,float3 lo,float3 hi,bool skipBricks,const std::atomic<bool>* cancel) {
     const float3 step=(hi-lo)*(1.f/n);
     require(std::min({step.x,step.y,step.z})>1e-5f,"volume extent is empty or too small");
     auto checkCancel=[&] {if(cancel && cancel->load())throw std::runtime_error("build cancelled");};
@@ -212,7 +213,7 @@ Mesh volumeCsgGeometry(const Json& source,const std::atomic<bool>* cancel) {
     // Sparse bricks of 16 cells. A brick is meshed when its field may cross zero: always for fields that are
     // not 1-Lipschitz (dense), otherwise when |value at its centre| <= half diagonal + noise margin.
     constexpr int B=16;
-    const bool skipEmpty=program.lipschitz && source.getBool("skipEmpty",true);   // false: mesh every brick (checks)
+    const bool skipEmpty=program.lipschitz && skipBricks;
     const int bricks=(n+B-1)/B;
     const float diag=.5f*std::sqrt(float(B*B)*(step.x*step.x+step.y*step.y+step.z*step.z));
     struct Brick { std::vector<float> values; };
@@ -276,5 +277,36 @@ Mesh volumeCsgGeometry(const Json& source,const std::atomic<bool>* cancel) {
                 "volume surface exceeds the geometry budget (500000 vertices); lower the resolution");
     }
     return mesh;
+}
+
+Mesh volumeCsgGeometry(const Json& source,const std::atomic<bool>* cancel) {
+    const auto program=compileFields(source,cancel);
+    const int n=integer(source["resolution"],16,4,512,"volume resolution must be an integer in [4,512]");
+    const float3 lo=vector3(source["min"],{-1,-1,-1},"volume min");
+    const float3 hi=vector3(source["max"],{1,1,1},"volume max");
+    return meshFieldProgram(program,n,lo,hi,source.getBool("skipEmpty",true),cancel);   // skipEmpty false: mesh every brick (checks)
+}
+
+// Voxel remesh: the closed input becomes a mesh distance field and is re-extracted as an even triangle surface over
+// its bounds plus a two-cell margin.
+Mesh remeshVolume(const Mesh& source,int resolution,int dimension,const std::atomic<bool>* cancel) {
+    require(resolution>=8 && resolution<=256,"remesh resolution must be an integer in [8,256]");
+    require(dimension>=4 && dimension<=int(bake::kMeshDistanceMaxDimension),"remesh dimension must be an integer in [4,128]");
+    require(!source.indices.empty(),"remesh needs a closed mesh");
+    float3 lo=source.vertices[0].pos,hi=lo;
+    for (const auto& v:source.vertices) {
+        lo={std::min(lo.x,v.pos.x),std::min(lo.y,v.pos.y),std::min(lo.z,v.pos.z)};
+        hi={std::max(hi.x,v.pos.x),std::max(hi.y,v.pos.y),std::max(hi.z,v.pos.z)};
+    }
+    const float extent=std::max({hi.x-lo.x,hi.y-lo.y,hi.z-lo.z,1e-3f});
+    const float margin=2.f*extent/float(resolution);
+    const float3 centre=(lo+hi)*.5f;
+    const float half=.5f*extent+margin;
+    SdfProgram program;
+    SdfOp f;f.kind=SdfKind::MeshDistance;
+    bakeMeshField(source,uint32_t(dimension),"remesh",f);
+    program.ops.push_back(std::move(f));
+    program.lipschitz=false;
+    return meshFieldProgram(program,resolution,centre-float3{half,half,half},centre+float3{half,half,half},false,cancel);
 }
 } // namespace aiverse::modeling

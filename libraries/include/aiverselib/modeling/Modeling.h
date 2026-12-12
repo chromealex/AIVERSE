@@ -35,6 +35,10 @@ Mesh booleanMesh(const Mesh &a, const Mesh &b, const std::string &operation);
 void bevelConvex(Mesh &mesh, float amount);
 void smoothSubdivision(Mesh &mesh, int levels);
 void modifier(Mesh &mesh, const Json &operation);
+// Mesh operations of stage M2 (MeshOps.cpp): weld, smooth, displace, solidify, decimate, remesh. Returns false for
+// other kinds.
+bool meshOperation(Mesh &mesh, const Json &operation, const std::atomic<bool> *cancel = nullptr);
+Mesh remeshVolume(const Mesh &source, int resolution, int dimension, const std::atomic<bool> *cancel = nullptr);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

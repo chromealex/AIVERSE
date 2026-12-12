@@ -390,7 +390,7 @@ void modifier(Mesh &m, const Json &op) {
                 v.uv = {p.x, p.y};
             v.uv = {v.uv.x * scale, v.uv.y * scale};
         }
-    } else
+    } else if (!meshOperation(m, op))
         throw std::runtime_error("unknown modifier '" + kind + "'");
     budget(m);
     finiteMesh(m);

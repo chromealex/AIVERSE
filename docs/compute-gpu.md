@@ -321,6 +321,12 @@ emission in the CPU's triangle order) with two changes: a `quantize` kernel turn
 the volume's trilinear lattice sampler instead of the cave field. Same lattice: samples bit-identical, positions exact
 except flagged rational ties, normals 1e-4. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
 
+`libraries/include/aiverselib/modeling/GpuMeshOps.h` (`GpuMeshOps`), twins of `MeshOps.h` (catalog
+`modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per
+dispatch on the welded CSR topology (neighbours summed in the CPU order), and displacement along welded normals (noise
+octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
+Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
+
 ## Cave density and mesh
 
 `engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.

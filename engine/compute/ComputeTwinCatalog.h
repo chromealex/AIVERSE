@@ -97,6 +97,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \
     X("modeling.sdf_field", "modeling", "libraries/include/aiverselib/modeling/SdfField.h", "libraries/include/aiverselib/modeling/GpuSdfField.h", Tolerance) \
     X("modeling.volume_mesh", "modeling", "libraries/modeling/VolumeCsg.cpp", "libraries/include/aiverselib/modeling/GpuVolumeMesh.h", Tolerance) \
+    X("modeling.mesh_smooth", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
+    X("modeling.mesh_displace", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
+    X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt)

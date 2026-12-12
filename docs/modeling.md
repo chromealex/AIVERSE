@@ -130,10 +130,22 @@ Modifiers are applied in order in `geometry.modifiers`:
 | `normals` | area-weighted vertex normals (welding is not implicit) |
 | `uv` | `mode:box|planar|cylindrical`, `scale` |
 | `uvAtlas` | one nonoverlapping chart per triangle, `padding` as tile fraction |
+| `weld` | merges vertices closer than `distance` (default 0.00001, at most 1 m), drops collapsed triangles, recomputes normals |
+| `smooth` | Taubin smoothing on welded topology: `iterations` 1–200 (10), `lambda` (0.5), `mu` (−0.53; 0 gives plain Laplacian smoothing, which shrinks), `pinBoundary` (true) |
+| `displace` | moves welded vertices along their normals by integer value noise: `amplitude` (m), `frequency`, `seed`, `octaves` 1–8 (each octave doubles the frequency, halves the weight) |
+| `solidify` | thickens a surface inward by `thickness` (0–10 m): inner copy with reversed winding plus rim faces on open edges |
+| `decimate` | quadric simplification (meshoptimizer): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
+| `remesh` | voxel remesh: closed input → mesh distance field (`dimension` 4–128) → even surface at `resolution` 8–256 over the bounds |
+
+Mesh operations (stage M2) weld by position first, so split UV and normal seams move together and stay closed.
+GPU twins: `GpuMeshOps.h` for `smooth` and for the per-vertex offsets of `displace` and `solidify` (catalog
+`modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance); `remesh` runs on the volume twins; `decimate` is
+`GPU-TWIN: exempt` (meshoptimizer, the same simplifier AutoLOD and STRATA use; weld and solidify rims are topology
+construction).
 
 `uvAtlas` trades many seams and imperfect area utilization for predictable layout;
-it is not a seam-minimizing production unwrap. General concave edge bevel, sculpting,
-retopology and texture painting are not supplied by these operations. `bevel` rejects
+it is not a seam-minimizing production unwrap. General concave edge bevel, sculpting and texture painting
+are not supplied by these operations (selection-based edits arrive with parts in stage M3). `bevel` rejects
 unsupported topology rather than presenting a different operation as a bevel.
 
 The CPU geometry cache reuses unchanged geometry definitions, including resolved

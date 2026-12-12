@@ -2,6 +2,7 @@
 #include "compute_gpu_common.h"
 #include "libraries/include/aiverselib/modeling/GpuSdfField.h"
 #include "libraries/include/aiverselib/modeling/GpuVolumeMesh.h"
+#include "libraries/include/aiverselib/modeling/GpuMeshOps.h"
 
 // Modeling volume field program (SdfField.h) vs its GPU twin (GpuSdfField.h): every operation kind, frames
 // (rotation, mirror, repeat, twist, bend), Density texels, a baked MeshDistance grid and integer value noise.
@@ -126,6 +127,23 @@ inline double area(const CaveMesh& m) {
         a += .5 * std::sqrt(cx * cx + cy * cy + cz * cz);
     }
     return a;
+}
+// UV sphere with split seam vertices (like the modeling sphere geometry).
+struct SimpleVertex { render::float3 pos; };
+struct SimpleMesh { std::vector<SimpleVertex> vertices; std::vector<uint32_t> indices; };
+inline SimpleMesh uvSphere(int seg, int rings, float r) {
+    SimpleMesh m;
+    for (int j = 0; j <= rings; ++j)
+        for (int i = 0; i <= seg; ++i) {
+            const float a = 3.14159265f * float(j) / float(rings), b = 6.2831853f * float(i % seg) / float(seg);
+            m.vertices.push_back({{r * std::sin(a) * std::cos(b), -r * std::cos(a), r * std::sin(a) * std::sin(b)}});
+        }
+    for (int j = 0; j < rings; ++j)
+        for (int i = 0; i < seg; ++i) {
+            const uint32_t a = uint32_t(j * (seg + 1) + i), b = a + 1, c = a + uint32_t(seg + 1), d = c + 1;
+            m.indices.insert(m.indices.end(), {a, c, b, b, c, d});
+        }
+    return m;
 }
 } // namespace modeling_sdf
 
@@ -256,6 +274,52 @@ inline void runModelingSdf(gfx::Device& d) {
         std::cout << "COMPUTE GPU modeling volume mesh PASS\n";
     } else {
         std::cout << "COMPUTE GPU modeling volume mesh SKIP\n";
+    }
+    // Mesh operations: displacement / constant offset and Taubin smoothing.
+    if (GpuMeshOps::supported(d)) {
+        GpuMeshOps ops;
+        require(ops.initialize(d), "compile modeling mesh op kernels", d);
+        const auto sphere = modeling_sdf::uvSphere(96, 64, 1.3f);
+        const auto t = meshTopology(sphere);
+        const uint32_t n = uint32_t(t.positions.size());
+        auto within = [&](const std::vector<render::float3>& want, const std::vector<std::array<float, 4>>& got, const char* what) {
+            float worst = 0;
+            for (uint32_t k = 0; k < n; ++k) {
+                const float e = std::max({std::abs(got[k][0] - want[k].x), std::abs(got[k][1] - want[k].y), std::abs(got[k][2] - want[k].z)});
+                worst = std::max(worst, e);
+                if (!(e <= 1e-5f + 1e-5f * render::length(want[k])))
+                    require(false, std::string("GPU mesh ") + what + " vertex " + std::to_string(k) + " error " + std::to_string(e), d);
+            }
+            std::cout << "  modeling mesh " << what << ": " << n << " vertices, max error " << worst << "\n";
+        };
+        Buffers b(d);
+        const auto pb = b.upload(gpuMeshPackPoints(t.positions)), nb = b.upload(gpuMeshPackPoints(t.normals));
+        const auto ob = b.make(size_t(n) * 16), sb = b.make(size_t(n) * 4);
+        for (const auto& [name, o] : {std::pair<const char*, DisplaceOptions>{"displace noise", {true, .07f, 6.f, -9, 3}},
+                                      std::pair<const char*, DisplaceOptions>{"displace 1 octave", {true, .2f, 2.5f, 41, 1}},
+                                      std::pair<const char*, DisplaceOptions>{"solidify offset", {false, -.03f, 1.f, 0, 1}}}) {
+            submit(d, [&] { return ops.displace(d, pb, nb, ob, sb, n, o); });
+            const auto status = b.read<uint32_t>(sb, n);
+            for (uint32_t k = 0; k < n; ++k) require(status[k] == 1u, std::string("GPU mesh ") + name + " status", d);
+            within(*displaceAlongNormals(t, t.positions, o), b.read<std::array<float, 4>>(ob, n), name);
+        }
+        // Taubin: rough input (noise), 12 iterations ping-pong in one submission.
+        const auto rough = *displaceAlongNormals(t, t.positions, DisplaceOptions{true, .06f, 9.f, 3, 2});
+        std::vector<uint32_t> boundary(t.boundary.begin(), t.boundary.end());
+        const auto ra = b.upload(gpuMeshPackPoints(rough)), rb2 = b.make(size_t(n) * 16);
+        const auto offb = b.upload(t.offsets), nbr = b.upload(t.neighbors), bb = b.upload(boundary);
+        const int iterations = 12;
+        submit(d, [&] {
+            bool ok = true;
+            for (int it = 0; it < iterations && ok; ++it)
+                ok = ops.smoothStep(d, ra, offb, nbr, bb, rb2, n, .5f, true) && ops.smoothStep(d, rb2, offb, nbr, bb, ra, n, -.53f, true);
+            return ok;
+        });
+        within(taubinSmooth(t, rough, iterations, .5f, -.53f, true), b.read<std::array<float, 4>>(ra, n), "Taubin smooth");
+        ops.shutdown(d);
+        std::cout << "COMPUTE GPU modeling mesh ops PASS\n";
+    } else {
+        std::cout << "COMPUTE GPU modeling mesh ops SKIP\n";
     }
     // Rejected before dispatch: empty programs.
     require(!gpuSdfPackProgram(SdfProgram{}).has_value(), "empty program rejected", d);

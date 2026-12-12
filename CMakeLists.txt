@@ -4297,7 +4297,7 @@ if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
     add_library(aiverse_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
         libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp libraries/modeling/Boolean.cpp
         libraries/modeling/Advanced.cpp libraries/modeling/Document.cpp libraries/modeling/Export.cpp
-        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp)
+        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp)
     add_library(AIVERSE::lib_modeling ALIAS aiverse_modeling)
     target_link_libraries(aiverse_modeling PUBLIC aiverse_models aiverse_pack AIVERSE::cables PRIVATE AIVERSE::lib_noise)
     target_include_directories(aiverse_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
@@ -4363,6 +4363,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     add_executable(aiverse_modeling_volume_tests tests/modeling/volume_fields.cpp)
     target_link_libraries(aiverse_modeling_volume_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_volume_fields COMMAND aiverse_modeling_volume_tests)
+    add_executable(aiverse_modeling_mesh_ops_tests tests/modeling/mesh_ops.cpp)
+    target_link_libraries(aiverse_modeling_mesh_ops_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    add_test(NAME modeling_mesh_ops COMMAND aiverse_modeling_mesh_ops_tests)
     add_executable(aiverse_modeling_tests tests/modeling/modeling.cpp)
     target_link_libraries(aiverse_modeling_tests PRIVATE aiverse_editor_core aiverse_modeling aiverse_models aiverse_zstd_dec)
     add_test(NAME modeling_authoring COMMAND aiverse_modeling_tests)
@@ -4624,6 +4627,11 @@ if(AIVERSE_RUNTIME_AUTOLOD OR AIVERSE_BUILD_STRATA OR (AIVERSE_BUILD_AUTOLOD AND
             third_party/meshoptimizer/src/vcacheoptimizer.cpp)
         target_include_directories(aiverse_meshoptimizer_lod PUBLIC third_party/meshoptimizer/src)
     endif()
+endif()
+# Modeling decimate (libraries/modeling/MeshOps.cpp) uses the same meshoptimizer simplifier when it is built.
+if(TARGET aiverse_modeling AND TARGET aiverse_meshoptimizer_lod)
+    target_link_libraries(aiverse_modeling PRIVATE aiverse_meshoptimizer_lod)
+    target_compile_definitions(aiverse_modeling PRIVATE AIVERSE_MODELING_MESHOPT=1)
 endif()
 if(AIVERSE_BUILD_STRATA)
     add_library(aiverse_strata_builder STATIC
