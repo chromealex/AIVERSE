@@ -635,7 +635,10 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEntityEffe
         if(!probe.read(candidate.block))return {};
         for(const auto& name:probe.effectNames())
             if(!fx_->entityEffectResolves(name)){
-                std::fprintf(stderr,"[livepatch] fx-entities: effect '%s' not found\n",name.c_str());return {};
+                const auto& errors=fx_->particles().errors();
+                std::fprintf(stderr,"[livepatch] fx-entities: effect '%s' resolves to no valid fx/gpu or fx file%s%s\n",
+                             name.c_str(),errors.empty()?"":": ",errors.empty()?"":errors.back().c_str());
+                return {};
             }
     }
     auto* const owner=sim_.get();const auto tick=owner->tick();
