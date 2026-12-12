@@ -2,6 +2,7 @@
 // cube-sphere cell neighbourhood moved from Surface. Standalone (engine/spatial + engine/core).
 #include "engine/spatial/SphereIndex.h"
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -56,7 +57,7 @@ static void testIndex(int faceSize,uint32_t n,uint32_t seed){
 static void testChord(){
     // chord bound never below the true chord for the angle
     for(int t=0;t<=32768;t+=97){
-        const double angle=t/65536.0*2*M_PI,exact=2*std::sin(angle/2)*65536;
+        const double angle=t/65536.0*2*std::numbers::pi,exact=2*std::sin(angle/2)*65536;
         CHECK(double(sphereChordForTurns(Fixed::fromRaw(t)))>=exact);
         CHECK(double(sphereChordForTurns(Fixed::fromRaw(t)))<=exact+24);
     }

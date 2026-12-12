@@ -1366,6 +1366,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // Stage 31: re-extract the scene read model once after an object edit; derived view inputs are kept.
         auto layers = scene_->paintLayers; auto entityFx = scene_->entityFx; auto markers = scene_->moveMarkers;
         sceneFromSim(*sim_, *scene_, alpha, spectator_ ? 0 : human_);
+        view_->applyEntityLooks(*scene_);   // LivePatch entity looks (presentation only)
         scene_->paintLayers = std::move(layers); scene_->entityFx = std::move(entityFx); scene_->moveMarkers = std::move(markers);
         cleanSelection();
         for (auto& o : scene_->objects) {
@@ -1377,6 +1378,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
 #endif
     if (!presentationOnly && sim_) {
         sceneFromSim(*sim_, *scene_, alpha, spectator_ ? 0 : human_);
+        view_->applyEntityLooks(*scene_);   // LivePatch entity looks (presentation only)
         scene_->paintLayers = viewScripts_.paintLayers();
         scene_->entityFx = viewScripts_.entityFx();
         if (const auto* unit = sim_->world().tryGetConst<Unit>(hover_); unit && !rules_.types[unit->type].selectable)

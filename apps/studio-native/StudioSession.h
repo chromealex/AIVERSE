@@ -11,7 +11,6 @@
 #include <functional>
 #include "apps/studio-native/StudioAssetTransfers.h"
 #include "apps/studio-native/StudioFacialPreviewBinding.h"
-#include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "apps/editor/core/Workspace.h"
 #include "apps/studio-native/StudioSceneDocument.h"
 #include "apps/editor/core/SceneScreenshotOptions.h"
@@ -23,6 +22,8 @@
 #include "apps/studio-native/StudioLuaPanel.h"
 #include "apps/studio-native/StudioSpectraErrorReport.h"
 namespace aiverse::studio {
+struct StudioHumanCreatorState;   // StudioHumanCreator.h
+struct StudioHumanCreatorStateDeleter { void operator()(StudioHumanCreatorState*) const noexcept; };
 bool sameDocumentScope(const Json& supplied, const Json& current);
 class StudioSession {
 public:
@@ -209,12 +210,12 @@ private:
     bool documentHas(const std::string& id) const;
     void dropOrdinalFlags(); // positional ids shift after structural edits
     StudioFacialPreviewBinding facialPreview_, rigPreview_;
-    vivid::HumanCreatorWorkbench humanCreator_;
+    // Human Creator facade (StudioHumanCreator.h/.cpp): every studio.human* request and the state it
+    // owns (creator workbench, wardrobe cache, character build and MetaHuman jobs). Created on first use.
+    std::unique_ptr<StudioHumanCreatorState, StudioHumanCreatorStateDeleter> human_;
+    StudioHumanCreatorState& humanState();
+    void dispatchHuman(const std::string& method, const Json& params, Json& reply);
     SculptBrush sculpt_;
-    std::map<std::string,Json> wardrobeInfoCache_; // humanWardrobeInfo by path+mtime
-    std::future<Json> humanBuild_;
-    // MetaHuman adapter runs off the UI thread (large exports take seconds).
-    std::future<Json> metaHumanJob_;std::string metaHumanKey_;Json metaHumanResult_;
     Json humanBuildResult_=Json::object();
     std::string humanBuildProject_;
     std::string previewGraphTitle_;
