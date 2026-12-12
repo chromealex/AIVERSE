@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-11T09:03:28+00:00",
+ "generated": "2026-12-12T04:29:48+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,182 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-11-studio-plugin-extensions",
+   "date": "2026-12-11",
+   "system": "studio",
+   "title": "Studio plugins: one package format, enable and disable",
+   "summary": "Studio plugins now share one package format and one loader: they can be enabled and disabled, show what access they need, and add menu items and window sections through the Studio registry.",
+   "body": [
+    "The Studio extension registry takes menu items, overrides of built-in items and window section content, each with an owner; an error in one plugin's section does not break the window, and a disabled plugin removes everything it added.",
+    "A plugin package declares its trust level, permissions, entry point and what it extends. The Plugin Manager enables and disables plugins with dependency checks, shows access, permissions and load errors, and asks before installing a full-access plugin. One loader serves every plugin and knows none by name; the old Medical and Hospital SDK formats keep working.",
+    "The catalog lists every plugin, their windows open from the Window menu, plugins have English and Russian text; Hospital SDK 0.2.0 is in the catalog. Closing Studio during a build now asks whether to wait, stop the build or cancel."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: tests of the plugin manager, the loader with fake old and new modules, and the Studio extension registry.",
+   "limits": "Running trusted plugins inside Studio, the sandbox, sections in built-in windows, developer mode and a signed catalog are next. A check with the real Medical and Hospital SDKs on Mac is in progress.",
+   "commit": "e03fb9640",
+   "media": [],
+   "links": [
+    {
+     "title": "Plugins",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/plugins.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-11-studio-markup-redesign",
+   "date": "2026-12-11",
+   "system": "studio",
+   "title": "MARKUP: new look, a note on every mark, zoom and live camera",
+   "summary": "Frame markup is simpler and works better on phones: every mark has its own note field, the frozen frame zooms, and the camera can take a new frame without losing the game's own view.",
+   "body": [
+    "The MARKUP overlay is redesigned: a full-bleed frame, floating tool panels and separate phone layouts for portrait and landscape. Every mark has a number and its own 'what to change here' field; notes go into the task under their regions and the overall comment is optional. Studio's Game and Scene windows show the same numbers and notes.",
+    "The frozen frame zooms with the wheel or a pinch and pans by dragging; you can draw while zoomed, and the zoom chip fits the frame again. The Camera button turns on a live camera while paused: turn the view, capture a new frame and mark it; after Resume the game camera returns to where it was.",
+    "On a phone MARKUP opens from a round translucent button with a pencil that stays clear of the game's top HUD. Local file:// links are now scrubbed from the text before sending.",
+    "MARKUP stays a Debug-build tool: Release builds leave it out, and the build skill asks whether you want local MARKUP or sending to an agent."
+   ],
+   "status": "done",
+   "verified": "Linux: Debug client in a demo project, software Vulkan, 1280 × 760 windows, 430 × 900 and 900 × 420 phone sizes with touch emulation; notes, zoom, live camera and camera restore checked in frames. The MARKUP build is checked on Mac.",
+   "limits": "Pinch on a real phone, Android and Metal for the live camera are not checked yet.",
+   "commit": "d6517e933",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/notes-on-marks.png",
+     "caption": "Three marks, each with its own note"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/phone-portrait.png",
+     "caption": "Phone layout: the frame on top, notes listed below"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/live-camera.png",
+     "caption": "Live camera while paused: capture a new frame, go back or resume"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/phone-button.png",
+     "caption": "The round translucent MARKUP button on a phone"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-studio-markup-redesign/zoom.png",
+     "caption": "The frozen frame zoomed to 266 %, marks drawn on top"
+    }
+   ],
+   "links": [
+    {
+     "title": "MARKUP",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/markup.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-11-navigation-map-grid-async",
+   "date": "2026-12-11",
+   "system": "navigation",
+   "title": "NAV: the map grid finds paths asynchronously",
+   "summary": "Path search on the engine's map grid now goes through the NAV request queue: a long search spreads over several ticks within a budget, urgent requests are answered first and repeats come from a cache.",
+   "body": [
+    "Map grid path search is split into a start and steps, so it continues next tick where it stopped. By default a tick processes up to 4096 cells and up to four searches at once; when the map changes, a search restarts. The answer equals a direct search at the same tick.",
+    "Requests can be cancelled and reprioritised on the fly. On the GPU the map grid search steps run in the same NAV A* kernel, now also checked on Metal. The search ray no longer gets stuck at corners of rectangular obstacles."
+   ],
+   "status": "done",
+   "verified": "Linux: every async answer equals a direct search on a plain and a hierarchical map, with the path blocked mid-search, the cache, priorities and cancel; on the GPU (lavapipe Vulkan and llvmpipe GLES) results match bit for bit.",
+   "limits": "Unit movement in games still calls the direct search; Android not checked.",
+   "commit": "4a854ee8c",
+   "media": [],
+   "links": [
+    {
+     "title": "NAV",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-11-macro-soil-gi-shadows",
+   "date": "2026-12-11",
+   "system": "macro",
+   "title": "MACRO: soil with dynamic GI, clean shadows on grass blades",
+   "summary": "MACRO micro-relief now works together with dynamic indirect light and reflection probes, and grass blade shadows no longer fall as dark stepped polygons.",
+   "body": [
+    "Before, a scene with dynamic GI and reflection probes turned MACRO off entirely: they shared texture slots. The probe atlas now sits after the MACRO and GI slots, so soil in the frame gets MACRO grain, colour and detail together with indirect light. When MACRO still refuses a material, the renderbench report says why.",
+    "The dark stepped polygon over lit blades came from the soft-shadow (PCSS) blocker search: it used a world-space radius, about 32 texels on the fine local sun map, with only nine taps. The search is now bounded to six texels and 16 taps; the penumbra width is unchanged and soil contact shadows stay.",
+    "Virtual sun shadow maps (VSM) are now in main and accept MACRO surfaces. Close soil views without a cascade get a fallback far cascade, so no bright parallelograms appear past the local map edge. MACRO tile compute shaders no longer fail on strict Adreno GLSL compilers.",
+    "In the museum soil scene, planter shadows are softer, shaded soil gets fill light, and soil maps are 256 × 256 with no line at the seam."
+   ],
+   "status": "done",
+   "verified": "Mac Studio (M3 Ultra, Metal): renderbench, two museum soil scenes, four cameras, before/after frames; GPU time within run-to-run noise (about 120 ms per frame). Virtual shadow tests on Metal and Linux.",
+   "limits": "The full museum scene (streaming, VIVID, mirrors, water) is not admitted to VSM yet. Thin subsurface grass stays without MACRO: with it GPU time tripled. One short stepped shadow edge remains on one blade in one view.",
+   "commit": "32749c803",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/soil-grass.jpg",
+     "caption": "Museum soil and grass close-up after the fixes (Metal)"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/blade-before.jpg",
+     "caption": "Before: a dark stepped polygon over lit blades"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/blade-after.jpg",
+     "caption": "After: blade shadows follow the blades"
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-11-macro-soil-gi-shadows/gi-after.jpg",
+     "caption": "MACRO with dynamic GI and probes: soil keeps its colour and grain in shade"
+    }
+   ],
+   "links": [
+    {
+     "title": "MACRO",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/macro.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-11-build-web-startup-shaders",
+   "date": "2026-12-11",
+   "system": "build",
+   "title": "Web build: choose shader warmup and a faster start on phones",
+   "summary": "A web build can choose which model shaders to prepare before the first frame: all, only visible ones, or after the first frame. On phones whose browser compiles shaders one by one, the game shows its first frame sooner.",
+   "body": [
+    "Setting packaging.targets.web.shaderWarmup in game.json (all, visible, after-first-frame), aiversebuild --shader-warmup and the shaderWarmup parameter of MCP build_start. In browsers without KHR_parallel_shader_compile (such as Chrome on Android) models outside the chosen set link after the first frame. The default is all, as before.",
+    "Web builds no longer carry Metal shader text, and NEREID water programs on phones build after startup and fall back on failure instead of holding the first frame."
+   ],
+   "status": "done",
+   "verified": "Linux: checks for the setting, the override and invalid values; the web client builds with the new setting.",
+   "limits": "Time to first frame on real phones in each mode is not measured yet.",
+   "commit": "eb1f8dff7",
+   "media": [],
+   "links": [
+    {
+     "title": "Startup loading",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/startup-loading.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-11-build-protected-build",
+   "date": "2026-12-11",
+   "system": "build",
+   "title": "Protected build: encrypted assets, offline key, stripped symbols",
+   "summary": "A game can now be built in protected mode: assets in the pack are encrypted, the key is rebuilt inside the program, and function names are stripped from the executable. This makes automatic unpacking and copying of the game much harder.",
+   "body": [
+    "The .rpak pack can store data encrypted (XChaCha20-Poly1305). Assets are sealed at pack time and decrypted into memory when the game reads them; the pack holds no key and the build stays reproducible.",
+    "Turn it on with aiversebuild --protect or a protection block in game.json. Each build gets a random key, the pack is sealed with it, and the key is embedded in the program in masked form and rebuilt at startup, with no server. Protected builds are Release only.",
+    "In protected mode internal symbols are hidden and the symbol table is removed: web builds lose WebAssembly function names, macOS and iOS local symbols, Linux and Android the symbol table (JNI entry points stay). Protection is off by default and ordinary builds do not change."
+   ],
+   "status": "in-progress",
+   "verified": "Mac: the full engine test suite, including pack encryption and key masking. A protected Linux build of a demo project runs and reads its encrypted pack. An Android library without a symbol table loads on a Galaxy A05s.",
+   "limits": "The key lives in the program, so a targeted attack can recover it: this guards against automatic unpacking and plain copying. An online server key, pack table encryption, integrity checks and settings in Studio's build window are the next stages. A web build without function names and a full APK launch are not checked yet.",
+   "commit": "847280caf",
+   "media": [],
+   "links": [
+    {
+     "title": "Release build",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/workflow/aiverse-release-build/SKILL.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-10-navigation-nav-scheduler",
    "date": "2026-12-10",
