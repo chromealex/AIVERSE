@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "speech-synthesis": {"requires": [], "roadmap": {"system": "audio", "id": "speech-synthesis"}, "api_paths": ["engine/audio/speech/Speech.h"]},
     "voice-chat": {"requires": [], "roadmap": {"system": "network", "id": "voice-chat"}, "api_paths": []},
     "quality-governor-noisy-no-gain": {"requires": ["quality-governor-absolute-materials"], "roadmap": {"system": "render", "id": "quality-governor-noisy-no-gain"}, "api_paths": []},
     "project-history-utf8-label": {"requires": [], "roadmap": {"system": "studio", "id": "project-history-utf8-label"}, "api_paths": []},
