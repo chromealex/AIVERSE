@@ -105,7 +105,10 @@
     "tools/modeling/SurfaceProxy.h",
     "tools/modeling/VolumeCsg.cpp",
     "tools/terrain/ExportModel.h",
-    "tools/terrain/rocks.cpp"
+    "tools/terrain/rocks.cpp",
+    "docs/devlog/entries/2026-12-12-modeling-library.json",
+    "docs/agent-handoffs/modeling-library-landing.md",
+    "docs/devlog/media/2026-12-12-modeling-library/examples.png"
   ],
   "traits": {
     "editable": true,
@@ -242,6 +245,8 @@
     "docs/evidence/modeling-library-m4-4878861d.json",
     "docs/evidence/modeling-library-m5-70bfccac.json",
     "docs/evidence/modeling-library-m6-8a84ff25.json",
-    "docs/evidence/modeling-library-m7-15019f37.json"
+    "docs/evidence/modeling-library-m7-15019f37.json",
+    "docs/evidence/modeling-library-m8-92565087.json",
+    "docs/evidence/modeling-library-landing-f7c869e4.json"
   ]
 }
