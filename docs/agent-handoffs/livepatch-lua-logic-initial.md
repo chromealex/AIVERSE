@@ -28,3 +28,16 @@ declares; Lua API coverage of GameCore actions limits which modules can be twinn
 
 Next: Stage 2 — headless project parity runner (every module with a twin, CI), twin skeleton from native_module.py;
 Stage 3 — MARKUP "Edit logic in Lua" entry point, task text with twin sources, E2E on Linux, then Android device.
+
+## Stage 2 handoff (project parity runner and generator)
+
+Stage commit: 74a858b1c2b56448bd044fe2765bdfadbc526176.
+- engine/livepatch/LuaTwinParity.h; aiverse_headless --lua-twin-parity; native_module.py twin output (--twin-tick);
+  twin.resource_name/type_name; examples/native/income/income.twin.lua; twin carry-over at the native/ root.
+- Tests (Linux x86_64, clang, Debug; real runs): livepatch_lua_twin ok (now also the runner, findLuaTwins);
+  tests/agent_bridge 43 passed; aiverse_headless built with -DAIVERSE_CONTENT_DIR=<skirmish copy + native income>:
+  --lua-twin-parity ok for 2400 ticks (seed 3) and 6000 ticks (seeds 1, 7); a twin giving one more gold:
+  ok=false, firstDivergence 1.
+- NOT RUN: Mac quick gate, CI job per project, device.
+- Next: Stage 3 — MARKUP "Edit logic in Lua" entry point and agent task text with twin sources; Linux E2E with
+  run_bridge.py and e2e_agent.py --kind Logic --target lua:<id>; then Android (Galaxy A05s) through the Mac job.
