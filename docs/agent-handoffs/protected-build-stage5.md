@@ -53,6 +53,14 @@ release candidate is cut, after the merged-tree Mac quick gate.
 - Not run here: full `aiverse_tests`, Windows (MinGW/MSVC) and Emscripten compiles of `ProtectedKey.cpp`,
   `StudioSession.cpp` compile, device runs. These go to the merged-tree Mac quick gate (macOS, iOS, Android).
 
+## Follow-up from the Stage 4 Mac gate notes
+
+- Key server URL was plaintext in the binary (`strings` found it): now masked with the build's layout
+  (`maskWithLayout`, aiversebuild masks, runtime unmasks). Re-run online e2e with a fresh build: `strings` on
+  the harness binary and object finds 0 hits for the URL; grant fetched, pack accepted and read: ALL PASS.
+- `[pack] mounted …` now says "locked: no key, reads fail" when an encrypted pack mounts without a key.
+- Unit test: mask round trip added to `protected_key_layout_and_binding` (standalone run ALL PASS).
+
 ## Next
 
 - Mac quick gate on the merged tree; land with a squash after the 3.3.0 candidate is cut.

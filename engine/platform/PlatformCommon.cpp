@@ -324,8 +324,9 @@ bool mountSource(std::unique_ptr<pack::Source> src, const std::string& path) {
         protectState().unlocked = haveKey;
     }
     p->setName(path);
-    std::fprintf(stderr, "[pack] mounted %s (%zu files%s)\n", path.c_str(), p->size(),
-                 p->chunks().empty() ? "" : (", " + std::to_string(p->chunks().size()) + " downloadable chunks").c_str());
+    std::fprintf(stderr, "[pack] mounted %s (%zu files%s%s)\n", path.c_str(), p->size(),
+                 p->chunks().empty() ? "" : (", " + std::to_string(p->chunks().size()) + " downloadable chunks").c_str(),
+                 p->encrypted() && !haveKey ? ", locked: no key, reads fail" : "");
     pack::Pack& ref = *p;
     state().packs.mount(std::move(p));
     if (!ref.chunks().empty()) {

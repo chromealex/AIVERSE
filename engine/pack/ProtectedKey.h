@@ -41,6 +41,9 @@ KeyLayout randomKeyLayout();                        // build side (OS entropy)
 bool validKeyLayout(const KeyLayout& layout);
 Key wrapBuildKey(const Key& k, const KeyLayout& layout);
 Key unwrapBuildKey(const Key& stored, const KeyLayout& layout);
+// Masks (and, applied again, unmasks) other build settings compiled in, such as the key server URL, with a
+// keystream from the layout, so they do not show up in `strings` of the binary.
+void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout);
 
 // The build's offline resource key, rebuilt into `out` from the layout compiled in (AIVERSE_PROTECTED_KEY +
 // AIVERSE_PROTECT_SHARE / _PERM). False in an ordinary build and in server-key builds. Nothing keeps the key in

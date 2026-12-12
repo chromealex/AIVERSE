@@ -618,6 +618,12 @@ TEST(protected_key_layout_and_binding) {
     KeyLayout broken = a;
     broken.perm[1] = broken.perm[0];                               // not a permutation
     CHECK(!validKeyLayout(broken));
+    // Other compiled-in settings (key server URL) are masked with the layout: not readable, round trip.
+    std::string url = "https://keys.example.com/activate-with-a-long-path-over-32-bytes", masked = url;
+    maskWithLayout(reinterpret_cast<uint8_t*>(masked.data()), masked.size(), a);
+    CHECK(masked != url && masked.find("example") == std::string::npos);
+    maskWithLayout(reinterpret_cast<uint8_t*>(masked.data()), masked.size(), a);
+    CHECK(masked == url);
 
     // Encrypted pack: TOC digest pins the exact content; unencrypted packs have none.
     PackWriter w;

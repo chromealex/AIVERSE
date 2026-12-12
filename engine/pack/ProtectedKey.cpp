@@ -118,6 +118,20 @@ Key unwrapBuildKey(const Key& stored, const KeyLayout& layout) {
     return k;
 }
 
+void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout) {
+    Key block{};
+    for (size_t i = 0; i < size; ++i) {
+        if (i % 32 == 0) {   // BLAKE2b-256(key = share, "aiverse-protect-mask-v1" | block index)
+            uint8_t msg[24 + 8] = "aiverse-protect-mask-v1";
+            const uint64_t n = i / 32;
+            for (int b = 0; b < 8; ++b) msg[24 + b] = uint8_t(n >> (8 * b));
+            crypto_blake2b_keyed(block.data(), 32, layout.share.data(), 32, msg, sizeof msg);
+        }
+        data[i] ^= block[i % 32];
+    }
+    wipeBytes(block.data(), block.size());
+}
+
 bool protectedBuildKey(Key& out) {
 #if defined(AIVERSE_PROTECTED_KEY) && !defined(AIVERSE_PROTECT_SERVER_URL)
     return compiledKey(out);
@@ -280,18 +294,21 @@ const ServerConfig* protectedServerConfig() {
 #if defined(AIVERSE_PROTECT_SERVER_URL) && defined(AIVERSE_PROTECTED_KEY) && defined(AIVERSE_PROTECT_BUILD_ID) && defined(AIVERSE_PROTECT_KCV)
     static const ServerConfig config = [] {
         ServerConfig c;
-        const uint8_t url[] = {AIVERSE_PROTECT_SERVER_URL};
+        static const volatile uint8_t url[] = {AIVERSE_PROTECT_SERVER_URL};   // masked with the layout
         const uint8_t secret[] = {AIVERSE_PROTECTED_KEY};
         const uint8_t build[] = {AIVERSE_PROTECT_BUILD_ID};
         const uint8_t check[] = {AIVERSE_PROTECT_KCV};
         static_assert(sizeof secret == 32 && sizeof build == 16 && sizeof check == 8, "protected server settings");
-        c.url.assign(reinterpret_cast<const char*>(url), sizeof url);
         c.secretInLayout = true;
         std::memcpy(c.secret.data(), secret, 32);   // stays in the per-build layout until unlockGrant
         const uint8_t share[] = {AIVERSE_PROTECT_SHARE};
         const uint8_t perm[] = {AIVERSE_PROTECT_PERM};
         std::memcpy(c.layout.share.data(), share, 32);
         std::memcpy(c.layout.perm.data(), perm, 32);
+        std::string u(sizeof url, '\0');
+        for (size_t i = 0; i < sizeof url; ++i) u[i] = char(url[i]);
+        maskWithLayout(reinterpret_cast<uint8_t*>(u.data()), u.size(), c.layout);
+        c.url = std::move(u);
         std::memcpy(c.build.data(), build, 16);
         std::memcpy(c.check.data(), check, 8);
 #ifdef AIVERSE_PROTECT_CACHE

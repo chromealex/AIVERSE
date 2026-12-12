@@ -831,7 +831,8 @@ std::string protectVar(const Options& o) {
         if (serverKeyOn(o)) {
             const aiverse::pack::Key s = aiverse::pack::wrapBuildKey(o.buildSecret, o.keyLayout);
             key = byteList(s.data(), s.size());
-            const std::string u = keyServerOf(o);
+            std::string u = keyServerOf(o);
+            aiverse::pack::maskWithLayout(reinterpret_cast<uint8_t*>(u.data()), u.size(), o.keyLayout);   // not in `strings`
             url = byteList(reinterpret_cast<const uint8_t*>(u.data()), u.size());
             build = byteList(o.buildId.data(), o.buildId.size());
             const aiverse::pack::KeyCheck c = aiverse::pack::keyCheck(o.protectKey);

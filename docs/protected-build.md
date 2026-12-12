@@ -80,7 +80,8 @@ everything around it.
 - *Per-build key layout.* The key (offline) or the build secret (online) is compiled in as
   `stored[perm[i]] = k[i] ^ share[i] ^ pad[i]` with a random 32-byte share and byte order drawn for every build
   (`AIVERSE_PROTECT_SHARE`, `_PERM`; `pad` is BLAKE2b over the share). Two builds of the same game carry
-  different bytes, so a key-finding script written for one build does not work on the next.
+  different bytes, so a key-finding script written for one build does not work on the next. The key server
+  URL is masked with the same layout (`maskWithLayout`), so `strings` on the binary does not show it.
 - *Shorter plaintext window.* Every file is its own AEAD unit, decrypted only when it is read; there is no
   "unpack everything" step. The pack keeps its key masked between reads and zeroes its decrypt and
   decompress buffers; the key is unmasked only for one read and wiped after. Texture loaders (2D sprites and
