@@ -31,6 +31,34 @@ data block must be usable by any project, whatever its genre or legacy module.
 - Recipe: `skills/workflow/aiverse-shared-capability/SKILL.md` (move without compatibility headers, data blocks,
   adapters, checksum A/B). Examples: races (`docs/races.md`), spline roads (`engine/roads`), `mechanics/VehicleDrive.h`.
 
+## GPU twin for every computational algorithm (owner rule, 2026-12-12)
+
+**Every computationally significant algorithm in the engine ships with a GPU twin.** This covers new algorithms and
+algorithms moved into `engine/` / `libraries/` from legacy modules, games or other repositories: spatial structures
+and queries, navigation and pathfinding, physics, world simulations (terrain, water, weather, fields, crowds) and any
+other bulk per-element computation.
+
+- **Port first, then twin.** The reuse rule still comes first: search for an existing implementation and move it
+  with bit-identical results instead of rewriting it. The moved CPU code stays the reference; the GPU twin is added
+  next to it, not instead of it.
+- **One shader body, every GPU backend.** The twin runs on Vulkan, OpenGL ES and Metal from one shader source,
+  through the existing RHI and compute paths (no private GPU owner, pool or dispatcher).
+- **Checked bit for bit.** A fixture runs the CPU reference and the GPU twin on the same input and compares the
+  output exactly (integer / fixed-point data, fixed iteration order and tie breaks, so "close enough" is a failure).
+  Register it in the per-backend GPU test targets of the owning library (pattern: `aiverse_nav_gpu_vulkan`,
+  `aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`; `aiverse_spatium_gpu_vulkan`). Record which backends really ran
+  in the handoff; an unrun backend is NOT RUN, never PASS.
+- **Document the twin.** The owning area doc lists each algorithm with its CPU header and its GPU twin header
+  (model: the algorithm table in `docs/nav.md`). A missing twin is shown as `-` with its reason.
+- **Out of scope:** control flow, orchestration, input/output, parsing, serialization, editor/tool code and code that
+  runs rarely or on tiny inputs (setup, one-off bakes), where a GPU dispatch cannot pay off.
+- **Exceptions are explicit.** If a twin makes no sense or cannot be made deterministic (inherently sequential
+  algorithm, data-dependent recursion, float behaviour that cannot be pinned down), say so on purpose: put a
+  `GPU-TWIN: exempt — <reason>` comment next to the CPU entry point and repeat the reason in the area doc table and
+  the handoff. No silent omissions; "later" is not a reason, open debt is recorded as debt in the handoff.
+- The feature manifest's `performance` and `platforms` evidence for such a feature names the parity fixture and the
+  backends it ran on, or the documented exemption.
+
 ## Все объекты сцены — Entity (обязательное правило, 2026-11-20)
 
 Любой объект сцены/мира должен быть entity с устойчивой идентичностью и
