@@ -118,9 +118,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "library_inputflow_xr added; evidence report recorded after commit.",
+      "status": "pass",
+      "note": "library_inputflow_xr on Linux GCC -Werror -pedantic recorded by tools/agents/evidence.py at 312d7e74; full tests/libraries ctest for InputFlow (6 tests), Clang 18 and GCC ASan/UBSan run manually; macOS not run.",
       "evidence": [
+        "docs/evidence/inputflow-xr-stage69-linux.json",
         "tests/libraries/inputflow_xr_tests.cpp"
       ]
     },
@@ -152,5 +153,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/inputflow-xr-stage69-linux.json"
+  ]
 }
