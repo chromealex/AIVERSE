@@ -3847,6 +3847,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_ecs_fracture_structure_test tests/ecs_fracture_structure_test.cpp)
     target_link_libraries(aiverse_ecs_fracture_structure_test PRIVATE aiverse_engine AIVERSE::libraries)
     add_test(NAME ecs_fracture_structure_test COMMAND aiverse_ecs_fracture_structure_test)
+    # SHATTER destruction core (D1): engine only, no libraries/.
+    add_executable(aiverse_destruction_core_test tests/destruction_core_test.cpp)
+    target_link_libraries(aiverse_destruction_core_test PRIVATE aiverse_engine)
+    add_test(NAME destruction_core COMMAND aiverse_destruction_core_test)
+    set_tests_properties(destruction_core PROPERTIES LABELS "DESTRUCTION;ECS;PERSISTENCE")
     # AETHER persistent ECS gas species / PHYSIS bridge acceptance.
     add_executable(aiverse_ecs_aether_gas_test tests/ecs_aether_gas_test.cpp)
     target_link_libraries(aiverse_ecs_aether_gas_test PRIVATE aiverse_engine AIVERSE::libraries)
