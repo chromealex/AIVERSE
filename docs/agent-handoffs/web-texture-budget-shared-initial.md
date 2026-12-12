@@ -1,7 +1,7 @@
 # web-texture-budget-shared — initial handoff
 
 Owner: build (helper in engine/render; render-resources note updated)
-Branch/SHA: pending (stage commit recorded in the follow-up handoff commit).
+Branch/SHA: claude/project-thread-mm3bcr-texbudget @ d20e8aaba6aef7db2d628ffc7ebc350368fb7734
 Issue: #484, last two items: budget for additions and streamed models, device memory detection.
 
 ## What changed
