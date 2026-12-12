@@ -8119,6 +8119,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(livepatch_ui PROPERTIES LABELS "LIVEPATCH")
 endif()
 
+# LivePatch Stage 40: type look authoring and per-entity looks (Kind Material look:/entity-look: targets).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_look_tests tests/livepatch/look_patch.cpp)
+    target_include_directories(aiverse_livepatch_look_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_look_tests PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_livepatch_look_tests PRIVATE aiverse_engine)
+    add_test(NAME livepatch_look COMMAND aiverse_livepatch_look_tests)
+    set_tests_properties(livepatch_look PROPERTIES LABELS "LIVEPATCH")
+endif()
+
 # LivePatch Stage 33: live data reload (recorded chunk commands, rules tuning owner, rollback, replay, save load).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_livepatch_logic_tests tests/livepatch/logic_patch.cpp)

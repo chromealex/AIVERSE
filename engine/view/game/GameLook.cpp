@@ -776,7 +776,8 @@ size_t GameView::reloadModelSources(const std::vector<std::string>& sources) {
 // unlinking any old animation state, so malformed edits preserve last-good.
 bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
                                     bool reloadMaterialLibrary,
-                                    size_t* refreshed) {
+                                    size_t* refreshed,
+                                    bool stageOnly) {
     if(refreshed)*refreshed=0;
     // Preserve last-good materials, pending shader state and CPU preparation.
     if(modelMutationBlocked())return false;
@@ -991,7 +992,7 @@ bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
         warnings_.push_back(std::string("appearance reload: ")+e.what());
         return false;
     }
-    if(staged.empty())return true;
+    if(staged.empty()||stageOnly)return true;   // stageOnly: staged models and images are retired unpublished
     try {
         // Check all cache keys and prepare shared GPU cache map nodes
         // BEFORE the first live Model image vector is modified. This
