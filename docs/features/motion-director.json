@@ -18,7 +18,7 @@
   ],
   "traits": {
     "editable": true,
-    "simulation": false,
+    "simulation": true,
     "visible": true,
     "runtime": true
   },
@@ -90,9 +90,11 @@
       "evidence": []
     },
     "headless": {
-      "status": "not_applicable",
-      "note": "Authoring tool producing presentation clips; it adds no simulation state, so there is nothing to restore headless. Editor operations will be headless-callable through MCP (G3).",
-      "evidence": []
+      "status": "pass",
+      "note": "The only simulation-side change is FixedCurves.h delegating to CurveKernels.h; the headless test pins its fixed-point results bit for bit against the previous formulas. Motion Director itself adds no simulation state.",
+      "evidence": [
+        "docs/evidence/motion-director-g1-linux.json"
+      ]
     },
     "examples": {
       "status": "not_run",
