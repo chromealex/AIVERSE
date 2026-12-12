@@ -3,6 +3,9 @@
 #include <aiverselib/modeling/Generators.h>
 #include <aiverselib/modeling/Modeling.h>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -33,7 +36,7 @@ static double volume(const Mesh &m) {
 }
 static float num(const Json &j) { return float(j.toDouble()); }
 
-int main() {
+int main(int argc, char **argv) {
     try {
         // ---- element geometry
         {
@@ -118,6 +121,13 @@ int main() {
             for (auto &p : k["parameters"].items())
                 check(std::abs(num(fixed["generated"]["parameters"][p.getStr("name")]) - num(p["default"])) < 1e-4f, kind + ": vary=false keeps default " + p.getStr("name"));
         }
+        // Many seeds with every parameter varied: each must build (catches out-of-range values drawn by the seed).
+        for (auto &k : cat["kinds"].items())
+            for (uint64_t seed = 100; seed < 140; ++seed) {
+                auto params = k.getStr("id") == "rock" ? Json::parse(R"({"resolution":12})") : Json::object();
+                const auto doc = generateDocument(k.getStr("id"), params, seed);
+                check(!build(doc).model->indices.empty(), k.getStr("id") + " seed " + std::to_string(seed) + " builds");
+            }
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         std::cout << "generators: all kinds x styles x 3 seeds built, " << totalTriangles << " triangles in " << seconds << " s\n";
         // Explicit parameters win over variation.
@@ -217,6 +227,45 @@ int main() {
             check(gens == 4, "Lua generator{} adds generator nodes");
             check(log.size() == 1 && std::stoi(log[0].str()) >= 1, "Lua generate() returns a document");
             check(build(doc).model->indices.size() > 1000, "Lua generator document builds");
+        }
+        // ---- examples/modeling/generators/*.lua build, are deterministic and rest on the ground
+        if (argc > 1) {
+            int examples = 0;
+            for (auto &e : std::filesystem::directory_iterator(argv[1])) {
+                if (e.path().extension() != ".lua") continue;
+                std::ifstream in(e.path());
+                std::stringstream text;
+                text << in.rdbuf();
+                const auto doc = runModelingScript(text.str());
+                check(runModelingScript(text.str()).dump(-1) == doc.dump(-1), e.path().filename().string() + ": deterministic");
+                const auto built = build(doc);
+                const auto d = describeModel(*built.model);
+                check(std::abs(num(d["min"][1])) < 0.05f, e.path().filename().string() + ": rests on y = 0");
+                std::cout << "example " << e.path().filename().string() << ": " << built.model->nodes.size() << " nodes, size "
+                          << d["size"].dump(-1) << ", " << built.report.getInt("triangles") << " triangles\n";
+                // Optional review dump: world-space triangles with base colours (tools only).
+                if (const char *dir = std::getenv("AIVERSE_MODELING_DUMP_DIR")) {
+                    std::ofstream out(std::filesystem::path(dir) / (e.path().stem().string() + ".tris"), std::ios::binary);
+                    const auto &m = *built.model;
+                    for (size_t i = 0; i < m.nodes.size(); ++i) {
+                        if (m.nodes[i].mesh < 0) continue;
+                        for (auto &p : m.meshes[size_t(m.nodes[i].mesh)].primitives) {
+                            const auto c = p.material >= 0 ? m.materials[size_t(p.material)].baseColor : float4{1, 1, 1, 1};
+                            for (uint32_t j = 0; j + 2 < p.indexCount; j += 3) {
+                                float v[12];
+                                for (int k = 0; k < 3; ++k) {
+                                    const auto q = m.bindWorld[i].transformPoint(m.vertices[m.indices[p.firstIndex + j + k]].pos);
+                                    v[k * 3] = q.x, v[k * 3 + 1] = q.y, v[k * 3 + 2] = q.z;
+                                }
+                                v[9] = c.x, v[10] = c.y, v[11] = c.z;
+                                out.write(reinterpret_cast<const char *>(v), sizeof v);
+                            }
+                        }
+                    }
+                }
+                ++examples;
+            }
+            check(examples >= 3, "at least three generator examples");
         }
         std::cout << "modeling generators: " << checks << " checks passed\n";
         return 0;

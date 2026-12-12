@@ -525,6 +525,11 @@ struct TreeGrow {
         const int segs = level == 0 ? 6 : 4;
         float3 d = unitv(dir);
         const float tropism = style == 3 ? .05f : level == 0 ? .25f : .12f;
+        // Children: exactly `children` per branch (one more on the trunk), spread over the upper segments.
+        const int first = level == 0 ? 2 : 1, count = level < levels ? children + (level == 0 ? 1 : 0) : 0;
+        std::vector<int> at(size_t(segs), 0);
+        for (int k = 0; k < count; ++k)
+            ++at[size_t(std::min(segs - 1, first + int((float(k) + r.range(0, .9f)) * float(segs - first) / float(count))))];
         for (int s = 0; s < segs; ++s) {
             if (o.tubes["bark"].size() >= segBudget) return;
             const float ta = float(s) / float(segs), tb = float(s + 1) / float(segs);
@@ -533,16 +538,12 @@ struct TreeGrow {
             if (level > 0 && style != 3) d = unitv({d.x, d.y - .04f * float(level), d.z});
             const float3 q{p.x + d.x * len / float(segs), p.y + d.y * len / float(segs), p.z + d.z * len / float(segs)};
             o.tube("bark", p, q, ra, rb);
-            if (level < levels && ta >= (level == 0 ? .35f : .2f)) {
-                const int perSeg = std::max(1, int(std::round(float(children) / float(segs) * (level == 0 ? 1.6f : 1.3f))));
-                for (int k = 0; k < perSeg; ++k) {
-                    if (!r.chance(.8f)) continue;
-                    const float phi = r.range(0, 2 * kPi), sp = spread * r.range(.7f, 1.2f);
-                    const float3 side = perpendicular(d, phi);
-                    const float3 cd{d.x * std::cos(sp) + side.x * std::sin(sp), d.y * std::cos(sp) + side.y * std::sin(sp), d.z * std::cos(sp) + side.z * std::sin(sp)};
-                    const float clen = len * r.range(.45f, .65f) * (1.1f - ta * .5f);
-                    grow(q, cd, clen, rb * .6f, std::max(.004f, rb * .12f), level + 1);
-                }
+            for (int k = 0; k < at[size_t(s)]; ++k) {
+                const float phi = r.range(0, 2 * kPi), sp = spread * r.range(.7f, 1.2f);
+                const float3 side = perpendicular(d, phi);
+                const float3 cd{d.x * std::cos(sp) + side.x * std::sin(sp), d.y * std::cos(sp) + side.y * std::sin(sp), d.z * std::cos(sp) + side.z * std::sin(sp)};
+                const float clen = len * r.range(.45f, .65f) * (1.1f - ta * .5f);
+                grow(q, cd, clen, rb * .6f, std::max(.004f, rb * .12f), level + 1);
             }
             if (level == levels && s >= segs / 2) leaves(q, d, 1.f);
             p = q;
@@ -581,7 +582,7 @@ void tree(Out& o, const Values& v, Rng& r) {
             disp.set("kind", Json::string("displace"));
             disp.set("amplitude", num(crown * .06f));
             disp.set("frequency", num(3.f / crown));
-            disp.set("seed", Json::number(int64_t(r.integer(0, 1 << 20))));
+            disp.set("seed", Json::number(int64_t(r.integer(0, 999999))));
             disp.set("octaves", Json::number(int64_t(2)));
             mods.push(disp);
             geo.set("modifiers", mods);
@@ -589,6 +590,13 @@ void tree(Out& o, const Values& v, Rng& r) {
             o.nodes.push_back(node);
         }
         return;
+    }
+    // Keep the whole skeleton within the segment budget (depth-first growth would otherwise starve later branches).
+    for (;;) {
+        double est = 6, width = g.children + 1;
+        for (int l = 1; l <= g.levels; ++l, width *= g.children) est += 4 * width;
+        if (est <= double(g.segBudget) || g.children <= 2) break;
+        --g.children;
     }
     if (style == 0) o.material("leaves", leaf, .7f);
     g.grow({0, 0, 0}, {r.range(-.08f, .08f), 1, r.range(-.08f, .08f)}, H * (style == 2 ? .6f : .55f), tr, tr * .5f, 0);
@@ -613,7 +621,7 @@ void tree(Out& o, const Values& v, Rng& r) {
             Json mods = geo["modifiers"];
             mods.at(0).set("amplitude", num(R * .12f));
             mods.at(0).set("frequency", num(1.5f / R));
-            mods.at(0).set("seed", Json::number(int64_t(r.integer(0, 1 << 20))));
+            mods.at(0).set("seed", Json::number(int64_t(r.integer(0, 999999))));
             geo.set("modifiers", mods);
             node.set("geometry", geo);
             o.nodes.push_back(node);
@@ -658,7 +666,7 @@ void bush(Out& o, const Values& v, Rng& r) {
             Json mods = geo["modifiers"];
             mods.at(0).set("amplitude", num(rad * .14f));
             mods.at(0).set("frequency", num(1.6f / rad));
-            mods.at(0).set("seed", Json::number(int64_t(r.integer(0, 1 << 20))));
+            mods.at(0).set("seed", Json::number(int64_t(r.integer(0, 999999))));
             geo.set("modifiers", mods);
             node.set("geometry", geo);
             o.nodes.push_back(node);
@@ -703,7 +711,7 @@ Json rockGeometry(Rng& r, float size, int style, float roughness, int facets, in
     }
     if (roughness > 0) {
         field(obj({{"id", S("rough")}, {"op", S("noise")}, {"input", S(root)}, {"frequency", num(2.2f / size)},
-                   {"amplitude", num(roughness * size)}, {"seed", Json::number(int64_t(r.integer(0, 1 << 20)))}}));
+                   {"amplitude", num(roughness * size)}, {"seed", Json::number(int64_t(r.integer(0, 999999)))}}));
         root = "rough";
     }
     const float floorY = -s.y * .3f;
