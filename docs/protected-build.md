@@ -53,7 +53,7 @@ target folder, so it is never uploaded with the game:
 
     wrapped = K xor BLAKE2b-256(key = S, "aiverse-protect-grant-v1" | build id | nonce)
 
-Before the first pack is mounted (`platform::protectedContentKey()`, shared by the mount and `ContentReader`)
+Before the first pack is mounted (`platform::protectedContentKey()`; `ContentReader` reads the result through `pack::activatedContentKey()`)
 the game uses a grant cached on the device (`<userDataDir>/protected/<build id>.grant`, if allowed), otherwise
 asks the server over the platform HTTP stack (no redirects, reply ≤ 4 KiB, 15 s timeout), unwraps K with S and
 checks the kcv. On failure the pack mounts without a key, every read fails, and

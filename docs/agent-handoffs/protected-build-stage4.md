@@ -12,7 +12,8 @@ Stage 3 (`protected-build-stage3.md`, landed to main `847280ca`).
   `keyCheck`, `grantJson` / `parseGrant`, `unlockGrant`, `validKeyServerUrl`, `protectedServerConfig()` and a
   blocking `fetchServerGrant()` over `engine/pack/http` (native; web refuses).
 - **Runtime.** `engine/platform/ProtectedContent.h` `protectedContentKey()` (thread-safe, once per process): cached
-  grant under `userDataDir()/protected/`, else the key server; used by the pack mount and `ContentReader`.
+  grant under `userDataDir()/protected/`, else the key server; used by the pack mount, then published as
+  `pack::activatedContentKey()` for `ContentReader` (aiverse_content_reader does not link the platform runtime).
   `platform::protectionStatus()` (Platform.h); `GameClient` shows its error instead of "game.json not found".
 - **Build tool.** keySource `server` + `keyServer`; grant file `<out>/protected-keys/…json` (not for estimates);
   CMake `AIVERSE_PROTECT_SERVER_URL/_BUILD_ID/_KCV/_CACHE`; Web refuses server keys; `protection.stripSymbols`;
@@ -40,6 +41,13 @@ Stage 3 (`protected-build-stage3.md`, landed to main `847280ca`).
   `tests/buildProtection.test.mjs`, 5 tests). Real captures of the card (Off, Basic, Strengthened, Web+Debug
   warnings, 260 px) rendered from the real component and theme in Vite + Chromium; no console errors.
 - `g++ -fsyntax-only`: StudioSession.cpp, Workspace.cpp, PlatformCommon.cpp, ContentReader.cpp, aiversebuild.
+
+## Mac gate fix (after dda5638b)
+
+First Mac quick gate was RED at link: `aiverse_content_reader` referenced `platform::protectedContentKey()` from
+the platform runtime, which 21 targets (aiverse_tests, headless, modeling, …) do not link. Fixed: ContentReader
+uses `pack::protectedBuildKey()` or `pack::activatedContentKey()` (aiverse_pack); the platform layer publishes the
+key after activation. Verified on Linux: a program linking only content_reader + pack + crypto + zstd links and runs.
 
 ## NOT RUN here
 

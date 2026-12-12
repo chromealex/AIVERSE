@@ -1,14 +1,22 @@
 #include "ContentReader.h"
 #include "engine/pack/Pack.h"
-#include "ProtectedContent.h"
+#include "engine/pack/ProtectedKey.h"
 #include <filesystem>
 #include <fstream>
 #include <memory>
 
 namespace aiverse::platform {
+namespace {
+// Offline key from the binary, or the online key the platform layer activated (ProtectedContent.h). This
+// library does not link the platform runtime, so it never activates by itself.
+const aiverse::pack::Key* contentKey() {
+    if (const auto* k = aiverse::pack::protectedBuildKey()) return k;
+    return aiverse::pack::activatedContentKey();
+}
+}
 ContentReader makeContentReader(const std::string& projectRoot,size_t limit) {
     const auto root=std::filesystem::absolute(projectRoot).lexically_normal();
-    auto pack=std::shared_ptr<aiverse::pack::Pack>(aiverse::pack::Pack::openFile((root/"content.rpak").string(),protectedContentKey()));
+    auto pack=std::shared_ptr<aiverse::pack::Pack>(aiverse::pack::Pack::openFile((root/"content.rpak").string(),contentKey()));
     if(pack){for(size_t i=0;i<pack->chunks().size();++i){const auto& info=pack->chunks()[i];
         if(info.file.find("..")!=std::string::npos||std::filesystem::path(info.file).is_absolute())continue;
         auto source=aiverse::pack::openFileSource((root/info.file).string());if(source)pack->attachChunk(i+1,std::move(source));}}

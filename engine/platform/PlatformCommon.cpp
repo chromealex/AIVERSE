@@ -272,6 +272,7 @@ const pack::Key* protectedContentKey() {
         tried = true;
         std::string error;
         ok = activateServerKey(*cfg, key, error);
+        if (ok) pack::setActivatedContentKey(key);   // for ContentReader (no platform runtime there)
         auto& st = protectState();
         st.online = true;
         if (!ok) {

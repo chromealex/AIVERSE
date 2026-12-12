@@ -74,6 +74,11 @@ struct ServerConfig {
 };
 const ServerConfig* protectedServerConfig();
 
+// The online key once the platform layer has activated it (platform::protectedContentKey()), for readers that
+// do not link the platform runtime (engine/platform/ContentReader). Set once; nullptr before activation.
+void setActivatedContentKey(const Key& key);
+const Key* activatedContentKey();
+
 // Unwraps a grant with the compiled build secret and verifies the key check.
 bool unlockGrant(const ServerConfig& config, const ServerGrant& grant, Key& out, std::string* error);
 

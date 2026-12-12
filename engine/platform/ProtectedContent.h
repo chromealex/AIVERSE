@@ -1,7 +1,7 @@
 // Protected build: the resource key of this process (docs/protected-build.md).
 // "derived" builds reconstruct it from the binary; "server" builds activate once per process — a grant
 // cached on this device (userDataDir()/protected/), else the project's key server — before the first
-// pack is mounted. Thread-safe; nullptr in an ordinary build or when activation failed (see
+// pack is mounted, then publishes it as pack::activatedContentKey() for ContentReader. Thread-safe; nullptr in an ordinary build or when activation failed (see
 // platform::protectionStatus()).
 #pragma once
 #include "engine/pack/PackCrypto.h"

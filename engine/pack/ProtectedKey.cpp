@@ -4,6 +4,7 @@
 #include "http/HttpRequest.h"
 #include "third_party/monocypher/monocypher.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -162,6 +163,23 @@ const ServerConfig* protectedServerConfig() {
 #else
     return nullptr;
 #endif
+}
+
+namespace {
+Key g_activatedKey{};
+std::atomic<bool> g_activated{false};
+std::mutex g_activatedMutex;
+} // namespace
+
+void setActivatedContentKey(const Key& key) {
+    std::lock_guard<std::mutex> lock(g_activatedMutex);
+    if (g_activated.load(std::memory_order_acquire)) return;   // set once: readers may hold the pointer
+    g_activatedKey = key;
+    g_activated.store(true, std::memory_order_release);
+}
+
+const Key* activatedContentKey() {
+    return g_activated.load(std::memory_order_acquire) ? &g_activatedKey : nullptr;
 }
 
 bool unlockGrant(const ServerConfig& config, const ServerGrant& grant, Key& out, std::string* error) {
