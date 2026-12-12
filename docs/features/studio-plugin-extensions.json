@@ -16,6 +16,7 @@
     "apps/studio-native/mac/Main.mm",
     "apps/studio-web/package.json",
     "apps/studio-web/src/panels/PluginWindowPanel.tsx",
+    "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
     "apps/studio-web/src/pluginHost.ts",
     "apps/studio-web/src/pluginOps.ts",
     "apps/studio-web/src/pluginSandbox.ts",
@@ -38,6 +39,7 @@
     "tests/studio_plugins/loader_test.cpp",
     "tests/studio_plugins/op_calls_test.cpp",
     "tests/studio_plugins/run_standalone.sh",
+    "tests/studio_plugins/sandbox_frame_chromium.cjs",
     "tools/studio-plugins/manager.py"
   ],
   "traits": {
