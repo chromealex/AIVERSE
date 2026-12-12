@@ -320,7 +320,7 @@ A project native module can be rebuilt as a shared library and swapped into a ru
 
 Tests: tests/livepatch/native_hot.cpp (CMake livepatch_hot): the host links the generated module statically; the library `aiverse_livepatch_pulse_v2` is a second generated version (tests/livepatch/generated/v2, twice the amount per pulse). Covers id/ABI checks, offerCode refusals, unknown version refusal, swap with NativeState kept and the new logic running, checksum, loadState back to static, replay with and without the version, save-state load with and without the version, and the swap back to static. tests/agent_bridge/test_native_module.py checks that both goldens equal the generator output and carry the export.
 
-Not covered: Windows (the loader has a LoadLibrary path, untested), a GameClient end-to-end swap on a device, and a module with openLua (its old functions keep running from the old library until the next build).
+Not covered: Windows (the loader has a LoadLibrary path, untested), a GameClient end-to-end swap on a phone or tablet (desktop Linux GameClient through MARKUP and the bridge: Stage 38 below), and a module with openLua (its old functions keep running from the old library until the next build).
 
 
 ## Stage 36 — Android/iOS hot relaunch: check now, or rebuild and check from the same tick
@@ -359,6 +359,29 @@ Relaunch on Web and other same-package rebuilds: when the owner chooses "Rebuild
 - On Android and iOS it is the app data, which survives `adb install -r` of the same package.
 
 A rebuilt Debug build served from the same origin, or installed over the same package, restores it at start (Stage 36 restore path) without an adb copy. A bundle written by the same build SHA (the old build restarted before the rebuild) is left in place for the rebuilt build and is not consumed. The bridge upload remains the agent's copy, and `relaunch.py android-deploy` still covers clean installs.
+
+## Stage 38 — UI documents and UI Lua (Kind Ui); MARKUP end-to-end check of every live kind
+
+Before this stage `Kind::Ui` existed in the enum, the bridge and the authenticated envelope, but the game client had no adapter: a UI proposal was refused as unsupported.
+
+- Target `ui:<name>`, where `:` separates folders: `ui:hud.rml` is `ui/hud.rml`, `ui:screens:shop.rml` is `ui/screens/shop.rml`, `ui:hud:score.rml` is a script UI document. Last segment `.rml`, `.rcss` or `.lua`; no `..`, no hidden names; `ui/main.lua` is refused (the entry script runs once per session). The file must already be readable by the UI (game file or engine default).
+- Payload: the whole new UTF-8 text of that file, at most 256 KiB, no NUL (`engine/livepatch/UiPatch.h`).
+- Owner: `UiLayer` file overlay (`setFileOverlay`). An overlay text wins over the game's file and the engine default for documents, stylesheets, templates and Lua that documents load. Nothing is written to disk.
+- Publish: set the overlay, clear the RmlUi stylesheet and template caches, reload the fixed documents (menu, lobby, hud, howto), the game's loaded screens (`ui._reload` in meta.lua: stack, popups and params stay, the open hook of the visible screen runs again) and the script UI documents (`scriptui._reload`: values and visibility stay). If a fixed document fails to load, the previous text is put back and the preview is refused.
+- Rollback: the previous overlay entry (or none) is restored and the documents reload again. Accept keeps the overlay for the running instance; the agent records the file change with `livepatch_record_project_patch` (Lua only under `ui/`).
+- Barrier: Debug host, paused. UI is presentation, not simulation state: no checksum or replay effect.
+- MARKUP task text lists the UI targets with their sizes and the Ui grammar.
+
+Tests: `tests/livepatch/ui_patch.cpp` (CMake `livepatch_ui`): address grammar and refusals, UTF-8 and size checks, staging changes nothing, Session preview → exact rollback → accept, a second patch rolls back to the first one's text, a document that fails to load is put back.
+
+End-to-end check (Linux, Vulkan, Xvfb, Debug AiverseGame built with the bridge flags and `AIVERSE_NATIVE_HOT_RELOAD=ON`, real `run_bridge.py` and the scripted MCP agent `e2e_agent.py --kind/--target/--payload-file`): the MARKUP acceptance driver (`AIVERSE_MARKUP_E2E=1`, new optional `AIVERSE_MARKUP_E2E_RESUME=1` and `AIVERSE_MARKUP_E2E_COMMENT`) paused, marked, sent, previewed on the refreshed paused frame, accepted, got the receipt and resumed for each of:
+- Kind Ui `ui:hud.rml`: a new banner in the HUD whose text is set by document Lua (`onload`).
+- Kind Logic `code:reinforce`: the binary has v1 of a generated module (no reinforcements); a v2 library built by the developer's build adds a unit every 90 ticks. After Accept and Resume new units appear.
+- Kind Logic `rules` (`scout:move.speed`) and `native:reinforce` (module config).
+- Kind Object `world` spawn of two units and a building.
+Material had no scalar target in that demo project (not exercised there). Mac, phone and tablet runs of the same flow are pending.
+
+Fixes found by the check: the driver now presses Resume at the same point of the frame as the button (calling it outside the overlay frame hit an ImGui clip-rect assertion); `native_module.py` now creates or extends `<project>/native/CMakeLists.txt` (without it the generated module was not built); `e2e_agent.py` reads list results from current MCP SDKs.
 
 ## Stage 36b — MARKUP read model: field values, local patches, carry-over and Logic state
 

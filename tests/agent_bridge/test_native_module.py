@@ -172,6 +172,7 @@ class CarryOverTests(unittest.TestCase):
                 result = carry_over.carry(p, "4"*32, bundle)
                 self.assertEqual(result["status"], "applied")
                 self.assertTrue((p / "native/pulse/CMakeLists.txt").is_file())
+                self.assertIn("add_subdirectory(pulse)", (p / "native/CMakeLists.txt").read_text())
                 for entry in bundle["files"]:
                     name = (p / entry["path"]).relative_to(root).as_posix()
                     blob = subprocess.check_output(["git", "show", "HEAD:" + name], cwd=root)

@@ -238,6 +238,17 @@ def bundle(changes):
     return {"files": sorted(files, key=lambda f: f["path"]), "diff_base64": base64.b64encode(text.encode()).decode()}
 
 
+def add_subdirectory(text, module_id):
+    """native/CMakeLists.txt with add_subdirectory(<id>) present (appended once; other lines stay)."""
+    if text is None:
+        text = "# Project C++ native modules (docs/native-modules.md); one add_subdirectory per module.\n"
+    if re.search(r"^\s*add_subdirectory\(\s*%s\s*\)" % re.escape(module_id), text, re.M):
+        return text
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return text + f"add_subdirectory({module_id})\n"
+
+
 def generate(project, module_id, params, title=None, logic=None):
     """Returns [(relpath, old_text_or_None, new_text)] without writing."""
     if not ID.fullmatch(module_id or ""):
@@ -265,8 +276,13 @@ def generate(project, module_id, params, title=None, logic=None):
     old_cmake = (project / cmake_rel).read_text(encoding="utf-8") if (project / cmake_rel).is_file() else None
     old_rules = rules_path.read_text(encoding="utf-8")
     new_rules = add_to_rules(old_rules, module_id, {p["name"]: config_value(p) for p in params})
+    # engine/game/native/Build.cmake builds <project>/native/CMakeLists.txt: list the module there (created if missing).
+    top_rel = "native/CMakeLists.txt"
+    old_top = (project / top_rel).read_text(encoding="utf-8") if (project / top_rel).is_file() else None
+    new_top = add_subdirectory(old_top, module_id)
     changes = []
-    for rel, old, new in ((cmake_rel, old_cmake, cmake), (cpp_rel, old_cpp, cpp), ("rules.json", old_rules, new_rules)):
+    for rel, old, new in ((top_rel, old_top, new_top), (cmake_rel, old_cmake, cmake), (cpp_rel, old_cpp, cpp),
+                          ("rules.json", old_rules, new_rules)):
         if old != new:
             changes.append((rel, old, new))
     return changes

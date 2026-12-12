@@ -796,6 +796,7 @@ private:
             *text+="Scheduler spawn: Kind Effect, spawn-effect:PUBLICATION, exact JSON {publication,version,particlesPerSecond,particlesPerMeter,particleLifetime,particleSpeed,spread}. Both rates [0,100000] particles (not bursts), lifetime (0,3600] seconds, speed [0,10000], spread [0,1]. Future births only, same paused-frame rule. Startup burst, seed, caps and current pose unchanged.\n";
             *text+="Program migration: Kind Effect, program-effect:PUBLICATION, exact JSON {publication,version,program}. Program is bounded validated particleProgram v1 Spawn/Update only; cannot introduce parameter lanes. Up to four retained private generations per eligible CPU/GPU-owned source, no raw shader or graph resource paths. ParticleProgram expressions support bounded {curve:[[t,value],...],t:expression} with 2..8 ordered normalized keys; default input ageNormalized. Curves can drive size, velocity components and tint, within GPU VM budgets. New births only; old particles retain old VM. One source appearance applies to all retained generations; each must draw or have a published empty stream before optical preview verification. Paused program-edit image unchanged; rollback before the next normal presentation frame.\n";
             *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
+            *text+="UI correction: Kind Ui, target ui:NAME (':' separates folders: ui:hud.rml, ui:screens:shop.rml, ui:hud:score.rml); payload = the whole new UTF-8 text of that RML, RCSS or document-loaded Lua file, at most 256 KiB (not ui/main.lua). Documents reload in place; rollback restores the previous text. Running instance only: record the file change with livepatch_record_project_patch.\n";
         }
 #endif
         // Scrub developer-listed terms, absolute local paths and e-mail
@@ -1151,7 +1152,7 @@ private:
     // -> mark the frame and write a comment -> Send to Agent -> wait for the agent's proposal -> Preview
     // -> Accept after the verified refreshed frame -> wait for the receipt. Logs states only ("[markup-e2e]").
     struct E2E {
-        bool on=false;
+        bool on=false,resume=false;
         int step=0,frames=0;
         std::chrono::steady_clock::time_point t{};
     } e2e_;
@@ -1181,6 +1182,7 @@ private:
         const double age=e2eAge();
         const double limit=e2e_.step==6?420.:240.;
         if(e2e_.step>0&&e2e_.step<11&&age>limit){e2eFail("timeout");return;}
+        if(e2e_.step==11&&age>limit){e2e_.on=false;return;}
         switch(e2e_.step) {
         case 1:
             if(!key_.valid()||!texture_.valid())return;
@@ -1205,7 +1207,8 @@ private:
         case 3: {
             const bool ok=session_.beginStroke(key_,markup::Tool::Rectangle,{.04f,.08f})&&
                 session_.appendPoint(key_,{.96f,.92f})&&session_.finishStroke(key_);
-            std::snprintf(comment_.data(),comment_.size(),"%s",
+            const char* comment=std::getenv("AIVERSE_MARKUP_E2E_COMMENT");   // optional task text for the agent
+            std::snprintf(comment_.data(),comment_.size(),"%s",comment&&*comment?comment:
                 "E2E check: the marked units look too dark. Make their material brighter.");
             if(!ok){e2eFail("mark refused");return;}
             e2eNext(4,"frame marked and comment written");
@@ -1244,6 +1247,13 @@ private:
             if(patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.receiptPending()&&!bridge_.busy()&&
                bridge_.status().find("recorded on the bridge")!=std::string::npos)
                 e2eNext(11,"accepted; receipt recorded on the bridge","DONE");
+            return;
+        case 11:
+            // Optional (AIVERSE_MARKUP_E2E_RESUME=1): leave MARKUP like the Resume button, so the accepted change
+            // is seen in the running game (simulation logic, future births, UI behaviour).
+            if(!std::getenv("AIVERSE_MARKUP_E2E_RESUME")||age<6)return;
+            e2e_.resume=true;   // pressed at the same point of the frame as the Resume button
+            e2eNext(12,"Resume pressed after accept");
             return;
         default:return;
         }
@@ -1809,6 +1819,9 @@ private:
         drawing_.setOccluders(std::move(occluders));
         applyDrawing(drawing_.surface(key_,shown,
             !showPreview_&&!refreshRequested_&&!refreshShot_&&surfaceVisible,fit));
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(e2e_.resume){e2e_.resume=false;close=true;}
+#endif
         if (close) leave();
     }
     // Live camera mode (presentation only; the match stays paused, the tick never advances).
