@@ -17,6 +17,8 @@
 #include "engine/sim/Replay.h"
 #include "engine/net/LockstepMode.h"
 #include "engine/net/lockstep/Desync.h"
+#include "engine/net/lockstep/MatchRecord.h"
+#include "engine/sim/ReplayKeyframes.h"
 #include "engine/game/Components.h"
 #include "engine/net/MatchTicket.h"
 #include <filesystem>
@@ -179,6 +181,7 @@ struct NetPlayer {
     std::unique_ptr<net::NetClient> net;
     std::vector<game::ComputerPlayer> bots;
     bool ended = false, desync = false;
+    uint32_t desyncTick = 0;
     int endResult = 0;
     std::vector<std::string> log;
     bool paused = false;
@@ -202,7 +205,7 @@ static void pump(NetPlayer& p, uint64_t now, double dt) {
         p.log.push_back(e.text.key);
         if (!e.text.empty()) g_seenKeys.insert(e.text.key);
         if (e.kind == net::NetEvent::Kind::MatchEnded && !p.ended) { p.ended = true; p.endResult = e.value; }
-        if (e.kind == net::NetEvent::Kind::Desync) p.desync = true;
+        if (e.kind == net::NetEvent::Kind::Desync) { p.desync = true; p.desyncTick = uint32_t(e.value); }
         if (e.kind == net::NetEvent::Kind::MatchStarted) ++p.matchStarts;
         if (e.kind == net::NetEvent::Kind::Error) std::printf("    [%s] error: %s\n", p.name.c_str(), e.text.key.c_str());
     }
@@ -303,6 +306,39 @@ static bool verifyLatestReplay(uint64_t expectHash, std::string* name = nullptr,
     return sim.checksum() == rep.finalChecksum && (expectHash == 0 || rep.finalChecksum == expectHash) && ci == rep.checksums.size();
 }
 
+// A client's own recording (lockstep-module L3): replays bit for bit, and keyframes seek back and forth in it.
+static bool verifyClientRecording(NetPlayer& p, const std::string& game, const std::string& mapFile) {
+    auto* s = p.net->session();
+    if (!s || !p.sim) return false;
+    net::lockstep::ReplaySource src{"game", game + "/rules.json", game + "/" + mapFile, 0};
+    src.dataHash = hashFileContents({src.rulesPath, src.mapPath});
+    const Replay rep = net::lockstep::recordMatch(*p.sim, *s, src, p.net->match().settings.checksumInterval);
+    if (rep.endTick == 0 || rep.checksums.size() < 3 || rep.endTick > p.sim->tick()) { std::printf("    empty client recording\n"); return false; }
+    Replay back;
+    if (!back.decode(rep.encode()) || !back.playableHere()) return false;
+    SimConfig cfg; cfg.seed = back.seed; cfg.tickRate = back.tickRate; cfg.inputDelayTicks = back.inputDelay;
+    Simulation sim(cfg, std::make_unique<game::GameCore>());
+    sim.setup(Json::parseFile(back.rulesPath), Json::parseFile(back.mapPath));
+    for (auto& c : back.commands) sim.inject(c);
+    ReplayKeyframes keys(back.checksumInterval * 4, 16);
+    keys.observe(sim);
+    size_t ci = 0;
+    while (sim.tick() < back.endTick) {
+        sim.step(); keys.observe(sim);
+        if (ci < back.checksums.size() && back.checksums[ci].first == sim.tick()) { if (sim.checksum() != back.checksums[ci].second) return false; ++ci; }
+    }
+    if (ci != back.checksums.size() || sim.checksum() != back.finalChecksum) return false;
+    // Seek back to a checksum tick in the middle, then forward to another: both states match the recording.
+    const auto mid = back.checksums[back.checksums.size() / 2], early = back.checksums[1], late = back.checksums[back.checksums.size() - 2];
+    if (!keys.seek(sim, mid.first) || sim.tick() != mid.first || sim.checksum() != mid.second) return false;
+    if (!keys.seek(sim, early.first) || sim.checksum() != early.second) return false;
+    if (!keys.seek(sim, late.first) || sim.checksum() != late.second) return false;
+    if (keys.size() > 16) return false;
+    std::printf("    %s client recording: %u ticks, %zu commands, %zu checkpoints, %zu keyframes (every %u)\n", p.name.c_str(),
+                back.endTick, back.commands.size(), back.checksums.size(), keys.size(), keys.interval());
+    return true;
+}
+
 static void printSession(NetPlayer& p) {
     auto* s = p.net->session();
     if (!s) return;
@@ -364,6 +400,8 @@ TEST(net_room_match_with_rollback_and_spectator) {
     for (int i = 0; i < 2000 && !ss->confirmedResult(); ++i) { now += 5; srv.update(now); pump(spec, now, .005); }
     CHECK(ss->confirmedResult() == sa->confirmedResult() && ss->resultHash() == sa->resultHash());
     CHECK(verifyLatestReplay(sa->resultHash()));
+    CHECK(verifyClientRecording(a, kMushrooms, maps[0].file));   // rolled back during the match
+    CHECK(verifyClientRecording(b, kMushrooms, maps[0].file));
 }
 
 TEST(net_matchmaking_lockstep_reconnect_skirmish) {
@@ -440,6 +478,28 @@ TEST(net_desync_is_detected) {
         if (!tampered && b.sim && b.sim->tick() > 100) { b.sim->rng().next(); tampered = true; } // a "bug" on one machine
     }
     CHECK(tampered && a.desync && b.desync);
+    // lockstep-module L3: A's own confirmed recording, replayed on this machine, reproduces the exact state A sent
+    // for the desync tick: the in-client desync report describes the state the server compared.
+    auto* sa = a.net->session();
+    CHECK(sa && a.desyncTick > 0);
+    if (!sa) return;
+    net::lockstep::ReplaySource src{"game", kMushrooms + "/rules.json", kMushrooms + "/" + maps[0].file, 0};
+    src.dataHash = hashFileContents({src.rulesPath, src.mapPath});
+    const Replay rep = net::lockstep::recordMatch(*a.sim, *sa, src, a.net->match().settings.checksumInterval);
+    CHECK(rep.endTick >= a.desyncTick);
+    uint64_t sent = 0;
+    for (auto& [t, h] : sa->confirmedChecksums()) if (t == a.desyncTick) sent = h;
+    CHECK(sent != 0);
+    net::lockstep::DesyncReport report;
+    std::string err;
+    auto make = [](const Replay& r) {
+        SimConfig cfg; cfg.seed = r.seed; cfg.tickRate = r.tickRate; cfg.inputDelayTicks = r.inputDelay;
+        auto sim = std::make_unique<Simulation>(cfg, std::make_unique<game::GameCore>());
+        sim->setup(Json::parseFile(r.rulesPath), Json::parseFile(r.mapPath));
+        return sim;
+    };
+    CHECK(net::lockstep::captureDesyncFromReplay(rep, a.desyncTick, make, report, 2, false, &err));
+    CHECK(report.tick == a.desyncTick && report.checksum == sent && !report.sections.entries.empty());
 }
 
 TEST(net_real_sockets_udp_and_websocket) {

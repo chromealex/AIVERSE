@@ -183,6 +183,7 @@ int RollbackSession::update(double seconds, uint64_t nowMs) {
     // Checksums of states that can no longer change.
     while (!hashes_.empty() && hashes_.begin()->first <= confirmedNext_ && rollbackTo_ == UINT32_MAX) {
         sendChecksum_(hashes_.begin()->first, hashes_.begin()->second);
+        confirmedChecksums_.push_back(*hashes_.begin());   // match recording (lockstep/MatchRecord.h)
         hashes_.erase(hashes_.begin());
     }
     return stepped;

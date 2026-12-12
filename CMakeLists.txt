@@ -371,6 +371,7 @@ add_library(aiverse_engine STATIC
     engine/data/JsonCompose.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
+    engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp)
 target_include_directories(aiverse_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -808,6 +809,7 @@ add_library(aiverse_net STATIC
     engine/net/Protocol.cpp
     engine/net/Rollback.cpp
     engine/net/lockstep/Desync.cpp
+    engine/net/lockstep/MatchRecord.cpp
     engine/net/NetClient.cpp
     # secure battle transport + hosted battles (agent-net-mobile, docs/battle-net.md)
     engine/net/Crypto.cpp

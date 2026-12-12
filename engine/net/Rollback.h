@@ -81,6 +81,8 @@ public:
     uint32_t resultTick() const { return resultTick_; }
     uint64_t resultHash() const { return resultHash_; }
     const SessionStats& stats() const { return stats_; }
+    // Checksums of states that can no longer change, in tick order, as sent to the server (match recording).
+    const std::vector<std::pair<uint32_t, uint64_t>>& confirmedChecksums() const { return confirmedChecksums_; }
     bool broken() const { return broken_; }    // internal invariant failed (should never happen)
 
 private:
@@ -101,6 +103,7 @@ private:
     std::map<uint32_t, std::vector<Command>> confirmed_; // confirmed but not yet simulated, or kept for rollback
     std::map<uint32_t, std::vector<Command>> applied_;   // what predicted ticks actually executed
     std::map<uint32_t, uint64_t> hashes_;                // checksum at tick K (state after K-1), not yet sent
+    std::vector<std::pair<uint32_t, uint64_t>> confirmedChecksums_;   // sent
     std::vector<SimSnapshot> ring_;
     std::vector<uint32_t> ringTick_;
     uint32_t confirmedNext_ = 0;
