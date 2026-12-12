@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "id": "modeling-sculpt",
+  "owner": "studio",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/studio-native/StudioPanelInput.h",
+    "apps/studio-native/StudioPanelInputHost.h",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioPanelInputTests.cpp",
+    "apps/studio-web/src/panels/ModelingSculpt.tsx",
+    "apps/studio-web/src/panels/ModelingWorkbench.css",
+    "apps/studio-web/src/panels/ModelingWorkbench.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/ui/panelInput.ts",
+    "docs/agent-handoffs/modeling-sculpt.md",
+    "docs/agents/feature-policy.json",
+    "docs/compute-gpu.md",
+    "docs/features/modeling-sculpt.json",
+    "docs/modeling.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "libraries/include/aiverselib/modeling/GpuSculpt.h",
+    "libraries/include/aiverselib/modeling/Sculpt.h",
+    "libraries/include/aiverselib/modeling/SculptDocument.h",
+    "libraries/modeling/Document.cpp",
+    "libraries/modeling/Geometry.cpp",
+    "libraries/modeling/Sculpt.cpp",
+    "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/modeling/modeling.cpp",
+    "tests/modeling/sculpt.cpp",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_sculpt_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Brushes push/pull/smooth/flatten/mask/unmask/maskInvert/maskClear, x/y/z symmetry, pen pressure; strokes stored as the sculpt modifier and replayed on build.",
+      "evidence": [
+        "libraries/include/aiverselib/modeling/Sculpt.h",
+        "libraries/modeling/Sculpt.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Library layer (AIVERSE::lib_modeling) only; engine untouched except the twin catalog entry. Studio input through InputFlow panel input (Pressure action). Authoring geometry, not simulation state: float with a tolerance-checked GPU twin.",
+      "evidence": [
+        "libraries/include/aiverselib/modeling/SculptDocument.h"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Sculpt.h (sculptDabs, sculptDab, sculptApply), GpuSculpt.h, SculptDocument.h (sculptStroke, sculptDocument, sculptScreenStroke, sculptOperation).",
+      "evidence": [
+        "libraries/include/aiverselib/modeling/SculptDocument.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "aiverse-modeling skill lists modeling_sculpt and the remesh-first rule.",
+      "evidence": [
+        "skills/visuals/aiverse-modeling/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "modeling_sculpt (preview points or node-local stroke; one revision per stroke), allowlisted in the Studio modeling panel.",
+      "evidence": [
+        "apps/editor/core/ModelingOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Modeling Workbench Sculpt tool (ModelingSculpt.tsx): brushes, radius, strength, mirror X/Y/Z, mask invert/clear/show, prepare mesh; stroke overlay; tsc and vite build pass. Live WebView run needs the Mac.",
+      "evidence": [
+        "apps/studio-web/src/panels/ModelingSculpt.tsx"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "The sculpt modifier and its strokes appear in the model document shown by the Modeling panel and modeling_get; no separate inspector widget.",
+      "evidence": [
+        "apps/studio-web/src/panels/ModelingSculpt.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Strokes persist in the model document (sculpt modifier) with model revisions, undo and redo.",
+      "evidence": [
+        "docs/modeling.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authoring graph: sculpting is a mesh modifier in the existing model document.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "CPU O(vertices) per dab with budgets (65536 dabs, vertices x dabs <= 5e8 per modifier). GPU twin one dispatch per dab; fixture 6050 vertices x 475 dabs.",
+      "evidence": [
+        "tests/render/compute_gpu_sculpt_fixture.h"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux: CPU tests, Vulkan (lavapipe) and GLES (llvmpipe) twin fixture. Metal, Windows and the Mac Studio WebView not run here.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "No new third-party dependencies: uses MeshOps.h topology, the existing pick/preview camera and GpuComputeKernel.",
+      "evidence": [
+        "libraries/include/aiverselib/modeling/Sculpt.h"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "modeling_sculpt and the library run headless (aiversemcp, tests).",
+      "evidence": [
+        "tests/modeling/sculpt.cpp"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "docs/modeling.md Sculpting section shows the stroke and MCP formats.",
+      "evidence": [
+        "docs/modeling.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "modeling_sculpt, modeling_authoring (MCP), compute_gpu_vulkan / compute_gpu_gles sculpt fixture, studio_panel_input pen case.",
+      "evidence": [
+        "tests/modeling/sculpt.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/modeling-sculpt.md",
+      "evidence": [
+        "docs/agent-handoffs/modeling-sculpt.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/modeling.md Sculpting, docs/compute-gpu.md modeling.sculpt.",
+      "evidence": [
+        "docs/modeling.md",
+        "docs/compute-gpu.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Devlog entry with real Studio frames after the Mac run.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-modeling"
+    ],
+    "mcp_tools": [
+      "modeling_sculpt"
+    ],
+    "studio_panels": [
+      "modeling"
+    ],
+    "studio_methods": [
+      "studio.panelInput",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

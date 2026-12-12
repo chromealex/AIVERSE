@@ -1,0 +1,56 @@
+# modeling-sculpt — brush sculpting in Studio (4.1.0)
+
+Owner: studio. Branch `claude/project-thread-gi5qwb` (from main `06ba516f`, modeling library M0–M8). Roadmap
+`studio/modeling-sculpt`, target 4.1.0. Manifest `docs/features/modeling-sculpt.json`.
+
+## Stage 1 — brushes, symmetry, mask, GPU twin, MCP, Studio tool
+
+Code commit `bd7560d990` (see `git show --stat bd7560d990` for the exact paths).
+
+- `libraries/include/aiverselib/modeling/Sculpt.h` (new, header-only CPU reference): `SculptStroke` → `sculptDabs`
+  (spacing × radius along the polyline, pressure and normal interpolated, mirrored copies per symmetry axis with a
+  half-space clip so each vertex is moved by one dab of a mirrored set), `sculptDab` (pull/push, smooth, flatten,
+  mask, mask invert/clear on float4 position + mask over `MeshTopology` from MeshOps.h), `sculptApply`.
+- `libraries/include/aiverselib/modeling/GpuSculpt.h` (new): GPU twin, one body for Vulkan / GLES 3.1 / Metal, one
+  dispatch per dab, ping-pong buffers. Catalog `modeling.sculpt` (Tolerance) in `engine/compute/ComputeTwinCatalog.h`.
+- `libraries/include/aiverselib/modeling/SculptDocument.h`, `libraries/modeling/Sculpt.cpp` (new): stroke JSON,
+  `sculpt` modifier replay (hooked into `modifier()` in Geometry.cpp, listed in the catalog in Document.cpp),
+  `sculptDocument` (append to the trailing sculpt modifier), `sculptScreenStroke` (preview points → node-local surface
+  points through `pickModel`; `radiusView` → node-local radius).
+- MCP `modeling_sculpt` (`apps/editor/core/ModelingOps.cpp`), allowlisted for the Studio `modeling` panel
+  (`apps/studio-native/StudioTools.h`).
+- InputFlow (`apps/studio-native/StudioPanelInput.h`, `StudioPanelInputHost.h`, `apps/studio-web/src/ui/panelInput.ts`,
+  `types.ts`): optional sample field `pressure` (pens only; DOM forwards `PointerEvent.pressure`), action `Pressure`
+  bound to the absolute pointer axis `MouseAxis` code 2 (mapping id 16); pen strokes carry it as `amount` on
+  dragStart/drag/dragEnd. Mouse behaviour and existing events are unchanged (amount stays 0).
+- Studio web: `apps/studio-web/src/panels/ModelingSculpt.tsx` (new controls), Workbench tool `Sculpt` in
+  `ModelingWorkbench.tsx` (stroke overlay, one `modeling_sculpt` per stroke or click, undo/redo through InputFlow,
+  mask buttons, show mask, prepare mesh = remesh modifier).
+- Docs: `docs/modeling.md` "Sculpting (4.1.0)", `docs/compute-gpu.md`, skill `aiverse-modeling`.
+- Reuse check: VIVID `studio.humanSculpt*` is a face landmark morph for digital humans, not a mesh brush; MeshOps.h
+  topology and the M6 picking are reused.
+
+## Tests (real, Linux GCC Release, container)
+
+Before the commit, on the same sources (built from the c1zkqs tip, identical sculpt code):
+- `aiverse_modeling_sculpt_tests`: PASS (41 checks: dab spacing and mirrors, pull/push amounts, far vertices fixed,
+  determinism, arc accumulation, smooth lowers a bump, flatten, mask/unmask/invert/clear, showMask tint, x symmetry
+  equal halves, document append / new modifier / JSON round trip / errors, preview stroke pick with pressure and
+  radiusView, dab budget).
+- `aiverse_compute_gpu_vulkan` (lavapipe) and `aiverse_compute_gpu_gles` (llvmpipe, `EGL_PLATFORM=surfaceless`):
+  `modeling sculpt: 6050 vertices, 475 dabs, 1293 moved, max error 0, mask error 0`, `COMPUTE GPU twins PASS`.
+- `studio_panel_input` sources compiled by hand with the CMake target's file list
+  (`g++ -std=c++20 -I. apps/studio-native/tests/StudioPanelInputTests.cpp engine/data/Json.cpp engine/core/Fixed.cpp
+  apps/editor/EditorSpeech.cpp`; the Studio CMake subtree is not configured on Linux): PASS incl. the pen case.
+- Studio web `npx tsc --noEmit` and `npm run build`: PASS.
+- Static: `check_twin_catalog.py` OK (76), `check_numeric_mode.py` ok, `check_layers.py` OK, genre guard unchanged.
+
+Evidence records on the committed tree: see "Evidence" below.
+
+NOT RUN here: `compute_gpu_metal`, Studio native build and live WebView sculpting, pen hardware, Windows, Android.
+
+## Next
+
+Mac run through the coordinator (ctest modeling|studio_panel_input|compute_gpu_metal, live Sculpt tool, frames for
+the devlog), then squash into main with the devlog entry and `modeling-sculpt` → done. Later ideas: field (SDF)
+sculpting before meshing, dynamic topology, incremental replay cache for long stroke lists.
