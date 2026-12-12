@@ -7,6 +7,7 @@
 #include "compute_gpu_vision_fixture.h"
 #include "compute_gpu_cave_fixture.h"
 #include "compute_gpu_modeling_fixture.h"
+#include "compute_gpu_modeling_image_fixture.h"
 #include "compute_gpu_audio_fixture.h"
 
 // GPU twins of engine/library compute algorithms outside SPATIUM and NAV.
@@ -23,6 +24,7 @@ inline int run(gfx::Device& d){
         runVision(d);
         runCaves(d);
         runModelingSdf(d);
+        runModelingImage(d);
         runAudioNotes(d);
     }catch(const std::exception& e){
         std::cout<<"COMPUTE GPU FAIL: "<<e.what()<<'\n';
