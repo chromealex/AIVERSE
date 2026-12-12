@@ -63,6 +63,7 @@ function hierarchyRows(nodes: StudioEntity[], parentId?: string, depth = 0):
 
 import { STUDIO_LOCALES, saveLocale, tr, useLocale, type StudioLocale } from './locale';
 import { setPluginWindowLocale, usePluginWindows } from './panels/pluginWindows';
+import { startPluginRuntime } from './pluginHost';
 import type { StudioMenuItem } from './ui';
 import { applyMenuContributions } from './contributions';
 import { useContributionRevision } from './components/ExtensionSlot';
@@ -87,6 +88,8 @@ export default function App() {
   const contributions = useContributionRevision();
   const pluginWindows = usePluginWindows();
   useEffect(() => { document.documentElement.lang = locale; setPluginWindowLocale(locale); }, [locale]);
+  // Trusted plugins run in every Studio page (activate(studio)); see pluginHost.ts.
+  useEffect(() => { startPluginRuntime(); }, []);
   const changeAppearance = (patch: Partial<Appearance>) => {
     const next = {...readAppearance(), ...patch};
     saveAppearance(next);
