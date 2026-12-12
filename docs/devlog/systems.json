@@ -416,7 +416,8 @@
         },
         {
           "id": "terrain-editor",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Редактор ландшафта в Studio: кисти высоты, материалы, растительность, правка на паузе",
           "titleEn": "Studio terrain editor: height brushes, materials, vegetation, edits on pause",
