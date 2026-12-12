@@ -636,15 +636,20 @@ endif()
 # `stub` (engine/game/disabled/) instead of its sources; the adapter keeps the system inactive and
 # makes rules that need it fail with a readable error. Packaged clients only - the editor, tests,
 # headless runner, servers and HTML5 Studio always build every system.
+# `TARGET <library>` puts the sources into a presentation library instead of aiverse_game.
 function(aiverse_game_module var description stub)
+    cmake_parse_arguments(PARSE_ARGV 3 _module "" "TARGET" "")
+    if(NOT _module_TARGET)
+        set(_module_TARGET aiverse_game)
+    endif()
     option(${var} "${description}" ON)
     if(${var})
-        target_sources(aiverse_game PRIVATE ${ARGN})
+        target_sources(${_module_TARGET} PRIVATE ${_module_UNPARSED_ARGUMENTS})
     else()
         if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TESTS OR AIVERSE_BUILD_HEADLESS OR AIVERSE_BUILD_SERVER OR AIVERSE_BUILD_STUDIO_HTML5)
             message(FATAL_ERROR "${var}=OFF is for packaged clients only; turn off the editor, tests, headless runner, server and HTML5 Studio")
         endif()
-        target_sources(aiverse_game PRIVATE ${stub})
+        target_sources(${_module_TARGET} PRIVATE ${stub})
     endif()
 endfunction()
 
@@ -2088,9 +2093,12 @@ add_library(aiverse_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetwo
 add_library(AIVERSE::roads ALIAS aiverse_roads)
 target_include_directories(aiverse_roads PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(aiverse_roads PUBLIC aiverse_engine)
-add_library(aiverse_roads_view STATIC engine/roads/RoadView.cpp engine/roads/RoadKit.cpp)
+add_library(aiverse_roads_view STATIC engine/roads/RoadKit.cpp)   # the road kit also builds water shores (GameShoreView)
 add_library(AIVERSE::roads_view ALIAS aiverse_roads_view)
 target_link_libraries(aiverse_roads_view PUBLIC aiverse_roads aiverse_models aiverse_render2d)
+# The road view draws only a map "roadNetwork"; the simulation's road data (aiverse_roads) stays linked.
+aiverse_game_module(AIVERSE_GAME_WITH_ROADS "Include the spline road view (map \"roadNetwork\")"
+    engine/game/disabled/RoadView.cpp TARGET aiverse_roads_view engine/roads/RoadView.cpp)
 
 add_library(aiverse_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
     engine/view/game/GameShoreView.cpp
@@ -2895,7 +2903,11 @@ aiverse_game_module(AIVERSE_GAME_WITH_MAPGEN "Include the map generator (map \"g
 add_library(aiverse_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(aiverse_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(aiverse_render2d PUBLIC aiverse_pack)   # protected build: wipe plaintext pixels after upload
-target_sources(aiverse_game_view PRIVATE engine/view/game/GameSprites.cpp engine/view/game/GameTileView.cpp engine/view/game/GameSpriteShadow.cpp)
+target_sources(aiverse_game_view PRIVATE engine/view/game/GameSpriteShadow.cpp)
+# sprite types (rules types with a "sprite" block) and tile maps (map "tiles")
+aiverse_game_module(AIVERSE_GAME_WITH_2D_VIEW "Include the 2D view (sprite types, map \"tiles\")"
+    engine/game/disabled/Rts2DView.cpp TARGET aiverse_game_view
+    engine/view/game/GameSprites.cpp engine/view/game/GameTileView.cpp)
 target_link_libraries(aiverse_game_view PUBLIC aiverse_render2d)
 if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/TileOps.cpp)

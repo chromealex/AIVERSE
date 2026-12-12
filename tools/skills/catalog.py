@@ -405,9 +405,19 @@ def generate():
     policy_aliases=json.loads((ROOT/'tools/skills/policy_aliases.json').read_text(encoding='utf-8')) if (ROOT/'tools/skills/policy_aliases.json').is_file() else {}
     shared_keywords={name:keywords for name,_,_,_,_,keywords in SHARED_RECIPES}
     for entry in entries:
-        entry['keywords']=shared_keywords.get(entry['id'], []) + (ALIASES.get(entry['id'],'')+' '+WORKFLOW_ALIASES.get(entry['id'],'')+' '+policy_aliases.get(entry['id'],'')).split()
+        keywords=shared_keywords.get(entry['id'], []) + (ALIASES.get(entry['id'],'')+' '+WORKFLOW_ALIASES.get(entry['id'],'')+' '+policy_aliases.get(entry['id'],'')).split()
+        entry['keywords']=[k for k in keywords if k.lower() not in STOP_WORDS]
         entry['contentPackages']=skill_packages(entry['path'])
     return dict(schema=1,skills=sorted(entries,key=lambda e:e['id']))
+
+# Function words carry no capability: as aliases they gave 4-point hits to unrelated skills ("по", "of",
+# "не", "можно", "add"), and in a query they matched those aliases (issue #443). Dropped on both sides.
+STOP_WORDS=frozenset("""
+по не можно ли и в во на с со к ко у о об от до за из для при что как это чтобы же бы или а но так где когда
+есть быть сделать сделай добавить добавь хочу нужно надо мне мой моя мои
+of the a an and or to in on for with by from at is are be can could what how my me i it its this that
+add make want need
+""".split())
 
 def validate(data):
     entries=data['skills']; by_id={e['id']:e for e in entries}
@@ -446,7 +456,7 @@ def closure(entries,roots):
     return order
 
 def search(entries,query,domain='all'):
-    words=re.findall(r'[\w-]+',query.lower())
+    words=[w for w in re.findall(r'[\w-]+',query.lower()) if w not in STOP_WORDS]
     results=[]
     for e in entries.values():
         if domain!='all' and e['domain']!=domain:continue

@@ -5,6 +5,8 @@ import { contributeMenuItem, contributeSlot, overrideMenuItem, overridePart, typ
 import { createPluginRuntime, type PluginInfo, type PluginRuntime } from './pluginRuntime';
 import * as ui from './ui';
 import { openSandboxFrame, SandboxSlot, SandboxWindow } from './pluginSandbox';
+import SpectraDockViewport from './panels/SpectraDockViewport';
+import AssetReferencePicker from './components/AssetReferencePicker';
 
 /**
  * Browser side of the trusted plugin runtime: loads module text from the native host, gives each plugin its
@@ -32,8 +34,16 @@ export interface StudioPluginApi {
     replace<P>(part: string, id: string, replace: (props: P, original: React.ReactNode) => React.ReactNode): Disposable;
   };
   windows: { register(window: string, render: (props: PluginWindowProps) => React.ReactNode): Disposable };
+  /**
+   * Studio components that own shared page state, so a plugin must use these instead of bundling a copy:
+   * NativeViewport places a native GPU surface (Scene/character/effects preview) and follows dock drags and
+   * HTML overlays; AssetReferencePicker browses the project's assets.
+   */
+  components: { NativeViewport: typeof SpectraDockViewport; AssetReferencePicker: typeof AssetReferencePicker };
   /** The full Studio bridge (trusted plugins only). */
   invoke: typeof invoke;
+  /** True when a native Studio host answers the bridge (false in the browser mock). */
+  nativeConnected(): boolean;
   events: { on(listener: (event: string, payload: unknown) => void): Disposable };
   locale(): string;
   /** Per-plugin key/value storage in this user's Studio profile. */
@@ -91,7 +101,9 @@ function makeApi(plugin: PluginInfo, track: (d: Disposable | (() => void)) => vo
         return keep({ dispose() { if (live && windowRenders.get(key) === render) { live = false; windowRenders.delete(key); windowsChanged(); } } });
       },
     }),
+    components: Object.freeze({ NativeViewport: SpectraDockViewport, AssetReferencePicker }),
     invoke,
+    nativeConnected: () => nativeConnected(),
     events: Object.freeze({ on: (listener: (event: string, payload: unknown) => void) => { const off = onNativeEvent(listener); return keep({ dispose: () => { off(); } }); } }),
     locale: () => document.documentElement.lang || 'en',
     storage: Object.freeze({
