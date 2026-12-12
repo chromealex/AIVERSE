@@ -1,7 +1,7 @@
 // Studio light for the Character Creator: preset cards apply on click,
 // rotation and brightness apply on release. Preview only, never baked.
 import { useEffect, useState } from 'react';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import type { HumanStudioLightingInfo, HumanStudioLightingSettings } from '../types';
 import { HcCard, HcNote, HcSlider, HcSwitch } from './HumanCreatorUi';
 
@@ -18,13 +18,13 @@ export default function HumanStudioLightingControls() {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void invoke('studio.humanStudioLighting', {}).then(i => { if (live) { setInfo(i); setDraft(i.settings); } })
+    void invokeHuman('studio.humanStudioLighting', {}).then(i => { if (live) { setInfo(i); setDraft(i.settings); } })
       .catch(e => { if (live) setError(String(e)); });
     return () => { live = false; };
   }, []);
   const apply = async (settings: HumanStudioLightingSettings) => {
     setDraft(settings); setBusy(true); setError('');
-    try { const i = await invoke('studio.humanStudioLighting', { settings }); setInfo(i); setDraft(i.settings); }
+    try { const i = await invokeHuman('studio.humanStudioLighting', { settings }); setInfo(i); setDraft(i.settings); }
     catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
   const off = busy || !info;

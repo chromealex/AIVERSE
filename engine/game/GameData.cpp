@@ -875,6 +875,21 @@ Rules loadRules(const Json& j) {
             if (bg != "nearest" && bg != "search") fail("movement.blockedGoals", "expected 'nearest' or 'search', got '" + bg + "'");
             r.movement.blockedGoalNearest = bg == "nearest";
         }
+        if (mv.has("pathRequests")) {
+            const std::string pr = mv.getStr("pathRequests");
+            if (pr != "sync" && pr != "async") fail("movement.pathRequests", "expected 'sync' or 'async', got '" + pr + "'");
+            r.movement.asyncPaths = pr == "async";
+        }
+        if (mv.has("pathBudget")) {
+            const int64_t b = mv.getInt("pathBudget", r.movement.pathBudget);
+            if (b < 1 || b > 100000) fail("movement.pathBudget", "expected searches per tick in 1..100000");
+            r.movement.pathBudget = int(std::clamp<int64_t>(b, 1, 100000));
+        }
+        if (mv.has("pathAging")) {
+            const int64_t g = mv.getInt("pathAging", r.movement.pathAging);
+            if (g < 0 || g > 1000000) fail("movement.pathAging", "expected ticks in 0..1000000 (0: no aging)");
+            r.movement.pathAging = int(std::clamp<int64_t>(g, 0, 1000000));
+        }
         if (mv.has("pathfinding")) {
             const std::string pf = mv.getStr("pathfinding");
             if (pf != "grid" && pf != "navmesh" && pf != "composite" && pf != "hybrid") fail("movement.pathfinding", "expected 'grid', 'navmesh' or 'composite' ('hybrid' is its deprecated name), got '" + pf + "'");

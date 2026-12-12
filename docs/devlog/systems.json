@@ -1519,6 +1519,25 @@
           "titleEn": "Natural hair and eyebrows in VIVID Creator",
           "text": "Учитывать возраст при генерации седины, отдельно настраивать брови, улучшить блики, прозрачность прядей и линию роста волос. Сохранять причёску и цвет в пресете.",
           "textEn": "Use age when generating gray hair, adjust eyebrows independently, refine highlights, strand transparency and the hairline, and retain hairstyle and color in presets."
+        },
+        {
+          "id": "vivid-layers-facade",
+          "status": "done",
+          "date": "2026-12-12",
+          "title": "Слои VIVID и фасад редактора персонажей",
+          "titleEn": "VIVID layers and Human Creator facade",
+          "text": "Разделить VIVID на ядро, данные, рантайм и авторинг с проверкой границ. Подключить окна редактора персонажей к Studio через один фасад, чтобы позже вынести их в плагин из каталога.",
+          "textEn": "Split VIVID into core, asset data, runtime and authoring with checked boundaries. Route the Human Creator windows through one Studio facade so they can later move to a catalog plugin.",
+          "target": null
+        },
+        {
+          "id": "human-creator-plugin",
+          "status": "in-progress",
+          "title": "Редактор персонажей как плагин Studio",
+          "titleEn": "Human Creator as a Studio plugin",
+          "text": "Редактор персонажей ставится из каталога как доверенный плагин и заменяет встроенные окна; рантайм VIVID и MCP остаются в движке.",
+          "textEn": "Human Creator installs from the catalog as a trusted plugin and replaces the built-in windows; the VIVID runtime and MCP stay in the engine.",
+          "target": null
         }
       ],
       "taglineEn": "Digital humans",
@@ -2566,6 +2585,16 @@
           "titleEn": "Path search on planets",
           "text": "A*, HPA* и поля потоков на кубосфере и геодезической сфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
           "textEn": "A*, HPA* and flow fields on cube-sphere and geodesic cells without the game map grid, great-circle path smoothing, GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-planet-polish",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Планетная навигация: уровни детализации и плавные маршруты",
+          "titleEn": "Planet navigation: levels of detail and smooth routes",
+          "text": "Поиск по грубому уровню сферы с уточнением на мелком, обновление только изменённых кластеров, плавное движение по дугам большого круга с поворотами, всё с двойниками на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "Search on a coarse sphere level refined on the fine one, refresh of changed clusters only, smooth motion along great-circle arcs with turns, all with GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
         }
       ]
     },
@@ -3027,13 +3056,13 @@
         },
         {
           "id": "compute-gpu-twins",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-12",
           "target": null,
           "title": "GPU-двойники вычислительных алгоритмов вне SPATIUM и NAV",
           "titleEn": "GPU twins of compute algorithms outside SPATIUM and NAV",
-          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и меш пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Запекание лайтмапов на GPU сверяется с CPU по допуску.",
-          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave meshes run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. GPU lightmap baking is checked against the CPU within a tolerance."
+          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и плотность пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Меш пещер, запекание лайтмапов и ткань (теперь и на Vulkan и OpenGL ES) сверяются с CPU по допуску.",
+          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave density run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. Cave meshes, lightmap baking and cloth (now also on Vulkan and OpenGL ES) are checked against the CPU within a tolerance."
         }
       ]
     },
@@ -4896,6 +4925,16 @@
           "text": "Навыки QA-прогона версии и состязательного ревью фичи, правила замеров в балансе и визуальной проверке, модель экономики до билда и сборка стор-скриншотов с настоящим кадром игры.",
           "textEn": "Skills for a version QA pass and adversarial feature review, measurement rules in balance and visual QA, a design-time economy model and store screenshots with a real game capture.",
           "date": "2026-11-29"
+        },
+        {
+          "id": "agent-feature-reach",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Агент находит готовые фичи движка",
+          "titleEn": "Agent reaches ready engine features",
+          "text": "Поиск по каталогу скиллов больше не учитывает служебные слова (по, не, можно, of, add) ни в алиасах, ни в запросе. Задание агента мастера велит сначала проверить rules_schema и настроить готовый блок данных, а Lua писать только если его нет (#443).",
+          "textEn": "Skill catalog search ignores function words (по, не, можно, of, add) in aliases and queries. The wizard agent task tells the agent to check rules_schema and configure a ready data block before writing Lua (#443)."
         }
       ]
     },
@@ -5069,6 +5108,16 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {
+          "id": "gamecore-view-modules",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Сборка клиента: вид дорог и 2D-вид только при данных",
+          "titleEn": "Client build: road view and 2D view only when the data uses them",
+          "text": "aiversebuild подключает вид сплайновых дорог (карта roadNetwork) и 2D-вид (типы со sprite, слой карты tiles) только когда данные проекта их используют, как остальные модули #330. Без модуля клиент пишет понятное сообщение.",
+          "textEn": "aiversebuild links the spline road view (map roadNetwork) and the 2D view (types with sprite, map tiles layer) only when the project data uses them, like the other #330 modules. Without the module the client prints a readable message."
+        },
         {
           "id": "pack-bcrypt-link",
           "status": "in-progress",
@@ -5657,6 +5706,51 @@
           "date": "2026-12-11"
         },
         {
+          "id": "studio-plugin-browse",
+          "status": "done",
+          "title": "Менеджер плагинов: поиск, страница плагина, прогресс, подтверждённые авторы",
+          "titleEn": "Plugin Manager: search, plugin page, progress, verified authors",
+          "text": "Поиск и фильтры, страница плагина с галереей, описанием и карточками версии и зависимостей, прогресс скачивания, галочка подтверждённого автора.",
+          "textEn": "Search and filters, a plugin page with a gallery, description and version and dependency cards, download progress and a verified author mark.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-runtime",
+          "status": "done",
+          "title": "Плагины Studio: доверенные плагины внутри Studio",
+          "titleEn": "Studio plugins: trusted plugins inside Studio",
+          "text": "activate(studio) добавляет меню, окна и разделы на React Studio; изменения применяются без перезапуска; пропуск зависших плагинов и безопасный режим.",
+          "textEn": "activate(studio) adds menus, windows and sections with Studio's React; changes apply without a restart; hung plugins are skipped and there is a safe mode.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-sandbox",
+          "status": "done",
+          "title": "Плагины Studio в песочнице с правами",
+          "titleEn": "Sandboxed Studio plugins with permissions",
+          "text": "Плагины без полного доступа работают в изолированном фрейме и обращаются к проекту только в рамках принятых прав.",
+          "textEn": "Plugins without full access run in an isolated frame and reach the project only within the accepted permissions.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-slots",
+          "status": "done",
+          "title": "Плагины Studio меняют встроенные окна",
+          "titleEn": "Studio plugins change built-in windows",
+          "text": "Разделы плагинов в Inspector, Hierarchy, Assets, Scene и строке состояния; обёртка, замена и скрытие встроенных частей и окон.",
+          "textEn": "Plugin sections in the Inspector, Hierarchy, Assets, Scene and status bar; wrap, replace and hide built-in parts and windows.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-signed-catalog",
+          "status": "done",
+          "title": "Подписанный каталог плагинов Studio",
+          "titleEn": "Signed Studio plugin catalog",
+          "text": "Подпись Ed25519 у каталога и сборок; полный доступ только из подписанного каталога; подтверждённый автор по подписи.",
+          "textEn": "Ed25519 signatures on the catalog and builds; full access only from the signed catalog; verified author by signature.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",
@@ -5869,6 +5963,26 @@
           "titleEn": "Web: build option for which shaders link before the first frame",
           "text": "Опция сборки packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup и build_start shaderWarmup. В браузерах без KHR_parallel_shader_compile (Android Chrome) модели вне выбранного набора линкуются после первого кадра по одной программе за кадр (issue #427).",
           "textEn": "Build option packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup and build_start shaderWarmup. In browsers without KHR_parallel_shader_compile (Android Chrome) models outside the chosen set link after the first frame, one program per frame (issue #427)."
+        },
+        {
+          "id": "site-live-lists",
+          "status": "done",
+          "target": null,
+          "date": "2026-12-12",
+          "title": "Сайт: живые списки из main",
+          "titleEn": "Site: live lists from main",
+          "text": "«В следующем релизе», роадмап и ход разработки подгружаются из main без перепубликации; остальной сайт публикуется автоматически при пуше в main.",
+          "textEn": "Next release, the roadmap and the devlog load from main without a republish; the rest of the site publishes automatically on every push to main."
+        },
+        {
+          "id": "web-shader-warmup-settings-test",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Тест настройки shaderWarmup попал в репозиторий",
+          "titleEn": "The shaderWarmup settings test is in the repository",
+          "text": "Проверка web-shader-warmup-contract собирала tests/build/web-shader-warmup/settings.cpp, но файла не было в репозитории: правило build/ в .gitignore скрывает и tests/build/. Тест добавлен (значение по умолчанию, три режима, приоритет --shader-warmup, отказ на неверных значениях), а .gitignore больше не скрывает tests/build/.",
+          "textEn": "The web-shader-warmup-contract check compiled tests/build/web-shader-warmup/settings.cpp, but the file was not in the repository: the build/ rule in .gitignore also hides tests/build/. The test is added (default, the three modes, --shader-warmup wins, invalid values rejected), and .gitignore no longer hides tests/build/."
         },
         {
           "id": "web-shader-warmup-default-after-first-frame",

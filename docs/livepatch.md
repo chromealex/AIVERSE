@@ -383,6 +383,20 @@ Material had no scalar target in that demo project (not exercised there). Mac, p
 
 Fixes found by the check: the driver now presses Resume at the same point of the frame as the button (calling it outside the overlay frame hit an ImGui clip-rect assertion); `native_module.py` now creates or extends `<project>/native/CMakeLists.txt` (without it the generated module was not built); `e2e_agent.py` reads list results from current MCP SDKs.
 
+## Stage 40 — whole-object edits: type look, one object's look, type and owner
+
+Owner rule (docs/markup.md, 2026-12-12): objects change on the pause without a rebuild. This stage adds:
+
+- **Type look** — Kind Material, target `look:<type id>`. Payload `{"set": {KEY: VALUE}, "remove": [KEY]}` (≤64 KiB) over the rules type's view authoring block: `shape` (built-in procedural shapes), `scale`, `color`, `materials` (`{"*": NAME}` or `{SLOT: NAME | {...}}`, NAME from the project's materials.json), `assign` (node glob → material), `variant`, `team`, `offset`, `yaw`, `height`, `forward`, `fit`, `center`. Model files keep their own owner (Kind Model). The owner is the view's appearance hot-reload (`GameView::reloadAppearanceTypes`). Preparation stages the edited authoring without publishing (`GameView::stageAppearanceTypes`, new) and returns Pending while GPU pipelines compile, so MARKUP shows "Preparing" and retries; publish then reloads the type; a failed stage keeps the last good look and refuses the preview with the reason in the log. Rollback restores the previous view block and reloads again. MARKUP lists `look:` targets of the marked types and the materials.json names. Presentation only.
+- **One object's look** — Kind Material, target `entity-look:INDEX:GENERATION`. Payload `{"type": TYPE_ID|null, "variant": N|null, "scale": [x,y,z]|null}`: show the object with another rules type's model (unit ↔ structure refused), pin one of the shown type's model choices, scale it (0.05..20). Absent keys keep their value, null clears. The owner is the view's per-entity look table (`GameView::setEntityLook`, applied after every scene extraction); the simulation (stats, footprint, collision) is untouched. Rollback restores the previous entry. Not saved with the match: it is presentation; the accepted change reaches the project through the carry-over record.
+- **Type and owner of an object** — Kind Object fields `Unit.type` (rules index, through `GameCore::transformUnit`, the path of game.transform; unit ↔ structure refused) and `Owner.player` (0 = neutral .. last slot, through `GameCore::setUnitOwner`, the path of game.set_owner). Recorded like every object edit (save, replay, exact rollback).
+
+Not yet: a different material on one object only, .gltf model upload, adding/removing arbitrary components, custom shader code, PRISMA stack topology (planned next, docs/markup.md owner rule).
+
+Tests: `tests/livepatch/look_patch.cpp` (CMake `livepatch_look`): address grammar, key allow-list, set/remove, Preparing while pipelines compile then preview, rollback, refused reload keeps the old look, entity look values/nulls/refusals, stale generation, preview and rollback; `tests/livepatch/object_patch.cpp` adds Owner.player and Unit.type on the mushrooms template.
+
+End-to-end (Linux, Vulkan, Xvfb; MARKUP driver + bridge + MCP agent): `look:tower` (shape, color, scale) accepted after the pipelines compiled on the pause; `entity-look:0:0` scale ×2 visible on the paused frame; Object `Owner.player` of the enemy tower visible on the paused frame. Mac and phones pending.
+
 ## Stage 36b — MARKUP read model: field values, local patches, carry-over and Logic state
 
 Requested by MARKUP (its Stage 4A). All of it is generic:

@@ -12,8 +12,8 @@ default after the 3.3.0/4.0.0 RC; on 2026-12-12 it was approved for 4.1.0.
   (every model program linked before the first map frame) sets `"shaderWarmup": "all"`. MCP `build_start` description,
   `docs/startup-loading.md` and skill `aiverse-release-build` step 3d say so.
 - Browsers with `KHR_parallel_shader_compile` (desktop Chrome, Safari) and native builds are unaffected (`needsSlicedLoadingShaderWarmup`).
-- `tests/build/web-shader-warmup/settings.cpp` was referenced by the `web-shader-warmup-contract` workflow but never committed:
-  `.gitignore` `build/` matched `tests/build/`. Restored, extended with the default, and `.gitignore` now has `!tests/build/`.
+- `tests/build/web-shader-warmup/settings.cpp` (landed on main in #445 together with `.gitignore` `!/tests/build/`) now expects
+  the new default and checks `kWebShaderWarmupDefault`.
 
 ## Tests
 

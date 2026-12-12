@@ -17,7 +17,6 @@
     "aiverse-release-build",
     "docs/startup-loading.md",
     "docs/agent-handoffs/web-shader-warmup-option-initial.md",
-    ".gitignore",
     "skills/workflow/aiverse-release-build/SKILL.md",
     "docs/devlog/systems.json",
     "docs/agent-handoffs/web-shader-warmup-default-after-first-frame.md"
@@ -120,7 +119,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/build/web-shader-warmup/settings.cpp (JSON setting, override, invalid values) passes; workflow web-shader-warmup-contract. Web build and Chromium smoke without KHR_parallel_shader_compile per mode: see handoff. 4.1.0: settings.cpp restored (it was never committed: .gitignore build/ swallowed tests/build/; now !tests/build/) and extended with the default.",
+      "note": "tests/build/web-shader-warmup/settings.cpp (JSON setting, override, invalid values) passes; workflow web-shader-warmup-contract. Web build and Chromium smoke without KHR_parallel_shader_compile per mode: see handoff. 4.1.0: settings.cpp expects the after-first-frame default.",
       "evidence": [
         "docs/agent-handoffs/web-shader-warmup-option-initial.md",
         "docs/agent-handoffs/web-shader-warmup-default-after-first-frame.md"
