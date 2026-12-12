@@ -63,6 +63,10 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"anim_rig", {"animation_avatar_suggest", "animation_avatar_validate", "rig_auto_weights", "rig_edit", "animation_ragdoll_generate",
                       "animation_root_motion_generate"}},
         {"model_anim", {"model_info", "animation_editor", "animation_edit"}},
+        // Motion Director (guided animation sequencer). Its ops exist only when the build has AIVERSE_MOTION_DIRECTOR;
+        // without them studio.ops returns an empty list and Studio hides the panel.
+        {"motion_director", {"motion_list", "motion_create", "motion_get", "motion_set", "motion_undo", "motion_redo", "motion_validate",
+                             "motion_providers", "motion_sample", "motion_generate", "motion_retarget", "modeling_list"}},
         {"snapshot_diff", {"game_file_read"}},
         {"project_data", {"game_file_read", "game_file_write"}},
         {"project", {"game_info", "set_manifest"}},
@@ -98,6 +102,7 @@ inline bool studioToolAllowed(const std::string& op) {
 inline bool studioToolReadOnly(const std::string& op) {
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
     if(op=="editor_select"||op=="ai_policy_train")return true;
+    if(op=="motion_providers")return true;
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
     if(op=="lockstep_replay_verify"||op=="lockstep_desync_diff")return true; // lockstep: re-simulation / comparison, no project change

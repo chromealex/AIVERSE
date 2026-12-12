@@ -355,6 +355,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         bots_.assign(ffBots.begin(), ffBots.begin() + long(bots_.size()));
     }
     sceneFromSim(*sim_, *scene_, 0, spectator_ ? 0 : human_);
+    view_->applyEntityLooks(*scene_);
     fitCamera();
     buildMinimap(map);
     mode_ = Mode::Normal;

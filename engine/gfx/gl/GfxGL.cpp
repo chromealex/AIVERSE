@@ -611,6 +611,35 @@ public:
         glBindBuffer(GL_COPY_READ_BUFFER,0);glBindBuffer(GL_COPY_WRITE_BUFFER,0);compute_.memoryBarrier();
         return glGetError()==GL_NO_ERROR;
     }
+    // GPU-only Storage buffer -> ordinary RGBA8 / RGBA16F / RGBA32F 2D texture (level 0, no mip generation) through
+    // GL_PIXEL_UNPACK_BUFFER. Same contract as the Vulkan / Metal copies: inside a frame, outside passes and compute.
+    bool supportsStorageBufferTextureCopy()const override{return supportsCompute();}
+    bool copyStorageBufferToTexture2D(BufferHandle from,TextureHandle to,const BufferTextureCopy2D& copy)override{
+        const auto* src=buffers_.get(from.id);const auto* t=textures_.get(to.id);
+        const size_t bpp=t&&t->fmt==PixelFormat::RGBA16F?8u:t&&t->fmt==PixelFormat::RGBA32F?16u:4u;
+        if(!frameActive_||inPass_||compute_.active()||!supportsCompute()||!src||!t||copy.generateMipmaps||
+           t->renderbuffer||t->compressed||t->renderTarget||t->storage||t->compare||t->target!=GL_TEXTURE_2D||
+           t->dimension!=TextureDimension::Texture2D||t->levels!=1||t->samples!=1||
+           (t->fmt!=PixelFormat::RGBA8&&t->fmt!=PixelFormat::RGBA8_sRGB&&t->fmt!=PixelFormat::RGBA16F&&t->fmt!=PixelFormat::RGBA32F)||
+           !validBufferTextureCopy2D(copy,src->size,t->w,t->h,bpp)){
+            error_="GL: rejected storage buffer to RGBA texture copy";return false;
+        }
+        constexpr GLenum kUnpackBuffer=0x88EC,kUnpackBufferBinding=0x88EF,kTextureBinding2D=0x8069,kRowLength=0x0CF2;
+        constexpr GLenum kHalfFloat=0x140B;
+        const GLenum type=bpp==16?GL_FLOAT:bpp==8?kHalfFloat:GL_UNSIGNED_BYTE;
+        drainPendingGlErrors();compute_.memoryBarrier();   // shader writes -> pixel unpack
+        invalidateTextureUnits();
+        GLint previousBinding=0,previousUnpack=0,previousAlignment=4,previousRow=0;
+        glGetIntegerv(kTextureBinding2D,&previousBinding);glGetIntegerv(kUnpackBufferBinding,&previousUnpack);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT,&previousAlignment);glGetIntegerv(kRowLength,&previousRow);
+        glBindBuffer(kUnpackBuffer,src->id);glBindTexture(GL_TEXTURE_2D,t->id);
+        glPixelStorei(GL_UNPACK_ALIGNMENT,4);glPixelStorei(kRowLength,GLint(copy.rowPitchBytes/bpp));
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,copy.width,copy.height,GL_RGBA,type,reinterpret_cast<const void*>(copy.sourceOffset));
+        glPixelStorei(kRowLength,previousRow);glPixelStorei(GL_UNPACK_ALIGNMENT,previousAlignment);
+        glBindTexture(GL_TEXTURE_2D,GLuint(previousBinding));glBindBuffer(kUnpackBuffer,GLuint(previousUnpack));
+        if(glGetError()!=GL_NO_ERROR){error_="GL: storage buffer to texture copy failed";return false;}
+        return true;
+    }
     // Diagnostic only, outside active frames. Mapping may block; normal
     // quality feedback uses the bounded asynchronous path below.
     bool readBuffer(BufferHandle h,void* out,size_t bytes)override{

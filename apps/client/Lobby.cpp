@@ -369,6 +369,7 @@ void GameClient::startNetMatch() {
     else view_->setWorld(gm && (*gm)["world"].isObject() ? *gm : Json());
     view_->buildTerrain(*dev_, mod().state(*sim_).grid);
     sceneFromSim(*sim_, *scene_, 0, spectator_ ? 0 : human_);
+    view_->applyEntityLooks(*scene_);
     fitCamera();
     buildMinimap(map);
     fxStartMatch();

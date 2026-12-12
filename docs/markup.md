@@ -2,6 +2,10 @@
 
 Development-only, genre-independent tooling; not a gameplay system and not a second ECS store. Intended for Studio Game, Scene, and native client windows. Release builds must exclude the host, overlay and transport; the standalone model is not yet linked to any target.
 
+## Owner rule: no rebuild (2026-12-12)
+
+The point of MARKUP is to remove the rebuild from the edit loop. Every edit of an object or of the world that an agent proposes from MARKUP must apply in the running Debug build, at the pause, with preview, accept and exact rollback, on every platform, mobile included. "The agent edits C++ and rebuilds" (Stage 34 carry-over, Stage 36 relaunch) is the fallback for what no live owner covers yet, not the main path. When a kind of edit has no live owner on some platform, that is a gap to close (record it in docs/livepatch.md), not an accepted limitation. Objects are editable as a whole: any registered field, adding and removing components, per-object appearance (mesh, materials, scale), type and owner. The accepted change still reaches the project through the carry-over record, so the running build is never the source of truth.
+
 ## Stage 1A: native annotation contract
 
 `engine/markup/MarkupSession.h` owns the bounded draft model on one UI owner thread. A frame is identified by runtime epoch, nonzero render serial and actual image dimensions. Coordinates are normalized with top-left origin and refer to the displayed captured image, not the entire window. Letterbox areas are rejected. Pen records at most 1024 points per stroke; rectangle, ellipse and arrow retain two endpoints. Up to 128 strokes and 8192 comment bytes. Undo removes the last completed stroke. An immutable-by-ownership snapshot copies the data; submission requires a comment and a nonempty completed stroke. New frame or epoch discards the old draft, and stale events are rejected.
