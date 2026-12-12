@@ -2283,6 +2283,15 @@
           "titleEn": "Guided animation: timeline, target points, root paths",
           "text": "Редактор движений для релиза 4.1.0: дорожки таймлайна, целевые точки для рук и ног, сплайн-траектория корня, ключевые позы, ретаргет на скелет проекта и интерфейс провайдера движения, к которому позже подключится генеративная модель. Готовы документ последовательности и траектория с параметризацией по длине дуги.",
           "textEn": "A motion editor for release 4.1.0: timeline tracks, target points for hands and feet, a spline root path, key poses, retargeting to the project skeleton and a motion provider interface that a generative model will plug into later. The sequence document and the arc-length parameterised root path are done."
+        },
+        {
+          "id": "video-mocap",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Мокап по обычному видео и веб-камере",
+          "titleEn": "Motion capture from ordinary video and a webcam",
+          "text": "Анимация из ролика с телефона или с веб-камеры без костюма и маркеров: позы тела, кистей и лица по кадрам, сглаживание без дрожания, стопы без скольжения, перенос на любой скелет проекта и правка результата в Motion Director. Работает с готовыми ключевыми точками, внешним распознавателем или нейросетью на устройстве; у каждого вычислительного шага есть GPU-двойник.",
+          "textEn": "Animation from a phone clip or a webcam with no suit or markers: body, hand and face poses per frame, jitter-free smoothing, feet that do not slide, retargeting to any project skeleton and editing the result in Motion Director. Works from ready keypoints, an external estimator or an on-device neural network; every computational step has a GPU twin."
         }
       ],
       "taglineEn": "Character animation",
@@ -2707,6 +2716,15 @@
           "titleEn": "Lockstep multiplayer as a ready module",
           "text": "Для релиза 4.1.0: существующие откат по вводу, сверка чексумм, детектор рассинхрона и реплеи собираются в один модуль. Он работает только в детерминированном числовом режиме и отказывается стартовать во float-сборке; рассинхрон показывает, какая часть мира разошлась; клиент записывает свои реплеи с перемоткой; есть настройка проекта, MCP, панель Studio и skill.",
           "textEn": "For release 4.1.0: the existing input rollback, checksum comparison, desync detector and replays become one module. It runs only in the deterministic numeric mode and refuses to start in a float build; a desync shows which part of the world diverged; the client records its own replays with seeking; there is a project setting, MCP, a Studio panel and a skill."
+        },
+        {
+          "id": "voice-chat",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Голосовой чат в мультиплеере",
+          "titleEn": "Voice chat in multiplayer",
+          "text": "Командный, общий и позиционный голос: голос ближнего игрока звучит от его персонажа в 3D. Кодек Opus, шумоподавление, определение речи, push-to-talk и мут через InputFlow, блокировки на сервере. Голос идёт отдельными датаграммами и не задерживает ввод симуляции. Работает на macOS, Windows, Linux, Android, iOS и в вебе; у шумоподавления есть GPU-двойник.",
+          "textEn": "Team, all and proximity voice: a nearby player's voice comes from their character in 3D. Opus codec, noise suppression, voice activity detection, push-to-talk and mute through InputFlow, server-enforced blocking. Voice travels as separate datagrams and never delays simulation input. Works on macOS, Windows, Linux, Android, iOS and the web; noise suppression has a GPU twin."
         }
       ],
       "name": "Сеть и сервер",
@@ -2924,6 +2942,15 @@
           "titleEn": "Full destructibility: the SHATTER system",
           "text": "Любой объект, конструкция или кусок рельефа разрушается по одному пути: урон, расчёт нагрузки, разлом на заранее нарезанные или созданные на лету куски, потеря опоры и обломки. Коллизии, навигация, рендер и сеть обновляются сами. Работает во float и в детерминированном режиме для lockstep; у каждого вычислительного шага есть GPU-двойник.",
           "textEn": "Any object, structure or piece of terrain breaks along one path: damage, load, fracture into pre-cut or runtime pieces, loss of support and debris. Collision, navigation, rendering and networking update on their own. Works in float and in deterministic mode for lockstep; every computational step has a GPU twin."
+        },
+        {
+          "id": "liqua-volumetric-liquids",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Объёмные жидкости: система LIQUA",
+          "titleEn": "Volumetric liquids: the LIQUA system",
+          "text": "Частичная жидкость, которая течёт по любой геометрии: вода в сосудах, струи и фонтаны, вязкая лава, которая остывает и застывает, грязь и мёд. Жидкость толкает физические тела, держит их на плаву и переходит в реки и океан NEREID. Работает во float и в детерминированном режиме для lockstep; у шага решателя есть GPU-двойник на Vulkan, GLES и Metal. Рендер поверхности, панель в Studio, MCP и навык агентов.",
+          "textEn": "Particle liquid that flows over any geometry: water in vessels, jets and fountains, viscous lava that cools and solidifies, mud and honey. The liquid pushes physics bodies, keeps them afloat and hands over to NEREID rivers and oceans. Works in float and in deterministic mode for lockstep; the solver step has a GPU twin on Vulkan, GLES and Metal. Surface rendering, a Studio panel, MCP and an agent skill."
         }
       ],
       "name": "Физика и ткань",
@@ -4113,6 +4140,15 @@
           "text": "Планы и схемы в панелях Studio и пакетов получают выбор, перетаскивание, панорамирование, масштаб, поворот, удаление и отмену через общий InputFlow с переназначением клавиш.",
           "textEn": "Plans and schematics in Studio and package panels get select, drag, pan, zoom, rotate, delete and cancel through the shared InputFlow with rebindable keys.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "xr-ar",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Полноценное XR и AR на телефонах",
+          "titleEn": "Full XR and phone AR",
+          "text": "Ввод контроллерами и руками через InputFlow, захват и бросок предметов, телепорт и интерфейс в пространстве для шлемов OpenXR и WebXR. На телефонах AR с плоскостями, якорями и перекрытием реальной глубиной через ARKit и ARCore. Симулятор XR позволяет проверять всё без шлема.",
+          "textEn": "Controller and hand input through InputFlow, grabbing and throwing objects, teleport and in-world UI for OpenXR and WebXR headsets. Phones get AR with planes, anchors and real-depth occlusion through ARKit and ARCore. An XR simulator lets you test everything without a headset."
         }
       ],
       "name": "InputFlow",
@@ -4291,7 +4327,26 @@
         "Make music that builds up with the battle.",
         "Shrink the build with per-platform compression."
       ],
-      "roadmap": []
+      "roadmap": [
+        {
+          "id": "speech-synthesis",
+          "status": "in-progress",
+          "target": "4.2.0",
+          "title": "Синтез речи: голоса персонажей с синхронными губами",
+          "titleEn": "Speech synthesis: character voices with synced lips",
+          "text": "Любой персонаж говорит из текста прямо в движке, без сети и без записей: русский и английский, голоса с пресетами и сидом на каждого NPC, реплики из диалогов и LLM. Губы VIVID двигаются точно по фонемам, субтитры подсвечивают слова вовремя. У синтеза есть GPU-двойник, а для главных героев можно запечь голос внешней моделью.",
+          "textEn": "Any character speaks from text right in the engine, with no network and no recordings: Russian and English, voice presets plus a per-NPC seed, lines from dialogues and LLMs. VIVID lips follow the phonemes exactly and subtitles highlight each word on time. The synthesizer has a GPU twin, and lead characters can bake a voice from an external model."
+        },
+        {
+          "id": "screen-reader",
+          "status": "planned",
+          "target": "4.2.0",
+          "title": "Озвучка интерфейса для незрячих игроков",
+          "titleEn": "Screen reader for blind players",
+          "text": "Экранный диктор читает элемент меню в фокусе, переходы и значения, повторяет последнюю фразу и читает экран целиком. Управление через действия InputFlow, голос встроенный или системный (VoiceOver, TalkBack, Web Speech, SAPI), настройки в разделе доступности.",
+          "textEn": "A screen reader speaks the focused menu element, transitions and values, repeats the last phrase and reads the whole screen. It is driven by InputFlow actions, uses the built-in or the system voice (VoiceOver, TalkBack, Web Speech, SAPI), and its settings live in the accessibility options."
+        }
+      ]
     },
     {
       "id": "studio",
