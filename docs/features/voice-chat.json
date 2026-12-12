@@ -3,7 +3,22 @@
   "id": "voice-chat",
   "owner": "network",
   "changed_paths": [
-    "docs/voice-chat.md"
+    "CMakeLists.txt",
+    "docs/voice-chat.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/voice/JitterBuffer.cpp",
+    "engine/voice/JitterBuffer.h",
+    "engine/voice/VoiceCodec.cpp",
+    "engine/voice/VoiceCodec.h",
+    "engine/voice/VoiceDsp.cpp",
+    "engine/voice/VoiceDsp.h",
+    "engine/voice/VoiceFormat.cpp",
+    "engine/voice/VoiceFormat.h",
+    "engine/voice/VoiceTransmitter.cpp",
+    "engine/voice/VoiceTransmitter.h",
+    "tests/voice/voice_core_test.cpp",
+    "third_party/notices.json",
+    "third_party/opus/README.md"
   ],
   "traits": {
     "editable": true,
@@ -14,13 +29,20 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (V1). Core in engine/voice: wire format, capture DSP (high-pass, spectral noise suppression, VAD, AGC), Opus wrapper, adaptive jitter buffer with FEC/PLC, transmitter gate (open mic / PTT / muted). Transport, relay, audio device integration and UI follow in V2-V4.",
+      "evidence": [
+        "engine/voice/VoiceDsp.h",
+        "engine/voice/JitterBuffer.h",
+        "engine/voice/VoiceTransmitter.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (V1). Presentation only: voice never enters simulation, replays or saves; module engine/voice is opt-in (AIVERSE::voice). Opus codec exempt from the GPU twin rule (catalog voice.opus_codec, reason in docs/voice-chat.md); voice.denoise twin scheduled for V5 with denoiseBinUpdate as the pure reference.",
+      "evidence": [
+        "docs/voice-chat.md",
+        "engine/compute/ComputeTwinCatalog.h"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -69,8 +91,11 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Partial (V1). libopus v1.5.2 vendored as third_party/opus (BSD-3, notices.json entry, README lists what is and is not vendored); target aiverse_opus, plain C float build, no SIMD/DNN. AIVERSE::voice links only aiverse_opus (no libraries/, no aiverse_engine).",
+      "evidence": [
+        "third_party/opus/README.md",
+        "third_party/notices.json"
+      ]
     },
     "headless": {
       "status": "not_run",
