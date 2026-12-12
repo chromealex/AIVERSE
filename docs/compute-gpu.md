@@ -22,6 +22,34 @@ Tests: `compute_gpu_vulkan`, `compute_gpu_gles` (Linux; lavapipe / llvmpipe in C
 (macOS, with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend (plus
 `engine/game/gen/GenNoise.cpp` for the map generator reference).
 
+## Twin catalog
+
+`engine/compute/ComputeTwinCatalog.h` is the one list of compute algorithms with a GPU twin and of explicit
+exemptions: SPATIUM, NAV and the twins on this page. Each row has a stable id (`<area>.<algorithm>`, for example
+`nav.orca`), the CPU reference header, the twin header and how the twin is checked:
+
+| check | meaning | CPU/GPU switch |
+|---|---|---|
+| `BitExact` | same bits for every input (integer / fixed point) | at any call, in both numeric modes |
+| `Tolerance` | within a stated max error / PSNR (float, presentation or baked output) | only at a safe point (new request, rebuild, load) |
+| `Conservative` | GPU result is a documented superset of the CPU result (culling) | only at a safe point |
+| `Exempt` | no twin; the reason is next to the CPU entry point and in the area doc | never |
+
+```cpp
+#include "engine/compute/ComputeTwinCatalog.h"
+using namespace aiverse::compute;
+for (const TwinInfo& t : computeTwins())
+    if (t.switchableLive()) { /* t.id, t.cpu, t.gpu */ }
+const TwinInfo* orca = findComputeTwin("nav.orca");
+```
+
+The table is constant data (no static registration, no global state). CTest `compute_twin_catalog`
+(`tools/compute/check_twin_catalog.py`) fails when a `Gpu*.h` header in `engine/` or `libraries/` is neither a
+catalog row nor listed with a reason in `tools/compute/gpu_support_headers.json` (shader helpers, buffer layouts,
+render pipeline, resource lifetime), when a row names a missing header, or when a `GPU-TWIN: exempt` marker sits in a
+file the catalog does not name. A new twin therefore adds one catalog row next to its fixture.
+`check_twin_catalog.py --json` prints the parsed table for tools.
+
 ## Integer noise
 
 `libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).

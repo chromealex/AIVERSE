@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "id": "compute-profiler",
+  "owner": "ecs",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/compute-profiler-c0.md",
+    "docs/agent-handoffs/compute-profiler-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/compute-gpu.md",
+    "docs/devlog/systems.json",
+    "docs/features/compute-profiler.json",
+    "engine/compute/ComputeTwinCatalog.h",
+    "tools/compute/check_twin_catalog.py",
+    "tools/compute/gpu_support_headers.json"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 ComputeScope, C2 TwinBench, C3 Studio/MCP/skill, C4 live call sites, C5 load-adaptive ComputePolicy (Auto/CPU/GPU) pending.",
+      "evidence": [
+        "engine/compute/ComputeTwinCatalog.h",
+        "tools/compute/check_twin_catalog.py"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Catalog is constexpr data (no static registration, no global mutable state, per architecture-common code style). Profiler/policy will be owned per gfx::Device / host, never written into ECS; bit-exact twins switch live, tolerance/conservative twins only at safe points.",
+      "evidence": [
+        "engine/compute/ComputeTwinCatalog.h"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies; reuses gfx::GpuScopeTimingRouter for GPU time (C1).",
+      "evidence": [
+        "engine/compute/ComputeTwinCatalog.h"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage handoffs docs/agent-handoffs/compute-profiler-c*.md.",
+      "evidence": [
+        "docs/agent-handoffs/compute-profiler-c0.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/compute-gpu.md 'Twin catalog' section; plan doc https://claude.ai/artifact/W9r3rrhPHa6i3wcRfjxXFd. Further sections per stage.",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
