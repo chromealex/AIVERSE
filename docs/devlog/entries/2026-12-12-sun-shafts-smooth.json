@@ -11,8 +11,8 @@
   "status": "done",
   "verified": "Шейдер прогнан в WebGL2 (Chromium, SwiftShader) на маске с решётчатым окном до и после; юнит-тест затухания.",
   "limits": "Сцена из issue (интерьер с панорамой) в движке не снималась; телефоны не проверялись.",
-  "branch": "main",
-  "commit": "pending",
+  "branch": "claude/project-thread-mm3bcr",
+  "commit": "fdb8d2a4",
   "author": "prisma",
   "media": [
     {
