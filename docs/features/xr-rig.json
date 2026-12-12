@@ -105,9 +105,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "xr_rig added; evidence recorded after commit.",
+      "status": "pass",
+      "note": "xr_rig at e5194a53 on Linux GCC -Werror -pedantic in the deterministic and float numeric modes (tools/agents/evidence.py); Clang run manually; macOS not run.",
       "evidence": [
+        "docs/evidence/xr-rig-x3-linux.json",
         "tests/xr/xr_rig_tests.cpp"
       ]
     },
@@ -139,5 +140,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/xr-rig-x3-linux.json"
+  ]
 }
