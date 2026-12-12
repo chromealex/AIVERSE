@@ -16,7 +16,6 @@
 // presentation data). Until then this is the CPU reference.
 #include "ClipBake.h"
 #include "MotionProvider.h"
-#include <aiverselib/animation/HumanoidProfile.h>
 #include <cmath>
 #include <optional>
 #include <set>
@@ -34,17 +33,18 @@ inline float angleBetween(render::quat a, render::quat b) {
 // Resolves a bone by hierarchy path ("root/hips/spine"), plain node name, or humanoid role through `roles`.
 class BoneResolver {
 public:
-    BoneResolver(const render::Model& m, std::map<std::string, std::string> roles) : model_(m), roles_(std::move(roles)) {
-        if (roles_.empty()) {
-            try {
-                for (const auto& [role, path] : lib::animation::suggestHumanoidRoles(m)) roles_[lib::animation::roleName(role)] = path;
-            } catch (const std::exception&) {}   // unnamed or cyclic hierarchies: no role suggestions
+    BoneResolver(const render::Model& m, std::map<std::string, std::string> roles,
+                 const std::function<std::map<std::string, std::string>(const render::Model&)>& suggest = {})
+        : model_(m), roles_(std::move(roles)) {
+        if (roles_.empty() && suggest) {
+            try { roles_ = suggest(m); } catch (const std::exception&) {}   // unnamed or cyclic hierarchies: no suggestions
         }
     }
     int find(const std::string& bone, const std::string& role = {}) const {
         if (!bone.empty()) {
             if (bone.find('/') != std::string::npos) {
-                try { return lib::animation::findNodePath(model_, bone); } catch (const std::exception&) { return -1; }
+                for (size_t i = 0; i < model_.nodes.size(); ++i) if (pathOf(int(i)) == bone) return int(i);
+                return -1;
             }
             int hit = -1;
             for (size_t i = 0; i < model_.nodes.size(); ++i)
@@ -63,6 +63,18 @@ public:
         return {};
     }
 private:
+    // "root/hips/spine" for a node; empty for unnamed or cyclic hierarchies (same spelling as GenericRetarget bonePath).
+    std::string pathOf(int node) const {
+        std::string path;
+        for (size_t visited = 0; node >= 0; ++visited) {
+            if (size_t(node) >= model_.nodes.size() || visited > model_.nodes.size()) return {};
+            const auto& n = model_.nodes[size_t(node)];
+            if (n.name.empty()) return {};
+            path = path.empty() ? n.name : n.name + "/" + path;
+            node = n.parent;
+        }
+        return path;
+    }
     const render::Model& model_;
     std::map<std::string, std::string> roles_;
 };
@@ -100,7 +112,7 @@ public:
             for (const auto& c : m.clips) if (c.name == name) return &c;
             return nullptr;
         };
-        BoneResolver bones(m, request.roles);
+        BoneResolver bones(m, request.roles, request.suggestRoles);
 
         // Resolve everything up front; unresolved names are errors, never silent skips.
         auto fail = [&](std::string path, std::string message) {

@@ -330,6 +330,11 @@ void registerMotionDirectorOps(Workspace& ws) {
             req.sequence = &seq;
             req.skeleton = model.model.get();
             req.roles = rolesFrom(p.has("roles") ? p["roles"] : seq.providerParams["roles"]);
+            req.suggestRoles = [](const render::Model& m) {
+                std::map<std::string, std::string> out;
+                for (const auto& [role, path] : aiverse::lib::animation::suggestHumanoidRoles(m)) out[aiverse::lib::animation::roleName(role)] = path;
+                return out;
+            };
             auto result = md::generateMotion(req);
             Json r = Json::object(), constraints = Json::array();
             for (const auto& c : result.constraints) {
