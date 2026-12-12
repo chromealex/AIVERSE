@@ -247,6 +247,21 @@ int main() {
         script.set("expectedRevision", Json::number(int64_t(1)));
         auto saved = call("modeling_script", script);
         check(saved.getInt("revision") == 2 && saved["document"]["nodes"].size() == 5, "script saves next revision");
+        // Stage M6: pick and gizmo through MCP on the scripted crates (c0..c4 along X; c2 is in the view centre).
+        auto pick = Json::object();
+        pick.set("name", Json::string("crates"));
+        pick.set("yaw", Json::number(int64_t(0)));
+        pick.set("pitch", Json::number(int64_t(0)));
+        auto hit = call("modeling_pick", pick);
+        check(hit.getBool("hit") && hit.getStr("node") == "c2" && hit.getInt("revision") == 2, "pick centre crate");
+        pick.set("expectedRevision", Json::number(int64_t(2)));
+        pick.set("node", Json::string("c0"));
+        pick.set("mode", Json::string("translate"));
+        pick.set("dy", Json::number(-0.1, 3));
+        auto moved = call("modeling_gizmo", pick);
+        check(moved.getInt("revision") == 3 && moved["document"]["nodes"][0]["translation"][1].toDouble() > 0.1,
+              "gizmo saves the moved node");
+        check(ws.call("modeling_gizmo", pick).has("error"), "gizmo needs the current revision");
         auto list = ws.toolList().dump(-1);
         check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos,
               "headless MCP discovery");

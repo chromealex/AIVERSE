@@ -238,6 +238,26 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   in `<aiverselib/modeling/Modeling.h>`. Test: `aiverse_modeling_script_tests` (also checks that the engine's
   `parseModelPacket` and model importer accept the packet).
 
+## Studio workbench, picking and gizmos (4.1.0, stage M6)
+
+- The Studio **Modeling** panel opens on the **Workbench** (the graph and the raw operation cards stay one click
+  away): pick a model, see its preview, select a face, drag with **Orbit**, **Move**, **Rotate** or **Scale**,
+  **Extrude face** (adds an `extrude` modifier with the picked face's selection), edit document parameters, add
+  built-in parts and run a Lua script (**Run and save**). Undo/redo/delete in the preview act on the model.
+- Pointer input on the preview goes through InputFlow (`studio.panelInput`, owner `modeling`, viewport
+  `modeling-preview`); the page only forwards samples and keeps the user's rebinding. Every change is an ordinary MCP
+  operation, so revisions, undo and validation are the same as for agents.
+- `modeling_pick {name | document, x, y, yaw?, pitch?}`: ray pick of the preview image (x, y in 0..1, y down; same
+  framing as `modeling_preview` in the bind pose) returning `node`, `triangle`, `position`, `normal` and `select`
+  (node-local normal cone ready for the `extrude` modifier).
+- `modeling_gizmo {name, expectedRevision, node, mode, dx, dy, yaw?, pitch?}`: `translate` moves in the view plane (a
+  full view of drag = the visible extent at the model centre), `rotate` turns half a turn per view around the view's
+  up (dx) and right (dy) axes, `scale` multiplies by e^(−2·dy). Parent transforms are respected; a value bound to a
+  parameter is refused. Saves the next revision.
+- Library API: `previewCamera`, `pickModel`, `pickJson`, `gizmoEdit` (`libraries/modeling/Viewport.cpp`); the Studio
+  preview renderer uses the same `previewCamera`. Picking and gizmos are interactive control code (one ray, one node),
+  so they have no GPU twin. Test: `aiverse_modeling_viewport_tests`.
+
 ## Rig and animation
 
 Bones use ordinary nodes. A skin is `{id,joints:[nodeId,...]}` (1–80 joints). A mesh
@@ -469,6 +489,6 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
 | M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |
 | M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
-| M6 | Studio: InputFlow gizmos, ray face selection, graph editor, part panel, live parameter sliders. |
+| M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
 | M7 | Generation from a description: agent skill, operation catalog, edit and preview loop. |
 | M8 | Collision shapes for Box3D and pre-fractured pieces for FRACTURE. |

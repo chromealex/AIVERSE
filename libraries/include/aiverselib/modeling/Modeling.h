@@ -49,6 +49,21 @@ Json runModelingScript(const std::string &source, const Json &parameters = Json(
 // live target "model:TYPE[:INDEX]".
 std::string livePatchModelPacket(const std::string &glb);
 bool liveModelTarget(const std::string &target);
+// Stage M6. Authoring viewport: preview framing (shared by the Studio preview and picking), ray pick against the bind
+// pose (x, y in 0..1 of the view, y down), and 2D drag gizmos (dx, dy in view fractions) that edit one node.
+render::Camera previewCamera(render::float3 low, render::float3 high, float yaw, float pitch);
+render::Camera previewCamera(const Model &model, float yaw, float pitch);
+struct PickHit {
+    bool hit = false;
+    int node = -1;
+    uint32_t triangle = 0;
+    float distance = 0;
+    render::float3 position{}, normal{}, localNormal{};
+};
+PickHit pickModel(const Model &model, const render::Camera &camera, float x, float y, float aspect = 1);
+Json pickJson(const Model &model, const PickHit &hit);
+Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
+               float pitch);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

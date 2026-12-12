@@ -124,7 +124,7 @@ void registerModelingOps(Workspace &ws) {
     registerStudioPlugins(ws);
     auto service = std::make_shared<Service>();
     auto schema = Json::parse(
-        R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"},"source":{"type":"string"}}})");
+        R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"},"commands":{"type":"array"},"preset":{"type":"string","enum":["empty","robot"]},"clip":{"type":"string"},"time":{"type":"number"},"fps":{"type":"integer"},"duration":{"type":"number"},"graph":{"type":"object"},"parameters":{"type":"object"},"type":{"type":"string"},"async":{"type":"boolean"},"jobId":{"type":"string"},"yaw":{"type":"number"},"pitch":{"type":"number"},"wireframe":{"type":"boolean"},"skeleton":{"type":"boolean"},"node":{"type":"string"},"skin":{"type":"string"},"prefix":{"type":"string"},"translation":{"type":"array"},"tracks":{"type":"array"},"target":{"type":"string"},"cell":{"type":"number"},"replaceView":{"type":"boolean"},"tab":{"type":"string","enum":["clips","graph"]},"useGraph":{"type":"boolean"},"graphAsset":{"type":"string"},"expectedGraph":{"type":"object"},"source":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"dx":{"type":"number"},"dy":{"type":"number"},"mode":{"type":"string","enum":["translate","rotate","scale"]}}})");
     auto add = [&](const char *name, const char *description, Workspace::OpFn fn) {
         ws.registerOp({name, description, schema, std::move(fn)});
     };
@@ -562,6 +562,42 @@ void registerModelingOps(Workspace &ws) {
                 r.set("revision", revisionValue);
             r.set("report", built.report);
             return r;
+        });
+    // Stage M6: authoring viewport. Both use the preview framing of modeling_preview (yaw/pitch, bind pose, clip "").
+    add("modeling_pick",
+        "Ray-pick the model preview at x,y (0..1, y down; same yaw/pitch as modeling_preview, bind pose): node, "
+        "triangle, point, normal and a ready extrude selection.",
+        [&ws, service](const Json &p) {
+            Json doc = p["document"];
+            Json revisionValue;
+            if (!doc.isObject()) {
+                auto state = read(path(ws, p.getStr("name")));
+                doc = state["document"];
+                revisionValue = state["revision"];
+            }
+            auto built = modeling::build(doc, nullptr, &service->cache);
+            const auto camera = modeling::previewCamera(*built.model, modeling::number(p["yaw"], .65f, "yaw"),
+                                                        modeling::number(p["pitch"], .4f, "pitch"));
+            auto r = modeling::pickJson(*built.model, modeling::pickModel(*built.model, camera,
+                                                                            modeling::number(p["x"], .5f, "x"),
+                                                                            modeling::number(p["y"], .5f, "y")));
+            if (!revisionValue.isNull())
+                r.set("revision", revisionValue);
+            return r;
+        });
+    add("modeling_gizmo",
+        "Move, rotate or scale one document node by a drag dx,dy (fractions of the preview view, yaw/pitch as in "
+        "modeling_preview) and save the next revision; requires expectedRevision.",
+        [&ws](const Json &p) {
+            auto file = path(ws, p.getStr("name"));
+            Lock lock(file);
+            auto state = read(file);
+            revision(state, p);
+            auto doc = modeling::gizmoEdit(state["document"], p.getStr("node"), p.getStr("mode", "translate"),
+                                           modeling::number(p["dx"], 0, "dx"), modeling::number(p["dy"], 0, "dy"),
+                                           modeling::number(p["yaw"], .65f, "yaw"),
+                                           modeling::number(p["pitch"], .4f, "pitch"));
+            return commit(file, state, doc);
         });
     add("modeling_export",
         "Export current model to models/<name>.glb with nodes, PBR, skins and clips; requires expectedRevision.",
