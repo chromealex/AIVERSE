@@ -114,8 +114,10 @@ export function deactivate() {}
 `studio` (apiVersion 1, `apps/studio-web/src/pluginHost.ts`): `plugin` {id, version, title}; `React` and `ui` (Studio's
 own React and UI library; plugins must not bundle React); `menus.add/override` and `slots.add` (the P0 registry with
 the plugin as owner); `windows.register(window, render)` for the windows in `contributes.windows`; `invoke` (the full
-bridge); `events.on`; `locale()`; `storage` (per-plugin keys); `onStop(disposable)`; `log`. Everything it adds is
-removed when it stops (`disposeOwner`), and its `entry.style` is injected while it runs.
+bridge); `nativeConnected()`; `events.on`; `locale()`; `storage` (per-plugin keys); `onStop(disposable)`; `log`;
+`components` (Studio components that own shared page state, so a plugin uses them instead of bundling a copy:
+`NativeViewport`, the native GPU surface host that follows dock drags and HTML overlays, and `AssetReferencePicker`).
+Everything it adds is removed when it stops (`disposeOwner`), and its `entry.style` is injected while it runs.
 
 Native side (`StudioPlugin.cpp`): `studioPluginRuntime()` lists enabled trusted UI plugins with `ready`/`reason`, and
 `studioPluginModule(id)` returns the verified script and style. Both read the plugin folder on every call, so install,
