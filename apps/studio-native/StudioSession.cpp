@@ -43,6 +43,7 @@
 #include "apps/studio-native/StudioAgentHistoryPolicy.h"
 #include "apps/studio-native/StudioHistoryCoordinator.h"
 #include "apps/editor/core/ProjectHistoryPersistence.h"
+#include "engine/pack/ProtectedKey.h"
 #include "engine/pack/Sha256.h"
 #include "engine/view/AttachmentLayout.h"
 #include "apps/studio-native/StudioMoveJournal.h"
@@ -2888,6 +2889,36 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         }
         return snapshot();
     }
+    // Protected build settings (game.json "protection", docs/protected-build.md): mode, symbol strip,
+    // offline / online key and the key server. Same optimistic revision check as the game window.
+    if (method == "studio.buildProtection") {
+        const Json& original=manifest["protection"];
+        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=original.dump())
+            throw std::runtime_error("Protection settings changed or a build is running. Reload the Build window.");
+        const Json& changes=params["changes"];
+        if (!changes.isObject()) throw std::runtime_error("Expected protection settings.");
+        Json next=original.isObject()?original:Json::object();
+        for (const auto& [key,value]:changes.members()) {
+            if (key=="encryptAssets" || key=="stripSymbols" || key=="offlineAfterActivation") {
+                if (value.type()!=Json::Type::Bool) throw std::runtime_error("Expected a boolean protection setting: "+key);
+            } else if (key=="keySource") {
+                if (!value.isString() || (value.str()!="derived" && value.str()!="server"))
+                    throw std::runtime_error("Key source must be derived (offline) or server (online).");
+            } else if (key=="keyServer") {
+                if (!value.isString() || value.str().size()>2048) throw std::runtime_error("Expected a key server address.");
+            } else throw std::runtime_error("Unknown protection setting: "+key);
+            next.set(key,value);
+        }
+        if (next.getBool("encryptAssets",false) && next.getStr("keySource","derived")=="server" &&
+            !pack::validKeyServerUrl(next.getStr("keyServer","")))
+            throw std::runtime_error("The online key needs a key server address: https://… (plain http only for localhost).");
+        if (next!=original) {
+            Json patch=Json::object();patch.set("path",str("protection"));patch.set("value",next);
+            const Json result=ws_.call("set_manifest",patch);
+            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
+        }
+        return snapshot();
+    }
     if (method == "studio.buildAtlasEnabled") {
         if (params.getStr("project") != ws_.project.dir || ws_.building() ||
             params["original"].type()!=Json::Type::Bool || params.getBool("original")!=atlasEnabled)
@@ -2931,6 +2962,8 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         Json out = Json::object(), targets = Json::array();
         out.set("gameWindow",manifest["window"]);
         out.set("windowRevision",str(manifest["window"].dump()));
+        out.set("protection",manifest["protection"]);
+        out.set("protectionRevision",str(manifest["protection"].dump()));
         auto fileRules = [](const Json& rules) {
             Json rows = Json::array();
             for (const auto& rule : rules.items()) {
@@ -5820,7 +5853,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",sceneBrushJson());
         } else if (method == "studio.agentInfo" || method == "studio.agentStart" || method == "studio.agentStop" || method == "studio.agentReset") {
             reply.set("result", agentRequest(method, params));
-        } else if (method == "studio.buildGameWindow" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
+        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
                    method == "studio.buildLog" || method == "studio.buildEstimate" || method == "studio.buildCancel") {
             reply.set("result", buildRequest(method, params));
         } else if(method=="studio.worldProcessAreaBatchResize"){

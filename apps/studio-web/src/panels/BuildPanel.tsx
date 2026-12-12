@@ -6,6 +6,7 @@ import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioField, St
 import { buildErrors, buildPhase, buildSteps, buildTitle, formatBytes, missingToolchain, nativeBuildProgress, runTarget } from './buildLogic';
 import { useBuildTranscript } from './useBuildTranscript';
 import BuildGameWindow from './BuildGameWindow';
+import BuildProtection from './BuildProtection';
 import './BuildPanel.css';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
@@ -387,6 +388,8 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
         </section>}
         {info?.project===projectPath&&<BuildGameWindow info={info} project={projectPath} target={target} disabled={state.running}
           failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();}}/>}
+        {info?.project===projectPath&&<BuildProtection info={info} project={projectPath} target={target} config={config}
+          disabled={state.running} failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();queueEstimate();}}/>}
         <section className="build__card" aria-label="Toolchain">
           <h3>Toolchain · {selected?.name ?? target}{checking && <StudioLoader size={15}/>}</h3>
           {toolchain && !toolchain.hostSupported && <p className="build__note">{toolchain.hostNote || 'Not buildable on this computer'}</p>}

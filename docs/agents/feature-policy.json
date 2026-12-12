@@ -9,7 +9,9 @@
       },
       "api_paths": [
         "engine/pack/PackCrypto.h",
-        "engine/pack/Pack.h"
+        "engine/pack/Pack.h",
+        "engine/pack/ProtectedKey.h",
+        "engine/platform/ProtectedContent.h"
       ]
     },
     "client-markup-camera-release": {"requires": [], "roadmap": {"system": "build", "id": "client-markup-camera-release"}, "api_paths": []},

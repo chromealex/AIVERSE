@@ -61,3 +61,16 @@
 .build__window-preview{margin:0;color:var(--au-text-muted);font-size:var(--au-font-xs)}
 .build__window-preview svg{display:block;width:min(192px,100%);border:1px solid var(--au-line)}
 .build__game-window[open]{grid-column:1/-1;max-height:min(52vh,440px)}
+
+/* Protection card (BuildProtection.tsx): full row when open, like the game window card. */
+.build__protection summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
+.build__protection summary .au-badge{margin-left:auto}
+.build__protection{container-type:inline-size}
+.build__protection[open]{grid-column:1/-1;max-height:min(75vh,720px)}
+.build__protection-form{border:0;margin:8px 0 0;padding:0;display:grid;gap:var(--au-space-2);min-width:0}
+.build__protection-form>.au-row{flex-wrap:wrap}
+.build__protection-about{display:grid;grid-template-columns:minmax(4.5em,max-content) minmax(0,1fr);gap:4px var(--au-space-2);margin:0;font-size:var(--au-font-sm)}
+.build__protection-about dt{color:var(--au-text-faint)}
+.build__protection-about dd{margin:0;color:var(--au-text);overflow-wrap:anywhere}
+.build__protection .build__note{overflow-wrap:anywhere}
+@container (max-width:360px){.build__protection-about{grid-template-columns:minmax(0,1fr)}.build__protection-about dd{margin-bottom:4px}}

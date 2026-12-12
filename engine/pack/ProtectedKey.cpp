@@ -127,6 +127,17 @@ bool parseGrant(const std::string& body, const BuildId& build, ServerGrant& out,
     return true;
 }
 
+bool validKeyServerUrl(const std::string& url) {
+    if (url.size() > 2048) return false;
+    for (unsigned char c : url) if (c <= ' ' || c >= 0x7f || c == '"' || c == '\'' || c == '\\' || c == '<' || c == '>') return false;
+    if (url.rfind("https://", 0) == 0) return url.size() > 8 && url[8] != '/';
+    for (const char* local : {"http://localhost", "http://127.0.0.1"}) {
+        const size_t n = std::strlen(local);
+        if (url.rfind(local, 0) == 0 && (url.size() == n || url[n] == ':' || url[n] == '/')) return true;
+    }
+    return false;
+}
+
 const ServerConfig* protectedServerConfig() {
 #if defined(AIVERSE_PROTECT_SERVER_URL) && defined(AIVERSE_PROTECTED_KEY) && defined(AIVERSE_PROTECT_BUILD_ID) && defined(AIVERSE_PROTECT_KCV)
     static const ServerConfig config = [] {

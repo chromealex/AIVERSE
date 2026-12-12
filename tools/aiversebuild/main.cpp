@@ -788,16 +788,7 @@ const aiverse::pack::Key& protectedKey(Options& o) {
 }
 bool serverKeyOn(const Options& o) { return protectionOn(o) && keySourceOf(o) == "server"; }
 std::string keyServerOf(const Options& o) { return o.gameJson["protection"].getStr("keyServer", ""); }
-// https://host[...], or plain http only to this computer (local testing with the reference server).
-bool validKeyServer(const std::string& url) {
-    auto hostAfter = [&](const char* scheme) { return url.rfind(scheme, 0) == 0 && url.size() > std::strlen(scheme); };
-    if (hostAfter("https://")) return url.find_first_of(" \"'\\<>") == std::string::npos;
-    for (const char* local : {"http://localhost", "http://127.0.0.1"}) {
-        const size_t n = std::strlen(local);
-        if (url.rfind(local, 0) == 0 && (url.size() == n || url[n] == ':' || url[n] == '/')) return true;
-    }
-    return false;
-}
+bool validKeyServer(const std::string& url) { return aiverse::pack::validKeyServerUrl(url); }
 std::string byteList(const uint8_t* data, size_t size) {
     std::string bytes;
     for (size_t i = 0; i < size; ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", data[i]); bytes += b; }

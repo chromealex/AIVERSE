@@ -60,6 +60,10 @@ bool fromHex(const std::string& hex, uint8_t* out, size_t size);
 std::string grantJson(const BuildId& build, const ServerGrant& grant);
 bool parseGrant(const std::string& body, const BuildId& build, ServerGrant& out, std::string* error);
 
+// Accepted key server addresses: https://host..., or plain http only to this computer
+// (http://localhost, http://127.0.0.1) for local testing. Shared by the build tool and Studio.
+bool validKeyServerUrl(const std::string& url);
+
 // Server-mode settings compiled into this binary (AIVERSE_PROTECT_SERVER_URL etc.), or nullptr.
 struct ServerConfig {
     std::string url;
