@@ -105,7 +105,7 @@ const RU: Strings = {
   'Reload plugin': 'Перезагрузить плагин', 'Running now': 'Работает', 'Plugin is off': 'Плагин выключен',
   'Plugin did not start': 'Плагин не запустился', 'Plugin skipped': 'Плагин пропущен', 'Safe mode': 'Безопасный режим',
   'Safe mode: no plugin code runs in Studio windows until you turn it off.': 'Безопасный режим: код плагинов не запускается в окнах Studio, пока вы его не выключите.',
-  'Author': 'Автор', 'Verified author': 'Подтверждённый автор', 'The author is not verified.': 'Автор не подтверждён.',
+  'Author': 'Автор', 'Verified author': 'Подтверждённый автор', 'Signed catalog': 'Каталог подписан', 'Unsigned catalog': 'Каталог не подписан', 'Catalog signature does not match': 'Подпись каталога не совпадает', 'The author is not verified.': 'Автор не подтверждён.',
   'Remove it first.': 'Сначала удалите его.', 'Remove or disable it first.': 'Сначала удалите или отключите его.',
   'Connecting to download': 'Подключение для загрузки',
   'Enabled': 'Включён', 'Screenshots and videos': 'Скриншоты и видео', 'Previous': 'Назад', 'Next': 'Далее',

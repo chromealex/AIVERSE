@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/studio-plugins"))
+sys.dont_write_bytecode = True
 import manager as m
 from manager import pkg
 
@@ -286,6 +287,65 @@ with tempfile.TemporaryDirectory() as tmp:
             pass
     assert not (home / "bad-native").exists()
 
+    # Signed catalog (P6): catalog keys enforce a signed index for full-access packages; author keys decide verified.
+    import sign as signer
+    from manager import signing
+    cat_seed, author_seed, other_seed = os.urandom(32), os.urandom(32), os.urandom(32)
+    pub = lambda seed: signing.b64(signing.public_key(seed))
+    trust_file = base / "trust.json"
+    def write_trust(catalog_keys=(), author_keys=()):
+        trust_file.write_text(json.dumps({"schema": 2, "catalogKeys": list(catalog_keys),
+                                          "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": list(author_keys)}]}))
+    os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(trust_file)
+    write_trust()
+    publish_plugin("signed-pro", "1.0.0", trust="trusted")
+    entries["signed-pro"]["repository"] = "https://github.com/chromealex/signed-pro"
+    write_index()
+    state = m.manage("status")
+    assert state["signature"] == "unsigned" and state["signing"] is False and not state["warning"], state
+    write_trust(catalog_keys=[pub(cat_seed)])
+    state = m.manage("status")
+    assert state["signing"] is True and "not signed" in state["warning"], state
+    fails("install", "signed-pro", text="not signed")
+    m.manage("install", "outline")  # sandboxed plugins still install from an unsigned catalog
+    m.manage("remove", "outline")
+    Path(str(index_file) + ".sig").write_text(signing.b64(signing.sign(other_seed, index_file.read_bytes())))
+    assert m.manage("status")["signature"] == "invalid"
+    fails("install", "signed-pro", text="not signed")
+    signer.sign_index(index_file, cat_seed)
+    assert m.manage("status")["signature"] == "signed"
+    assert {p["id"]: p for p in m.manage("install", "signed-pro")["plugins"]}["signed-pro"]["installed"] == "1.0.0"
+    m.manage("remove", "signed-pro")
+    index_file.write_bytes(index_file.read_bytes().replace(b'"1.0.0"', b'"1.0.1"', 1))  # changed after signing
+    assert m.manage("status")["signature"] == "invalid"
+    write_index()
+    # Author keys: verified needs a valid build signature by the author's key, wherever the build is hosted.
+    write_trust(author_keys=[pub(author_seed)])
+    verified = lambda: {p["id"]: p for p in m.manage("status")["plugins"]}["signed-pro"]["verified"]
+    assert verified() is False
+    assert signer.sign_builds(index_file, "chromealex", other_seed) == 1
+    assert verified() is False
+    assert signer.sign_builds(index_file, "someone-else", author_seed) == 0
+    assert signer.sign_builds(index_file, "chromealex", author_seed) == 1
+    assert verified() is True
+    signed_index = json.loads(index_file.read_text())
+    signed_build = [e for e in signed_index["plugins"] if e["id"] == "signed-pro"][0]["builds"][0]
+    signed_build["sha256"] = "1" * 64  # a different archive keeps no author signature
+    index_file.write_text(json.dumps(signed_index))
+    assert verified() is False
+    keyfile = base / "author.key"
+    assert signer.keygen(keyfile) == pub(signer.read_key(keyfile))
+    if os.name != "nt":
+        assert (keyfile.stat().st_mode & 0o077) == 0
+    try:
+        signer.keygen(keyfile)
+        raise AssertionError("keygen overwrote a key")
+    except SystemExit:
+        pass
+    del os.environ["AIVERSE_STUDIO_TRUST_FILE"]
+    Path(str(index_file) + ".sig").unlink()
+    write_index()
+
     # A damaged state file reads as empty instead of blocking Studio.
     (home / "state.json").write_text("{broken")
     assert m.read_state(home) == {"schema": 1, "disabled": [], "permissions": {}}
@@ -299,4 +359,7 @@ bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text(encodi
 ids = [p["id"] for p in bundled["plugins"]]
 assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
 assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])
-print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal")
+# The shipped trust file parses, keeps chromealex verified and holds only public keys.
+shipped = m.trust_config()
+assert shipped["authors"].get("chromealex") == "AIVERSE", shipped
+print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal, signed catalog")

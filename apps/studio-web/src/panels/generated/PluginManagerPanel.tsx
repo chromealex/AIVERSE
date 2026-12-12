@@ -139,7 +139,8 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
         {!current && <div className="pm-placeholder"><StudioEmptyState icon={<Puzzle size={22}/>} title={t('Select a plugin')}
           description={t('Its description, screenshots, versions and requirements open here.')}/></div>}
       </div>}
-      {s?.source && <small>{t('Source')}: {s.source} · {s.target}</small>}
+      {s?.source && <small>{t('Source')}: {s.source} · {s.target}{s.signature === 'signed' ? ' · ' + t('Signed catalog')
+        : s.signature === 'invalid' ? ' · ' + t('Catalog signature does not match') : s.signing && s.signature === 'unsigned' ? ' · ' + t('Unsigned catalog') : ''}</small>}
     </div>
   </StudioPanel>;
 }
