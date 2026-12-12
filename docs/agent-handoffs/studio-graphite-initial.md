@@ -27,3 +27,7 @@ browser measurements and remaining host checks. 461 web tests passed. Three prio
 
 Follow-up on 5041040fa3. Separate demo entity enablement from Transform, show position, rotation
 and scale and remove the duplicate preview note. Cover inspector state across selection and undo.
+
+Implemented on `feature/studio_graphite` in `41fee9b4f19852310229bc994969f4733ffe57e8`.
+See the [Studio stage record](../handoff/studio-html5/graphite-workspace.md) for all affected files and checks.
+463 web tests passed. Three prior Python failures remain. Native acceptance pending.

@@ -115,3 +115,35 @@ Changed files
 - `docs/devlog/systems.json`
 - `docs/features/studio-graphite.json`
 - `docs/studio-design-system.md`
+
+## Browser Transform model, 2026-12-13
+
+Local branch `feature/studio_graphite`, implementation `41fee9b4f19852310229bc994969f4733ffe57e8` on 5041040fa3.
+Demo entities now expose an optional inspector-level enabled flag and nine transform axes based on the
+native map entity schema. The duplicate demo tooltip is gone. Demo history captures the field map and
+selection together so an inspector refresh after undo or a pinned edit reads the restored values.
+Existing desktop hosts can omit the flag. Component enabled fields, native editing, project formats
+and renderer behavior are unchanged.
+
+* PASS `npm run build -- --outDir "$BUILD_ROOT/dist"` and `npm run test:web` (463 passed).
+  Two new tests exercise entity versus transform field ownership, selection, inactive entity edits,
+  undo and redo. Vite bundle size warning persists. Nine output files passed local path checks.
+* PASS visual check in the open browser preview. Main Camera shows its initial Y and Z coordinates.
+  Environment shows Enabled above Transform, all three rows with XYZ and no redundant info badge.
+* FAIL `python3 -m unittest discover -s tools/studio -p 'test_*.py'` ran 74, same three baseline
+  failures as above and one skip. PASS structural `python3 tools/agents/check_feature.py docs/features/studio-graphite.json`.
+* NOT RUN hosted CI, native WebView and Mac quick integration gate. Local preview only.
+  Next verify the Inspector in a real project with native lights, ordinary map entities and read-only
+  fields. Keep native fields driven by the host schema.
+
+Changed files
+
+- `apps/studio-web/src/mock.ts`
+- `apps/studio-web/src/panels/InspectorPanel.css`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `apps/studio-web/src/types.ts`
+- `apps/studio-web/tests/mock.test.mjs`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/features/studio-graphite.json`
+- `docs/studio-design-system.md`
