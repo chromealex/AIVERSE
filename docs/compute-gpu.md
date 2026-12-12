@@ -336,6 +336,17 @@ dispatch on the welded CSR topology (neighbours summed in the CPU order), and di
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
 
+## Terrain brushes
+
+`engine/world/GpuTerrainBrush.h` (`GpuTerrainBrush`), twins of `engine/world/TerrainBrush.h` (catalog
+`world.terrain_sculpt`, `world.terrain_splat`, Tolerance: one height step (1/16 unit) and one splat step (1/255) per
+sample after a whole stroke). One invocation per sample of the dab rect; the heights live in two int buffers (the dab
+reads `grid`, writes `scratch`, then the rect is copied back), so smooth and erode read the pre-dab snapshot like the
+CPU; flatten's weighted mean runs in one invocation in the CPU's row-major order. Material paint runs in place on
+packed RGBA8. Differences come only from `sqrt` vs `hypot` and GPU division. Placement of the Vegetation brush
+(`world.terrain_scatter`, `engine/world/TerrainScatter.h`) is exempt: at most 1,024 hashed candidates per dab with an
+order-dependent spacing test. Fixture: `tests/render/compute_gpu_terrain_brush_fixture.h`.
+
 ## Cave density and mesh
 
 `engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.
