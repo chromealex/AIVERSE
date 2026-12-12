@@ -7,7 +7,7 @@
 //
 // Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world).
+//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world, audio).
 //   cpu    repository-relative header of the CPU reference.
 //   gpu    repository-relative header of the GPU twin; "" when exempt.
 //   check  how the twin is verified against the CPU:
@@ -115,7 +115,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("playtest.observer", "playtest", "engine/playtest/Playtest.cpp", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
-    X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt)
+    X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt) \
+    X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
+    X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
+    X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt)
 
 struct TwinInfo {
     std::string_view id, area, cpu, gpu;

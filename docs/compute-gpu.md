@@ -432,3 +432,13 @@ and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied fr
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
 per particle; measured worst 1.4 mm on lavapipe / llvmpipe; cloth is presentation-only float simulation) and check
 GPU sleep. Details: docs/cloth.md.
+
+## Speech synthesis
+
+`engine/audio/speech/GpuSpeechRender.h` (`GpuSpeechRender`), twin of `renderSample` in `engine/audio/speech/Speech.h`
+(VOCE, catalog `audio.speech_render`, Tolerance: max abs error 2e-3 and PSNR >= 70 dB per line). One invocation per
+output sample reads the control track (per-frame phase and linear F0, harmonic amplitudes, noise kernels); the noise
+hash is integer and identical, the harmonic phase is computed in cycles and wrapped per harmonic. Measured on lavapipe
+over seven presets: max error 5.3e-6, min PSNR 129 dB. The text front end (`audio.speech_text`) and the control track
+build (`audio.speech_controls`, one sequential pass per 2.9 ms frame) are exempt: control path, well under a millisecond
+per line. Fixture: `tests/render/compute_gpu_speech_fixture.h`.
