@@ -7,8 +7,8 @@
 //
 // Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, world).
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling, video).
+//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling,
+//          world, video, xr, audio, collab, neural, destruction).
 //   cpu    repository-relative header of the CPU reference.
 //   gpu    repository-relative header of the GPU twin; "" when exempt.
 //   check  how the twin is verified against the CPU:
@@ -93,8 +93,15 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.yuv_to_rgb", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgb_to_nv12", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.container", "video", "engine/video/Mp4.h", "", Exempt) \
+    X("mods.signature", "mods", "engine/mods/Ed25519.h", "", Exempt) \
+    X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
+    X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
+    X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
+    X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
+    X("animation.landmark_json", "animation", "engine/animation/capture/LandmarkJson.h", "", Exempt) \
+    X("animation.face_json", "animation", "engine/animation/capture/FaceJson.h", "", Exempt) \
     X("vision.flat_line_of_sight", "vision", "engine/game/VisionLos.h", "engine/game/GpuVision.h", BitExact) \
     X("caverns.density", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("caverns.mesh", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
@@ -116,12 +123,46 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_scatter", "world", "engine/world/TerrainScatter.h", "", Exempt) \
+    X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
+    X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
+    X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
+    X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
+    X("neural.gemm", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.conv", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.pointwise", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.reduce", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.layout", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.recurrent", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
+    X("net.time_travel", "net", "engine/net/lockstep/TimeTravel.h", "", Exempt) \
     X("playtest.observer", "playtest", "engine/playtest/Playtest.cpp", "", Exempt) \
+    X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
+    X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
+    X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
+    X("ui.text_fit", "ui", "engine/ui/UiTextFit.cpp", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
+    X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
-    X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt)
+    X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt) \
+    X("destruction.area_damage", "destruction", "engine/destruction/Load.h", "engine/destruction/GpuDestructionLoad.h", BitExact) \
+    X("destruction.load_paths", "destruction", "engine/destruction/Load.h", "engine/destruction/GpuDestructionLoad.h", BitExact) \
+    X("destruction.debris", "destruction", "engine/destruction/Debris.h", "engine/destruction/GpuDestructionDebris.h", BitExact) \
+    X("destruction.core", "destruction", "engine/destruction/Destruction.h", "", Exempt) \
+    X("destruction.asset", "destruction", "engine/destruction/Asset.h", "", Exempt) \
+    X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt) \
+    X("destruction.debris_box3d", "destruction", "engine/physics/DestructionDebris.h", "", Exempt) \
+    X("xr.hand_gestures", "xr", "engine/platform/input/XrInput.h", "", Exempt) \
+    X("xr.simulator", "xr", "engine/platform/XrSimulator.h", "", Exempt) \
+    X("xr.openxr_bindings", "xr", "engine/xr/OpenXrBindings.h", "", Exempt) \
+    X("xr.openxr_input", "xr", "engine/xr/OpenXrInput.h", "", Exempt) \
+    X("xr.rig", "xr", "engine/xr/XrRig.h", "", Exempt) \
+    X("xr.grab", "xr", "engine/xr/XrGrab.h", "", Exempt) \
+    X("xr.teleport", "xr", "engine/xr/XrTeleport.h", "", Exempt) \
+    X("xr.world_ui", "xr", "engine/xr/XrWorldUi.h", "", Exempt) \
+    X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
+    X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
+    X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt)
 
 struct TwinInfo {
     std::string_view id, area, cpu, gpu;
