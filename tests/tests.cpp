@@ -47,7 +47,7 @@ extern "C" {
 #include "../engine/roads/RoadNet.h"   // agent-roads
 #include "engine/game/ScriptIeee.h"
 #include "engine/game/Tiles.h"
-#include "engine/game/Sphere.h"
+#include "engine/spatial/CubeSphere.h"
 #include <algorithm>
 
 

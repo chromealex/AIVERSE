@@ -1,13 +1,14 @@
 {
   "schema": 1,
-  "id": "engine-release-330",
+  "id": "engine-release-400",
   "owner": "build",
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
-    "docs/features/engine-release-330.json",
-    "docs/agent-handoffs/release-3.3.0-integration.md"
+    "docs/features/engine-release-400.json",
+    "docs/agent-handoffs/release-4.0.0-integration.md",
+    "docs/devlog/releases.json"
   ],
   "traits": {
     "editable": false,
@@ -18,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The CMake project declares 3.3.0.",
+      "note": "The CMake project declares 4.0.0.",
       "evidence": [
         "CMakeLists.txt"
       ]
@@ -101,14 +102,14 @@
       "status": "pass",
       "note": "Recorded the version commit and next validation steps.",
       "evidence": [
-        "docs/agent-handoffs/release-3.3.0-integration.md"
+        "docs/agent-handoffs/release-4.0.0-integration.md"
       ]
     },
     "documentation": {
       "status": "pass",
       "note": "Release scope and exclusions are documented.",
       "evidence": [
-        "docs/agent-handoffs/release-3.3.0-integration.md"
+        "docs/agent-handoffs/release-4.0.0-integration.md"
       ]
     },
     "publishing": {

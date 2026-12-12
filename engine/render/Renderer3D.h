@@ -2617,6 +2617,9 @@ public:
     void setModelLodEnabled(bool enabled) { modelLodEnabled_=enabled; }
     // Per-view LOD0 triangle allowance for ordinary independent-shadow rigid
     // chains. Zero preserves authored selection. Shadows use at most LOD1.
+    // Opt-in foliage depth prepass (see depthPrepassEnabled_). Changes no image, only overdraw cost.
+    void setFoliageDepthPrepass(bool on) { depthPrepassEnabled_ = on; }
+    bool foliageDepthPrepass() const { return depthPrepassEnabled_; }
     void setRigidHeroTriangleBudget(uint64_t triangles, float radiusMetres=0) {
         rigidHeroTriangleBudget_ = triangles;
         rigidHeroRadius_ = std::isfinite(radiusMetres) ? std::max(radiusMetres, 0.f) : 0.f;
@@ -3093,6 +3096,12 @@ private:
     gfx::PipelineHandle sceneSelectionPrimitiveMaskPipe_; // scene-depth-tested, ZWrite off
     gfx::BufferHandle sceneSelectionTriangle_;
     int sceneSelectionWidth_ = 0, sceneSelectionHeight_ = 0;
+    // Depth-only replay of heavy opaque foliage (two-sided / subsurface) before the colour
+    // models, so their expensive shading runs about once per pixel under heavy overdraw.
+    // Off by default; a scene opts in (modelOptimization.depthPrepass); AIVERSE_DEPTH_PREPASS=0|1
+    // overrides. depthPrepass_ is true only while the depth-only replay is being recorded.
+    bool depthPrepassEnabled_ = false;
+    bool depthPrepass_ = false;
     bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;

@@ -101,6 +101,9 @@ const RU: Strings = {
   'All plugins': 'Все плагины', 'Preview': 'Предварительная версия', 'Release notes': 'Описание выпуска',
   'Version': 'Версия', 'Download size': 'Размер загрузки', 'Platform': 'Платформа', 'Any': 'Любая', 'License': 'Лицензия',
   'Dependencies': 'Зависимости', 'Required by': 'Нужен для', 'Nothing': 'Нет', 'Installs with it': 'Установится вместе с ним',
+  'Author': 'Автор', 'Verified author': 'Подтверждённый автор', 'The author is not verified.': 'Автор не подтверждён.',
+  'Remove it first.': 'Сначала удалите его.', 'Remove or disable it first.': 'Сначала удалите или отключите его.',
+  'Connecting to download': 'Подключение для загрузки',
   'Enabled': 'Включён', 'Screenshots and videos': 'Скриншоты и видео', 'Previous': 'Назад', 'Next': 'Далее',
   'Preparing download…': 'Готовлю загрузку…', 'Downloading': 'Скачиваю', 'Installing': 'Устанавливаю',
   // Plugin windows

@@ -3,7 +3,7 @@ import { ShieldCheck, ShieldOff } from 'lucide-react';
 import { invoke } from '../bridge';
 import type { StudioBuildInfo, StudioProtection, StudioSnapshot } from '../types';
 import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioField, StudioInput, StudioSelect } from '../ui';
-import { MODES, STRIP_INFO, modeChanges, protectionDiff, protectionMode, protectionNotes, protectionSettings, validKeyServer,
+import { ANTIDEBUG_INFO, MODES, STRIP_INFO, modeChanges, protectionDiff, protectionMode, protectionNotes, protectionSettings, validKeyServer,
   type ProtectionMode } from './buildProtectionLogic';
 
 type Props = {
@@ -61,6 +61,9 @@ function ProtectionForm({info, project, target, config, disabled, saved, failed,
       <StudioCheckbox label="Strip code symbols (hide function names)" checked={draft.stripSymbols}
         onChange={e => set({stripSymbols: e.currentTarget.checked})}/>
       <small className="build__note">{STRIP_INFO}</small>
+      <StudioCheckbox label="Refuse to run under a debugger" checked={draft.antiDebug}
+        onChange={e => set({antiDebug: e.currentTarget.checked})}/>
+      <small className="build__note">{ANTIDEBUG_INFO}</small>
     </>}
     {mode === 'strengthened' && <>
       <StudioField label="Key server address" htmlFor="build-protection-server"

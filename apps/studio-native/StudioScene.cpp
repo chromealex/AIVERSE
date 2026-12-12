@@ -2464,7 +2464,7 @@ bool StudioScene::planetBrushPoint(double x,double y,double w,double h,const edi
     const int index=doc.data.findBody(body);
     if(index<0 || dot(hit,hit)<1e-8f)return false;
     const auto unit=normalize(hit);
-    game::CubeSphere cube(planetPreview_->faceSize);
+    spatial::CubeSphere cube(planetPreview_->faceSize);
     int face;Fixed a,b;
     cube.faceFromDir({StudioPlanetPreview::fixed(unit.x),StudioPlanetPreview::fixed(unit.y),StudioPlanetPreview::fixed(unit.z)},face,a,b);
     elevation=StudioPlanetPreview::height(doc.data.bodies[size_t(index)],face,float(a.toDouble()),float(b.toDouble()),baseTerrainView_);
@@ -3310,7 +3310,7 @@ Json StudioScene::focusCoordinates(float x,float y,float z,float distance,const 
         const float side=float(planetPreview_->faceSize);
         const auto a=StudioPlanetPreview::fixed(std::clamp(x,0.f,side));
         const auto b=StudioPlanetPreview::fixed(std::clamp(z,0.f,side));
-        game::CubeSphere cube(planetPreview_->faceSize);
+        spatial::CubeSphere cube(planetPreview_->faceSize);
         const auto up=normalize(StudioPlanetPreview::f3(cube.dirFromFace(face,a,b)));
         // The mesh is radial. Casting from its center excludes intersections
         // with the back hemisphere, even when the cell lies on a triangle edge.
@@ -5848,9 +5848,9 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
                     const auto x=at["x"].fx(),y=at["y"].fx();
                     const int n=planetPreview_->faceSize;
                     if(face>=0&&face<6&&x>=Fixed{}&&y>=Fixed{}&&x<=Fixed::fromInt(n)&&y<=Fixed::fromInt(n)){
-                        game::CubeSphere cube(n);const auto dir=cube.dirFromFace(face,x,y);
+                        spatial::CubeSphere cube(n);const auto dir=cube.dirFromFace(face,x,y);
                         int canonical;Fixed ca,cb;cube.faceFromDir(dir,canonical,ca,cb);
-                        Vec3 east,south;game::CubeSphere::faceTangents(canonical,dir,east,south);
+                        Vec3 east,south;spatial::CubeSphere::faceTangents(canonical,dir,east,south);
                         const auto& bodyDoc=doc.data.bodies[size_t(body)];
                         const float height=StudioPlanetPreview::height(bodyDoc,face,float(x.toDouble()),float(y.toDouble()),baseTerrainView_);
                         const auto position=StudioPlanetPreview::f3(dir)*(planetPreview_->radius+height);
@@ -6454,7 +6454,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
             }
         }
         if(!cleanMapOutput() && planetDragPlacement_.isObject()){
-            game::CubeSphere cube(planetPreview_->faceSize);
+            spatial::CubeSphere cube(planetPreview_->faceSize);
             const auto dir=StudioPlanetPreview::f3(cube.dirFromFace(int(planetDragPlacement_.getInt("face")),
                 planetDragPlacement_["x"].fx(),planetDragPlacement_["y"].fx()));
             const auto eye=view.eye();
@@ -6472,7 +6472,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
         const auto north=cross(up,east);
         const float angle=std::min(3.1415f,brushRadius_*1.5707963f/planetPreview_->faceSize);
         const auto& body=doc.data.bodies[size_t(doc.data.findBody(planetPreview_->bodyId))];
-        game::CubeSphere cube(body.faceSize);
+        spatial::CubeSphere cube(body.faceSize);
         float3 previous{};
         for(int i=0;i<=64;++i){
             const float phase=i*6.2831853f/64;

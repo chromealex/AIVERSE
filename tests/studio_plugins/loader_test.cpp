@@ -153,6 +153,10 @@ int main(int argc, char** argv) {
     const Json progress = ed::manageStudioPlugins("", "progress");
     AIVERSE_TEST_CHECK(progress.getBool("active") && progress.getStr("id") == "outline" && progress.getStr("phase") == "download");
     AIVERSE_TEST_CHECK(progress.getInt("received") == 1048576 && progress.getInt("total") == 4194304);
+    std::ofstream(root / ".downloads" / "progress.json") << R"({"id":"outline","phase":"connect","received":0,"total":4194304})";
+    AIVERSE_TEST_CHECK(ed::manageStudioPlugins("", "progress").getStr("phase") == "connect");
+    std::ofstream(root / ".downloads" / "progress.json") << R"({"id":"outline","phase":"other","received":0,"total":1})";
+    AIVERSE_TEST_CHECK(ed::manageStudioPlugins("", "progress").getStr("phase") == "download");
     std::ofstream(root / ".downloads" / "progress.json") << R"({"id":"../x","phase":"download"})";
     AIVERSE_TEST_CHECK(!ed::manageStudioPlugins("", "progress").getBool("active"));
 

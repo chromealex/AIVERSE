@@ -94,6 +94,34 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [(x["type"], x["url"], x["poster"]) for x in vision["media"]] == [
         ("image", "https://example.org/a.png", ""), ("video", "https://example.org/b.mp4", "")], vision["media"]
 
+    # Verified author: the repository's GitHub owner, listed in verified-authors.json, with a build from that account.
+    authors = m.verified_authors()
+    assert authors.get("chromealex") == "AIVERSE", authors
+    gh = lambda u: "https://github.com/" + u
+    entry = dict(repository=gh("chromealex/x"), build=dict(url=gh("chromealex/x/releases/download/v1/x.zip")))
+    url = lambda b: b["url"]
+    assert m.author_of(entry, url, authors) == ("chromealex", True)
+    assert m.author_of(dict(entry, build=dict(url=gh("someone/x/releases/download/v1/x.zip"))), url, authors) == ("chromealex", False)
+    assert m.author_of(dict(entry, build=dict(url="https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/x.zip")), url, authors) == ("chromealex", True)
+    assert m.author_of(dict(entry, build=dict(url="/local/x.zip")), url, authors) == ("chromealex", False)
+    assert m.author_of(dict(entry, build=None), url, authors) == ("chromealex", True)
+    assert m.author_of(dict(repository=gh("someone/x"), build=None, verified=True, author="chromealex"), url, authors) == ("someone", False)
+    assert m.author_of(dict(repository="https://example.org/chromealex/x", build=None), url, authors) == ("", False)
+    assert m.github_owner("https://user:pw@github.com/chromealex/x") == ""
+    by = {p["id"]: p for p in m.manage("status")["plugins"]}
+    assert all(p["verified"] is False for p in by.values()), by  # local catalog: archives are local files
+
+    # Logos saved by a refresh come back as data URLs; anything else stays the https URL.
+    svg = "https://example.org/logo.svg"
+    assert m.cached_logo(home, svg) == svg and m.cached_logo(home, "http://x/a.svg") == ""
+    m.logo_file(home, svg).parent.mkdir(parents=True, exist_ok=True)
+    m.logo_file(home, svg).write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    assert m.cached_logo(home, svg).startswith("data:image/svg+xml;base64,")
+    m.logo_file(home, svg).write_bytes(b"<html>not a logo</html>")
+    assert m.cached_logo(home, svg) == svg
+    assert m.logo_file(home, "https://example.org/logo.gif") is None
+    m.logo_file(home, svg).unlink()
+
     # Download progress is reported while installing and cleared afterwards.
     reports = []
     original = m.Progress.report
@@ -102,9 +130,36 @@ with tempfile.TemporaryDirectory() as tmp:
     by = {p["id"]: p for p in m.manage("install", "vision")["plugins"]}
     m.Progress.report = original
     size = entries["vision"]["builds"][0]["size"]
-    assert reports[0] == ("vision", "download", 0, size), reports
+    assert reports[0] == ("vision", "connect", 0, size) and reports[1] == ("vision", "download", 0, size), reports
     assert ("vision", "download", size, size) in reports and reports[-1] == ("vision", "install", size, size), reports
     assert not (home / ".downloads" / "progress.json").exists()
+
+    # A slow link: the response arrives in small pieces over seconds and every 0.1 s gets a report.
+    class Slow:
+        def __init__(self, data): self.data, self.at = data, 0
+        def read1(self, n):
+            clock[0] += 0.05
+            piece = self.data[self.at:self.at + min(n, 20000)]
+            self.at += len(piece)
+            return piece
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    payload = os.urandom(300000)
+    clock = [1000.0]
+    saved = (m.urllib.request.urlopen, m.time.time, m.pkg.offline)
+    m.urllib.request.urlopen, m.time.time, m.pkg.offline = (lambda *a, **k: Slow(payload)), (lambda: clock[0]), (lambda: False)
+    try:
+        slow, seen = m.Progress(home), []
+        slow.report("x", "connect", 0, len(payload), force=True)
+        m.fetch("https://example.org/x.zip", home / "slow.zip", hashlib.sha256(payload).hexdigest(), len(payload),
+                lambda got, total: (slow.report("x", "download", got, total),
+                                    seen.append(json.loads((home / ".downloads" / "progress.json").read_text())["received"])))
+    finally:
+        m.urllib.request.urlopen, m.time.time, m.pkg.offline = saved
+        slow.clear()
+        (home / "slow.zip").unlink(missing_ok=True)
+    steps = sorted(set(seen))
+    assert len(steps) >= 6 and steps[0] == 0 and steps == sorted(steps), steps
 
     # HTML panel: only the listed files are extracted.
     assert by["vision"]["installed"] == "0.7.38" and by["vision"]["requiredBy"] == []
@@ -158,6 +213,7 @@ with tempfile.TemporaryDirectory() as tmp:
     m.manage("remove", "hospital")
     m.manage("remove", "medical")
     m.manage("remove", "vision")
+    assert m.read_state(home) == {"schema": 1, "disabled": [], "permissions": {}}, m.read_state(home)
     assert not any(p.name in ("vision", "medical", "hospital") for p in home.iterdir())
     assert all(not p["installed"] for p in m.manage("status")["plugins"])
     fails("remove", "vision", text="Not installed")
@@ -170,7 +226,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if native:
             files["plugin.dylib"] = (pid + version).encode()
             entry["native"] = {m.TARGET: "plugin.dylib"}
-        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=3.3.0 <4.0.0", trust=trust,
+        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=4.0.0 <5.0.0", trust=trust,
                     permissions=list(permissions), requires=requires or {}, entry=entry,
                     contributes={"windows": [{"id": "main", "title": pid.title()}]},
                     files={k: sha(v) for k, v in files.items()})
@@ -194,7 +250,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert by["outline-pro"]["trust"] == "trusted" and by["outline"]["trust"] == "sandboxed"
     assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
     assert sorted(f.name for f in (home / "outline-pro").iterdir()) == ["main.css", "main.js", "plugin.dylib", "plugin.json"]
-    assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
+    if os.name != "nt":  # Windows has no executable bit: os.access(X_OK) is true for every existing file
+        assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
     saved = json.loads((home / "state.json").read_text(encoding="utf-8"))
     assert saved["permissions"]["outline-pro"] == ["project.read", "ops:outline_*"], saved
 

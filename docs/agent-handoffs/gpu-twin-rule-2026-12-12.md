@@ -17,3 +17,23 @@
   compared by a stated tolerance (max abs/rel error or PSNR) written in the fixture and area doc.
 - Paths: `AGENTS.md`, `docs/agents/contracts/architecture-common.md`, `skills/workflow/aiverse-new-feature/SKILL.md`.
 - Evidence: `check_contracts.py` 0 errors; `catalog.py check` 317 skills validated. Docs only.
+
+## Addition: fixed point optional, numeric modes (stage commit `a835624186c82dda3e3b4cf112602017fbbd7db9` on `claude/project-thread-89lirq`)
+
+- Owner: fixed point only makes sense for lockstep MP; single-player and authoritative-server MP do not need it.
+  Rule now: two numeric modes per project. Deterministic (Fixed, bit-for-bit twins) for lockstep, rollback over
+  inputs, input replays/checksums across machines, server re-simulation, seed-only content re-run on other devices.
+  Float (default) for everything else, twins by stated tolerance. Shared algorithms must not hard-wire fixed point;
+  existing Fixed code counts as deterministic mode until the switch lands; no mass conversion outside the plan.
+- Paths: `AGENTS.md`, `docs/agents/contracts/architecture-common.md` (GPU twin section + section 3 determinism
+  preamble), `skills/workflow/aiverse-new-feature/SKILL.md`.
+- Evidence: `check_contracts.py` 0 errors; `catalog.py check` passed. Docs only, Mac quick gate not applicable.
+- Next: numeric-mode switch (audit + plan in thread "Сделать fixed point опциональным"), awaiting owner decision.
+
+## Addition: numeric mode in the build skill (stage commit `c30792309e9cef527d0e53cd789a8bf78bbfb674`)
+
+- Owner chose: build-time numeric mode per project, float by default. Owner asked to put the mode into the build
+  skill: `skills/workflow/aiverse-release-build/SKILL.md` step 3e (question, modes, `game.json`
+  `simulation.numericMode`, honest status: builds are still deterministic until `AIVERSE_NUMERIC_MODE` lands).
+- Evidence: `catalog.py check` passed. Docs only.
+- Next: Stage 1 core scalar + CMake option + aiversebuild plumbing; then update step 3e status.

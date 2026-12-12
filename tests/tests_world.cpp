@@ -7,7 +7,7 @@
 #include "engine/game/Campaign.h"
 #include "engine/game/ScriptIeee.h"
 #include "engine/game/Tiles.h"
-#include "engine/game/Sphere.h"
+#include "engine/spatial/CubeSphere.h"
 #include "tools/atlas/AtlasBuild.h"
 #include "engine/pack/FileCopy.h"
 #include "engine/fx/ParticleSystem.h"
@@ -29,7 +29,7 @@ using namespace aiverse::render;   // as from this point of the former single te
 
 TEST(planet_surface_offsets_and_hash_buckets) {
     using namespace aiverse::game;
-    CubeSphere s(12);
+    spatial::CubeSphere s(12);
     // offsets inside a face are exact; across seams they agree with neighbour steps
     int bad = 0;
     for (int id = 0; id < s.cellCount(); ++id) {
@@ -41,7 +41,7 @@ TEST(planet_surface_offsets_and_hash_buckets) {
         for (int dx = -2; dx <= 2; ++dx) {
             const int o = s.offset(id, dx, 0);
             if (o < 0) continue;
-            const Fixed arc = sphereArcTurns(s.cellCenterDir(id), s.cellCenterDir(o));
+            const Fixed arc = spatial::sphereArcTurns(s.cellCenterDir(id), s.cellCenterDir(o));
             if ((dx != 0 && o == id) || arc > Fixed::fromRatio(3 * (dx < 0 ? -dx : dx) + 1, 4 * 12 * 2)) ++bad;
         }
     }

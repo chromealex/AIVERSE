@@ -2348,3 +2348,10 @@ do not contribute. No GPU/FPS claims. Standalone C++ codec/graph helper
 1262522 assertions PASS and TS model six tests PASS; new full-engine mixed
 graph and view owner fixture registered not executed. Native client,
 Studio, LENS, Metal/Vulkan, Android A05s and skill catalog NOT RUN.
+
+## GPU path of the static SDF bake (compute GPU twins stage 5)
+
+`engine/bake/GpuMeshDistanceGrid.h` bakes the `bakeMeshDistanceGrid` lattice on Vulkan / GLES / Metal through
+SPATIUM's `GpuMeshSdf` (prepare -> upload -> encode -> read values -> finish). Same validation and lattice as the CPU
+(`prepareMeshDistanceGrid`); values within 2e-6 of the lattice extent (`GPU-TWIN: exempt — baked output, not sim
+state; tolerance-verified`). The CPU bake stays the reference and the editor default. See docs/compute-gpu.md.

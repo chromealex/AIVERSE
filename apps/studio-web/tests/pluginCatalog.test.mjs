@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dependents, descriptionBlocks, filterCounts, formatBytes, localText, pluginLogo, progressPercent, requirements,
+import { blockers, dependents, descriptionBlocks, filterCounts, formatBytes, localText, pluginLogo, progressPercent, requirements,
   searchPlugins } from '../src/panels/pluginCatalog.ts';
 
 const plugin = (id, extra = {}) => ({ id, title: id.replace(/-/g, ' '), summary: {}, note: {}, repository: '', kind: 'panel',
@@ -65,4 +65,15 @@ test('description paragraphs and lists', () => {
   assert.deepEqual(descriptionBlocks('First line\nsame paragraph\n\n- one\n- two\n\n\nLast'), [
     { kind: 'p', lines: ['First line same paragraph'] }, { kind: 'ul', lines: ['one', 'two'] }, { kind: 'p', lines: ['Last'] }]);
   assert.deepEqual(descriptionBlocks(''), []);
+});
+
+test('removal and disabling are blocked by installed and enabled dependents; search finds the author', () => {
+  const medical = all[0];
+  assert.deepEqual(blockers(medical, all), { remove: ['hospital sdk'], disable: [] });
+  const enabled = all.map(p => p.id === 'hospital-sdk' ? { ...p, enabled: true } : p);
+  assert.deepEqual(blockers(medical, enabled), { remove: ['hospital sdk'], disable: ['hospital sdk'] });
+  assert.deepEqual(blockers(all[1], all), { remove: [], disable: [] });
+  const authored = [plugin('a', { author: 'chromealex', authorName: 'AIVERSE', verified: true }), plugin('b')];
+  assert.deepEqual(searchPlugins(authored, 'chromealex', 'all', 'en').map(p => p.id), ['a']);
+  assert.deepEqual(searchPlugins(authored, 'aiverse', 'all', 'en').map(p => p.id), ['a']);
 });

@@ -28,7 +28,8 @@ export function searchPlugins(plugins: readonly StudioCatalogPlugin[], query: st
   plugins.forEach((plugin, order) => {
     if (!matchesFilter(plugin, filter)) return;
     const title = (plugin.title + ' ' + plugin.id).toLocaleLowerCase();
-    const body = [...texts(plugin.summary, locale), ...texts(plugin.description, locale)].join(' ').toLocaleLowerCase();
+    const author = ((plugin.author ?? '') + ' ' + (plugin.authorName ?? '')).toLocaleLowerCase();
+    const body = [...texts(plugin.summary, locale), ...texts(plugin.description, locale), author].join(' ').toLocaleLowerCase();
     if (!words.every(w => title.includes(w) || body.includes(w))) return;
     scored.push({ plugin, title: words.length > 0 && words.every(w => title.includes(w)), order });
   });
@@ -59,6 +60,12 @@ export function dependents(plugin: StudioCatalogPlugin, all: readonly StudioCata
   const ids = new Set(plugin.requiredBy ?? []);
   for (const other of all) if (other.installed && other.requires.includes(plugin.id)) ids.add(other.id);
   return [...ids].map(id => ({ id, title: all.find(p => p.id === id)?.title ?? id }));
+}
+
+/** Installed plugins that stop this one being removed, and enabled ones that stop it being disabled. */
+export function blockers(plugin: StudioCatalogPlugin, all: readonly StudioCatalogPlugin[]): { remove: string[]; disable: string[] } {
+  const users = dependents(plugin, all).map(d => all.find(p => p.id === d.id)).filter((p): p is StudioCatalogPlugin => !!p?.installed);
+  return { remove: users.map(p => p.title), disable: users.filter(p => p.enabled).map(p => p.title) };
 }
 
 export function formatBytes(bytes: number): string {
