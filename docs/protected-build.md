@@ -17,9 +17,10 @@ servers), not here.
 | `keyServer` | — | Key server URL for `"server"`: `https://…` (plain `http://` only for `localhost` / `127.0.0.1`). |
 | `offlineAfterActivation` | `true` | `"server"`: keep the activation on the device so later launches work offline. `false`: every launch asks the server. |
 | `stripSymbols` | `true` | While protected: hidden symbol visibility and stripped symbol tables. |
+| `antiDebug` | `false` | While protected: the game refuses to open its content while a debugger is attached. |
 
 Edit them in Studio (Build panel → **Protection** card: mode, symbol strip, key server, with a description of
-what each mode does and costs), through MCP `set_manifest {path: "protection"}`, or by hand. A one-off
+what each mode does and costs, anti-debug), through MCP `set_manifest {path: "protection"}`, or by hand. A one-off
 protected build without changing `game.json`: `aiversebuild --protect` / MCP `build_start {protect: true}`.
 
 Release only: a Debug build of a protected project is built unprotected (MARKUP, LivePatch and the Agent
@@ -30,7 +31,7 @@ Bridge keep working); an explicit `--protect` with Debug is an error.
 | Studio mode | Fields | What it does | Result | Cost |
 |---|---|---|---|---|
 | Off | `encryptAssets: false` | Ordinary build. | Any `.rpak` tool unpacks the content. | — |
-| Basic · offline key | `encryptAssets: true`, `keySource: "derived"` | Every packed file is AEAD-encrypted (XChaCha20-Poly1305), decrypted in memory on read. A fresh key per build, compiled in scrambled. | Generic unpackers get nothing; tampered files are rejected. The key can be recovered from the binary by a determined reverse engineer. | +16 bytes per file; works offline; all platforms. |
+| Basic · offline key | `encryptAssets: true`, `keySource: "derived"` | Every packed file is AEAD-encrypted (XChaCha20-Poly1305), decrypted in memory on read. A fresh key per build, compiled in with a layout unique to the build; the game opens only its own pack and wipes plaintext after use. | Generic unpackers get nothing; tampered files are rejected. The key can be recovered from the binary by a determined reverse engineer. | +16 bytes per file; works offline; all platforms. |
 | Strengthened · online key | `keySource: "server"`, `keyServer` | Content encrypted; the key is not in the game. First launch on a device activates with your key server. | A copied build does not start without your server; leaked builds can be revoked. Neither the binary nor the server data alone opens the content. | Internet on first launch per device; you run a key server; not for Web yet. |
 
 ## How it works
@@ -40,7 +41,7 @@ XChaCha20-Poly1305; the nonce is derived from the build's content hash and the b
 byte-reproducible and the pack holds no key or salt. The table of contents stays readable (paths, not bytes).
 
 **Offline key** (`engine/pack/ProtectedKey`, Stage 2). `aiversebuild` draws a random key K per build, seals the
-pack and passes a scrambled copy to the native build (`AIVERSE_PROTECTED_KEY`); `protectedBuildKey()` restores it.
+pack and passes a wrapped copy to the native build (`AIVERSE_PROTECTED_KEY`); `protectedBuildKey()` restores it.
 
 **Symbols** (Stage 3). `AIVERSE_PROTECT_STRIP`: `-fvisibility=hidden` and a stripped symbol table (ELF `-s`,
 Mach-O `-x`, Web `-g0`). JNI entry points are `JNIEXPORT`, so Android libraries still load.
@@ -73,9 +74,34 @@ implementation (local testing, and the protocol a production server follows). A 
 HTTPS, licence or store-receipt checks, rate limits and logging; it never needs S, and its grants alone do not
 open the content.
 
+**Hardening around the cipher** (Stage 5). No custom cipher: the standard AEAD stays, and the work goes into
+everything around it.
+
+- *Per-build key layout.* The key (offline) or the build secret (online) is compiled in as
+  `stored[perm[i]] = k[i] ^ share[i] ^ pad[i]` with a random 32-byte share and byte order drawn for every build
+  (`AIVERSE_PROTECT_SHARE`, `_PERM`; `pad` is BLAKE2b over the share). Two builds of the same game carry
+  different bytes, so a key-finding script written for one build does not work on the next.
+- *Shorter plaintext window.* Every file is its own AEAD unit, decrypted only when it is read; there is no
+  "unpack everything" step. The pack keeps its key masked between reads and zeroes its decrypt and
+  decompress buffers; the key is unmasked only for one read and wiped after. Texture loaders (2D sprites and
+  atlas pages, model images) zero the encoded file and the decoded pixels right after the GPU upload, so the
+  pixels live in GPU memory, not in freed heap blocks.
+- *Content binding.* The binary pins its content pack: BLAKE2b-256("aiverse-protect-toc-v1" | header | TOC)
+  (`AIVERSE_PROTECT_CONTENT`, `Pack::tocDigest()`). `pack::acceptProtectedPack` refuses an unencrypted pack, a
+  pack whose digest differs (edited, swapped, or another build's), and then checks every read against its
+  hash. Protected builds never fall back to loose files next to the game. A refusal shows "Game content
+  rejected: … Reinstall the game."
+- *Anti-debug* (`antiDebug`, `AIVERSE_PROTECT_ANTIDEBUG`). Before the key is unwrapped the game checks for a
+  debugger (Windows `IsDebuggerPresent` / `CheckRemoteDebuggerPresent`, Apple `P_TRACED`, Linux and Android
+  `TracerPid`) and refuses: "A debugger is attached to this protected game.". A speed bump, not a wall.
+- *Executable integrity.* Left to OS code signing on the platforms that matter most (Android APK/AAB signature,
+  iOS and macOS code signature); the binary itself verifies the content, not its own code.
+
+`aiversebuild` refuses `--no-pack` and `--precompile-metal` with protection: both ship loose content.
+
 ## Not yet
 
 - Online key for Web (the loader would have to activate before the module starts); Web builds with
   `keySource: "server"` stop with an error — use Basic for Web.
-- Table-of-contents encryption (file names are visible), executable self-check and signature, anti-debug,
-  LLVM control-flow obfuscation of marked native modules.
+- Table-of-contents encryption (file names are visible), LLVM control-flow obfuscation of marked native
+  modules, a self-hash of the executable on desktop.

@@ -168,7 +168,7 @@ bool debuggerAttached() {
     size_t size = sizeof info;
     if (sysctl(mib, 4, &info, &size, nullptr, 0) != 0) return false;
     return (info.kp_proc.p_flag & P_TRACED) != 0;
-#elif defined(__linux__)   // Linux and Android
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)   // Linux and Android
     std::FILE* f = std::fopen("/proc/self/status", "r");
     if (!f) return false;
     char line[256];
