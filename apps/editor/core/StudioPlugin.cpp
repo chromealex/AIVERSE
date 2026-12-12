@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cctype>
 #include <vector>
+#include <chrono>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -471,6 +472,28 @@ Json studioPluginWindow(const std::string& plugin, const std::string& window) {
 }
 
 Json manageStudioPlugins(const std::string& engineDir, const std::string& action, const std::string& id) {
+    if (action=="progress") {
+        // Read while an install runs on another worker: the manager writes this file, no Python is started.
+        auto out=Json::object();
+        out.set("active",Json::fromBool(false));
+        try {
+            const auto root=pluginRoot();
+            const auto file=root/".downloads"/"progress.json";
+            std::error_code ec;
+            const auto age=fs::file_time_type::clock::now()-fs::last_write_time(file,ec);
+            if (root.is_absolute() && !ec && age<std::chrono::seconds(30)) {
+                const auto state=Json::parse(read(file,4096));
+                if (pluginId(state.getStr("id"))) {
+                    out.set("active",Json::fromBool(true));
+                    out.set("id",Json::string(state.getStr("id")));
+                    out.set("phase",Json::string(state.getStr("phase")=="install" ? "install" : "download"));
+                    out.set("received",Json::number(std::max<int64_t>(0,state.getInt("received"))));
+                    out.set("total",Json::number(std::max<int64_t>(0,state.getInt("total"))));
+                }
+            }
+        } catch (const std::exception&) {}  // between writes or after the install: no progress to show
+        return out;
+    }
     static const std::set<std::string> actions{"status","refresh","install","update","remove","enable","disable"};
     if (!actions.count(action)) throw std::runtime_error("Unknown plugin action");
     const bool targeted=action!="status"&&action!="refresh";

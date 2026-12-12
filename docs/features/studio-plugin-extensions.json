@@ -3,25 +3,26 @@
   "id": "studio-plugin-extensions",
   "owner": "build",
   "changed_paths": [
-    "CMakeLists.txt",
     "apps/editor/core/StudioPlugin.cpp",
     "apps/editor/core/StudioPlugin.h",
-    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-web/package.json",
     "apps/studio-web/src/locale.ts",
+    "apps/studio-web/src/panels/generated/PluginManagerPanel.css",
     "apps/studio-web/src/panels/generated/PluginManagerPanel.tsx",
+    "apps/studio-web/src/panels/pluginCatalog.ts",
     "apps/studio-web/src/types.ts",
-    "docs/agent-handoffs/studio-plugin-extensions-p1.md",
-    "docs/evidence/studio-plugin-extensions-p1-linux.json",
-    "docs/evidence/studio-plugin-extensions-p1-linux.log.txt",
+    "apps/studio-web/tests/pluginCatalog.test.mjs",
+    "apps/studio-web/tests/pluginManager.tsx",
+    "docs/agent-handoffs/studio-plugin-extensions-ui.md",
+    "docs/evidence/studio-plugin-extensions-ui-linux.json",
+    "docs/evidence/studio-plugin-extensions-ui-linux.log.txt",
     "docs/features/studio-plugin-extensions.json",
     "docs/handoff/studio-html5/plugin-extensions.md",
-    "docs/handoff/studio-html5/plugin-windows.md",
-    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "docs/handoff/studio-html5/plugin-manager.md",
     "tests/studio_plugin_manager.py",
-    "tests/studio_plugins/fake_modules.cpp",
     "tests/studio_plugins/loader_test.cpp",
-    "tests/studio_plugins/run_standalone.sh",
-    "tests/studio_plugins/standalone_stubs.cpp",
+    "tools/studio-plugins/catalog.json",
     "tools/studio-plugins/manager.py"
   ],
   "traits": {
@@ -33,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "P0 contribution registry; P1 package format aiverse-studio-plugin-1, enable/disable state, permissions record, trusted-install consent and a generic native loader without plugin ids. P2-P6 pending.",
+      "note": "P0 contribution registry; P1 package format aiverse-studio-plugin-1, enable/disable state, permissions record, trusted-install consent and a generic native loader without plugin ids. P2-P6 pending. Plugin Manager: search, list, plugin page with media/description/version/dependency cards, download progress.",
       "evidence": [
         "apps/studio-web/src/contributions.ts",
         "apps/editor/core/StudioPlugin.cpp",
@@ -169,6 +170,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-extensions-p1-linux.json"
+    "docs/evidence/studio-plugin-extensions-ui-linux.json"
   ]
 }

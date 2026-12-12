@@ -9,6 +9,7 @@ class Workspace;
 using PluginReply = void (*)(void*, int, const char*);
 using PluginRequest = void (*)(const char*, const char*, const char*, void*, PluginReply);
 // Catalog actions: status, refresh, install, update, remove, enable, disable. `id` names a plugin for the last five.
+// `progress` reads the running install's download state ({active, id, phase, received, total}) without the manager.
 Json manageStudioPlugins(const std::string& engineDir, const std::string& action, const std::string& id = {});
 // Windows that installed plugins add to the Window menu:
 // [{panel:"plugin:<id>/<window>", plugin, window, title, titles:{lang:title}, kind:"html"|"extension", ready, reason}].

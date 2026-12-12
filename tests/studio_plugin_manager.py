@@ -79,9 +79,35 @@ with tempfile.TemporaryDirectory() as tmp:
     assert by["vision"]["kind"] == "panel" and by["hospital"]["kind"] == "native" and not by["windows-only"]["available"]
     assert by["vision"]["summary"]["ru"] == "Панель"
 
-    # HTML panel: only the listed files are extracted.
+    # Plugin page data: description and media pass through, only https URLs survive.
+    entries["vision"].update(description={"en": "Long text", "ru": "Длинный текст"}, license="MIT", status="preview",
+                             logo="https://example.org/logo.svg", **{"logo-dark": "http://example.org/dark.svg"},
+                             media=[{"type": "image", "url": "https://example.org/a.png", "caption": {"en": "A"}},
+                                    {"type": "video", "url": "https://example.org/b.mp4", "poster": "javascript:alert(1)"},
+                                    {"type": "image", "url": "file:///etc/passwd"},
+                                    {"type": "image", "url": "https://user:pw@example.org/c.png"},
+                                    {"type": "script", "url": "https://example.org/x.js"}])
+    write_index()
+    vision = {p["id"]: p for p in m.manage("status")["plugins"]}["vision"]
+    assert vision["description"]["ru"] == "Длинный текст" and vision["license"] == "MIT" and vision["status"] == "preview"
+    assert vision["logo"] == "https://example.org/logo.svg" and vision["logoDark"] == ""
+    assert [(x["type"], x["url"], x["poster"]) for x in vision["media"]] == [
+        ("image", "https://example.org/a.png", ""), ("video", "https://example.org/b.mp4", "")], vision["media"]
+
+    # Download progress is reported while installing and cleared afterwards.
+    reports = []
+    original = m.Progress.report
+    m.Progress.report = lambda self, pid, phase, got=0, total=0, force=False: (reports.append((pid, phase, got, total)),
+                                                                           original(self, pid, phase, got, total, force))
     by = {p["id"]: p for p in m.manage("install", "vision")["plugins"]}
-    assert by["vision"]["installed"] == "0.7.38"
+    m.Progress.report = original
+    size = entries["vision"]["builds"][0]["size"]
+    assert reports[0] == ("vision", "download", 0, size), reports
+    assert ("vision", "download", size, size) in reports and reports[-1] == ("vision", "install", size, size), reports
+    assert not (home / ".downloads" / "progress.json").exists()
+
+    # HTML panel: only the listed files are extracted.
+    assert by["vision"]["installed"] == "0.7.38" and by["vision"]["requiredBy"] == []
     assert sorted(f.name for f in (home / "vision").iterdir()) == ["panel.html", "panel.json"]
     fails("install", "vision", text="Already installed")
     fails("install", "windows-only", text="no build")
@@ -95,6 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert os.access(home / "hospital" / "plugin.module", os.X_OK)
     assert not (home / "hospital" / "package.py").exists()
     fails("remove", "medical", text="Remove Hospital first")
+    assert {p["id"]: p for p in m.manage("status")["plugins"]}["medical"]["requiredBy"] == ["hospital"]
 
     # Update: wrong inner version and damaged archives leave the installed version in place.
     fails("update", "vision", text="No newer")

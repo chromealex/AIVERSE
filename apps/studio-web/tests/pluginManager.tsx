@@ -12,12 +12,20 @@ export async function exerciseManager(root: HTMLElement, phase: 'install' | 'upd
     if (!p) throw Error(plugin + ' is not in the catalog');
     return { s, p };
   };
-  const section = () => Array.from(root.querySelectorAll('section')).find(node => node.querySelector('h2,h3')?.textContent === before.p.title);
+  // The plugin page opens from the list; its buttons are matched by their leading words ("Install · 7.6 MB").
+  const section = () => {
+    const page = Array.from(root.querySelectorAll('article')).find(node => node.getAttribute('aria-label') === before.p.title);
+    if (!page) Array.from(root.querySelectorAll<HTMLButtonElement>('.pm-item')).find(b => b.querySelector('.pm-item__title')?.textContent === before.p.title)?.click();
+    return page;
+  };
   const wait = async (name: string, click = true) => {
     for (let i = 0; i < 900; i++) {
       await new Promise(resolve => setTimeout(resolve, 200));
       if (root.querySelector('[role=alert]')) throw Error(root.innerText);
-      const button = Array.from(section()?.querySelectorAll('button') ?? []).find(b => b.innerText.trim() === name && !b.disabled);
+      const button = Array.from(section()?.querySelectorAll('button') ?? []).find(b => {
+        const text = b.innerText.trim();
+        return (text === name || text.startsWith(name + ' ·')) && !b.disabled;
+      });
       if (button) { if (click) button.click(); return; }
     }
     throw Error(name + ' timed out ' + root.innerText);
@@ -26,11 +34,12 @@ export async function exerciseManager(root: HTMLElement, phase: 'install' | 'upd
   if (phase === 'install') {
     if (before.p.installed) throw Error('Expected a clean profile');
     await wait('Install');
+    if (before.p.trust === 'trusted' || before.p.kind === 'native') await wait('Install anyway');
     await wait('Remove', false);
     const after = await status();
     // An HTML window is in the Window menu at once; a native package waits for a restart.
     if (before.p.kind === 'panel' && !after.s.windows.some(w => w.plugin === plugin && w.ready)) throw Error('No window registered');
-    if (before.p.kind === 'native' && !root.innerText.includes('Restart required')) throw Error(root.innerText);
+    if (before.p.kind !== 'panel' && !root.innerText.includes('Restart required')) throw Error(root.innerText);
     return after;
   }
   if (phase === 'update') {

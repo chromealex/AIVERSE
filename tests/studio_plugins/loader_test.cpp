@@ -146,8 +146,18 @@ int main(int argc, char** argv) {
         "entry":{"ui":"main.js"},"contributes":{"windows":[{"id":"main","title":"Late"}]}})", ui);
     AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:late/main", false, "Restart Studio"));
 
+    // Download progress is read from the manager's file without starting it.
+    AIVERSE_TEST_CHECK(!ed::manageStudioPlugins("", "progress").getBool("active"));
+    fs::create_directories(root / ".downloads");
+    std::ofstream(root / ".downloads" / "progress.json") << R"({"id":"outline","phase":"download","received":1048576,"total":4194304,"time":1})";
+    const Json progress = ed::manageStudioPlugins("", "progress");
+    AIVERSE_TEST_CHECK(progress.getBool("active") && progress.getStr("id") == "outline" && progress.getStr("phase") == "download");
+    AIVERSE_TEST_CHECK(progress.getInt("received") == 1048576 && progress.getInt("total") == 4194304);
+    std::ofstream(root / ".downloads" / "progress.json") << R"({"id":"../x","phase":"download"})";
+    AIVERSE_TEST_CHECK(!ed::manageStudioPlugins("", "progress").getBool("active"));
+
     std::error_code ec;
     fs::remove_all(root, ec);
-    std::cout << "PASS studio plugin loader: legacy and studio-plugin-1 packages, dependencies, ranges, state, digests, ops, windows\n";
+    std::cout << "PASS studio plugin loader: legacy and studio-plugin-1 packages, dependencies, ranges, state, digests, ops, windows, progress\n";
     return 0;
 }

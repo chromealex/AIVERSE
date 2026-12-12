@@ -44,6 +44,61 @@
           "release": "https://github.com/chromealex/AIVERSE-SDK-Medical/releases/tag/v1.5.3",
           "url": "https://github.com/chromealex/AIVERSE-SDK-Medical/releases/download/v1.5.3/MedicalSDK-macOS-arm64.zip"
         }
+      ],
+      "description": {
+        "en": "Explore organs in 3D, segment synthetic volumes, compare movements and rehearse a patient interview in AIVERSE Studio.\n\nAnatomy Atlas shows internal organs from BodyParts3D. Medical Viewer segments synthetic volume data. Rehab Lab compares movements, Soft Body Lab shows tissue deformation, Virtual Patient branches an interview and Hospital Lab models patient flow.\n\nFor education and simulation only. Do not use for clinical decisions.",
+        "ru": "Изучайте органы в 3D, сегментируйте синтетические объёмные данные, сравнивайте движения и репетируйте беседу с пациентом в AIVERSE Studio.\n\nАнатомический атлас показывает внутренние органы по данным BodyParts3D. Medical Viewer сегментирует синтетические объёмы. Rehab Lab сравнивает движения, Soft Body Lab показывает деформацию тканей, Virtual Patient ведёт беседу по сценарию, Hospital Lab моделирует поток пациентов.\n\nТолько для обучения и симуляции. Не используйте для клинических решений."
+      },
+      "license": "MIT",
+      "media": [
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Medical/v1.5.3/docs/screenshots/anatomy-atlas.png",
+          "caption": {
+            "en": "Anatomy Atlas · internal organs",
+            "ru": "Анатомический атлас · внутренние органы"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Medical/v1.5.3/docs/screenshots/medical-viewer.png",
+          "caption": {
+            "en": "Medical Viewer · volume segmentation",
+            "ru": "Medical Viewer · сегментация объёма"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Medical/v1.5.3/docs/screenshots/rehab-lab.png",
+          "caption": {
+            "en": "Rehab Lab · movement comparison",
+            "ru": "Rehab Lab · сравнение движений"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Medical/v1.5.3/docs/screenshots/soft-body-lab.png",
+          "caption": {
+            "en": "Soft Body Lab · tissue deformation",
+            "ru": "Soft Body Lab · деформация тканей"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Medical/v1.5.3/docs/screenshots/virtual-patient.png",
+          "caption": {
+            "en": "Virtual Patient · interview branches",
+            "ru": "Virtual Patient · ветки беседы"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Medical/v1.5.3/docs/screenshots/hospital-lab.png",
+          "caption": {
+            "en": "Hospital Lab · patient flow",
+            "ru": "Hospital Lab · поток пациентов"
+          }
+        }
       ]
     },
     {
@@ -90,6 +145,37 @@
           "release": "https://github.com/chromealex/AIVERSE-SDK-Hospital/releases/tag/v0.2.0",
           "url": "https://github.com/chromealex/AIVERSE-SDK-Hospital/releases/download/v0.2.0/HospitalSDK-macOS-arm64.zip"
         }
+      ],
+      "description": {
+        "en": "A hospital digital twin for simulating ward calls, equipment tracking and shift handovers.\n\nThe first scenario, H01: room 204 and the corridor have two virtual gateways. A wristband sends a call and a staff member accepts it with a badge; a tag identifies a wheelchair. A duplicate event leaves a single request open, and after 20 seconds without a reliable signal a location becomes unknown.\n\nPreview. Fictional data only, not a medical device. Requires Medical SDK 1.5.3.",
+        "ru": "Цифровой двойник больницы для моделирования вызовов, перемещения оборудования и передачи смены.\n\nПервый сценарий, H01: в палате 204 и коридоре два виртуальных шлюза. Браслет отправляет вызов, сотрудник принимает его бейджем, метка определяет кресло-каталку. Повторное событие оставляет одну открытую заявку, а через 20 секунд без надёжного сигнала местоположение становится неизвестным.\n\nПредварительная версия. Только вымышленные данные, не медицинское изделие. Нужен Medical SDK 1.5.3."
+      },
+      "license": "MIT",
+      "media": [
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.2.0/docs/screenshots/h01/soft/wide.png",
+          "caption": {
+            "en": "Hospital SDK in Studio · H01 ward",
+            "ru": "Hospital SDK в Studio · отделение H01"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.2.0/docs/screenshots/h01/player.png",
+          "caption": {
+            "en": "The ward in AiverseGame",
+            "ru": "Отделение в AiverseGame"
+          }
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.2.0/docs/screenshots/h01/warddetail.png",
+          "caption": {
+            "en": "Ward detail",
+            "ru": "Детали отделения"
+          }
+        }
       ]
     },
     {
@@ -134,7 +220,11 @@
           "release": "https://github.com/chromealex/AIVERSE-Vision-SDK/releases/tag/v0.7.38",
           "url": "https://github.com/chromealex/AIVERSE-Vision-SDK/releases/download/v0.7.38/Vision-SDK-0.7.38.zip"
         }
-      ]
+      ],
+      "description": {
+        "en": "Warehouse and Media Desk tools for computer vision work inside a sandboxed Studio window.\n\nThe warehouse dashboard forecasts aisle occupancy from a CSV series and lets you trace racks over a paused overhead video. Dataset Manager marks object outlines on local images and saves a portable JSON set. The multi-camera desk combines two synchronized recordings on a common floor plane.\n\nWorks offline; no image is uploaded.",
+        "ru": "Инструменты склада и Media Desk для задач компьютерного зрения в изолированном окне Studio.\n\nПанель склада прогнозирует загрузку проходов по CSV-ряду и позволяет обвести стеллажи по кадру видео сверху. Dataset Manager размечает контуры объектов на локальных изображениях и сохраняет переносимый JSON-набор. Совмещение камер объединяет две синхронные записи на общей плоскости пола.\n\nРаботает без сети, изображения никуда не отправляются."
+      }
     }
   ]
 }
