@@ -17,6 +17,7 @@
 #include "nav_gpu_scheduler_fixture.h"
 #include "nav_gpu_volume_fixture.h"
 #include "nav_gpu_cells_fixture.h"
+#include "nav_gpu_sparse_flow_fixture.h"
 
 namespace aiverse::nav::test {
 inline int run(gfx::Device& d){
@@ -35,6 +36,7 @@ inline int run(gfx::Device& d){
         runScheduler(d);
         runVolume(d);
         runCells(d);
+        runSparseFlow(d);
         return 0;
     }catch(const std::exception& e){
         std::cerr<<"NAV GPU FAIL: "<<e.what()<<'\n';
