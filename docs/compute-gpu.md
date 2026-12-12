@@ -103,3 +103,30 @@ moved out of `GenTerrain.cpp` unchanged so the reference and the twin share one 
 The generator itself keeps running on the CPU at match start: a map is generated once and every peer must get the
 same bits, which the CPU code already guarantees. The twins let tools, previews and large fields use the GPU with the
 same values.
+
+## Offline mesh SDF bake
+
+`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshDistanceGrid` (`engine/bake/MeshDistanceGrid.h`, used by
+the SpectraFX static SDF baker and the `bakeSdf` graph action).
+
+- `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The CPU bake measures distance in double and
+  signs it with the solid-angle winding number. GPUs have no portable double, so the GPU path reuses SPATIUM's float
+  mesh SDF kernel (`engine/spatial/GpuMeshSdf.h`: closest triangle over a `FloatBoxHierarchy`, sign from the closest
+  feature's angle-weighted pseudonormal) instead of adding a second distance kernel.
+- Validation and lattice are shared: `prepareMeshDistanceGrid` (weld, closed and consistently wound edges,
+  degenerate faces, dimension and bounds) is the code the CPU bake runs, so both paths accept the same meshes, report
+  the same errors and use the same origin and spacing. The CPU bake's results are unchanged by the split (checked
+  sample for sample, including errors and work statistics).
+- Check: every sample within 2e-6 of the lattice extent of the CPU value (cube, nested reversed shell, 64 cubes,
+  torus, transformed welded sphere and torus up to 64^3). Measured on lavapipe and llvmpipe: at most 2.9e-7 of the
+  extent. Sign differences occur only where both values are within that bound of zero.
+- Flow: `prepare` (CPU) -> `upload` -> `encode` in a frame -> read `values` -> `finish` (surface epsilon and distance
+  checks as on the CPU). The CPU work budget does not apply on the GPU.
+
+## Planar Voronoi and Delaunay
+
+`libraries/include/aiverselib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
+`GPU-TWIN: exempt`. It is a double-precision API with no engine callers, and GPUs have no portable double.
+For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
+`JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
+results, so it was not done.
