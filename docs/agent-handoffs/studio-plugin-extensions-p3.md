@@ -1,7 +1,7 @@
 # studio-plugin-extensions — P3 sandboxed plugins
 
 Branch: claude/project-thread-yjy40b
-Tested SHA: pending
+Tested SHA: cb309642838a921d4d21401c08d1fa4e81be74da
 
 ## What changed
 - apps/editor/core/StudioPlugin.cpp/.h: the runtime list now includes sandboxed UI plugins with `trust` and the
