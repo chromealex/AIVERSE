@@ -78,12 +78,16 @@ class CarryOverTests(unittest.TestCase):
         self.patch(pid,"accepted")
         for bad in ([entry("native/pulse/pulse.twin.lua")],
                     [entry("native/pulse/pulse.twin.lua"),entry("native/other/Other.cpp")],
-                    [entry("native/pulse.twin.lua"),entry("native/Pulse.cpp")],
+                    [entry("native/pulse.twin.lua"),entry("native/sub/Pulse.cpp")],
                     [entry("scripts/pulse.twin.lua"),entry("native/pulse/Pulse.cpp")]):
             with self.assertRaises(BridgeError,msg=str(bad)):
                 self.store.record_project_patch(self.agent,pid,bad,DIFF)
         ok=[entry("native/pulse/Pulse.cpp"),entry("native/pulse/pulse.twin.lua")]
         self.assertEqual(self.store.record_project_patch(self.agent,pid,ok,DIFF)["status"],"proposed")
+        pid2="9"*32
+        self.patch(pid2,"accepted")
+        root=[entry("native/Income.cpp"),entry("native/income.twin.lua")]   # single module at the native/ root
+        self.assertEqual(self.store.record_project_patch(self.agent,pid2,root,DIFF)["status"],"proposed")
 
     def test_lua_policy_twin_note(self):
         root=pathlib.Path(self.tmp.name)/"twins"

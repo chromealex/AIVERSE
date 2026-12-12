@@ -38,10 +38,14 @@ class BridgeError(ValueError):
 def twin_with_cpp(path, files):
     """LivePatch Stage 39: a module's Lua twin may be carried over only together with that module's C++ change."""
     parts = path.split("/")
-    if len(parts) < 3 or parts[0] != "native" or not parts[-1].endswith(".twin.lua"):
+    if len(parts) < 2 or parts[0] != "native" or not parts[-1].endswith(".twin.lua"):
         return False
     folder = "/".join(parts[:-1]) + "/"
-    return any(isinstance(g, dict) and isinstance(g.get("path"), str) and g["path"].startswith(folder)
+
+    def same_module(other):
+        # a twin at the native/ root belongs to the C++ at that root; a module folder covers its subfolders
+        return other.startswith(folder) and (len(parts) > 2 or "/" not in other[len(folder):])
+    return any(isinstance(g, dict) and isinstance(g.get("path"), str) and same_module(g["path"])
                and g["path"].endswith((".cpp", ".cc", ".h", ".hpp")) for g in files)
 
 

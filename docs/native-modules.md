@@ -99,7 +99,10 @@ through the LivePatch Logic target `lua:<id>` at a paused tick; `static` switche
 fields, inspection and presentation stay C++. Keep the twin equal to the C++: the parity check runs both from one seed
 and compares `Simulation::stateChecksum()` every tick (example and harness: `tests/livepatch/lua_twin.cpp`,
 `tests/livepatch/twins/pulse.twin.lua`). A logic edit changes both files in the same project patch. Contract, hook
-signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39.
+signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39. Check a whole project
+with `aiverse_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
+equal on every tick). `tools/agent_bridge/native_module.py new` writes the twin next to each generated module;
+`examples/native/income/income.twin.lua` is the twin of the income example.
 
 ```lua
 -- native/pulse/pulse.twin.lua: same logic as PulseModule::tick

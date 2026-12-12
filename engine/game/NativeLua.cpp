@@ -89,6 +89,26 @@ int arraysNewIndex(lua_State* L, Vm& vm) {
     st->arrays[key] = std::move(values);
     return 0;
 }
+// twin.resource_name(i) / twin.type_name(i): names for the rules indices C++ modules keep in NativeState (the game
+// table takes names). nil for an index out of range. Pure queries.
+int twinResourceName(lua_State* L, Vm& vm) {
+    int64_t i;
+    if (!argInt(L, vm, 1, i, "twin.resource_name")) return -1;
+    if (!vm.module) return fail(vm, "twin.resource_name: only inside a hook");
+    const auto& list = vm.module->rules().resources;
+    if (i < 0 || i >= int64_t(list.size())) lua_pushnil(L);
+    else lua_pushlstring(L, list[std::size_t(i)].id.data(), list[std::size_t(i)].id.size());
+    return 1;
+}
+int twinTypeName(lua_State* L, Vm& vm) {
+    int64_t i;
+    if (!argInt(L, vm, 1, i, "twin.type_name")) return -1;
+    if (!vm.module) return fail(vm, "twin.type_name: only inside a hook");
+    const auto& list = vm.module->rules().types;
+    if (i < 0 || i >= int64_t(list.size())) lua_pushnil(L);
+    else lua_pushlstring(L, list[std::size_t(i)].id.data(), list[std::size_t(i)].id.size());
+    return 1;
+}
 int frozenGlobal(lua_State* L, Vm& vm) {
     const char* name = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "?";
     return fail(vm, std::string("global '") + name + "': a Lua twin keeps no state of its own, store it in s.v / s.a");
@@ -164,6 +184,10 @@ public:
         lua_newuserdatauv(L, 1, 0); luaL_setmetatable(L, kArraysMeta); lua_setfield(L, -2, "a");
         lua_pushlstring(L, id_.data(), id_.size()); lua_setfield(L, -2, "id");
         stateRef_ = luaL_ref(L, LUA_REGISTRYINDEX);
+        static const luaL_Reg twinApi[] = {{"resource_name", bindQ<twinResourceName>}, {"type_name", bindQ<twinTypeName>},
+                                           {nullptr, nullptr}};
+        luaL_newlib(L, twinApi);
+        lua_setglobal(L, "twin");
 
         std::string error;
         if (!loadChunk(vm_, id_ + ".twin.lua", source, error)) return fail(error);

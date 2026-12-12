@@ -7,7 +7,10 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
 #include "engine/data/JsonCompose.h"
+#include "engine/livepatch/LuaTwinParity.h"
+#include <filesystem>
 #include <fstream>
+#include <unistd.h>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -76,6 +79,30 @@ int main() {
                                    std::to_string(firstDivergence) + ")");
     check(pulse(*lua) == pulse(*cpp) && pulse(*cpp) > 0, "pulse counted by both");
     check(native(*lua).luaTwinErrors("pulse") == 0, "no twin runtime errors");
+
+    // 1b. The shared parity runner (aiverse_headless --lua-twin-parity) on the same module, and its divergence report.
+    {
+        const auto make1 = [&] { return make(v1); };
+        const auto r = livepatch::runLuaTwinParity(make1, {{"pulse", twin}}, 300);
+        check(r.ok() && r.ticks == 300 && r.twinned == std::vector<std::string>{"pulse"} && r.missing.empty(),
+              "runner: twin in parity for 300 ticks " + r.toJson().dump(-1));
+        const auto none = livepatch::runLuaTwinParity(make1, {}, 10);
+        check(none.ok() && none.missing == std::vector<std::string>{"pulse"}, "runner: module without a twin is listed");
+        const auto bad = livepatch::runLuaTwinParity(make1, {{"pulse", twinV2}}, 300);
+        check(!bad.ok() && bad.firstDivergence == 1 && !bad.differences.empty() && bad.differences[0].key == "pulse",
+              "runner: a twin that differs from C++ reports the first divergence and the key " + bad.toJson().dump(-1));
+        const auto refusedRun = livepatch::runLuaTwinParity(make1, {{"pulse", "function tick(s) x = 1.5 end"}}, 10);
+        check(!refusedRun.ok() && refusedRun.refused.size() == 1, "runner: refused twin reported");
+        const auto erroring = livepatch::runLuaTwinParity(make1, {{"pulse", "function tick(s) error('x') end"}}, 10);
+        check(!erroring.ok() && erroring.errors.count("pulse"), "runner: twin runtime errors fail the parity");
+        const auto dir = std::filesystem::temp_directory_path() / ("aiverse_lua_twin_" + std::to_string(::getpid()));
+        std::filesystem::create_directories(dir / "native" / "pulse");
+        std::ofstream(dir / "native" / "pulse" / "pulse.twin.lua", std::ios::binary) << twin;
+        std::ofstream(dir / "native" / "pulse" / "notes.lua") << "-- not a twin";
+        const auto found = livepatch::findLuaTwins(dir.string(), {"pulse", "other"});
+        std::filesystem::remove_all(dir);
+        check(found.size() == 1 && found.count("pulse") && found.at("pulse") == twin, "findLuaTwins: native/**/<id>.twin.lua");
+    }
 
     // 2. The edited twin equals the rebuilt C++ (v2: twice the amount) from the same tick.
     auto rebuilt = make(v2);

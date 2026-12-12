@@ -8,7 +8,7 @@ simulation scripts) - always a violation. "viewScripts" are presentation Lua
 under ui/ are UI logic and allowed. Any other .lua file not referenced by UI is
 reported as unclassified.
 
-Lua twins (LivePatch Stage 39, docs/native-modules.md "Lua twins"): native/<module>/<id>.twin.lua is the
+Lua twins (LivePatch Stage 39, docs/native-modules.md "Lua twins"): native/[<module>/]<id>.twin.lua is the
 Debug-only Lua duplicate of a C++ module, checked against it by the parity test and sent as a lua:<id> preview on
 devices that cannot load code. It is allowed (reported as a "twin" note) as long as no rules/map "scripts" list
 loads it; C++ stays the source of truth.
@@ -52,7 +52,7 @@ def is_ui_lua(path):
 
 def is_twin_lua(path):
     p = PurePosixPath(path)
-    return p.name.endswith(".twin.lua") and len(p.parts) >= 3 and p.parts[0] == "native"
+    return p.name.endswith(".twin.lua") and len(p.parts) >= 2 and p.parts[0] == "native"
 
 
 def _script_lists(doc):

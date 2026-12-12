@@ -18,7 +18,13 @@
     "docs/native-modules.md",
     "aiverse-lua-gameplay",
     "skills/core/aiverse-hot-reload/SKILL.md",
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "engine/livepatch/LuaTwinParity.h",
+    "apps/headless/main.cpp",
+    "tools/agent_bridge/native_module.py",
+    "tests/agent_bridge/test_native_module.py",
+    "examples/native/income/income.twin.lua",
+    "docs/devlog/systems.json"
   ],
   "traits": {
     "editable": true,
@@ -104,20 +110,24 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Project-wide parity runner in aiverse_headless is Stage 2.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse_headless --lua-twin-parity: skirmish + income twin equal for 6000 ticks (seeds 1, 3, 7) on Linux Debug; a wrong twin diverges at tick 1.",
+      "evidence": [
+        "apps/headless/main.cpp",
+        "engine/livepatch/LuaTwinParity.h"
+      ]
     },
     "examples": {
       "status": "pass",
       "note": "tests/livepatch/twins/pulse.twin.lua and docs/native-modules.md example.",
       "evidence": [
-        "tests/livepatch/twins/pulse.twin.lua"
+        "tests/livepatch/twins/pulse.twin.lua",
+        "examples/native/income/income.twin.lua"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Run on Linux Debug clang (not a recorded report): livepatch_lua_twin, livepatch_native, livepatch_relaunch, livepatch_logic ok; tests/agent_bridge 42 passed. Mac quick gate and recorded report pending.",
+      "note": "Run on Linux Debug clang (not a recorded report): livepatch_lua_twin (incl. the parity runner), livepatch_native, livepatch_relaunch, livepatch_logic ok; tests/agent_bridge 43 passed; headless --lua-twin-parity on skirmish+income ok. Mac quick gate and recorded report pending.",
       "evidence": [
         "tests/livepatch/lua_twin.cpp"
       ]

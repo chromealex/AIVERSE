@@ -21,7 +21,8 @@
 // Entities are packed integers (as in the `game` table), Fixed values are fx, cmd is a table
 // {type, player, param, flags, tick, seq, target, x, y, z, units = {...}, args = {...}}.
 // State: s.v[key] is NativeState::values (integers; Fixed values are stored raw: fx.rawof / fx.raw), s.a[key] is
-// a copy of NativeState::arrays[key] (assign a whole table back to change it); nil erases.
+// a copy of NativeState::arrays[key] (assign a whole table back to change it); nil erases. twin.resource_name(i) and
+// twin.type_name(i) turn the rules indices modules keep in state into the names the game table takes.
 // The twin keeps no state of its own: globals are frozen after the file runs, and module state lives in `s`.
 // A runtime error in a hook is logged once per message, counted, and the hook does nothing for that call
 // (deterministic: the same error happens on every machine).
