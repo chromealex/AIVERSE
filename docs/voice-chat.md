@@ -1,6 +1,6 @@
 # Voice chat in multiplayer (VOICE, 4.2.0)
 
-Status: **in progress — V1 (codec, DSP, jitter buffer) and V2 (datagrams, relay, server) on the branch**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
+Status: **in progress — V1 (codec, DSP, jitter buffer), V2 (datagrams, relay, server) and V3 (capture, playback, InputFlow) on the branch**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
 roadmap item `network/voice-chat`.
 
 Players talk to their team, to everyone or to whoever stands nearby. The voice of a nearby player comes from their
@@ -66,6 +66,34 @@ mic ─► capture (miniaudio / AudioWorklet) ─► DSP: high-pass ─► AGC �
   go through the existing moderation path.
 * **Privacy.** Microphone opens only when voice is enabled and the player agreed; mobile permission strings come from
   `game.json`; no server-side recording; voice data never written to replays.
+
+## Using it (native API)
+
+Targets: `AIVERSE::voice` (codec, DSP, jitter buffer), `AIVERSE::voice_chat` (client session with microphone and the
+engine mixer), `aiverse_voice_relay` (routing only; the match server links it).
+
+```cpp
+#include "engine/voice/VoiceChat.h"
+#include "engine/voice/VoiceChatInput.h"
+#include "engine/voice/VoiceNetLink.h"      // VoiceLink over net::NetClient
+
+// Server: ServerConfig::voice = true (or "voice": {"enabled": true, "proximityRadius": 30} in the server config).
+voice::VoiceChat chat(&audio, voice::voiceLinkFor(netClient), settings, netClient.clientId());
+chat.loadSettings(savedText);                 // mode, channel, device, volumes, mutes
+chat.startCapture();                          // only after the player agreed; false + captureError() otherwise
+voice::installVoiceChatInput(flow); voice::activateVoiceChatInput(flow);
+voice::VoiceChatInput voiceInput;
+// every frame
+auto events = flow.update(dt);
+voiceInput.apply(flow, events, chat);         // Voice.PushToTalk / Voice.ToggleMute / Voice.CycleChannel
+chat.setListenerPose(me.x, me.y, me.z);       // proximity channel: the relay picks listeners by distance
+chat.setSpeakerPosition(clientIdOf(entity), pos.x, pos.y, pos.z);   // 3D voice from that character
+chat.update(dt, net::nowMs());
+for (auto& s : chat.speakers()) ui.setSpeaking(s.id, s.speaking);
+```
+
+`AudioEngine::playFeed` (engine/audio/AudioFeed.h `PcmFeed`) is the general live-stream voice the session uses;
+`AudioCapture` is the microphone (miniaudio capture on every backend, `openSource()` + `push()` for tests).
 
 ## GPU twins
 

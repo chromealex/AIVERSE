@@ -1151,3 +1151,15 @@ Checks (Linux): `library_enhanced_input`, `library_enhanced_input_adapter`, `lib
 name case) and `library_enhanced_rts_input` PASS. NOT RUN: client / editor / Studio builds, Mac quick gate.
 
 Next: none for this rename; rename `tests/libraries/enhanced_rts_input_tests.cpp` with the remaining test names.
+
+## Stage 69 — voice chat actions (consumer, 2026-12-12)
+
+Status: implemented on `claude/project-thread-lou7fx` (PR #500, feature `voice-chat`). InputFlow core unchanged.
+`engine/voice/VoiceChatInput.h` defines `Voice.PushToTalk` (Boolean, held; V + gamepad D-pad down, `consume = false`),
+`Voice.ToggleMute` and `Voice.CycleChannel` (Pressed; F7 / F8) in the owner-scoped context `VoiceChat`
+(`installVoiceChatInput`, `activateVoiceChatInput`), and `VoiceChatInput::apply(flow, events, chat)` maps action state
+to `voice::VoiceChat`. No raw device reads: push-to-talk is the action's `active` state, so `cancelAll()` on focus loss
+releases it (the transmitter then sends its end-of-talk packet). Regression: CTest `voice_chat`
+(`tests/voice/voice_chat_test.cpp`, `testInputFlowPushToTalk`: keyboard and gamepad bindings, focus-loss cancel,
+mute toggle, channel cycle) — PASS on Linux; see `docs/agent-handoffs/voice-chat-v3.md`.
+Next: Studio/settings rebinding UI for the `VoiceChat` context in V7.

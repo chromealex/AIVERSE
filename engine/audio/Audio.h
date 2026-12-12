@@ -35,6 +35,8 @@ class Json;
 
 namespace aiverse::audio {
 
+class PcmFeed;   // AudioFeed.h
+
 enum class Bus : uint8_t { Sfx, Ui, Voice, Music, Ambient, Count };
 const char* busName(Bus b);
 bool busFromName(std::string_view name, Bus& out);
@@ -206,6 +208,11 @@ public:
     // ---- playback
     VoiceId play(SoundId id, const PlayParams& p = {});
     VoiceId play(std::string_view name, const PlayParams& p = {}) { return play(find(name), p); }
+    // Live stream (voice chat speakers, generated audio): plays `feed` (AudioFeed.h) until stop(); silence while it
+    // is empty. Positional when p.positional, with `distance` or the bank's spatial defaults. Feeds are never
+    // limited by sound/group limits; priority decides who yields when every voice is busy. duckMusic as SoundDef.
+    VoiceId playFeed(std::shared_ptr<PcmFeed> feed, Bus bus, const PlayParams& p = {}, const DistanceDef* distance = nullptr,
+                     int priority = 100, float duckMusic = 0);
     void stop(VoiceId v, float fadeSeconds = 0.05f);
     // busMask: bit (1 << Bus) of the buses whose voices stop (default every bus)
     void stopAll(float fadeSeconds = 0.1f, uint32_t busMask = ~0u);
