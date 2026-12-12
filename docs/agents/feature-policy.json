@@ -2586,6 +2586,14 @@
       },
       "api_paths": []
     },
+    "agent-onboarding-discovery": {
+      "requires": [],
+      "roadmap": {
+        "system": "agents",
+        "id": "agent-onboarding-discovery"
+      },
+      "api_paths": []
+    },
     "web-walk-iteration": {
       "requires": [],
       "roadmap": {
@@ -2594,11 +2602,11 @@
       },
       "api_paths": []
     },
-    "agent-onboarding-discovery": {
+    "renderbench-scene-check": {
       "requires": [],
       "roadmap": {
-        "system": "agents",
-        "id": "agent-onboarding-discovery"
+        "system": "build",
+        "id": "renderbench-scene-check"
       },
       "api_paths": []
     }

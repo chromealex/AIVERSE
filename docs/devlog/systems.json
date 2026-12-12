@@ -5053,8 +5053,8 @@
           "target": "4.1.0",
           "title": "Агенты из других проектов находят правила и готовые фичи",
           "titleEn": "Agents from other projects find the rules and ready features",
-          "text": "Страница docs/agents/using-aiverse.md и шаблон AGENTS.md для проекта, проверка consumer_check.py; глоссарий намерений (тени под предметами, затенение углов, мокрый пол, золотой час, HDR в браузере...) в поиске скиллов, catalog.py intent и MCP skill_intent / skill_search / skill_read; сравнение теней, контактных теней и AO с таблицей WebGL2 в скилле PRISMA; гайд по стенам вблизи (#443, #479, #482, #483).",
-          "textEn": "docs/agents/using-aiverse.md and a project AGENTS.md template, consumer_check.py; an intent glossary (contact shadows, darken corners, wet floor, golden hour, HDR in browser...) in skill search, catalog.py intent and MCP skill_intent / skill_search / skill_read; sun shadows vs contact shadows vs AO with a WebGL2 table in the PRISMA skill; a close-up wall guide (#443, #479, #482, #483)."
+          "text": "Страница docs/agents/using-aiverse.md и шаблон правил для проекта, проверка consumer_check.py; глоссарий намерений (тени под предметами, затенение углов, мокрый пол, золотой час, HDR в браузере...) в поиске скиллов, catalog.py intent и MCP skill_intent / skill_search / skill_read; сравнение теней, контактных теней и AO с таблицей WebGL2 в скилле PRISMA; гайд по стенам вблизи (#443, #479, #482, #483).",
+          "textEn": "docs/agents/using-aiverse.md and a project rules template, consumer_check.py; an intent glossary (contact shadows, darken corners, wet floor, golden hour, HDR in browser...) in skill search, catalog.py intent and MCP skill_intent / skill_search / skill_read; sun shadows vs contact shadows vs AO with a WebGL2 table in the PRISMA skill; a close-up wall guide (#443, #479, #482, #483)."
         }
       ]
     },
@@ -6142,6 +6142,16 @@
           "titleEn": "Web walk iteration: URL parameters, stills, warnings",
           "text": "Одна версия Emscripten с ранней проверкой, контент сцены как зависимость линковки, URL-параметры start/tier/profile/capture, ключи walk.graphicsTier, webProfile и autoExposureEnabled, предупреждения о проигнорированных настройках рецепта и снимок с фиксированной точки.",
           "textEn": "One Emscripten version checked at configure time, scene content as a link dependency, start/tier/profile/capture URL parameters, walk.graphicsTier, webProfile and autoExposureEnabled recipe keys, warnings for ignored recipe settings and fixed-view stills."
+        },
+        {
+          "id": "renderbench-scene-check",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Справочник scene.json и офлайн-проверка рецепта",
+          "titleEn": "scene.json reference and offline recipe check",
+          "text": "aiverse_scene_check сообщает все ошибки рецепта renderbench за один проход теми же диапазонами, что и движок (PRISMA, physicalSky и interiorVolumes проверяют их собственные парсеры), подсказывает опечатки в ключах; справочник ключей генерируется из той же таблицы, renderbench печатает тот же список при загрузке.",
+          "textEn": "aiverse_scene_check reports every renderbench recipe problem in one pass with the engine's own ranges (PRISMA, physicalSky and interiorVolumes use their own parsers) and suggests the intended key for typos; the key reference is generated from the same table, and renderbench prints the same list at load."
         }
       ]
     },
