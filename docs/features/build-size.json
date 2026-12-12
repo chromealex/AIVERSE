@@ -15,6 +15,7 @@
     "apps/studio-web/tests/buildSize.test.mjs",
     "docs/agent-handoffs/build-size-stage1.md",
     "docs/agent-handoffs/build-size-stage2.md",
+    "docs/agent-handoffs/build-size-stage3.md",
     "docs/build-size.md",
     "docs/devlog/systems.json",
     "engine/fx/FxDisplayShaders.h",
@@ -91,7 +92,8 @@
       "note": "Stage 1: CMake AIVERSE_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the AIVERSE_PROTECT_STRIP visibility+strip block; AIVERSE_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; aiversebuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block. Stage 2: new projects get packaging.engineModules [\"auto\"]; size report hint when engineModules is missing; Studio Size card.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md",
-        "docs/agent-handoffs/build-size-stage2.md"
+        "docs/agent-handoffs/build-size-stage2.md",
+        "docs/agent-handoffs/build-size-stage3.md"
       ]
     },
     "architecture": {
@@ -148,9 +150,12 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Runtime speed is unchanged by design (same -O level; sections, symbols and unused text only). Not profiled on devices.",
-      "evidence": []
+      "status": "pass",
+      "note": "Same optimisation level; Linux size-optimised auto client runs a match under Xvfb (llvmpipe). Device frame times not measured.",
+      "evidence": [
+        "docs/agent-handoffs/build-size-stage3.md",
+        "docs/evidence/build-size/linux-auto-size-match.png"
+      ]
     },
     "platforms": {
       "status": "not_run",
