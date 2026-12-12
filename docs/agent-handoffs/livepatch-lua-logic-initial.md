@@ -41,3 +41,17 @@ Stage commit: 74a858b1c2b56448bd044fe2765bdfadbc526176.
 - NOT RUN: Mac quick gate, CI job per project, device.
 - Next: Stage 3 — MARKUP "Edit logic in Lua" entry point and agent task text with twin sources; Linux E2E with
   run_bridge.py and e2e_agent.py --kind Logic --target lua:<id>; then Android (Galaxy A05s) through the Mac job.
+
+## Stage 3 handoff (MARKUP and end-to-end check)
+
+Stage commit: 77cb153f1bde39dc84e22f20f0fac7149411c143.
+- MarkupDebugHost task text + Authority::logicContext; GameClient::livePatchLogicContext; lua: proposal label.
+- Build: AiverseGame Debug (Linux, clang, Ninja) with AIVERSE_BRIDGE_ORIGIN/BUILD/PROJECT, AIVERSE_CONTENT_DIR = a
+  skirmish copy with native income + twin, no AIVERSE_NATIVE_HOT_RELOAD. The game process must run without the
+  container's HTTPS proxy variables or the bridge is unreachable.
+- E2E (real run): [markup-e2e] steps 1-12 passed (pair, mark, send, proposal Logic / lua:income, preview verified,
+  accept, receipt recorded, resume); e2e_agent --target-from-task lua:income found the target in the task text;
+  receipt status accepted. After Resume gold 6160 -> 8210 in 41 game seconds (x10 income).
+- NOT RUN: Mac quick gate, Android/iOS device, CI job per project.
+- Next: Mac quick gate on the merged tree; Android A05s run through the Mac job with the same e2e_agent command;
+  CI job building a project with modules and running aiverse_headless --lua-twin-parity --require-twins.
