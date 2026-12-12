@@ -1193,3 +1193,12 @@ A graph of functional fire plus a gas smoke branch validated as `hybrid: true` b
 ## Error surface 2026-12-05 — SpectraFX runtime errors are never silent in Studio
 
 After the hybrid Metal fix, every Scene SpectraFX failure is attributed and shown. `SceneVolumeWorld::effectErrors()` keeps the latest admission, tick or HDR draw failure per authored effect (the functional batch uses `(functional batch)`); a successful draw clears it. `GpuVolumeRenderer` now reports `Volume render pipeline unavailable (<variant>): <backend compiler message>` instead of a generic admission failure. `StudioSpectraSources::status()` merges definition/parameter errors with those; the Studio host passes it with each Scene frame to `StudioSpectraErrorReport` (`apps/studio-native/StudioSpectraErrorReport.h`), which writes one Console line per new/changed/recovered error (source `spectrafx`), adds a read-only "Runtime error" field to the VFX Renderer inspector and annotates every `fx_graph_*` result (`sceneErrors`, `sceneError`, `effectSceneError`) on both the Studio UI and agent-link routes. Tests: `studio_spectra_error_report` (CPU) and `spectrafx_metal_scene_effect_errors` (Metal).
+
+## Compute GPU twins stage 5 (2026-12-12) — GPU path of the static SDF bake
+
+`engine/bake/GpuMeshDistanceGrid.h` bakes the same lattice as `bakeMeshDistanceGrid` on Vulkan, GLES 3.1 and Metal by
+reusing SPATIUM's `GpuMeshSdf` kernel. `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`: the CPU
+bake is double precision with solid-angle winding, the GPU is float with pseudonormal sign, so the check is a
+tolerance (2e-6 of the lattice extent; measured <= 2.9e-7). Validation and lattice moved into
+`prepareMeshDistanceGrid`, shared by both paths; CPU results, errors and work statistics are unchanged. The editor
+bake still calls the CPU path. Details: docs/compute-gpu.md "Offline mesh SDF bake"; tests `compute_gpu_*`.

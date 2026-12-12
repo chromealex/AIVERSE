@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "third_party/monocypher/monocypher.h"
 #include "third_party/zstd/zstd.h"
 
 namespace aiverse::pack {
@@ -199,7 +200,20 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     }
     p->contentHash_ = rd64(h + 48);
     p->flags_ = flags;
-    if (key) { p->key_ = *key; p->hasKey_ = true; }
+    if (flags & kFlagEncrypted) {
+        crypto_blake2b_ctx ctx;
+        crypto_blake2b_init(&ctx, 32);
+        static const char kDomain[] = "aiverse-protect-toc-v1";
+        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(kDomain), sizeof kDomain - 1);
+        crypto_blake2b_update(&ctx, h, kHeaderSize);
+        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(p->toc_.data()), p->toc_.size());
+        crypto_blake2b_final(&ctx, p->tocDigest_.data());
+    }
+    if (key) {
+        p->keyMask_ = randomKey();
+        for (size_t i = 0; i < p->key_.size(); ++i) p->key_[i] = uint8_t((*key)[i] ^ p->keyMask_[i]);
+        p->hasKey_ = true;
+    }
     p->src_ = std::move(src);
     return p;
 }
@@ -246,12 +260,15 @@ bool Pack::read(const Entry& e, std::string& out, bool verify) {
         if (!src) return failRead("not downloaded yet (pack chunk)");
     }
     std::string data(size_t(e.rawSize), '\0');
+    // Plaintext window: the decrypted intermediate is wiped when this read ends, and so is `data` unless it was
+    // handed to the caller.
+    std::string plain;
+    struct Wipe { std::string& a; std::string& b; ~Wipe() { wipeString(a); wipeString(b); } } wipe{plain, data};
     const uint8_t* m = src->mapped();
     const bool enc = (flags_ & kFlagEncrypted) != 0;
     if (enc && !hasKey_) return failRead("encrypted pack opened without a key");
     // When encrypted, the on-disk storedSize bytes are the sealed payload. Decrypt them into
     // `plain` first; the codec then applies to the decrypted inner bytes.
-    std::string plain;
     const void* inner = nullptr;
     size_t innerLen = 0;
     if (enc) {
@@ -259,7 +276,11 @@ bool Pack::read(const Entry& e, std::string& out, bool verify) {
         if (m) std::memcpy(sealed.data(), m + e.offset, sealed.size());
         else if (!src->read(e.offset, sealed.data(), sealed.size())) return failRead("read error");
         auto nonce = deriveNonce(contentHash_, e.chunk, e.offset);
-        if (!openBytes(key_, nonce, sealed, plain)) return failRead("cannot decrypt (wrong key or corrupt data)");
+        Key k;
+        for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(key_[i] ^ keyMask_[i]);
+        const bool opened = openBytes(k, nonce, sealed, plain);
+        wipeBytes(k.data(), k.size());
+        if (!opened) return failRead("cannot decrypt (wrong key or corrupt data)");
         inner = plain.data();
         innerLen = plain.size();
     }
@@ -285,7 +306,7 @@ bool Pack::read(const Entry& e, std::string& out, bool verify) {
         if (staging_.capacity() > (size_t(4) << 20)) std::string().swap(staging_); // don't pin big buffers
         if (ZSTD_isError(r) || r != e.rawSize) return failRead("corrupt data (decompression failed)");
     }
-    if (verify && hashBytes(data.data(), data.size()) != e.hash) return failRead("corrupt data (hash mismatch)");
+    if ((verify || verifyAll_) && hashBytes(data.data(), data.size()) != e.hash) return failRead("corrupt data (hash mismatch)");
     out = std::move(data);
     return true;
 }

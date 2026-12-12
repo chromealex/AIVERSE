@@ -1,6 +1,7 @@
 #include "engine/render/StaticImpostorLod.h"
 #include "engine/render/WindRigModel.h"
 #include "ModelTextureCache.h"
+#include "engine/pack/ProtectedKey.h"
 #include "ModelVertexPlanes.h"
 #include "AlphaCoverageMips.h"
 #include <filesystem>
@@ -1004,6 +1005,8 @@ void ModelTextureCache::upload(gfx::Device& dev, Image& image) {
                 gpu_.erase(it);
                 return;
             }
+            // Protected build: zero the cache owner's plaintext copy before freeing it.
+            if (!it->second.rgba.empty() && pack::isProtectedBuild()) pack::wipeBytes(it->second.rgba.data(), it->second.rgba.size());
             it->second.rgba.clear();
             it->second.sharedRgba.reset();
             it->second.sharedRadiance16f.reset();
@@ -1407,6 +1410,9 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
         if (!keepCpu && !pickAlpha[imageIndex]) {
             // Release CPU pixels only after successful upload. swap cannot
             // throw like shrink_to_fit, keeping rollback deterministic.
+            // Protected build (docs/protected-build.md): zero the decoded pixels first, so the
+            // freed heap block holds no plaintext copy of encrypted content.
+            if (!img.rgba.empty() && pack::isProtectedBuild()) pack::wipeBytes(img.rgba.data(), img.rgba.size());
             std::vector<uint8_t>{}.swap(img.rgba);
             img.compressed.reset();
             img.sharedRgba.reset();

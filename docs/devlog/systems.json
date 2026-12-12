@@ -2953,11 +2953,11 @@
         {
           "id": "spatium-adaptive-queries",
           "status": "done",
-          "date": "2026-12-10",
+          "date": "2026-12-12",
           "title": "SPATIUM: новые пространственные алгоритмы",
           "titleEn": "SPATIUM: new spatial algorithms",
-          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы; затем kNN, заметание формой, GJK/EPA, растеризатор окклюдеров, порталы, каскадные тени, SDF из меша, SVO, BVH над SDF, повороты BVH, выпуклая оболочка и декомпозиция, Делоне и Вороной; затем R-tree, многоуровневая хэш-сетка и непрерывные столкновения (CCD) на GPU — у каждого есть двойник на GPU. GPU-запросы оставляют результаты в видеопамяти. Совпадение с CPU-эталоном проверено на Linux, Vulkan, OpenGL ES, Metal и Android; для стадии 47 Metal и Android впереди.",
-          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres; then kNN, shape casts, GJK/EPA, an occluder rasterizer, portals, cascaded shadow culling, mesh SDFs, an SVO, a BVH over SDFs, BVH rotations, convex hulls and decomposition, Delaunay and Voronoi; then an R-tree, the multi-level hash grid and continuous collision (CCD) on the GPU, each with a GPU twin. GPU queries keep their results in video memory. Parity with the CPU reference is verified on Linux, Vulkan, OpenGL ES, Metal and Android; Metal and Android checks for stage 47 are still ahead."
+          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы; затем kNN, заметание формой, GJK/EPA, растеризатор окклюдеров, порталы, каскадные тени, SDF из меша, SVO, BVH над SDF, повороты BVH, выпуклая оболочка и декомпозиция, Делоне и Вороной; затем R-tree, многоуровневая хэш-сетка и непрерывные столкновения (CCD) на GPU; затем общая математика кубосферы, поиск точек на сфере (шапка и k ближайших) и общий интерфейс сеток на сфере с геодезической сеткой — у каждого есть двойник на GPU. GPU-запросы оставляют результаты в видеопамяти. Совпадение с CPU-эталоном проверено на Linux, Vulkan, OpenGL ES, Metal и Android; для стадий 47–49 Metal и Android впереди.",
+          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres; then kNN, shape casts, GJK/EPA, an occluder rasterizer, portals, cascaded shadow culling, mesh SDFs, an SVO, a BVH over SDFs, BVH rotations, convex hulls and decomposition, Delaunay and Voronoi; then an R-tree, the multi-level hash grid and continuous collision (CCD) on the GPU; then shared cube-sphere maths, point search on a sphere (caps and k nearest) and a common sphere grid interface with a geodesic grid, each with a GPU twin. GPU queries keep their results in video memory. Parity with the CPU reference is verified on Linux, Vulkan, OpenGL ES, Metal and Android; Metal and Android checks for stages 47-49 are still ahead."
         },
         {
           "id": "spatium-private-copies",
@@ -2995,6 +2995,36 @@
           "titleEn": "A JSON error instead of a crash on a bad \\u escape",
           "text": "Парсер JSON читал escape \\u через std::stoul: строка вроде \"\\u;000\" выбрасывала std::invalid_argument мимо JsonError, и вызывающий код, ловящий только JsonError (например, разбор ответа LLM-провайдера), завершал процесс. Теперь парсер сам проверяет четыре шестнадцатеричные цифры и сообщает JsonError.",
           "textEn": "The JSON parser read a \\u escape with std::stoul: a string such as \"\\u;000\" threw std::invalid_argument past JsonError, and callers that catch only JsonError (for example, parsing an LLM provider reply) ended the process. The parser now checks the four hex digits itself and reports a JsonError."
+        },
+        {
+          "id": "fixed-point-optional",
+          "status": "planned",
+          "date": null,
+          "target": null,
+          "title": "Fixed point по выбору",
+          "titleEn": "Optional fixed point",
+          "text": "Детерминированная арифметика fixed point включается только там, где нужна синхронизация lockstep; остальная симуляция считается во float. Ломающее изменение, входит в 4.0.0.",
+          "textEn": "Deterministic fixed-point arithmetic is switched on only where lockstep synchronisation needs it; the rest of the simulation runs in float. A breaking change that ships in 4.0.0."
+        },
+        {
+          "id": "spatium-spherical",
+          "status": "planned",
+          "date": null,
+          "target": null,
+          "title": "SPATIUM: сферические структуры и икосфера",
+          "titleEn": "SPATIUM: spherical structures and icosphere",
+          "text": "Пространственные структуры на сфере, включая разбиение на икосфере, для запросов по поверхности планет; у каждой будет версия для видеокарты.",
+          "textEn": "Spatial structures on a sphere, including icosphere subdivision, for queries over planet surfaces; each with a GPU version."
+        },
+        {
+          "id": "compute-gpu-twins",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "GPU-двойники вычислительных алгоритмов вне SPATIUM и NAV",
+          "titleEn": "GPU twins of compute algorithms outside SPATIUM and NAV",
+          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и меш пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Запекание лайтмапов на GPU сверяется с CPU по допуску.",
+          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave meshes run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. GPU lightmap baking is checked against the CPU within a tolerance."
         }
       ]
     },
@@ -5666,10 +5696,10 @@
           "titleEn": "Version 3.2.0 in the build system"
         },
         {
-          "id": "engine-release-330",
+          "id": "engine-release-400",
           "status": "in-progress",
-          "title": "Версия 3.3.0 в системе сборки",
-          "titleEn": "Version 3.3.0 in the build system"
+          "title": "Версия 4.0.0 в системе сборки",
+          "titleEn": "Version 4.0.0 in the build system"
         },
         {
           "id": "linux-release-validation",
@@ -6648,6 +6678,16 @@
           "text": "Игровая логика одиннадцати примеров и демо (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, приказы и улучшение башни, выбор целей, сценарий кампании) теперь — C++-модули проектов. Команда из правил может вызвать обработчик модуля; общие игровые действия одни и те же для C++ и Lua. Lua остаётся только для логики интерфейса.",
           "textEn": "Gameplay logic of eleven examples and demos (idle, city-builder, colony, survival, tower defense, MOBA, action RPG, survivors, orders and tower upgrade, target selection, a campaign encounter) is now C++ project modules. A rules command can call a module handler; the shared gameplay actions are the same for C++ and Lua. Lua stays only for UI logic.",
           "date": "2026-12-05"
+        },
+        {
+          "id": "lua-mobile-twins",
+          "status": "planned",
+          "date": null,
+          "target": null,
+          "title": "Lua-версия игровой логики для мобильных",
+          "titleEn": "Lua version of game logic for mobile",
+          "text": "У игровой логики на C++ появится равноценный двойник на Lua, чтобы её можно было менять на телефонах без пересборки.",
+          "textEn": "Game logic written in C++ gets an equivalent Lua twin so it can be changed on phones without a rebuild."
         }
       ]
     }
