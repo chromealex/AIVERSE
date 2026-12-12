@@ -2,7 +2,8 @@
 // region sliders limit which parts of the face follow the blend.
 import { useEffect, useRef, useState } from 'react';
 import type { HumanFaceShape, HumanLookInfo } from '../types';
-import { invoke, onNativeEvent } from '../bridge';
+import { onNativeEvent } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import { StudioAlert } from '../ui';
 import { HcCard } from './HumanCreatorUi';
 import { FACE_ARCHETYPES, FACE_REGIONS, archetypePoint, blendFace, blendWeights, mergeFaceRegion, faceRegionAt, guessFaceMeshes } from './humanCreatorSchema';
@@ -24,9 +25,9 @@ export default function HumanFaceBlend({ guid, face, schema, disabled, onCommit 
   const setShown = (h: [number, number]) => { if (focus) setPartHandles(p => ({ ...p, [focus]: h })); else setHandle(h); };
   const pickMode = (on: boolean) => {
     setError('');
-    void invoke('studio.humanFacePick', { enabled: on }).then(r => setPicking(r.enabled)).catch(e => { setPicking(false); setError(String(e).replace(/^Error: /, '')); });
+    void invokeHuman('studio.humanFacePick', { enabled: on }).then(r => setPicking(r.enabled)).catch(e => { setPicking(false); setError(String(e).replace(/^Error: /, '')); });
   };
-  useEffect(() => () => { void invoke('studio.humanFacePick', { enabled: false }).catch(() => {}); }, []);
+  useEffect(() => () => { void invokeHuman('studio.humanFacePick', { enabled: false }).catch(() => {}); }, []);
   useEffect(() => onNativeEvent((event, payload) => {
     if (event !== 'human.facePick') return;
     const p = (payload ?? {}) as { hit?: boolean; point?: [number, number, number]; error?: string };
@@ -47,7 +48,7 @@ export default function HumanFaceBlend({ guid, face, schema, disabled, onCommit 
       let meshes = face?.meshes ?? [];
       if (!meshes.length) {
         if (!guid) throw Error('Сначала выберите персонажа в «Пресетах»');
-        meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid })).meshes);
+        meshes = guessFaceMeshes((await invokeHuman('studio.humanWardrobeInfo', { guid })).meshes);
         if (!meshes.length) throw Error('Не нашёл меш лица: отметьте его во вкладке «Пропорции»');
       }
       const parts = focus ? { ...partHandles, [focus]: h } : partHandles;

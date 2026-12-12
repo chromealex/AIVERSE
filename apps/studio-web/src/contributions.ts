@@ -1,4 +1,5 @@
 import type { StudioMenuItem } from './ui/StudioContextMenu';
+import { knownPart, PROTECTED_PARTS } from './studioSurfaces.ts';
 
 /**
  * Studio contribution registry: the one place where menu items, menu overrides and slot content come from
@@ -43,6 +44,23 @@ export interface SlotContribution<P = unknown> {
   render: (props: P) => unknown;
 }
 
+/**
+ * Change to a built-in part of a Studio window (P4, `<StudioPart>`). `hidden` removes the part; `replace` renders
+ * instead of it (it receives the default content, to reuse or ignore); `wrap` renders around it. Several plugins
+ * may wrap the same part (lower `order` is inner); only the last registered `replace` applies.
+ */
+export interface PartOverride<P = unknown> {
+  /** Local id; the registered id is `<owner>:<id>`. */
+  id: string;
+  order?: number;
+  hidden?: boolean;
+  replace?: (props: P, original: unknown) => unknown;
+  wrap?: (props: P, inner: unknown) => unknown;
+}
+export interface RegisteredPart { owner: string; key: string; order: number; seq: number; override: PartOverride<never> }
+/** How `<StudioPart>` renders a part: hidden, or the default with an optional replacement and wraps (inner first). */
+export interface PartPlan { hidden: boolean; replace?: RegisteredPart; wraps: readonly RegisteredPart[] }
+
 interface MenuEntry { owner: string; menu: string; item: MenuItemContribution; seq: number }
 interface OverrideEntry { owner: string; path: string; patch: MenuItemOverride; seq: number }
 export interface RegisteredSlot { owner: string; key: string; order: number; seq: number; render: (props: never) => unknown }
@@ -50,6 +68,7 @@ export interface RegisteredSlot { owner: string; key: string; order: number; seq
 let menuItems: MenuEntry[] = [];
 let overrides: OverrideEntry[] = [];
 const slots = new Map<string, RegisteredSlot[]>();
+const parts = new Map<string, RegisteredPart[]>();
 let seq = 0;
 let revision = 0;
 const listeners = new Set<() => void>();
@@ -108,6 +127,35 @@ export function contributeSlot<P>(owner: string, slot: string, content: SlotCont
   });
 }
 
+/** Wraps, replaces or hides a built-in part (`inspector.component`, `window.console`, ...); see studioSurfaces.ts. */
+export function overridePart<P>(owner: string, part: string, override: PartOverride<P>): Disposable {
+  checkOwner(owner);
+  if (!LOCAL_ID.test(part) || !knownPart(part)) throw new Error('Unknown Studio part: ' + part);
+  if (PROTECTED_PARTS.includes(part)) throw new Error('This part cannot be changed by plugins: ' + part);
+  if (!LOCAL_ID.test(override.id)) throw new Error('Invalid part override id: ' + override.id);
+  const kinds = [override.hidden === true, typeof override.replace === 'function', typeof override.wrap === 'function'].filter(Boolean).length;
+  if (kinds !== 1) throw new Error('A part override sets exactly one of hidden, replace or wrap');
+  const key = owner + ':' + override.id;
+  const list = parts.get(part) ?? [];
+  if (list.some(e => e.key === key)) throw new Error('Duplicate part override: ' + key);
+  const entry: RegisteredPart = { owner, key, order: override.order ?? 0, seq: ++seq, override: override as PartOverride<never> };
+  parts.set(part, [...list, entry].sort((a, b) => a.order - b.order || a.seq - b.seq));
+  changed();
+  return once(() => {
+    const rest = (parts.get(part) ?? []).filter(e => e !== entry);
+    if (rest.length) parts.set(part, rest); else parts.delete(part);
+  });
+}
+
+const NO_PLAN: PartPlan = Object.freeze({ hidden: false, wraps: Object.freeze([]) as readonly RegisteredPart[] });
+export function partPlan(part: string): PartPlan {
+  const list = parts.get(part);
+  if (!list) return NO_PLAN;
+  let replace: RegisteredPart | undefined;
+  for (const e of list) if (e.override.replace && (!replace || e.seq > replace.seq)) replace = e;
+  return { hidden: list.some(e => e.override.hidden), replace, wraps: list.filter(e => e.override.wrap) };
+}
+
 export function slotContributions(slot: string): readonly RegisteredSlot[] { return slots.get(slot) ?? []; }
 
 /** Removes everything one owner contributed (disable or reload a plugin). */
@@ -119,6 +167,10 @@ export function disposeOwner(owner: string): void {
   for (const [slot, list] of slots) {
     const next = keep(list);
     if (next.length) slots.set(slot, next); else slots.delete(slot);
+  }
+  for (const [part, list] of parts) {
+    const next = keep(list);
+    if (next.length) parts.set(part, next); else parts.delete(part);
   }
   if (removed) changed();
 }

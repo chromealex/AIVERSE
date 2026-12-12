@@ -309,6 +309,13 @@ any tag in `deficitDisables`).
   the cluster graph, legs use their cluster's solver, the result is string-pulled; flow fields use the same cluster graph.
   For big or mixed maps (cities, caves, mazes next to open land); measure a map with `aiverse_headless --bench-nav N`
   (docs/nav.md "Mesh, grid or composite on game maps").
+- `movement.pathRequests: "async"` (rules, default `"sync"`): unit path searches (orders and re-paths) go through the
+  NAV path request scheduler (`PathRequestQueue`, docs/nav.md) instead of running when asked. A unit that asked waits
+  (moving, no path yet) until its turn: effective priority (orders 1, re-paths 0, +1 per `movement.pathAging` waited
+  ticks, default 30, 0 = no aging), then request order; `movement.pathBudget` searches per tick (default 8), each from
+  the unit's position at that tick. Waiting requests live on the unit (`Mobile`), so saves and replays restore them
+  exactly. For maps where many units order paths at once and a tick must not pay for all of them; units start a few
+  ticks later under load, so it is opt-in.
 - `movement.airOverRock: false` (default `true`): fliers are confined to open cells - ground and water - so they
   follow tunnels like everyone else instead of crossing undug rock and `#` (`MapGrid::airSolid`; their paths are
   searched like walkers', structures and units still don't block them). Dungeon games (`underlord`).

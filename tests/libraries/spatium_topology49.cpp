@@ -3,6 +3,7 @@
 #include "engine/spatial/SphereTopology.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -72,7 +73,7 @@ static void testGeodesic(int n,int queries){
     }
     CHECK(five==12);
     long double area=0;for(int c=0;c<g.cellCount();++c)area+=g.cellArea(c);
-    const double frac=double(area/4294967296.0L/(4*M_PI));
+    const double frac=double(area/4294967296.0L/(4*std::numbers::pi));
     CHECK(frac<=1.0001);if(n>=8)CHECK(frac>0.99);
     std::mt19937 r{uint32_t(n*7919)};
     for(int q=0;q<queries;++q){
@@ -96,7 +97,7 @@ static void testCube(int faceSize){
         area+=t.cellArea(c);
         CHECK(t.cellFromDir(cs.cellCenterDir(c))==c);
     }
-    const double frac=double(area/4294967296.0L/(4*M_PI));
+    const double frac=double(area/4294967296.0L/(4*std::numbers::pi));
     CHECK(frac<=1.0001);if(faceSize>=8)CHECK(frac>0.99);
     if(faceSize<=16)checkSteps(t);
     std::mt19937 r{uint32_t(faceSize)};

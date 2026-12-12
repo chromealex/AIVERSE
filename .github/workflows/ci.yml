@@ -55,6 +55,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: engine < libraries < modules < apps (docs/architecture-layers.md)
         run: python3 tools/layers/check_layers.py
+      - name: subsystem inner layers and facades (tools/layers/subsystems.json)
+        run: python3 tests/layers_subsystems_test.py
 
   # ---------------------------------------------------------------- Linux
   linux:
