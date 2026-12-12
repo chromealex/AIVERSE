@@ -33,6 +33,8 @@
     "docs/agent-handoffs/vivid-layers-facade-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/vivid-layers-facade-linux-merged.json",
+    "docs/evidence/vivid-layers-facade-linux-merged.log.txt",
     "docs/evidence/vivid-layers-facade-linux.json",
     "docs/evidence/vivid-layers-facade-linux.log.txt",
     "docs/evidence/vivid-layers-facade-mcp.json",
@@ -150,7 +152,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "tests/vivid/layers_facade_check.sh on Linux: layer check, 6 subsystem layer unit tests, web facade/schema tests, 27 vivid + studio_building_bridge CTests (3 GPU tests skip without a device).",
+      "note": "tests/vivid/layers_facade_check.sh on Linux: layer check, 6 subsystem layer unit tests, web facade/schema tests, 27 vivid + studio_building_bridge CTests (3 GPU tests skip without a device). Re-run on the tree merged with main 1b8c27dc: same results.",
       "evidence": [
         "tests/vivid/layers_facade_check.sh",
         "tests/layers_subsystems_test.py"
@@ -198,7 +200,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-layers-facade-linux.json",
+    "docs/evidence/vivid-layers-facade-linux-merged.json",
     "docs/evidence/vivid-layers-facade-mcp.json"
   ]
 }

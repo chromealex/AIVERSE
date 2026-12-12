@@ -58,6 +58,8 @@ one move, not mirrored).
   (vivid_vulkan_sculpt_id, vivid_gles_sculpt_id, vivid_vulkan_vertex_override skip: no GPU device).
 - `npm run typecheck`, `npm run build`, `npm run test:human` (30/30) in apps/studio-web.
 - `tools/mcp/audit_registry.py` on the built aiversemcp → `docs/evidence/vivid-layers-facade-mcp.json` (exit 0).
+- Merged with main (1b8c27dc): incremental rebuild of the same targets, then the check script again →
+  `docs/evidence/vivid-layers-facade-linux-merged.json` (exit 0, 27/27 CTest, 30/30 web tests).
 - NOT RUN: macOS build (Metal/ObjC++ VIVID tests, StudioSessionTests and StudioHumanLookSessionTests are macOS
   targets), Windows, desktop Studio UI, Mac quick gate.
 
