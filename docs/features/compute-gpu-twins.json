@@ -3,8 +3,14 @@
   "id": "compute-gpu-twins",
   "owner": "ecs",
   "changed_paths": [
+    "docs/agent-handoffs/compute-gpu-twins-stage3.md",
     "docs/agents/render-resources.md",
     "docs/compute-gpu.md",
+    "docs/evidence/compute-gpu-twins-s3-gles.json",
+    "docs/evidence/compute-gpu-twins-s3-gles.log.txt",
+    "docs/evidence/compute-gpu-twins-s3-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s3-vulkan.log.txt",
+    "docs/features/compute-gpu-twins.json",
     "engine/render/TextureBcGpu.h",
     "skills/visuals/aiverse-texture-rhi/SKILL.md",
     "tests/render/compute_gpu_bc_fixture.h",
@@ -144,7 +150,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/compute-gpu-twins-s2-vulkan.json",
-    "docs/evidence/compute-gpu-twins-s2-gles.json"
+    "docs/evidence/compute-gpu-twins-s3-vulkan.json",
+    "docs/evidence/compute-gpu-twins-s3-gles.json"
   ]
 }
