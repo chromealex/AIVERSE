@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/enhanced-input-agent-handoff.md",
+    "docs/game-format.md",
     "docs/voice-chat.md",
     "engine/audio/Audio.h",
     "engine/audio/AudioCapture.cpp",
@@ -28,6 +29,11 @@
     "engine/net/server/Server.h",
     "engine/net/server/ServerInternal.h",
     "engine/net/server/ServerVoice.cpp",
+    "engine/platform/Microphone.h",
+    "engine/platform/microphone/MicrophoneAndroid.cpp",
+    "engine/platform/microphone/MicrophoneApple.mm",
+    "engine/platform/microphone/MicrophoneCommon.cpp",
+    "engine/platform/microphone/MicrophoneNone.cpp",
     "engine/voice/JitterBuffer.cpp",
     "engine/voice/JitterBuffer.h",
     "engine/voice/VoiceChat.cpp",
@@ -44,11 +50,15 @@
     "engine/voice/VoiceRelay.h",
     "engine/voice/VoiceTransmitter.cpp",
     "engine/voice/VoiceTransmitter.h",
+    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "tests/tests_services_build.inc",
     "tests/voice/voice_chat_test.cpp",
     "tests/voice/voice_core_test.cpp",
     "tests/voice/voice_net_test.cpp",
     "third_party/notices.json",
-    "third_party/opus/README.md"
+    "third_party/opus/README.md",
+    "tools/aiversebuild/Plugins.cpp",
+    "tools/aiversebuild/Plugins.h"
   ],
   "traits": {
     "editable": true,

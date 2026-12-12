@@ -59,6 +59,11 @@ bool AudioCapture::open(const CaptureConfig& cfg) {
     dc.capture.channels = 1;
     dc.sampleRate = ma_uint32(m.rate);
     dc.periodSizeInMilliseconds = ma_uint32(std::max(1, cfg.periodMs));
+    // Android: the voice-communication preset turns on the platform echo canceller, noise suppressor and AGC.
+    // Browsers apply echoCancellation by default to getUserMedia audio; iOS/macOS/desktop keep the raw signal and
+    // rely on the voice DSP (engine/voice/VoiceDsp.h) plus speaker ducking.
+    dc.aaudio.inputPreset = ma_aaudio_input_preset_voice_communication;
+    dc.opensl.recordingPreset = ma_opensl_recording_preset_voice_communication;
     dc.dataCallback = captureCallback;
     dc.pUserData = m.feed.get();
     ma_device_id chosen{};

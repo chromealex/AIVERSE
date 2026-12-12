@@ -3,6 +3,7 @@
 // 3D placement of proximity voices; settings round trip. Headless: no audio device, no microphone.
 #include "engine/audio/Audio.h"
 #include "engine/net/server/Server.h"
+#include "engine/platform/Microphone.h"
 #include "voice/VoiceChat.h"
 #include "voice/VoiceChatInput.h"
 #include "voice/VoiceNetLink.h"
@@ -301,7 +302,16 @@ void testThroughServer() {
 }
 } // namespace
 
+void testMicrophonePermission() {
+    namespace mic = platform::microphone;
+    // Desktop Linux / Windows: no app-level permission; request() is harmless.
+    mic::request();
+    CHECK(mic::permission() == mic::Permission::Granted);
+    CHECK(std::string(mic::permissionName(mic::Permission::Denied)) == "denied");
+}
+
 int main() {
+    testMicrophonePermission();
     testHeadlessOpenMic();
     testInputFlowPushToTalk();
     testEngineProximity();
