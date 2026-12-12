@@ -586,7 +586,7 @@ void tree(Out& o, const Values& v, Rng& r) {
     o.material("bark", jitterColor(r, pick(r, {{.36f, .27f, .2f}, {.45f, .4f, .34f}, {.28f, .22f, .18f}, {.75f, .74f, .7f}}), .08f), .9f);
     const float3 leaf = jitterColor(r, pick(r, {{.25f, .45f, .16f}, {.35f, .52f, .2f}, {.18f, .36f, .14f}, {.5f, .55f, .18f}, {.62f, .4f, .12f}}), .1f);
     o.sides = 7;
-    TreeGrow g{o, r, int(v.at("levels")), int(v.at("branches")), style, v.at("spread"), v.at("gnarl"), v.at("leafSize"), v.at("leafDensity")};
+    TreeGrow g{o, r, int(v.at("levels")), int(v.at("branches")), style, v.at("spread"), v.at("gnarl"), v.at("leafSize"), v.at("leafDensity"), 3000, 2500, {}};
     if (style == 1) {   // conifer: straight trunk, short drooping whorls, stacked cone tiers
         o.material("needles", jitterColor(r, {.16f, .32f, .17f}, .12f), .85f);
         o.tube("bark", {0, 0, 0}, {r.range(-.05f, .05f) * H, H * .97f, r.range(-.05f, .05f) * H}, tr, tr * .1f);
