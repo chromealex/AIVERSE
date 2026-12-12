@@ -29,9 +29,12 @@
       "evidence": []
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Header-only MotionWeave extension under engine/animation/capture; float presentation data, no simulation state, no libraries/ include (check_layers OK), genre and numeric-mode guards pass. JSON import marked GPU-TWIN exempt (I/O); cleanup kernels get tolerance twins in C6.",
+      "evidence": [
+        "docs/agents/motionweave.md",
+        "docs/evidence/video-mocap-c1-linux.json"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -94,9 +97,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "animation_video_mocap_core (synthetic walk, ground truth): BlazePose mapping exact (<1e-5 m), cleanup RMS 0.0236 -> 0.0138 m, jitter 0.0455 -> 0.0090, spikes rejected and refilled, short occlusions filled, long loss kept missing, bone lengths within 1 cm and normalised; four JSON formats and error paths. Plus layers, numeric-mode and genre guards.",
+      "evidence": [
+        "docs/evidence/video-mocap-c1-linux.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -120,5 +125,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/video-mocap-c1-linux.json"
+  ]
 }
