@@ -573,7 +573,9 @@ GPU twin table:
 Provider rules (G2): providers implement `MotionProvider` (`engine/animation/director/MotionProvider.h`) and register in
 `MotionProviderRegistry`; `generateMotion` validates the sequence first. A provider reports every constraint it measured
 (`ConstraintReport`) and never hides a missed target. Unresolved bones or clips are errors, not silent skips. The stub
-resolves bones by hierarchy path, unique name or humanoid role (`suggestHumanoidRoles` when the request has no profile),
+resolves bones by hierarchy path, unique name or humanoid role (when the request has no roles it calls the host's
+`MotionRequest::suggestRoles`; editor ops plug in `lib::animation::suggestHumanoidRoles` — the engine never includes
+`libraries/`, see layer check),
 moves pelvis/root targets by translation and limb targets with `render::solveTwoBoneIK`.
 
 Editor operations (G3, only with `AIVERSE_MOTION_DIRECTOR=ON`): `apps/editor/core/MotionDirectorOps.cpp`. Sequences are
@@ -584,3 +586,15 @@ revision required, undo works); `dryRun` previews constraint errors without writ
 aliases). Shared pose → clip → authoring JSON conversion: `engine/animation/director/ClipBake.h`. With the flag OFF none
 of these sources are compiled and `tools/list` is unchanged; the MCP family baseline in `tools/mcp/audit_registry.py`
 is therefore not extended until the flag defaults ON in 4.1.0.
+
+Studio (G4): panel id `motion_director` (`apps/studio-web/src/panels/MotionDirectorPanel.tsx`), group "animation",
+on-demand (not in the default dock). It is gated: `nestedDock.ts` `GATED_PANELS` keeps it out of menus, the palette,
+"Add Tab" and the panel inventory until `studio.ops {panel:"motion_director"}` returns operations, i.e. only in builds with
+the flag ON. Native allowlist: group `motion_director` in `apps/studio-native/StudioTools.h` (`motion_providers` and
+`motion_generate` with `dryRun` are read-only for Studio history). The timeline is the generic
+`SequencerTimeline.tsx` (lanes of keys and ranges, scrub, click-to-select, arrow/Shift+arrow nudge by frames, Delete);
+lane semantics live in `motionDirectorModel.ts` so camera, cutscene and event tracks reuse the same component. Keys are
+edited as ordinary widgets (no pointer gesture resolver; viewport gizmos come with InputFlow in G5). Edits stay a local
+draft until Save (`motion_set` with `expectedRevision`); undo/redo are the sequence history ops. The top-down overlay
+uses `motion_sample` on the unsaved draft. Generate runs `motion_generate` (dry run report, then write with the model
+revision).
