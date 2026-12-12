@@ -9,6 +9,7 @@
 #import "StudioAssetSchemeHandler.h"
 #import "StudioPreviewPackageWindow.h"
 #include "apps/studio-native/StudioHost.h"
+#include "apps/studio-native/StudioFramePolicy.h"
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/editor/core/BuildTool.h"
@@ -1460,6 +1461,13 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
 }
 - (void)webView:(WKWebView*)view decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))done {
     (void)view;
+    // Sandboxed plugin frames (srcdoc) navigate their child frame to about:srcdoc; only that inline document is
+    // allowed below the shell. A nil targetFrame is a new-window request and stays refused.
+    if (action.targetFrame && !action.targetFrame.isMainFrame) {
+        NSString* url=action.request.URL.absoluteString ?: @"";
+        done(aiverse::studio::studioChildFrameUrlAllowed(url.UTF8String) ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+        return;
+    }
     done([self trusted:action.request.URL] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {

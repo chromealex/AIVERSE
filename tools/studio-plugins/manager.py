@@ -852,9 +852,17 @@ def manage(action, plugin_id=""):
     root = home()
     if action == "status":
         return status(root)
-    recover(root)
     if action == "refresh":
+        # The catalog download runs without the folder lock, so enable, disable and remove never wait for the
+        # network. Recovery of an interrupted update still needs the lock; a busy folder skips it this time.
+        try:
+            with exclusive(root):
+                recover(root)
+        except ValueError as exc:
+            if not str(exc).startswith("Plugin Manager is busy"):
+                raise
         return status(root, refresh=True)
+    recover(root)
     if action == "remove":
         catalog = {}
         with contextlib.suppress(Exception):
@@ -895,7 +903,7 @@ if __name__ == "__main__":
         if len(sys.argv) not in (3, 4) or sys.argv[1] != "--json" or sys.argv[2] not in ACTIONS:
             raise ValueError("Invalid plugin operation")
         action, plugin = sys.argv[2], (sys.argv[3] if len(sys.argv) == 4 else "")
-        lock = contextlib.nullcontext() if action == "status" else exclusive(home())
+        lock = contextlib.nullcontext() if action in ("status", "refresh") else exclusive(home())
         with lock, contextlib.redirect_stdout(io.StringIO()):
             result = manage(action, plugin)
         print(json.dumps({"result": result}))

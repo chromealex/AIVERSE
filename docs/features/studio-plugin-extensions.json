@@ -7,11 +7,15 @@
     "apps/editor/core/PackageOps.cpp",
     "apps/editor/core/StudioPlugin.cpp",
     "apps/editor/core/StudioPlugin.h",
+    "apps/studio-native/StudioFramePolicy.h",
     "apps/studio-native/StudioHost.cpp",
     "apps/studio-native/StudioPluginOpCalls.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioSession.h",
+    "apps/studio-native/linux/StudioWebBridge.h",
+    "apps/studio-native/mac/Main.mm",
     "apps/studio-web/package.json",
+    "apps/studio-web/src/panels/PluginWindowPanel.tsx",
     "apps/studio-web/src/pluginHost.ts",
     "apps/studio-web/src/pluginOps.ts",
     "apps/studio-web/src/pluginSandbox.ts",
@@ -20,6 +24,7 @@
     "apps/studio-web/tests/pluginSandbox.test.mjs",
     "docs/agent-handoffs/studio-plugin-extensions-p5a.md",
     "docs/devlog/entries/2026-12-12-studio-plugin-ops.json",
+    "docs/devlog/entries/2026-12-12-studio-plugin-sandbox-mac.json",
     "docs/devlog/live/entries.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
@@ -29,6 +34,7 @@
     "docs/handoff/studio-html5/plugin-extensions.md",
     "skills/workflow/aiverse-editor-extension/SKILL.md",
     "tests/studio_plugin_manager.py",
+    "tests/studio_plugins/frame_policy_test.cpp",
     "tests/studio_plugins/loader_test.cpp",
     "tests/studio_plugins/op_calls_test.cpp",
     "tests/studio_plugins/run_standalone.sh",
@@ -184,6 +190,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-plugin-extensions-p5a-linux.json"
+    "docs/evidence/studio-plugin-extensions-p5a-linux.json",
+    "docs/evidence/studio-plugin-extensions-p3-mac-fix-linux.json"
   ]
 }

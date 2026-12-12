@@ -266,6 +266,10 @@ with tempfile.TemporaryDirectory() as tmp:
     by = {p["id"]: p for p in m.manage("enable", "outline-pro")["plugins"]}
     assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
     fails("enable", "vision", text="Not installed")
+    # A catalog refresh never takes the folder lock for its download: enable/disable stay instant while it runs,
+    # and a refresh during an install (lock held) still answers instead of failing as busy.
+    with m.exclusive(home):
+        assert "outline" in {p["id"] for p in m.manage("refresh")["plugins"]}
     fails("disable", "../x", text="Invalid plugin id")
     m.manage("disable", "outline-pro")
     m.manage("remove", "outline-pro")

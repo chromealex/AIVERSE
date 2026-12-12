@@ -51,9 +51,17 @@ addEventListener('message', async event => {
       log: Object.freeze({ info: (...a) => console.info('[' + m.plugin.id + ']', ...a), warn: (...a) => console.warn('[' + m.plugin.id + ']', ...a), error: (...a) => console.error('[' + m.plugin.id + ']', ...a) }),
     });
     try {
-      const url = URL.createObjectURL(new Blob([m.script], { type: 'text/javascript' }));
+      // Blob URL first; an engine that cannot read Blob URLs from an opaque-origin frame gets a data: URL. The probe
+      // only reads the URL, so a module that throws while it runs is reported, never loaded twice.
+      let url = URL.createObjectURL(new Blob([m.script], { type: 'text/javascript' }));
+      try { await (await fetch(url)).text(); } catch {
+        URL.revokeObjectURL(url);
+        const bytes = new TextEncoder().encode(m.script);
+        let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        url = 'data:text/javascript;base64,' + btoa(bin);
+      }
       const module = await import(url);
-      URL.revokeObjectURL(url);
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
       if (m.mode === 'slot') {
         if (typeof module.mountSlot !== 'function') throw new Error('The module does not export mountSlot(slot, element, studio, props).');
         await module.mountSlot(m.slot, document.body, studio, m.props);
