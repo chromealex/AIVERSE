@@ -1,3 +1,4 @@
+#include "engine/net/online/OnlineLua.h"
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
 #include "engine/platform/Haptics.h"
@@ -76,7 +77,7 @@ using i18n::Args;
 namespace aiverse::client {
 
 GameClient::GameClient() = default;
-GameClient::~GameClient() = default;
+GameClient::~GameClient() = default;   // online_ (OnlineHost) is complete here
 
 // Accessors of members held through Indirect<T> (GameClient.h forward-declares their types).
 bool GameClient::canShutdown() const noexcept { return !view_->modelMutationBlocked(); }
@@ -1187,6 +1188,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             try { c.computeFrame(d, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } catch (...) {}
         }
     } computeFrameGuard{*this, dev};
+    if (online_) online_->update(dt);   // online backend: replies to UI Lua, matchmaking poll (docs/online-backend.md)
     // Retry an exceptional previous-view CPU detachment before live reload
     // or a new primary submission. Empty ticket list is a no-op.
     const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);

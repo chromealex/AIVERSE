@@ -24,6 +24,7 @@ REQUIRED = {
     "physis": ("physis_get", "physis_set"),
     "haptics": ("haptics_get", "haptics_validate", "haptics_set", "haptics_preview"),
     "lockstep": ("lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"),
+    "online": ("online_project_get", "online_project_set", "online_server_config_set", "online_server_config_get"),
     "spectrafx": ("fx_graph_list", "fx_graph_set"),
     "postfx": ("postfx_get",),
     "geometry": ("modeling_inspector_preview", "geometry_catalog", "strata_capabilities"),

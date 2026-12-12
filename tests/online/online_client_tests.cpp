@@ -8,11 +8,20 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <iterator>
 #include <thread>
+#include <vector>
 
 #include "engine/meta/Client.h"
 #include "engine/net/PlainHttp.h"
 #include "engine/net/online/Online.h"
+#include "engine/net/online/OnlineLua.h"
+
+extern "C" {
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+}
 
 using namespace aiverse;
 
@@ -217,6 +226,91 @@ void endToEnd(const std::string& url, const std::string& authority, const std::s
     std::printf("online client end to end: %s\n", failures ? "FAILED" : "ok");
 }
 
+
+// The `online` Lua table over OnlineHost (what game UI scripts call), against the same server.
+void luaScenario(const std::string& url, const std::string& storage) {
+    Http http;
+    online::OnlineHostConfig cfg;
+    cfg.url = url; cfg.gameId = "org.aiverse.online-test"; cfg.appVersion = "1.0.0"; cfg.protocol = 3; cfg.map = "duel";
+    cfg.storageDir = storage;
+    std::vector<std::string> events;
+    auto alive = std::make_shared<bool>(true);
+    lua_State* L = luaL_newstate();
+    luaL_openlibs(L);
+    {
+        online::OnlineHost host(cfg, http.transport());
+        host.emit = [&](const char*, const Json& e) { events.push_back(e.getStr("event")); };
+        host.matchSavePath = [&](const std::string& slot) { return storage + "/" + slot + ".match"; };
+        online::openOnlineLua(L, host, alive);
+        { std::ofstream f(storage + "/m1.match", std::ios::binary); f << "match bytes"; }
+        const char* script = R"LUA(
+            results = {}
+            assert(online.available() and online.account() == nil)
+            assert(online.compatKey() == "1.0.0|protocol:3|map:duel" or online.compatKey():find("|numeric:float", 1, true))
+            online.signIn(function(r)
+                results.signIn = r.ok and r.guest and r.token == nil
+                local a = online.account()
+                results.account = a and a.account and a.token == nil
+                online.save("slot", "hello cloud", {label = "L1"}, function(s1)
+                    results.save1 = s1.ok and s1.revision == 1
+                    online.save("slot", "hello again", function(s2)          -- the remembered revision: no conflict
+                        results.save2 = s2.ok and s2.revision == 2
+                        online.load("slot", function(l)
+                            results.load = l.ok and l.data == "hello again" and l.revision == 2
+                            online.uploadMatch("m1", function(u)
+                                results.upload = u.ok and u.slot == "match-m1"
+                                online.downloadMatch("m1", function(d)
+                                    results.download = d.ok
+                                    online.leaderboard("rating", 5, function(b)
+                                        results.board = b.ok and type(b.entries) == "table"
+                                        online.queue("duel", {autoJoin = false}, function(q)
+                                            results.queue = q.ok and online.match().state == "waiting"
+                                            online.cancel(function(c) results.cancel = c.ok and online.match().state == "cancelled"; done = true end)
+                                        end)
+                                    end)
+                                end)
+                            end)
+                        end)
+                    end)
+                end)
+            end)
+        )LUA";
+        if (luaL_dostring(L, script) != LUA_OK) { std::fprintf(stderr, "lua: %s\n", lua_tostring(L, -1)); ++failures; }
+        const uint64_t end = nowMs() + 20000;
+        auto finished = [&] { lua_getglobal(L, "done"); const bool d = lua_toboolean(L, -1); lua_pop(L, 1); return d; };
+        while (!finished() && nowMs() < end) { http.client.update(nowMs()); host.update(0.016); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        CHECK(finished());
+        for (const char* k : {"signIn", "account", "save1", "save2", "load", "upload", "download", "board", "queue", "cancel"}) {
+            lua_getglobal(L, "results"); lua_getfield(L, -1, k);
+            const bool ok = lua_toboolean(L, -1);
+            lua_pop(L, 2);
+            if (!ok) { ++failures; std::fprintf(stderr, "FAIL lua step %s\n", k); }
+        }
+        CHECK(!events.empty() && events[0] == "session");
+        std::ifstream back(storage + "/m1.match", std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(back)), std::istreambuf_iterator<char>());
+        CHECK(bytes == "match bytes");
+        // The session and the device secret persist (owner-only files): a new host is signed in at once.
+        online::OnlineHost again(cfg, http.transport());
+        CHECK(again.client().signedIn() && again.client().session().account == host.client().session().account);
+        CHECK(again.deviceSecret() == host.deviceSecret());
+        cfg.url += "/other";
+        online::OnlineHost elsewhere(cfg, http.transport());
+        CHECK(!elsewhere.client().signedIn());                 // a token is never sent to another server
+        *alive = false;
+    }
+    lua_close(L);
+    // game.json "online" block
+    Json game = Json::parse(R"({"id":"g","version":"2.1","online":{"url":"https://play.example.com","protocol":4,"map":"m"}})");
+    auto c = online::onlineConfigFromManifest(game, "/tmp/x");
+    CHECK(c && c->url == "https://play.example.com" && c->protocol == 4 && c->appVersion == "2.1" && c->autoJoin);
+    CHECK(!online::onlineConfigFromManifest(Json::parse(R"({"id":"g"})"), ""));
+    bool threw = false;
+    try { online::onlineConfigFromManifest(Json::parse(R"({"online":{"url":"http://play.example.com"}})"), ""); } catch (const std::exception&) { threw = true; }
+    CHECK(threw);                                          // plain http only for localhost
+    std::printf("online lua: %s\n", failures ? "FAILED" : "ok");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -226,5 +320,6 @@ int main(int argc, char** argv) {
         return failures ? 1 : 0;
     }
     endToEnd(arg(argc, argv, "--url"), arg(argc, argv, "--authority"), arg(argc, argv, "--server-key-file"), arg(argc, argv, "--queue", "duel"));
+    if (!arg(argc, argv, "--storage").empty()) luaScenario(arg(argc, argv, "--url"), arg(argc, argv, "--storage"));
     return failures ? 1 : 0;
 }

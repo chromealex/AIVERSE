@@ -882,6 +882,9 @@ target_link_libraries(aiverse_lockstep INTERFACE aiverse_net_server)   # lockste
 add_library(aiverse_online STATIC engine/net/online/Online.cpp)
 target_link_libraries(aiverse_online PUBLIC aiverse_net aiverse_pack aiverse_meta_client PRIVATE aiverse_meta_codec)
 add_library(AIVERSE::online ALIAS aiverse_online)
+# The `online` table for a game's UI Lua (engine/net/online/OnlineLua.h); game clients link it.
+add_library(aiverse_online_lua STATIC engine/net/online/OnlineLua.cpp)
+target_link_libraries(aiverse_online_lua PUBLIC aiverse_online aiverse_lua)
 # Game data on the network side: match loading like the game (tile maps) and the server's verdict
 # (re-simulating a match nobody settled). Server, bot client and net tests share it.
 # Not part of the game client: exported source trees (aiversebuild iOS / Android / web) don't ship apps/server.
@@ -2446,6 +2449,8 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingModuleOps.cpp) # building_module_* (runtime functional modules)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LockstepOps.cpp)       # lockstep_* (engine/net/lockstep)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/OnlineOps.cpp)         # online_* (engine/net/online)
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_online_lua)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_net)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_models)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
@@ -2731,7 +2736,7 @@ if(AIVERSE_BUILD_TESTS)
     # allocation and tickets; the driver starts the servers and skips the meta part without the meta service binary.
     if(NOT EMSCRIPTEN)
         add_executable(aiverse_online_tests tests/online/online_client_tests.cpp)
-        target_link_libraries(aiverse_online_tests PRIVATE aiverse_online)
+        target_link_libraries(aiverse_online_tests PRIVATE aiverse_online aiverse_online_lua)
     endif()
     # Remote backend hooks: MessagePack / encodings, request-response HTTP, plain HTTP server, external
     # matches (Server::reserve, tickets, spectators, ExternalMatchEnd), server extensions.
@@ -2920,7 +2925,7 @@ option(AIVERSE_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" 
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_sources(${t} PRIVATE apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp)
-        target_link_libraries(${t} PRIVATE aiverse_ui aiverse_net)
+        target_link_libraries(${t} PRIVATE aiverse_ui aiverse_net aiverse_online_lua)   # online.* (docs/online-backend.md)
         if(NOT EMSCRIPTEN)
             target_link_libraries(${t} PRIVATE aiverse_net_server)
         endif()
@@ -3388,7 +3393,7 @@ if(TARGET aiverse_editor OR AIVERSE_BUILD_STUDIO_HTML5 OR _aiverse_test_hosted_v
     target_include_directories(aiverse_hosted_client PUBLIC "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_hosted_client PUBLIC aiverse_runtime aiverse_game_view
         aiverse_net_city aiverse_splash aiverse_net aiverse_game_audio aiverse_atlas
-        aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow)
+        aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow aiverse_online_lua)
 endif()
 if(TARGET aiverse_editor)
     target_sources(aiverse_editor PRIVATE apps/editor/EditorClientPlay.cpp)
@@ -6998,6 +7003,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         set_tests_properties(lockstep_mcp PROPERTIES LABELS "MCP;NET" TIMEOUT 300
             ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
     endif()
+    # online-backend: game.json online block, reference server configuration (lockstep queues need deterministic mode)
+    add_test(NAME online_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/online_mcp.py
+        $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(online_mcp PROPERTIES LABELS "MCP;NET" TIMEOUT 120 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
     if(UNIX AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME planet_forest_mcp_stdio COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor/planet_forest_mcp.py

@@ -140,6 +140,7 @@ def main():
                                      'map': {'file': 'maps/duel.json', 'dataHash': '1f', 'slotTeams': [1, 2]}}}],
         }
         (tmp / 'online.json').write_text(json.dumps(cfg))
+        (tmp / 'player').mkdir()
         db = tmp / 'online.sqlite'
         tool = [sys.executable, str(ROOT / 'tools/online/server.py'), '--db', str(db)]
         subprocess.run(tool + ['init', '--config', str(tmp / 'online.json')], check=True, capture_output=True)
@@ -195,7 +196,7 @@ def main():
 
             # C++ client end to end (accounts, saves, real battle allocation + tickets, results, leaderboard, meta)
             out = subprocess.run([a.client, '--url', url, '--authority', authority, '--server-key-file', str(tmp / 'server.key'),
-                                  '--queue', 'duel'], capture_output=True, text=True, timeout=180)
+                                  '--queue', 'duel', '--storage', str(tmp / 'player')], capture_output=True, text=True, timeout=180)
             sys.stdout.write(out.stdout)
             sys.stderr.write(out.stderr)
             check(out.returncode == 0, 'C++ client end to end')

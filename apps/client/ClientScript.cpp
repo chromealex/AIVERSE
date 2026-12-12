@@ -24,6 +24,8 @@ extern "C" {
 #include <sstream>
 
 #include "GameClient.h"
+#include "MatchFiles.h"
+#include "engine/net/online/OnlineLua.h"
 #include "engine/game/InitialVars.h"
 #include "engine/services/Ads.h"
 #include "engine/services/ServicesLua.h"
@@ -532,6 +534,7 @@ void GameClient::initLua() {
     table("ads", {{"available", LuaApi::adsAvailable}, {"ready", LuaApi::adsReady}, {"preload", LuaApi::adsPreload},
                   {"show", LuaApi::adsShow}, {"banner", LuaApi::adsBanner}, {"enabled", LuaApi::adsEnabled}});
     services::openServicesLua(lua_, luaAlive_);   // analytics.* / privacy.* (engine/services/ServicesLua.h)
+    openOnline();   // online.* (engine/net/online/OnlineLua.h)
     lua_pushlightuserdata(lua_, this);
     lua_pushcclosure(lua_, LuaApi::log, 1);
     lua_setglobal(lua_, "print");   // print -> the client log
@@ -595,6 +598,26 @@ void GameClient::runGameScript() {
     std::string boot = "if ui and ui.boot then ui.boot(" + std::string(uiPreview_ ? "true" : "false") + ") end";
     if (!ui::luaRunString(lua_, boot, "=boot", &err)) std::fprintf(stderr, "[lua] %s\n", err.c_str());
     if (!uiPreviewLua_.empty() && !ui::luaRunString(lua_, uiPreviewLua_, "=preview", &err)) std::fprintf(stderr, "[lua] preview: %s\n", err.c_str());
+}
+
+// online.*: accounts, cloud saves, leaderboards and matchmaking against game.json online.url (docs/online-backend.md).
+// Without online.url (or in UI previews) the table exists and online.available() is false.
+void GameClient::openOnline() {
+    online::OnlineHostConfig cfg;
+    try {
+        if (!uiPreview_) if (auto c = online::onlineConfigFromManifest(manifest_, saveDir())) cfg = *c;
+    } catch (const std::exception& e) { std::fprintf(stderr, "[online] %s\n", e.what()); }
+    online_ = std::make_unique<online::OnlineHost>(cfg);
+    online_->emit = [this](const char* name, const Json& e) { luaEmit(name, e); };
+    online_->joinBattle = [this](const std::string& ticket, const std::string& compat, std::string* why) {
+        const auto& s = online_->client().session();
+        return joinBattle(ticket, s.display, compat, why);
+    };
+    online_->matchSavePath = [this](const std::string& slot) {
+        if (!MatchFiles::validName(slot)) return std::string();
+        return (std::filesystem::path(saveDir()) / "matches" / (slot + MatchFiles::fileSuffix(false))).string();
+    };
+    online::openOnlineLua(lua_, *online_, luaAlive_);
 }
 
 void GameClient::shutdownLua() {   // after the UI: RmlUi's documents hold references into the state
