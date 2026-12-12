@@ -2566,6 +2566,16 @@
           "titleEn": "Path search on planets",
           "text": "A*, HPA* и поля потоков на кубосфере и геодезической сфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
           "textEn": "A*, HPA* and flow fields on cube-sphere and geodesic cells without the game map grid, great-circle path smoothing, GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-planet-polish",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Планетная навигация: уровни детализации и плавные маршруты",
+          "titleEn": "Planet navigation: levels of detail and smooth routes",
+          "text": "Поиск по грубому уровню сферы с уточнением на мелком, обновление только изменённых кластеров, плавное движение по дугам большого круга с поворотами, всё с двойниками на GPU.",
+          "textEn": "Search on a coarse sphere level refined on the fine one, refresh of changed clusters only, smooth motion along great-circle arcs with turns, all with GPU twins."
         }
       ]
     },
