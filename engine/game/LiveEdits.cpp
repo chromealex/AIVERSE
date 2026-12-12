@@ -90,7 +90,7 @@ void GameCore::registerLiveEdits(Simulation& sim) {
     sim.registerLiveEditField({"Unit", "type", "Type (rules index)", LiveEditValue::Integer,
         [this](Simulation& s, Entity e, std::span<const int64_t> v) {
             const auto* u = s.world().tryGetConst<Unit>(e);
-            if (!u || v[0] < 0 || v[0] >= int64_t(rules_.types.size()) || u->hp.raw <= 0) return false;
+            if (!u || v[0] < 0 || v[0] >= int64_t(rules_.types.size()) || u->hp <= Fixed{}) return false;
             if (v[0] == u->type) return true;
             return transformUnit(s, e, uint16_t(v[0]));
         },
@@ -104,7 +104,7 @@ void GameCore::registerLiveEdits(Simulation& sim) {
     sim.registerLiveEditField({"Owner", "player", "Owner (player slot)", LiveEditValue::Integer,
         [this](Simulation& s, Entity e, std::span<const int64_t> v) {
             World& w = s.world();
-            if (!w.has<Owner>(e) || !w.has<Unit>(e) || !w.has<Transform>(e) || w.get<Unit>(e).hp.raw <= 0) return false;
+            if (!w.has<Owner>(e) || !w.has<Unit>(e) || !w.has<Transform>(e) || w.get<Unit>(e).hp <= Fixed{}) return false;
             if (v[0] < 0 || v[0] >= int64_t(state(s).players.size())) return false;
             setUnitOwner(s, e, uint8_t(v[0]));
             return true;
