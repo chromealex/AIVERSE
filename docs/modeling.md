@@ -319,9 +319,10 @@ GPU twin (stage M1): `libraries/include/aiverselib/modeling/GpuSdfField.h` (`Gpu
 field program on a lattice on Vulkan, GLES 3.1 and Metal from one kernel body (catalog `modeling.sdf_field`,
 Tolerance). CPU reference: `sampleSdfLattice` in `SdfField.h`. Every operation kind, frame, density texture, baked
 mesh field and the integer value noise (GpuNoise's lattice, bit-identical) run on the GPU; the check allows
-`2e-4 + 2e-5 |value|` metres (measured on lavapipe and llvmpipe: 1.2e-6). Surface extraction stays on the shared
-Caverns mesher (`GPU-TWIN: exempt` in `VolumeCsg.cpp`, catalog `modeling.volume_mesh`); a field-agnostic GPU
-mesher is part of stage M2.
+`2e-4 + 2e-5 |value|` metres (measured on lavapipe and llvmpipe: 1.2e-6). Surface extraction has its own twin, `GpuVolumeMesh.h` (catalog `modeling.volume_mesh`, stage M2):
+it runs the Caverns GPU mesh kernels with this volume's lattice sampler, so chunk samples and vertex positions are
+bit-identical to the CPU mesher for the same lattice and normals agree within 1e-4; the whole GPU volume (GPU field,
+then GPU mesh) matches the CPU mesh area within 1e-3 (measured: up to 1.8e-6).
 
 Use modeling_create or modeling_edit to persist the document and modeling_export with expectedRevision to produce models/<name>.glb. Changing a native parameter binding updates the extracted mesh on the next build.
 
@@ -374,7 +375,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | Stage | Scope |
 |---|---|
 | M0 | Core moved from `tools/modeling` to `libraries/modeling` as `AIVERSE::lib_modeling`; behaviour unchanged. Surface proxies stay a host tool (`aiverse_surface_proxy`). |
-| M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation (surface extraction twin moved to M2). |
+| M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation. |
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
 | M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |

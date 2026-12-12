@@ -201,15 +201,17 @@ inline float evaluateSdf(const SdfProgram& program, render::float3 p) {
 }
 
 // CPU reference of the GPU twin (GpuSdfField.h): values of nodes [first, first + count) of an nx x ny x nz lattice,
-// x fastest, node (x, y, z) at origin + spacing * (x, y, z).
-inline std::vector<float> sampleSdfLattice(const SdfProgram& program, render::float3 origin, float spacing,
-                                           std::array<uint32_t, 3> dims, uint32_t first, uint32_t count) {
+// x fastest, node (x, y, z) at origin + (x, y, z) * step (volumeCsgGeometry's lo + x * step). closeBoundary: face nodes take min(0, value).
+inline std::vector<float> sampleSdfLattice(const SdfProgram& program, render::float3 origin, render::float3 step,
+                                           std::array<uint32_t, 3> dims, uint32_t first, uint32_t count,
+                                           bool closeBoundary = false) {
     std::vector<float> out(count);
     for (uint32_t i = 0; i < count; ++i) {
         const uint32_t node = first + i;
-        const render::float3 p{origin.x + spacing * float(node % dims[0]), origin.y + spacing * float((node / dims[0]) % dims[1]),
-                               origin.z + spacing * float(node / (dims[0] * dims[1]))};
+        const uint32_t x = node % dims[0], y = (node / dims[0]) % dims[1], z = node / (dims[0] * dims[1]);
+        const render::float3 p{origin.x + float(x) * step.x, origin.y + float(y) * step.y, origin.z + float(z) * step.z};
         out[i] = evaluateSdf(program, p);
+        if (closeBoundary && (!x || !y || !z || x == dims[0] - 1 || y == dims[1] - 1 || z == dims[2] - 1)) out[i] = std::min(0.f, out[i]);
     }
     return out;
 }

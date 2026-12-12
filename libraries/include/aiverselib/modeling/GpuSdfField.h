@@ -24,9 +24,10 @@ namespace aiverse::modeling {
 inline constexpr uint32_t kGpuSdfOpVec4 = 12;
 
 struct alignas(16) GpuSdfParams {
-    std::array<float, 4> origin{};        // lattice origin xyz, spacing
+    std::array<float, 4> origin{};        // lattice origin xyz, 0
+    std::array<float, 4> step{};          // node spacing per axis xyz, 0
     std::array<uint32_t, 4> dims{};       // nx, ny, nz, node count
-    std::array<uint32_t, 4> program{};    // operation count, first node index (batches), 0, 0
+    std::array<uint32_t, 4> program{};    // operation count, first node index (batches), close boundary (0/1), 0
 };
 
 struct GpuSdfPacked {
@@ -66,12 +67,14 @@ inline std::optional<GpuSdfPacked> gpuSdfPackProgram(const SdfProgram& program) 
 }
 
 // Dispatch parameters for nodes [first, first + count) of an nx x ny x nz lattice (x fastest).
-inline GpuSdfParams gpuSdfParams(const SdfProgram& program, render::float3 origin, float spacing,
-                                 std::array<uint32_t, 3> dims, uint32_t first, uint32_t count) {
+// closeBoundary: nodes on the lattice faces take min(0, value), as volumeCsgGeometry closes the extraction domain.
+inline GpuSdfParams gpuSdfParams(const SdfProgram& program, render::float3 origin, render::float3 step,
+                                 std::array<uint32_t, 3> dims, uint32_t first, uint32_t count, bool closeBoundary = false) {
     GpuSdfParams p;
-    p.origin = {origin.x, origin.y, origin.z, spacing};
+    p.origin = {origin.x, origin.y, origin.z, 0};
+    p.step = {step.x, step.y, step.z, 0};
     p.dims = {dims[0], dims[1], dims[2], count};
-    p.program = {uint32_t(program.ops.size()), first, 0, 0};
+    p.program = {uint32_t(program.ops.size()), first, closeBoundary ? 1u : 0u, 0};
     return p;
 }
 
@@ -155,8 +158,9 @@ inline constexpr char kBody[] = R"S(
     if(i>=n)return;
     uint node=i+p.program.y;
     uint nx=p.dims.x;uint ny=p.dims.y;
-    vec3 pt=vec3(p.origin.x+p.origin.w*float(node%nx),p.origin.y+p.origin.w*float((node/nx)%ny),
-                 p.origin.z+p.origin.w*float(node/(nx*ny)));
+    uint gx=node%nx;uint gy=(node/nx)%ny;uint gz=node/(nx*ny);
+    vec3 pt=vec3(p.origin.x+float(gx)*p.step.x,p.origin.y+float(gy)*p.step.y,p.origin.z+float(gz)*p.step.z);
+    bool boundary=p.program.z!=0u&&(gx==0u||gy==0u||gz==0u||gx==nx-1u||gy==ny-1u||gz==p.dims.z-1u);
     uint count=p.program.x;
     uint row=i*count;
     bool ok=true;
@@ -241,6 +245,7 @@ inline constexpr char kBody[] = R"S(
         else if(kind==19)v=lv+f.radius;
         scratch[row+j]=v;
     }
+    if(boundary)v=min(0.0,v);
     res[i]=uvec2(floatBitsToUint(v),ok?1u:0u);
 )S";
 
@@ -248,7 +253,7 @@ inline std::string source(bool metal) {
     const std::string decl = std::string("#define NDIM 3\n") + spatial::kGpuFixedFunctions + kGpuInt64Functions +
                              lib::algorithms::gpu_noise_detail::kInt64 + lib::algorithms::gpu_noise_detail::kNoise + kDecl;
     return spatial::gpuKernelSource(metal, {{"uvec4", "ops"}, {"float", "data"}, {"float", "scratch", false}, {"uvec2", "res", false}},
-                                    "vec4 origin; uvec4 dims; uvec4 program;", decl, kBody);
+                                    "vec4 origin; vec4 step; uvec4 dims; uvec4 program;", decl, kBody);
 }
 } // namespace gpu_sdf_detail
 

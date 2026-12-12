@@ -313,7 +313,13 @@ input, not simulation state).
   a float product on the GPU. Nodes whose noise coordinate exceeds 32768 m report `ok = 0` (callers use the CPU).
 - Check: `|gpu - cpu| <= 2e-4 + 2e-5 |cpu|`, fixture `tests/render/compute_gpu_modeling_fixture.h` in
   `compute_gpu_vulkan` / `compute_gpu_gles` / `compute_gpu_metal`; 16384 nodes per submission.
-- Surface extraction (`modeling.volume_mesh`) is exempt for now: the Caverns mesher's twin is bound to the cave field.
+
+`libraries/include/aiverselib/modeling/GpuVolumeMesh.h` (`GpuVolumeMesh`), twin of the surface extraction in
+`volumeCsgGeometry` (catalog `modeling.volume_mesh`, Tolerance). It reuses the Caverns mesh kernels (counts, CPU prefix,
+emission in the CPU's triangle order) with two changes: a `quantize` kernel turns the volume lattice into chunk samples
+`llround(double(v) * 1e6)` exactly in integers (float mantissa times 10^6, then a rounding shift), and the normal probe is
+the volume's trilinear lattice sampler instead of the cave field. Same lattice: samples bit-identical, positions exact
+except flagged rational ties, normals 1e-4. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
 
 ## Cave density and mesh
 

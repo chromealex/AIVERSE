@@ -1,10 +1,13 @@
 #pragma once
 #include "compute_gpu_common.h"
 #include "libraries/include/aiverselib/modeling/GpuSdfField.h"
+#include "libraries/include/aiverselib/modeling/GpuVolumeMesh.h"
 
 // Modeling volume field program (SdfField.h) vs its GPU twin (GpuSdfField.h): every operation kind, frames
 // (rotation, mirror, repeat, twist, bend), Density texels, a baked MeshDistance grid and integer value noise.
 // Tolerance check (geometry input, not simulation state): |gpu - cpu| <= 2e-4 + 2e-5 |cpu|.
+// Surface extraction (GpuVolumeMesh.h) vs generateCaveMeshSampled with volumeCsgGeometry's lattice sampler: samples
+// bit-identical, positions exact except flagged rational ties, normals 1e-4; then the whole GPU volume vs the CPU mesh.
 namespace aiverse::computegpu::test {
 namespace modeling_sdf {
 using namespace aiverse::modeling;
@@ -92,6 +95,38 @@ inline std::vector<std::pair<const char*, SdfProgram>> programs() {
     }
     return out;
 }
+using terraweave::caverns::CaveMesh;
+using terraweave::caverns::ChunkKey3;
+// volumeCsgGeometry's mesher call on a lattice of (n + 1)^3 node values.
+inline CaveMesh cpuChunk(const std::vector<float>& lattice, int n, ChunkKey3 key, uint32_t res) {
+    return terraweave::caverns::generateCaveMeshSampled({}, key, res, 100, [&](terraweave::caverns::PointCm q) {
+        return int64_t(std::llround(double(sdf_detail::trilinear(lattice, n + 1, float(q.x) * .01f, float(q.y) * .01f, float(q.z) * .01f)) * 1000000.));
+    });
+}
+inline CaveMesh gpuChunk(gfx::Device& d, GpuVolumeMesh& gpu, Buffers& b, gfx::BufferHandle field, int n, ChunkKey3 key, uint32_t res,
+                         size_t& ties, std::vector<int64_t>* samplesOut = nullptr) {
+    const auto p = gpuVolumeMeshParams(uint32_t(n), key, res);
+    const uint32_t ns = GpuVolumeMesh::sampleCount(p), nc = GpuVolumeMesh::cubeCount(p);
+    const auto sb = b.make(size_t(ns) * 8), cb = b.make(size_t(nc) * 4);
+    submit(d, [&] { return gpu.quantize(d, field, sb, p) && gpu.countTriangles(d, sb, cb, p); });
+    if (samplesOut) *samplesOut = b.read<int64_t>(sb, ns);
+    std::vector<uint32_t> offsets;
+    const uint32_t total = terraweave::caverns::gpuCavePrefix(b.read<uint32_t>(cb, nc), offsets);
+    if (!total) return CaveMesh{};
+    const auto ob = b.upload(offsets), vb = b.make(size_t(total) * 72), tb = b.make(size_t(total) * 40);
+    submit(d, [&] { return gpu.emitTriangles(d, sb, ob, vb, tb, field, total, p); });
+    return terraweave::caverns::gpuCaveCompact(key, b.read<float>(vb, size_t(total) * 18), b.read<int32_t>(tb, size_t(total) * 10), total, &ties);
+}
+inline double area(const CaveMesh& m) {
+    double a = 0;
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+        const auto &p = m.vertices[m.indices[t]], &q = m.vertices[m.indices[t + 1]], &r = m.vertices[m.indices[t + 2]];
+        const double ux = q.x - p.x, uy = q.y - p.y, uz = q.z - p.z, vx = r.x - p.x, vy = r.y - p.y, vz = r.z - p.z;
+        const double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        a += .5 * std::sqrt(cx * cx + cy * cy + cz * cz);
+    }
+    return a;
+}
 } // namespace modeling_sdf
 
 inline void runModelingSdf(gfx::Device& d) {
@@ -106,7 +141,7 @@ inline void runModelingSdf(gfx::Device& d) {
         require(packed.has_value(), std::string("pack ") + name, d);
         const std::array<uint32_t, 3> dims{41, 37, 43};
         const render::float3 origin{-1.03f, -0.97f, -1.07f};
-        const float spacing = .05f;
+        const render::float3 spacing{.05f, .05f, .05f};
         const uint32_t nodes = dims[0] * dims[1] * dims[2];
         const uint32_t batch = 16384;   // short submissions (mobile GPUs)
         Buffers b(d);
@@ -130,6 +165,97 @@ inline void runModelingSdf(gfx::Device& d) {
         }
         total += nodes;
         std::cout << "  modeling field " << name << ": " << nodes << " nodes within tolerance\n";
+    }
+    // Surface extraction twin and the whole GPU volume.
+    if (GpuVolumeMesh::supported(d)) {
+        using modeling_sdf::CaveMesh;
+        using modeling_sdf::ChunkKey3;
+        GpuVolumeMesh mesher;
+        require(mesher.initialize(d), "compile modeling volume mesh kernels", d);
+        const auto progs = modeling_sdf::programs();
+        struct Case { size_t program; int n; ChunkKey3 key; uint32_t res; const char* name; };
+        const Case cases[] = {{1, 48, {0, 0, 0}, 48, "dense 48 smooth"}, {2, 64, {0, 0, 0}, 64, "dense 64 frames"},
+                              {3, 40, {0, 0, 0}, 40, "dense 40 density+mesh+noise"}, {1, 96, {2, 3, 2}, 16, "brick (2,3,2) of 96"},
+                              {0, 128, {3, 4, 4}, 16, "brick (3,4,4) of 128"}};
+        for (const auto& c : cases) {
+            const auto& program = progs[c.program].second;
+            const uint32_t side = uint32_t(c.n) + 1, nodes = side * side * side;
+            const render::float3 lo{-1.1f, -1.1f, -1.1f}, step{2.2f / float(c.n), 2.2f / float(c.n), 2.2f / float(c.n)};
+            const auto lattice = sampleSdfLattice(program, lo, step, {side, side, side}, 0, nodes, true);
+            ChunkKey3 key = c.key;
+            if (c.res < uint32_t(c.n)) {   // first brick from the named one (x fastest) that crosses the surface
+                const int bricks = c.n / int(c.res);
+                for (int at = (int(key.z) * bricks + int(key.y)) * bricks + int(key.x), tries = 0; tries < bricks * bricks * bricks; ++tries, ++at) {
+                    const int bi = at % (bricks * bricks * bricks), bx = bi % bricks, by = (bi / bricks) % bricks, bz = bi / (bricks * bricks);
+                    bool pos = false, neg = false;
+                    for (int z = 0; z <= int(c.res); ++z) for (int y = 0; y <= int(c.res); ++y) for (int x = 0; x <= int(c.res); ++x) {
+                        const float v = lattice[(size_t(bz * int(c.res) + z) * side + by * int(c.res) + y) * side + bx * int(c.res) + x];
+                        pos = pos || v > 0; neg = neg || v <= 0;
+                    }
+                    if (pos && neg) { key = {bx, by, bz}; break; }
+                }
+            }
+            Buffers b(d);
+            const auto fb = b.upload(lattice);
+            size_t ties = 0;
+            std::vector<int64_t> samples;
+            const CaveMesh got = modeling_sdf::gpuChunk(d, mesher, b, fb, c.n, key, c.res, ties, &samples);
+            const CaveMesh cpu = modeling_sdf::cpuChunk(lattice, c.n, key, c.res);
+            // samples: llround(double(node) * 1e6), bit-identical
+            const uint32_t m = c.res + 1;
+            for (uint32_t k = 0; k < samples.size(); ++k) {
+                const int gx = std::min(int(key.x) * int(c.res) + int(k % m), c.n), gy = std::min(int(key.y) * int(c.res) + int((k / m) % m), c.n),
+                          gz = std::min(int(key.z) * int(c.res) + int(k / (m * m)), c.n);
+                const int64_t want = std::llround(double(lattice[(size_t(gz) * side + gy) * side + gx]) * 1000000.);
+                if (samples[k] != want)
+                    require(false, std::string("GPU volume samples ") + c.name + " node " + std::to_string(k) + " gpu " + std::to_string(samples[k]) +
+                                       " cpu " + std::to_string(want), d);
+            }
+            require(!cpu.indices.empty(), std::string("volume mesh case has a surface: ") + c.name, d);
+            if (got.vertices.size() != cpu.vertices.size())
+                require(false, std::string("GPU volume mesh ") + c.name + " triangles " + std::to_string(got.vertices.size() / 3) + " cpu " +
+                                   std::to_string(cpu.vertices.size() / 3), d);
+            double maxPos = 0, maxNormal = 0;
+            size_t off = 0;
+            for (size_t k = 0; k < cpu.vertices.size(); ++k) {
+                const auto& a = got.vertices[k]; const auto& w = cpu.vertices[k];
+                const double dp = std::max({std::abs(double(a.x) - w.x), std::abs(double(a.y) - w.y), std::abs(double(a.z) - w.z)});
+                maxPos = std::max(maxPos, dp);
+                off += dp > .005;
+                maxNormal = std::max({maxNormal, std::abs(double(a.nx) - w.nx), std::abs(double(a.ny) - w.ny), std::abs(double(a.nz) - w.nz)});
+            }
+            require(got.indices == cpu.indices, std::string("volume mesh index layout ") + c.name, d);
+            if (maxPos > .0101 || off > 3 * ties || maxNormal > 1e-4)
+                require(false, std::string("GPU volume mesh ") + c.name + " position error " + std::to_string(maxPos) + ", " + std::to_string(off) +
+                                   " off by a centimetre (ties " + std::to_string(ties) + "), normal error " + std::to_string(maxNormal), d);
+            // The whole GPU volume: field lattice on the GPU, then the mesh; geometric tolerance against the CPU mesh.
+            const auto packed = gpuSdfPackProgram(program);
+            const auto ob = b.upload(packed->ops), db = b.upload(packed->data);
+            const uint32_t batch = 16384;
+            const auto sb = b.make(size_t(batch) * program.ops.size() * 4), rb = b.make(size_t(batch) * 8);
+            std::vector<float> gl(nodes);
+            for (uint32_t first = 0; first < nodes; first += batch) {
+                const uint32_t count = std::min(batch, nodes - first);
+                submit(d, [&] { return gpu.sample(d, ob, db, sb, rb, gpuSdfParams(program, lo, step, {side, side, side}, first, count, true)); });
+                const auto raw = b.read<uint32_t>(rb, size_t(count) * 2);
+                for (uint32_t k = 0; k < count; ++k) std::memcpy(&gl[first + k], &raw[k * 2], 4);
+            }
+            const auto gfb = b.upload(gl);
+            size_t ties2 = 0;
+            const CaveMesh whole = modeling_sdf::gpuChunk(d, mesher, b, gfb, c.n, key, c.res, ties2);
+            const double ac = modeling_sdf::area(cpu), ag = modeling_sdf::area(whole);
+            const double tri = double(whole.indices.size()) / double(cpu.indices.size());
+            if (std::abs(ag - ac) > 1e-3 * ac || tri < .99 || tri > 1.01)
+                require(false, std::string("GPU volume ") + c.name + " area " + std::to_string(ag) + " cpu " + std::to_string(ac) + " triangles ratio " +
+                                   std::to_string(tri), d);
+            std::cout << "  modeling volume mesh " << c.name << " key (" << key.x << "," << key.y << "," << key.z << "): " << samples.size() << " samples bit-identical, " << cpu.indices.size() / 3
+                      << " triangles, position error " << maxPos << " cells (" << ties << " ties), normal error " << maxNormal
+                      << "; whole GPU volume area error " << std::abs(ag - ac) / ac << "\n";
+        }
+        mesher.shutdown(d);
+        std::cout << "COMPUTE GPU modeling volume mesh PASS\n";
+    } else {
+        std::cout << "COMPUTE GPU modeling volume mesh SKIP\n";
     }
     // Rejected before dispatch: empty programs.
     require(!gpuSdfPackProgram(SdfProgram{}).has_value(), "empty program rejected", d);
