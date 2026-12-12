@@ -4925,6 +4925,16 @@
           "text": "Навыки QA-прогона версии и состязательного ревью фичи, правила замеров в балансе и визуальной проверке, модель экономики до билда и сборка стор-скриншотов с настоящим кадром игры.",
           "textEn": "Skills for a version QA pass and adversarial feature review, measurement rules in balance and visual QA, a design-time economy model and store screenshots with a real game capture.",
           "date": "2026-11-29"
+        },
+        {
+          "id": "agent-feature-reach",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Агент находит готовые фичи движка",
+          "titleEn": "Agent reaches ready engine features",
+          "text": "Поиск по каталогу скиллов больше не учитывает служебные слова (по, не, можно, of, add) ни в алиасах, ни в запросе. Задание агента мастера велит сначала проверить rules_schema и настроить готовый блок данных, а Lua писать только если его нет (#443).",
+          "textEn": "Skill catalog search ignores function words (по, не, можно, of, add) in aliases and queries. The wizard agent task tells the agent to check rules_schema and configure a ready data block before writing Lua (#443)."
         }
       ]
     },

@@ -2557,6 +2557,14 @@
         "id": "web-shader-warmup-settings-test"
       },
       "api_paths": []
+    },
+    "agent-feature-reach": {
+      "requires": [],
+      "roadmap": {
+        "system": "agents",
+        "id": "agent-feature-reach"
+      },
+      "api_paths": []
     }
   },
   "claims": []
