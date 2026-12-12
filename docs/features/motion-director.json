@@ -5,16 +5,20 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/motion-director-g1.md",
+    "docs/agent-handoffs/motion-director-g2.md",
     "docs/agent-handoffs/motion-director-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/motionweave.md",
     "docs/devlog/systems.json",
     "docs/features/motion-director.json",
     "engine/animation/director/MotionPath.h",
+    "engine/animation/director/MotionProvider.h",
     "engine/animation/director/MotionSequence.h",
+    "engine/animation/director/StubMotionProvider.h",
     "engine/core/CurveKernels.h",
     "engine/core/FixedCurves.h",
-    "tests/animation/motion_director_core.cpp"
+    "tests/animation/motion_director_core.cpp",
+    "tests/animation/motion_director_stub.cpp"
   ],
   "traits": {
     "editable": true,
@@ -25,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stages G0/G1 implemented (curve kernels, root path, sequence document). Provider, retarget/bake, editor ops, Studio panel and gizmos are later stages (G2-G7).",
+      "note": "Stages G0-G2 implemented: curve kernels, root path, sequence document, MotionProvider interface + registry + director.stub provider. Retarget/bake, editor ops, Studio panel, gizmos and GPU twin are later stages (G3-G7).",
       "evidence": []
     },
     "architecture": {
@@ -112,7 +116,8 @@
       "status": "pass",
       "note": "Stage handoff committed separately.",
       "evidence": [
-        "docs/agent-handoffs/motion-director-g1.md"
+        "docs/agent-handoffs/motion-director-g1.md",
+        "docs/agent-handoffs/motion-director-g2.md"
       ]
     },
     "documentation": {

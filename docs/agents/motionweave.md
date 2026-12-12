@@ -568,3 +568,10 @@ GPU twin table:
 |---|---|---|
 | `MotionPath::build` arc-length table | `GPU-TWIN: exempt` | Editor authoring: one path per edit, at most 1024 × 16 samples, rebuilt only when a point moves. |
 | Sequence track sampling (`sampleRoot`, `sampleEffector`, `keyPoseBlendAt`) | control code | Per-frame lookups, no bulk work; the bulk per-frame pose solve gets its twin in G6. |
+| `StubMotionProvider` frame evaluation (clips + key poses + root + IK per frame) | `GPU-TWIN: pending` (G6) | Bulk work (frames × bones); CPU reference until the G6 twin lands, compared by tolerance (presentation). |
+
+Provider rules (G2): providers implement `MotionProvider` (`engine/animation/director/MotionProvider.h`) and register in
+`MotionProviderRegistry`; `generateMotion` validates the sequence first. A provider reports every constraint it measured
+(`ConstraintReport`) and never hides a missed target. Unresolved bones or clips are errors, not silent skips. The stub
+resolves bones by hierarchy path, unique name or humanoid role (`suggestHumanoidRoles` when the request has no profile),
+moves pelvis/root targets by translation and limb targets with `render::solveTwoBoneIK`.
