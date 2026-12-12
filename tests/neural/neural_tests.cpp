@@ -167,7 +167,7 @@ void arenaReuseTest() {
     NeuralSession s;
     std::string error;
     check(s.create(m, {}, error), "chain plan: " + error);
-    check(s.plan().arenaSize <= 3 * 1024, "arena reuse: " + std::to_string(s.plan().arenaSize) + " floats for a 6-op chain");
+    check(s.plan().arenaSize <= 4 * 1024, "arena reuse: " + std::to_string(s.plan().arenaSize) + " floats for a 6-op chain");
     std::fill(s.input("x").begin(), s.input("x").end(), 0.5f);
     s.run();
     float v = 0.5f;

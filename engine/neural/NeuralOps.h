@@ -274,7 +274,7 @@ template <class T> inline void elemPool(const StepParams& p, const StepMemory<T>
     const int H = p.i[2], Wd = p.i[3], OH = p.i[5], OW = p.i[6];
     const int ow = int(idx % uint32_t(OW)), oh = int((idx / uint32_t(OW)) % uint32_t(OH)), nc = int(idx / uint32_t(OW * OH));
     const int mode = p.i[15];
-    T acc = mode == 0 ? -std::numeric_limits<T>::infinity() : T(0);
+    T acc = mode == 0 ? T(-3.4028234663852886e38) : T(0);
     int count = 0, padded = 0;
     for (int kh = 0; kh < p.i[7]; ++kh) {
         const int ih = oh * p.i[9] - p.i[11] + kh * p.i[13];
@@ -304,7 +304,7 @@ template <class T> inline void elemRowStats(const StepParams& p, const StepMemor
     const uint32_t len = uint32_t(p.i[1]), inner = uint32_t(p.i[2]);
     const uint32_t base = (idx / inner) * len * inner + idx % inner;
     if (p.i[0] == 0) {
-        T mx = -std::numeric_limits<T>::infinity();
+        T mx = T(-3.4028234663852886e38);
         for (uint32_t j = 0; j < len; ++j) { const T v = m.ld(p.slot[0], base + j * inner); mx = v > mx ? v : mx; }
         T s = T(0);
         for (uint32_t j = 0; j < len; ++j) s += std::exp(m.ld(p.slot[0], base + j * inner) - mx);
@@ -356,10 +356,10 @@ template <class T> inline void elemReduce(const StepParams& p, const StepMemory<
         rem /= n;
     }
     const uint32_t total = uint32_t(p.i[2]);
-    T acc = mode == 2 || mode == 9 ? -std::numeric_limits<T>::infinity()
-          : mode == 3 || mode == 10 ? std::numeric_limits<T>::infinity()
+    T acc = mode == 2 || mode == 9 ? T(-3.4028234663852886e38)
+          : mode == 3 || mode == 10 ? T(3.4028234663852886e38)
           : mode == 4 ? T(1) : T(0);
-    T mx = -std::numeric_limits<T>::infinity();
+    T mx = T(-3.4028234663852886e38);
     if (mode == 8)
         for (uint32_t r = 0; r < total; ++r) {
             uint32_t rr = r, off = base;
@@ -525,49 +525,43 @@ template <class T> inline void elemLstmStep(const StepParams& p, const StepMemor
 }
 
 // GruStep (ONNX gate order z, r, h): i[0] t, i[1] B, i[2] I, i[3] H, i[4] direction, i[5] directions, i[6] hasBias,
-// i[7] linear_before_reset; f[0] clip. Slots: 0 X, 1 W [D,3H,I], 2 R [D,3H,H], 3 bias [D,6H], 4 h prev, 6 h next,
-// 7 Y [T,D,B,H].
+// i[7] linear_before_reset, i[8] phase; f[0] clip. Slots: 0 X, 1 W [D,3H,I], 2 R [D,3H,H], 3 bias [D,6H], 4 h prev,
+// 5 scratch r (.) h_prev [B,H], 6 h next, 7 Y [T,D,B,H].
+// Phase 0 (only without linear_before_reset): scratch[b, j] = r_j h_prev[b, j]. Phase 1: the new hidden state.
 template <class T> inline void elemGruStep(const StepParams& p, const StepMemory<T>& m, uint32_t idx) {
     const uint32_t t = uint32_t(p.i[0]), B = uint32_t(p.i[1]), I = uint32_t(p.i[2]), H = uint32_t(p.i[3]);
     const uint32_t dir = uint32_t(p.i[4]), D = uint32_t(p.i[5]);
     const uint32_t b = idx / H, h = idx % H;
-    const bool bias = p.i[6] != 0;
-    auto xdot = [&](uint32_t k) {
-        const uint32_t row = dir * 3 * H + k * H + h;
+    const bool bias = p.i[6] != 0, lbr = p.i[7] != 0;
+    auto gate = [&](uint32_t k, uint32_t unit, bool withH) {   // x W_k^T (+ h R_k^T) + biases of gate k for one unit
+        const uint32_t row = dir * 3 * H + k * H + unit;
         T acc = T(0);
         for (uint32_t i = 0; i < I; ++i) acc += m.ld(p.slot[0], (t * B + b) * I + i) * m.ld(p.slot[1], row * I + i);
-        return acc + (bias ? m.ld(p.slot[3], dir * 6 * H + k * H + h) : T(0));
-    };
-    auto hdot = [&](uint32_t k, bool resetScale, T r) {
-        const uint32_t row = dir * 3 * H + k * H + h;
-        T acc = T(0);
-        for (uint32_t j = 0; j < H; ++j) {
-            T hv = m.ld(p.slot[4], b * H + j);
-            if (resetScale) hv *= sigmoidOf(r);   // not used: reset is per hidden unit j, handled below
-            acc += hv * m.ld(p.slot[2], row * H + j);
+        if (bias) acc += m.ld(p.slot[3], dir * 6 * H + k * H + unit);
+        if (withH) {
+            for (uint32_t j = 0; j < H; ++j) acc += m.ld(p.slot[4], b * H + j) * m.ld(p.slot[2], row * H + j);
+            if (bias) acc += m.ld(p.slot[3], dir * 6 * H + 3 * H + k * H + unit);
         }
-        return acc + (bias ? m.ld(p.slot[3], dir * 6 * H + 3 * H + k * H + h) : T(0));
+        return acc;
     };
-    const T z = sigmoidOf(lstmClip(xdot(0) + hdot(0, false, T(0)), p.f[0]));
-    const T r = sigmoidOf(lstmClip(xdot(1) + hdot(1, false, T(0)), p.f[0]));
-    T hh;
-    if (p.i[7]) {
-        hh = std::tanh(lstmClip(xdot(2) + r * hdot(2, false, T(0)), p.f[0]));
-    } else {
-        // (r (.) h_prev) R_h^T: the reset gate of unit j scales h_prev[j]; r of unit j needs its own dot products.
-        const uint32_t row = dir * 3 * H + 2 * H + h;
-        T acc = T(0);
-        for (uint32_t j = 0; j < H; ++j) {
-            const uint32_t rrow = dir * 3 * H + 1 * H + j;
-            T ra = T(0);
-            for (uint32_t i = 0; i < I; ++i) ra += m.ld(p.slot[0], (t * B + b) * I + i) * m.ld(p.slot[1], rrow * I + i);
-            for (uint32_t q = 0; q < H; ++q) ra += m.ld(p.slot[4], b * H + q) * m.ld(p.slot[2], rrow * H + q);
-            if (bias) ra += m.ld(p.slot[3], dir * 6 * H + H + j) + m.ld(p.slot[3], dir * 6 * H + 3 * H + H + j);
-            acc += sigmoidOf(lstmClip(ra, p.f[0])) * m.ld(p.slot[4], b * H + j) * m.ld(p.slot[2], row * H + j);
-        }
-        if (bias) acc += m.ld(p.slot[3], dir * 6 * H + 3 * H + 2 * H + h);
-        hh = std::tanh(lstmClip(xdot(2) + acc, p.f[0]));
+    if (p.i[8] == 0) {
+        const T r = sigmoidOf(lstmClip(gate(1, h, true), p.f[0]));
+        m.st(p.slot[5], b * H + h, r * m.ld(p.slot[4], b * H + h));
+        return;
     }
+    const T z = sigmoidOf(lstmClip(gate(0, h, true), p.f[0]));
+    const uint32_t row = dir * 3 * H + 2 * H + h;
+    T rec = T(0);
+    if (lbr) {
+        const T r = sigmoidOf(lstmClip(gate(1, h, true), p.f[0]));
+        for (uint32_t j = 0; j < H; ++j) rec += m.ld(p.slot[4], b * H + j) * m.ld(p.slot[2], row * H + j);
+        if (bias) rec += m.ld(p.slot[3], dir * 6 * H + 3 * H + 2 * H + h);
+        rec *= r;
+    } else {
+        for (uint32_t j = 0; j < H; ++j) rec += m.ld(p.slot[5], b * H + j) * m.ld(p.slot[2], row * H + j);
+        if (bias) rec += m.ld(p.slot[3], dir * 6 * H + 3 * H + 2 * H + h);
+    }
+    const T hh = std::tanh(lstmClip(gate(2, h, false) + rec, p.f[0]));
     const T hn = (T(1) - z) * hh + z * m.ld(p.slot[4], b * H + h);
     m.st(p.slot[6], b * H + h, hn);
     m.st(p.slot[7], ((t * D + dir) * B + b) * H + h, hn);

@@ -2,6 +2,7 @@
 // Outside the GPU twin rule: planning (shape inference, constant folding, arena layout) is control code that runs once per
 // model; the kernels it schedules are in NeuralOps.h with their GPU twins in GpuNeural.h.
 #include "NeuralSession.h"
+#include "GpuNeural.h"
 
 #include <algorithm>
 #include <climits>
@@ -321,7 +322,13 @@ private:
             if (b.last < b.first) b.last = b.first;
             order.push_back(int(i));
         }
-        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return bufs_[size_t(a)].size > bufs_[size_t(b)].size; });
+        // Graph outputs first (lowest offsets, so a GPU read-back of the arena prefix covers them), then by size.
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+            const Buffer &x = bufs_[size_t(a)], &y = bufs_[size_t(b)];
+            const bool ox = x.pinnedEnd && !x.pinnedStart, oy = y.pinnedEnd && !y.pinnedStart;
+            if (ox != oy) return ox;
+            return x.size > y.size;
+        });
         std::vector<int> placed;
         uint32_t top = 0;
         for (int id : order) {
@@ -1349,6 +1356,7 @@ private:
         std::vector<SlotRef> finalState;
         for (int64_t d = 0; d < D; ++d) {
             SlotRef S[2] = {scratch(stateSize), scratch(stateSize)};
+            const SlotRef resetScratch = gru ? scratch(BH) : SlotRef{};
             // initial h (and c)
             auto init = [&](size_t input, uint32_t at) {
                 if (has(n, input)) copy(in(n.inputs[input]), S[0].at(at), {int64_t(BH)}, {1}, {1}, d * int64_t(BH), 0);
@@ -1374,9 +1382,15 @@ private:
                 std::array<SlotRef, 8> r{};
                 r[0] = X; r[1] = W; r[2] = R; r[3] = Bias;
                 r[4] = S[cur];
-                if (!gru) r[5] = S[cur].at(BH);
+                r[5] = gru ? resetScratch : S[cur].at(BH);
                 r[6] = S[1 - cur];
                 r[7] = Y;
+                if (gru && !p.i[7]) {   // phase 0: r (.) h_prev into the scratch
+                    StepParams p0 = p;
+                    p0.i[8] = 0;
+                    emit(p0, r);
+                }
+                p.i[8] = 1;
                 emit(p, r);
                 plan_.multiplyAdds += uint64_t(BH) * uint64_t((gru ? 3 : 4) * (I + H));
                 cur = 1 - cur;
@@ -1408,16 +1422,66 @@ bool planModel(const NeuralModel& model, const SessionOptions& options, NeuralPl
     return true;
 }
 
+NeuralSession::NeuralSession() = default;
+NeuralSession::~NeuralSession() {
+    if (gpu_ && device_) device_->waitForSubmittedGpuWork();
+    gpu_.reset();
+}
+
 bool NeuralSession::create(const NeuralModel& model, const SessionOptions& options, std::string& error) {
     valid_ = false;
-    if (options.backend == Backend::Gpu) {
-        error = "SYNAPSE: the GPU backend is not available in this build stage (use Cpu or Auto)";
-        return false;
-    }
+    gpu_.reset();
+    device_ = nullptr;
     if (!planModel(model, options, plan_, error)) return false;
     arena_.assign(plan_.arenaSize, 0.f);
+    if (options.backend != Backend::Cpu) {
+        if (options.device && GpuNeuralKernels::supported(*options.device)) {
+            auto runner = std::make_unique<GpuNeuralRunner>();
+            if (runner->initialize(*options.device, plan_)) {
+                gpu_ = std::move(runner);
+                device_ = options.device;
+            }
+        }
+        if (!gpu_ && options.backend == Backend::Gpu) {
+            error = options.device ? "SYNAPSE: the GPU kernels could not be created on this device: " + options.device->lastError()
+                                   : "SYNAPSE: Backend::Gpu needs SessionOptions::device";
+            return false;
+        }
+    }
     valid_ = true;
     return true;
+}
+
+bool NeuralSession::runCpu() {
+    if (!valid_) return false;
+    const StepMemory<float> mem{plan_.weights.data(), arena_.data()};
+    for (const StepParams& p : plan_.steps) runStep(p, mem);
+    return true;
+}
+
+bool NeuralSession::encodeGpu() {
+    if (!valid_ || !gpu_ || !device_) return false;
+    for (const PlanIo& io : plan_.inputs) gpu_->writeInput(*device_, io.slot, arena_.data() + io.slot, io.count());
+    if (!gpu_->encode(*device_, plan_)) { lastError_ = "SYNAPSE: GPU encode failed: " + device_->lastError(); return false; }
+    return true;
+}
+
+bool NeuralSession::fetchGpu() {
+    if (!valid_ || !gpu_ || !device_) return false;
+    if (!gpu_->readOutputs(*device_, readback_)) { lastError_ = "SYNAPSE: GPU read-back failed: " + device_->lastError(); return false; }
+    for (const PlanIo& io : plan_.outputs)
+        if (!(io.slot & kSlotConst)) std::copy_n(readback_.data() + io.slot, io.count(), arena_.data() + io.slot);
+    return true;
+}
+
+bool NeuralSession::run() {
+    if (!valid_) return false;
+    if (!gpu_) return runCpu();
+    device_->beginFrame(8, 8);
+    const bool encoded = encodeGpu();
+    device_->endFrame();
+    if (!device_->waitForSubmittedGpuWork() || !device_->gpuHealthy()) { lastError_ = "SYNAPSE: GPU work failed: " + device_->lastError(); return false; }
+    return encoded && fetchGpu();
 }
 
 std::span<float> NeuralSession::input(std::string_view name) {
@@ -1445,13 +1509,6 @@ const Shape* NeuralSession::outputShape(std::string_view name) const {
     for (const PlanIo& io : plan_.outputs)
         if (io.name == name) return &io.shape;
     return nullptr;
-}
-
-bool NeuralSession::run() {
-    if (!valid_) return false;
-    const StepMemory<float> mem{plan_.weights.data(), arena_.data()};
-    for (const StepParams& p : plan_.steps) runStep(p, mem);
-    return true;
 }
 
 }  // namespace aiverse::neural

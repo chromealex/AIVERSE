@@ -21,9 +21,14 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <memory>
 #include <vector>
 
+namespace aiverse::gfx { class Device; }
+
 namespace aiverse::neural {
+
+class GpuNeuralRunner;
 
 enum class Backend : uint8_t { Auto, Cpu, Gpu };
 
@@ -33,6 +38,9 @@ struct SessionOptions {
     std::vector<std::pair<std::string, Shape>> inputShapes;
     int64_t defaultDim = 1;   // value for unknown dimensions not given above (batch = 1)
     bool fuseActivations = true;
+    // GPU device for Backend::Gpu / Auto (a compute device, e.g. compute::ComputeRuntime::device()). The session opens
+    // its own frame on it in run(); use encodeGpu() to record into a frame the caller already opened.
+    gfx::Device* device = nullptr;
 };
 
 struct PlanIo {
@@ -58,6 +66,10 @@ bool planModel(const NeuralModel& model, const SessionOptions& options, NeuralPl
 
 class NeuralSession {
 public:
+    NeuralSession();
+    ~NeuralSession();
+    NeuralSession(const NeuralSession&) = delete;
+    NeuralSession& operator=(const NeuralSession&) = delete;
     bool create(const NeuralModel& model, const SessionOptions& options, std::string& error);
     bool valid() const { return valid_; }
 
@@ -67,8 +79,17 @@ public:
     const Shape* inputShape(std::string_view name) const;
     const Shape* outputShape(std::string_view name) const;
 
-    // CPU reference run. Returns false when the session is not valid.
+    // Runs the model on the chosen backend (inputs written through input(), outputs read through output()).
+    // GPU: uploads the inputs, opens one frame on the device, waits for it and reads the outputs back.
     bool run();
+    // CPU reference run regardless of the backend.
+    bool runCpu();
+    // GPU only, inside a frame the caller opened: upload inputs and record every step. After the caller's frame
+    // completed (waitForSubmittedGpuWork), fetchGpu() reads the outputs back.
+    bool encodeGpu();
+    bool fetchGpu();
+    bool onGpu() const { return gpu_ != nullptr; }
+    const std::string& lastError() const { return lastError_; }
 
     const NeuralPlan& plan() const { return plan_; }
     std::span<float> arena() { return arena_; }
@@ -77,6 +98,10 @@ private:
     NeuralPlan plan_;
     std::vector<float> arena_;
     bool valid_ = false;
+    gfx::Device* device_ = nullptr;
+    std::unique_ptr<GpuNeuralRunner> gpu_;
+    std::vector<float> readback_;
+    std::string lastError_;
 };
 
 }  // namespace aiverse::neural
