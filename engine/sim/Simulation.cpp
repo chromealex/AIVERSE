@@ -400,7 +400,7 @@ constexpr uint32_t kSaveMagic = 0x56535452;   // "RTSV"
 // Version 7: skill objects (Area goal / arrived / deaths, Pulled pool); 4..6 remain readable.
 // Version 8: effect budgets, transfers (Transfer pool), status groups, loadout slots.
 // Version 9: the unit module's frozen match outcome (a load after the match end restored no result: bots stopped).
-constexpr uint32_t kSaveVersion = 13; // v11: seat controllers; v12: edited terrain; v13: projectile origin and optional terrain.
+constexpr uint32_t kSaveVersion = 14; // v11: seat controllers; v12: edited terrain; v13: projectile origin and optional terrain; v14: async unit path requests.
 void hashControllers(Hasher& h, const std::vector<PlayerInfo>& players) {
     for (const auto& p : players) if (p.controller != defaultController(p.slot)) {
         h.u32(0x53454154); h.u32(p.slot); h.u32(uint32_t(p.controller));

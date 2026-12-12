@@ -1761,6 +1761,10 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     }
     for (auto e : gs.trig.enabled) h.u32(e);
     h.u32(gs.nextWaveTick);
+    if (rules_.movement.asyncPaths) {   // async unit paths only: every other game keeps its exact checksums
+        h.u32(gs.pathSeq);
+        w.each<Mobile>([&](Entity e, Mobile& m) { if (m.pathWait) { h.u64(e.packed()); h.u32(m.pathWait); h.u32(m.pathWaitTick); } });
+    }
     if (script_) script_->flush(sim);                         // lazily persisted Lua state (ScriptEngine.cpp)
     native_.hash(sim, h);
     if (auto* ss = w.resource<ScriptStore>()) ss->hash(h);   // only games with scripts

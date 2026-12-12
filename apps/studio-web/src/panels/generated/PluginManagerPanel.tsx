@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AppWindow, ArrowLeft, BadgeCheck, ChevronLeft, ChevronRight, Download, ExternalLink, Power, PowerOff, Puzzle, RefreshCw, Search,
-  ShieldAlert, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppWindow, ArrowLeft, Download, ExternalLink, Power, PowerOff, Puzzle, RefreshCw, Search,
+  ShieldAlert, ShieldOff, Trash2 } from 'lucide-react';
 import { invoke, nativeConnected } from '../../bridge';
-import type { StudioCatalogPlugin, StudioParams, StudioPluginMedia, StudioPluginProgress, StudioResult } from '../../types';
-import { StudioPanel, StudioBadge, StudioAlert, StudioButton, StudioEmptyState, StudioInput, StudioProgress, StudioTabs } from '../../ui';
+import type { StudioCatalogPlugin, StudioParams, StudioPluginProgress, StudioResult } from '../../types';
+import { StudioPanel, StudioBadge, StudioAlert, StudioButton, StudioEmptyState, StudioInput, StudioTabs } from '../../ui';
 import { tr, useLocale, type StudioLocale } from '../../locale';
 import { STUDIO_PANEL_TITLES, type StudioPanel as PanelId } from '../../nestedDock';
 import { setPluginWindows } from '../pluginWindows';
-import { blockers, dependents, descriptionBlocks, filterCounts, formatBytes, localText, pluginLogo, progressPercent, requirements,
+import { usePluginRuntime } from '../../pluginHost';
+import type { PluginRuntime } from '../../pluginRuntime';
+import { blockers, dependents, descriptionBlocks, filterCounts, formatBytes, localText, pluginLogo, requirements,
   searchPlugins, type PluginFilter } from '../pluginCatalog';
+import { CatalogCard, Gallery, Logo, ProgressLine, Verified } from '../catalog/CatalogParts';
 import './PluginManagerPanel.css';
 
 type Action = StudioParams['studio.pluginManager']['action'];
@@ -19,6 +22,7 @@ const progressText: Record<Action, string> = {
 };
 const kindLabel = (p: StudioCatalogPlugin) => p.kind === 'panel' ? 'HTML window' : p.kind === 'native' ? 'Native code' : p.kind === 'plugin' ? 'Studio plugin' : '';
 /** Full access needs an explicit confirmation before installation; sandboxed plugins install directly. */
+const progressName = (s: Status, p?: StudioPluginProgress) => s.plugins.find(x => x.id === p?.id)?.title ?? p?.id ?? '';
 const needsConsent = (p: StudioCatalogPlugin) => p.trust === 'trusted' || p.kind === 'native';
 
 /** Window → Plugin Manager: searchable catalog list and a page per plugin with media, version and dependencies. */
@@ -27,6 +31,8 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
   const t = (text: string) => tr(locale, text);
   const [state, setState] = useState<Status>();
   const [busy, setBusy] = useState<{ action: Action; id?: string }>();
+  const [checking, setChecking] = useState(false);
+  const changes = useRef(0);
   const [progress, setProgress] = useState<StudioPluginProgress>();
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -35,19 +41,27 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<PluginFilter>('all');
   const [selected, select] = useState<string>();
+  const runtime = usePluginRuntime();
   // Leaving a page clears its result, error and pending confirmations.
   const setSelected = (id?: string) => { setError(''); setMessage(''); setConfirm(''); setConsent(''); select(id); };
   const mac = !!window.webkit?.messageHandlers?.aiverse && !window.__aiverseLinux;
 
   async function run(action: Action, id?: string, quiet = false) {
-    setBusy({ action, id });
-    setConfirm('');
-    setConsent('');
+    // A quiet catalog check runs in the background: buttons stay usable, and the manager does not lock the plugin
+    // folder for the download. If the user changed something meanwhile, its reply is stale: reread local state.
+    const background = quiet && action === 'refresh';
+    const started = changes.current;
+    if (background) setChecking(true); else setBusy({ action, id });
+    if (!background) { setConfirm(''); setConsent(''); }
     if (!quiet) { setError(''); setMessage(''); }
     try {
-      const next = await invoke('studio.pluginManager', id ? { action, id } : { action });
+      let next = await invoke('studio.pluginManager', id ? { action, id } : { action });
+      if (background && changes.current !== started) next = await invoke('studio.pluginManager', { action: 'status' });
+      if (action !== 'status' && action !== 'refresh') changes.current++;
       setState(next);
       setPluginWindows(next.windows);
+      // Trusted UI plugins start, stop or reload at once (P2); other Studio windows follow through setPluginWindows.
+      if (action !== 'status' && action !== 'refresh') void runtime.sync();
       const plugin = next.plugins.find(p => p.id === id);
       if ((action === 'install' || action === 'update') && plugin) setMessage(installedMessage(plugin, next, locale));
       if (action === 'remove' && plugin) setMessage(plugin.title + (locale === 'ru' ? ' удалён. ' : ' removed. ') + t('Project files are kept.'));
@@ -56,7 +70,7 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
       if (action === 'refresh' && !quiet && !next.plugins.some(p => p.update)) setMessage(t('No newer releases found.'));
     } catch (e) {
       if (!quiet) setError(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(undefined); setProgress(undefined); }
+    } finally { if (background) setChecking(false); else { setBusy(undefined); setProgress(undefined); } }
   }
   useEffect(() => {
     if (!nativeConnected()) return;
@@ -96,9 +110,13 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
             <StudioInput type="search" value={query} placeholder={t('Search plugins')} aria-label={t('Search plugins')}
               onChange={e => setQuery(e.target.value)}/>
           </label>
-          <StudioButton disabled={!!busy} onClick={() => run(s ? 'refresh' : 'status')}><RefreshCw size={14}/>{s ? t('Check for updates') : t('Reload')}</StudioButton>
+          <StudioButton disabled={!!busy || checking} onClick={() => run(s ? 'refresh' : 'status')}><RefreshCw size={14}/>{s ? t('Check for updates') : t('Reload')}</StudioButton>
+          {s && <StudioButton variant={runtime.safeMode() ? 'primary' : undefined} aria-pressed={runtime.safeMode()}
+            title={t('Safe mode: no plugin code runs in Studio windows until you turn it off.')}
+            onClick={() => void runtime.setSafeMode(!runtime.safeMode())}><ShieldOff size={14}/>{t('Safe mode')}</StudioButton>}
         </div>}
-      {nativeConnected() && <span className="pm-status" role="status">{busy && !downloading ? t(progressText[busy.action]) : message}</span>}
+      {nativeConnected() && <span className="pm-status" role="status">{busy && !downloading ? t(progressText[busy.action]) : checking && !message ? t(progressText.refresh) : message}</span>}
+      {runtime.safeMode() && <StudioAlert tone="warning" title={t('Safe mode')}>{t('Safe mode: no plugin code runs in Studio windows until you turn it off.')}</StudioAlert>}
       {error && <StudioAlert tone="danger" title={t('Plugin operation failed')}>{error}</StudioAlert>}
       {s?.warning && <StudioAlert tone="warning" title={t('Check installation')}>{s.warning}</StudioAlert>}
       {s && !s.plugins.length && <StudioEmptyState title={t('No plugins in the catalog yet.')}/>}
@@ -109,7 +127,7 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
             <button type="button" className="pm-item" aria-current={p.id === selected || undefined} onClick={() => setSelected(p.id)}>
               <Logo src={pluginLogo(p, theme)} size={36}/>
               <span className="pm-item__text">
-                <span className="pm-item__title">{p.title}{p.verified && <Verified plugin={p} locale={locale}/>}</span>
+                <span className="pm-item__title">{p.title}{p.verified && <Verified author={p.author} authorName={p.authorName} locale={locale}/>}</span>
                 <span className="pm-item__summary">{localText(p.summary, locale)}</span>
               </span>
               <span className="pm-item__meta">
@@ -117,24 +135,25 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
                 <span>{p.installed || p.latest || '—'}</span>
               </span>
             </button>
-            {busy?.id === p.id && downloading && <ProgressLine progress={progress} state={s} locale={locale}/>}
+            {busy?.id === p.id && downloading && <ProgressLine progress={progress} name={progressName(s, progress)} locale={locale}/>}
           </li>)}
           {!shown.length && <li><StudioEmptyState title={t('No plugins match the search.')}/></li>}
         </ul>
-        {current && <PluginPage plugin={current} state={s} locale={locale} theme={theme} busy={busy} progress={progress}
+        {current && <PluginPage runtime={runtime} plugin={current} state={s} locale={locale} theme={theme} busy={busy} progress={progress}
           confirm={confirm === current.id} consent={consent === current.id}
           onBack={() => setSelected(undefined)} onOpen={setSelected} onRun={run}
           onConfirm={value => setConfirm(value ? current.id : '')} onConsent={value => setConsent(value ? current.id : '')}/>}
         {!current && <div className="pm-placeholder"><StudioEmptyState icon={<Puzzle size={22}/>} title={t('Select a plugin')}
           description={t('Its description, screenshots, versions and requirements open here.')}/></div>}
       </div>}
-      {s?.source && <small>{t('Source')}: {s.source} · {s.target}</small>}
+      {s?.source && <small>{t('Source')}: {s.source} · {s.target}{s.signature === 'signed' ? ' · ' + t('Signed catalog')
+        : s.signature === 'invalid' ? ' · ' + t('Catalog signature does not match') : s.signing && s.signature === 'unsigned' ? ' · ' + t('Unsigned catalog') : ''}</small>}
     </div>
   </StudioPanel>;
 }
 
-function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confirm, consent, onBack, onOpen, onRun, onConfirm, onConsent }: {
-  plugin: StudioCatalogPlugin; state: Status; locale: StudioLocale; theme?: string;
+function PluginPage({ runtime, plugin: p, state: s, locale, theme, busy, progress, confirm, consent, onBack, onOpen, onRun, onConfirm, onConsent }: {
+  runtime: PluginRuntime; plugin: StudioCatalogPlugin; state: Status; locale: StudioLocale; theme?: string;
   busy?: { action: Action; id?: string }; progress?: StudioPluginProgress; confirm: boolean; consent: boolean;
   onBack: () => void; onOpen: (id: string) => void; onRun: (action: Action, id?: string) => void;
   onConfirm: (value: boolean) => void; onConsent: (value: boolean) => void;
@@ -152,7 +171,7 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
     <header className="pm-page__header">
       <Logo src={pluginLogo(p, theme)} size={56}/>
       <div className="pm-page__title">
-        <h2>{p.title}{p.verified && <Verified plugin={p} locale={locale}/>}</h2>
+        <h2>{p.title}{p.verified && <Verified author={p.author} authorName={p.authorName} locale={locale}/>}</h2>
         <div className="pm-row">
           <StatusBadge plugin={p} locale={locale}/>
           {p.status === 'preview' && <StudioBadge tone="accent">{t('Preview')}</StudioBadge>}
@@ -194,11 +213,12 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
       {p.installed && blocked.remove.length > 0 && <small className="pm-blocked">
         {t('Required by') + ' ' + blocked.remove.join(', ') + '. ' + t(disableBlocked ? 'Remove or disable it first.' : 'Remove it first.')}</small>}
     </div>}
-    {downloading && <ProgressLine progress={progress} state={s} locale={locale}/>}
+    {downloading && <ProgressLine progress={progress} name={progressName(s, progress)} locale={locale}/>}
     {mine && !downloading && busy && <span className="pm-status" role="status">{t(progressText[busy.action])}</span>}
 
     {p.warning && <StudioAlert tone="warning" title={t('Check installation')}>{p.warning}</StudioAlert>}
     {p.loadError && <StudioAlert tone="danger" title={t('Plugin did not load')}>{p.loadError}</StudioAlert>}
+    <RuntimeStatus runtime={runtime} plugin={p} locale={locale}/>
     {!p.available && !p.installed && <StudioAlert>{t('Not available for this platform')} ({s.target})</StudioAlert>}
     {p.restart && <StudioAlert tone="warning" title={t('Restart required')}>{t('Restart Studio and any running MCP servers to apply the change.')}</StudioAlert>}
 
@@ -209,11 +229,10 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
     </section>}
 
     <div className="pm-cards">
-      <section className="pm-card" aria-label={t('Version')}>
-        <h3>{t('Version')}</h3>
+      <CatalogCard title={t('Version')}>
         <dl>
           <dt>{t('Installed version')}</dt><dd>{p.installed || '—'}</dd>
-          {p.kind && p.kind !== 'panel' && <><dt>{t('Running')}</dt><dd>{p.active || '—'}</dd></>}
+          {p.kind && p.kind !== 'panel' && <><dt>{t('Running')}</dt><dd>{runningVersion(runtime, p) || '—'}</dd></>}
           <dt>{t('Available')}</dt><dd>{p.latest || '—'}</dd>
           {p.size > 0 && <><dt>{t('Download size')}</dt><dd>{formatBytes(p.size)}</dd></>}
           <dt>{t('Platform')}</dt><dd>{p.platform || (p.kind === 'panel' || p.kind === 'plugin' ? t('Any') : s.target)}</dd>
@@ -221,9 +240,8 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
           {p.trust && <><dt>{t('Access')}</dt><dd>{t(p.trust === 'trusted' ? 'Full access' : 'Sandboxed')}</dd></>}
           {p.trust === 'sandboxed' && <><dt>{t('Permissions')}</dt><dd>{p.permissions.length ? <code>{p.permissions.join(', ')}</code> : t('none')}</dd></>}
         </dl>
-      </section>
-      <section className="pm-card" aria-label={t('Dependencies')}>
-        <h3>{t('Dependencies')}</h3>
+      </CatalogCard>
+      <CatalogCard title={t('Dependencies')}>
         <dl>
           <dt>{t('Requires')}</dt>
           <dd>{requires.length ? <ul className="pm-deps">{requires.map(r => <li key={r.id}>
@@ -235,73 +253,34 @@ function PluginPage({ plugin: p, state: s, locale, theme, busy, progress, confir
           <dd>{requiredBy.length ? <ul className="pm-deps">{requiredBy.map(r => <li key={r.id}>
             <button type="button" className="pm-link" onClick={() => onOpen(r.id)}>{r.title}</button></li>)}</ul> : t('Nothing')}</dd>
         </dl>
-      </section>
-      {(p.installed || !!p.extends?.length) && <section className="pm-card" aria-label={t('Windows')}>
-        <h3>{t('Windows')}</h3>
+      </CatalogCard>
+      {(p.installed || !!p.extends?.length) && <CatalogCard title={t('Windows')}>
         <p>{windowList(p, s, locale)}</p>
-      </section>}
+      </CatalogCard>}
     </div>
     {localText(p.note, locale) && <small>{localText(p.note, locale)}</small>}
     {p.credit && <small>{p.credit}</small>}
   </article>;
 }
 
-function Gallery({ media, locale }: { media: StudioPluginMedia[]; locale: StudioLocale }) {
-  const [index, setIndex] = useState(0);
-  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
-  const items = media.filter(m => !broken.has(m.url));
-  if (!items.length) return null;
-  const at = Math.min(index, items.length - 1);
-  const item = items[at];
-  const fail = (url: string) => setBroken(prev => new Set(prev).add(url));
-  const step = (delta: number) => setIndex((at + delta + items.length) % items.length);
-  const caption = localText(item.caption, locale);
-  return <figure className="pm-gallery" aria-label={tr(locale, 'Screenshots and videos')}>
-    <div className="pm-gallery__stage">
-      {item.type === 'video'
-        ? <video key={item.url} src={item.url} poster={item.poster || undefined} controls preload="metadata" onError={() => fail(item.url)}/>
-        : <img key={item.url} src={item.url} alt={caption} referrerPolicy="no-referrer" onError={() => fail(item.url)}/>}
-      {items.length > 1 && <>
-        <button type="button" className="pm-gallery__nav is-prev" aria-label={tr(locale, 'Previous')} onClick={() => step(-1)}><ChevronLeft size={18}/></button>
-        <button type="button" className="pm-gallery__nav is-next" aria-label={tr(locale, 'Next')} onClick={() => step(1)}><ChevronRight size={18}/></button>
-      </>}
-    </div>
-    {caption && <figcaption>{caption} <span>{at + 1} / {items.length}</span></figcaption>}
-    {items.length > 1 && <div className="pm-gallery__thumbs" role="tablist" aria-label={tr(locale, 'Screenshots and videos')}>
-      {items.map((m, i) => <button key={m.url} type="button" role="tab" aria-selected={i === at} onClick={() => setIndex(i)}
-        aria-label={localText(m.caption, locale) || String(i + 1)}>
-        {m.type === 'video' ? (m.poster ? <img src={m.poster} alt="" referrerPolicy="no-referrer" loading="lazy"/> : <span>▶</span>)
-          : <img src={m.url} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => fail(m.url)}/>}
-      </button>)}
-    </div>}
-  </figure>;
+/** The version running now. UI plugins (kind "plugin") run in this window, so an off, skipped (safe mode) or failed
+ * plugin shows none even while its package stays installed; native plugins report what the host loaded. */
+function runningVersion(runtime: PluginRuntime, p: StudioCatalogPlugin) {
+  if (p.kind !== 'plugin') return p.active;
+  const state = runtime.state(p.id);
+  return p.installed && p.enabled && state?.state === 'running' ? state.version : '';
 }
 
-function ProgressLine({ progress, state, locale }: { progress?: StudioPluginProgress; state: Status; locale: StudioLocale }) {
-  const percent = progressPercent(progress);
-  const name = state.plugins.find(p => p.id === progress?.id)?.title ?? progress?.id ?? '';
-  const label = !progress ? tr(locale, 'Preparing download…') : progress.phase === 'connect'
-    ? tr(locale, 'Connecting to download') + ' ' + name + '…' : progress.phase === 'install'
-    ? tr(locale, 'Installing') + ' ' + name + '…'
-    : tr(locale, 'Downloading') + ' ' + name + ' · ' + formatBytes(progress.received ?? 0) + ' / ' + formatBytes(progress.total ?? 0)
-      + (percent !== undefined ? ' · ' + percent + '%' : '');
-  return <div className="pm-progress">
-    <StudioProgress value={percent ?? 0} label={label}/>
-    <span role="status">{label}</span>
-  </div>;
-}
-
-function Logo({ src, size }: { src: string; size: number }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  return <span className="pm-logo" style={{ width: size, height: size }}>
-    {src && !failed ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)}/> : <Puzzle size={size * 0.5}/>}
-  </span>;
-}
-
-function Verified({ plugin: p, locale }: { plugin: StudioCatalogPlugin; locale: StudioLocale }) {
-  const label = tr(locale, 'Verified author') + ': ' + (p.authorName || p.author);
-  return <span className="pm-verified" title={label} aria-label={label} role="img"><BadgeCheck size={15}/></span>;
+/** A trusted UI plugin's state in this Studio window: running, failed, skipped after a failed start, or off. */
+function RuntimeStatus({ runtime, plugin: p, locale }: { runtime: PluginRuntime; plugin: StudioCatalogPlugin; locale: StudioLocale }) {
+  const t = (text: string) => tr(locale, text);
+  const state = runtime.state(p.id);
+  if (!state || !p.installed) return null;
+  const reload = <StudioButton size="sm" onClick={() => void runtime.reload(p.id)}><RefreshCw size={13}/>{t(state.state === 'running' ? 'Reload plugin' : 'Try again')}</StudioButton>;
+  if (state.state === 'running') return <div className="pm-row"><StudioBadge tone="success">{t('Running now')}</StudioBadge>{reload}</div>;
+  if (state.state === 'off') return <StudioAlert title={t('Plugin is off')}>{state.error}</StudioAlert>;
+  return <StudioAlert tone={state.state === 'failed' ? 'danger' : 'warning'} title={t(state.state === 'failed' ? 'Plugin did not start' : 'Plugin skipped')}>
+    {state.error}<div className="pm-row pm-confirm">{reload}</div></StudioAlert>;
 }
 
 function StatusBadge({ plugin: p, locale }: { plugin: StudioCatalogPlugin; locale: StudioLocale }) {

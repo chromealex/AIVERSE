@@ -1,6 +1,7 @@
 import {useEffect,useState,useId,cloneElement,type ReactElement} from 'react';
 import type {HumanSocket,HumanFaceShape,HumanLook,HumanWardrobe,HumanWardrobeItem,HumanBuildStatus} from '../types';
-import {invoke} from '../bridge';
+import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import AssetReferencePicker from '../components/AssetReferencePicker';
 import {StudioField,StudioInput,StudioSelect,StudioButton,StudioAlert} from '../ui';
 import {HcCard,HcHeader,HcNote,HcSwitch} from './HumanCreatorUi';
@@ -22,8 +23,8 @@ export default function HumanWardrobeControls({guid,look,face,onShow,outfit}:{gu
  const socketEdit=(index:number,patch:Partial<HumanSocket>)=>edit({...recipe,sockets:(recipe.sockets??[]).map((v,i)=>i===index?{...v,...patch}:v)});
  const itemEdit=(index:number,patch:Partial<HumanWardrobeItem>)=>edit({...recipe,items:recipe.items.map((v,i)=>i===index?{...v,...patch}:v)});
  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');try{await fn();}catch(e){setError(String(e));}finally{setBusy(false);}};
- useEffect(()=>{if(!job?.running)return;let live=true;const timer=setInterval(()=>{void invoke('studio.humanCharacterBuildStatus',{}).then(result=>{if(live){setJob(result);if(result.error)setError(result.error);}}).catch(e=>{if(live)setError(String(e));});},1000);return ()=>{live=false;clearInterval(timer);};},[job?.running]);
- useEffect(()=>{let live=true;void invoke('studio.humanCharacterBuildStatus',{}).then(result=>{if(live)setJob(result);}).catch(()=>{});return ()=>{live=false;};},[]);
+ useEffect(()=>{if(!job?.running)return;let live=true;const timer=setInterval(()=>{void invokeHuman('studio.humanCharacterBuildStatus',{}).then(result=>{if(live){setJob(result);if(result.error)setError(result.error);}}).catch(e=>{if(live)setError(String(e));});},1000);return ()=>{live=false;clearInterval(timer);};},[job?.running]);
+ useEffect(()=>{let live=true;void invokeHuman('studio.humanCharacterBuildStatus',{}).then(result=>{if(live)setJob(result);}).catch(()=>{});return ()=>{live=false;};},[]);
  const disabled=busy||!!job?.running;
  const [paths,setPaths]=useState<Record<string,string>>({});
  useEffect(()=>{if(!recipe.items.some(i=>i.asset&&!paths[i.asset]))return;let live=true;void invoke('studio.assets',{}).then(r=>{if(live)setPaths(Object.fromEntries(r.files.filter(f=>f.guid).map(f=>[f.guid!,f.path])));}).catch(()=>{});return ()=>{live=false;};},[recipe.items,paths]);
@@ -36,7 +37,7 @@ export default function HumanWardrobeControls({guid,look,face,onShow,outfit}:{gu
   {(error||o.error)&&<HcNote tone="error">{error||o.error}</HcNote>}
   <HcCard title="Комплект" hint={recipe.items.length?recipe.items.filter(i=>i.enabled).length+' из '+recipe.items.length+' вещей надето':'Загрузите комплект, который лежит рядом с моделью'}
    actions={<StudioButton size="sm" disabled={disabled||!history.length} onClick={()=>{setRecipe(history[history.length-1]);setHistory(history.slice(0,-1));}}>Отменить</StudioButton>}>
-   <StudioButton variant={recipe.items.length?'secondary':'primary'} disabled={disabled||!guid} onClick={()=>void run(async()=>{setInfo(await invoke('studio.humanWardrobeInfo',{guid}));edit(await invoke('studio.humanWardrobeFromAsset',{guid}));})}><Shirt size={14}/> Загрузить комплект модели</StudioButton>
+   <StudioButton variant={recipe.items.length?'secondary':'primary'} disabled={disabled||!guid} onClick={()=>void run(async()=>{setInfo(await invokeHuman('studio.humanWardrobeInfo',{guid}));edit(await invokeHuman('studio.humanWardrobeFromAsset',{guid}));})}><Shirt size={14}/> Загрузить комплект модели</StudioButton>
    {!guid&&<HcNote tone="warn">Сначала выберите персонажа в «Пресетах».</HcNote>}
    {recipe.items.length>0&&<HcSwitch label="Примерять во вьюпорте" hint={trying?'Обновляю примерку…':'Текстуры 256 px, на диск ничего не пишется'} checked={tryOn} disabled={!guid} onChange={setTryOn}/>}
    <div className="hc-items">
@@ -84,12 +85,12 @@ export default function HumanWardrobeControls({guid,look,face,onShow,outfit}:{gu
   <HcCard title="Собрать персонажа" hint="Одежда, форма лица и внешность запекаются в новый ассет content/Characters">
   <WardrobeField label="Имя собранного персонажа" hint="Новый ассет в content/Characters. Существующие сборки не перезаписываются."><StudioInput value={name} disabled={disabled} onChange={e=>setName(e.target.value)}/></WardrobeField>
   <WardrobeField label="Максимальный размер запекаемых текстур"><StudioSelect value={size} disabled={disabled} onChange={e=>setSize(Number(e.target.value))}>{[256,512,1024,2048,4096].map(n=><option key={n}>{n}</option>)}</StudioSelect></WardrobeField>
-  <StudioButton variant="primary" disabled={disabled||!guid||!(/^[A-Za-z0-9_-]{1,64}$/).test(name)} onClick={()=>void run(async()=>{setJob(await invoke('studio.humanCharacterBuild',{guid,look,wardrobe:recipe,name,textureSize:size,face}));})}>{job?.running?'Собирается…':'Собрать персонажа'}</StudioButton>
+  <StudioButton variant="primary" disabled={disabled||!guid||!(/^[A-Za-z0-9_-]{1,64}$/).test(name)} onClick={()=>void run(async()=>{setJob(await invokeHuman('studio.humanCharacterBuild',{guid,look,wardrobe:recipe,name,textureSize:size,face}));})}>{job?.running?'Собирается…':'Собрать персонажа'}</StudioButton>
   {job?.running&&<StudioAlert>Импорт, запекание материалов и масок, сборка мешей, проверка повторным импортом GLB…</StudioAlert>}
   {job?.path&&<><StudioAlert tone="success">{job.path} · {job.meshes} мешей · {job.materials} материалов · {job.vertices} вершин. Рецепт сохранён рядом в source.json.</StudioAlert>
    {job.lodTriangles&&<LodBudget tris={job.lodTriangles} bytes={job.bytes??0} textureSize={job.textureSize??size}/>}
-   <StudioButton disabled={disabled||!job.guid} onClick={()=>void run(async()=>{const current=await invoke('studio.humanAppearanceInfo',{});await invoke('studio.humanAppearanceApply',{guid:job.guid!,revision:current.preview.revision,face:null,look:{version:1,values:{},materials:{}}});onShow?.(job.guid!);})}>Показать собранного персонажа</StudioButton>
-   <StudioButton disabled={disabled} title="Добавить тип юнита с этой моделью в rules.json и поставить его на карту" onClick={()=>void run(async()=>{const r=await invoke('studio.humanPlaceInGame',{type:name.replace(/[^A-Za-z0-9_]/g,'_').replace(/^(\d)/,'_$1'),path:job.path!,name});setPlaced(r.placed?'Тип «'+r.type+'» добавлен в правила и поставлен в центр карты':'Тип «'+r.type+'» добавлен в правила — поставьте его на карту из палитры');})}>В игру</StudioButton>
+   <StudioButton disabled={disabled||!job.guid} onClick={()=>void run(async()=>{const current=await invokeHuman('studio.humanAppearanceInfo',{});await invokeHuman('studio.humanAppearanceApply',{guid:job.guid!,revision:current.preview.revision,face:null,look:{version:1,values:{},materials:{}}});onShow?.(job.guid!);})}>Показать собранного персонажа</StudioButton>
+   <StudioButton disabled={disabled} title="Добавить тип юнита с этой моделью в rules.json и поставить его на карту" onClick={()=>void run(async()=>{const r=await invokeHuman('studio.humanPlaceInGame',{type:name.replace(/[^A-Za-z0-9_]/g,'_').replace(/^(\d)/,'_$1'),path:job.path!,name});setPlaced(r.placed?'Тип «'+r.type+'» добавлен в правила и поставлен в центр карты':'Тип «'+r.type+'» добавлен в правила — поставьте его на карту из палитры');})}>В игру</StudioButton>
    {placed&&<HcNote>{placed}</HcNote>}</>}
   </HcCard>
  </>;

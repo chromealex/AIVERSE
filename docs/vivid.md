@@ -4,6 +4,45 @@ Status: DESIGN / staged implementation; created 2026-11-19.
 Owner / branch: VIVID agent, `feature/vivid-digital-humans`.
 Handoff log: [docs/agent-handoffs/vivid.md](agent-handoffs/vivid.md).
 
+## Layers and the Human Creator facade
+
+VIVID stays one engine subsystem (`engine/character/vivid`), split into four layers. A layer includes only its
+own or a lower one; `tools/layers/check_layers.py` checks it in CI from the file list in
+`tools/layers/subsystems.json`, so every new VIVID file has to be assigned to a layer there.
+
+| Layer | CMake | Contents | May include |
+|---|---|---|---|
+| core | `AIVERSE::vivid_core` (`aiverse_vivid`) | 52 face channels (`Face.h`), sparse morphs, shape binding | std only, nothing else from the repository |
+| asset | `AIVERSE::vivid_asset` | versioned data contract: `HumanDNA`, rig, materials, appearance, face shape, groom and its collisions, hair fringe, mouth, scalp skinning, presentation settings | core, engine render data (`Model`, `Json`, ShaderGraph) |
+| runtime | `AIVERSE::vivid_runtime` (INTERFACE over `vivid_gpu`, `vivid_mesh`, `vivid_actor`, `vivid_render`, `vivid_motionweave`, `vivid_asset`) | GPU/CPU actor streams, sparse-morph compute, `MorphBinding`, MotionWeave bridge, actor hair/mouth, idle face, preview animation settings, renderer quality | core, asset, engine render/gfx/animation |
+| authoring | `AIVERSE::vivid_authoring` (= `aiverse_vivid_human`) | procedural preview figure, Creator session and workbench, import, wardrobe, LOD build, MetaHuman adapter, sculpt picking, skin/morph LOD transfer, retirement of preview characters | everything below |
+
+A game that only plays VIVID characters links `AIVERSE::vivid_runtime`; Studio, `aiversemcp` and the tools link
+`AIVERSE::vivid_authoring`. `aiverse_vivid_human` keeps its name so existing links stay valid.
+
+**Human Creator facade.** Studio reaches the authoring layer through one seam on each side:
+- native: every `studio.human*` request goes from `StudioSession::dispatchImplCore` to
+  `StudioSession::dispatchHuman` in `apps/studio-native/StudioHumanCreator.cpp`, which owns the Creator state
+  (`StudioHumanCreatorState`: workbench, wardrobe cache, character build and MetaHuman jobs). `StudioSession.h/.cpp`
+  include no VIVID header. In `apps/studio-native` and `apps/editor/core` only the facade files listed in
+  `tools/layers/subsystems.json` may include authoring headers (tests are exempt);
+- web: panels call `invokeHuman` from `apps/studio-web/src/humanCreatorApi.ts` (`HUMAN_CREATOR_API_VERSION`), never a
+  bare `invoke('studio.human…')`; `tests/humanCreatorFacade.test.mjs` checks that and that every typed
+  `studio.human*` method has a native handler.
+
+The MCP `human_*` tools (`apps/editor/core/HumanCreatorOps.cpp`) and the runtime stay in the engine.
+
+**Human Creator plugin.** The catalog plugin [AIVERSE-SDK-HumanCreator](https://github.com/chromealex/AIVERSE-SDK-HumanCreator)
+(trusted, Studio `>=4.1.0 <5.0.0`) replaces `window.human_creator` and `window.human_appearance` through
+`studio.parts.replace`. It bundles these panels from an engine revision pinned in its `engine.lock.json` (SHA-256 per
+file, plus the facade files as a contract) and takes React, the UI kit, the bridge and `studio.components`
+(`NativeViewport`, `AssetReferencePicker`) from Studio. Disabling it restores the built-in windows. When you change the
+facade or these panels, re-lock and release the plugin (`AIVERSE_ROOT=<checkout> python3 tools/engine.py lock`).
+
+**GPU twin and numeric mode.** The layer split moves no algorithm. Sparse-morph evaluation keeps its GPU path
+(`GpuMorph`, Metal/Vulkan/GLES from one shader body) and CPU reference (`CpuActorStream`). VIVID is presentation in the
+float mode: it never feeds simulation state, so fixed point and `numeric_mode_debt` do not apply.
+
 ## Museum gallery: full-body figure, idle performance, shared human_edit — 2026-11-29
 
 Branch `museum/vivid`, handoff [museum-vivid](handoffs/museum-vivid-2026-11-29.md).

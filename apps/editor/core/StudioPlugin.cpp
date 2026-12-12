@@ -44,6 +44,19 @@ std::string read(const fs::path& file, size_t limit) {
     if (!std::ifstream(file,std::ios::binary).read(data.data(),size)) throw std::runtime_error("Package read failed");
     return data;
 }
+// A file a package manifest lists in "files", checked against its SHA-256.
+std::string verifiedFile(const fs::path& dir, const Json& info, const std::string& name, size_t limit) {
+    auto bytes=read(dir/name,limit);
+    auto digest=pack::sha256(bytes.data(),bytes.size());
+    if (info["files"].getStr(name)!=pack::toHex(digest.data(),digest.size()))
+        throw std::runtime_error("Damaged package file: "+name+". Reinstall it in Plugin Manager.");
+    return bytes;
+}
+// AIVERSE_STUDIO_SAFE_MODE=1: no plugin code runs this session (native modules and trusted UI modules).
+bool safeMode() {
+    const char* v=std::getenv("AIVERSE_STUDIO_SAFE_MODE");
+    return v && std::string(v)=="1";
+}
 Json call(PluginRequest invoke, const std::string& op, const std::string& project, const std::string& params) {
     struct Response { bool error=true; std::string value; } result;
     invoke(op.c_str(),project.c_str(),params.c_str(),&result,[](void* ctx,int error,const char* text){
@@ -189,13 +202,7 @@ bool opName(const std::string& name) {
 }
 // Verifies and loads one package whose requirements are already loaded.
 void loadPackage(Package& p, const fs::path& dir, const Json& info, const std::vector<Package>& ready) {
-    auto verified=[&](const std::string& name,size_t limit){
-        auto bytes=read(dir/name,limit);
-        auto digest=pack::sha256(bytes.data(),bytes.size());
-        if (info["files"].getStr(name)!=pack::toHex(digest.data(),digest.size()))
-            throw std::runtime_error("Damaged package file: "+name);
-        return bytes;
-    };
+    auto verified=[&](const std::string& name,size_t limit){ return verifiedFile(dir,info,name,limit); };
     std::string module, symbol, ui, style;
     if (p.abi==kPluginAbi) {
         const auto& entry=info["entry"];
@@ -271,6 +278,7 @@ const std::vector<Package>& packages() {
                     [&](const LegacyAbi& a){return p.abi==a.abi;});
                 if (info.getStr("id")!=id || !known) throw std::runtime_error("Incompatible package");
                 if (disabled.count(id)) p.reason="Disabled in Plugin Manager.";
+                else if (safeMode()) p.reason="Safe mode: plugins are off for this session.";
             } catch (const std::exception& e) { p.reason=e.what(); }
             pending.emplace_back(std::move(p),std::move(info));
         }
@@ -316,6 +324,123 @@ const Package* packageForOp(const std::string& op) {
         if (p.loaded) for (const auto& o:p.operations.items()) if (o.getStr("name")==op) return &p;
     return nullptr;
 }
+// ------------------------------------------------------------------ trusted UI runtime (P2)
+// A trusted aiverse-studio-plugin-1 package with entry.ui runs its module in Studio's page through activate(studio).
+// Unlike native modules it is read from disk on every request, so installing, updating, enabling or disabling one
+// takes effect without a restart. Its native module, if any, still loads at start.
+struct UiPlugin { std::string id,version,title,reason,trust; bool native=false; Json info; std::vector<std::string> permissions; Json ops=Json::array(); };
+// Operations a UI plugin implements in JS (contributes.ops): {name, description, schema}, names under the plugin's
+// own prefix (id with '-' as '_'). They run in the plugin's Studio page; the agent link routes calls there (P5).
+Json uiOperations(const std::string& id, const Json& info) {
+    auto out=Json::array();
+    const auto& list=info["contributes"]["ops"];
+    if (list.isNull()) return out;
+    if (!list.isArray() || list.size()>32) throw std::runtime_error("Invalid plugin operations");
+    std::string prefix=id;
+    std::replace(prefix.begin(),prefix.end(),'-','_');
+    std::set<std::string> seen;
+    for (const auto& op:list.items()) {
+        const auto name=op.getStr("name");
+        const auto& schema=op["schema"];
+        if (!op.isObject() || !opName(name) || name.rfind(prefix+"_",0)!=0 || !seen.insert(name).second ||
+            !op["description"].isString() || op.getStr("description").size()>1024 || !(schema.isNull() || schema.isObject()))
+            throw std::runtime_error("Invalid plugin operation: "+name);
+        auto item=Json::object();
+        item.set("name",Json::string(name));
+        item.set("description",Json::string(op.getStr("description")));
+        if (schema.isObject()) item.set("schema",schema);
+        else { auto any=Json::object(); any.set("type",Json::string("object")); item.set("schema",std::move(any)); }
+        out.push(std::move(item));
+    }
+    return out;
+}
+// Permissions the user accepted at installation (state.json) that the package still declares.
+std::vector<std::string> acceptedPermissions(const fs::path& root, const std::string& id, const Json& info) {
+    std::set<std::string> declared;
+    for (const auto& p:info["permissions"].items()) if (p.isString()) declared.insert(p.str());
+    std::vector<std::string> out;
+    try {
+        const auto state=Json::parse(read(root/"state.json",256<<10));
+        for (const auto& p:state["permissions"][id].items())
+            if (p.isString() && declared.count(p.str())) out.push_back(p.str());
+    } catch (const std::exception&) {}
+    return out;
+}
+std::string versionOf(const fs::path& dir) {
+    for (const char* name:{"plugin.json","panel.json"})
+        if (fs::is_regular_file(dir/name)) return Json::parse(read(dir/name,64<<10)).getStr("version");
+    return {};
+}
+std::string titleOf(const fs::path& dir) {
+    try {
+        for (const char* name:{"plugin.json","panel.json"})
+            if (fs::is_regular_file(dir/name)) {
+                const auto t=Json::parse(read(dir/name,64<<10)).getStr("title");
+                if (!t.empty()) return t;
+            }
+    } catch (const std::exception&) {}
+    return titleFromId(dir.filename().string());
+}
+// An installed aiverse-studio-plugin-1 package with a native module for this machine.
+bool hasNativeModule(const std::string& id) {
+    try {
+        const auto info=Json::parse(read(pluginRoot()/id/"plugin.json",64<<10));
+        return info.getStr("abi")==kPluginAbi && !info["entry"]["native"].getStr(hostTarget()).empty();
+    } catch (const std::exception&) { return false; }
+}
+// Every installed UI plugin (trusted runs in the page, sandboxed in an isolated frame); reason is empty when it may run.
+std::vector<UiPlugin> uiPlugins() {
+    std::vector<UiPlugin> out;
+    const auto root=pluginRoot();
+    std::error_code ec;
+    if (!root.is_absolute() || !fs::is_directory(root,ec)) return out;
+    const auto disabled=disabledPlugins(root);
+    std::vector<std::string> ids;
+    for (const auto& entry:fs::directory_iterator(root,ec)) {
+        const auto id=entry.path().filename().string();
+        if (entry.is_directory() && !entry.is_symlink() && pluginId(id) && fs::is_regular_file(entry.path()/"plugin.json",ec))
+            ids.push_back(id);
+    }
+    std::sort(ids.begin(),ids.end());
+    for (const auto& id:ids) {
+        UiPlugin u;u.id=id;u.title=titleFromId(id);
+        try {
+            u.info=Json::parse(read(root/id/"plugin.json",64<<10));
+            u.trust=u.info.getStr("trust");
+            if (u.info.getStr("abi")!=kPluginAbi || u.info.getStr("id")!=id || (u.trust!="trusted" && u.trust!="sandboxed") ||
+                u.info["entry"].getStr("ui").empty()) continue;
+            u.version=u.info.getStr("version");
+            semver(u.version);
+            if (!u.info.getStr("title").empty()) u.title=u.info.getStr("title");
+            u.native=!u.info["entry"]["native"].getStr(hostTarget()).empty();
+            if (u.trust=="sandboxed") u.permissions=acceptedPermissions(root,id,u.info);
+            if (u.native && u.trust!="trusted") u.reason="A native module needs trust: trusted";
+            if (disabled.count(id)) continue;  // a disabled plugin is not listed at all
+            if (safeMode()) u.reason="Safe mode: plugins are off for this session.";
+            if (u.reason.empty()) u.ops=uiOperations(id,u.info);
+            for (const auto& [req,range]:requirements(u.info)) {
+                if (!u.reason.empty()) break;
+                if (!fs::is_directory(root/req)) u.reason="Install "+req+" first.";
+                else if (disabled.count(req)) u.reason="Enable "+req+" first.";
+                else if (!range.empty() && !inRange(versionOf(root/req),range))
+                    u.reason="Needs "+titleOf(root/req)+" "+range+"; installed "+versionOf(root/req)+".";
+            }
+            if (u.reason.empty()) {  // damaged files show up in the list, not only when the module is requested
+                verifiedFile(root/id,u.info,u.info["entry"].getStr("ui"),4<<20);
+                if (!u.info["entry"].getStr("style").empty()) verifiedFile(root/id,u.info,u.info["entry"].getStr("style"),1<<20);
+            }
+            if (u.reason.empty() && u.native) {  // trusted only
+                // Native code loads at start: report why it failed then, or ask for a restart after a change.
+                const auto at=std::find_if(packages().begin(),packages().end(),[&](const Package& p){return p.id==id;});
+                const bool tried=at!=packages().end() && at->version==u.version && at->reason!="Disabled in Plugin Manager.";
+                if (tried && !at->loaded) u.reason=at->reason;
+                else if (!tried) u.reason="Restart Studio to load this plugin's native code.";
+            }
+        } catch (const std::exception& e) { u.reason=e.what(); }
+        out.push_back(std::move(u));
+    }
+    return out;
+}
 }
 bool dependentStudioOp(const std::string& op) {
     const auto* p=packageForOp(op);
@@ -339,7 +464,36 @@ Json studioPluginExtension(const std::string& panel) {
         }
     return {};
 }
+// Names registered by registerStudioPlugins for JS plugin operations.
+std::set<std::string>& uiOpNames() { static std::set<std::string> names; return names; }
+bool studioPluginUiOpRegistered(const std::string& name) { return uiOpNames().count(name)>0; }
+std::string studioPluginUiOp(const std::string& name) {
+    if (!opName(name)) return {};
+    for (const auto& u:uiPlugins()) {
+        if (!u.reason.empty()) continue;
+        for (const auto& op:u.ops.items()) if (op.getStr("name")==name) return u.id;
+    }
+    return {};
+}
 void registerStudioPlugins(Workspace& ws) {
+    // JS operations of UI plugins: listed for MCP, answered only through the Studio agent link while the plugin runs.
+    for (const auto& u:uiPlugins()) {
+        if (!u.reason.empty()) continue;
+        for (const auto& op:u.ops.items()) {
+            const auto name=op.getStr("name");
+            if (std::any_of(ws.ops().begin(),ws.ops().end(),[&](const auto& o){return o.name==name;})) {
+                std::cerr<<"Studio plugin "<<u.id<<": operation "<<name<<" already exists\n";
+                continue;
+            }
+            const auto title=u.title;
+            uiOpNames().insert(name);
+            ws.registerOp({name,op.getStr("description"),op["schema"],[name,title](const Json&)->Json{
+                auto e=Json::object();
+                e.set("error",Json::string(name+" runs in the "+title+" plugin inside Studio: open Studio with the plugin enabled."));
+                return e;
+            },false,true});
+        }
+    }
     for (const auto& package:packages()) {
         if (!package.invoke) continue;
         for (const auto& op:package.operations.items()) {
@@ -409,6 +563,7 @@ Json studioPluginWindows() {
             ids.push_back(entry.path().filename().string());
     std::sort(ids.begin(),ids.end());
     const auto disabled=disabledPlugins(root);
+    const auto runtime=uiPlugins();
     auto add=[&](const std::string& id,const Json& w,const char* kind,bool ready,const std::string& reason){
         auto item=Json::object();
         item.set("panel",Json::string("plugin:"+id+"/"+w.getStr("id")));
@@ -427,6 +582,11 @@ Json studioPluginWindows() {
             if (fs::is_regular_file(root/id/"panel.json")) {
                 const auto windows=panelWindows(installedPanel(id));
                 for (const auto& w:windows.items()) add(id,w,"html",true,"");
+            } else if (const auto ui=std::find_if(runtime.begin(),runtime.end(),[&](const UiPlugin& u){return u.id==id;});
+                       ui!=runtime.end()) {
+                // Trusted UI plugins: the page's plugin runtime renders these windows; no restart unless native code changed.
+                for (const auto& w:ui->info["contributes"]["windows"].items())
+                    if (windowId(w.getStr("id"))) add(id,w,"plugin",ui->reason.empty(),ui->reason);
             } else if (fs::is_regular_file(root/id/"plugin.json")) {
                 // Native packages load at start: a package installed or enabled later waits for a restart.
                 const auto loaded=std::find_if(packages().begin(),packages().end(),[&](const Package& p){return p.id==id;});
@@ -523,7 +683,9 @@ Json manageStudioPlugins(const std::string& engineDir, const std::string& action
         const bool enabled=plugin.getBool("enabled");
         const std::string wanted=enabled ? plugin.getStr("installed") : "";
         const auto* running=loadedPackage(pid);
-        const std::string active=plugin.getStr("kind")=="panel" ? wanted : running ? running->version : "";
+        // HTML panels and trusted UI plugins without native code apply at once; native code waits for a restart.
+        const bool hot=plugin.getStr("kind")=="panel" || (plugin.getStr("kind")=="plugin" && !hasNativeModule(pid));
+        const std::string active=hot ? wanted : running ? running->version : "";
         plugin.set("active",Json::string(active));
         plugin.set("restart",Json::fromBool(plugin.getStr("kind")!="panel" && !plugin.getStr("kind").empty() && active!=wanted));
         if (running && !running->extends.empty()) {
@@ -539,6 +701,47 @@ Json manageStudioPlugins(const std::string& engineDir, const std::string& action
     result.set("plugins",std::move(plugins));
     result.set("windows",studioPluginWindows());
     return result;
+}
+
+Json studioPluginRuntime() {
+    auto out=Json::object();
+    out.set("safeMode",Json::fromBool(safeMode()));
+    auto list=Json::array();
+    for (const auto& u:uiPlugins()) {
+        auto item=Json::object();
+        item.set("id",Json::string(u.id));
+        item.set("version",Json::string(u.version));
+        item.set("title",Json::string(u.title));
+        item.set("ready",Json::fromBool(u.reason.empty()));
+        item.set("reason",Json::string(u.reason));
+        item.set("native",Json::fromBool(u.native));
+        item.set("trust",Json::string(u.trust));
+        auto permissions=Json::array();
+        for (const auto& p:u.permissions) permissions.push(Json::string(p));
+        item.set("permissions",std::move(permissions));
+        auto ops=Json::array();
+        for (const auto& op:u.ops.items()) ops.push(Json::string(op.getStr("name")));
+        item.set("ops",std::move(ops));
+        list.push(std::move(item));
+    }
+    out.set("plugins",std::move(list));
+    return out;
+}
+
+Json studioPluginModule(const std::string& id) {
+    if (!pluginId(id)) throw std::runtime_error("Invalid plugin id");
+    for (const auto& u:uiPlugins()) {
+        if (u.id!=id) continue;
+        if (!u.reason.empty()) throw std::runtime_error(u.reason);
+        const auto dir=pluginRoot()/id;
+        auto out=Json::object();
+        out.set("version",Json::string(u.version));
+        out.set("script",Json::string(verifiedFile(dir,u.info,u.info["entry"].getStr("ui"),4<<20)));
+        const auto style=u.info["entry"].getStr("style");
+        out.set("style",Json::string(style.empty() ? std::string() : verifiedFile(dir,u.info,style,1<<20)));
+        return out;
+    }
+    throw std::runtime_error("Not an installed, enabled plugin with a UI module");
 }
 
 }

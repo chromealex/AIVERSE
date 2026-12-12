@@ -15,3 +15,8 @@ ext=so; [ "$(uname)" = Darwin ] && ext=dylib
   ${LDLIBS:--ldl} -o "$out/loader_test"
 "$out/loader_test" "$out/base.$ext" "$out/dependent.$ext" > "$out/log.txt" 2>&1 || { cat "$out/log.txt"; exit 1; }
 tail -1 "$out/log.txt"
+"$cxx" -std=c++20 ${CXXFLAGS:-} -I"$root" -I"$root/engine" "$root/tests/studio_plugins/op_calls_test.cpp" \
+  "$root/engine/data/Json.cpp" "$root/engine/core/Fixed.cpp" -o "$out/op_calls_test"
+"$cxx" -std=c++20 ${CXXFLAGS:-} -I"$root" "$root/tests/studio_plugins/frame_policy_test.cpp" -o "$out/frame_policy_test"
+"$out/frame_policy_test"
+"$out/op_calls_test"

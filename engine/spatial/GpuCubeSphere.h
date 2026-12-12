@@ -25,9 +25,18 @@ inline std::array<std::array<uint32_t,4>,2> packGpuCubeSphereDir(Vec3 d){
     return {{{lo(d.x),hi(d.x),lo(d.y),hi(d.y)},{lo(d.z),hi(d.z),0,0}}};
 }
 
+// Reusable shader functions (for NAV and other kernels that need the cube-sphere cell of a direction on the GPU):
+//   std::string gpuCubeSphereFunctions(bool metal, const std::string& warp = "warp")
+// returns declarations to append after kGpuFixedFunctions and after the caller's own declarations (it contains the
+// "// @functions" marker of gpuKernelSource). The kernel binds the edge-warp table (packGpuCubeSphereWarp, uvec2,
+// read-only) under the name passed as `warp` and calls
+//   uint cubeSphereCellFromDir(CUBE_SPHERE_TABLES uvec2 x, uvec2 y, uvec2 z, int faceSize)
+// with x, y, z the Fixed raw components as uvec2 {lo, hi}. CUBE_SPHERE_TABLES expands to the table argument on
+// Metal and to nothing on GLSL. The result equals CubeSphere::cellFromDir bit for bit (the zero vector gives the
+// face 0 centre cell).
 namespace gpu_cube_sphere_detail {
 inline constexpr char kDecl[]=R"S(
-void faceAxes(int f,OUT(ivec3) n,OUT(ivec3) u,OUT(ivec3) v){
+void cubeSphereFaceAxes(int f,OUT(ivec3) n,OUT(ivec3) u,OUT(ivec3) v){
     if(f==0){n=ivec3(1,0,0);u=ivec3(0,0,-1);v=ivec3(0,-1,0);}
     else if(f==1){n=ivec3(-1,0,0);u=ivec3(0,0,1);v=ivec3(0,-1,0);}
     else if(f==2){n=ivec3(0,1,0);u=ivec3(1,0,0);v=ivec3(0,0,1);}
@@ -35,40 +44,50 @@ void faceAxes(int f,OUT(ivec3) n,OUT(ivec3) u,OUT(ivec3) v){
     else if(f==4){n=ivec3(0,0,1);u=ivec3(1,0,0);v=ivec3(0,-1,0);}
     else{n=ivec3(0,0,-1);u=ivec3(-1,0,0);v=ivec3(0,-1,0);}
 }
-uvec2 dotAxis(uvec2 x,uvec2 y,uvec2 z,ivec3 b){
+uvec2 cubeSphereDotAxis(uvec2 x,uvec2 y,uvec2 z,ivec3 b){
     uvec2 r=uvec2(0u,0u);
     if(b.x!=0)r=xAdd(r,b.x>0?x:xNeg(x));
     if(b.y!=0)r=xAdd(r,b.y>0?y:xNeg(y));
     if(b.z!=0)r=xAdd(r,b.z>0?z:xNeg(z));
     return r;
 }
-)S";
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    uvec4 a0=dirs[2u*i],a1=dirs[2u*i+1u];
-    uvec2 x=a0.xy,y=a0.zw,z=a1.xy;
-    int n=int(p.info.y);
+// @functions
+uint cubeSphereCellFromDir(CUBE_SPHERE_PARAMS uvec2 x,uvec2 y,uvec2 z,int n){
     uvec2 ax=xAbs(x),ay=xAbs(y),az=xAbs(z);
-    if(xIsZero(ax)&&xIsZero(ay)&&xIsZero(az)){cells[i]=uint((n/2)*n+n/2);return;}
+    if(xIsZero(ax)&&xIsZero(ay)&&xIsZero(az))return uint((n/2)*n+n/2);
     int f;
     if(!xLt(ax,ay)&&!xLt(ax,az))f=xNegative(x)?1:0;
     else if(!xLt(ay,az))f=xNegative(y)?3:2;
     else f=xNegative(z)?5:4;
-    ivec3 fn,fu,fv;faceAxes(f,fn,fu,fv);
-    uvec2 dn=dotAxis(x,y,z,fn);
+    ivec3 fn,fu,fv;cubeSphereFaceAxes(f,fn,fu,fv);
+    uvec2 dn=cubeSphereDotAxis(x,y,z,fn);
     int cxy[2];
     for(int k=0;k<2;++k){
-        uvec2 du=dotAxis(x,y,z,k==0?fu:fv);
-        uvec2 sw=xClamp(xDiv(du,dn),warp[0],warp[n]);
+        uvec2 du=cubeSphereDotAxis(x,y,z,k==0?fu:fv);
+        uvec2 sw=xClamp(xDiv(du,dn),CUBE_SPHERE_WARP[0],CUBE_SPHERE_WARP[n]);
         int lo=0,hi=n;
-        while(hi-lo>1){int mid=(lo+hi)/2;if(xLe(warp[mid],sw))lo=mid;else hi=mid;}
+        while(hi-lo>1){int mid=(lo+hi)/2;if(xLe(CUBE_SPHERE_WARP[mid],sw))lo=mid;else hi=mid;}
         cxy[k]=lo;
     }
-    cells[i]=uint(f*n*n+cxy[1]*n+cxy[0]);
+    return uint(f*n*n+cxy[1]*n+cxy[0]);
+}
 )S";
+inline constexpr char kBody[]=R"S(
+    if(i>=p.info.x)return;
+    uvec4 a0=dirs[2u*i],a1=dirs[2u*i+1u];
+    cells[i]=cubeSphereCellFromDir(CUBE_SPHERE_TABLES a0.xy,a0.zw,a1.xy,int(p.info.y));
+)S";
+} // namespace gpu_cube_sphere_detail
+inline std::string gpuCubeSphereFunctions(bool metal,const std::string& warp="warp"){
+    const std::string macros=metal
+        ?"#define CUBE_SPHERE_PARAMS device const uvec2* "+warp+"_cs,\n#define CUBE_SPHERE_WARP "+warp+"_cs\n#define CUBE_SPHERE_TABLES "+warp+",\n"
+        :"#define CUBE_SPHERE_PARAMS\n#define CUBE_SPHERE_WARP "+warp+"\n#define CUBE_SPHERE_TABLES\n";
+    return macros+gpu_cube_sphere_detail::kDecl;
+}
+namespace gpu_cube_sphere_detail {
 inline std::string source(bool metal){
     return gpuKernelSource(metal,{{"uvec4","dirs"},{"uvec2","warp"},{"uint","cells",false}},"uvec4 info;",
-                           std::string(kGpuFixedFunctions)+kDecl,kBody);
+                           std::string(kGpuFixedFunctions)+gpuCubeSphereFunctions(metal),kBody);
 }
 } // namespace gpu_cube_sphere_detail
 

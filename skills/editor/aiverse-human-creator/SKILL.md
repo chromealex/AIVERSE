@@ -18,6 +18,11 @@ One document, two editors:
 - Both read and write `<project>/humans/<name>.json` (version 1: `dna`, `rigCorrections`, `skinWeights`, `routes`)
   through `engine/character/vivid/HumanCreatorWorkbench.h` (`aiverse::vivid::HumanCreatorWorkbench`, target `aiverse_vivid_human`).
   Saves are atomic and never truncate the last-good file.
+- Code layout (docs/vivid.md § Layers and the Human Creator facade): VIVID layers core < asset < runtime < authoring,
+  files listed in `tools/layers/subsystems.json`. In Studio, native `studio.human*` handling lives only in
+  `apps/studio-native/StudioHumanCreator.cpp`, and web panels call `invokeHuman` from `src/humanCreatorApi.ts`.
+- Installable version: the catalog plugin chromealex/AIVERSE-SDK-HumanCreator bundles these panels at a pinned engine
+  revision; after changing the facade or the panels, re-lock and release it (docs/vivid.md § Human Creator plugin).
 
 ## Workflow (MCP)
 1. `human_schema` once: section ids, field `key`s (DNA paths), `min`/`max`, presets, 52 channel names,

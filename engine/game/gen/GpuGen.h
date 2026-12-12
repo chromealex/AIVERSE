@@ -169,17 +169,32 @@ int genFbmCore(int dims,uvec2 x,uvec2 y,uvec2 z,uint seed,uint octaves,int gain,
     }
     return genClampQ(xPositive(norm)?lDiv(lMul(sum,L(65536)),norm):uvec2(0u,0u));
 }
+// The warp offsets: fbm with the CPU's inner Fbm q (3 octaves, gain 32768 = exact halving, ridged 0), as its own
+// function with no gain / ridged parameters. Metal (Mac gate 2026-12-12) produced the warped result as if these
+// calls had received the outer gain when they shared genFbmCore with it; Vulkan / GLES were bit-identical either way.
+int genFbmWarp(int dims,uvec2 x,uvec2 y,uvec2 z,uint seed,bool valueBasis){
+    uvec2 sum=uvec2(0u,0u),norm=uvec2(0u,0u);
+    uint amp=65536u;
+    for(uint o=0u;o<3u;++o){
+        uint s=seed+o*0x9e3779b9u;
+        int base=dims==2?(valueBasis?genValueNoise2(x,y,s):genGradNoise2(x,y,s)):genGradNoise3(x,y,z,s);
+        sum=xAdd(sum,lAsr(lMul(L(base),LU(amp)),16u));norm=xAdd(norm,LU(amp));
+        amp=amp>>1u;
+        x=xAdd(x,x);y=xAdd(y,y);z=xAdd(z,z);
+    }
+    return genClampQ(lDiv(lMul(sum,L(65536)),norm));
+}
 int genFbm(int dims,uvec2 x,uvec2 y,uvec2 z,uint seed,uint octaves,int gain,int ridged,int warp,bool valueBasis){
     if(warp>0){
         bool qv=dims==2&&valueBasis;
         if(dims==2){
-            uvec2 wx=L(genFbmCore(2,xAdd(x,L(340787)),xAdd(y,L(85197)),z,seed^0x51ed27u,3u,32768,0,qv));
-            uvec2 wy=L(genFbmCore(2,xAdd(x,L(128451)),xAdd(y,L(612399)),z,seed^0x2c1b3cu,3u,32768,0,qv));
+            uvec2 wx=L(genFbmWarp(2,xAdd(x,L(340787)),xAdd(y,L(85197)),z,seed^0x51ed27u,qv));
+            uvec2 wy=L(genFbmWarp(2,xAdd(x,L(128451)),xAdd(y,L(612399)),z,seed^0x2c1b3cu,qv));
             x=xAdd(x,lAsr(lMul(wx,L(warp)),16u));y=xAdd(y,lAsr(lMul(wy,L(warp)),16u));
         }else{
-            uvec2 wx=L(genFbmCore(3,xAdd(x,L(340787)),xAdd(y,L(85197)),xAdd(z,L(22113)),seed^0x51ed27u,3u,32768,0,false));
-            uvec2 wy=L(genFbmCore(3,xAdd(x,L(128451)),xAdd(y,L(612399)),xAdd(z,L(90001)),seed^0x2c1b3cu,3u,32768,0,false));
-            uvec2 wz=L(genFbmCore(3,xAdd(x,L(777013)),xAdd(y,L(31337)),xAdd(z,L(450071)),seed^0x7a11u,3u,32768,0,false));
+            uvec2 wx=L(genFbmWarp(3,xAdd(x,L(340787)),xAdd(y,L(85197)),xAdd(z,L(22113)),seed^0x51ed27u,false));
+            uvec2 wy=L(genFbmWarp(3,xAdd(x,L(128451)),xAdd(y,L(612399)),xAdd(z,L(90001)),seed^0x2c1b3cu,false));
+            uvec2 wz=L(genFbmWarp(3,xAdd(x,L(777013)),xAdd(y,L(31337)),xAdd(z,L(450071)),seed^0x7a11u,false));
             x=xAdd(x,lAsr(lMul(wx,L(warp)),16u));y=xAdd(y,lAsr(lMul(wy,L(warp)),16u));z=xAdd(z,lAsr(lMul(wz,L(warp)),16u));
         }
     }
