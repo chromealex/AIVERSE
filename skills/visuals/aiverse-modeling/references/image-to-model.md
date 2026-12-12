@@ -26,7 +26,9 @@ Pick the cheapest form that fits, then add parts as in `text-to-model.md`:
 | Organic shape | `volumeCsg` with smooth booleans, sized from the bands |
 
 Write the model as a Lua script (`modeling_script`) with parameters, so later fixes are one number each. Paste
-measured lists into the script rounded to millimetres (see `examples/modeling/scripts/vase_from_picture.lua`).
+measured lists into the script rounded to millimetres (see `examples/modeling/scripts/vase_from_picture.lua`). For a
+smooth turned body wrap the measured points in a curve: `profile = {type = "catmullRom", samples = 4, points = ...}`
+(see "Curves" in `docs/modeling.md`); keep a plain point list where the picture has sharp steps (lips, rims).
 
 ## 3. Compare from the same view and fix
 
