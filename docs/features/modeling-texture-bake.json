@@ -110,7 +110,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux GCC: CPU and Vulkan (lavapipe), GLES 3.1 (llvmpipe) pass. Metal (compute_gpu_metal) and Windows/Android not run; Mac gate via coordinator.",
+      "note": "Linux GCC: CPU and Vulkan (lavapipe), GLES 3.1 (llvmpipe) pass. Mac (merged-tree quick gate via coordinator): modeling ctests 16/16 and compute_gpu_metal texture bake PASS. Windows/Android/web not run.",
       "evidence": [
         "docs/evidence/modeling-texture-bake-0c0b3439.json"
       ]
