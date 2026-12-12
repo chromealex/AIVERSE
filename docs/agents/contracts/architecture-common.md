@@ -43,9 +43,15 @@ other bulk per-element computation.
   next to it, not instead of it.
 - **One shader body, every GPU backend.** The twin runs on Vulkan, OpenGL ES and Metal from one shader source,
   through the existing RHI and compute paths (no private GPU owner, pool or dispatcher).
-- **Checked bit for bit.** A fixture runs the CPU reference and the GPU twin on the same input and compares the
-  output exactly (integer / fixed-point data, fixed iteration order and tie breaks, so "close enough" is a failure).
-  Register it in the per-backend GPU test targets of the owning library (pattern: `aiverse_nav_gpu_vulkan`,
+- **Bit for bit only where the simulation depends on it.** If the result feeds simulation state (anything that
+  replays, network lockstep or checksums depend on), the algorithm is integer / fixed-point with fixed iteration order
+  and tie breaks, and a fixture compares the CPU reference and the GPU twin exactly ("close enough" is a failure).
+- **No fixed point where the simulation does not depend on it.** Baked data, rendering, visual effects and other
+  presentation-only results stay in float: do not convert them to fixed point. Their GPU twin is compared with the
+  CPU reference by a stated tolerance (maximum absolute / relative error, or PSNR for images), with the threshold
+  written in the fixture and the area doc. If such a result later starts to feed simulation state, it moves to the
+  bit-for-bit class above.
+- **Register the fixture** in the per-backend GPU test targets of the owning library (pattern: `aiverse_nav_gpu_vulkan`,
   `aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`; `aiverse_spatium_gpu_vulkan`). Record which backends really ran
   in the handoff; an unrun backend is NOT RUN, never PASS.
 - **Document the twin.** The owning area doc lists each algorithm with its CPU header and its GPU twin header
