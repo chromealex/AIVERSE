@@ -658,6 +658,7 @@ static int replay(const Args& a) {
     std::string err;
     if (!rep.load(a.replay, &err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
     if (hashGameData(rep.rulesPath, rep.mapPath) != rep.dataHash) { std::fprintf(stderr, "replay: data files changed\n"); return 2; }
+    if (!rep.playableHere(&err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
     SimConfig cfg;
     cfg.seed = rep.seed; cfg.tickRate = rep.tickRate; cfg.inputDelayTicks = rep.inputDelay;
     Simulation sim(cfg, makeModule(rep.module));

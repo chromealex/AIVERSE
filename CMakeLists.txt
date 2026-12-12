@@ -374,6 +374,8 @@ add_library(aiverse_engine STATIC
     engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp)
 target_include_directories(aiverse_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# Replay build id (engine/sim/Replay.h): float replays only play on the build that recorded them.
+set_source_files_properties(engine/sim/Replay.cpp PROPERTIES COMPILE_DEFINITIONS "AIVERSE_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 # PHYSIS nature simulation installs itself from a map "physis" block in
 # Simulation::setup for every game module (engine/physis/PhysisAutoInstall.cpp).
 # OFF drops it from the link; maps with a "physis" block then run without it.

@@ -44,6 +44,7 @@ public:
 
     // controlled: player slots whose commands this client issues (empty = spectator).
     // Installs a command sink on the sim: from now on sim.submit() goes to the network.
+    // Throws LockstepModeError in a float build (LockstepMode.h): lockstep needs the deterministic numeric mode.
     RollbackSession(Simulation& sim, SessionConfig cfg, std::vector<uint8_t> controlled, SendFrame sendFrame, SendChecksum sendChecksum);
     ~RollbackSession();
     RollbackSession(const RollbackSession&) = delete;

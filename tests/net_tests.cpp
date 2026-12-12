@@ -15,6 +15,8 @@
 #include "engine/net/NetLocalize.h"
 #include "engine/net/server/Server.h"
 #include "engine/sim/Replay.h"
+#include "engine/net/LockstepMode.h"
+#include "engine/net/MatchTicket.h"
 #include <filesystem>
 #include <map>
 #include <set>
@@ -790,6 +792,62 @@ TEST(net_clock_rate_messages_are_optional) {
     uint64_t now = 0;
     for (int i = 0; i < 2600; ++i, now += 5) ses.update(0.005, now);   // 13 s, no server clock: speed 2 asked, rate stays 1
     CHECK(sent == 1 && ses.clockRate() == 1.0 && sim->tick() > 250 && sim->tick() < 270);
+}
+
+// ---------------- lockstep numeric mode (lockstep-module L1) ----------------
+TEST(lockstep_refuses_the_float_numeric_mode) {
+    CHECK(net::lockstepSupported(NumericMode::Deterministic));
+    CHECK(!net::lockstepSupported(NumericMode::Float));
+    CHECK(net::lockstepRefusal(NumericMode::Deterministic).empty());
+    CHECK(net::lockstepRefusal(NumericMode::Float).find("deterministic") != std::string::npos);
+    bool threw = false;
+    try { net::requireLockstepMode(NumericMode::Float); } catch (const net::LockstepModeError&) { threw = true; }
+    CHECK(threw);
+    net::requireLockstepMode(NumericMode::Deterministic);   // no throw
+    // This test binary is a deterministic build: sessions and the key keep their original behaviour.
+    CHECK(net::lockstepSupported());
+    CHECK(net::compatibilityKey("1.0", 3, "valley") == "1.0|protocol:3|map:valley");
+    const auto keys = net::netTextKeys();
+    CHECK(std::find(keys.begin(), keys.end(), "net.error.numeric_mode") != keys.end());
+}
+
+TEST(replay_v2_records_numeric_mode_and_build) {
+    Replay rep;
+    rep.module = "game"; rep.rulesPath = "rules.json"; rep.mapPath = "maps/a.json"; rep.dataHash = 7; rep.seed = 3;
+    rep.endTick = 40; rep.finalChecksum = 99; rep.checksums = {{20, 5}, {40, 99}};
+    Command c; c.tick = 4; c.player = 1; c.seq = 1; rep.commands.push_back(c);
+    CHECK(rep.version == Replay::kVersion && Replay::kVersion == 2);
+    CHECK(rep.numericMode == kNumericMode);
+    CHECK(rep.buildId == Replay::currentBuildId());
+    CHECK(Replay::currentBuildId().find(numericModeName(kNumericMode)) != std::string::npos);
+    CHECK(Replay::currentBuildId().find(' ') == std::string::npos);
+    const std::string bytes = rep.encode();
+    Replay back; std::string err;
+    CHECK(back.decode(bytes, &err));
+    CHECK(back.version == 2 && back.numericMode == rep.numericMode && back.buildId == rep.buildId);
+    CHECK(back.encode() == bytes);
+    CHECK(back.playableHere(&err));
+
+    // A version 1 file (before numeric modes) is deterministic and re-encodes byte for byte.
+    Replay v1 = rep; v1.version = 1;
+    const std::string old = v1.encode();
+    CHECK(old.size() < bytes.size());
+    Replay v1back;
+    CHECK(v1back.decode(old, &err));
+    CHECK(v1back.version == 1 && v1back.numericMode == NumericMode::Deterministic && v1back.buildId.empty());
+    CHECK(v1back.encode() == old);
+    CHECK(v1back.playableHere() == kDeterministicSimulation);
+
+    // Mode and build refusals.
+    Replay other = rep;
+    other.numericMode = kDeterministicSimulation ? NumericMode::Float : NumericMode::Deterministic;
+    CHECK(!other.playableHere(&err));
+    CHECK(err.find("numeric mode") != std::string::npos);
+    Replay floatRep = rep; floatRep.numericMode = NumericMode::Float; floatRep.buildId = "aiverse-0.0.1|cc|other-other|float";
+    CHECK(!floatRep.playableHere());
+    Replay bad = rep; std::string broken = bad.encode();
+    broken[broken.size() - bad.buildId.size() - 4 - 1] = char(9);   // numeric mode byte
+    CHECK(!Replay().decode(broken, &err));
 }
 
 #ifndef __EMSCRIPTEN__

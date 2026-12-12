@@ -1,4 +1,5 @@
 #include "Rollback.h"
+#include "LockstepMode.h"
 #include <algorithm>
 #include <chrono>
 
@@ -12,6 +13,7 @@ RollbackSession::RollbackSession(Simulation& sim, SessionConfig cfg, std::vector
                                  SendChecksum sendChecksum)
     : sim_(sim), cfg_(cfg), window_(controlled.empty() ? 0 : cfg.rollbackWindow), controlled_(std::move(controlled)),
       sendFrame_(std::move(sendFrame)), sendChecksum_(std::move(sendChecksum)) {
+    requireLockstepMode();   // float build: refuse before touching the simulation (LockstepMode.h)
     previousCowSnapshots_=sim_.world().cowSnapshotsEnabled();
     if(cfg_.incrementalWorldSnapshots)sim_.world().enableCowSnapshots(true);
     ring_.resize(window_ + 2);
