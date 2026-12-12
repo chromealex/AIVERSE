@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import ModelingWorkbench from './ModelingWorkbench';
+import ModelingPackExport from './ModelingPackExport';
 import { ChevronDown, ChevronRight, Play, RefreshCw, Search } from 'lucide-react';
 import { invoke } from '../bridge';
 import TerrainClipmapInspector, { type TerrainClipmapState } from './TerrainClipmapInspector';
@@ -27,7 +28,7 @@ import StrataAnalysisPanel from '../graphs/StrataAnalysisPanel';
 
 /** Panels with a Scene brush and the brush tools each offers. */
 const BRUSHES: Partial<Record<ToolPanelId, BrushKind[]>> = {
-  terrain: ['terrain', 'sparse', 'paint', 'objects'], tiles: ['tiles', 'region'], fields: ['field'], roads: ['road'], water: ['river'],
+  terrain: ['terrain', 'sparse', 'paint', 'scatter', 'objects'], tiles: ['tiles', 'region'], fields: ['field'], roads: ['road'], water: ['river'],
 };
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
@@ -164,6 +165,7 @@ export default function ToolPanel({ panel, snapshot, commitSnapshot, openAttachm
     {error && <div className="tool__error" role="alert">{error}</div>}
     <div className="tool__scroll">
       {panel==='modeling'&&<ModelingWorkbench key={'workbench:'+projectPath} projectPath={projectPath} onChanged={()=>done(true)}/>}
+      {panel==='modeling'&&<ModelingPackExport key={'packs:'+projectPath} projectPath={projectPath}/>}
       {panel==='model_anim'&&<ImportedClipPreview key={projectPath} project={projectPath}/>}
       {panel==='models'&&<SourceModelPreview key={'source:'+projectPath} project={projectPath}/>}
       {panel==='models'&&<ImpostorPanel key={'impostor-'+projectPath} projectPath={projectPath}/>}
