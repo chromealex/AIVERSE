@@ -33,7 +33,9 @@ Issues #483 (agents outside the engine repo), #482 (discoverability, effect reus
 - `python3 tools/agents/consumer_check.py --engine . --target web --rev HEAD`: all ok; on a non-engine folder it fails
   with the clone command.
 - `python3 tools/readme/check.py`: 9 README files, 0 problems.
-- `PackageOps.cpp` g++ -fsyntax-only: OK. aiversemcp build and an end-to-end MCP call: see the stage commit message.
+- Linux Release `aiversemcp` built from this tree; stdio JSON-RPC: `skill_intent "тени под предметами"` returns
+  contact-shadows, `skill_search "golden hour"` ranks aiverse-physical-sky first, `skill_read aiverse-physical-sky`
+  returns its SKILL.md, `skill_read nope` is an error (`isError`).
 
 ## Not done (next stages)
 

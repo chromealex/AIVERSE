@@ -124,7 +124,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "catalog_test.py passes with the intent block; aiversemcp end-to-end call recorded in the handoff when the build finishes.",
+      "note": "catalog_test.py passes with the intent block; aiversemcp end-to-end stdio calls of skill_intent, skill_search and skill_read succeed (see the handoff). No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/agent-onboarding-discovery-initial.md"
       ]
