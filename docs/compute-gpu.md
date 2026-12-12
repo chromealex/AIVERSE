@@ -337,6 +337,34 @@ dispatch on the welded CSR topology (neighbours summed in the CPU order), and di
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
 
+`libraries/include/aiverselib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
+picture): `raster` (catalog `modeling.view_raster`, Tolerance) draws the screen triangles of `renderView` one thread per
+pixel with the same bounds test, edge functions and depth rule as `rasterizeView` (nearest z, ties keep the lower
+index). Check: triangle ids differ on at most 0.5% of the covered pixels and only next to coverage edges, depth error
+1e-5; measured on lavapipe and llvmpipe: 0 differing pixels, depth error 0. `classify` and `compare` (catalog
+`modeling.silhouette_match`, BitExact) are integer only: picture pixel classification (alpha or squared RGB distance) and
+per model pixel class, atomic class counts and per-row / per-column extents, equal to `classifySilhouettePixel` /
+`compareMasks`. Mask cleanup, boundary tracing and simplification are exempt (`modeling.image_contour`: sequential
+flood fill and boundary chaining, once per request).
+
+`libraries/include/aiverselib/modeling/GpuOutline.h` (`GpuOutline`), twin of `outlineRingVertex` in `Outline.h` (3D
+text and logos, catalog `modeling.outline_extrude`, Tolerance `1e-6 + 1e-6 |p|` for positions, `1e-5` for normals): one
+thread per (profile ring, contour vertex) computes `point (1 - t) + target t` and the profile normals; full-bevel rings
+(t = 1) hit the shared target exactly on both sides, so collapsed corners weld. Measured on lavapipe and llvmpipe: 0.
+Font decoding, SVG parsing, curve flattening, nesting and ear clipping are exempt (`modeling.outline_triangulate`:
+sequential per contour, once per authoring edit).
+
+## Terrain brushes
+
+`engine/world/GpuTerrainBrush.h` (`GpuTerrainBrush`), twins of `engine/world/TerrainBrush.h` (catalog
+`world.terrain_sculpt`, `world.terrain_splat`, Tolerance: one height step (1/16 unit) and one splat step (1/255) per
+sample after a whole stroke). One invocation per sample of the dab rect; the heights live in two int buffers (the dab
+reads `grid`, writes `scratch`, then the rect is copied back), so smooth and erode read the pre-dab snapshot like the
+CPU; flatten's weighted mean runs in one invocation in the CPU's row-major order. Material paint runs in place on
+packed RGBA8. Differences come only from `sqrt` vs `hypot` and GPU division. Placement of the Vegetation brush
+(`world.terrain_scatter`, `engine/world/TerrainScatter.h`) is exempt: at most 1,024 hashed candidates per dab with an
+order-dependent spacing test. Fixture: `tests/render/compute_gpu_terrain_brush_fixture.h`.
+
 ## Cave density and mesh
 
 `engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.
@@ -383,6 +411,19 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
   indirect term by 0.7 fails the check.
 - Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
 
+## SpectraFX particle evolution
+
+`engine/fx/SpectraFxGpuEvolution.h` (catalog id `fx.particle_evolution`, Tolerance) runs one kernel body
+(`AIVERSE_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
+reference is `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`), the same function the CPU twin mode
+runs. Metal writes the RGBA32F position texture directly, Vulkan through its rgba32f storage image, GLES into a storage
+buffer that is copied into the same texture (`copyStorageBufferToTexture2D`; portable GLES compute has no RGBA32F image
+writes). Presentation-only float work, so no fixed point: the twin fixture in `compute_gpu_vulkan`, `compute_gpu_gles`
+and `compute_gpu_metal` integrates 3000 particles (not a multiple of 64; dormant, nearly expired and bouncing ones) for
+90 steps and allows 2e-3 + 2e-4·|x| per component (GPU compilers may fuse multiply-adds), at most 0.5% boundary
+outliers and 0.5% differing ground-hit flags. Measured on lavapipe and llvmpipe: max error 0, no outliers. Vulkan and
+GLES stay opt-in in `chooseSpectraFxBackend` (explicit GPU preference); Auto keeps the CPU twin there.
+
 ## Cloth
 
 `engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/cloth/ClothComputeShaders.h`) on Metal, Vulkan
@@ -391,3 +432,14 @@ and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied fr
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
 per particle; measured worst 1.4 mm on lavapipe / llvmpipe; cloth is presentation-only float simulation) and check
 GPU sleep. Details: docs/cloth.md.
+
+## Video color conversion
+
+`engine/video/GpuVideoColor.h` (`GpuVideoColor`), twins of `engine/video/VideoColor.h` for REEL video
+(docs/video.md): `video.yuv_to_rgb` (NV12 or I420 to RGBA8, BT.601 / BT.709, limited or full range) and
+`video.rgb_to_nv12` (RGBA8 to NV12 for encoders, 2x2 chroma average). Both sides use the same integer arithmetic
+(coefficients in 1/16384, round half up, clamp), so the check is BitExact. One thread per output pixel or per output
+word of four samples; frames larger than one dispatch are sliced. Measured on lavapipe: bit-identical for four color
+spaces, odd sizes with padded strides and a 2688x1600 frame (tests/render/compute_gpu_video_fixture.h). The container,
+the media clock and the built-in Motion-JPEG/PCM codec are exempt (`video.container`, `video.media_clock`,
+`video.builtin_codec`): control and I/O, and the platform hardware codecs do the production compression.
