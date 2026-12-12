@@ -37,3 +37,11 @@ nav-stage3-volume-initial.md.
 
 ## Next
 Mac gate on main after the squash; then MCP/Studio exposure if the user wants it.
+
+## Follow-up: fused sphere line kernels (after SPATIUM main 37c4c1fd)
+- GpuSphereLines: kernels LineCube / LineGeodesic (encodeCube / encodeGeodesic) replace Samples + SPATIUM cellFromDir
+  dispatch + Walk; one thread per query calls gpuCubeSphereFunctions / gpuGeodesicSphereFunctions inline, no sample
+  slot buffers. The geodesic kernel reuses the cell-centres buffer as the geodesic centres table (fixture checks
+  packGpuGeodesicSphere centres == packGpuSphereCentres); 7 storage buffers.
+- Evidence (Linux, lavapipe / llvmpipe): ctest -L NAV 16/16, numeric_mode_debt passed; sphere fixture line walks
+  1933 and smoothing 24 identical. Metal not compiled here (macro CELL_FROM_DIR uses the *_TABLES argument macros).
