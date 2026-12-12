@@ -146,6 +146,51 @@ int main(int argc, char** argv) {
         "entry":{"ui":"main.js"},"contributes":{"windows":[{"id":"main","title":"Late"}]}})", ui);
     AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:late/main", false, "Restart Studio"));
 
+    // Trusted UI plugins (P2): read from disk on every call, so one installed after start is ready at once.
+    package(root, "hot-ui", R"({"id":"hot-ui","abi":"aiverse-studio-plugin-1","version":"1.2.0","trust":"trusted",
+        "title":"Hot UI","entry":{"ui":"main.js","style":"main.css"},"contributes":{"windows":[{"id":"panel","title":"Hot"}]}})", ui);
+    {
+        const Json rt = ed::studioPluginRuntime();
+        std::cout << rt.dump() << "\n";
+        AIVERSE_TEST_CHECK(!rt.getBool("safeMode"));
+        std::map<std::string, Json> by;
+        for (const auto& p : rt["plugins"].items()) by[p.getStr("id")] = p;
+        AIVERSE_TEST_CHECK(by.count("hot-ui") && by["hot-ui"].getBool("ready") && !by["hot-ui"].getBool("native"));
+        AIVERSE_TEST_CHECK(by["hot-ui"].getStr("title") == "Hot UI" && by["hot-ui"].getStr("version") == "1.2.0");
+        AIVERSE_TEST_CHECK(by.count("outline-pro") && by["outline-pro"].getBool("ready") && by["outline-pro"].getBool("native"));
+        AIVERSE_TEST_CHECK(by.count("rogue") && !by["rogue"].getBool("ready") && by["rogue"].getStr("reason").find("Invalid operation") != std::string::npos);
+        AIVERSE_TEST_CHECK(!by.count("outline") && !by.count("switched-off") && !by.count("medical-kit"));  // sandboxed, disabled, legacy
+        const Json mod = ed::studioPluginModule("hot-ui");
+        AIVERSE_TEST_CHECK(mod.getStr("script") == "export function mount(){}" && mod.getStr("style") == "/* css */" && mod.getStr("version") == "1.2.0");
+        AIVERSE_TEST_CHECK(hasWindow(ed::studioPluginWindows(), "plugin:hot-ui/panel", true));
+        for (const auto& w : ed::studioPluginWindows().items())
+            if (w.getStr("plugin") == "hot-ui") AIVERSE_TEST_CHECK(w.getStr("kind") == "plugin");
+        auto refused = [](const std::string& id, const std::string& text) {
+            try { ed::studioPluginModule(id); } catch (const std::exception& e) { return std::string(e.what()).find(text) != std::string::npos; }
+            return false;
+        };
+        AIVERSE_TEST_CHECK(refused("outline", "trusted plugin") && refused("../x", "Invalid plugin id") && refused("rogue", "Invalid operation"));
+        std::ofstream(root / "hot-ui" / "main.js") << "tampered";
+        AIVERSE_TEST_CHECK(refused("hot-ui", "Damaged"));
+        std::ofstream(root / "state.json") << R"({"schema":1,"disabled":["switched-off","hot-ui"],"permissions":{}})";
+        for (const auto& p : ed::studioPluginRuntime()["plugins"].items()) AIVERSE_TEST_CHECK(p.getStr("id") != "hot-ui");
+        AIVERSE_TEST_CHECK(refused("hot-ui", "trusted plugin"));
+#ifdef _WIN32
+        _putenv_s("AIVERSE_STUDIO_SAFE_MODE", "1");
+#else
+        setenv("AIVERSE_STUDIO_SAFE_MODE", "1", 1);
+#endif
+        const Json safe = ed::studioPluginRuntime();
+        AIVERSE_TEST_CHECK(safe.getBool("safeMode"));
+        for (const auto& p : safe["plugins"].items()) AIVERSE_TEST_CHECK(!p.getBool("ready") && p.getStr("reason").find("Safe mode") != std::string::npos);
+        AIVERSE_TEST_CHECK(refused("outline-pro", "Safe mode"));
+#ifdef _WIN32
+        _putenv_s("AIVERSE_STUDIO_SAFE_MODE", "");
+#else
+        unsetenv("AIVERSE_STUDIO_SAFE_MODE");
+#endif
+    }
+
     // Download progress is read from the manager's file without starting it.
     AIVERSE_TEST_CHECK(!ed::manageStudioPlugins("", "progress").getBool("active"));
     fs::create_directories(root / ".downloads");
@@ -162,6 +207,6 @@ int main(int argc, char** argv) {
 
     std::error_code ec;
     fs::remove_all(root, ec);
-    std::cout << "PASS studio plugin loader: legacy and studio-plugin-1 packages, dependencies, ranges, state, digests, ops, windows, progress\n";
+    std::cout << "PASS studio plugin loader: legacy and studio-plugin-1 packages, dependencies, ranges, state, digests, ops, windows, progress, trusted UI runtime\n";
     return 0;
 }

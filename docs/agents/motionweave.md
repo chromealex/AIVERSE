@@ -539,3 +539,48 @@ Integration branch `integration/motionweave-studio-facial-stage184`; durable sta
   the walk, not the rest frame). Results carry `toeStance`, `toeNode`, `toeLocal`, `seamBlendKeys`.
 - `BvhWalkStanceLock` (run-time, curved paths) still holds ankles only; a run-time toe pivot is not implemented.
 - Handoff with Mac measurements: `docs/agent-handoffs/motionweave-walk-cycle-loop.md`.
+
+## Motion Director — guided animation (release 4.1.0, started 2026-12-12)
+
+Editor-side guided animation in the spirit of a sequencer plus constraint-driven motion generation: timeline tracks,
+effector target points, spline root paths, key poses, retarget to the project skeleton, and an abstract **motion
+provider** (input: prompt, path, key poses, targets, duration; output: skeleton clip). No learned model ships yet; the
+built-in `director.stub` provider will interpolate poses, follow the path and solve targets with the existing IK.
+
+Owner rules:
+- Lives under MotionWeave: `engine/animation/director/` (header-only core), tests `tests/animation/motion_director_*`,
+  manifest `docs/features/motion-director.json`, handoffs `docs/agent-handoffs/motion-director-*.md`.
+- Reuse, do not fork: clips/sampling (`engine/render/Animation.h`), `solveTwoBoneIK`, `FullBodyIK`, `AnimationRig`,
+  `AnimationContacts`, `PoseInertialization`, `GenericRetarget` / `HumanoidRetarget`, the Studio animation timeline and
+  the `animation_*` authoring transaction. Curve formulas come from `engine/core/CurveKernels.h`, shared with the
+  deterministic `FixedCurves.h` (whose results stay bit-identical; `animation_motion_director_core` pins them).
+- Presentation only: float math, never simulation state, never a genre dependency.
+- Build flag `AIVERSE_MOTION_DIRECTOR` (CMake, default OFF until 4.1.0): gates editor operations, MCP tools and the Studio
+  panel. With the flag OFF behaviour is unchanged. The header-only core and its tests build in every configuration.
+- Stage plan: G0 manifest/roadmap/schema; G1 core document, root path, track sampling; G2 `MotionProvider` + registry +
+  stub; G3 retarget/bake, editor ops and MCP `motion_*`, skill; G4 Studio sequencer panel; G5 viewport gizmos for path
+  points and targets via InputFlow; G6 GPU twin of batched frame evaluation (tolerance, presentation); G7 external
+  provider plugin example, docs, demo, captures.
+
+GPU twin table:
+
+| Algorithm | Status | Reason |
+|---|---|---|
+| `MotionPath::build` arc-length table | `GPU-TWIN: exempt` | Editor authoring: one path per edit, at most 1024 × 16 samples, rebuilt only when a point moves. |
+| Sequence track sampling (`sampleRoot`, `sampleEffector`, `keyPoseBlendAt`) | control code | Per-frame lookups, no bulk work; the bulk per-frame pose solve gets its twin in G6. |
+| `StubMotionProvider` frame evaluation (clips + key poses + root + IK per frame) | `GPU-TWIN: pending` (G6) | Bulk work (frames × bones); CPU reference until the G6 twin lands, compared by tolerance (presentation). |
+
+Provider rules (G2): providers implement `MotionProvider` (`engine/animation/director/MotionProvider.h`) and register in
+`MotionProviderRegistry`; `generateMotion` validates the sequence first. A provider reports every constraint it measured
+(`ConstraintReport`) and never hides a missed target. Unresolved bones or clips are errors, not silent skips. The stub
+resolves bones by hierarchy path, unique name or humanoid role (`suggestHumanoidRoles` when the request has no profile),
+moves pelvis/root targets by translation and limb targets with `render::solveTwoBoneIK`.
+
+Editor operations (G3, only with `AIVERSE_MOTION_DIRECTOR=ON`): `apps/editor/core/MotionDirectorOps.cpp`. Sequences are
+stored as `<project>/motion/<name>.motion.json` = `{revision, document, undo, redo}` (history 32). `motion_generate` and
+`motion_retarget` write clips into an authoring model only through the existing `modeling_edit` transaction (model
+revision required, undo works); `dryRun` previews constraint errors without writing. Retarget reuses
+`HumanoidRetargeter` (auto when both rigs have Hips and ≥10 suggested roles) or `GenericRetargetMap` (bone paths +
+aliases). Shared pose → clip → authoring JSON conversion: `engine/animation/director/ClipBake.h`. With the flag OFF none
+of these sources are compiled and `tools/list` is unchanged; the MCP family baseline in `tools/mcp/audit_registry.py`
+is therefore not extended until the flag defaults ON in 4.1.0.

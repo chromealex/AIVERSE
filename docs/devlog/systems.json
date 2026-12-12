@@ -2224,6 +2224,15 @@
           "titleEn": "The MotionWeave locomotion review tool checks that metrics.json opened",
           "text": "aiverse_motionweave_locomotion_review не проверял результат fopen для metrics.json и передавал нулевой FILE* в fprintf и fclose. Теперь инструмент пишет ошибку в stderr и завершается с кодом 1.",
           "textEn": "aiverse_motionweave_locomotion_review did not check the fopen result for metrics.json and passed a null FILE* to fprintf and fclose. The tool now prints an error to stderr and exits with code 1."
+        },
+        {
+          "id": "motion-director",
+          "status": "in-progress",
+          "target": null,
+          "title": "Управляемая анимация: таймлайн, целевые точки, траектории",
+          "titleEn": "Guided animation: timeline, target points, root paths",
+          "text": "Редактор движений для релиза 4.1.0: дорожки таймлайна, целевые точки для рук и ног, сплайн-траектория корня, ключевые позы, ретаргет на скелет проекта и интерфейс провайдера движения, к которому позже подключится генеративная модель. Готовы документ последовательности и траектория с параметризацией по длине дуги.",
+          "textEn": "A motion editor for release 4.1.0: timeline tracks, target points for hands and feet, a spline root path, key poses, retargeting to the project skeleton and a motion provider interface that a generative model will plug into later. The sequence document and the arc-length parameterised root path are done."
         }
       ],
       "taglineEn": "Character animation",
@@ -2550,14 +2559,22 @@
           "date": "2026-12-11"
         },
         {
-          "id": "nav-planet-3d",
-          "status": "planned",
-          "date": null,
-          "target": null,
-          "title": "Навигация по планетам и в 3D",
-          "titleEn": "Planet and 3D navigation",
-          "text": "Поиск пути по поверхности планеты и в объёме, с теми же связями, очередью запросов и версиями для видеокарты, что у остальных алгоритмов NAV.",
-          "textEn": "Pathfinding on planet surfaces and in volumes, with the same links, request queue and GPU versions as the other NAV algorithms."
+          "id": "nav-sparse-volume",
+          "status": "done",
+          "date": "2026-12-12",
+          "title": "Поиск пути в больших разреженных 3D-объёмах",
+          "titleEn": "Path search in large sparse 3D volumes",
+          "text": "Иерархический поиск по брикам SPATIUM, объёмные поля потоков для групп и Theta* под любым углом в 3D, у каждого алгоритма двойник на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "Hierarchical search over SPATIUM bricks, 3D flow fields for groups and any-angle Theta* in 3D, each with a GPU twin. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
+        },
+        {
+          "id": "nav-planet",
+          "status": "done",
+          "date": "2026-12-12",
+          "title": "Поиск пути на планетах",
+          "titleEn": "Path search on planets",
+          "text": "A*, HPA* и поля потоков на кубосфере и геодезической сфере без игровой сетки карты, сглаживание пути по дуге большого круга, двойники на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
+          "textEn": "A*, HPA* and flow fields on cube-sphere and geodesic cells without the game map grid, great-circle path smoothing, GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
         }
       ]
     },
@@ -5649,6 +5666,24 @@
           "date": "2026-12-11"
         },
         {
+          "id": "studio-plugin-browse",
+          "status": "done",
+          "title": "Менеджер плагинов: поиск, страница плагина, прогресс, подтверждённые авторы",
+          "titleEn": "Plugin Manager: search, plugin page, progress, verified authors",
+          "text": "Поиск и фильтры, страница плагина с галереей, описанием и карточками версии и зависимостей, прогресс скачивания, галочка подтверждённого автора.",
+          "textEn": "Search and filters, a plugin page with a gallery, description and version and dependency cards, download progress and a verified author mark.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-runtime",
+          "status": "done",
+          "title": "Плагины Studio: доверенные плагины внутри Studio",
+          "titleEn": "Studio plugins: trusted plugins inside Studio",
+          "text": "activate(studio) добавляет меню, окна и разделы на React Studio; изменения применяются без перезапуска; пропуск зависших плагинов и безопасный режим.",
+          "textEn": "activate(studio) adds menus, windows and sections with Studio's React; changes apply without a restart; hung plugins are skipped and there is a safe mode.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",
@@ -5861,6 +5896,15 @@
           "titleEn": "Web: build option for which shaders link before the first frame",
           "text": "Опция сборки packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup и build_start shaderWarmup. В браузерах без KHR_parallel_shader_compile (Android Chrome) модели вне выбранного набора линкуются после первого кадра по одной программе за кадр (issue #427).",
           "textEn": "Build option packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup and build_start shaderWarmup. In browsers without KHR_parallel_shader_compile (Android Chrome) models outside the chosen set link after the first frame, one program per frame (issue #427)."
+        },
+        {
+          "id": "site-live-lists",
+          "status": "in-progress",
+          "target": null,
+          "title": "Сайт: живые списки из main",
+          "titleEn": "Site: live lists from main",
+          "text": "«В следующем релизе», роадмап и ход разработки подгружаются из main без перепубликации; остальной сайт публикуется автоматически при пуше в main.",
+          "textEn": "Next release, the roadmap and the devlog load from main without a republish; the rest of the site publishes automatically on every push to main."
         }
       ]
     },

@@ -36,7 +36,7 @@ Game UI uses `skills/ui/aiverse-game-screens`. This recipe uses the existing Stu
 
 ## Plugin contributions
 
-Menu items, menu overrides and window slots come from the contribution registry in `apps/studio-web/src/contributions.ts`, shared by built-in Studio UI and plugins. Contribute with an owner (`studio` or a plugin id) and keep the returned disposables; `disposeOwner` removes them all. Address built-in menu items by their stable path (`edit/dup`); treat those ids as public API. Place slots with `ExtensionSlot`. See docs/handoff/studio-html5/plugin-extensions.md for the design, trust levels and stages.
+Menu items, menu overrides and window slots come from the contribution registry in `apps/studio-web/src/contributions.ts`, shared by built-in Studio UI and plugins. Contribute with an owner (`studio` or a plugin id) and keep the returned disposables; `disposeOwner` removes them all. Address built-in menu items by their stable path (`edit/dup`); treat those ids as public API. Place slots with `ExtensionSlot`. See docs/handoff/studio-html5/plugin-extensions.md for the design, trust levels and stages. A trusted plugin (`trust: trusted`, `entry.ui`) is an ES module exporting `activate(studio)`: use `studio.menus`, `studio.slots`, `studio.windows.register` and Studio's own `studio.React`/`studio.ui`; everything it adds is removed when it stops, and it reloads without a restart (`pluginRuntime.ts`, `pluginHost.ts`). Reuse `panels/catalog/CatalogParts.tsx` for any catalog item page.
 
 ## Optional desktop plugins
 
