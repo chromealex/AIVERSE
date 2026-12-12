@@ -1545,8 +1545,8 @@
           "status": "in-progress",
           "title": "Редактор персонажей как плагин Studio",
           "titleEn": "Human Creator as a Studio plugin",
-          "text": "Редактор персонажей ставится из каталога как доверенный плагин и заменяет встроенные окна; рантайм VIVID и MCP остаются в движке.",
-          "textEn": "Human Creator installs from the catalog as a trusted plugin and replaces the built-in windows; the VIVID runtime and MCP stay in the engine.",
+          "text": "Редактор персонажей ставится из каталога как доверенный плагин, а его окна живут только в репозитории плагина; рантайм VIVID, MCP и нативный фасад остаются в движке.",
+          "textEn": "Human Creator installs from the catalog as a trusted plugin, and its windows live only in the plugin repository; the VIVID runtime, MCP and the native facade stay in the engine.",
           "target": "4.1.0"
         }
       ],
@@ -2925,6 +2925,15 @@
           "title": "Привязанные заметки",
           "titleEn": "Anchored annotations",
           "date": "2026-12-03"
+        },
+        {
+          "id": "shatter-destruction",
+          "status": "planned",
+          "target": "4.2.0",
+          "title": "Полная разрушаемость: отдельная система SHATTER",
+          "titleEn": "Full destructibility: the SHATTER system",
+          "text": "Любой объект, конструкция или кусок рельефа разрушается по одному пути: урон, расчёт нагрузки, разлом на заранее нарезанные или созданные на лету куски, потеря опоры и обломки. Коллизии, навигация, рендер и сеть обновляются сами. Работает во float и в детерминированном режиме для lockstep; у каждого вычислительного шага есть GPU-двойник.",
+          "textEn": "Any object, structure or piece of terrain breaks along one path: damage, load, fracture into pre-cut or runtime pieces, loss of support and debris. Collision, navigation, rendering and networking update on their own. Works in float and in deterministic mode for lockstep; every computational step has a GPU twin."
         }
       ],
       "name": "Физика и ткань",
@@ -5007,7 +5016,8 @@
         },
         {
           "id": "modeling-curves",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Моделирование: кривые, лофт и протяжка по сплайну",
           "titleEn": "Modeling: curves, loft and spline sweeps",
@@ -5061,7 +5071,8 @@
         },
         {
           "id": "modeling-from-image",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Моделирование: модель по картинке или скетчу",
           "titleEn": "Modeling: models from an image or sketch",
@@ -5070,7 +5081,8 @@
         },
         {
           "id": "modeling-text-logos",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Моделирование: объёмный текст и логотипы",
           "titleEn": "Modeling: 3D text and logos",
@@ -5079,7 +5091,8 @@
         },
         {
           "id": "modeling-packages",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Моделирование: экспорт наборами в AIVERSE-PACKAGES",
           "titleEn": "Modeling: exporting sets to AIVERSE-PACKAGES",
