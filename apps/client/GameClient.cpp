@@ -1,3 +1,4 @@
+#include "engine/ui/UiLanguage.h"
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
 #include "engine/platform/Haptics.h"
@@ -156,6 +157,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             gpuDeviceLease_=ownedGpuLifetime_->lease();
         }
         dev_ = &dev;
+        telemetry_.prepare();   // consent storage before UI Lua can ask for it
         { // settings (language, online name) are saved here; platforms do not create it
             std::error_code ec;
             std::filesystem::create_directories(platform::userDataDir(), ec);
@@ -446,6 +448,16 @@ void GameClient::toMenu() {
 }
 
 
+// "@font" of the game's other languages: the language picker shows each language's own name.
+std::vector<std::string> GameClient::pickerFonts() const {
+    auto reader = [](const std::string& path, std::string& out) { return platform::readContentFile(path, out); };
+    std::vector<std::string> out;
+    for (auto& l : langs_.available)
+        if (l != loc_.language())
+            for (auto& f : i18n::languageFonts(reader, l)) out.push_back(f);
+    return out;
+}
+
 // Display copy of the rules and every data text in the chosen language. Safe at any time: a running
 // simulation has its own Rules and never sees translated names.
 void GameClient::applyLanguage(const std::string& tag, bool save) {
@@ -471,7 +483,7 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
         maps_.push_back({file, loc_.trOr("map." + mapStem(file) + ".title", m.getStr("title", file))});
     }
     if (!netMaps_.empty()) describeNetMaps(); // localized titles
-    ui_.setKeyboardLanguage(loc_.language());
+    if (ui_.context()) ui::applyUiLanguage(ui_, loc_, pickerFonts());   // fonts, direction, keyboard (initUi does it at start)
     luaEmit("language", Json::string(loc_.language()));
 }
 
@@ -602,6 +614,7 @@ void GameClient::tickRuntimeTextureMaterial(gfx::Device& dev){
 }
 
 void GameClient::shutdown() {
+    telemetry_.flush();
     if(view_->modelMutationBlocked())
         throw std::logic_error("GameClient shutdown: live Model read or graph transaction");
     if (campaignCamera_) {
@@ -1176,7 +1189,7 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
             std::printf("[compute] runtime CPU/GPU selection: compute device %s\n", device ? device->info().name.c_str() : "none (CPU only)");
         core->setCompute(computeRuntime_->context(), device);
     }
-    computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs());
+    computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs(), telemetry_.thermalThrottled());
 }
 
 void GameClient::frame(gfx::Device& dev, double dt) {
@@ -1187,6 +1200,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             try { c.computeFrame(d, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } catch (...) {}
         }
     } computeFrameGuard{*this, dev};
+    try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
     // Retry an exceptional previous-view CPU detachment before live reload
     // or a new primary submission. Empty ticket list is a no-op.
     const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);

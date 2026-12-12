@@ -24,6 +24,11 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"building_generator", {"building_graph_diagnostics", "building_module_simulate", "building_module_list"}},
         {"simulation_profiler", {"time_series_preview", "scenario_timeline_preview"}},
         {"compute_profiler", {"studio_compute_profile"}},
+        {"sound_generator", {"audio_generate_providers", "audio_generate_preview", "audio_generate_sound", "audio_generate_music", "audio_generate_livepatch"}},
+        {"device_telemetry", {"studio_device_telemetry"}},
+        {"localization", {"i18n_status", "i18n_languages_add", "i18n_pending", "i18n_apply", "i18n_fonts", "i18n_fit_estimate", "i18n_fit_check"}},
+        {"time_travel", {"timetravel_open", "timetravel_status", "timetravel_seek", "timetravel_state", "timetravel_commands", "timetravel_find_divergence",
+                         "timetravel_trace_write", "timetravel_trace_compare", "timetravel_restore_check", "timetravel_close"}},
         {"feature_readiness", {"feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"}},
         {"terrain", {"terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
                      "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_layer_tiling", "terrain_detail", "heightmap_import", "heightmap_export"}},
@@ -51,6 +56,8 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"raid", {"raid_info", "raid_set", "raid_point", "raid_run"}},
         {"haptics", {"haptics_get", "haptics_validate", "haptics_preview", "haptics_set"}},
         {"lockstep", {"lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"}},
+        {"mods", {"mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"}},
+        {"playtest", {"playtest_report_get", "playtest_run"}},   // agent playtest (docs/playtest.md)
         {"balance", {"balance_stats", "balance_duel", "balance_matrix", "balance_batch", "match_run", "scenario_run", "rules_lint", "number_format_preview", "prestige_preview"}},
         {"fx_graph", {"fx_graph_list", "fx_graph_node_catalog", "fx_graph_get", "fx_graph_validate", "fx_graph_set", "fx_graph_edit",
                       "fx_graph_bake", "fx_graph_delete", "fx_graph_draft_list", "fx_graph_draft_get", "fx_graph_draft_set", "fx_graph_draft_publish", "fx_graph_preview", "fx_asset_check", "fx_replay_prepare", "fx_replay_status", "fx_replay_capture", "fx_checkpoint_timeline", "fx_checkpoint_file", "fx_replay_preset_list", "fx_replay_preset_get", "fx_replay_preset_save", "fx_replay_preset_check", "fx_replay_preset_relocate_preview", "fx_replay_preset_relocate_apply", "fx_replay_preset_portable_export", "fx_replay_preset_portable_preview", "fx_replay_preset_portable_apply", "fx_replay_package_list", "fx_replay_package_export", "fx_replay_package_preview", "fx_replay_package_apply"}},
@@ -104,9 +111,12 @@ inline bool studioToolReadOnly(const std::string& op) {
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
     if(op=="editor_select"||op=="ai_policy_train")return true;
     if(op=="motion_providers")return true;
+    if(op=="i18n_pending"||op=="i18n_fonts")return true; // localization reads (i18n_status/_estimate/_check match the suffixes)
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
     if(op=="lockstep_replay_verify"||op=="lockstep_desync_diff")return true; // lockstep: re-simulation / comparison, no project change
+    if(op=="mods_resolve"||op=="mods_preview_file")return true; // player mods: resolution preview, writes nothing
+    if(op.rfind("timetravel_",0)==0)return true; // time-travel debugger: replay re-simulation, traces/reports only, no map or project change
     if (op == "feature_readiness_query" || op == "feature_readiness_refresh") return true; // engine report only, no project mutation
     if (op == "texture_graph_preview" || op == "texture_graph_image_asset" || op == "texture_graph_catalog" || op == "texture_graph_templates" || op == "texture_graph_cache") return true;
     if (op == "strata_capabilities" || op == "graph_diagnostics" || op == "graph_dependencies" || op == "graph_property_schema" || op == "graph_asset_dependencies" || op == "graph_runtime_capabilities" || op == "graph_runtime_probe" || op == "graph_live_snapshot" || op == "graph_live_watch" || op == "graph_live_profile" || op == "graph_gpu_profile" || op == "graph_debug_session") return true;
@@ -140,10 +150,14 @@ inline Json studioInputNames() {
     for (const char* b : ec::detail::kPadButtons) pad.push(Json::string(b));
     for (const char* a : ec::detail::kPadAxes) axes.push(Json::string(a));
     out.set("keys", keys); out.set("padButtons", pad); out.set("padAxes", axes);
+    Json xrButtons = Json::array(), xrAxes = Json::array();
+    for (const char* b : ec::ei::kXrButtonNames) xrButtons.push(Json::string(b));
+    for (const char* a : ec::ei::kXrAxisNames) xrAxes.push(Json::string(a));
+    out.set("xrButtons", xrButtons); out.set("xrAxes", xrAxes);
     Json devices = Json::array();
     for (const auto d : {ec::ei::Device::Keyboard, ec::ei::Device::MouseButton, ec::ei::Device::MouseAxis, ec::ei::Device::MouseWheel,
                          ec::ei::Device::GamepadButton, ec::ei::Device::GamepadAxis, ec::ei::Device::Touch,
-                         ec::ei::Device::Voice})
+                         ec::ei::Device::Voice, ec::ei::Device::XrButton, ec::ei::Device::XrAxis})
         devices.push(Json::string(ec::detail::deviceName(d)));
     out.set("devices", devices);
     return out;
