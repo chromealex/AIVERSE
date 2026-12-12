@@ -139,6 +139,13 @@ struct Options {
     // key seals the resource pack; the scrambled form is compiled into the game binary.
     bool keyReady = false;
     aiverse::pack::Key protectKey{};
+    // Debug build of a project whose game.json turns protection on: built unprotected (protection is
+    // Release-only), so development, MARKUP and LivePatch keep working.
+    bool protectSkip = false;
+    // Online ("server") key source: build secret compiled in (scrambled), build id and the grant nonce.
+    aiverse::pack::Key buildSecret{};
+    aiverse::pack::BuildId buildId{};
+    aiverse::pack::GrantNonce grantNonce{};
 };
 
 // Physical memory in GiB, 0 when unknown.
@@ -761,7 +768,12 @@ std::string packVar(Options& o) { return o.pack ? " -DAIVERSE_CONTENT_PACK=" + q
 
 // Protected build (docs/protected-build.md). On when --protect or game.json "protection.encryptAssets".
 bool protectionOn(const Options& o) {
+    if (o.protectSkip) return false;
     return o.protect || o.gameJson["protection"].getBool("encryptAssets", false);
+}
+// Symbol stripping (Stage 3) follows protection unless game.json "protection.stripSymbols" is false.
+bool stripOn(const Options& o) {
+    return protectionOn(o) && o.gameJson["protection"].getBool("stripSymbols", true);
 }
 // Offline "derived" key source for now; "server" (online activation) is a later stage.
 std::string keySourceOf(const Options& o) {
@@ -774,19 +786,54 @@ const aiverse::pack::Key& protectedKey(Options& o) {
     if (!o.keyReady) { o.protectKey = aiverse::pack::randomKey(); o.keyReady = true; }
     return o.protectKey;
 }
-// -DAIVERSE_PROTECTED_KEY=<scrambled byte list> for the native build (empty clears a cached value),
-// plus -DAIVERSE_PROTECT_STRIP for Stage 3 (hidden symbol visibility + symbol-table strip).
-// The key is generated eagerly in main() before any configure, so this reads it const.
-std::string protectVar(const Options& o) {
-    // Strip always tracks protection; both are OFF/empty when protection is off so a cached
-    // (unprotected) CMake tree is restored to default behaviour on reconfigure.
-    std::string strip = std::string(" -DAIVERSE_PROTECT_STRIP=") + (protectionOn(o) ? "ON" : "OFF");
-    if (!protectionOn(o) || !o.keyReady) return strip + " -DAIVERSE_PROTECTED_KEY=";
-    aiverse::pack::Key s = aiverse::pack::scrambleKey(o.protectKey);
-    std::string bytes;
-    for (size_t i = 0; i < s.size(); ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", s[i]); bytes += b; }
-    return strip + " -DAIVERSE_PROTECTED_KEY=" + bytes;
+bool serverKeyOn(const Options& o) { return protectionOn(o) && keySourceOf(o) == "server"; }
+std::string keyServerOf(const Options& o) { return o.gameJson["protection"].getStr("keyServer", ""); }
+// https://host[...], or plain http only to this computer (local testing with the reference server).
+bool validKeyServer(const std::string& url) {
+    auto hostAfter = [&](const char* scheme) { return url.rfind(scheme, 0) == 0 && url.size() > std::strlen(scheme); };
+    if (hostAfter("https://")) return url.find_first_of(" \"'\\<>") == std::string::npos;
+    for (const char* local : {"http://localhost", "http://127.0.0.1"}) {
+        const size_t n = std::strlen(local);
+        if (url.rfind(local, 0) == 0 && (url.size() == n || url[n] == ':' || url[n] == '/')) return true;
+    }
+    return false;
 }
+std::string byteList(const uint8_t* data, size_t size) {
+    std::string bytes;
+    for (size_t i = 0; i < size; ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", data[i]); bytes += b; }
+    return bytes;
+}
+// Native-build variables of the protected build (empty / OFF clears a cached value, so a cached CMake
+// tree returns to an ordinary build on reconfigure):
+//   AIVERSE_PROTECT_STRIP        hidden symbol visibility + symbol-table strip (Stage 3)
+//   AIVERSE_PROTECTED_KEY        scrambled resource key ("derived") or scrambled build secret ("server")
+//   AIVERSE_PROTECT_SERVER_URL / _BUILD_ID / _KCV / _CACHE   online key source (Stage 4)
+// The key material is generated eagerly in main() before any configure, so this reads it const.
+std::string protectVar(const Options& o) {
+    std::string out = std::string(" -DAIVERSE_PROTECT_STRIP=") + (stripOn(o) ? "ON" : "OFF");
+    std::string key, url, build, kcv, cache;
+    if (protectionOn(o) && o.keyReady) {
+        if (serverKeyOn(o)) {
+            const aiverse::pack::Key s = aiverse::pack::scrambleKey(o.buildSecret);
+            key = byteList(s.data(), s.size());
+            const std::string u = keyServerOf(o);
+            url = byteList(reinterpret_cast<const uint8_t*>(u.data()), u.size());
+            build = byteList(o.buildId.data(), o.buildId.size());
+            const aiverse::pack::KeyCheck c = aiverse::pack::keyCheck(o.protectKey);
+            kcv = byteList(c.data(), c.size());
+            cache = o.gameJson["protection"].getBool("offlineAfterActivation", true) ? "1" : "0";
+        } else {
+            const aiverse::pack::Key s = aiverse::pack::scrambleKey(o.protectKey);
+            key = byteList(s.data(), s.size());
+        }
+    }
+    out += " -DAIVERSE_PROTECTED_KEY=" + key + " -DAIVERSE_PROTECT_SERVER_URL=" + url + " -DAIVERSE_PROTECT_BUILD_ID=" + build +
+           " -DAIVERSE_PROTECT_KCV=" + kcv + " -DAIVERSE_PROTECT_CACHE=" + cache;
+    return out;
+}
+// Online key: the grant for the developer's key server, written next to the builds — never inside a
+// target folder, so it is not uploaded with the game. Holds the wrapped key, not the key itself.
+void writeKeyServerGrant(const Game& g, const Options& o);
 
 struct AutoModuleEvidence {
     bool fx = false, fbx = false, legacyModels = false, obj = false, blp = false;
@@ -1049,6 +1096,27 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
     return s;
+}
+
+void writeKeyServerGrant(const Game& g, const Options& o) {
+    namespace pk = aiverse::pack;
+    const pk::ServerGrant grant{o.grantNonce, pk::wrapServerKey(o.buildSecret, o.buildId, o.grantNonce, o.protectKey)};
+    const std::string build = pk::toHex(o.buildId.data(), o.buildId.size());
+    Json j = Json::object();
+    j.set("schema", Json::number(int64_t(1)));
+    j.set("game", Json::string(g.id));
+    j.set("version", Json::string(g.version));
+    j.set("buildNumber", Json::number(int64_t(g.build)));
+    j.set("build", Json::string(build));
+    j.set("nonce", Json::string(pk::toHex(grant.nonce.data(), grant.nonce.size())));
+    j.set("wrapped", Json::string(pk::toHex(grant.wrapped.data(), grant.wrapped.size())));
+    j.set("keyServer", Json::string(keyServerOf(o)));
+    j.set("note", Json::string("Upload to your key server (docs/protected-build.md). Do not ship this file with the game."));
+    const fs::path dir = o.out / "protected-keys";
+    fs::create_directories(dir);
+    const fs::path file = dir / (g.id + "-" + g.version + "-" + std::to_string(g.build) + "-" + build.substr(0, 8) + ".json");
+    writeText(file, j.dump(2) + "\n");
+    info("онлайн-ключ: выдача для сервера ключей — " + file.string() + " (загрузите на свой сервер; не публикуйте вместе с игрой)");
 }
 
 // ------------------------------------------------------------------ icons + launch screens
@@ -1346,6 +1414,7 @@ fs::path findEmcmake() {
 }
 
 void buildWeb(const Game& g, Options& o) {
+    if (serverKeyOn(o)) die("онлайн-ключ (keySource \"server\") пока не поддержан для web");
     // Resolve before touching generated output; always reset the cached mode.
     std::string exceptionVars;
     try { exceptionVars=aiverse::build::webExceptionCmakeVars(o.gameJson); }
@@ -1660,17 +1729,34 @@ int main(int argc, char** argv) {
         die(std::string("game.json: ") + e.what());
     }
 
-    // Protected build: generate the resource key up front so the pack seal and the native build
-    // (protectVar / cmakeVars) use the same one. Offline "derived" only for now.
+    // Protected build: generate the key material up front so the pack seal and the native build
+    // (protectVar / cmakeVars) use the same one. Release only.
     if (protectionOn(o)) {
-        if (o.config == "Debug") die("защищённая сборка несовместима с Debug (LivePatch / Agent Bridge); соберите с --config Release");
-        const std::string ks = keySourceOf(o);
-        if (ks != "derived") die("protection.keySource \"" + ks + "\" пока не поддержан; используйте \"derived\" (офлайн-ключ)");
-        protectedKey(o);   // eager: fills o.protectKey / keyReady
-        info("защищённая сборка включена (keySource: derived)");
+        if (o.config == "Debug") {
+            if (o.protect) die("--protect: защищённая сборка только для Release (Debug — LivePatch / Agent Bridge / MARKUP); соберите с --config Release");
+            o.protectSkip = true;
+            info("защита из game.json не применяется: Debug-сборки не защищаются (только Release)");
+        } else {
+            const std::string ks = keySourceOf(o);
+            if (ks != "derived" && ks != "server") die("protection.keySource: ожидается \"derived\" (офлайн) или \"server\" (онлайн), получено \"" + ks + "\"");
+            protectedKey(o);   // eager: fills o.protectKey / keyReady
+            if (ks == "server") {
+                const std::string url = keyServerOf(o);
+                if (!validKeyServer(url))
+                    die("protection.keyServer: нужен адрес https://… сервера ключей (http допустим только для localhost / 127.0.0.1), получено \"" + url + "\"");
+                if (!o.estimate && (o.target == "web" || o.target == "all"))
+                    die("онлайн-ключ (keySource \"server\") пока не поддержан для web; соберите web с keySource \"derived\" или без защиты");
+                const aiverse::pack::Key a = aiverse::pack::randomKey(), b = aiverse::pack::randomKey();
+                o.buildSecret = aiverse::pack::randomKey();
+                std::memcpy(o.buildId.data(), a.data(), o.buildId.size());
+                std::memcpy(o.grantNonce.data(), b.data(), o.grantNonce.size());
+            }
+            info("защищённая сборка включена (keySource: " + ks + (stripOn(o) ? ", символы срезаются" : ", символы не срезаются") + ")");
+        }
     }
     g.exe = sanitize(g.name);
     for (char c : g.id) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_')) die("id в game.json может содержать только латиницу, цифры, точки и _");
+    if (serverKeyOn(o) && !o.estimate) writeKeyServerGrant(g, o);
 
     std::cout << "aiversebuild: " << g.name << " " << g.version << " (" << g.id << ")\n"
               << "  проект: " << o.project.string() << "\n  движок: " << o.engine.string() << "\n  вывод:  " << o.out.string()

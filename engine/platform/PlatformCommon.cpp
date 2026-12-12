@@ -10,6 +10,9 @@
 #include "engine/core/Hash.h"
 #include "engine/data/Json.h"
 #include "engine/pack/ProtectedKey.h"
+#include "ProtectedContent.h"
+#include <filesystem>
+#include <fstream>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -228,16 +231,78 @@ void dispatchText(const std::string& s) {
 }
 } // namespace detail
 
+namespace {
+std::mutex& protectMutex() { static std::mutex m; return m; }
+ProtectionStatus& protectState() { static ProtectionStatus s; return s; }
+
+// Online key: a grant cached on this device first (if the build allows it), then the key server.
+bool activateServerKey(const pack::ServerConfig& cfg, pack::Key& key, std::string& error) {
+    const std::string build = pack::toHex(cfg.build.data(), cfg.build.size());
+    const std::filesystem::path cache = std::filesystem::path(state().userDir) / "protected" / (build + ".grant");
+    pack::ServerGrant grant;
+    if (cfg.cache) {
+        std::ifstream in(cache, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string ignored;
+        if (!text.empty() && pack::parseGrant(text, cfg.build, grant, &ignored) && pack::unlockGrant(cfg, grant, key, &ignored))
+            return true;
+    }
+    std::fprintf(stderr, "[protect] activating this build with the key server\n");
+    if (!pack::fetchServerGrant(cfg, "", 15000, grant, &error) || !pack::unlockGrant(cfg, grant, key, &error)) return false;
+    if (cfg.cache) {
+        std::error_code ec;
+        std::filesystem::create_directories(cache.parent_path(), ec);
+        std::ofstream out(cache, std::ios::binary | std::ios::trunc);
+        out << pack::grantJson(cfg.build, grant);
+        if (!out) std::fprintf(stderr, "[protect] could not keep the activation on this device\n");
+        else syncUserData();
+    }
+    return true;
+}
+} // namespace
+
+const pack::Key* protectedContentKey() {
+    if (const pack::Key* k = pack::protectedBuildKey()) return k;
+    const pack::ServerConfig* cfg = pack::protectedServerConfig();
+    if (!cfg) return nullptr;
+    std::lock_guard<std::mutex> lock(protectMutex());
+    static bool tried = false, ok = false;
+    static pack::Key key{};
+    if (!tried) {
+        tried = true;
+        std::string error;
+        ok = activateServerKey(*cfg, key, error);
+        auto& st = protectState();
+        st.online = true;
+        if (!ok) {
+            st.error = "Activation failed: " + error + ". Connect to the internet and start the game again.";
+            std::fprintf(stderr, "[protect] %s\n", st.error.c_str());
+        }
+    }
+    return ok ? &key : nullptr;
+}
+
+ProtectionStatus protectionStatus() {
+    std::lock_guard<std::mutex> lock(protectMutex());
+    return protectState();
+}
+
 namespace detail {
 namespace {
 std::mutex& packMutex() { static std::mutex m; return m; }
 
 bool mountSource(std::unique_ptr<pack::Source> src, const std::string& path) {
     std::string err = "cannot open";
-    auto p = src ? pack::Pack::open(std::move(src), pack::protectedBuildKey(), &err) : nullptr;
+    const pack::Key* key = src ? protectedContentKey() : nullptr;
+    auto p = src ? pack::Pack::open(std::move(src), key, &err) : nullptr;
     if (!p) {
         std::fprintf(stderr, "[pack] %s: %s\n", path.c_str(), err.c_str());
         return false;
+    }
+    if (p->encrypted()) {
+        std::lock_guard<std::mutex> lock(protectMutex());
+        protectState().encrypted = true;
+        protectState().unlocked = key != nullptr;
     }
     p->setName(path);
     std::fprintf(stderr, "[pack] mounted %s (%zu files%s)\n", path.c_str(), p->size(),

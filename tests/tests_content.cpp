@@ -602,6 +602,53 @@ TEST(protected_key_scramble) {
     CHECK(protectedBuildKey() == nullptr);
 }
 
+TEST(protected_server_grant) {
+    using namespace aiverse::pack;
+    // Build side: resource key K, build secret S, build id, grant nonce.
+    Key k{}, secret{};
+    BuildId build{};
+    GrantNonce nonce{};
+    for (size_t i = 0; i < 32; ++i) { k[i] = uint8_t(i * 7 + 1); secret[i] = uint8_t(200 - i); }
+    for (size_t i = 0; i < 16; ++i) build[i] = uint8_t(i + 40);
+    for (size_t i = 0; i < 24; ++i) nonce[i] = uint8_t(i * 3);
+    ServerGrant grant{nonce, wrapServerKey(secret, build, nonce, k)};
+    CHECK(grant.wrapped != k);   // the server never holds K in the clear
+
+    // Device side: compiled secret + build + key check unwrap the grant.
+    ServerConfig cfg;
+    cfg.secret = secret; cfg.build = build; cfg.check = keyCheck(k);
+    Key out{};
+    std::string why;
+    CHECK(unlockGrant(cfg, grant, out, &why) && out == k);
+
+    // Wrong secret (another build's binary), tampered grant, other build id: rejected by the key check.
+    ServerConfig other = cfg;
+    other.secret[0] ^= 1;
+    CHECK(!unlockGrant(other, grant, out, &why) && !why.empty());
+    ServerGrant bad = grant;
+    bad.wrapped[5] ^= 0x80;
+    CHECK(!unlockGrant(cfg, bad, out, &why));
+    ServerConfig moved = cfg;
+    moved.build[0] ^= 1;
+    CHECK(!unlockGrant(moved, grant, out, &why));
+
+    // Wire format round trip and refusal of malformed / foreign answers.
+    ServerGrant parsed;
+    CHECK(parseGrant(grantJson(build, grant), build, parsed, &why));
+    CHECK(parsed.nonce == grant.nonce && parsed.wrapped == grant.wrapped);
+    CHECK(!parseGrant("{\"nonce\":\"zz\"}", build, parsed, &why));
+    CHECK(!parseGrant("{\"nonce\":\"00\",\"wrapped\":\"11\"}", build, parsed, &why));
+    BuildId foreign = build;
+    foreign[3] ^= 1;
+    CHECK(!parseGrant(grantJson(foreign, grant), build, parsed, &why));
+    // Hex helpers.
+    uint8_t two[2];
+    CHECK(fromHex("a0Ff", two, 2) && two[0] == 0xa0 && two[1] == 0xff && toHex(two, 2) == "a0ff");
+    CHECK(!fromHex("a0f", two, 2) && !fromHex("g0ff", two, 2));
+    // Ordinary build: no server mode compiled in.
+    CHECK(protectedServerConfig() == nullptr);
+}
+
 TEST(atlas_texture_library_is_transparent) {
     using namespace aiverse;
     pack::PackWriter w;

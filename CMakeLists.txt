@@ -697,6 +697,25 @@ set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Scrambled per-build resource key (byt
 if(AIVERSE_PROTECTED_KEY)
     target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}")
 endif()
+# Online ("server") key source, Stage 4: AIVERSE_PROTECTED_KEY then holds the scrambled build secret, and
+# the runtime fetches the build's grant from the key server before mounting the pack (ProtectedKey.cpp).
+# All byte lists; empty = not a server-key build.
+set(AIVERSE_PROTECT_SERVER_URL "" CACHE STRING "Protected build: key server URL (byte list), set by aiversebuild")
+set(AIVERSE_PROTECT_BUILD_ID "" CACHE STRING "Protected build: 16-byte build id (byte list)")
+set(AIVERSE_PROTECT_KCV "" CACHE STRING "Protected build: 8-byte key check value (byte list)")
+set(AIVERSE_PROTECT_CACHE "" CACHE STRING "Protected build: keep the server grant on the device (1/0)")
+if(AIVERSE_PROTECT_SERVER_URL)
+    if(NOT AIVERSE_PROTECTED_KEY OR NOT AIVERSE_PROTECT_BUILD_ID OR NOT AIVERSE_PROTECT_KCV)
+        message(FATAL_ERROR "AIVERSE_PROTECT_SERVER_URL needs AIVERSE_PROTECTED_KEY, AIVERSE_PROTECT_BUILD_ID and AIVERSE_PROTECT_KCV")
+    endif()
+    target_compile_definitions(aiverse_pack PRIVATE
+        "AIVERSE_PROTECT_SERVER_URL=${AIVERSE_PROTECT_SERVER_URL}"
+        "AIVERSE_PROTECT_BUILD_ID=${AIVERSE_PROTECT_BUILD_ID}"
+        "AIVERSE_PROTECT_KCV=${AIVERSE_PROTECT_KCV}")
+    if(NOT AIVERSE_PROTECT_CACHE STREQUAL "")
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_CACHE=${AIVERSE_PROTECT_CACHE}")
+    endif()
+endif()
 find_package(Threads)
 if(Threads_FOUND)
     target_link_libraries(aiverse_pack PUBLIC Threads::Threads)
