@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T23:02:22+00:00",
+ "generated": "2026-12-12T23:21:07+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -155,6 +155,47 @@
     {
      "title": "GPU twins",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/compute-gpu.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-time-travel-debugger",
+   "date": "2026-12-12",
+   "system": "network",
+   "title": "Time-travel debugger in Studio",
+   "summary": "A replay opens at any tick: rewind and step, read the simulation state with components and values, and for two runs of one match the debugger finds the first divergent tick, entity, component and value by itself.",
+   "body": [
+    "The new Studio window \"Time Travel\" (Runtime group) opens any replay of the project: a lockstep server replay, a client recording, a desync replay or an aiverse_headless recording. The timeline shows player inputs, recorded checkpoints and the first divergent tick; seeking starts from the nearest keyframe, and at a checkpoint it shows whether this machine's checksum matches the recorded one. The state tab lists the checksum sections, per entity, with values grouped by component (Unit, Owner, Transform, Combat, Production and others, plus native ECS components).",
+    "For two replays of one match the debugger compares checksums with a given stride, narrows down to the exact tick and shows what differs: for example, an input lost at tick 489 diverged at tick 490 in game.players and in unit #8's Production. For two machines there is a per-tick checksum trace: the second machine finds the exact tick, not only the checkpoint interval. The restore check compares the straight run with the run after a snapshot restore or a save round trip and names the state that was not restored. Component labels and value capture do not change checksums. Everything is available through the timetravel_* MCP operations and the aiverse-time-travel skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64 on the tree merged with main: aiverse_tests 279,743 checks with no failures; three new aiverse_net_tests cases (seeking with matching checksums at every tick, first divergent tick with the component, trace and restore check); the timetravel_mcp MCP test and the existing lockstep_mcp; Studio web TypeScript and layout tests. Window captures were taken in the Studio web shell on real aiversemcp replies.",
+   "limits": "Native Studio on Mac and devices were not checked. Values are labelled by component and position, not by field name. The operations re-run the replay synchronously: a long replay with a small stride keeps the editor busy meanwhile.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-time-travel-debugger/state.jpg",
+     "caption": "Tick 1200 of a replay: per-unit sections and values by component",
+     "w": 1200,
+     "h": 1666
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-time-travel-debugger/divergence.jpg",
+     "caption": "A replay with one input lost: first divergent tick 490 and what differs",
+     "w": 1200,
+     "h": 1666
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-time-travel-debugger/restore-check.jpg",
+     "caption": "Restore check: 24 snapshot restores reproduce the straight run",
+     "w": 1200,
+     "h": 1010
+    }
+   ],
+   "links": [
+    {
+     "title": "Time-travel debugger",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/time-travel.md"
     }
    ]
   },
@@ -377,6 +418,43 @@
    ]
   },
   {
+   "id": "2026-12-12-sound-generation",
+   "date": "2026-12-12",
+   "system": "audio",
+   "title": "Sound and music from a description, headphone 3D sound, sound edits in MARKUP",
+   "summary": "Effects, ambience and adaptive music now come from a few words in English or Russian: \"heavy distant explosion\", \"tense battle, 140 bpm\". The built-in generators run in any build without a network; external models plug in as providers.",
+   "body": [
+    "A sound or a music playlist in audio.json can carry \"generate\" with a description instead of a file. Effects are built from about 30 kinds of sound and modifiers (heavy, short, distant, retro, metallic); every take becomes a variation. Music comes as layers: pad, bass, melody and drums join as the fight intensity grows, with a bar grid for transitions and stingers.",
+    "Music notes are rendered by a formula where every sample is independent, so the renderer has a GPU twin: on Vulkan the worst error is 4.5e-4 against a bound of 2e-3.",
+    "Headphones get a binaural mode: up to 0.66 ms delay between the ears, head shadow and a duller sound from below, so direction is heard, not only left and right. Moving sources change pitch with the Doppler effect.",
+    "On pause in MARKUP an agent can replace a sound or music with a new description (targets sound-gen: and music-gen:); the game plays the result at once, and Accept writes it to audio.json. Studio has a Sound Generator panel: description, takes with waveforms, a layer player with an intensity slider, saving as a description, files or synth layers."
+   ],
+   "status": "in-progress",
+   "verified": "Linux, Release build: generation, mixer (binaural delay, Doppler), LivePatch tests, five operations over MCP with a stub external provider, GPU twin on lavapipe; the panel captured in Chromium on top of the real MCP.",
+   "limits": "Mac, Windows, phones and web not run; native Studio not captured; the external model example (ElevenLabs) not run without a key; the pause edit verified by unit tests, not on a device.",
+   "commit": "b7791514",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-sound-generation/studio-effect.jpg",
+     "caption": "Sound Generator panel: \"heavy distant explosion\", three takes",
+     "w": 920,
+     "h": 1720
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-sound-generation/studio-music.jpg",
+     "caption": "Music \"tense battle, 140 bpm, minor\": four layers and the intensity slider",
+     "w": 920,
+     "h": 1720
+    }
+   ],
+   "links": [
+    {
+     "title": "audio.json: Sound generation",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-render-web-texture-budget",
    "date": "2026-12-12",
    "system": "render",
@@ -481,6 +559,41 @@
     }
    ],
    "limits": null
+  },
+  {
+   "id": "2026-12-12-player-mods",
+   "date": "2026-12-12",
+   "system": "gameplay",
+   "title": "Games accept their players' mods",
+   "summary": "An AIVERSE game can accept mods: models, textures and sounds, patches of rules and maps, UI and gameplay logic. Trust works like Studio plugins: a signed mod runs fully, others run sandboxed.",
+   "body": [
+    "A mod is a folder with mod.json, its files and an optional Ed25519 signature. files/ replaces or adds game files, patches/ applies JSON patches to rules and maps, logic/ swaps a native module's hooks for its Lua twin, the same deterministic Lua LivePatch already runs. Mods never ship native code: shipped games load no code on any platform.",
+    "The game decides in game.json whether it accepts mods, what trusted mods may do and what the sandbox gets, and whose keys it trusts. A mod signed by a listed author gets everything allowed, others run sandboxed (assets and data by default), and a mod that asks for more is refused with a clear reason. The player sets the order; requirements, conflicts and overlapping files and keys are reported, and the mod set has an identity for multiplayer. In a protected build mods never replace the game's encrypted content. Authors get a sign / verify / pack tool, the mods_* MCP tools, the Studio Player mods panel and the aiverse-mods skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64: mods test (75 checks: RFC 8032 vectors, a signature from the Python tool, order, conflicts, overlay), mod logic through a Lua twin matches the rebuilt C++ for 300 ticks, the mods_mcp MCP test, author tool tests, Studio web tests; the game on Vulkan with an unsigned data mod (frame).",
+   "limits": "Mac, Windows, Android, iOS and web not checked; a protected build with mods is checked by code review only. Streamed world loading still reads files without mods, and there is no ready in-game mod picker yet (UI Lua gets mods.list and mods.setOrder).",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-player-mods/01.jpg",
+     "caption": "Left: the game without mods; right: with an unsigned data mod, bigger villages with orange light",
+     "w": 972,
+     "h": 310
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-player-mods/02.jpg",
+     "caption": "The game with the giant-villages mod running sandboxed",
+     "w": 960,
+     "h": 540
+    }
+   ],
+   "links": [
+    {
+     "title": "Player mods",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/mods.md"
+    }
+   ]
   },
   {
    "id": "2026-12-12-optional-fixed-point",
