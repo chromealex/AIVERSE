@@ -5,15 +5,14 @@
   "changed_paths": [
     ".github/workflows/site.yml",
     "AGENTS.md",
-    "docs/agent-handoffs/site-live-lists-20261212.md",
     "docs/agents/contracts/release-site.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/README.md",
     "docs/devlog/live/entries.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
-    "docs/evidence/site-live-lists-20261212.json",
-    "docs/evidence/site-live-lists-20261212.log.txt",
+    "docs/evidence/site-live-lists-20261212b.json",
+    "docs/evidence/site-live-lists-20261212b.log.txt",
     "docs/features/site-live-lists.json",
     "site/devlog.js",
     "site/live.js",
@@ -99,7 +98,7 @@
       "evidence": [
         "tests/site_live_parity.mjs",
         "docs/agent-handoffs/site-live-lists-20261212.md",
-        "docs/evidence/site-live-lists-20261212.json"
+        "docs/evidence/site-live-lists-20261212b.json"
       ]
     },
     "dependencies": {
@@ -125,7 +124,7 @@
       "evidence": [
         "tests/site_live_parity.mjs",
         "docs/agent-handoffs/site-live-lists-20261212.md",
-        "docs/evidence/site-live-lists-20261212.json"
+        "docs/evidence/site-live-lists-20261212b.json"
       ]
     },
     "handoff": {
@@ -161,6 +160,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-live-lists-20261212.json"
+    "docs/evidence/site-live-lists-20261212b.json"
   ]
 }

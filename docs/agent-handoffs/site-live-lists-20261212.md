@@ -20,7 +20,7 @@ Branch `claude/project-thread-x1qtpc`, tested merge commit `f12ff5253` (main 694
   AGENTS.md site rule (feed + workflow, manual publish only on failure).
 
 ## Evidence
-`docs/evidence/site-live-lists-20261212.json`: `build.py check` 0 errors, build 9 languages /
+`docs/evidence/site-live-lists-20261212b.json` (re-run on 7402ee922 after the roadmap item and a fresh main merge): `build.py check` 0 errors, build 9 languages /
 765 pages, `node tests/site_live_parity.mjs` 38/38 ok in headless Chromium (Linux):
 re-render == baked for index/roadmap/releases × 9 languages, devlog × 9 languages, unchanged feed not
 re-rendered, a new entry in main appears in releases + devlog (media from raw main), 503 keeps baked.
