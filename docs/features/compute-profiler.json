@@ -4,8 +4,14 @@
   "owner": "ecs",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/twinbench/TwinBenchCases.h",
+    "apps/twinbench/TwinBenchReport.h",
+    "apps/twinbench/twin_bench_gles.cpp",
+    "apps/twinbench/twin_bench_metal.mm",
+    "apps/twinbench/twin_bench_vulkan.cpp",
     "docs/agent-handoffs/compute-profiler-c0.md",
     "docs/agent-handoffs/compute-profiler-c1.md",
+    "docs/agent-handoffs/compute-profiler-c2.md",
     "docs/agent-handoffs/compute-profiler-initial.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -13,6 +19,7 @@
     "docs/features/compute-profiler.json",
     "engine/compute/ComputeProfile.h",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/compute/TwinBench.h",
     "tests/compute/compute_profile_test.cpp",
     "tools/compute/check_twin_catalog.py",
     "tools/compute/gpu_support_headers.json"
@@ -26,10 +33,12 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 done: engine/compute/ComputeProfile.h (ComputeProfiler capture window, ComputeScope, GpuComputeScope over gfx::GpuScopeTimingRouter). C2 TwinBench, C3 Studio/MCP/skill, C4 live call sites, C5 load-adaptive ComputePolicy (Auto/CPU/GPU) pending.",
+      "note": "C0 done: engine/compute/ComputeTwinCatalog.h (66 algorithms: 43 bit-exact, 20 tolerance/conservative, 3 exempt) + guard tools/compute/check_twin_catalog.py. C1 done: engine/compute/ComputeProfile.h (ComputeProfiler capture window, ComputeScope, GpuComputeScope over gfx::GpuScopeTimingRouter). C2 done: engine/compute/TwinBench.h + apps/twinbench cases (noise, grid distance, jump flood, ORCA) and Vulkan/GLES/Metal runners. C3 Studio/MCP/skill, C4 live call sites, C5 load-adaptive ComputePolicy (Auto/CPU/GPU) pending.",
       "evidence": [
+        "apps/twinbench/TwinBenchCases.h",
         "engine/compute/ComputeProfile.h",
         "engine/compute/ComputeTwinCatalog.h",
+        "engine/compute/TwinBench.h",
         "tools/compute/check_twin_catalog.py"
       ]
     },
@@ -80,12 +89,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Bench exists; only software-GPU (llvmpipe) numbers so far, which are not representative and are not claimed. Real Metal/Android numbers pending gates.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Linux x64: Vulkan (lavapipe) and GLES 3.2 (llvmpipe) runners PASS. Metal runner added, NOT RUN. Android NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -107,8 +116,9 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest compute_twin_catalog and compute_profile (Linux x64 GCC, also under -fsanitize=thread) PASS on C1; GPU-backed runs in C2.",
+      "note": "CTest compute_twin_catalog, compute_profile (also -fsanitize=thread), twin_bench_vulkan (lavapipe/llvmpipe Vulkan, GPU timestamps resolved) and twin_bench_gles (llvmpipe; GL scope timestamps unavailable there) PASS on C2, every case bit-identical. twin_bench_metal NOT RUN (Mac gate).",
       "evidence": [
+        "apps/twinbench/TwinBenchCases.h",
         "tests/compute/compute_profile_test.cpp",
         "tools/compute/check_twin_catalog.py"
       ]

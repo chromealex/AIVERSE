@@ -73,6 +73,32 @@ for (const ComputeFrame& f : profiler.frames()) { /* f.twins[i]: cpuCalls, cpuNs
   counted as `gpuUntimed` instead of failing; `gpuHostNs` is the CPU time spent encoding the GPU path.
 - Profiles never enter ECS or simulation state. Test: CTest `compute_profile` (device double, no GPU).
 
+## Twin bench
+
+`engine/compute/TwinBench.h` runs an algorithm's CPU reference and its GPU twin on the same generated input at a few
+sizes and reports, per size: CPU time, GPU timeline time (timestamp scope through `GpuComputeScope`), what a CPU
+caller waits for on the GPU path (submit to completion, plus read back), the speed-up and the parity result (bit for
+bit for `BitExact` twins, the stated tolerance otherwise). Cases derive from `TwinBenchCase`; the set shared by the
+CLI and the Studio Compare view is `apps/twinbench/TwinBenchCases.h` (it lives in `apps/` because it uses engine and
+library twins).
+
+| case | twin | sizes |
+|---|---|---|
+| fractal 2D noise, 5 octaves | `noise.integer_noise` | 4,096 / 65,536 / 262,144 points |
+| squared distance transform | `grid.fields` | 64² / 256² / 512² cells (library grid limit) |
+| jump flood, 1 seed per 1,024 cells | `spatial.jump_flood` | 128² / 512² / 1024² cells |
+| ORCA step, 10 neighbours | `nav.orca` | 256 / 4,096 / 32,768 agents |
+
+```sh
+aiverse_twin_bench_vulkan [--only nav.] [--reps 7] [--sizes 3] [--json bench.json]   # also _gles; Metal runner on macOS
+```
+
+The run fails (exit 1) when a supported case breaks parity, so CTest `twin_bench_vulkan` / `twin_bench_gles` double
+as parity checks. On a software GPU (lavapipe, llvmpipe; `DeviceInfo::executionKind == Software`) the times are not
+representative and the report says so; real numbers come from Metal and Android devices. JSON (`schema 1`) carries the
+backend, the adapter name, and per row the catalog area and check kind. The automatic CPU/GPU policy uses these rows
+as its starting estimate on a device.
+
 ## Integer noise
 
 `libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
