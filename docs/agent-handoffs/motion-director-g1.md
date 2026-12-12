@@ -21,7 +21,7 @@ behaviour with the option OFF is unchanged.
   owner rules and GPU-twin table in `docs/agents/motionweave.md`.
 
 ## Tests run (Linux container, Release, GCC)
-`docs/evidence/motion-director-g1-linux.json` at the code commit:
+`docs/evidence/motion-director-g1-linux.json` at the code commit, repeated on the tree merged with main (`docs/evidence/motion-director-g1-merged-linux.json`, branch commit 2ac9481d):
 `$BUILD_ROOT/aiverse_motion_director_core_tests` OK; `check_numeric_mode.py` ok; `check_engine_genre_free.py` ok;
 `check_contracts.py` 0 errors. Also passed via CTest: `motionweave_genre_boundary`, `genre_registry`, `skill_catalog`,
 `skill_routing`, `skill_audit`. Mac / Windows / Android: NOT RUN (header-only, no platform code).
