@@ -63,6 +63,14 @@ game rules (`movement.pathfinding`).
 - Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.
+- Sparse 3D source: `SparseNavVolume.h` (8x8x8 bricks free / solid / mixed, background for absent bricks;
+  `sparseNavFromBricks`, `sparseNavFromOctree`, `sparseNavFromGrid`, `sparseNavChangedBricks`, `gpuWords`).
+- Sparse volume hierarchy: `SparseVolumeHierarchy.h` (bricks as clusters, closed-form free bricks, `build`,
+  `update(next, changedBricks)` == rebuild, `findPath(s, g, links, maxExpanded, inflateShift)`; link ids = anchor
+  ids). GPU twin `GpuSparseVolumeHierarchy.h` (Costs per cluster, Query per query).
+- Sparse 3D flow fields: `SparseVolumeFlowField.h` (`build(vol, goals, SparseFlowRegion, SparseFlowLinks)`,
+  `sample(p)` direction for an agent, `update` == rebuild). GPU twin `GpuSparseVolumeFlowField.h` (relaxation
+  sweeps + directions; bounded region, about 8191 bricks).
 - Sparse volume any-angle (large sparse 3D space on `SparseNavVolume.h`): `SparseVolumeAnyAngle.h`
   (`sparseLineWalk` / `sparseLineOfSight`: exact integer DDA with the 26-neighbour no-corner-cutting rule, skips
   free bricks in closed form; `sparseThetaStar`, `sparseLazyThetaStar`, `sparseAnyAngleSearch` with budget and
