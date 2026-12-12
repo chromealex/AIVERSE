@@ -52,8 +52,9 @@ function TimelineBar({status, divergence, onSeek}:{status:Status; divergence:num
     <rect x={4} y={14} width={Math.max(0, x(t) - 4)} height={6} className="time-travel-played"/>
     {tl?.checkpoints.map(c => <line key={'c' + c} x1={x(c)} x2={x(c)} y1={22} y2={30} className="time-travel-checkpoint"/>)}
     {tl?.commandTicks.map(c => <circle key={'i' + c} cx={x(c)} cy={9} r={1.4} className="time-travel-input"/>)}
-    {divergence !== null && <line x1={x(divergence)} x2={x(divergence)} y1={2} y2={32} className="time-travel-divergence"/>}
     <line x1={x(t)} x2={x(t)} y1={1} y2={33} className="time-travel-cursor"/>
+    {divergence !== null && <g className="time-travel-divergence"><line x1={x(divergence)} x2={x(divergence)} y1={6} y2={32}/>
+      <polygon points={(x(divergence) - 5) + ',0 ' + (x(divergence) + 5) + ',0 ' + x(divergence) + ',7'}/></g>}
   </svg>;
 }
 
@@ -180,7 +181,8 @@ function Debugger({projectPath}:{projectPath:string}) {
           <div>Recording {status.recordedChecksum === undefined ? <strong>no checkpoint here</strong> :
             status.matchesRecording ? <StudioBadge tone="success">matches</StudioBadge> : <StudioBadge tone="danger">differs</StudioBadge>}</div>
           {status.compare && <div>Compared replay {status.compare.equal ? <StudioBadge tone="success">same state</StudioBadge> : <StudioBadge tone="warning">differs</StudioBadge>}</div>}
-          <div>Inputs here <strong>{status.commandsHere ?? 0}</strong> · keyframes <strong>{status.keyframes ?? 0}</strong></div>
+          <div>Inputs at this tick <strong>{status.commandsHere ?? 0}</strong></div>
+          <div>Keyframes <strong>{status.keyframes ?? 0}</strong></div>
         </div>
         <TimelineBar status={{...status, tick}} divergence={divTick} onSeek={t => { if (idle) void seek({tick: t}); }}/>
         <input className="time-travel-scrub" type="range" min={0} max={end} value={tick} aria-label="Tick" disabled={!idle}
@@ -246,11 +248,11 @@ function Debugger({projectPath}:{projectPath:string}) {
           </StudioSection>
           <StudioSection title="Another machine (checksum trace)">
             <div className="time-travel-row">
-              <StudioInput value={traceOut} aria-label="Trace to write" onChange={e => setTraceOut(e.target.value)} spellCheck={false}/>
+              <StudioInput className="time-travel-filter" value={traceOut} aria-label="Trace to write" onChange={e => setTraceOut(e.target.value)} spellCheck={false}/>
               <StudioButton disabled={!idle} onClick={() => void traceWrite()}>Write this machine's trace</StudioButton>
             </div>
             <div className="time-travel-row">
-              <StudioInput value={tracePath} aria-label="Other machine's trace" onChange={e => setTracePath(e.target.value)} spellCheck={false}/>
+              <StudioInput className="time-travel-filter" value={tracePath} aria-label="Other machine's trace" onChange={e => setTracePath(e.target.value)} spellCheck={false}/>
               <StudioButton disabled={!idle} onClick={() => void traceCompare()}>Compare with trace</StudioButton>
             </div>
             {traceNote && <small>{traceNote}</small>}

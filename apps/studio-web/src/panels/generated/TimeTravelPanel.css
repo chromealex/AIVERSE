@@ -2,14 +2,15 @@
 .time-travel-open { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:var(--au-space-2); align-items:end; }
 .time-travel-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--au-space-2); }
 .time-travel-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:var(--au-space-2); }
-.time-travel-summary div { display:flex; flex-direction:column; gap:2px; font-variant-numeric:tabular-nums; }
+.time-travel-summary div { display:flex; flex-direction:column; align-items:flex-start; gap:2px; font-variant-numeric:tabular-nums; }
 .time-travel-mono { font-family:ui-monospace, monospace; font-variant-numeric:tabular-nums; }
 .time-travel-timeline { display:block; width:100%; height:38px; cursor:pointer; background:var(--au-canvas); border:1px solid var(--au-line); border-radius:var(--au-radius-sm); }
 .time-travel-track { fill:var(--au-line); }
 .time-travel-played { fill:var(--au-accent); opacity:.45; }
 .time-travel-checkpoint { stroke:var(--au-text-muted); stroke-width:1; vector-effect:non-scaling-stroke; }
 .time-travel-input { fill:var(--au-success); }
-.time-travel-divergence { stroke:var(--au-danger); stroke-width:2; vector-effect:non-scaling-stroke; }
+.time-travel-divergence line { stroke:var(--au-danger); stroke-width:2; stroke-dasharray:3 2; vector-effect:non-scaling-stroke; }
+.time-travel-divergence polygon { fill:var(--au-danger); }
 .time-travel-cursor { stroke:var(--au-accent); stroke-width:2; vector-effect:non-scaling-stroke; }
 .time-travel-scrub { width:100%; accent-color:var(--au-accent); }
 .time-travel-legend { display:flex; flex-wrap:wrap; align-items:center; gap:var(--au-space-1); }
