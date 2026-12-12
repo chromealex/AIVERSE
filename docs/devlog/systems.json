@@ -5869,6 +5869,15 @@
           "titleEn": "Web: build option for which shaders link before the first frame",
           "text": "Опция сборки packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup и build_start shaderWarmup. В браузерах без KHR_parallel_shader_compile (Android Chrome) модели вне выбранного набора линкуются после первого кадра по одной программе за кадр (issue #427).",
           "textEn": "Build option packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup and build_start shaderWarmup. In browsers without KHR_parallel_shader_compile (Android Chrome) models outside the chosen set link after the first frame, one program per frame (issue #427)."
+        },
+        {
+          "id": "web-shader-warmup-default-after-first-frame",
+          "status": "in-progress",
+          "target": null,
+          "title": "Web: по умолчанию шейдеры линкуются после первого кадра",
+          "titleEn": "Web: shaders link after the first frame by default",
+          "text": "Для релиза 4.1.0 web-сборки по умолчанию показывают карту раньше: в браузерах без KHR_parallel_shader_compile (Android Chrome) программы моделей линкуются после первого кадра, по одной за кадр (issue #427). Прежнее поведение остаётся настройкой shaderWarmup: all.",
+          "textEn": "For release 4.1.0 web builds show the map sooner by default: in browsers without KHR_parallel_shader_compile (Android Chrome) model programs link after the first frame, one per frame (issue #427). The previous behaviour stays available as shaderWarmup: all."
         }
       ]
     },
@@ -6335,6 +6344,15 @@
           "text": "Виртуальные карты солнечных теней перенесены в основную ветку и принимают поверхности с MACRO; проверены на Metal.",
           "textEn": "Virtual sun shadow maps are in main and accept MACRO surfaces; checked on Metal.",
           "date": "2026-12-11"
+        },
+        {
+          "id": "macro-shadow-artefacts",
+          "status": "in-progress",
+          "target": null,
+          "title": "Тени без ступенек на MACRO-поверхностях крупным планом",
+          "titleEn": "Close-up MACRO shadows without stair steps",
+          "text": "Для релиза 4.1.0: убрать оставшиеся ступенчатые края теней травинок и почвы на крупных планах MACRO в музейной сцене.",
+          "textEn": "For release 4.1.0: remove the remaining stair-stepped shadow edges of grass blades and soil in MACRO close-ups of the museum scene."
         }
       ]
     },
