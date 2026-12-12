@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/studio-plugins"))
+sys.dont_write_bytecode = True
 import manager as m
 from manager import pkg
 
@@ -79,9 +80,90 @@ with tempfile.TemporaryDirectory() as tmp:
     assert by["vision"]["kind"] == "panel" and by["hospital"]["kind"] == "native" and not by["windows-only"]["available"]
     assert by["vision"]["summary"]["ru"] == "Панель"
 
-    # HTML panel: only the listed files are extracted.
+    # Plugin page data: description and media pass through, only https URLs survive.
+    entries["vision"].update(description={"en": "Long text", "ru": "Длинный текст"}, license="MIT", status="preview",
+                             logo="https://example.org/logo.svg", **{"logo-dark": "http://example.org/dark.svg"},
+                             media=[{"type": "image", "url": "https://example.org/a.png", "caption": {"en": "A"}},
+                                    {"type": "video", "url": "https://example.org/b.mp4", "poster": "javascript:alert(1)"},
+                                    {"type": "image", "url": "file:///etc/passwd"},
+                                    {"type": "image", "url": "https://user:pw@example.org/c.png"},
+                                    {"type": "script", "url": "https://example.org/x.js"}])
+    write_index()
+    vision = {p["id"]: p for p in m.manage("status")["plugins"]}["vision"]
+    assert vision["description"]["ru"] == "Длинный текст" and vision["license"] == "MIT" and vision["status"] == "preview"
+    assert vision["logo"] == "https://example.org/logo.svg" and vision["logoDark"] == ""
+    assert [(x["type"], x["url"], x["poster"]) for x in vision["media"]] == [
+        ("image", "https://example.org/a.png", ""), ("video", "https://example.org/b.mp4", "")], vision["media"]
+
+    # Verified author: the repository's GitHub owner, listed in verified-authors.json, with a build from that account.
+    authors = m.verified_authors()
+    assert authors.get("chromealex") == "AIVERSE", authors
+    gh = lambda u: "https://github.com/" + u
+    entry = dict(repository=gh("chromealex/x"), build=dict(url=gh("chromealex/x/releases/download/v1/x.zip")))
+    url = lambda b: b["url"]
+    assert m.author_of(entry, url, authors) == ("chromealex", True)
+    assert m.author_of(dict(entry, build=dict(url=gh("someone/x/releases/download/v1/x.zip"))), url, authors) == ("chromealex", False)
+    assert m.author_of(dict(entry, build=dict(url="https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/x.zip")), url, authors) == ("chromealex", True)
+    assert m.author_of(dict(entry, build=dict(url="/local/x.zip")), url, authors) == ("chromealex", False)
+    assert m.author_of(dict(entry, build=None), url, authors) == ("chromealex", True)
+    assert m.author_of(dict(repository=gh("someone/x"), build=None, verified=True, author="chromealex"), url, authors) == ("someone", False)
+    assert m.author_of(dict(repository="https://example.org/chromealex/x", build=None), url, authors) == ("", False)
+    assert m.github_owner("https://user:pw@github.com/chromealex/x") == ""
+    by = {p["id"]: p for p in m.manage("status")["plugins"]}
+    assert all(p["verified"] is False for p in by.values()), by  # local catalog: archives are local files
+
+    # Logos saved by a refresh come back as data URLs; anything else stays the https URL.
+    svg = "https://example.org/logo.svg"
+    assert m.cached_logo(home, svg) == svg and m.cached_logo(home, "http://x/a.svg") == ""
+    m.logo_file(home, svg).parent.mkdir(parents=True, exist_ok=True)
+    m.logo_file(home, svg).write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    assert m.cached_logo(home, svg).startswith("data:image/svg+xml;base64,")
+    m.logo_file(home, svg).write_bytes(b"<html>not a logo</html>")
+    assert m.cached_logo(home, svg) == svg
+    assert m.logo_file(home, "https://example.org/logo.gif") is None
+    m.logo_file(home, svg).unlink()
+
+    # Download progress is reported while installing and cleared afterwards.
+    reports = []
+    original = m.Progress.report
+    m.Progress.report = lambda self, pid, phase, got=0, total=0, force=False: (reports.append((pid, phase, got, total)),
+                                                                           original(self, pid, phase, got, total, force))
     by = {p["id"]: p for p in m.manage("install", "vision")["plugins"]}
-    assert by["vision"]["installed"] == "0.7.38"
+    m.Progress.report = original
+    size = entries["vision"]["builds"][0]["size"]
+    assert reports[0] == ("vision", "connect", 0, size) and reports[1] == ("vision", "download", 0, size), reports
+    assert ("vision", "download", size, size) in reports and reports[-1] == ("vision", "install", size, size), reports
+    assert not (home / ".downloads" / "progress.json").exists()
+
+    # A slow link: the response arrives in small pieces over seconds and every 0.1 s gets a report.
+    class Slow:
+        def __init__(self, data): self.data, self.at = data, 0
+        def read1(self, n):
+            clock[0] += 0.05
+            piece = self.data[self.at:self.at + min(n, 20000)]
+            self.at += len(piece)
+            return piece
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    payload = os.urandom(300000)
+    clock = [1000.0]
+    saved = (m.urllib.request.urlopen, m.time.time, m.pkg.offline)
+    m.urllib.request.urlopen, m.time.time, m.pkg.offline = (lambda *a, **k: Slow(payload)), (lambda: clock[0]), (lambda: False)
+    try:
+        slow, seen = m.Progress(home), []
+        slow.report("x", "connect", 0, len(payload), force=True)
+        m.fetch("https://example.org/x.zip", home / "slow.zip", hashlib.sha256(payload).hexdigest(), len(payload),
+                lambda got, total: (slow.report("x", "download", got, total),
+                                    seen.append(json.loads((home / ".downloads" / "progress.json").read_text())["received"])))
+    finally:
+        m.urllib.request.urlopen, m.time.time, m.pkg.offline = saved
+        slow.clear()
+        (home / "slow.zip").unlink(missing_ok=True)
+    steps = sorted(set(seen))
+    assert len(steps) >= 6 and steps[0] == 0 and steps == sorted(steps), steps
+
+    # HTML panel: only the listed files are extracted.
+    assert by["vision"]["installed"] == "0.7.38" and by["vision"]["requiredBy"] == []
     assert sorted(f.name for f in (home / "vision").iterdir()) == ["panel.html", "panel.json"]
     fails("install", "vision", text="Already installed")
     fails("install", "windows-only", text="no build")
@@ -95,6 +177,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert os.access(home / "hospital" / "plugin.module", os.X_OK)
     assert not (home / "hospital" / "package.py").exists()
     fails("remove", "medical", text="Remove Hospital first")
+    assert {p["id"]: p for p in m.manage("status")["plugins"]}["medical"]["requiredBy"] == ["hospital"]
 
     # Update: wrong inner version and damaged archives leave the installed version in place.
     fails("update", "vision", text="No newer")
@@ -131,6 +214,7 @@ with tempfile.TemporaryDirectory() as tmp:
     m.manage("remove", "hospital")
     m.manage("remove", "medical")
     m.manage("remove", "vision")
+    assert m.read_state(home) == {"schema": 1, "disabled": [], "permissions": {}}, m.read_state(home)
     assert not any(p.name in ("vision", "medical", "hospital") for p in home.iterdir())
     assert all(not p["installed"] for p in m.manage("status")["plugins"])
     fails("remove", "vision", text="Not installed")
@@ -143,7 +227,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if native:
             files["plugin.dylib"] = (pid + version).encode()
             entry["native"] = {m.TARGET: "plugin.dylib"}
-        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=3.3.0 <4.0.0", trust=trust,
+        info = dict(id=pid, version=version, abi="aiverse-studio-plugin-1", studio=">=4.0.0 <5.0.0", trust=trust,
                     permissions=list(permissions), requires=requires or {}, entry=entry,
                     contributes={"windows": [{"id": "main", "title": pid.title()}]},
                     files={k: sha(v) for k, v in files.items()})
@@ -167,7 +251,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert by["outline-pro"]["trust"] == "trusted" and by["outline"]["trust"] == "sandboxed"
     assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
     assert sorted(f.name for f in (home / "outline-pro").iterdir()) == ["main.css", "main.js", "plugin.dylib", "plugin.json"]
-    assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
+    if os.name != "nt":  # Windows has no executable bit: os.access(X_OK) is true for every existing file
+        assert os.access(home / "outline-pro" / "plugin.dylib", os.X_OK) and not os.access(home / "outline-pro" / "main.js", os.X_OK)
     saved = json.loads((home / "state.json").read_text(encoding="utf-8"))
     assert saved["permissions"]["outline-pro"] == ["project.read", "ops:outline_*"], saved
 
@@ -191,7 +276,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # A sandboxed plugin cannot ship native code; entries must be listed files.
     publish_plugin("bad-native", "1.0.0", trust="sandboxed", native=True)
     fails("install", "bad-native", text="trust: trusted")
-    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
+    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"permissions": ["fs.write"]}, {"permissions": ["ops:*"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
         info = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
                     entry={"ui": "main.js"}, files={"main.js": "0" * 64})
         info.update(bad)
@@ -201,6 +286,65 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError:
             pass
     assert not (home / "bad-native").exists()
+
+    # Signed catalog (P6): catalog keys enforce a signed index for full-access packages; author keys decide verified.
+    import sign as signer
+    from manager import signing
+    cat_seed, author_seed, other_seed = os.urandom(32), os.urandom(32), os.urandom(32)
+    pub = lambda seed: signing.b64(signing.public_key(seed))
+    trust_file = base / "trust.json"
+    def write_trust(catalog_keys=(), author_keys=()):
+        trust_file.write_text(json.dumps({"schema": 2, "catalogKeys": list(catalog_keys),
+                                          "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": list(author_keys)}]}))
+    os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(trust_file)
+    write_trust()
+    publish_plugin("signed-pro", "1.0.0", trust="trusted")
+    entries["signed-pro"]["repository"] = "https://github.com/chromealex/signed-pro"
+    write_index()
+    state = m.manage("status")
+    assert state["signature"] == "unsigned" and state["signing"] is False and not state["warning"], state
+    write_trust(catalog_keys=[pub(cat_seed)])
+    state = m.manage("status")
+    assert state["signing"] is True and "not signed" in state["warning"], state
+    fails("install", "signed-pro", text="not signed")
+    m.manage("install", "outline")  # sandboxed plugins still install from an unsigned catalog
+    m.manage("remove", "outline")
+    Path(str(index_file) + ".sig").write_text(signing.b64(signing.sign(other_seed, index_file.read_bytes())))
+    assert m.manage("status")["signature"] == "invalid"
+    fails("install", "signed-pro", text="not signed")
+    signer.sign_index(index_file, cat_seed)
+    assert m.manage("status")["signature"] == "signed"
+    assert {p["id"]: p for p in m.manage("install", "signed-pro")["plugins"]}["signed-pro"]["installed"] == "1.0.0"
+    m.manage("remove", "signed-pro")
+    index_file.write_bytes(index_file.read_bytes().replace(b'"1.0.0"', b'"1.0.1"', 1))  # changed after signing
+    assert m.manage("status")["signature"] == "invalid"
+    write_index()
+    # Author keys: verified needs a valid build signature by the author's key, wherever the build is hosted.
+    write_trust(author_keys=[pub(author_seed)])
+    verified = lambda: {p["id"]: p for p in m.manage("status")["plugins"]}["signed-pro"]["verified"]
+    assert verified() is False
+    assert signer.sign_builds(index_file, "chromealex", other_seed) == 1
+    assert verified() is False
+    assert signer.sign_builds(index_file, "someone-else", author_seed) == 0
+    assert signer.sign_builds(index_file, "chromealex", author_seed) == 1
+    assert verified() is True
+    signed_index = json.loads(index_file.read_text())
+    signed_build = [e for e in signed_index["plugins"] if e["id"] == "signed-pro"][0]["builds"][0]
+    signed_build["sha256"] = "1" * 64  # a different archive keeps no author signature
+    index_file.write_text(json.dumps(signed_index))
+    assert verified() is False
+    keyfile = base / "author.key"
+    assert signer.keygen(keyfile) == pub(signer.read_key(keyfile))
+    if os.name != "nt":
+        assert (keyfile.stat().st_mode & 0o077) == 0
+    try:
+        signer.keygen(keyfile)
+        raise AssertionError("keygen overwrote a key")
+    except SystemExit:
+        pass
+    del os.environ["AIVERSE_STUDIO_TRUST_FILE"]
+    Path(str(index_file) + ".sig").unlink()
+    write_index()
 
     # A damaged state file reads as empty instead of blocking Studio.
     (home / "state.json").write_text("{broken")
@@ -215,4 +359,7 @@ bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text(encodi
 ids = [p["id"] for p in bundled["plugins"]]
 assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
 assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])
-print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal")
+# The shipped trust file parses, keeps chromealex verified and holds only public keys.
+shipped = m.trust_config()
+assert shipped["authors"].get("chromealex") == "AIVERSE", shipped
+print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal, signed catalog")

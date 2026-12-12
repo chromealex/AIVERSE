@@ -21,6 +21,9 @@ constexpr size_t kPackMacSize = 16;   // Poly1305 tag appended after the ciphert
 
 // A fresh 32-byte key from OS entropy (build tool: one per protected build). Never seeded from time.
 Key randomKey();
+// Overwrites memory that held plaintext or key bytes (not removed by the optimizer).
+void wipeBytes(void* data, size_t size);
+inline void wipeString(std::string& s) { if (!s.empty()) wipeBytes(s.data(), s.size()); }
 
 // Nonce for the blob at (chunk, offset) of a build identified by contentHash. Deterministic, so the
 // reader reproduces it from the TOC entry alone.

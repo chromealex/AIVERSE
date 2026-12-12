@@ -29,10 +29,37 @@ namespace aiverse::pack {
 // usable key as a contiguous constant in the binary.
 Key scrambleKey(const Key& k);
 
-// The build's resource key reconstructed from the scrambled copy compiled in (AIVERSE_PROTECTED_KEY),
-// or nullptr in an ordinary (unprotected) build. The returned pointer is to a function-local static;
-// it stays valid for the process.
-const Key* protectedBuildKey();
+// Per-build key layout (Stage 5): a random 32-byte share and a byte permutation, drawn for every build. The
+// binary stores stored[perm[i]] = k[i] ^ share[i] ^ pad[i], pad = BLAKE2b(fixed secret, "…layout-v1" | share), so
+// the key bytes sit at different places with a different mask in every game: one generic "AIVERSE unpacker"
+// that knows the engine's fixed secret does not lift the key out of another build.
+struct KeyLayout {
+    Key share{};
+    std::array<uint8_t, 32> perm{};   // a permutation of 0..31
+};
+KeyLayout randomKeyLayout();                        // build side (OS entropy)
+bool validKeyLayout(const KeyLayout& layout);
+Key wrapBuildKey(const Key& k, const KeyLayout& layout);
+Key unwrapBuildKey(const Key& stored, const KeyLayout& layout);
+// Masks (and, applied again, unmasks) other build settings compiled in, such as the key server URL, with a
+// keystream from the layout, so they do not show up in `strings` of the binary.
+void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout);
+
+// The build's offline resource key, rebuilt into `out` from the layout compiled in (AIVERSE_PROTECTED_KEY +
+// AIVERSE_PROTECT_SHARE / _PERM). False in an ordinary build and in server-key builds. Nothing keeps the key in
+// the clear: callers wipe `out` (wipeBytes) when done.
+bool protectedBuildKey(Key& out);
+
+// True when this binary was built protected (offline or online key).
+bool isProtectedBuild();
+// Protected builds only accept their own content: an encrypted pack whose tocDigest() matches the digest
+// compiled in (AIVERSE_PROTECT_CONTENT, per target). On success the pack also verifies every read against the
+// entry hashes. Ordinary builds accept any pack. `why` explains a refusal.
+bool acceptProtectedPack(class Pack& pack, std::string* why);
+// Anti-debug (game.json protection.antiDebug, AIVERSE_PROTECT_ANTIDEBUG): when compiled in and a debugger is
+// attached, the key is not handed out. A speed bump against casual attach and automated dumpers, not a wall.
+bool protectedAntiDebug();
+bool debuggerAttached();
 
 // ---- online ("server") key source ----------------------------------------------------------------
 using BuildId = std::array<uint8_t, 16>;
@@ -68,16 +95,18 @@ bool validKeyServerUrl(const std::string& url);
 struct ServerConfig {
     std::string url;
     BuildId build{};
-    Key secret{};
+    Key secret{};          // the build secret S (in `layout` form when secretInLayout)
+    bool secretInLayout = false;
+    KeyLayout layout{};
     KeyCheck check{};
     bool cache = true;   // keep the grant on the device after the first activation
 };
 const ServerConfig* protectedServerConfig();
 
 // The online key once the platform layer has activated it (platform::protectedContentKey()), for readers that
-// do not link the platform runtime (engine/platform/ContentReader). Set once; nullptr before activation.
+// do not link the platform runtime (engine/platform/ContentReader). Set once, kept masked; false before activation.
 void setActivatedContentKey(const Key& key);
-const Key* activatedContentKey();
+bool activatedContentKey(Key& out);
 
 // Unwraps a grant with the compiled build secret and verifies the key check.
 bool unlockGrant(const ServerConfig& config, const ServerGrant& grant, Key& out, std::string* error);

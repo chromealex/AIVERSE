@@ -12,6 +12,7 @@ export function protectionSettings(raw: Partial<StudioProtection> | null | undef
     keySource: p.keySource === 'server' ? 'server' : 'derived',
     keyServer: typeof p.keyServer === 'string' ? p.keyServer : '',
     offlineAfterActivation: p.offlineAfterActivation !== false,
+    antiDebug: p.antiDebug === true,
   };
 }
 
@@ -20,7 +21,7 @@ export function protectionMode(p: StudioProtection): ProtectionMode {
   return p.keySource === 'server' ? 'strengthened' : 'basic';
 }
 
-/** Fields a mode sets; the rest (strip, key server, offline start) stay as the user left them. */
+/** Fields a mode sets; the rest (strip, anti-debug, key server, offline start) stay as the user left them. */
 export function modeChanges(mode: ProtectionMode): Partial<StudioProtection> {
   if (mode === 'off') return { encryptAssets: false };
   return { encryptAssets: true, keySource: mode === 'strengthened' ? 'server' : 'derived' };
@@ -47,7 +48,8 @@ export const MODES: Record<ProtectionMode, ModeInfo> = {
     label: 'Basic · offline key',
     summary: 'Encrypted content, key hidden in the game',
     does: 'Every file in the content pack is encrypted (XChaCha20-Poly1305) and decrypted in memory when it loads. ' +
-      'A new key is generated for each build and hidden in the game binary.',
+      'A new key is generated for each build and hidden in the game binary in a layout unique to that build. ' +
+      'Plaintext copies are wiped right after upload, and the game opens only its own content pack.',
     outcome: 'Generic unpackers and AI-assisted extraction get nothing usable; tampered files are rejected. ' +
       'A determined reverse engineer can still dig the key out of the binary.',
     cost: '16 bytes per file and a negligible load-time cost. Works fully offline.',
@@ -68,6 +70,10 @@ export const MODES: Record<ProtectionMode, ModeInfo> = {
 export const STRIP_INFO = 'Hides internal function names and strips the symbol table of Release binaries ' +
   '(Web: the WebAssembly name section). The code is harder to read; behaviour does not change. ' +
   'Deep control-flow obfuscation is not available yet.';
+
+export const ANTIDEBUG_INFO = 'The game refuses to open its content while a debugger is attached ' +
+  '(Windows, macOS, iOS, Linux and Android). A speed bump against stepping through the key code, not a wall: ' +
+  'leave it off while you profile or debug a Release build yourself.';
 
 /** Warnings for the selected platform and configuration. */
 export function protectionNotes(p: StudioProtection, target: string, config: string): string[] {

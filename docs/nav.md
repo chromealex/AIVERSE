@@ -30,6 +30,11 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ai
 | multi-agent paths: cooperative A*, conflict-based search (CBS) | `MultiAgentPaths.h` | `GpuNavGroups.h` (pair conflicts), `GpuGridNavigation.h` (heuristic fields) |
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h`, `PathRequestQueue.h` (whole searches of any caller, e.g. the map grid) | `GpuGridPathQueries.h` kernel AStar as the batch backend |
 | volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
+| sparse volumes: brick walkability source from SPATIUM brick volumes / SVO | `SparseNavVolume.h` | buffer layout `gpuWords()` read by every sparse twin |
+| sparse volumes: hierarchical search (bricks as clusters), incremental update | `SparseVolumeHierarchy.h` | `GpuSparseVolumeHierarchy.h` |
+| sparse volumes: 3D flow fields for groups | `SparseVolumeFlowField.h` | `GpuSparseVolumeFlowField.h` |
+| sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling | `SparseVolumeAnyAngle.h` | `GpuSparseVolumeAnyAngle.h` |
+| planets: A*, HPA*, flow fields on cube-sphere and geodesic cells, great-circle smoothing | `SphereNavigation.h`, `CellRouteGraph.h` | `GpuSphereNavigation.h` (+ `GpuCellSearch.h` kernels) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
@@ -175,6 +180,75 @@ NAV stage 2d. All three take off-mesh links where they search and are determinis
   sequential best-first searches and stay on the CPU; their heuristic fields are `GpuGridNavigation`'s.
 - Verify: `aiverse_nav_groups_tests` (moved code equals the former code; CBS conflict-free, valid and never costlier
   than cooperative A*; links), GPU parity in `aiverse_nav_gpu_vulkan` / `_gles` / `_metal`.
+
+## Large sparse 3D volumes
+
+NAV stage 3. Paths through open air, caves or any space too big for a dense grid (`VolumeNavigation.h` stays the dense
+option). All searches read one source and use the same 26 steps as `VolumeNavigation.h` (costs 10 / 14 / 17, no corner
+cutting), off-mesh links included.
+
+- **Source** (`SparseNavVolume.h`): the space is cut into 8x8x8 bricks (the `spatial::SparseBrickVolume` brick), each
+  free, solid or mixed with a 512-bit solid mask; bricks that are not stored read as the background (free for open air,
+  solid for rock). Builders: `sparseNavFromBricks` (a SPATIUM brick volume, caller says which values block),
+  `sparseNavFromOctree` (a SPATIUM sparse voxel octree, only occupied subtrees are visited), `sparseNavFromGrid` (a
+  dense `VolumeGrid`, for checks). `sparseNavChangedBricks(a, b)` lists the bricks that differ. Cost follows stored
+  data, never the bounds: a 4096^3 space with a few hundred bricks is cheap.
+- **Hierarchical search** (`SparseVolumeHierarchy.h`): every brick is a cluster. Free bricks are closed form (one
+  entrance per shared face / edge / corner, octile costs inside); mixed bricks get one entrance per connected group of
+  crossing steps. `build`, `update(next, changedBricks)` (only clusters within one brick of a change are recomputed,
+  result equals a full rebuild) and `findPath(start, goal, links, maxExpanded, inflateShift)`. Paths are always valid
+  and found whenever one exists within the budget; with `inflateShift = 0` the cost is the best path through the
+  entrances, the default 6 is within 1/64 of it and expands far fewer nodes in open space. Like any HPA* it is not the
+  voxel optimum (measured mean x1.11). Link ids are anchor ids (anchor i = `GridLinks` node i).
+- **3D flow fields** (`SparseVolumeFlowField.h`): one integer field toward one or many goals, stored only in reached
+  bricks, optionally limited by `SparseFlowRegion` (a corridor of bricks, a brick radius, `maxBricks`; overflow is an
+  error, never a silent cut). Directions are 26 step codes plus link codes; `sample(position)` gives the next voxel and
+  a unit direction for an agent. `update(newVolume, changedBricks, changedLinks)` equals a fresh build when every
+  change is reported, at a fraction of its cost.
+- **Any angle** (`SparseVolumeAnyAngle.h`): `sparseThetaStar`, `sparseLazyThetaStar` and `sparseStringPull`. The line
+  of sight walks voxel centres with exact integer crossings and the same no-corner-cutting rule, and jumps across a free
+  brick in one step; it visits exactly the voxels a plain walk visits. Edge costs are `floor(sqrt(100 d^2))`, so steps
+  still cost 10 / 14 / 17. A link edge is never replaced by a straight line.
+- **GPU**: hierarchy (one thread per cluster for entrance costs, one per query), flow fields (parallel relaxation to
+  the Dijkstra fixed point, then directions), any angle (one thread per segment / query). All bit-identical with the
+  CPU. Limits: a GPU flow field holds about 8191 bricks and needs a bounded region.
+- Verify: `aiverse_nav_sparse_hierarchy_tests`, `aiverse_nav_sparse_flow_tests`, `aiverse_nav_sparse_anyangle_tests`
+  (against brute-force Dijkstra on the dense equivalent, update == rebuild, links, 4096^3 scenes); GPU parity in
+  `aiverse_nav_gpu_vulkan` / `_gles` / `_metal`.
+
+## Planets
+
+Paths on a sphere surface for any project, without the game map grid. `SphereNavigation nav(topology)` takes a SPATIUM
+`SphereCellTopology`: `CubeSphereTopology` or `GeodesicSphere(n)`, steps from `bakeSphereSteps`.
+
+- Cell costs `setCellCosts` (0 blocked, 1..255 multiplier), links `setLinks` / `setLinkEnabled` over cell ids. A step
+  costs (chord + 1) x the cost of the cell entered; on the cube sphere a diagonal step also needs both side cells open.
+- `findPath` (A*, heuristic floor(chord) x minimum cost, admissible and consistent), `buildHpa` + `findPathHpa` (cube
+  sphere: face tiles across seams, the same clusters as `CellClusterHpa`; geodesic: nearest cell of a coarser geodesic
+  grid), `flowField(goals)` + `flowNext` / `flowFollow`.
+- Great-circle smoothing: `lineWalk(a, b)` follows the arc between two cell centres, `smoothPath` string-pulls the cell
+  path (never longer, never across a link), `sampleRoute` gives position and heading along the arcs.
+- GPU: A*, HPA* and flow fields run on `GpuCellSearch.h`'s kernels over the baked tables; `GpuSphereLines` does the arc
+  line of sight in one dispatch (SPATIUM's shader `cubeSphereCellFromDir` / `geodesicCellFromDir` inline), and smoothing on the GPU gives the same route as the CPU.
+- **Levels of detail** (`SphereNavigationLod.h`): coarser levels of the same topology (cube face size N >> l,
+  geodesic frequency n >> l); a cell's parent is the coarser level's cellFromDir of its centre, so levels nest. A coarse
+  cell is open when any of its fine cells is open (cost = rounded mean scaled by open share). `findPathLod` picks a
+  level by distance, finds a coarse route, widens it by `margin` rings into a corridor and runs fine A* inside it,
+  falling back to the full fine A* when the corridor fails, so reachability always equals plain A*. Measured on
+  cube(96) / geodesic(80): about 0.5 ms per query against 1.6 / 2.2 ms for A*, cost within 1% of optimal.
+  `flowFieldInCorridor` limits flow fields to the corridor.
+- **Incremental HPA\***: `setCellCost` / `setLinkEnabled` mark only the affected clusters; the next query refreshes
+  their entrances and inner costs (0.6 ms after one blocked cell against 80-130 ms for a full rebuild); the result
+  equals a full rebuild.
+- **Smooth routes** (`SphereRoute.h`): `smoothRouteTurns(nav, route, {radius})` replaces corners with circular-arc
+  fillets on the sphere, each checked against the cells (smaller radius or the sharp corner when blocked; never next to a
+  link). `sampleSmoothRoute(route, s)` gives position and unit heading; `followSphereRoute` gives an agent progress,
+  lookahead target, desired heading, speed and replan / arrived / link flags (the `Steering.h` conventions).
+  GPU-TWIN: exempt for `followSphereRoute` (per-agent control logic); sampling and clearance walks have twins.
+- GPU: `GpuSphereNavigationLod.h` (coarse costs, corridor rings, corridor step tables; searches on `GpuCellSearch`),
+  `GpuSphereRoute.h` (route samples, fillet clearance walks with SPATIUM's shader cellFromDir inline).
+- Verify: `aiverse_nav_sphere_lod_tests`, `aiverse_nav_sphere_route_tests`, `aiverse_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
+  smoothing), GPU parity in `aiverse_nav_gpu_*`.
 
 ## Path requests: scheduler and cache
 

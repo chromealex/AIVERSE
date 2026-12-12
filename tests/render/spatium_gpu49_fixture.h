@@ -1,0 +1,83 @@
+#pragma once
+// SPATIUM stage 49 GPU twin: GeodesicSphere::cellFromDir (face pick + greedy walk) against the CPU.
+#include "spatium_gpu45_common.h"
+#include "engine/spatial/GpuCubeSphere.h"
+#include "engine/spatial/GpuGeodesicSphere.h"
+
+namespace aiverse::spatial::test49 {
+using test45::Buffers;using test45::Rng;using test45::require;using test45::submit;
+
+inline void runGeodesic(gfx::Device& d){
+    if(!GpuGeodesicSphere::supported(d)){std::cout<<"SPATIUM GPU geodesic sphere SKIP (unsupported)\n";return;}
+    GpuGeodesicSphere g;require(g.initialize(d),"compile geodesic sphere kernel",d);
+    size_t total=0;
+    for(int n:{1,2,5,16,64,200}){
+        GeodesicSphere gs(n);Rng r(uint32_t(n)*131u+5u);
+        std::vector<Vec3> dirs;
+        for(int k=0;k<6000;++k){
+            const int64_t scale=k%4==0?1:k%4==1?65536:k%4==2?1000:int64_t(1)<<40;
+            dirs.push_back({Fixed::fromRaw(r.range(-65536,65536)*scale/65536),Fixed::fromRaw(r.range(-65536,65536)*scale/65536),
+                            Fixed::fromRaw(r.range(-65536,65536)*scale/65536)});
+        }
+        for(int c=0;c<gs.cellCount()&&c<4000;++c){
+            const auto p=gs.cellCentre(c);
+            dirs.push_back({Fixed::fromRaw(p[0]),Fixed::fromRaw(p[1]),Fixed::fromRaw(p[2])});
+            // midpoints between neighbours: ties and near-ties between two cells
+            int nb[8];const int k=gs.neighbors(c,nb);
+            if(k){const auto q=gs.cellCentre(nb[0]);dirs.push_back({Fixed::fromRaw(p[0]+q[0]),Fixed::fromRaw(p[1]+q[1]),Fixed::fromRaw(p[2]+q[2])});}
+        }
+        dirs.push_back(Vec3{});
+        std::vector<std::array<uint32_t,4>> packed;std::vector<uint32_t> want;
+        for(const auto& v:dirs){auto pk=packGpuCubeSphereDir(v);packed.push_back(pk[0]);packed.push_back(pk[1]);want.push_back(uint32_t(gs.cellFromDir(v)));}
+        const auto pk=packGpuGeodesicSphere(gs);
+        Buffers b(d);
+        auto db=b.upload(packed),cb=b.upload(pk.centres),fb=b.upload(pk.faces),firstB=b.upload(pk.first),ab=b.upload(pk.adj),
+             ob=b.make(want.size()*4);
+        GpuGeodesicSphereParams p{};p.info={uint32_t(want.size()),uint32_t(gs.cellCount()),0,0};
+        submit(d,[&]{return g.cellFromDir(d,db,cb,fb,firstB,ab,ob,p);});
+        require(b.read<uint32_t>(ob,want.size())==want,"GPU geodesic cellFromDir equals CPU n="+std::to_string(n),d);
+        total+=want.size();
+    }
+    g.shutdown(d);
+    std::cout<<"SPATIUM GPU geodesic sphere cellFromDir parity PASS ("<<total<<" directions, bit-identical)\n";
+}
+// The reusable shader functions in a caller's own kernel: both sphere grids, renamed tables, the caller's own
+// struct declared first (as a NAV kernel would). Results equal both CPU grids bit for bit.
+inline void runSharedFunctions(gfx::Device& d){
+    if(!gpuKernelSupported(d,7)){std::cout<<"SPATIUM GPU sphere shader functions SKIP (unsupported)\n";return;}
+    auto src=[](bool metal){
+        const std::string decl=std::string(kGpuFixedFunctions)+"struct Pair { uint cube, geo; };\n"+
+            gpuCubeSphereFunctions(metal,"edgeWarp")+gpuGeodesicSphereFunctions(metal,"geoCentres","geoFaces","geoFirst","geoAdj");
+        return gpuKernelSource(metal,{{"uvec4","dirs"},{"uvec2","edgeWarp"},{"uvec4","geoCentres"},{"uvec4","geoFaces"},
+                                      {"uint","geoFirst"},{"uint","geoAdj"},{"Pair","pairs",false}},"uvec4 info;",decl,R"S(
+    if(i>=p.info.x)return;
+    uvec4 a0=dirs[2u*i],a1=dirs[2u*i+1u];
+    Pair r;
+    r.cube=cubeSphereCellFromDir(CUBE_SPHERE_TABLES a0.xy,a0.zw,a1.xy,int(p.info.y));
+    r.geo=geodesicCellFromDir(GEODESIC_TABLES a0.xy,a0.zw,a1.xy,p.info.z);
+    pairs[i]=r;
+)S");
+    };
+    GpuKernelSet set;
+    require(set.initialize(d,{{src(true),src(false),7}},"SPATIUM GPU sphere shader functions"),"compile shared sphere functions",d);
+    CubeSphere cs(96);GeodesicSphere gs(40);Rng r(4949u);
+    std::vector<std::array<uint32_t,4>> packed;std::vector<std::array<uint32_t,2>> want;
+    for(int k=0;k<20000;++k){
+        const int64_t scale=k%3==0?65536:k%3==1?1000:int64_t(1)<<36;
+        const Vec3 v{Fixed::fromRaw(r.range(-65536,65536)*scale/65536),Fixed::fromRaw(r.range(-65536,65536)*scale/65536),
+                     Fixed::fromRaw(r.range(-65536,65536)*scale/65536)};
+        const auto pk=packGpuCubeSphereDir(v);packed.push_back(pk[0]);packed.push_back(pk[1]);
+        want.push_back({uint32_t(cs.cellFromDir(v)),uint32_t(gs.cellFromDir(v))});
+    }
+    const auto geo=packGpuGeodesicSphere(gs);
+    Buffers b(d);
+    auto db=b.upload(packed),wb=b.upload(packGpuCubeSphereWarp(cs)),cb=b.upload(geo.centres),fb=b.upload(geo.faces),
+         firstB=b.upload(geo.first),ab=b.upload(geo.adj),ob=b.make(want.size()*8);
+    GpuGeodesicSphereParams p{};p.info={uint32_t(want.size()),96u,uint32_t(gs.cellCount()),0};
+    submit(d,[&]{return set.encode(d,0,{db,wb,cb,fb,firstB,ab,ob},&p,sizeof p,p.info[0]);});
+    require(b.read<std::array<uint32_t,2>>(ob,want.size())==want,"shared sphere shader functions equal CubeSphere and GeodesicSphere",d);
+    set.shutdown(d);
+    std::cout<<"SPATIUM GPU sphere shader functions PASS ("<<want.size()<<" directions on both grids, bit-identical)\n";
+}
+inline void runStage49(gfx::Device& d){runGeodesic(d);runSharedFunctions(d);}
+} // namespace aiverse::spatial::test49

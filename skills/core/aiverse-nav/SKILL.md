@@ -63,6 +63,29 @@ game rules (`movement.pathfinding`).
 - Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.
+- Sparse 3D source: `SparseNavVolume.h` (8x8x8 bricks free / solid / mixed, background for absent bricks;
+  `sparseNavFromBricks`, `sparseNavFromOctree`, `sparseNavFromGrid`, `sparseNavChangedBricks`, `gpuWords`).
+- Sparse volume hierarchy: `SparseVolumeHierarchy.h` (bricks as clusters, closed-form free bricks, `build`,
+  `update(next, changedBricks)` == rebuild, `findPath(s, g, links, maxExpanded, inflateShift)`; link ids = anchor
+  ids). GPU twin `GpuSparseVolumeHierarchy.h` (Costs per cluster, Query per query).
+- Sparse 3D flow fields: `SparseVolumeFlowField.h` (`build(vol, goals, SparseFlowRegion, SparseFlowLinks)`,
+  `sample(p)` direction for an agent, `update` == rebuild). GPU twin `GpuSparseVolumeFlowField.h` (relaxation
+  sweeps + directions; bounded region, about 8191 bricks).
+- Sparse volume any-angle (large sparse 3D space on `SparseNavVolume.h`): `SparseVolumeAnyAngle.h`
+  (`sparseLineWalk` / `sparseLineOfSight`: exact integer DDA with the 26-neighbour no-corner-cutting rule, skips
+  free bricks in closed form; `sparseThetaStar`, `sparseLazyThetaStar`, `sparseAnyAngleSearch` with budget and
+  partial path; links via `makeSparseVolumeLinks` (GridLinks over endpoint voxels, never shortcut);
+  `sparseStringPull`). GPU twin `GpuSparseVolumeAnyAngle.h` (line walks and searches, one thread each).
+- Planets (sphere cell topologies, no map grid): `SphereNavigation.h` over `spatial::CubeSphereTopology` or
+  `spatial::GeodesicSphere` (`setCellCosts` 0 blocked / 1..255, `setLinks` over cell ids, `findPath` A* with an
+  admissible chord heuristic, `buildHpa` + `findPathHpa` (face tiles / coarse geodesic patches / caller clusters),
+  `flowField` + `flowStep` / `flowFollow`, `lineWalk` great-circle line of sight, `smoothPath`, `sampleRoute`). GPU
+  twin `GpuSphereNavigation.h`: searches are `GpuCellSearch` over the baked tables, `GpuSphereLines` line walks
+  (one kernel per topology, `encodeCube` / `encodeGeodesic`, SPATIUM's shader cellFromDir inline).
+- Planet LOD and routes: `SphereNavigationLod.h` (`findPathLod` coarse route + fine corridor A*, fallback keeps
+  reachability; `flowFieldInCorridor`), incremental HPA* refresh after `setCellCost` / `setLinkEnabled`;
+  `SphereRoute.h` (`smoothRouteTurns` fillets, `sampleSmoothRoute`, `followSphereRoute`). GPU twins
+  `GpuSphereNavigationLod.h`, `GpuSphereRoute.h`.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
@@ -72,7 +95,7 @@ game rules (`movement.pathfinding`).
 - Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
   (moved from `engine/game`). GPU twin `GpuCellSearch.h`: bake the rules once (`bakeCellSteps`, `bakeCellMask`,
   `bakeClusterSteps`, `bakeFlowSteps`, `bakeFlowEntrances`, `bakeFlowDescent`, `bakeCellHpaRoute`,
-  `bakeClusterHpaRoute`), then one `Search` thread per query.
+  `bakeClusterHpaRoute`, in `CellRouteGraph.h`), then one `Search` thread per query.
 - Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
 - GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
   one thread per query, bit-identical expansions).

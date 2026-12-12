@@ -6,7 +6,7 @@
 # Shared terrain preview headers expose Caverns collision value types.
 include_directories("${PROJECT_SOURCE_DIR}/third_party/box3d/include")
 set(AIVERSE_STUDIO_SOURCES StudioHost.cpp StudioScene.cpp StudioGameSurface.cpp StudioFacialGpuPreview.cpp
-    StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp StudioPreviewRenderer.cpp)
+    StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp StudioPreviewRenderer.cpp)
 # GCC's Release optimizer can exceed the memory available for a single
 # translation unit in the project Studio build. Keep these large dispatch
 # and preview files buildable on an 8 GiB Linux host.
@@ -44,8 +44,8 @@ elseif(AIVERSE_PLATFORM STREQUAL "linux")
         COMMAND "${CMAKE_COMMAND}" "-Dsource=${AIVERSE_STUDIO_WEB_DIST}" "-Ddestination=$<TARGET_FILE_DIR:aiverse_studio>/studio-web" -P "${CMAKE_CURRENT_SOURCE_DIR}/StageWebAssets.cmake"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:aiversemcp>" "$<TARGET_FILE_DIR:aiverse_studio>/$<TARGET_FILE_NAME:aiversemcp>"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:aiverse_studio>/tools/studio-plugins" "$<TARGET_FILE_DIR:aiverse_studio>/tools/pkg"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_pkg.py" "$<TARGET_FILE_DIR:aiverse_studio>/tools/pkg"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/studio-plugins/manager.py" "${PROJECT_SOURCE_DIR}/tools/studio-plugins/catalog.json" "$<TARGET_FILE_DIR:aiverse_studio>/tools/studio-plugins"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_pkg.py" "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_signing.py" "$<TARGET_FILE_DIR:aiverse_studio>/tools/pkg"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/studio-plugins/manager.py" "${PROJECT_SOURCE_DIR}/tools/studio-plugins/catalog.json" "${PROJECT_SOURCE_DIR}/tools/studio-plugins/verified-authors.json" "$<TARGET_FILE_DIR:aiverse_studio>/tools/studio-plugins"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:aiverse_studio>/engine/fx/physis" "$<TARGET_FILE_DIR:aiverse_studio>/engine/fonts"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${STUDIO_NATURE_TEXTURES} "$<TARGET_FILE_DIR:aiverse_studio>/engine/fx/physis"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${STUDIO_CAPTION_FONT} "$<TARGET_FILE_DIR:aiverse_studio>/engine/fonts"
@@ -76,8 +76,8 @@ else()
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:aiversemcp>" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/MacOS/$<TARGET_FILE_NAME:aiversemcp>"
             COMMAND "${CMAKE_COMMAND}" "-Dsource=${AIVERSE_STUDIO_WEB_DIST}" "-Ddestination=$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/studio-web" -P "${CMAKE_CURRENT_SOURCE_DIR}/StageWebAssets.cmake"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/studio-plugins" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/pkg"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_pkg.py" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/pkg"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/studio-plugins/manager.py" "${PROJECT_SOURCE_DIR}/tools/studio-plugins/catalog.json" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/studio-plugins"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_pkg.py" "${PROJECT_SOURCE_DIR}/tools/pkg/aiverse_signing.py" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/pkg"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PROJECT_SOURCE_DIR}/tools/studio-plugins/manager.py" "${PROJECT_SOURCE_DIR}/tools/studio-plugins/catalog.json" "${PROJECT_SOURCE_DIR}/tools/studio-plugins/verified-authors.json" "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/tools/studio-plugins"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/engine/fx/physis"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${STUDIO_NATURE_TEXTURES} "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/engine/fx/physis"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:aiverse_studio>/Resources/engine/fonts"
@@ -234,12 +234,12 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
         LABELS "EDITOR;SpectraFX;GPU" TIMEOUT 90
         PASS_REGULAR_EXPRESSION "Studio SpectraFX Metal preview PASS"
         FAIL_REGULAR_EXPRESSION "Studio SpectraFX Metal preview FAIL")
-    add_executable(aiverse_studio_render_lighting_tests tests/StudioRenderLightingTests.cpp StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    add_executable(aiverse_studio_render_lighting_tests tests/StudioRenderLightingTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(aiverse_studio_render_lighting_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio_render_lighting_tests PRIVATE aiverse_lua aiverse_editor_core SQLite::SQLite3)
     add_test(NAME studio_render_lighting COMMAND aiverse_studio_render_lighting_tests "${CMAKE_CURRENT_BINARY_DIR}/render-lighting-fixture")
     set_tests_properties(studio_render_lighting PROPERTIES LABELS "EDITOR")
-    add_executable(aiverse_studio_human_appearance_session_tests tests/StudioHumanLookSessionTests.cpp StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    add_executable(aiverse_studio_human_appearance_session_tests tests/StudioHumanLookSessionTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(aiverse_studio_human_appearance_session_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio_human_appearance_session_tests PRIVATE aiverse_lua aiverse_editor_core SQLite::SQLite3)
     add_test(NAME studio_human_appearance_session COMMAND aiverse_studio_human_appearance_session_tests)
@@ -268,7 +268,7 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_link_libraries(aiverse_studio_asset_catalog_tests PRIVATE SQLite::SQLite3 aiverse_editor_core)
     add_test(NAME studio_asset_catalog COMMAND aiverse_studio_asset_catalog_tests)
     set_tests_properties(studio_asset_catalog PROPERTIES LABELS "EDITOR")
-    add_executable(aiverse_studio_session_tests tests/StudioSessionTests.cpp StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    add_executable(aiverse_studio_session_tests tests/StudioSessionTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(aiverse_studio_session_tests PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
     target_link_libraries(aiverse_studio_session_tests PRIVATE aiverse_lua aiverse_editor_core SQLite::SQLite3)
     add_executable(aiverse_studio_fps_lighting_contract_tests tests/StudioActorLightingContractTests.cpp)
@@ -525,7 +525,7 @@ if(AIVERSE_BUILD_TESTS)
     if(TARGET SQLite::SQLite3 AND TARGET aiverse_editor_core)
         add_executable(aiverse_studio_building_bridge_tests
             tests/StudioBuildingBridgeTests.cpp
-            StudioSession.cpp
+            StudioSession.cpp StudioHumanCreator.cpp
             StudioAssetCatalog.cpp
             StudioAssetTransfers.cpp)
         target_include_directories(aiverse_studio_building_bridge_tests PRIVATE

@@ -1,0 +1,27 @@
+{
+  "id": "2026-12-12-studio-plugin-signed-catalog",
+  "date": "2026-12-12",
+  "system": "studio",
+  "title": "Подписанный каталог плагинов Studio",
+  "summary": "Plugin Manager проверяет подпись каталога и подписи сборок: плагины с полным доступом ставятся только из подписанного каталога AIVERSE, а отметка «подтверждённый автор» опирается на подпись автора.",
+  "body": [
+    "Каталог плагинов теперь может нести подпись Ed25519, а каждая сборка — подпись своего автора. Открытые ключи поставляются вместе со Studio, и каталог не может их подменить. Когда ключи каталога опубликованы, плагины с полным доступом устанавливаются только из подписанного каталога или из копии, встроенной в Studio; плагины в песочнице ставятся как раньше.",
+    "Для автора с ключами «подтверждённый автор» означает настоящую подпись его ключом, где бы ни лежала сборка. Пока ключи не опубликованы, действует прежнее правило, и плагины chromealex остаются подтверждёнными. Для издателя есть инструмент, который создаёт ключ и подписывает сборки и каталог, в том числе в CI."
+  ],
+  "status": "in-progress",
+  "verified": "Linux: векторы RFC 8032 для Ed25519, тесты менеджера с неподписанным, поддельным, изменённым и подписанным каталогом, отказом в полном доступе и проверкой подписи автора; Studio показывает состояние подписи каталога.",
+  "limits": "Ключи ещё не созданы и не опубликованы, поэтому до этого шага поведение для пользователей не меняется. На Mac ещё не проверено.",
+  "branch": "claude/project-thread-yjy40b",
+  "commit": null,
+  "media": [],
+  "links": [{"title": "Plugins", "href": "docs/plugins.md"}],
+  "author": "studio",
+  "titleEn": "Signed Studio plugin catalog",
+  "summaryEn": "Plugin Manager checks the catalog signature and build signatures: full-access plugins install only from the signed AIVERSE catalog, and the verified author mark rests on the author's signature.",
+  "bodyEn": [
+    "The plugin catalog can now carry an Ed25519 signature, and each build a signature by its author. The public keys ship with Studio, and a catalog cannot replace them. Once catalog keys are published, full-access plugins install only from a signed catalog or the copy built into Studio; sandboxed plugins install as before.",
+    "For an author with keys, verified author means a real signature by that key, wherever the build is hosted. Until keys are published the earlier rule applies, and chromealex's plugins stay verified. Publishers get a tool that creates a key and signs builds and the catalog, including in CI."
+  ],
+  "verifiedEn": "Linux: RFC 8032 Ed25519 vectors, manager tests with unsigned, forged, changed and signed catalogs, the full-access refusal and author signature checks; Studio shows the catalog signature state.",
+  "limitsEn": "Keys are not created or published yet, so nothing changes for users until that step. Not yet checked on Mac."
+}
