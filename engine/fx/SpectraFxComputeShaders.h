@@ -3,9 +3,10 @@
 // The kernel advances a bounded SoA batch and exports positions as a GPU
 // storage texture. It does NOT replace ParticleSystem rendering/emitters yet.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 namespace aiverse::fx {
 
-#if defined(__EMSCRIPTEN__)
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpectraFxComputeMetal = "";
 #else
 inline constexpr const char* kSpectraFxComputeMetal=R"GPU(

@@ -81,6 +81,7 @@
 #include "ShellPath.h"
 #include "tools/aiversebuild/FileRules.h"
 #include "tools/aiversebuild/TextureCompress.h"
+#include "tools/aiversebuild/BuildSize.h"
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
 #include "tools/aiversebuild/ToolchainUtil.h"
@@ -210,30 +211,41 @@ bool projectUsesRoads(const Options& o) {
     return false;
 }
 
-// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
-// the PBR libraries are catalog packages installed into the project (tools/pkg/aiverse_pkg.py add
-// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
-// project whose own data names an engine/materials/ path.
-bool projectUsesEngineMaterials(const Options& o) {
+// True when any project data file (JSON, Lua, RML/RCSS, glTF) contains one of `needles`; with `native`, the
+// project's native C++ sources count too. A project that cannot be scanned counts as using everything.
+bool projectTextContains(const Options& o, std::initializer_list<const char*> needles, bool native = false) {
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         const std::string name = it->path().filename().string();
         if (it->is_directory(ec)) {
             if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".aiverse" ||
-                name == "node_modules" || name == ".git" || name == "native" || name == "source")
+                name == "node_modules" || name == ".git" || (!native && name == "native") || name == "source")
                 it.disable_recursion_pending();
             continue;
         }
         const std::string ext = it->path().extension().string();
-        if (ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
+        const bool code = native && (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".cc" || ext == ".mm");
+        if (!code && ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
         if (it->file_size(ec) > 64ull * 1024 * 1024) continue;
         std::ifstream in(it->path(), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (text.find("engine/materials/") != std::string::npos) return true;
+        for (const char* n : needles) if (text.find(n) != std::string::npos) return true;
     }
     return !!ec;   // could not scan the project: keep everything
 }
+
+// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
+// the PBR libraries are catalog packages installed into the project (tools/pkg/aiverse_pkg.py add
+// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
+// project whose own data names an engine/materials/ path.
+bool projectUsesEngineMaterials(const Options& o) { return projectTextContains(o, {"engine/materials/"}); }
+
+// engine/assets/fx/physis: the fire, smoke and fireball flipbooks (1.6 MB of PNG) of the PHYSIS nature
+// presentation (engine/world/PhysisNatureCues.h, PhysisTornadoCues.h). The game client runs it only for maps
+// with a "physis" block (engine/physis/PhysisAutoInstall.cpp); generated maps and native project code are
+// kept conservatively, and so is any project file that names the flipbooks or PHYSIS at all.
+bool projectUsesPhysisFx(const Options& o) { return projectTextContains(o, {"physis", "\"generate\""}, true); }
 
 struct Game {
     std::string name = "Game", id = "com.example.game", version = "0.1.0", orientation = "landscape";
@@ -577,6 +589,10 @@ fs::path contentPack(Options& o) {
         engineRules.add("materials/");
         info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
     }
+    if (!projectUsesPhysisFx(o)) {
+        engineRules.add("fx/physis/");
+        info("engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак");
+    }
     if (w.addDirectory(game.string(), "", rules, &err) < 0 ||
         (!sceneClient(o) && w.addDirectory((o.engine / "engine" / "assets").string(), "engine", engineRules, &err) < 0))
         die(err);
@@ -723,6 +739,7 @@ void placeContent(Options& o, const fs::path& contentDir) {
             copyDir(o.engine / "engine" / "assets", contentDir / "engine");
             std::error_code ec;
             if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
+            if (!projectUsesPhysisFx(o)) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
         }
     }
 }
@@ -1093,6 +1110,17 @@ std::string engineModuleVars(const Options& o) {
            }();
 }
 
+// Shipped build size (docs/build-size.md, tools/aiversebuild/BuildSize.h).
+bool releaseSizeOn(const Options& o) {
+    try { return aiverse::build::releaseSizeOn(o.gameJson, o.profile, o.config); }
+    catch (const std::exception& e) { die(e.what()); }
+}
+std::string releaseSizeVar(const Options& o) { return std::string(" -DAIVERSE_RELEASE_SIZE=") + (releaseSizeOn(o) ? "ON" : "OFF"); }
+std::string androidAbiFilters(const Options& o) {
+    try { return aiverse::build::androidAbiFilters(o.gameJson, o.config); }
+    catch (const std::exception& e) { die(e.what()); }
+}
+
 std::string bridgeVars(const Options& o) {
     // Always clear previously cached development identities when not enabled.
     return " -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
@@ -1113,7 +1141,7 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DAIVERSE_GAME_BUILD=" + std::to_string(g.build);
     s += " -DAIVERSE_GAME_EXECUTABLE=" + g.exe;
     s += " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o) + bridgeVars(o) + protectVar(o);
+    s += engineModuleVars(o) + bridgeVars(o) + protectVar(o) + releaseSizeVar(o);
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
     return s;
@@ -1318,7 +1346,7 @@ void buildAndroid(const Game& g, Options& o) {
     std::string orientation = g.orientation == "portrait" ? "sensorPortrait" : g.orientation == "any" ? "fullUser" : "sensorLandscape";
     aiverse::build::PluginSet plugins = pluginsFor(o, "android");
     const auto pluginText = aiverse::build::androidPlaceholders(plugins);
-    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o);
+    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o) + releaseSizeVar(o);
     std::string gradleModules;
     for (size_t start = 0; start < moduleArgs.size();) {
         while (start < moduleArgs.size() && moduleArgs[start] == ' ') ++start;
@@ -1328,6 +1356,8 @@ void buildAndroid(const Game& g, Options& o) {
         gradleModules += ", '" + moduleArgs.substr(start, end - start) + "'";
         start = end;
     }
+    const std::string abiFilters = androidAbiFilters(o);
+    info("Android ABI: " + replaceAll(abiFilters, "'", "") + (releaseSizeOn(o) ? "  (размер: неиспользуемый код вырезается, символы срезаются)" : ""));
     const unsigned androidJobs = androidCompileJobs(o);
     gradleModules += ", '-DCMAKE_JOB_POOLS=compile=" + std::to_string(androidJobs) + ";link=1'"
                      ", '-DCMAKE_JOB_POOL_COMPILE=compile', '-DCMAKE_JOB_POOL_LINK=link'";
@@ -1346,6 +1376,7 @@ void buildAndroid(const Game& g, Options& o) {
         t = replaceAll(t, "@NDK_VERSION_LINE@", ndkLine);
         t = replaceAll(t, "@CMAKE_VERSION_LINE@", cmakeLine);
         t = replaceAll(t, "@ENGINE_MODULE_ARGS@", gradleModules);
+        t = replaceAll(t, "@ABI_FILTERS@", abiFilters);
         for (auto& [key, value] : pluginText) t = replaceAll(t, key, value);
         writeText(proj / rel, t);
     }

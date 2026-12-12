@@ -5139,6 +5139,15 @@
       ],
       "roadmap": [
         {
+          "id": "build-size",
+          "status": "in-progress",
+          "target": null,
+          "title": "Меньший размер собранных игр",
+          "titleEn": "Smaller shipped games",
+          "text": "Для релиза 4.1.0 Release-сборки на всех платформах становятся меньше: линкер выбрасывает недостижимый код, таблица символов срезается, шейдеры Metal не попадают в сборки для Android, Windows и Linux, APK для Android содержит только arm64, а текстуры огня PHYSIS попадают в пак только проектам с блоком physis. Дальше: автоотбор модулей движка по умолчанию, сжатые копии для веба и шейдеры только нужного бэкенда.",
+          "textEn": "For release 4.1.0 Release builds get smaller on every platform: the linker drops unreached code, the symbol table is stripped, Metal shaders stay out of Android, Windows and Linux builds, the Android APK carries arm64 only, and the PHYSIS fire textures go into the pack only for projects with a physis block. Next: automatic engine module selection by default, compressed copies for the web and shaders of the active backend only."
+        },
+        {
           "id": "gamecore-view-modules",
           "status": "in-progress",
           "date": "2026-12-11",
