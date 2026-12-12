@@ -79,6 +79,7 @@
 #include "engine/core/Indirect.h"
 #include "ClientSpine.h"
 #include "ClientServices.h"
+#include "ClientTelemetry.h"
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
 #include "engine/view/game/GameViewScript.h"
@@ -689,6 +690,7 @@ private:
     bool showPortrait_ = false, portraitFailed_ = false, portraitBlank_ = false;
     void renderSelectionPortrait();
     ClientServices services_;
+    ClientTelemetry telemetry_;           // opt-in device telemetry (ClientTelemetry.cpp, docs/device-telemetry.md)
     ClientGamepad gamepad_;               // pad cursor / pan / zoom / bindings (ClientGamepad.cpp)
     bool padInjecting_ = false;
     float padPanX_ = 0, padPanY_ = 0;

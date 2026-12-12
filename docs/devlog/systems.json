@@ -6372,6 +6372,16 @@
           "titleEn": "Shared texture budget and browser memory detection",
           "text": "Один бюджет памяти текстур на основную, дополнительные и подгружаемые модели; каждая модель уменьшается до первой загрузки, ничего уже загруженного не подменяется. Без явного бюджета веб-сборка берёт его из navigator.deviceMemory: до 2 ГБ 128 MiB, до 4 ГБ 256 MiB. Отчёт textureBudget показывает источник и размеры по моделям.",
           "textEn": "One texture memory budget for the main, additional and streamed models; each model is reduced before its first upload and nothing already resident is replaced. Without an explicit budget the web build derives one from navigator.deviceMemory: up to 2 GiB 128 MiB, up to 4 GiB 256 MiB. The textureBudget report shows the source and per-model sizes."
+        },
+        {
+          "id": "device-telemetry",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Телеметрия с устройств игроков",
+          "titleEn": "Telemetry from players' devices",
+          "text": "С согласия игрока игра собирает темп кадров p50/p95, память, падения со стеками, нагрев и троттлинг на реальных телефонах и компьютерах. Без личных данных и путей файловой системы. Эталонный сервер сбора, панель «Телеметрия устройств» в Studio и MCP-операция, чтобы агент видел самые частые падения и устройства, где игра тормозит.",
+          "textEn": "With the player's consent the game collects frame pacing p50/p95, memory, crashes with stacks, heat and throttling on real phones and computers. No personal data and no file system paths. A reference collection server, a Device Telemetry window in Studio and an MCP operation so an agent sees the most frequent crashes and the devices where the game is slow."
         }
       ]
     },
