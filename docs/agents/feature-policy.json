@@ -2025,6 +2025,19 @@
         "engine/platform/XrSimulator.h"
       ]
     },
+    "xr-openxr-input": {
+      "requires": [
+        "inputflow-xr"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/OpenXrInput.h",
+        "engine/xr/OpenXrBindings.h"
+      ]
+    },
     "macro-slab-shader-scope": {
       "requires": [],
       "roadmap": {
