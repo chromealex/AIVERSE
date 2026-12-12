@@ -1,10 +1,10 @@
 import * as React from 'react';
 import { invoke, nativeConnected, onNativeEvent } from './bridge';
-import { contributeMenuItem, contributeSlot, overrideMenuItem, type Disposable, type MenuItemContribution,
-  type MenuItemOverride, type SlotContribution } from './contributions';
+import { contributeMenuItem, contributeSlot, overrideMenuItem, overridePart, type Disposable, type MenuItemContribution,
+  type MenuItemOverride, type PartOverride, type SlotContribution } from './contributions';
 import { createPluginRuntime, type PluginInfo, type PluginRuntime } from './pluginRuntime';
 import * as ui from './ui';
-import { openSandboxFrame, SandboxWindow } from './pluginSandbox';
+import { openSandboxFrame, SandboxSlot, SandboxWindow } from './pluginSandbox';
 
 /**
  * Browser side of the trusted plugin runtime: loads module text from the native host, gives each plugin its
@@ -24,6 +24,13 @@ export interface StudioPluginApi {
     override(path: string, patch: MenuItemOverride): Disposable;
   };
   slots: { add<P>(slot: string, content: SlotContribution<P>): Disposable };
+  /** Built-in parts of Studio windows (studioSurfaces.ts): wrap, replace or hide them. */
+  parts: {
+    override<P>(part: string, override: PartOverride<P>): Disposable;
+    hide(part: string): Disposable;
+    wrap<P>(part: string, id: string, wrap: (props: P, inner: React.ReactNode) => React.ReactNode, order?: number): Disposable;
+    replace<P>(part: string, id: string, replace: (props: P, original: React.ReactNode) => React.ReactNode): Disposable;
+  };
   windows: { register(window: string, render: (props: PluginWindowProps) => React.ReactNode): Disposable };
   /** The full Studio bridge (trusted plugins only). */
   invoke: typeof invoke;
@@ -65,6 +72,14 @@ function makeApi(plugin: PluginInfo, track: (d: Disposable | (() => void)) => vo
       override: (path: string, patch: MenuItemOverride) => keep(overrideMenuItem(owner, path, patch)),
     }),
     slots: Object.freeze({ add: <P,>(slot: string, content: SlotContribution<P>) => keep(contributeSlot(owner, slot, content)) }),
+    parts: Object.freeze({
+      override: <P,>(part: string, override: PartOverride<P>) => keep(overridePart(owner, part, override)),
+      hide: (part: string) => keep(overridePart(owner, part, { id: 'hide.' + part, hidden: true })),
+      wrap: <P,>(part: string, id: string, wrap: (props: P, inner: React.ReactNode) => React.ReactNode, order?: number) =>
+        keep(overridePart(owner, part, { id, order, wrap: wrap as PartOverride<P>['wrap'] })),
+      replace: <P,>(part: string, id: string, replace: (props: P, original: React.ReactNode) => React.ReactNode) =>
+        keep(overridePart(owner, part, { id, replace: replace as PartOverride<P>['replace'] })),
+    }),
     windows: Object.freeze({
       register(window: string, render: WindowRender) {
         if (!WINDOW_ID.test(window)) throw new Error('Invalid window id: ' + window);
@@ -114,19 +129,29 @@ async function loadModule(script: string) {
 function sandboxModule(script: string, plugin: PluginInfo) {
   let opened: ReturnType<typeof openSandboxFrame> | undefined;
   const sandboxPlugin = { id: plugin.id, version: plugin.version, title: plugin.title, permissions: plugin.permissions ?? [] };
+  const moduleScript = () => invoke('studio.pluginModule', { plugin: plugin.id }).then(m => m.script);
+  const onlyBackground = () => { throw new Error('Only activate(studio) may add menus, windows, slots and part changes.'); };
   return {
     async activate(studio: unknown) {
       const api = studio as StudioPluginApi;
-      const context = {
+      const locale = api.locale();
+      // What visible frames (windows, slots) may use: everything but adding contributions.
+      const frameContext = {
         invoke: (method: string, params: unknown) => invoke(method as never, params as never) as Promise<unknown>,
-        menus: { add: (menu: string, item: never) => api.menus.add(menu, item), override: (path: string, patch: MenuItemOverride) => api.menus.override(path, patch) },
+        menus: { add: onlyBackground, override: onlyBackground },
+        registerWindow: onlyBackground, addSlot: onlyBackground, hidePart: onlyBackground,
         storage: api.storage,
       };
-      opened = openSandboxFrame({ parent: document.body, hidden: true, script, locale: api.locale(), context: {
-        ...context, plugin: sandboxPlugin, mode: 'background',
+      opened = openSandboxFrame({ parent: document.body, hidden: true, script, locale, context: {
+        ...frameContext, plugin: sandboxPlugin, mode: 'background',
+        menus: { add: (menu: string, item: never) => api.menus.add(menu, item), override: (path: string, patch: MenuItemOverride) => api.menus.override(path, patch) },
         registerWindow: (window: string) => api.windows.register(window, () => React.createElement(SandboxWindow, {
-          plugin: sandboxPlugin, window, locale: api.locale(), context: { ...context, registerWindow: () => { throw new Error('Windows register from activate'); } },
-          script: () => invoke('studio.pluginModule', { plugin: plugin.id }).then(m => m.script) })),
+          plugin: sandboxPlugin, window, locale, context: frameContext, script: moduleScript })),
+        addSlot: (slot: string, content: { id: string; order: number; height: number }) => api.slots.add(slot, {
+          id: content.id, order: content.order,
+          render: (props: unknown) => React.createElement(SandboxSlot, { plugin: sandboxPlugin, slot, height: content.height, props,
+            locale, context: frameContext, script: moduleScript }) }),
+        hidePart: (part: string) => api.parts.hide(part),
       } });
       await opened.ready;
     },

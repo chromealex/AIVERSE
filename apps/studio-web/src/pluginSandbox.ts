@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { Disposable } from './contributions.ts';
 import { methodAllowed } from './pluginPermissions.ts';
+import { knownSlot } from './studioSurfaces.ts';
 
 /**
  * Sandboxed plugins (P3). A sandboxed aiverse-studio-plugin-1 module runs in an opaque-origin frame
@@ -10,15 +11,17 @@ import { methodAllowed } from './pluginPermissions.ts';
  * Module contract:
  *   export function activate(studio)            // hidden background frame: menus, window registration
  *   export function mount(window, element, studio)  // one visible frame per open plugin window
+ *   export function mountSlot(slot, element, studio, props)  // one frame per slot place (P4)
  * `studio` in the frame: apiVersion, plugin, locale(), invoke(method, params), menus.add/override (background),
- * windows.register(id) (background), storage.get/set/remove, log. Calls return promises.
+ * windows.register(id), slots.add(slot, {id, order, height}) and parts.hide(part) (background),
+ * slot.onProps(listener) (slot frames), storage.get/set/remove, log. Calls return promises.
  */
 export const SANDBOX_ATTR = 'allow-scripts';
 
 /** The frame document: receives the module once, then runs it. Kept self-contained (no Studio code inside). */
 export const FRAME_BOOTSTRAP = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:#dfe6f3;background:transparent}</style></head><body><script type="module">
 let token = null, seq = 0;
-const pending = new Map(), commands = new Map();
+const pending = new Map(), commands = new Map(), propsListeners = new Set();
 const send = message => parent.postMessage(Object.assign({ token }, message), '*');
 const call = (op, args) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); send({ type: 'aiverse-plugin-rpc', id, op, args }); });
 const handle = promise => ({ dispose() { promise.then(h => call('dispose', { handle: h })).catch(() => {}); } });
@@ -39,6 +42,9 @@ addEventListener('message', async event => {
         override: (path, patch) => handle(call('menu.override', { path, patch })),
       }),
       windows: Object.freeze({ register: window => handle(call('window.register', { window })) }),
+      slots: Object.freeze({ add: (slot, content) => handle(call('slot.add', { slot, content: content ?? {} })) }),
+      parts: Object.freeze({ hide: part => handle(call('part.hide', { part })) }),
+      slot: Object.freeze({ onProps: listener => { propsListeners.add(listener); return { dispose: () => propsListeners.delete(listener) }; } }),
       storage: Object.freeze({ get: key => call('storage.get', { key }), set: (key, value) => call('storage.set', { key, value: String(value) }), remove: key => call('storage.remove', { key }) }),
       log: Object.freeze({ info: (...a) => console.info('[' + m.plugin.id + ']', ...a), warn: (...a) => console.warn('[' + m.plugin.id + ']', ...a), error: (...a) => console.error('[' + m.plugin.id + ']', ...a) }),
     });
@@ -46,7 +52,10 @@ addEventListener('message', async event => {
       const url = URL.createObjectURL(new Blob([m.script], { type: 'text/javascript' }));
       const module = await import(url);
       URL.revokeObjectURL(url);
-      if (m.mode === 'window') {
+      if (m.mode === 'slot') {
+        if (typeof module.mountSlot !== 'function') throw new Error('The module does not export mountSlot(slot, element, studio, props).');
+        await module.mountSlot(m.slot, document.body, studio, m.props);
+      } else if (m.mode === 'window') {
         if (typeof module.mount !== 'function') throw new Error('The module does not export mount(window, element, studio).');
         await module.mount(m.window, document.body, studio);
       } else {
@@ -61,6 +70,8 @@ addEventListener('message', async event => {
   if (m.type === 'aiverse-plugin-reply') {
     const p = pending.get(m.id); if (!p) return; pending.delete(m.id);
     if ('error' in m) p.reject(new Error(m.error)); else p.resolve(m.result);
+  } else if (m.type === 'aiverse-plugin-props') {
+    for (const listener of [...propsListeners]) { try { listener(m.props); } catch (e) { console.error(e); } }
   } else if (m.type === 'aiverse-plugin-command') {
     try { await commands.get(m.id)?.(); } catch (e) { console.error(e); }
   }
@@ -71,15 +82,21 @@ export interface SandboxPlugin { id: string; version: string; title: string; per
 /** What the RPC handler may use on Studio's side; `api` is the owner-bound trusted API (P2) of this plugin. */
 export interface SandboxContext {
   plugin: SandboxPlugin;
-  mode: 'background' | 'window';
+  mode: 'background' | 'window' | 'slot';
   invoke(method: string, params: unknown): Promise<unknown>;
   menus: { add(menu: string, item: { id: string; label: string; run: () => void } & Record<string, unknown>): Disposable;
     override(path: string, patch: Record<string, unknown>): Disposable };
   registerWindow(window: string): Disposable;
+  /** Puts a frame of this plugin into a built-in slot that allows frames (studioSurfaces.ts). */
+  addSlot(slot: string, content: { id: string; order: number; height: number }): Disposable;
+  hidePart(part: string): Disposable;
   storage: { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void };
   /** Sends a message into the frame. */
   post(message: Record<string, unknown>): void;
 }
+
+/** Slot frame height in CSS pixels: default and bounds (a frame cannot size itself across origins). */
+export const SLOT_HEIGHT = 32, SLOT_MIN_HEIGHT = 16, SLOT_MAX_HEIGHT = 480;
 
 const MENU_FIELDS = ['id', 'label', 'shortcut', 'separator', 'danger', 'before', 'after'] as const;
 const PATCH_FIELDS = ['label', 'hidden', 'disabled'] as const;
@@ -94,7 +111,7 @@ export function createSandboxRpc(ctx: SandboxContext) {
   const handles = new Map<number, Disposable>();
   let next = 0;
   const keep = (d: Disposable) => { handles.set(++next, d); return next; };
-  const background = () => { if (ctx.mode !== 'background') throw new Error('Only activate(studio) may add menus and windows.'); };
+  const background = () => { if (ctx.mode !== 'background') throw new Error('Only activate(studio) may add menus, windows, slots and part changes.'); };
 
   async function run(op: string, args: Record<string, unknown>): Promise<unknown> {
     switch (op) {
@@ -113,6 +130,16 @@ export function createSandboxRpc(ctx: SandboxContext) {
       }
       case 'menu.override': background(); return keep(ctx.menus.override(String(args.path ?? ''), pick(args.patch, PATCH_FIELDS)));
       case 'window.register': background(); return keep(ctx.registerWindow(String(args.window ?? '')));
+      case 'slot.add': {
+        background();
+        const slot = String(args.slot ?? '');
+        if (!knownSlot(slot)?.frames) throw new Error('Sandboxed plugins cannot add to slot ' + slot + '.');
+        const content = (args.content && typeof args.content === 'object' ? args.content : {}) as Record<string, unknown>;
+        const height = Math.round(Number(content.height ?? SLOT_HEIGHT));
+        return keep(ctx.addSlot(slot, { id: String(content.id ?? ''), order: Number.isFinite(Number(content.order)) ? Number(content.order) : 0,
+          height: Number.isFinite(height) ? Math.min(SLOT_MAX_HEIGHT, Math.max(SLOT_MIN_HEIGHT, height)) : SLOT_HEIGHT }));
+      }
+      case 'part.hide': background(); return keep(ctx.hidePart(String(args.part ?? '')));
       case 'dispose': { const h = handles.get(Number(args.handle)); handles.delete(Number(args.handle)); h?.dispose(); return null; }
       case 'storage.get': return ctx.storage.get(String(args.key ?? ''));
       case 'storage.set': ctx.storage.set(String(args.key ?? ''), String(args.value ?? '')); return null;
@@ -143,6 +170,7 @@ export function createSandboxRpc(ctx: SandboxContext) {
  */
 export function openSandboxFrame(options: {
   parent: HTMLElement; hidden: boolean; script: string; locale: string; window?: string;
+  slot?: string; props?: unknown;
   context: Omit<SandboxContext, 'post'>;
 }) {
   const frame = document.createElement('iframe');
@@ -167,13 +195,43 @@ export function openSandboxFrame(options: {
   frame.addEventListener('load', () => {
     const { plugin } = options.context;
     frame.contentWindow?.postMessage({ type: 'aiverse-plugin-init', token, mode: options.context.mode, window: options.window,
-      script: options.script, locale: options.locale, plugin: { id: plugin.id, version: plugin.version, title: plugin.title } }, '*');
+      slot: options.slot, props: plainProps(options.props), script: options.script, locale: options.locale, plugin: { id: plugin.id, version: plugin.version, title: plugin.title } }, '*');
   }, { once: true });
   options.parent.appendChild(frame);
   return {
     frame, ready,
+    /** Sends new slot props to a slot frame (`studio.slot.onProps`). */
+    setProps(props: unknown) { post({ type: 'aiverse-plugin-props', props: plainProps(props) }); },
     close() { window.removeEventListener('message', listen); rpc.dispose(); frame.remove(); },
   };
+}
+
+/** Slot props as plain JSON data: functions and other non-JSON values never cross into a frame. */
+export function plainProps(props: unknown): unknown {
+  if (props === undefined) return null;
+  try { return JSON.parse(JSON.stringify(props)); } catch { return null; }
+}
+
+/** One frame of a sandboxed plugin in a built-in slot; the module's mountSlot(slot, element, studio, props) draws it. */
+export function SandboxSlot(props: { plugin: SandboxPlugin; slot: string; height: number; props: unknown; script: () => Promise<string>;
+  locale: string; context: Omit<SandboxContext, 'post' | 'mode' | 'plugin'> }) {
+  const host = React.useRef<HTMLDivElement>(null);
+  const opened = React.useRef<ReturnType<typeof openSandboxFrame> | undefined>(undefined);
+  const latest = React.useRef(props.props);
+  latest.current = props.props;
+  const json = JSON.stringify(plainProps(props.props));
+  React.useEffect(() => {
+    let live = true;
+    props.script().then(script => {
+      if (!live || !host.current) return;
+      opened.current = openSandboxFrame({ parent: host.current, hidden: false, script, locale: props.locale, slot: props.slot,
+        props: latest.current, context: { ...props.context, plugin: props.plugin, mode: 'slot' } });
+      opened.current.ready.catch(e => console.warn('[' + props.plugin.id + '] slot ' + props.slot + ': ' + e.message));
+    }).catch(e => console.warn('[' + props.plugin.id + ']', e));
+    return () => { live = false; opened.current?.close(); opened.current = undefined; };
+  }, [props.plugin.id, props.plugin.version, props.slot, props.locale]);
+  React.useEffect(() => { opened.current?.setProps(latest.current); }, [json]);
+  return React.createElement('div', { ref: host, className: 'plugin-slot__sandbox', style: { height: props.height } });
 }
 
 /** A visible frame for one window of a sandboxed plugin; the module's mount(window, element, studio) draws it. */

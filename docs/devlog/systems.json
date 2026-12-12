@@ -5684,6 +5684,15 @@
           "date": "2026-12-12"
         },
         {
+          "id": "studio-plugin-slots",
+          "status": "done",
+          "title": "Плагины Studio меняют встроенные окна",
+          "titleEn": "Studio plugins change built-in windows",
+          "text": "Разделы плагинов в Inspector, Hierarchy, Assets, Scene и строке состояния; обёртка, замена и скрытие встроенных частей и окон.",
+          "textEn": "Plugin sections in the Inspector, Hierarchy, Assets, Scene and status bar; wrap, replace and hide built-in parts and windows.",
+          "date": "2026-12-12"
+        },
+        {
           "id": "studio-plugin-dependencies",
           "status": "done",
           "title": "Зависимости и панели плагинов Studio",

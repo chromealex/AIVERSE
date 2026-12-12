@@ -1,10 +1,13 @@
 import { Component, Fragment, useSyncExternalStore, type ReactNode } from 'react';
-import { contributionRevision, slotContributions, subscribeContributions } from '../contributions';
+import { contributionRevision, partPlan, slotContributions, subscribeContributions } from '../contributions';
 
 /** Re-renders when any contribution changes (a plugin enabled, disabled or reloaded). */
 export function useContributionRevision(): number {
   return useSyncExternalStore(subscribeContributions, contributionRevision, contributionRevision);
 }
+
+/** Runs plugin render code as its own component, so an error boundary around it catches what it throws. */
+function Call({ run }: { run: () => ReactNode }) { return <>{run()}</>; }
 
 /** One failing contribution hides itself; it never takes the host window down. */
 class ContributionBoundary extends Component<{ id: string; children: ReactNode }, { failed: boolean }> {
@@ -20,6 +23,36 @@ export function ExtensionSlot<P>({ slot, props }: { slot: string; props: P }) {
   const list = slotContributions(slot);
   if (!list.length) return null;
   return <>{list.map(entry => <Fragment key={entry.key}>
-    <ContributionBoundary id={entry.key}>{(entry.render as (p: P) => ReactNode)(props)}</ContributionBoundary>
+    <ContributionBoundary id={entry.key}><Call run={() => (entry.render as (p: P) => ReactNode)(props)}/></ContributionBoundary>
   </Fragment>)}</>;
+}
+
+/** Like ContributionBoundary, but a failing override falls back to what it changed instead of disappearing. */
+class PartBoundary extends Component<{ id: string; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: unknown) { console.warn('Studio part override failed: ' + this.props.id, error); }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+/**
+ * Built-in content that plugins may wrap, replace or hide (`overridePart`). Without overrides it renders its
+ * children unchanged. Ids and props are listed in studioSurfaces.ts.
+ */
+export function StudioPart<P>({ part, props, children }: { part: string; props: P; children?: ReactNode }) {
+  useContributionRevision();
+  const plan = partPlan(part);
+  if (plan.hidden) return null;
+  let content: ReactNode = children ?? null;
+  if (plan.replace) {
+    const original = content;
+    const replace = plan.replace.override.replace as (p: P, o: ReactNode) => ReactNode;
+    content = <PartBoundary key={plan.replace.key} id={plan.replace.key} fallback={original}><Call run={() => replace(props, original)}/></PartBoundary>;
+  }
+  for (const entry of plan.wraps) {
+    const inner = content;
+    const wrap = entry.override.wrap as (p: P, i: ReactNode) => ReactNode;
+    content = <PartBoundary key={entry.key} id={entry.key} fallback={inner}><Call run={() => wrap(props, inner)}/></PartBoundary>;
+  }
+  return <>{content}</>;
 }

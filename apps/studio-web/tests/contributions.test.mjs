@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyMenuContributions, contributeMenuItem, contributeSlot, contributionRevision, disposeOwner,
-  overrideMenuItem, slotContributions, subscribeContributions
+  overrideMenuItem, overridePart, partPlan, slotContributions, subscribeContributions
 } from '../src/contributions.ts';
+import { knownPart, knownSlot, STUDIO_SLOTS } from '../src/studioSurfaces.ts';
 
 const noop = () => {};
 const builtin = () => [{
@@ -81,4 +82,52 @@ test('invalid owners, ids and duplicates are rejected', () => {
   assert.throws(() => contributeMenuItem('vision-sdk', 'edit', { id: 'a', label: 'A', run: noop }), /Duplicate/);
   d.dispose();
   d.dispose();
+});
+
+test('parts: wraps compose inner-first by order, the last replace wins, hide wins over all', () => {
+  const wrapA = overridePart('vision-sdk', 'inspector.component', { id: 'a', order: 5, wrap: (p, inner) => ['a', inner] });
+  const wrapB = overridePart('hospital-sdk', 'inspector.component', { id: 'b', order: 1, wrap: (p, inner) => ['b', inner] });
+  const r1 = overridePart('vision-sdk', 'inspector.component', { id: 'r1', replace: () => 'r1' });
+  const r2 = overridePart('hospital-sdk', 'inspector.component', { id: 'r2', replace: (p, original) => ['r2', original] });
+  let plan = partPlan('inspector.component');
+  assert.equal(plan.hidden, false);
+  assert.equal(plan.replace.key, 'hospital-sdk:r2');
+  assert.deepEqual(plan.wraps.map(w => w.key), ['hospital-sdk:b', 'vision-sdk:a']);
+  const hide = overridePart('vision-sdk', 'inspector.component', { id: 'h', hidden: true });
+  assert.equal(partPlan('inspector.component').hidden, true);
+  hide.dispose();
+  disposeOwner('hospital-sdk');
+  plan = partPlan('inspector.component');
+  assert.equal(plan.replace.key, 'vision-sdk:r1');
+  assert.deepEqual(plan.wraps.map(w => w.key), ['vision-sdk:a']);
+  wrapA.dispose(); r1.dispose(); wrapB.dispose(); r2.dispose();
+  assert.deepEqual(partPlan('inspector.component'), { hidden: false, wraps: [] });
+});
+
+test('parts: unknown or protected parts, bad overrides and duplicates are refused', () => {
+  assert.throws(() => overridePart('vision-sdk', 'nope.part', { id: 'x', hidden: true }), /Unknown Studio part/);
+  assert.throws(() => overridePart('vision-sdk', 'window.plugin_manager', { id: 'x', hidden: true }), /cannot be changed/);
+  assert.throws(() => overridePart('vision-sdk', 'statusbar', { id: 'x' }), /exactly one/);
+  assert.throws(() => overridePart('vision-sdk', 'statusbar', { id: 'x', hidden: true, wrap: () => null }), /exactly one/);
+  const d = overridePart('vision-sdk', 'window.console', { id: 'x', hidden: true });
+  assert.throws(() => overridePart('vision-sdk', 'window.console', { id: 'x', hidden: true }), /Duplicate/);
+  d.dispose();
+  assert.ok(knownPart('window.human_creator') && knownPart('hierarchy.toolbar') && !knownPart('window.'));
+  assert.ok(knownSlot('inspector.sections').frames && !knownSlot('hierarchy.row').frames);
+  assert.equal(new Set(STUDIO_SLOTS.map(s => s.id)).size, STUDIO_SLOTS.length);
+});
+
+test('every catalogued slot and part is placed in a built-in window', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const files = [];
+  const walk = dir => { for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = dir + '/' + e.name;
+    if (e.isDirectory()) walk(p); else if (p.endsWith('.tsx')) files.push(readFileSync(p, 'utf8'));
+  } };
+  walk(new URL('../src', import.meta.url).pathname);
+  const all = files.join('\n');
+  const { STUDIO_PARTS } = await import('../src/studioSurfaces.ts');
+  for (const s of STUDIO_SLOTS) assert.ok(all.includes('slot="' + s.id + '"'), 'slot not placed: ' + s.id);
+  for (const p of STUDIO_PARTS) if (p.id !== 'window.<kind>') assert.ok(all.includes('part="' + p.id + '"'), 'part not placed: ' + p.id);
+  assert.ok(all.includes("part={'window.'+panel}"));
 });
