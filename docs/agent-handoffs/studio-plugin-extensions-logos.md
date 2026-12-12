@@ -1,7 +1,7 @@
 # studio-plugin-extensions — cached plugin logos
 
 Branch: claude/project-thread-yjy40b
-Tested SHA: pending
+Tested SHA: 7d8700fc2a9094623f97f16f4c0b642775e46584
 
 ## What changed
 Mac re-check of main af94daa2 passed all Plugin Manager items; the one cosmetic note was that the logos are empty
