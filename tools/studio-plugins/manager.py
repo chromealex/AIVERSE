@@ -16,6 +16,7 @@ Package layouts (each archive holds one top folder named after the plugin id):
 
 Per-user state (enabled flags and the permissions accepted at installation) is kept in <home>/state.json.
 """
+import base64
 import contextlib
 import hashlib
 import io
@@ -59,6 +60,8 @@ MEDIA_LIMIT = 16
 TEXT_LIMIT = 16 << 10
 PROGRESS_FILE = "progress.json"
 VERIFIED_FILE = HERE / "verified-authors.json"
+LOGO_LIMIT = 64 << 10
+LOGO_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}
 OWNER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 
 
@@ -627,6 +630,47 @@ def author_of(entry, archive_url, authors):
     return author, host in (author, pkg.CATALOG_REPO.split("/")[0].lower())
 
 
+def logo_file(root, url):
+    suffix = Path(urlparse(url).path).suffix.lower()
+    return root / ".downloads" / "logos" / (digest(url.encode())[:24] + suffix) if suffix in LOGO_TYPES else None
+
+
+def valid_logo(data, suffix):
+    if not 0 < len(data) <= LOGO_LIMIT:
+        return False
+    return data.startswith(b"\x89PNG\r\n\x1a\n") if suffix == ".png" else b"<svg" in data[:4096]
+
+
+def cached_logo(root, url):
+    """A logo the last refresh saved, as a data URL so the list draws it in its first frame; else the https URL."""
+    url = https(url)
+    path = logo_file(root, url) if url else None
+    with contextlib.suppress(OSError):
+        if path and path.is_file() and not path.is_symlink():
+            data = path.read_bytes()
+            if valid_logo(data, path.suffix):
+                return "data:" + LOGO_TYPES[path.suffix] + ";base64," + base64.b64encode(data).decode()
+    return url
+
+
+def cache_logos(root, catalog):
+    """Refresh saves missing logos (https, .svg or .png, at most 64 KB); a failure keeps the URL."""
+    for entry in catalog.values():
+        for url in (https(entry.get("logo")), https(entry.get("logo-dark"))):
+            path = logo_file(root, url) if url else None
+            if not path or path.is_file() or pkg.offline():
+                continue
+            with contextlib.suppress(Exception):
+                request = urllib.request.Request(url, headers={"User-Agent": "aiverse-pkg/1"})
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    data = response.read(LOGO_LIMIT + 1)
+                if valid_logo(data, path.suffix):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    temp = path.with_name(path.name + ".tmp")
+                    temp.write_bytes(data)
+                    temp.replace(path)
+
+
 def media(entry):
     """Screenshots and videos for the plugin page: [{type: image|video, url, poster, caption}], https only."""
     out = []
@@ -648,6 +692,8 @@ def status(root, refresh=False):
             raise
         catalog, source, archive_url, warning = {}, "", None, str(error)
     authors = verified_authors()
+    if refresh:
+        cache_logos(root, catalog)
     installed = installed_packages(root)
     disabled = set(read_state(root)["disabled"])
     plugins = []
@@ -666,7 +712,7 @@ def status(root, refresh=False):
             repository=https(entry.get("repository")),
             author=author, authorName=authors.get(author, author), verified=verified,
             description=text(entry.get("description")), media=media(entry),
-            logo=https(entry.get("logo")), logoDark=https(entry.get("logo-dark")),
+            logo=cached_logo(root, entry.get("logo")), logoDark=cached_logo(root, entry.get("logo-dark")),
             credit=entry.get("credit", "")[:512] if isinstance(entry.get("credit"), str) else "",
             license=entry.get("license", "")[:64] if isinstance(entry.get("license"), str) else "",
             status=entry.get("status", "") if entry.get("status") in ("released", "preview", "planned") else "",

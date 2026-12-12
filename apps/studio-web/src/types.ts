@@ -339,7 +339,8 @@ export interface StudioCatalogPlugin {
   extends?: string[];
   /** Why an enabled plugin did not load at start. */
   loadError?: string;
-  /** Plugin page: long description by language, screenshots and videos (https only), logos for light/dark themes. */
+  /** Plugin page: long description by language, screenshots and videos (https only), logos for light/dark themes
+   *  (a data URL once a refresh has saved them, so the list draws them in its first frame). */
   description?: Record<string, string>; media?: StudioPluginMedia[]; logo?: string; logoDark?: string;
   credit?: string; license?: string; status?: 'released' | 'preview' | 'planned' | '';
   /** Build for this machine: platform label and release page. */
