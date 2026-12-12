@@ -1,10 +1,13 @@
 import * as React from 'react';
 import { invoke, nativeConnected, onNativeEvent } from './bridge';
-import { contributeMenuItem, contributeSlot, overrideMenuItem, type Disposable, type MenuItemContribution,
-  type MenuItemOverride, type SlotContribution } from './contributions';
+import { contributeMenuItem, contributeSlot, overrideMenuItem, overridePart, setOwnerLabel, type Disposable, type MenuItemContribution,
+  type MenuItemOverride, type PartOverride, type SlotContribution } from './contributions';
 import { createPluginRuntime, type PluginInfo, type PluginRuntime } from './pluginRuntime';
 import * as ui from './ui';
-import { openSandboxFrame, SandboxWindow } from './pluginSandbox';
+import { openSandboxFrame, SandboxSlot, SandboxWindow } from './pluginSandbox';
+import SpectraDockViewport from './panels/SpectraDockViewport';
+import AssetReferencePicker from './components/AssetReferencePicker';
+import { answerPluginOp, pluginOpOwner, registerPluginOp, runPluginOp, type PluginOpHandler } from './pluginOps';
 
 /**
  * Browser side of the trusted plugin runtime: loads module text from the native host, gives each plugin its
@@ -24,9 +27,26 @@ export interface StudioPluginApi {
     override(path: string, patch: MenuItemOverride): Disposable;
   };
   slots: { add<P>(slot: string, content: SlotContribution<P>): Disposable };
+  /** Built-in parts of Studio windows (studioSurfaces.ts): wrap, replace or hide them. */
+  parts: {
+    override<P>(part: string, override: PartOverride<P>): Disposable;
+    hide(part: string): Disposable;
+    wrap<P>(part: string, id: string, wrap: (props: P, inner: React.ReactNode) => React.ReactNode, order?: number): Disposable;
+    replace<P>(part: string, id: string, replace: (props: P, original: React.ReactNode) => React.ReactNode): Disposable;
+  };
   windows: { register(window: string, render: (props: PluginWindowProps) => React.ReactNode): Disposable };
+  /**
+   * Studio components that own shared page state, so a plugin must use these instead of bundling a copy:
+   * NativeViewport places a native GPU surface (Scene/character/effects preview) and follows dock drags and
+   * HTML overlays; AssetReferencePicker browses the project's assets.
+   */
+  components: { NativeViewport: typeof SpectraDockViewport; AssetReferencePicker: typeof AssetReferencePicker };
+  /** Handlers of the JS operations declared in plugin.json (contributes.ops): MCP and studio.op calls reach them. */
+  ops: { register(name: string, handler: PluginOpHandler): Disposable };
   /** The full Studio bridge (trusted plugins only). */
   invoke: typeof invoke;
+  /** True when a native Studio host answers the bridge (false in the browser mock). */
+  nativeConnected(): boolean;
   events: { on(listener: (event: string, payload: unknown) => void): Disposable };
   locale(): string;
   /** Per-plugin key/value storage in this user's Studio profile. */
@@ -51,8 +71,16 @@ export function usePluginWindowRender(plugin: string, window: string): WindowRen
 }
 
 const WINDOW_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+/** The bridge, except that studio.op of a running plugin's JS operation runs in this page. */
+const localInvoke = (async (method: string, params: unknown) => {
+  const p = params as { op?: unknown; params?: unknown } | undefined;
+  if (method === 'studio.op' && pluginOpOwner(p?.op) !== undefined)
+    return { op: String(p!.op), result: await runPluginOp(String(p!.op), p?.params), changed: false };
+  return invoke(method as never, params as never);
+}) as typeof invoke;
 function makeApi(plugin: PluginInfo, track: (d: Disposable | (() => void)) => void): StudioPluginApi {
   const owner = plugin.id;
+  setOwnerLabel(owner, (plugin.title || plugin.id) + ' ' + plugin.version);
   const keep = <T extends Disposable>(d: T): T => { track(d); return d; };
   const prefix = 'aiverse.plugin.' + owner + '.';
   const tag = '[' + owner + ']';
@@ -65,6 +93,14 @@ function makeApi(plugin: PluginInfo, track: (d: Disposable | (() => void)) => vo
       override: (path: string, patch: MenuItemOverride) => keep(overrideMenuItem(owner, path, patch)),
     }),
     slots: Object.freeze({ add: <P,>(slot: string, content: SlotContribution<P>) => keep(contributeSlot(owner, slot, content)) }),
+    parts: Object.freeze({
+      override: <P,>(part: string, override: PartOverride<P>) => keep(overridePart(owner, part, override)),
+      hide: (part: string) => keep(overridePart(owner, part, { id: 'hide.' + part, hidden: true })),
+      wrap: <P,>(part: string, id: string, wrap: (props: P, inner: React.ReactNode) => React.ReactNode, order?: number) =>
+        keep(overridePart(owner, part, { id, order, wrap: wrap as PartOverride<P>['wrap'] })),
+      replace: <P,>(part: string, id: string, replace: (props: P, original: React.ReactNode) => React.ReactNode) =>
+        keep(overridePart(owner, part, { id, replace: replace as PartOverride<P>['replace'] })),
+    }),
     windows: Object.freeze({
       register(window: string, render: WindowRender) {
         if (!WINDOW_ID.test(window)) throw new Error('Invalid window id: ' + window);
@@ -76,7 +112,10 @@ function makeApi(plugin: PluginInfo, track: (d: Disposable | (() => void)) => vo
         return keep({ dispose() { if (live && windowRenders.get(key) === render) { live = false; windowRenders.delete(key); windowsChanged(); } } });
       },
     }),
-    invoke,
+    components: Object.freeze({ NativeViewport: SpectraDockViewport, AssetReferencePicker }),
+    nativeConnected: () => nativeConnected(),
+    invoke: localInvoke,
+    ops: Object.freeze({ register: (name: string, handler: PluginOpHandler) => keep(registerPluginOp(owner, plugin.ops ?? [], name, handler)) }),
     events: Object.freeze({ on: (listener: (event: string, payload: unknown) => void) => { const off = onNativeEvent(listener); return keep({ dispose: () => { off(); } }); } }),
     locale: () => document.documentElement.lang || 'en',
     storage: Object.freeze({
@@ -114,19 +153,30 @@ async function loadModule(script: string) {
 function sandboxModule(script: string, plugin: PluginInfo) {
   let opened: ReturnType<typeof openSandboxFrame> | undefined;
   const sandboxPlugin = { id: plugin.id, version: plugin.version, title: plugin.title, permissions: plugin.permissions ?? [] };
+  const moduleScript = () => invoke('studio.pluginModule', { plugin: plugin.id }).then(m => m.script);
+  const onlyBackground = () => { throw new Error('Only activate(studio) may add menus, windows, slots and part changes.'); };
   return {
     async activate(studio: unknown) {
       const api = studio as StudioPluginApi;
-      const context = {
-        invoke: (method: string, params: unknown) => invoke(method as never, params as never) as Promise<unknown>,
-        menus: { add: (menu: string, item: never) => api.menus.add(menu, item), override: (path: string, patch: MenuItemOverride) => api.menus.override(path, patch) },
+      const locale = api.locale();
+      // What visible frames (windows, slots) may use: everything but adding contributions.
+      const frameContext = {
+        invoke: (method: string, params: unknown) => localInvoke(method as never, params as never) as Promise<unknown>,
+        menus: { add: onlyBackground, override: onlyBackground },
+        registerWindow: onlyBackground, addSlot: onlyBackground, hidePart: onlyBackground, registerOp: onlyBackground,
         storage: api.storage,
       };
-      opened = openSandboxFrame({ parent: document.body, hidden: true, script, locale: api.locale(), context: {
-        ...context, plugin: sandboxPlugin, mode: 'background',
+      opened = openSandboxFrame({ parent: document.body, hidden: true, script, locale, context: {
+        ...frameContext, plugin: sandboxPlugin, mode: 'background',
+        menus: { add: (menu: string, item: never) => api.menus.add(menu, item), override: (path: string, patch: MenuItemOverride) => api.menus.override(path, patch) },
         registerWindow: (window: string) => api.windows.register(window, () => React.createElement(SandboxWindow, {
-          plugin: sandboxPlugin, window, locale: api.locale(), context: { ...context, registerWindow: () => { throw new Error('Windows register from activate'); } },
-          script: () => invoke('studio.pluginModule', { plugin: plugin.id }).then(m => m.script) })),
+          plugin: sandboxPlugin, window, locale, context: frameContext, script: moduleScript })),
+        addSlot: (slot: string, content: { id: string; order: number; height: number }) => api.slots.add(slot, {
+          id: content.id, order: content.order,
+          render: (props: unknown) => React.createElement(SandboxSlot, { plugin: sandboxPlugin, slot, height: content.height, props,
+            locale, context: frameContext, script: moduleScript }) }),
+        hidePart: (part: string) => api.parts.hide(part),
+        registerOp: (name: string, run: (args: unknown) => Promise<unknown>) => api.ops.register(name, args => run(args)),
       } });
       await opened.ready;
     },
@@ -145,7 +195,7 @@ export function pluginRuntime(): PluginRuntime {
     style: setStyle,
     storage: window.localStorage,
     now: () => Date.now(),
-    log: (message, error) => console.warn('[plugins]', message, error ?? ''),
+    log: (message, error) => (error === undefined ? console.info('[plugins]', message) : console.warn('[plugins]', message, error)),
   });
   return runtime;
 }
@@ -156,9 +206,26 @@ export function startPluginRuntime() {
   if (!nativeConnected() || started) return;
   started = true;
   void pluginRuntime().sync();
+  // Tell the native host what activate(studio) did, so agents see a plugin that failed to start (studio_plugin_runtime).
+  let reported = '';
+  pluginRuntime().subscribe(() => {
+    const plugins = pluginRuntime().states();
+    const text = JSON.stringify(plugins);
+    if (text === reported) return;
+    reported = text;
+    void invoke('studio.pluginRuntimeReport', { plugins }).catch(e => console.warn('[plugins] runtime report failed', e));
+  });
   // Plugin Manager in another Studio window changed plugins: follow it here.
   window.addEventListener('storage', event => {
     if (event.key === 'aiverse.studio.pluginWindows.revision') void pluginRuntime().sync();
+  });
+  // An agent called a plugin's JS operation: the first page running that plugin answers it.
+  onNativeEvent((event, payload) => {
+    if (event !== 'plugin.op') return;
+    void answerPluginOp(payload, {
+      claim: ticket => invoke('studio.pluginOpClaim', { ticket }).then(r => r.granted),
+      reply: (ticket, outcome) => invoke('studio.pluginOpReply', { ticket, ...outcome }),
+    }).catch(e => console.warn('[plugins] operation reply failed', e));
   });
 }
 export function usePluginRuntime() {

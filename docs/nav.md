@@ -230,7 +230,24 @@ Paths on a sphere surface for any project, without the game map grid. `SphereNav
   path (never longer, never across a link), `sampleRoute` gives position and heading along the arcs.
 - GPU: A*, HPA* and flow fields run on `GpuCellSearch.h`'s kernels over the baked tables; `GpuSphereLines` does the arc
   line of sight in one dispatch (SPATIUM's shader `cubeSphereCellFromDir` / `geodesicCellFromDir` inline), and smoothing on the GPU gives the same route as the CPU.
-- Verify: `aiverse_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
+- **Levels of detail** (`SphereNavigationLod.h`): coarser levels of the same topology (cube face size N >> l,
+  geodesic frequency n >> l); a cell's parent is the coarser level's cellFromDir of its centre, so levels nest. A coarse
+  cell is open when any of its fine cells is open (cost = rounded mean scaled by open share). `findPathLod` picks a
+  level by distance, finds a coarse route, widens it by `margin` rings into a corridor and runs fine A* inside it,
+  falling back to the full fine A* when the corridor fails, so reachability always equals plain A*. Measured on
+  cube(96) / geodesic(80): about 0.5 ms per query against 1.6 / 2.2 ms for A*, cost within 1% of optimal.
+  `flowFieldInCorridor` limits flow fields to the corridor.
+- **Incremental HPA\***: `setCellCost` / `setLinkEnabled` mark only the affected clusters; the next query refreshes
+  their entrances and inner costs (0.6 ms after one blocked cell against 80-130 ms for a full rebuild); the result
+  equals a full rebuild.
+- **Smooth routes** (`SphereRoute.h`): `smoothRouteTurns(nav, route, {radius})` replaces corners with circular-arc
+  fillets on the sphere, each checked against the cells (smaller radius or the sharp corner when blocked; never next to a
+  link). `sampleSmoothRoute(route, s)` gives position and unit heading; `followSphereRoute` gives an agent progress,
+  lookahead target, desired heading, speed and replan / arrived / link flags (the `Steering.h` conventions).
+  GPU-TWIN: exempt for `followSphereRoute` (per-agent control logic); sampling and clearance walks have twins.
+- GPU: `GpuSphereNavigationLod.h` (coarse costs, corridor rings, corridor step tables; searches on `GpuCellSearch`),
+  `GpuSphereRoute.h` (route samples, fillet clearance walks with SPATIUM's shader cellFromDir inline).
+- Verify: `aiverse_nav_sphere_lod_tests`, `aiverse_nav_sphere_route_tests`, `aiverse_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
   smoothing), GPU parity in `aiverse_nav_gpu_*`.
 
 ## Path requests: scheduler and cache
@@ -269,6 +286,12 @@ composite, HPA*, planets run whole there) and continues its plain A* stage with 
 batch: `pathStepTable(job)` bakes the grid's steps for a begun job, `GpuCellSearch` runs the A* stages, and
 `finishPathCells` pulls the string (`tests/render/nav_gpu_cells_fixture.h`). Verify: `aiverse_tests
 map_path_requests`.
+
+Unit paths of a game (rules `movement.pathRequests: "async"`, docs/game-format.md) use the same queue for the
+simulation: waiting requests are kept on the units (`Mobile::pathWait`, submit tick, priority), and each tick a fresh
+`PathRequestQueue` built from them in request order runs `movement.pathBudget` whole `findPath` searches
+(`GameCore::servePathWaits`). Nothing of the queue lives outside ECS, so saves, replays and checksums stay exact; the
+default `"sync"` runs the searches when asked, bit for bit as before. Verify: `aiverse_tests async_unit_paths`.
 
 ## Navigation mesh (`NavMesh.h`)
 

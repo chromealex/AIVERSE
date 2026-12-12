@@ -6,7 +6,7 @@ import { menuShortcut, shortcutKey } from './keyboard';
 import { ChevronDown, Search, Settings2 } from 'lucide-react';
 import { invoke, nativeConnected, nativeWindowAction, nativeWindowResize, onNativeEvent } from './bridge';
 import {
-  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
+  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, availableStudioPanels, gatedPanels, setPanelAvailable, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
 } from './nestedDock';
 import {
   WORKSPACES, WORKSPACE_INFO, readActiveWorkspace, readWorkspaceDock, saveActiveWorkspace,
@@ -141,9 +141,20 @@ export default function App() {
   }),[dock,floating,snapshot?.graphDocument?.epoch]);
   const [scriptLocation,setScriptLocation] = useState<{project:string; path:string; line:number} | null>(null);
   const [connected] = useState(nativeConnected);
+  // Panels whose operations depend on a build option appear once the host reports those operations.
+  const [panelGate,setPanelGate] = useState(0);
+  const projectPath = snapshot?.project.path ?? '';
+  useEffect(() => {
+    if (!connected) return;
+    let live = true;
+    void Promise.all(gatedPanels().map(panel => invoke('studio.ops', { panel })
+      .then(r => setPanelAvailable(panel, (r.ops ?? []).length > 0)).catch(() => setPanelAvailable(panel, false))))
+      .then(() => { if (live) setPanelGate(n => n + 1); });
+    return () => { live = false; };
+  }, [connected, projectPath]);
   useEffect(() => {
     if (!connected || FLOAT) return;
-    const windows=STUDIO_PANELS.map(id=>{
+    const windows=availableStudioPanels().map(id=>{
       const group=WORKSPACES.find(key=>{
         const {left,center,right,bottom}=WORKSPACE_INFO[key];
         return [...left,...center,...right,...bottom].includes(id);
@@ -151,7 +162,7 @@ export default function App() {
       return {id,title:STUDIO_PANEL_TITLES[id],group,open:!!(panelStack(dock,id)||floatOwner(floating,id))};
     });
     void invoke('studio.panelInventory',{windows}).catch(console.warn);
-  },[connected,dock,floating]);
+  },[connected,dock,floating,panelGate]);
   const panelIds = useMemo(() => treePanels(dock), [dock]);
   const watchPlay = !FLOAT || panelIds.some(id => ['hierarchy','inspector','scripts','console'].includes(id));
   const [game,setGame] = useStudioGameState(connected && !!snapshot?.project.path && watchPlay,
@@ -680,7 +691,7 @@ export default function App() {
     for (const id of WORKSPACES) out.push({ id: 'ws:' + id, kind: 'workspace', title: WORKSPACE_INFO[id].title + ' workspace',
       hint: WORKSPACE_INFO[id].purpose, shortcut: menuShortcut(WORKSPACE_INFO[id].key), run: () => switchWorkspace(id) });
     // Same order as the Window menu (by title): an empty palette query keeps entry order for ties.
-    for (const panel of [...STUDIO_PANELS, ...pluginPanels()].sort((x, y) => STUDIO_PANEL_TITLES[x].localeCompare(STUDIO_PANEL_TITLES[y]))) out.push({ id: 'panel:' + panel, kind: 'window', title: STUDIO_PANEL_TITLES[panel],
+    for (const panel of [...availableStudioPanels(), ...pluginPanels()].sort((x, y) => STUDIO_PANEL_TITLES[x].localeCompare(STUDIO_PANEL_TITLES[y]))) out.push({ id: 'panel:' + panel, kind: 'window', title: STUDIO_PANEL_TITLES[panel],
       hint: floatOwner(floating, panel) ? 'Floating window · focus' : panelStack(dock, panel) ? 'Open · focus' : 'Open in ' + WORKSPACE_INFO[workspace].title, run: () => showPanel(panel) });
     if (connected) for (const stack of dockStacks(dock)) if (stack.active) {
       const panel = stack.active;
@@ -697,7 +708,7 @@ export default function App() {
     return out;
     // menus are rebuilt each render from the same state listed here
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, paletteAssets, dock, floating, workspace, busy, connected, switchWorkspace, locale, pluginWindows, contributions]);
+  }, [snapshot, paletteAssets, dock, floating, workspace, busy, connected, switchWorkspace, locale, pluginWindows, contributions, panelGate]);
 
   const [projectMenuStatus,setProjectMenuStatus]=useState('');
   const projectMenu=useLuaMenu(setSnapshot,showPanel,setProjectMenuStatus,setError);

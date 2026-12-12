@@ -12,6 +12,13 @@ Current feature branch: `feature/vivid-digital-humans`. Other agents edit models
 - No authoritative ECS gameplay mutations, no Unreal runtime dependency, no bundled third-party human scans or MetaHuman assets.
 - Later render mapping must preserve existing AnimationGraph/Model semantics and respect `kMaxMorphTargets=8` until a separately approved extended deformer lands.
 
+## Layers (2026-12-12)
+- Four layers, core < asset < runtime < authoring (docs/vivid.md § Layers and the Human Creator facade). Assign every
+  new file in `tools/layers/subsystems.json`; `python3 tools/layers/check_layers.py` must pass. Core includes nothing
+  outside this folder; a lower layer never includes a higher one.
+- Studio reaches authoring only through the Human Creator facade (`apps/studio-native/StudioHumanCreator.cpp`,
+  `apps/studio-web/src/humanCreatorApi.ts`). Add new `studio.human*` methods there, not in StudioSession.
+
 ## Every-stage protocol
 1. Implement one bounded stage and commit changes. Keep public API and compatibility documented.
 2. Run scoped tests when a build host is available; only describe tests actually run.

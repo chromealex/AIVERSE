@@ -113,7 +113,7 @@ add_dependencies(aiverse_studio aiverse_studio_web_assets)
 
 # Studio session contract (the same test macOS runs after every Studio build).
 if(AIVERSE_BUILD_TESTS)
-    add_executable(aiverse_studio_session_tests tests/StudioSessionTests.cpp StudioSession.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    add_executable(aiverse_studio_session_tests tests/StudioSessionTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(aiverse_studio_session_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio_session_tests PRIVATE aiverse_lua aiverse_editor_core SQLite::SQLite3 aiverse_vivid_human aiverse_modeling aiverse_models aiverse_zstd_dec)
     if(MSVC)

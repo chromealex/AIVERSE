@@ -34,6 +34,11 @@ after the title, the page names the author, and search matches it. The confirmat
 a verified author or says the author is not verified. Verification does not change trust tiers: full access still
 needs the AIVERSE-PACKAGES catalog (or Dev mode, P5) and the user's confirmation.
 
+Since P6 an author can publish Ed25519 keys in `verified-authors.json`; then only a valid build signature by one of
+those keys makes the plugin verified, wherever it is hosted, and the hosting rule above applies only to authors
+without keys. Once keys are listed, full-access installs also need that author signature (P6b); signatures live
+next to each plugin in the catalog repository. See [plugin-extensions.md](plugin-extensions.md#signed-builds-and-verified-authors-p6-p6b).
+
 ## Removal, disabling and progress details
 
 Remove is disabled while an installed plugin requires this one, and Disable while an enabled one does; the page

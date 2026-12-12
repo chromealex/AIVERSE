@@ -3,7 +3,8 @@
 // symmetry is on. Each stroke is one native face landmark (studio.humanSculpt*).
 import { useEffect, useState } from 'react';
 import { Minus, MousePointerClick, Plus, RotateCcw, Undo2 } from 'lucide-react';
-import { invoke, onNativeEvent } from '../bridge';
+import { onNativeEvent } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import type { HumanFaceShape, HumanSculptState } from '../types';
 import { StudioButton } from '../ui';
 import { sculptZone } from './humanCreatorSchema';
@@ -17,17 +18,17 @@ export default function HumanSculptControls({ face, ready, onChanged, prepare }:
   const [miss, setMiss] = useState(false);
   const call = async (params: { enabled?: boolean; radius?: number; strength?: number; mode?: 'push' | 'pull'; symmetry?: boolean }) => {
     setError('');
-    try { if (params.enabled && prepare) await prepare(); const r = await invoke('studio.humanSculpt', params); setBrush({ armed: r.armed, radius: r.radius, strength: r.strength, mode: r.mode, symmetry: r.symmetry }); }
+    try { if (params.enabled && prepare) await prepare(); const r = await invokeHuman('studio.humanSculpt', params); setBrush({ armed: r.armed, radius: r.radius, strength: r.strength, mode: r.mode, symmetry: r.symmetry }); }
     catch (e) { setError(String(e).replace(/^Error: /, '')); }
   };
-  const undo = (all: boolean) => void invoke('studio.humanSculptUndo', all ? { all: true } : {}).then(() => onChanged()).catch(e => setError(String(e)));
+  const undo = (all: boolean) => void invokeHuman('studio.humanSculptUndo', all ? { all: true } : {}).then(() => onChanged()).catch(e => setError(String(e)));
   useEffect(() => onNativeEvent((event, payload) => {
     if (event !== 'human.sculpt') return;
     const p = (payload ?? {}) as { hit?: boolean; error?: string };
     setError(p.error ?? ''); setMiss(!p.hit && !p.error);
     if (p.hit && !p.error) onChanged();
   }), [onChanged]);
-  useEffect(() => () => { void invoke('studio.humanSculpt', { enabled: false }).catch(() => {}); }, []);
+  useEffect(() => () => { void invokeHuman('studio.humanSculpt', { enabled: false }).catch(() => {}); }, []);
   // The Scene viewport paints drag strokes and the brush circle from this.
   useEffect(() => setSculptBrush({ armed: brush.armed, radius: brush.radius }), [brush.armed, brush.radius]);
   useEffect(() => () => setSculptBrush({ armed: false, radius: .12 }), []);

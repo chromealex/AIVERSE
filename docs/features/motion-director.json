@@ -166,11 +166,17 @@
       "motion_undo",
       "motion_validate"
     ],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "motion_director"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.ops"
+    ]
   },
   "test_reports": [
     "docs/evidence/motion-director-g3-on-linux.json",
-    "docs/evidence/motion-director-g3-flag-off-linux.json"
+    "docs/evidence/motion-director-g3-flag-off-linux.json",
+    "docs/evidence/motion-director-g4-web-linux.json"
   ]
 }

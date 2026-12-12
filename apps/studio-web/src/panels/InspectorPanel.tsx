@@ -18,6 +18,7 @@ import type { StudioPanelContext } from './StudioPanelRenderer';
 import EvolveGroupNumeric from '../components/EvolveGroupNumeric';
 import './InspectorPanel.css';
 import { useLuaMenu } from './useLuaMenu';
+import { ExtensionSlot, StudioPart } from '../components/ExtensionSlot';
 
 const ICONS: Record<string, typeof Box> = {
   Transform: Move3d, MeshRenderer: Box, Light: Lightbulb, Unit: User,
@@ -284,6 +285,7 @@ export default function InspectorPanel({ inspector: primary, selected, busy, ins
         {lock}
       </div>
       <div className="insp__meta"><span>{inspector.kind}</span><code title="Document entity ID">{inspector.id}</code></div>
+      <ExtensionSlot slot="inspector.header" props={{entityId: inspector.id, kind: inspector.kind, name: inspector.name, components: inspector.components.map(c => c.id)}}/>
       {!inspectorPinned && snapshot?.canScaleEvolveRegions && snapshot.graphDocument && snapshot.selectedIds &&
         <EvolveGroupNumeric key={JSON.stringify([snapshot.graphDocument.epoch,snapshot.selectedIds])}
           ids={snapshot.selectedIds} scope={snapshot.graphDocument} onError={reportError}
@@ -302,14 +304,16 @@ export default function InspectorPanel({ inspector: primary, selected, busy, ins
             ids, scope: snapshot.graphDocument!, linked: !snapshot.selectedRoad
           }))}>{snapshot.selectedRoad ? 'Remove movement road' : 'Connect with movement road'}</StudioButton>}
       {inspector.components.filter(c=>c.id==='EvolveRegion').map(component=><EcologyPresetEditor key="evolve-preset" busy={busy} apply={values=>setMany(component,values)}/>)}
-      {inspector.components.map(component => <ComponentCard key={inspector.id + ':' + component.id}
+      {inspector.components.map(component => <StudioPart key={inspector.id + ':' + component.id} part="inspector.component"
+        props={{entityId: inspector.id, component: component.id, title: component.title}}><ComponentCard
         component={component} entityId={inspector.id} busy={busy}
         collapsed={!!collapsed[component.id]}
         onToggle={() => setCollapsed(current => ({ ...current, [component.id]: !current[component.id] }))}
         onChange={(key, value) => change(component, key, value)}
-        onMenu={(x, y) => setMenu({ x, y, component })} onCreateMaterial={createMaterial}/>)}
+        onMenu={(x, y) => setMenu({ x, y, component })} onCreateMaterial={createMaterial}/></StudioPart>)}
+      <ExtensionSlot slot="inspector.sections" props={{entityId: inspector.id, kind: inspector.kind, name: inspector.name, components: inspector.components.map(c => c.id)}}/>
       {multi ? <p className="insp-comp__hint insp-multi-hint">Editing {ids!.length} objects · values that differ show “—”.</p>
-        : <AddComponent entityId={inspector.id} busy={busy} onPick={addComponent}/>}
+        : <StudioPart part="inspector.addComponent" props={{entityId: inspector.id}}><AddComponent entityId={inspector.id} busy={busy} onPick={addComponent}/></StudioPart>}
     </div>}
     {menu && <StudioContextMenu x={menu.x} y={menu.y} label={menu.component.title} items={menuItems(menu.component)} onClose={() => setMenu(null)}/>}
   </div>;

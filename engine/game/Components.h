@@ -288,6 +288,14 @@ struct Mobile {
     uint16_t flowNear = 0;       // ticks spent near the settled crowd without settling (lets it settle farther out)
     int32_t flowArrived = -1;    // goal cell this unit arrived at (stopped there): followers of the same goal that
                                  // touch it arrive too ("arrival contagion"), so a crowd settles instead of jamming
+    // asynchronous paths (rules movement.pathRequests "async"): a search waiting in the path scheduler. pathWait is
+    // the request's sequence number (0: none); the search runs from the unit's position to goal when its turn comes.
+    uint32_t pathWait = 0;
+    uint32_t pathWaitTick = 0;   // submit tick (aging)
+    int32_t pathWaitNodes = 40000;
+    int8_t pathWaitPriority = 0; // orders 1, re-paths 0
+    uint8_t pathWaitSoft = 0;    // around allies (soft cells)
+    uint8_t pathWaitClear = 0;   // clearance of the search
 };
 
 struct Orders { std::vector<Order> queue; };

@@ -114,8 +114,10 @@ export function deactivate() {}
 `studio` (apiVersion 1, `apps/studio-web/src/pluginHost.ts`): `plugin` {id, version, title}; `React` and `ui` (Studio's
 own React and UI library; plugins must not bundle React); `menus.add/override` and `slots.add` (the P0 registry with
 the plugin as owner); `windows.register(window, render)` for the windows in `contributes.windows`; `invoke` (the full
-bridge); `events.on`; `locale()`; `storage` (per-plugin keys); `onStop(disposable)`; `log`. Everything it adds is
-removed when it stops (`disposeOwner`), and its `entry.style` is injected while it runs.
+bridge); `nativeConnected()`; `events.on`; `locale()`; `storage` (per-plugin keys); `onStop(disposable)`; `log`;
+`components` (Studio components that own shared page state, so a plugin uses them instead of bundling a copy:
+`NativeViewport`, the native GPU surface host that follows dock drags and HTML overlays, and `AssetReferencePicker`).
+Everything it adds is removed when it stops (`disposeOwner`), and its `entry.style` is injected while it runs.
 
 Native side (`StudioPlugin.cpp`): `studioPluginRuntime()` lists enabled trusted UI plugins with `ready`/`reason`, and
 `studioPluginModule(id)` returns the verified script and style. Both read the plugin folder on every call, so install,
@@ -156,8 +158,11 @@ export async function mount(window, element, studio) {  // one visible frame per
 }
 ```
 
-Frame API (promises): `plugin`, `locale()`, `invoke(method, params)`, `menus.add/override` and `windows.register`
-(background frame only), `storage.get/set/remove`, `log`. Menu items keep only plain fields; their `run` executes in
+Frame API (promises): `plugin`, `locale()`, `theme()` and `onTheme(listener)` (`'dark'` or `'light'`, following
+Studio), `invoke(method, params)`, `menus.add/override` and `windows.register` (background frame only),
+`storage.get/set/remove`, `log`. The frame document gets `data-theme` and CSS variables `--aiverse-text`,
+`--aiverse-muted`, `--aiverse-accent`, `--aiverse-surface`, `--aiverse-border`; its background stays transparent
+(the frame's `color-scheme` follows Studio, otherwise WebKit paints it white). Menu items keep only plain fields; their `run` executes in
 the frame. Permissions (`apps/studio-web/src/pluginPermissions.ts`, mirrored in the manager's install check):
 
 | Permission | Allows |
@@ -173,3 +178,137 @@ a restart.
 
 Tests: `npm run test:dock` (`tests/pluginSandbox.test.mjs`: permission table, RPC checks, plain menu fields, handles,
 window-frame limits), loader test (sandboxed runtime entries, accepted permissions), manager test (unknown permissions).
+
+## Slots and parts in built-in windows (P4)
+
+Built-in windows now have named places that plugins extend. The catalogue is `apps/studio-web/src/studioSurfaces.ts`;
+its ids and props are plugin API (renaming one is a breaking change), and a test checks that each one is placed.
+Props are plain data, so trusted and sandboxed plugins see the same values.
+
+| Slot | Where | Props | Sandboxed frame |
+| --- | --- | --- | --- |
+| `inspector.header` | under the entity name | `{entityId, kind, name, components}` | yes |
+| `inspector.sections` | after the component cards | same | yes |
+| `hierarchy.toolbar` | after Create entity | `{projectPath, selectedIds}` | no |
+| `hierarchy.row` | each row, before the flags | `{entityId, name, kind}` | no |
+| `assets.toolbar` | before Reload | `{projectPath, folder}` | no |
+| `scene.toolbar` | after Scene actions | `{projectPath, selectedId}` | no |
+| `statusbar.left` / `statusbar.right` | status bar | `{projectPath, selectedId, playing}` | yes |
+
+Parts are built-in content a plugin may wrap, replace or hide (`overridePart` in `contributions.ts`, rendered by
+`<StudioPart>` in `components/ExtensionSlot.tsx`): `window.<kind>` (any whole built-in window, props `{panel,
+projectPath}`), `inspector.component` (`{entityId, component, title}`), `inspector.addComponent`, `hierarchy.toolbar`,
+`statusbar`. Rules: one override sets exactly one of `hidden`, `replace`, `wrap`; any `hidden` hides the part; the last
+registered `replace` wins and receives the original content; wraps compose with lower `order` inside. Each replace
+and wrap runs inside an error boundary that falls back to the content it changed. `window.plugin_manager` is
+protected so the user can always reach Plugin Manager.
+
+```js
+export function activate(studio) {              // trusted
+  const h = studio.React.createElement;
+  studio.slots.add('inspector.sections', { id: 'notes', render: p => h(studio.ui.StudioSection, { title: 'Notes' }, p.name) });
+  studio.parts.wrap('inspector.component', 'badge', (p, inner) => h('div', { 'data-component': p.component }, inner));
+  studio.parts.replace('window.console', 'console', (p, original) => h('div', null, 'My console', original));
+  studio.parts.hide('inspector.addComponent');
+}
+```
+
+Sandboxed plugins (from `activate` only): `studio.slots.add(slot, {id, order, height})` in slots marked "yes" above
+(height 16–480 px, default 32) and `studio.parts.hide(part)`. Each slot place opens one frame that calls the module's
+`mountSlot(slot, element, studio, props)`; new props arrive through `studio.slot.onProps(listener)`. A slot frame has
+the same invoke permissions as the plugin and cannot add contributions. Sandboxed plugins cannot wrap or replace
+parts (that needs Studio's React).
+
+Marker: a dock tab shows a puzzle mark when its window is a plugin window or a built-in window a plugin replaced or
+wrapped (`window.<panel>`); its tooltip names the plugin and version. Plugin Manager's Windows card lists the
+built-in windows a running plugin replaces or extends. Activation is logged to the console as
+`[plugins] Plugin <title> <version> active`.
+
+Tests: `npm run test:dock` (`tests/contributions.test.mjs`: part plan order, replace/hide rules, protected and unknown
+parts, every catalogued id placed, part changes by owner and owner labels; `tests/pluginSandbox.test.mjs`: slot RPC limits, height bounds, part hide, slot
+frames add nothing, plain props).
+
+## Signed builds and verified authors (P6, P6b)
+
+Studio checks Ed25519 signatures with `tools/pkg/aiverse_signing.py` (pure Python, RFC 8032; ships with Studio next
+to `aiverse_pkg.py`). Public keys live in `tools/studio-plugins/verified-authors.json` (schema 3), which ships with
+Studio and cannot be extended by a catalog:
+
+```json
+{"schema": 3, "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": ["<base64 public key>"]}]}
+```
+
+- A build's `signature` signs `aiverse-build-1\n<id>\n<version>\n<target>\n<sha256>\n<size>`. The digest covers the
+  archive, so the plugin.json inside it (trust, permissions, code digests) is signed as well.
+- Verified author: for an author with keys, a valid signature by one of them, wherever the build is hosted. For an
+  author without keys the earlier rule stays (the build downloads from the author's GitHub or the catalog repository).
+- Full access: once any author key is listed, a package that needs full access (trusted or native) installs only when
+  this machine's build is signed by its verified author. Sandboxed plugins need no signature. Without keys (the
+  shipped state) nothing is enforced; the switch is adding public keys to `verified-authors.json`.
+- Consent: the catalog entry must list every permission the archive asks for; otherwise the install is refused.
+- Status reports `signing` (keys listed) and per plugin `signed`; the plugin page and the full-access consent show it.
+
+P6b (2026-12-12, user's decision) replaced the whole-index signature (`index.json.sig`, catalog keys): the catalog
+index is generated by CI, which broke a signature over its bytes. Signatures now live in the catalog repository next
+to each plugin and survive any regeneration. What a per-build signature cannot detect: a catalog that hides a plugin
+or a newer version. Studio already refuses downgrades, so a replayed older signed build is never installed over a
+newer one.
+
+Publisher (`tools/studio-plugins/sign.py`):
+
+```sh
+python3 tools/studio-plugins/sign.py keygen KEY_FILE          # once; prints the public key; never commit the file
+python3 tools/studio-plugins/sign.py builds INDEX AUTHOR --into CATALOG_DIR --key KEY_FILE
+# writes CATALOG_DIR/<id>/signatures.json for every build of AUTHOR's plugins listed in INDEX; commit those files
+python3 tools/studio-plugins/sign.py apply INDEX CATALOG_DIR  # catalog CI, right after generating INDEX
+```
+
+`apply` copies a signature only while version, target, sha256 and size still match, so a rebuilt archive needs a new
+signature. Without `--into`, `builds` writes signatures straight into INDEX. In CI the private key may come from the
+`AIVERSE_SIGNING_KEY` secret. `AIVERSE_STUDIO_TRUST_FILE` (absolute path) replaces the shipped trust file for hosts
+and tests.
+
+Tests: `tools/pkg/test_aiverse_signing.py` (RFC 8032 vectors), `tests/studio_plugin_manager.py` (no keys: nothing
+enforced; unsigned and foreign-key builds refused for full access; per-plugin signatures survive index regeneration;
+stale signatures not applied; hidden permissions refused; key file permissions).
+
+## JS operations of UI plugins (P5a)
+
+A UI plugin (trusted or sandboxed) may declare operations it implements in JS; agents call them as MCP tools while
+the plugin runs in Studio.
+
+```json
+"contributes": {"ops": [{"name": "simulation_sdk_run", "description": "Run a simulation", "schema": {"type": "object"}}]}
+```
+
+Names are lower-case, at most 64 characters and start with the plugin id with `-` as `_` plus `_` (the rule native
+plugin operations already follow); at most 32 per plugin; `schema` defaults to `{"type":"object"}`. The manager and
+the native loader refuse anything else (the plugin shows "Invalid plugin operation").
+
+```js
+export function activate(studio) {           // trusted; a sandboxed activate uses the same call
+  studio.ops.register('simulation_sdk_run', async args => ({ steps: args.steps ?? 1 }));
+}
+```
+
+- Every Workspace (Studio, aiversemcp) registers the declared names at start as `studioLinkOnly` tools, so they are
+  in `tools/list`; outside a linked Studio a call returns "runs in the <plugin> plugin inside Studio".
+- Through the Studio agent link (`StudioSession::pollAgentLink`) a call becomes a ticket (`StudioPluginOpCalls.h`,
+  at most 16 pending, 60 s deadline). The host sends `plugin.op` {ticket, plugin, op, args} to every Studio page;
+  a page whose runtime has that plugin's handler claims it (`studio.pluginOpClaim`, first claim wins), runs it
+  (55 s limit, `pluginOps.ts`) and answers with `studio.pluginOpReply` {ticket, result | error}. Results must be JSON.
+- `studio.op` for such a name from a Studio page (another plugin, or the plugin itself) runs locally without the
+  native round trip. Sandboxed handlers run in the plugin's background frame, and their own `invoke` calls keep the
+  plugin's permissions; registering is allowed only from `activate`.
+- A plugin installed or enabled after Studio or aiversemcp started becomes callable at once through Studio, but appears
+  in `tools/list` after a restart of the MCP server. aiversemcp lists the ops of the plugins in its own plugin folder:
+  it must see the same `AIVERSE_STUDIO_PLUGIN_HOME` as Studio (both default to the same per-user folder).
+- `studio_plugin_runtime` (MCP) lists the runtime view: ready/reason (the package can load), trust, accepted
+  permissions and declared ops. Through the Studio agent link each plugin also has `page` {state: running, failed,
+  skipped or off, error}: what `activate(studio)` did in the Studio page, which reports it with
+  `studio.pluginRuntimeReport` after every change (kept only for the same version).
+
+Tests: loader test (declared ops in the runtime, prefix rule, lookup by name), `tests/studio_plugins/op_calls_test.cpp`
+(CTest `studio_plugin_op_calls`: tickets, single claim, replies, expiry, dropped clients), `tests/pluginOps.test.mjs`
+(declared names, timeout, claim/answer flow), `tests/pluginSandbox.test.mjs` (frame-run operations), manager test
+(invalid declarations).

@@ -1,7 +1,7 @@
 // Pose & expression test for the Character Creator: every click applies at
 // once, so a sculpted or blended face can be checked in motion.
 import { useEffect, useState } from 'react';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import AssetReferencePicker from '../components/AssetReferencePicker';
 import { StudioButton, StudioInput } from '../ui';
 import type { HumanPreviewAnimationSettings } from '../types';
@@ -19,25 +19,25 @@ export default function HumanPreviewAnimationControls() {
   const [draft, setDraft] = useState(defaults), [ready, setReady] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void invoke('studio.humanPreviewAnimation', {}).then(s => { if (live) { setDraft({ ...defaults, ...s }); setReady(true); } })
+    void invokeHuman('studio.humanPreviewAnimation', {}).then(s => { if (live) { setDraft({ ...defaults, ...s }); setReady(true); } })
       .catch(e => { if (live) setError(String(e)); });
     return () => { live = false; };
   }, []);
   const apply = async (settings: HumanPreviewAnimationSettings) => {
     setDraft(settings); setBusy(true); setError('');
-    try { setDraft({ ...defaults, ...await invoke('studio.humanPreviewAnimation', { settings }) }); }
+    try { setDraft({ ...defaults, ...await invokeHuman('studio.humanPreviewAnimation', { settings }) }); }
     catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
   const [clips, setClips] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    const load = () => void invoke('studio.humanAppearanceInfo', {}).then(i => { if (live) setClips(i.preview.clips ?? []); }).catch(() => {});
+    const load = () => void invokeHuman('studio.humanAppearanceInfo', {}).then(i => { if (live) setClips(i.preview.clips ?? []); }).catch(() => {});
     load(); const timer = setInterval(load, 3000);
     return () => { live = false; clearInterval(timer); };
   }, []);
   const [external, setExternal] = useState<{ name: string; file: string }[]>([]);
   const [file, setFile] = useState(''), [clipName, setClipName] = useState(''), [clipError, setClipError] = useState('');
-  useEffect(() => { void invoke('studio.humanClipList', {}).then(r => setExternal(r.external)).catch(() => {}); }, []);
+  useEffect(() => { void invokeHuman('studio.humanClipList', {}).then(r => setExternal(r.external)).catch(() => {}); }, []);
   const clipCall = (p: Promise<{ external: { name: string; file: string }[] }>) => { setClipError('');
     void p.then(r => { setExternal(r.external); setFile(''); setClipName(''); }).catch(e => setClipError(String(e).replace(/^Error: /, ''))); };
   const off = busy || !ready;
@@ -57,10 +57,10 @@ export default function HumanPreviewAnimationControls() {
       <details className="hc-item__more"><summary>Добавить анимацию из файла ({external.length})</summary>
         {clipError && <HcNote tone="error">{clipError}</HcNote>}
         {external.map(x => <div key={x.name} className="hc-row"><span className="hc-hint">{x.name} · {x.file}</span>
-          <button type="button" className="hc-reset" title="Убрать" onClick={() => clipCall(invoke('studio.humanClipRemove', { name: x.name }))}>✕</button></div>)}
+          <button type="button" className="hc-reset" title="Убрать" onClick={() => clipCall(invokeHuman('studio.humanClipRemove', { name: x.name }))}>✕</button></div>)}
         <AssetReferencePicker value={file} kinds={['model']} label="Файл с анимацией (glb / gltf / fbx)" onChange={v => setFile(v)}/>
         <div className="hc-row"><StudioInput aria-label="Имя клипа" placeholder="Имя клипа" value={clipName} onChange={e => setClipName(e.target.value)}/>
-          <StudioButton disabled={!file || !clipName.trim()} onClick={() => clipCall(invoke('studio.humanClipAdd', { file: file.replace(/^content\//, ''), name: clipName.trim() }))}>Добавить</StudioButton></div>
+          <StudioButton disabled={!file || !clipName.trim()} onClick={() => clipCall(invokeHuman('studio.humanClipAdd', { file: file.replace(/^content\//, ''), name: clipName.trim() }))}>Добавить</StudioButton></div>
         <p className="hc-hint">Кости анимации должны называться как у персонажа (тот же скелет: Mixamo, UE и т.п.). Клип записывается в {'<модель>'}.clips.json, модель перезагружается.</p>
       </details>
     </HcCard>

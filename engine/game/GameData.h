@@ -559,6 +559,12 @@ struct MovementRules { bool rvo = true; bool separation = true; int neighbors = 
                        Fixed hybridMazeRatio = Fixed::fromRatio(15, 100);   // movement.hybrid.mazeRatio
                        bool airOverRock = true;           // false: fliers are confined to open cells (ground / water) - no flying over undug rock / '#'
                        int planetHpaCells = 256 * 256;    // planets: HPA* on bodies with >= this many cells (0 = all)
+                       // movement.pathRequests "async": unit path searches go through the NAV path request scheduler
+                       // (PathRequestQueue: priority with aging, pathBudget searches per tick); a unit waits (moving, no
+                       // path) until its search runs. Default "sync": searches run when asked, bit for bit as before.
+                       bool asyncPaths = false;
+                       int pathBudget = 8;                // movement.pathBudget: searches per tick (async)
+                       int pathAging = 30;                // movement.pathAging: +1 priority per this many waited ticks (0: none)
                        Fixed magicBox{}; };               // movement.magicBox: a group within this radius of its centre keeps its shape on a move; 0 = off
 
 // Lanes: generated spline paths between garrison buildings.

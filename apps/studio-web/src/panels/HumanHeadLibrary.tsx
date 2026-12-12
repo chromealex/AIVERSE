@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import { StudioButton, StudioSelect } from '../ui';
 import { HcCard, HcSlider } from './HumanCreatorUi';
 import { headFamilies, headStyles, headRecipe, refreshPortraitLook, irisDefaults, browCoverage, browPigment, type Family, type Style } from './headLibrary';
@@ -48,8 +49,8 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
   const options = Object.entries(headFamilies[family]).map(([id, name]) => <option key={id} value={id}>{name}</option>);
   const applyDetail = () => void h.run(async () => {
     const look = refreshPortraitLook(h.draft, recipe.look);
-    const current = await invoke('studio.humanAppearanceInfo', {});
-    const result = await invoke('studio.humanAppearanceApply', {
+    const current = await invokeHuman('studio.humanAppearanceInfo', {});
+    const result = await invokeHuman('studio.humanAppearanceApply', {
       guid, revision: current.preview.revision, look, face: h.face,
     });
     h.editPreset({ look, face: h.face });
@@ -72,7 +73,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
       Math.abs(values['brows.melanin'] - browPigment(prior)) < 1e-6)
       values['brows.melanin'] = browPigment(first);
     const look = compatible ? { ...recipe.look, values } : recipe.look;
-    const current = await invoke('studio.humanAppearanceInfo', {});
+    const current = await invokeHuman('studio.humanAppearanceInfo', {});
     // Native serialization can reorder keys and rounds controls to float32.
     const same = (a: unknown, b: unknown): boolean => {
       if (typeof a === 'number' && typeof b === 'number') return Math.fround(a) === Math.fround(b);
@@ -84,7 +85,7 @@ export default function HumanHeadLibrary({ h, onShow }: { h: HumanLookState; onS
     const ready = current.preview.runtimeReady && !current.preview.compare && guid === current.preview.guid &&
       same({ ...current.look, values: { ...defaults, ...current.look.values } },
         { ...look, values: { ...defaults, ...look.values } }) && same(current.face, face);
-    const result = ready ? current : await invoke('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face });
+    const result = ready ? current : await invokeHuman('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face });
     if (guid !== h.guid) { h.setGuid(guid); h.setFace(face); h.setDraft(look); }
     else h.editPreset({ look, face });
     h.setInfo(result); h.setStatus(actor ? 'Персонаж применён' : 'Голова применена'); onShow();

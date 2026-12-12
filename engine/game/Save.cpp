@@ -18,7 +18,8 @@ void io(Archive& a, Unit& x) { a(x.type, x.hp, x.flags, x.lastAttacker, x.facing
 void io(Archive& a, Order& x) { a(x.type, x.target, x.point, x.point2, x.param, x.state, x.timer, x.flow); }
 void io(Archive& a, Orders& x) { a(x.queue); }
 void io(Archive& a, Mobile& x) { a(x.path, x.pathPos, x.goal, x.moving, x.goalRadius, x.stuck, x.roadPath, x.vel, x.yieldHome, x.yieldUntil, x.yielded, x.flow, x.flowRadius, x.flowStuck,
-                                      x.flowGoalCell, x.flowArea, x.flowNear, x.flowArrived); }
+                                      x.flowGoalCell, x.flowArea, x.flowNear, x.flowArrived);
+                                  if (a.formatVersion >= 14) a(x.pathWait, x.pathWaitTick, x.pathWaitNodes, x.pathWaitPriority, x.pathWaitSoft, x.pathWaitClear); }   // async paths
 void io(Archive& a, Combat& x) { a(x.cooldown, x.target, x.acquireTimer, x.autoTarget, x.chargeTarget, x.chargeStart, x.slotTarget, x.slot, x.slotTick, x.slotPos); }
 void io(Archive& a, Cargo& x) { a(x.res, x.amount, x.lastNode, x.lastPos, x.field); }
 void io(Archive& a, ProdItem& x) { a(x.item, x.progress, x.paid, x.upgrade); }
@@ -187,6 +188,7 @@ void ioState(Archive& a, GameState& s) {
     ioRle(a, s.roadComp);
     a(s.roadsDirty, s.lanes, s.lanesDirty, s.laneSignature, s.laneRoundRobin);
     a(s.resurface);   // save version 4
+    if (a.formatVersion >= 14) a(s.pathSeq);   // async path requests
 }
 
 template <class T> void ioPool(Archive& a, World& w) {

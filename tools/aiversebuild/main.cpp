@@ -915,8 +915,8 @@ AutoModuleEvidence detectAutoModules(const Options& o) {
     return found;
 }
 
-// Optional simulation systems (CMake aiverse_game_module): each runs only when its rules block is
-// present, so its use is decided by the composed rules, per-map "rules" overrides and map blocks.
+// Optional simulation and presentation systems (CMake aiverse_game_module): each runs only when its rules
+// or map block is present, so its use is decided by the composed rules, per-map "rules" overrides and map blocks.
 struct SimModule {
     const char* name;      // packaging.engineModules name
     const char* var;       // CMake option
@@ -943,6 +943,8 @@ const SimModule kSimModules[] = {
         for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
         return false;
     }},
+    {"roads", "AIVERSE_GAME_WITH_ROADS", nullptr, aiverse::build::roadsMapModuleUsed},
+    {"2d-view", "AIVERSE_GAME_WITH_2D_VIEW", aiverse::build::view2DModuleUsed, aiverse::build::view2DMapModuleUsed},
 };
 constexpr size_t kSimModuleCount = sizeof(kSimModules) / sizeof(kSimModules[0]);
 
@@ -960,6 +962,7 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     auto keepUnknown = [&] {
         keep("computer-player");keep("actor-systems");
         keep("voxel-systems");keep("progression");keep("direct-control");keep("user-scripts");keep("raid");keep("driving");
+        keep("roads");keep("2d-view");
     };
     auto checkRules = [&](const Json& r) {
         if(!r.isObject()){keepUnknown();return;}
@@ -1053,7 +1056,7 @@ std::string engineModuleVars(const Options& o) {
         // Preserve older explicit module lists: maps that may require
         // newly selectable host/AI policies keep those policies.
         const std::string name=kSimModules[i].name;
-        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control"||name=="user-scripts"||name=="raid"||name=="driving")&&simUsed[i])sim[i]=true;
+        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control"||name=="user-scripts"||name=="raid"||name=="driving"||name=="roads"||name=="2d-view")&&simUsed[i])sim[i]=true;
         if (!sim[i] && simUsed[i])
             die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
     }

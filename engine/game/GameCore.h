@@ -544,6 +544,10 @@ private:
     void startRouteWalk(Simulation& sim, Entity unit, int lane);
     bool attackSlot(Simulation& sim, Entity e, Entity target, Fixed range, Vec3& out); // melee surround
     void moveToVia(Simulation& sim, Entity e, Vec3 goal, Fixed radius, bool aroundAllies);
+    // A unit's path to m.goal (Units.cpp): rules movement.pathRequests "sync" runs findPath now; "async" queues the
+    // search (Mobile::pathWait) and servePathWaits runs the waiting searches through the NAV path request scheduler.
+    void unitPath(Simulation& sim, Entity e, Mobile& m, const UnitType& t, Vec3 from, int maxNodes, int clearance, bool soft, int8_t priority);
+    void servePathWaits(Simulation& sim);
 
     // fidelity mechanics hooks (Originals.cpp)
     void sysOriginals(Simulation& sim);

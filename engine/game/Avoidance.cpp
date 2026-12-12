@@ -51,7 +51,7 @@ void GameCore::moveAgents(Simulation& sim) {
         Agent a{e, tr.pos.xz(), m.vel.xz(), {}, {}, t.radius, Fixed{}, t.layer, w.get<Owner>(e).player, false, false};
         auto* b = w.tryGet<Buffs>(e);
         const bool stunned = (b && b->stunUntil > tick) || (rules_.advancedEffects && (statusFlags(sim, e) & (kStStun | kStRoot)));
-        if (m.moving && !stunned) {
+        if (m.moving && !stunned && !m.pathWait) {
             if (m.goalRadius.raw > 0 && dist2D(tr.pos, m.goal) <= m.goalRadius) { m.moving = false; m.path.clear(); }
             Fixed speed = stat(sim, e, Stat::Speed);
             int cx, cy; g.cellXY(tr.pos, cx, cy);
@@ -264,9 +264,8 @@ void GameCore::moveAgents(Simulation& sim) {
             if (m.flow && ++m.flowStuck < 6) { m.path.clear(); m.pathPos = 0; m.path.push_back(m.goal); }
             else {
             m.flow = false;
-            g.findPath(tr.pos, m.goal, t.pathLayer, m.path, 40000, MapGrid::clearanceFor(t.radius), true);
-            m.pathPos = 0;
-            m.moving = !m.path.empty();
+            unitPath(sim, a.e, m, t, tr.pos, 40000, MapGrid::clearanceFor(t.radius), true, 0);
+            m.moving = !m.path.empty() || m.pathWait;
             }
         }
     }

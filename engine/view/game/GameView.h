@@ -439,9 +439,36 @@ public:
         appearancePipelineValidator_=std::move(validator);
     }
     bool gpuAppearancePending() const noexcept {return gpuAppearancePending_;}
+    // LivePatch entity look (Stage 40, presentation only): show one object with another type's model, a chosen
+    // model choice of the shown type and a scale. Keyed by packed entity id; the simulation is untouched.
+    struct EntityLook {
+        int type = -1, variant = -1;
+        render::float3 scale{1, 1, 1};
+    };
+    // Validates (type loaded, variant within the shown type's choices); false leaves the table unchanged.
+    bool setEntityLook(uint64_t entity, uint16_t entityType, const std::optional<EntityLook>& look);
+    std::optional<EntityLook> entityLook(uint64_t entity) const {
+        auto it = entityLooks_.find(entity);
+        return it == entityLooks_.end() ? std::nullopt : std::optional<EntityLook>(it->second);
+    }
+    void applyEntityLooks(GameScene& scene) const;   // after sceneFromSim: model type and scale per entity
+    // Names of the project's materials.json library (LivePatch look edits, MARKUP task text).
+    std::vector<std::string> materialLibraryNames() const {
+        std::vector<std::string> out;
+        if(materialLib_.isObject())for(const auto& [name,value]:materialLib_.members()){(void)value;out.push_back(name);}
+        return out;
+    }
     bool reloadAppearanceTypes(const std::set<size_t>& types,
                                bool reloadMaterialLibrary=false,
-                               size_t* refreshed=nullptr);
+                               size_t* refreshed=nullptr,
+                               bool stageOnly=false);
+    // Stage the types' current authoring like reloadAppearanceTypes and discard the result: pipelines warm up and
+    // nothing is published (LivePatch look edits poll this until Ready). Pending: GPU compilation still running.
+    enum class AppearanceReadiness : uint8_t { Ready, Pending, Failed };
+    AppearanceReadiness stageAppearanceTypes(const std::set<size_t>& types) {
+        if(reloadAppearanceTypes(types,false,nullptr,true))return AppearanceReadiness::Ready;
+        return gpuAppearancePending_?AppearanceReadiness::Pending:AppearanceReadiness::Failed;
+    }
     // Thin compatibility adapter: the shared engine appearance transaction
     // owns publication; this adapter only resolves an already resident choice.
     using GraphMaterialTargetInfo=GameViewGraphMaterialTargetInfo;   // GameViewTypes.h
@@ -1022,6 +1049,7 @@ private:
         float castAge = 1e9f;
         render::float3 lastPos;
         bool initialized = false, dead = false;
+        int forcedChoice = -1;   // LivePatch entity look: model choice pinned for this entity (-1: hashed)
         float deathAge = 0;
         int baseKind = -1;
         uint64_t seen = 0;
@@ -1123,6 +1151,7 @@ private:
     uint32_t stateBits(const EntityAnim& st, const SceneObject& o, bool moving) const;
 
     const Rules* rules_ = nullptr;
+    std::unordered_map<uint64_t, EntityLook> entityLooks_;
     render::FileReader read_;
     // LivePatch model source overrides (path -> bytes); copied into reader lambdas by shared pointer.
     std::shared_ptr<const std::map<std::string, std::shared_ptr<const std::string>>> modelOverrides_;

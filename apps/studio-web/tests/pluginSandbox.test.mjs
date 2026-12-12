@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { methodAllowed, knownPermission } from '../src/pluginPermissions.ts';
-import { createSandboxRpc } from '../src/pluginSandbox.ts';
+import { createSandboxRpc, plainProps } from '../src/pluginSandbox.ts';
 
 test('permissions: methods by permission, ops by name or prefix, everything else refused', () => {
   assert.ok(methodAllowed(['project.read'], 'studio.snapshot', {}));
@@ -28,6 +28,9 @@ function fixture(mode = 'background', permissions = ['project.read']) {
     menus: { add: (menu, item) => { added.push([menu, item]); return disposable('menu:' + item.id); },
       override: (path, patch) => { added.push([path, patch]); return disposable('override:' + path); } },
     registerWindow: window => { added.push(['window', window]); return disposable('window:' + window); },
+    addSlot: (slot, content) => { added.push(['slot', slot, content]); return disposable('slot:' + slot); },
+    hidePart: part => { added.push(['part', part]); return disposable('part:' + part); },
+    registerOp: (name, run) => { added.push(['op', name, run]); return disposable('op:' + name); },
     storage: { get: k => store.get(k) ?? null, set: (k, v) => store.set(k, v), remove: k => store.delete(k) },
     post: m => posted.push(m),
   });
@@ -70,4 +73,58 @@ test('rpc: a window frame may read and call but not add menus; storage is per pl
   await f.rpc.handle({ id: 2, op: 'storage.set', args: { key: 'k', value: 5 } });
   await f.rpc.handle({ id: 3, op: 'storage.get', args: { key: 'k' } });
   assert.equal(f.posted[2].result, '5');
+});
+
+test('rpc: slots only where frames are allowed, height bounded; parts hide; slot frames add nothing', async () => {
+  const f = fixture();
+  await f.rpc.handle({ id: 1, op: 'slot.add', args: { slot: 'inspector.sections', content: { id: 'stats', order: 2, height: 9999, render: 'x' } } });
+  await f.rpc.handle({ id: 2, op: 'slot.add', args: { slot: 'hierarchy.row', content: { id: 'badge' } } });
+  await f.rpc.handle({ id: 3, op: 'slot.add', args: { slot: 'my.slot', content: { id: 'x' } } });
+  await f.rpc.handle({ id: 4, op: 'slot.add', args: { slot: 'statusbar.right', content: { id: 'tiny', height: 1 } } });
+  await f.rpc.handle({ id: 5, op: 'part.hide', args: { part: 'inspector.addComponent' } });
+  assert.deepEqual(f.added, [
+    ['slot', 'inspector.sections', { id: 'stats', order: 2, height: 480 }],
+    ['slot', 'statusbar.right', { id: 'tiny', order: 0, height: 16 }],
+    ['part', 'inspector.addComponent'],
+  ]);
+  assert.match(f.posted[1].error, /cannot add to slot hierarchy.row/);
+  assert.match(f.posted[2].error, /cannot add to slot my.slot/);
+  const s = fixture('slot');
+  await s.rpc.handle({ id: 1, op: 'slot.add', args: { slot: 'inspector.sections', content: { id: 'x' } } });
+  await s.rpc.handle({ id: 2, op: 'part.hide', args: { part: 'statusbar' } });
+  await s.rpc.handle({ id: 3, op: 'invoke', args: { method: 'studio.inspect', params: {} } });
+  assert.match(s.posted[0].error, /Only activate/);
+  assert.match(s.posted[1].error, /Only activate/);
+  assert.deepEqual(s.calls, [['studio.inspect', {}]]);
+});
+
+test('slot props cross into frames as plain JSON only', () => {
+  assert.deepEqual(plainProps({ entityId: 'e1', components: ['Transform'], run: () => 1, nested: { at: undefined } }),
+    { entityId: 'e1', components: ['Transform'], nested: {} });
+  assert.equal(plainProps(undefined), null);
+  const loop = {}; loop.self = loop;
+  assert.equal(plainProps(loop), null);
+});
+
+test('rpc: JS operations register from activate and run in the frame', async () => {
+  const f = fixture();
+  await f.rpc.handle({ id: 1, op: 'op.register', args: { name: 'outline_count' } });
+  const [, name, run] = f.added[0];
+  assert.equal(name, 'outline_count');
+  const pending = run({ depth: 2 });
+  const sent = f.posted.at(-1);
+  assert.equal(sent.type, 'aiverse-plugin-op');
+  assert.deepEqual([sent.name, sent.args], ['outline_count', { depth: 2 }]);
+  await f.rpc.handle({ id: 2, op: 'op.result', args: { call: sent.call, result: { count: 7 } } });
+  assert.deepEqual(await pending, { count: 7 });
+  const failing = run({});
+  await f.rpc.handle({ id: 3, op: 'op.result', args: { call: f.posted.at(-1).call, error: 'no project' } });
+  await assert.rejects(failing, /no project/);
+  const orphan = run({});
+  f.rpc.dispose();
+  await assert.rejects(orphan, /stopped/);
+  assert.ok(f.disposed.includes('op:outline_count'));
+  const w = fixture('window');
+  await w.rpc.handle({ id: 1, op: 'op.register', args: { name: 'outline_count' } });
+  assert.match(w.posted[0].error, /Only activate/);
 });

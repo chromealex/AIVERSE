@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "id": "human-creator-plugin",
+  "owner": "vivid",
+  "changed_paths": [
+    "apps/studio-web/src/pluginHost.ts",
+    "docs/handoff/studio-html5/plugin-extensions.md",
+    "docs/vivid.md",
+    "skills/editor/aiverse-human-creator/SKILL.md",
+    "tests/vivid/human_creator_plugin_check.sh"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Plugin API gains components {NativeViewport, AssetReferencePicker} and nativeConnected(); the plugin itself lives in chromealex/AIVERSE-SDK-HumanCreator (bundles the pinned Human panels, replaces window.human_creator and window.human_appearance via studio.parts).",
+      "evidence": [
+        "apps/studio-web/src/pluginHost.ts"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "VIVID runtime, MCP and the native session stay in the engine; the plugin uses only the Human Creator facade (studio.human*, API 1) and Studio's shared React/UI/bridge/components, so there is no second copy of them. Engine sources are pinned by engine.lock.json with SHA-256, never copied.",
+      "evidence": [
+        "docs/vivid.md",
+        "docs/handoff/studio-html5/plugin-extensions.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No native change: the plugin calls the existing StudioSession::dispatchHuman facade.",
+      "evidence": [
+        "apps/studio-native/StudioHumanCreator.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Human Creator skill points to the plugin repository and the facade contract.",
+      "evidence": [
+        "skills/editor/aiverse-human-creator/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "No MCP change: human_* operations stay in the engine and were not re-audited for this stage.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Linux: studio-web typecheck, build and test:dock pass with the new API; the plugin package passes Studio's manager.verify. Desktop Studio with the plugin installed not run yet (Mac check pending).",
+      "evidence": [
+        "apps/studio-web/src/pluginHost.ts"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector change.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No file format change; plugin state uses the existing Studio plugin state.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Not measured; the plugin bundle is about 64 KB because React and the UI kit come from Studio.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux only so far; macOS desktop Studio check pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new engine dependency.",
+      "evidence": [
+        "apps/studio-web/package.json"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Plugin repo tests run headless with a fake studio object (node --test).",
+      "evidence": [
+        "tests/vivid/human_creator_plugin_check.sh"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The plugin repository is the worked example of a trusted plugin that replaces built-in windows.",
+      "evidence": [
+        "docs/handoff/studio-html5/plugin-extensions.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "tests/vivid/human_creator_plugin_check.sh with a plugin checkout: studio-web typecheck, test:dock 75/75, test:human 30/30, plugin built against this engine tree, plugin tests, package, Studio manager.verify.",
+      "evidence": [
+        "tests/vivid/human_creator_plugin_check.sh"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with SHAs, tests and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/human-creator-plugin-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/vivid.md names the plugin; plugin-extensions.md documents the components API.",
+      "evidence": [
+        "docs/vivid.md",
+        "docs/handoff/studio-html5/plugin-extensions.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Catalog entry and release v0.1.0 pending; captures after the Mac check.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-human-creator"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [
+      "human_creator",
+      "human_appearance"
+    ],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/human-creator-plugin-linux.json"
+  ]
+}
