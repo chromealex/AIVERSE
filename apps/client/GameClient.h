@@ -8,6 +8,7 @@
 #include "engine/view/MapProjection.h"
 #include "ProjectCursors.h"
 #include "MatchFiles.h"
+#include "engine/sim/ReplayKeyframes.h"
 #ifndef __EMSCRIPTEN__
 #include "engine/net/LanDiscovery.h"
 #include "engine/net/server/Server.h"
@@ -255,6 +256,8 @@ public:
                                                        const std::string& buildSha, const std::string& projectHash,
                                                        std::string& why);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
+    // LivePatch Stage 39: game logic targets of the running match (modules, active Lua twins, code loading).
+    std::string livePatchLogicContext() const;
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupOpaqueCapture_.reset();markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
     }
@@ -359,6 +362,8 @@ private:
     Json matchSetup_;
     uint64_t matchContentHash_ = 0;
     std::optional<Replay> playback_;
+    ReplayKeyframes playbackKeys_{200, 48};   // replay seeking (engine/sim/ReplayKeyframes.h)
+    bool seekPlayback(uint32_t tick);
     double playbackSpeed_ = 1;
     bool playbackPaused_ = false;
     bool slotsDirty_ = true;
@@ -386,7 +391,7 @@ private:
     // (AIVERSE_WEB_SHADER_WARMUP; URL env.AIVERSE_SHADER_WARMUP overrides) decides which model types link before the
     // first map frame. Types left out are linked after it, one program per frame (postLoadWarmTypes_).
     enum class ShaderWarmup : uint8_t { All, Visible, AfterFirstFrame };
-    ShaderWarmup shaderWarmup_ = ShaderWarmup::All;
+    ShaderWarmup shaderWarmup_ = ShaderWarmup::AfterFirstFrame;
     std::vector<bool> firstViewTypes_;
     std::vector<uint16_t> postLoadWarmTypes_;
     bool postLoadWarming_ = false;
@@ -547,6 +552,9 @@ private:
     std::vector<std::string> startRuleSets_;   // game.start {ruleSets}: map "ruleSets" of the next local match
     Json startPlayers_, startDeck_;              // game.start {players, deck}: per-seat start data (StartPlayers.h)
     void startNetMatch();
+    bool netMatchData(Json& rules, Json& map, std::string& mapText, std::string& error);
+    void saveDesyncDiagnosis(uint32_t tick);   // lockstep-module: replay + desync report on a server desync
+    bool desyncSaved_ = false;
     void leaveNetMatch();
     void buildLobby(UiState& s);
     std::string mapTitle(const std::string& file, const std::string& serverTitle) const;

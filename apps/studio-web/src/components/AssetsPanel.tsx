@@ -23,6 +23,7 @@ import './AssetsPanel.css';
 import AssetImportSettings from './AssetImportSettings';
 import AssetTrashDialog from './AssetTrashDialog';
 import { StudioContextMenu, type StudioMenuItem } from '../ui';
+import { ExtensionSlot } from './ExtensionSlot';
 
 const ASSET_DRAG_MIME='application/x-aiverse-content-path';
 const EMPTY:StudioAssetList={root:'content',files:[],folders:[]};
@@ -495,6 +496,7 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
         <button type="button" aria-label="List view" title="List view"
           aria-pressed={mode==='list'} onClick={()=>setMode('list')}><List size={15}/></button>
       </div>
+      <ExtensionSlot slot="assets.toolbar" props={{projectPath: projectPath ?? '', folder}}/>
       <button className="studio-assets-reload" onClick={reload} disabled={loading||busy}
         type="button" aria-label="Reload project assets" title="Reload project assets">
         <RefreshCw size={15}/>

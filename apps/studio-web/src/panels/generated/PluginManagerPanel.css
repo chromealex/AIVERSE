@@ -45,9 +45,6 @@
 .plugin-manager .pm-item__meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: var(--au-font-sm); color: var(--au-text-muted); font-variant-numeric: tabular-nums; }
 
-.plugin-manager .pm-logo { display: inline-grid; place-items: center; flex: none; border-radius: var(--au-radius-sm);
-  background: var(--au-canvas); color: var(--au-accent); overflow: hidden; }
-.plugin-manager .pm-logo img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
 
 .plugin-manager .pm-placeholder { min-height: 220px; display: grid; place-items: center; }
 
@@ -61,39 +58,13 @@
 .plugin-manager .pm-page__title { display: grid; gap: 6px; min-width: 0; }
 .plugin-manager .pm-page__title h2 { margin: 0; font-size: var(--au-font-xl); }
 .plugin-manager .pm-actions { gap: var(--au-space-2); }
-.plugin-manager .pm-progress { display: grid; gap: 6px; font-size: var(--au-font-sm); color: var(--au-text-muted); font-variant-numeric: tabular-nums; }
 .plugin-manager .pm-list .pm-progress { padding: 0 var(--au-space-2) var(--au-space-2); }
 
-.plugin-manager .pm-gallery { margin: 0; display: grid; gap: var(--au-space-2); }
-.plugin-manager .pm-gallery__stage { position: relative; aspect-ratio: 16 / 9; max-height: min(56vh, 440px); border-radius: var(--au-radius-md); overflow: hidden;
-  background: var(--au-canvas); border: 1px solid var(--au-line); }
-.plugin-manager .pm-gallery__stage img, .plugin-manager .pm-gallery__stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
-.plugin-manager .pm-gallery__nav { position: absolute; top: 50%; translate: 0 -50%; width: 32px; height: 32px; display: grid; place-items: center;
-  border-radius: 50%; border: 1px solid var(--au-line-strong); background: var(--au-overlay); color: var(--au-text); cursor: pointer; opacity: .85; }
-.plugin-manager .pm-gallery__nav:hover { opacity: 1; }
-.plugin-manager .pm-gallery__nav.is-prev { left: var(--au-space-2); }
-.plugin-manager .pm-gallery__nav.is-next { right: var(--au-space-2); }
-.plugin-manager .pm-gallery figcaption { font-size: var(--au-font-sm); color: var(--au-text-soft); display: flex; justify-content: space-between; gap: var(--au-space-2); }
-.plugin-manager .pm-gallery figcaption span { color: var(--au-text-muted); font-variant-numeric: tabular-nums; }
-.plugin-manager .pm-gallery__thumbs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.plugin-manager .pm-gallery__thumbs button { flex: none; width: 72px; aspect-ratio: 16 / 9; padding: 0; border-radius: var(--au-radius-xs);
-  border: 1px solid var(--au-line); background: var(--au-canvas); overflow: hidden; cursor: pointer; color: var(--au-text-muted); }
-.plugin-manager .pm-gallery__thumbs button[aria-selected="true"] { border-color: var(--au-accent); box-shadow: 0 0 0 1px var(--au-accent); }
-.plugin-manager .pm-gallery__thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .plugin-manager .pm-description { display: grid; gap: var(--au-space-2); color: var(--au-text-soft); }
 .plugin-manager .pm-description ul { margin: 0; padding-left: 18px; }
 
-.plugin-manager .pm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--au-space-3); }
-.plugin-manager .pm-card { padding: var(--au-space-3); border-radius: var(--au-radius-md); background: var(--au-panel-raised); border: 1px solid var(--au-line); display: grid; gap: var(--au-space-2); align-content: start; }
-.plugin-manager .pm-card h3 { margin: 0; font-size: var(--au-font-md); text-transform: uppercase; letter-spacing: .06em; color: var(--au-text-muted); }
-.plugin-manager .pm-card dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 6px 14px; }
-.plugin-manager .pm-card dt { color: var(--au-text-muted); }
-.plugin-manager .pm-card dd { margin: 0; font-variant-numeric: tabular-nums; }
-.plugin-manager .pm-deps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.plugin-manager .pm-deps li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
 /* Verified author: a check after the title in the list and on the page. */
-.plugin-manager .pm-verified { display: inline-flex; vertical-align: -2px; margin-left: 5px; color: var(--au-accent); }
 .plugin-manager .pm-page__title h2 .pm-verified svg { width: 18px; height: 18px; }
 .plugin-manager .pm-blocked { flex-basis: 100%; }

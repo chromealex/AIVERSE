@@ -1,5 +1,5 @@
 /** Persistable nested docking geometry; no React, renderer or genre dependencies. */
-export const STUDIO_PANELS = ['hierarchy','assets','scene','game','materials','texture_graph','animation','facial_rig','inspector','console','lighting','shader_graph','project','runtime','nereid_flow','rules','human_appearance','build','human_creator','wind','history','markup_history','terrain','water','roads','tiles','fog','generate','postfx','effects','lightbake','models','scripts','input','overlays','branding','asset_audit','agent','fields','physis','actor','raid','balance','haptics','fx_graph','fx_library','fx_functions','modeling','anim_assets','anim_graph','anim_rig','model_anim','project_import','stats','snapshot_diff','frame_capture','texture_resources','extensions','attachments','terraweave_generator','building_generator','catalog','feature_readiness','caverns','world_persistence','static_geometry','world_explorer','simulation_profiler','project_data','plugin_manager','ai_graph','compute_profiler'] as const;
+export const STUDIO_PANELS = ['hierarchy','assets','scene','game','materials','texture_graph','animation','facial_rig','inspector','console','lighting','shader_graph','project','runtime','nereid_flow','rules','human_appearance','build','human_creator','wind','history','markup_history','terrain','water','roads','tiles','fog','generate','postfx','effects','lightbake','models','scripts','input','overlays','branding','asset_audit','agent','fields','physis','actor','raid','balance','haptics','lockstep','fx_graph','fx_library','fx_functions','modeling','anim_assets','anim_graph','anim_rig','model_anim','project_import','stats','snapshot_diff','frame_capture','texture_resources','extensions','attachments','terraweave_generator','building_generator','catalog','feature_readiness','caverns','world_persistence','static_geometry','world_explorer','simulation_profiler','project_data','plugin_manager','ai_graph','motion_director','compute_profiler'] as const;
 export type BuiltinStudioPanel = typeof STUDIO_PANELS[number];
 /** Window of an installed plugin: `plugin:<plugin id>/<window id>`. Registered at runtime from the native host. */
 export type PluginPanel = `plugin:${string}`;
@@ -20,10 +20,23 @@ export function registerPluginPanels(windows: ReadonlyArray<{ panel: string; tit
     STUDIO_PANEL_HOME[w.panel] = 'dock-center';
   }
 }
+/** Title of a plugin window that is not available now (plugin off or removed), so its tab keeps its name. */
+export function rememberPluginPanelTitle(panel: string, title: string): void {
+  if (isPluginPanel(panel) && title && !(panel in STUDIO_PANEL_TITLES)) STUDIO_PANEL_TITLES[panel] = title;
+}
 /** Every panel this window can show: built-in panels and installed plugin windows. */
 export function isStudioPanel(value: unknown): value is StudioPanel {
   return typeof value === 'string' && ((STUDIO_PANELS as readonly string[]).includes(value) || isPluginPanel(value));
 }
+/** Built-in panels whose native operations depend on a build option (Motion Director: AIVERSE_MOTION_DIRECTOR).
+ *  They stay registered (saved layouts keep working) but menus, the palette and the panel inventory list them only
+ *  after the host reported their operations through studio.ops. */
+const GATED_PANELS = new Map<BuiltinStudioPanel, boolean>([['motion_director', false]]);
+export function panelAvailable(panel: StudioPanel): boolean { return GATED_PANELS.get(panel as BuiltinStudioPanel) ?? true; }
+export function setPanelAvailable(panel: BuiltinStudioPanel, available: boolean): void { if (GATED_PANELS.has(panel)) GATED_PANELS.set(panel, available); }
+export function gatedPanels(): BuiltinStudioPanel[] { return [...GATED_PANELS.keys()]; }
+/** STUDIO_PANELS without gated panels the current host does not provide. */
+export function availableStudioPanels(): BuiltinStudioPanel[] { return STUDIO_PANELS.filter(panelAvailable); }
 /** Single metadata source for the UI shell and AI-authored panel integrations. */
 const BUILTIN_TITLES: Record<StudioPanel,string> = {
   hierarchy: 'Hierarchy', assets: 'Assets', scene: 'Scene', game: 'Game',
@@ -64,6 +77,7 @@ const BUILTIN_TITLES: Record<StudioPanel,string> = {
   raid: "Raid",
   balance: "Balance",
   haptics: "Haptics",
+  lockstep: "Lockstep",
   fx_graph: "SpectraFX Graph",
   fx_library: "SpectraFX Library",
   fx_functions: "SpectraFX Functions",
@@ -71,6 +85,7 @@ const BUILTIN_TITLES: Record<StudioPanel,string> = {
   anim_assets: "Animation Assets",
   anim_graph: "Animation Graph",
   anim_rig: "Animation Rig",
+  motion_director: "Motion Director",
   model_anim: "Model Animation",
   project_import: "Import Project",
   human_creator: "Character Creator",
@@ -132,6 +147,7 @@ export const STUDIO_PANEL_HOME: Record<StudioPanel,string> = {
   raid: "dock-right",
   balance: "dock-right",
   haptics: "dock-right",
+  lockstep: "dock-right",
   fx_graph: "dock-right",
   fx_library: "dock-right",
   fx_functions: "dock-right",
@@ -139,6 +155,7 @@ export const STUDIO_PANEL_HOME: Record<StudioPanel,string> = {
   anim_assets: "dock-right",
   anim_graph: "dock-center",
   anim_rig: "dock-center",
+  motion_director: "dock-center",
   model_anim: "dock-right",
   project_import: "dock-right",
   human_creator: "dock-center",
@@ -192,7 +209,7 @@ export function defaultDockTree(): DockTree {
       stack('dock-left',['hierarchy','project'],'hierarchy'),
       split('split-body-right','horizontal',.72,
         stack('dock-center',['scene','game','materials','animation','facial_rig','shader_graph','anim_graph','anim_rig','human_creator','human_appearance','rules','build','scripts','snapshot_diff','feature_readiness','overlays','markup_history'],'scene'),
-        stack('dock-right',['inspector','lighting','runtime','nereid_flow','wind','history','terrain','water','roads','tiles','fog','generate','postfx','effects','lightbake','models','input','branding','asset_audit','fields','physis','actor','raid','balance','haptics','fx_graph','fx_library','fx_functions','modeling','anim_assets','model_anim','project_import','stats','extensions','attachments','world_persistence','static_geometry','building_generator','caverns','world_explorer'],'inspector'))),
+        stack('dock-right',['inspector','lighting','runtime','nereid_flow','wind','history','terrain','water','roads','tiles','fog','generate','postfx','effects','lightbake','models','input','branding','asset_audit','fields','physis','actor','raid','balance','haptics','lockstep','fx_graph','fx_library','fx_functions','modeling','anim_assets','model_anim','project_import','stats','extensions','attachments','world_persistence','static_geometry','building_generator','caverns','world_explorer'],'inspector'))),
     stack('dock-bottom',['assets','console','agent','frame_capture','texture_resources','simulation_profiler'],'assets')) };
 }
 function traverse(node: DockNode, visitor: (n: DockNode)=>void): void {

@@ -80,7 +80,9 @@ namespace aiverse::render::shaders {
     "    vec3 p = direction + n * (texel * (0.5 + 1.5*sinL));\n" \
     "    float distance = length(p);\n" \
     "    vec3 v = p / max(distance, 1e-6);\n" \
-    "    float bias = meta.y + texel * 0.5 * (1.0-ndl);\n" \
+    "    // Negative packed bias: fast filter requested by the scene (StaticPointShadow::fastFilter).\n" \
+    "    if (meta.y < 0.0) taps = min(taps, 4);\n" \
+    "    float bias = abs(meta.y) + texel * 0.5 * (1.0-ndl);\n" \
     "    vec2 uv; int face = gridCubeFace(v, uv);\n" \
     "    vec2 t = (uv*0.5+0.5)*float(resolution)-0.5;\n" \
     "    vec2 b = floor(t), f = t-b;\n" \
@@ -521,7 +523,9 @@ namespace aiverse::render::shaders {
     "    float3 p = direction + n * (texel * (0.5 + 1.5*sinL));\n" \
     "    float distance = length(p);\n" \
     "    float3 v = p / max(distance, 1e-6);\n" \
-    "    float bias = meta.y + texel * 0.5 * (1.0-ndl);\n" \
+    "    // Negative packed bias: fast filter requested by the scene (StaticPointShadow::fastFilter).\n" \
+    "    if (meta.y < 0.0) taps = min(taps, 4);\n" \
+    "    float bias = abs(meta.y) + texel * 0.5 * (1.0-ndl);\n" \
     "    float2 uv; int face = gridCubeFace(v, uv);\n" \
     "    float2 t = (uv*0.5+0.5)*float(resolution)-0.5;\n" \
     "    float2 b = floor(t), f = t-b;\n" \

@@ -3,7 +3,7 @@
 // meshes), with an honest list of what is not supported.
 import { useState } from 'react';
 import { ScanFace } from 'lucide-react';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import type { HumanFaceShape, HumanLook, MetaHumanReport } from '../types';
 import { StudioButton } from '../ui';
 import { HcCard, HcNote } from './HumanCreatorUi';
@@ -15,7 +15,7 @@ export default function HumanMetaHumanControls({ guid, draft, face, onApply }:
   const run = () => { setBusy(true); setError('');
     // The native side imports the model in the background: poll until ready.
     const poll = async (): Promise<MetaHumanReport> => {
-      for (let i = 0; i < 120; ++i) { const r = await invoke('studio.humanMetaHuman', { guid }); if (!r.pending) return r; await new Promise(t => setTimeout(t, 500)); }
+      for (let i = 0; i < 120; ++i) { const r = await invokeHuman('studio.humanMetaHuman', { guid }); if (!r.pending) return r; await new Promise(t => setTimeout(t, 500)); }
       throw Error('Модель слишком долго загружается');
     };
     void poll().then(r => {

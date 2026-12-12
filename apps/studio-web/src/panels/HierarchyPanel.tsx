@@ -9,6 +9,7 @@ import { StudioButton, StudioIconButton, StudioSelect, type StudioMenuItem } fro
 import type { StudioPanelContext } from './StudioPanelRenderer';
 import './HierarchyPanel.css';
 import { useLuaMenu } from './useLuaMenu';
+import { ExtensionSlot, StudioPart } from '../components/ExtensionSlot';
 
 const DRAG_MIME = 'application/x-aiverse-entity';
 const kindIcon = (node: StudioEntity) => node.kind === 'Light' ? Lightbulb
@@ -321,11 +322,12 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
   const currentItems = useRef(menuItems);
   currentItems.current = menuItems;
 
+  const toolbarProps = { projectPath: project ?? '', selectedIds: [...selectedSet] };
   return <div className="hier" onKeyDown={onKeyDown} onContextMenu={event => {
     const row = (event.target as Element).closest<HTMLElement>('[data-hierarchy-label]');
     if (project && row) void lua.open(event, 'hierarchy', row.dataset.hierarchyLabel ?? '');
   }}>
-    <div className="hier__toolbar">
+    <StudioPart part="hierarchy.toolbar" props={toolbarProps}><div className="hier__toolbar">
       <label className="hier__search">
         <Search size={12} aria-hidden="true"/>
         <input ref={searchRef} type="search" placeholder="Search hierarchy…" title="Search by name, #map-id, t:type, p:player, owner:1 or is:hidden" aria-label="Search scene objects"
@@ -336,7 +338,8 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
       <StudioIconButton className="hier__tool" aria-label="Create entity" title="Create entity"
         icon={<Plus size={14}/>} disabled={busy || !canCreate} aria-expanded={creating}
         onClick={() => setCreating(value => !value)}/>
-    </div>
+      <ExtensionSlot slot="hierarchy.toolbar" props={toolbarProps}/>
+    </div></StudioPart>
     {project && <div className="hier__grouping"><span>Group by</span>
       <StudioSelect value={grouping} aria-label="Group scene objects by" onChange={event => {
         setGrouping(event.target.value as HierarchyGrouping); setCollapsed(new Set()); anchor.current = null; setDrop(null);
@@ -426,6 +429,7 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
                 }
               }}/> : <span className="hier__name" title={node.name}>{node.name}</span>}
           {node.kind && node.kind !== node.name && <span className="hier__kind">{node.kind}</span>}
+          <ExtensionSlot slot="hierarchy.row" props={{entityId: node.id, name: node.name, kind: node.kind ?? ''}}/>
           <button type="button" className={'hier__flag' + (hidden ? ' is-on' : '')} aria-label={hidden ? 'Show in Scene' : 'Hide in Scene'}
             title={hidden ? 'Hidden in Scene' : 'Hide in Scene'} disabled={busy}
             onClick={event => { event.stopPropagation(); setFlags(targets(node.id), { hidden: !hidden }); }}>

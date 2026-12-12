@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HumanFaceShape, HumanLook, HumanLookInfo } from '../types';
 import { presetFace } from './humanCreatorSchema';
-import { invoke, nativeConnected, onNativeEvent } from '../bridge';
+import { nativeConnected, onNativeEvent } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 
 export const emptyLook = (): HumanLook => ({ version: 1, values: {}, materials: {} });
 
@@ -30,7 +31,7 @@ export function useHumanLook(project: string) {
     setInfo(null); setFace(null); setGuid(''); setDraft(emptyLook()); setUndo([]); setRedo([]);
     if (!project || !nativeConnected()) return;
     setBusy(true);
-    void Promise.all([invoke('studio.humanAppearanceInfo', {}), invoke('studio.humanAppearanceList', {})])
+    void Promise.all([invokeHuman('studio.humanAppearanceInfo', {}), invokeHuman('studio.humanAppearanceList', {})])
       .then(([i, list]) => { if (gen !== generation.current) return; setInfo(i); setFace(i.face); setDraft(i.look); setGuid(i.preview.guid === 'vivid-creator' ? '' : i.preview.guid); setSaved(list.looks); setError(''); })
       .catch(e => { if (gen === generation.current) setError(String(e)); })
       .finally(() => { if (gen === generation.current) setBusy(false); });
@@ -68,24 +69,24 @@ export function useHumanLook(project: string) {
     setDraft(next.look); setFace(next.face);
   };
   const loadPreset = async (name: string) => {
-    const saved = await invoke('studio.humanAppearanceLoad', { name });
+    const saved = await invokeHuman('studio.humanAppearanceLoad', { name });
     const next = { look: saved.look, face: presetFace(saved, guid, face) };
     editPreset(next); setStatus('Загружен пресет ' + name);
     return next;
   };
-  const savePreset = (name: string) => invoke('studio.humanAppearanceSave',
+  const savePreset = (name: string) => invokeHuman('studio.humanAppearanceSave',
     { name, look: draft, ...(guid ? { modelGuid: guid, face } : {}) });
   const selectModel = (next: string) => {
     if (next === guid) return;
     setGuid(next); setFace(null); setUndo([]); setRedo([]); lastRecord.current = 0;
   };
   const loadAsset = () => run(async () => {
-    const result = await invoke('studio.humanAppearanceFromAsset', { guid });
+    const result = await invokeHuman('studio.humanAppearanceFromAsset', { guid });
     edit(result.look); setStatus('Профиль загружен — нажмите «Показать»');
   });
   const apply = (nextFace: HumanFaceShape | null = face, look: HumanLook = draft) => run(async () => {
-    const current = await invoke('studio.humanAppearanceInfo', {});
-    const result = await invoke('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face: nextFace });
+    const current = await invokeHuman('studio.humanAppearanceInfo', {});
+    const result = await invokeHuman('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look, face: nextFace });
     setInfo(result); setDraft(result.look); setStatus('Применено');
   });
   // Live preview while a slider is dragged: never toggles busy (that would
@@ -100,8 +101,8 @@ export function useHumanLook(project: string) {
       let item: { look: HumanLook; face: HumanFaceShape | null } | null = { look, face: nextFace };
       while (item) {
         try {
-          const current = await invoke('studio.humanAppearanceInfo', {});
-          setInfo(await invoke('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look: item.look, face: item.face }));
+          const current = await invokeHuman('studio.humanAppearanceInfo', {});
+          setInfo(await invokeHuman('studio.humanAppearanceApply', { guid, revision: current.preview.revision, look: item.look, face: item.face }));
         } catch { /* the committed apply reports errors */ }
         item = job.next; job.next = null;
       }
@@ -109,7 +110,7 @@ export function useHumanLook(project: string) {
     })();
   }, [guid]);
   const refresh = useCallback(async () => {
-    const next = await invoke('studio.humanAppearanceInfo', {});
+    const next = await invokeHuman('studio.humanAppearanceInfo', {});
     setInfo(next); setFace(next.face);
     return next;
   }, []);
@@ -119,7 +120,7 @@ export function useHumanLook(project: string) {
     if (!info?.preview.bound || !project || !nativeConnected()) return;
     const gen = generation.current;
     const timer = setInterval(() => {
-      void invoke('studio.humanAppearanceInfo', {}).then(next => {
+      void invokeHuman('studio.humanAppearanceInfo', {}).then(next => {
         if (gen !== generation.current) return;
         setInfo(old => old?.preview.revision === next.preview.revision ? next : old);
       }).catch(() => {});

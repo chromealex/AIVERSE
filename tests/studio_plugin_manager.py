@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/studio-plugins"))
+sys.dont_write_bytecode = True
 import manager as m
 from manager import pkg
 
@@ -265,6 +266,10 @@ with tempfile.TemporaryDirectory() as tmp:
     by = {p["id"]: p for p in m.manage("enable", "outline-pro")["plugins"]}
     assert by["outline"]["enabled"] and by["outline-pro"]["enabled"]
     fails("enable", "vision", text="Not installed")
+    # A catalog refresh never takes the folder lock for its download: enable/disable stay instant while it runs,
+    # and a refresh during an install (lock held) still answers instead of failing as busy.
+    with m.exclusive(home):
+        assert "outline" in {p["id"] for p in m.manage("refresh")["plugins"]}
     fails("disable", "../x", text="Invalid plugin id")
     m.manage("disable", "outline-pro")
     m.manage("remove", "outline-pro")
@@ -275,7 +280,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # A sandboxed plugin cannot ship native code; entries must be listed files.
     publish_plugin("bad-native", "1.0.0", trust="sandboxed", native=True)
     fails("install", "bad-native", text="trust: trusted")
-    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
+    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"permissions": ["fs.write"]}, {"permissions": ["ops:*"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"},
+                {"contributes": {"ops": [{"name": "studio_save", "description": "not mine"}]}},
+                {"contributes": {"ops": [{"name": "x_run"}]}}, {"contributes": {"ops": [{"name": "x_run", "description": "a"}] * 2}},
+                {"contributes": {"ops": "x_run"}}):
         info = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
                     entry={"ui": "main.js"}, files={"main.js": "0" * 64})
         info.update(bad)
@@ -285,6 +293,80 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError:
             pass
     assert not (home / "bad-native").exists()
+    good = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
+                entry={"ui": "main.js"}, files={"main.js": "0" * 64},
+                contributes={"ops": [{"name": "x_run", "description": "Run", "schema": {"type": "object"}}]})
+    assert m.plugin_files(good) == {"main.js": "0" * 64}
+
+    # Signatures (P6): author keys decide verified and, once listed, gate full-access installs.
+    import sign as signer
+    from manager import signing
+    author_seed, other_seed = os.urandom(32), os.urandom(32)
+    pub = lambda seed: signing.b64(signing.public_key(seed))
+    trust_file = base / "trust.json"
+    def write_trust(author_keys=()):
+        trust_file.write_text(json.dumps({"schema": 3,
+                                          "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": list(author_keys)}]}))
+    os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(trust_file)
+    write_trust()
+    publish_plugin("signed-pro", "1.0.0", trust="trusted")
+    entries["signed-pro"]["repository"] = "https://github.com/chromealex/signed-pro"
+    write_index()
+    by = lambda: {p["id"]: p for p in m.manage("status")["plugins"]}
+    state = m.manage("status")
+    assert state["signing"] is False and not state["warning"] and by()["signed-pro"]["signed"] is False, state
+    assert {p["id"]: p for p in m.manage("install", "signed-pro")["plugins"]}["signed-pro"]["installed"] == "1.0.0"
+    m.manage("remove", "signed-pro")  # no keys yet: nothing enforced (transition)
+    write_trust(author_keys=[pub(author_seed)])
+    assert m.manage("status")["signing"] is True
+    assert by()["signed-pro"]["verified"] is False
+    fails("install", "signed-pro", text="not signed by a verified author")
+    m.manage("install", "outline")  # sandboxed plugins install without a signature
+    m.manage("remove", "outline")
+    # Publisher flow: signatures live next to each plugin in the catalog folder; the index generation applies them.
+    folder = base / "catalog-repo"
+    assert signer.sign_builds(index_file, "chromealex", other_seed, into=folder) == 1
+    assert signer.apply_signatures(index_file, folder) == 1
+    assert by()["signed-pro"]["verified"] is False  # signed by a key Studio does not list
+    fails("install", "signed-pro", text="not signed by a verified author")
+    assert signer.sign_builds(index_file, "someone-else", author_seed, into=folder) == 0
+    assert signer.sign_builds(index_file, "chromealex", author_seed, into=folder) == 1
+    saved = json.loads((folder / "signed-pro" / "signatures.json").read_text())
+    assert len(saved["builds"]) == 1 and saved["builds"][0]["version"] == "1.0.0", saved  # replaced, not appended
+    write_index()  # the catalog regenerates its index: signatures are gone until applied again
+    assert by()["signed-pro"]["signed"] is False
+    assert signer.apply_signatures(index_file, folder) == 1
+    assert by()["signed-pro"]["verified"] is True and by()["signed-pro"]["signed"] is True
+    assert {p["id"]: p for p in m.manage("install", "signed-pro")["plugins"]}["signed-pro"]["installed"] == "1.0.0"
+    m.manage("remove", "signed-pro")
+    # A new archive of the same version keeps no signature: apply skips it, and a copied one does not verify.
+    stale = json.loads(index_file.read_text())
+    stale_build = [e for e in stale["plugins"] if e["id"] == "signed-pro"][0]["builds"][0]
+    stale_build["sha256"] = "1" * 64
+    stale_build.pop("signature")
+    index_file.write_text(json.dumps(stale))
+    assert signer.apply_signatures(index_file, folder) == 0
+    stale_build["signature"] = saved["builds"][0]["signature"]
+    index_file.write_text(json.dumps(stale))
+    assert by()["signed-pro"]["verified"] is False
+    write_index()
+    # The catalog must show every permission the archive asks for: a hidden one refuses the install.
+    entries["signed-pro"]["permissions"] = []
+    write_index()
+    signer.apply_signatures(index_file, folder)
+    fails("install", "signed-pro", text="permissions the catalog does not show: project.read")
+    entries["signed-pro"]["permissions"] = ["project.read"]
+    write_index()
+    keyfile = base / "author.key"
+    assert signer.keygen(keyfile) == pub(signer.read_key(keyfile))
+    if os.name != "nt":
+        assert (keyfile.stat().st_mode & 0o077) == 0
+    try:
+        signer.keygen(keyfile)
+        raise AssertionError("keygen overwrote a key")
+    except SystemExit:
+        pass
+    del os.environ["AIVERSE_STUDIO_TRUST_FILE"]
 
     # A damaged state file reads as empty instead of blocking Studio.
     (home / "state.json").write_text("{broken")
@@ -299,4 +381,7 @@ bundled = json.loads((Path(m.__file__).parent / "catalog.json").read_text(encodi
 ids = [p["id"] for p in bundled["plugins"]]
 assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
 assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])
-print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal")
+# The shipped trust file parses, keeps chromealex verified and holds only public keys.
+shipped = m.trust_config()
+assert shipped["authors"].get("chromealex") == "AIVERSE", shipped
+print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal, signed catalog")

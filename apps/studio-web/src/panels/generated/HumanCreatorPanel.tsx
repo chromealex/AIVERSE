@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Brush, Eye, Lightbulb, PersonStanding, Redo2, ScanFace, Scissors, Shirt, Sparkles, Undo2,
   UserRound, LayoutDashboard, Palette, SplitSquareHorizontal, Paintbrush } from 'lucide-react';
 import type { HumanFaceShape, HumanLook, StudioSnapshot } from '../../types';
-import { invoke, nativeConnected } from '../../bridge';
+import { nativeConnected } from '../../bridge';
+import { invokeHuman } from '../../humanCreatorApi';
 import { StudioPanel, StudioAlert, StudioEmptyState, StudioButton,
   StudioField, StudioInput, StudioSelect, StudioTabs, StudioCheckbox, StudioBadge } from '../../ui';
 import AssetReferencePicker from '../../components/AssetReferencePicker';
@@ -88,7 +89,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const [blendA, setBlendA] = useState(''), [blendB, setBlendB] = useState('');
   const [looks, setLooks] = useState<Record<string, HumanLook>>({});
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
-  const loadThumbs = useCallback(() => { void invoke('studio.humanAppearanceThumbnails', {}).then(setThumbs).catch(() => {}); }, []);
+  const loadThumbs = useCallback(() => { void invokeHuman('studio.humanAppearanceThumbnails', {}).then(setThumbs).catch(() => {}); }, []);
   useEffect(() => { if (project) loadThumbs(); }, [project, loadThumbs]);
   const [blend, setBlend] = useState(.5);
   const [faceTab, setFaceTab] = useState<'blend' | 'shape'>('blend');
@@ -99,7 +100,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   const headOnly = h.face?.meshes[0] === 'VividHead' && !h.draft.materials.Outfit;
   const frame = useCallback((view: Camera) => {
     if (headOnly) view = 'full';
-    setCamera(view); void invoke('studio.humanCamera', { view }).catch(() => {});
+    setCamera(view); void invokeHuman('studio.humanCamera', { view }).catch(() => {});
   }, [headOnly]);
   const pick = (c: typeof CATEGORIES[number]) => { setCategory(c.id); if (bound) frame(c.camera); };
   // One history for look, face blend, proportions and sculpt; restoring a
@@ -122,7 +123,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
     let f = h.face;
     if (handle) {
       let meshes = h.face?.meshes ?? [];
-      if (!meshes.length && h.guid) meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
+      if (!meshes.length && h.guid) meshes = guessFaceMeshes((await invokeHuman('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
       if (meshes.length) f = { version: 1, meshes, identities: h.face?.identities, landmarks: h.face?.landmarks ?? [],
         values: blendFace(handle, Object.fromEntries(Object.keys(FACE_REGIONS).map(k => [k, 1])), h.info?.faceSchema ?? []) };
     }
@@ -131,7 +132,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   });
   const outfit = useOutfit(h.guid, h.draft.hairstyle);
   const [comparing, setComparing] = useState(false);
-  const compare = (original: boolean) => { setComparing(original); void invoke('studio.humanCompare', { original }).catch(() => {}); };
+  const compare = (original: boolean) => { setComparing(original); void invokeHuman('studio.humanCompare', { original }).catch(() => {}); };
   const applyNow = () => void h.apply(h.face, h.draft);
   const commit = () => { if (autoApply && bound) applyNow(); };
 
@@ -139,7 +140,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
   useEffect(() => {
     let live = true;
     for (const name of [blendA, blendB]) if (name && !looks[name])
-      void invoke('studio.humanAppearanceLoad', { name }).then(r => { if (live) setLooks(l => ({ ...l, [name]: r.look })); }).catch(() => {});
+      void invokeHuman('studio.humanAppearanceLoad', { name }).then(r => { if (live) setLooks(l => ({ ...l, [name]: r.look })); }).catch(() => {});
     return () => { live = false; };
   }, [blendA, blendB, looks]);
   const blended = useMemo(() => blendA && blendB && looks[blendA] && looks[blendB] && h.info
@@ -211,12 +212,12 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             <StudioInput aria-label="Имя пресета" value={profileName} onChange={e => setProfileName(e.target.value)}/>
             <StudioButton disabled={h.busy || !/^[A-Za-z0-9_-]{1,64}$/.test(profileName)} onClick={() => void h.run(async () => {
               await h.savePreset(profileName);
-              h.setSaved((await invoke('studio.humanAppearanceList', {})).looks); h.setStatus('Сохранён пресет ' + profileName);
+              h.setSaved((await invokeHuman('studio.humanAppearanceList', {})).looks); h.setStatus('Сохранён пресет ' + profileName);
               if (bound) {
                 // Picture for the preset card: face camera, one frame, back.
                 const back = camera; frame(headOnly ? 'full' : 'face');
                 await new Promise(r => setTimeout(r, 450));
-                await invoke('studio.humanLookCapture', { name: profileName }).catch(() => {});
+                await invokeHuman('studio.humanLookCapture', { name: profileName }).catch(() => {});
                 await new Promise(r => setTimeout(r, 900));
                 frame(back); loadThumbs();
               }
@@ -224,7 +225,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
           </div>
         </HcCard>
         <HumanCrowdControls info={h.info} draft={h.draft} face={h.face} guid={h.guid} name={profileName} locked={locked} outfit={outfit} onSaved={h.setSaved}/>
-        <HumanPackageControls look={profileName} onImported={() => { void invoke('studio.humanAppearanceList', {}).then(r => h.setSaved(r.looks)); loadThumbs(); }}/>
+        <HumanPackageControls look={profileName} onImported={() => { void invokeHuman('studio.humanAppearanceList', {}).then(r => h.setSaved(r.looks)); loadThumbs(); }}/>
         <HcCard title="Смешать два образа" hint="Выберите A и B, затем ведите ползунок">
           <div className="hc-row">
             <StudioSelect aria-label="Пресет A" value={blendA} onChange={e => setBlendA(e.target.value)}><option value="">Пресет A…</option>{h.saved.map(n => <option key={n}>{n}</option>)}</StudioSelect>
@@ -255,7 +256,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
             // A freshly shown (e.g. assembled) model has no face selection yet:
             // pick its head meshes automatically so the brush works at once.
             if (h.info?.face?.meshes.length || !h.guid) return;
-            const meshes = guessFaceMeshes((await invoke('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
+            const meshes = guessFaceMeshes((await invokeHuman('studio.humanWardrobeInfo', { guid: h.guid })).meshes);
             if (!meshes.length) throw Error('Не нашёл меш лица: отметьте его в «Лицо → Пропорции и импорт»');
             const f: HumanFaceShape = { version: 1, meshes, identities: h.face?.identities, landmarks: h.face?.landmarks ?? [], values: h.face?.values ?? {} };
             h.setFace(f); await h.apply(f, h.draft);
@@ -285,7 +286,7 @@ export default function HumanCreatorPanel({ snapshot }: { snapshot: StudioSnapsh
                 const look = { ...h.draft, values: { ...h.draft.values, 'body.height': Math.round(k * 1e4) / 1e4 } }; h.edit(look); if (autoApply && bound) h.live(look, h.face); }}/>
             <span className="hc-hint">см · от {Math.round(pv.baseHeight * 80)} до {Math.round(pv.baseHeight * 120)}</span></div> : null}
           <HcSwitch label="Линейка во вьюпорте" hint="Шкала рядом с персонажем, деления по 10 см" checked={Boolean(pv?.ruler)} disabled={!bound}
-            onChange={v => void invoke('studio.humanRuler', { enabled: v }).then(() => refresh())}/>
+            onChange={v => void invokeHuman('studio.humanRuler', { enabled: v }).then(() => refresh())}/>
         </HcCard></>;
       case 'clothing': return <HumanWardrobeControls key={project + h.guid} guid={h.guid} look={h.draft} face={h.face} outfit={outfit}
         onShow={g => { h.setGuid(g); h.setFace(null); h.setStatus('Показан собранный персонаж'); }}/>;

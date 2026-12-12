@@ -20,6 +20,7 @@ import { isPluginPanel, type StudioPanel } from '../nestedDock';
 import ViewportPlaceholder from '../components/ViewportPlaceholder';
 import MovementRoadTool from '../components/MovementRoadTool';
 import SceneToolbar from '../components/SceneToolbar';
+import { ExtensionSlot, StudioPart } from '../components/ExtensionSlot';
 import RulesPanel from './RulesPanel';
 import AssetsPanel from '../components/AssetsPanel';
 import LightingPanel from './LightingPanel';
@@ -50,6 +51,7 @@ import EffectsPanel from './EffectsPanel';
 import ProjectImportPanel from './ProjectImportPanel';
 import AgentPanel from './AgentPanel';
 import AnimationTimeline from './AnimationTimeline';
+import MotionDirectorPanel from './MotionDirectorPanel';
 import PostFxPanel from './PostFxPanel';
 import ProjectHub from '../components/ProjectHub';
 import ExtensionsPanel from './ExtensionsPanel';
@@ -199,6 +201,7 @@ function ScenePanel({ctx}: {ctx: StudioPanelContext}) {
                 onClick={()=>void invoke('studio.viewportInput',{kind:'reset'}).catch(console.warn)}>
                 <RotateCcw size={15}/></button>
               {connected && !markupScope && !markupBusy && sceneMode !== 'welcome' && <button type="button" className="viewport-control" aria-label="Scene actions" title="Scene actions (Shift + right click)" onClick={openActions}><MoreHorizontal size={15}/></button>}
+              {sceneMode !== 'welcome' && <ExtensionSlot slot="scene.toolbar" props={{projectPath: snapshot?.project.path ?? '', selectedId: snapshot?.selectedId ?? null}}/>}
             </div>
             {sceneMode!=='welcome'&&<StudioButton size="sm" disabled={!connected||!document||markupBusy} variant={markupScope?'primary':'secondary'} onClick={()=>void (markupScope?closeMarkup():startMarkup())}>{markupScope?'Close MARKUP':markupBusy?'Capturing…':'MARKUP'}</StudioButton>}
             <span className="render-badge"><Activity size={13}/>
@@ -214,8 +217,13 @@ function ScenePanel({ctx}: {ctx: StudioPanelContext}) {
 }
 
 export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactNode {
+  if (isPluginPanel(panel)) return <PluginWindowPanel key={panel} panel={panel} projectPath={ctx.snapshot?.project.path ?? ''}/>;
+  // Plugins may wrap, replace or hide whole built-in windows (`window.<kind>`; Plugin Manager is protected).
+  return <StudioPart part={'window.'+panel} props={{panel, projectPath: ctx.snapshot?.project.path ?? ''}}>{renderBuiltinPanel(panel, ctx)}</StudioPart>;
+}
+
+function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactNode {
   const {snapshot,select,connected}=ctx;
-    if (isPluginPanel(panel)) return <PluginWindowPanel key={panel} panel={panel} projectPath={snapshot?.project.path ?? ''}/>;
     switch (panel) {
       case 'hierarchy':
         return ctx.playing ? <PlayHierarchy ctx={ctx}/> : <HierarchyPanel {...ctx}/>;
@@ -230,7 +238,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'overlays': return <OverlayPlacement selectionKey={JSON.stringify([snapshot?.selectedIds,snapshot?.scene.entities.filter(e=>e.visible===false).map(e=>e.id),snapshot?.project.historyVersion])} key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument} tools={<ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>}/>;
       case 'terrain': case 'water': case 'tiles': case 'generate':
       case 'models':
-      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'modeling':
+      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'lockstep': case 'modeling':
       case 'model_anim':
         return <ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot} natureRoute={panel==='physis'?ctx.natureRoute:undefined} animationRoute={panel==='modeling'?ctx.animationRoute:undefined} openAttachments={()=>ctx.showPanel('attachments')}/>;
       case 'fx_functions': return <SpectraGpuFiles key={snapshot?.project.path} project={snapshot?.project.path??''}
@@ -297,6 +305,7 @@ export function renderStudioPanel(panel: StudioPanel, ctx: StudioPanelContext): 
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
       case 'plugin_manager': return <PluginManagerPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
+      case 'motion_director': return <MotionDirectorPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''} showPanel={ctx.showPanel}/>;
       // AI_PANEL_CASES: add new panel renderers above this line.
       case 'game': return <GamePanel {...ctx}/>;
       case 'animation': return <AnimationTimeline key={snapshot?.project.path} route={ctx.animationRoute} snapshot={snapshot} showPanel={ctx.showPanel}/>;

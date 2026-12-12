@@ -488,13 +488,14 @@ def roadmap_page(flagships, ctx):
             f'{"" if plan else dash}</div></section>')
     total = sum(len(s['roadmap']) for s in flagships)
     done_all = sum(1 for s in flagships for it in s['roadmap'] if it['status'] == 'done')
-    return (f'<section class="dl-hero"><div><p class="eyebrow">{ctx.T["rmEyebrow"]}</p><h1>{ctx.T["rmTitle"]}</h1>'
+    # .live-roadmap: site/live.js re-renders this block from main (display:contents keeps the layout).
+    return (f'<div class="live-roadmap" style="display:contents"><section class="dl-hero"><div><p class="eyebrow">{ctx.T["rmEyebrow"]}</p><h1>{ctx.T["rmTitle"]}</h1>'
             f'<p>{ctx.T["rmLead"]}</p></div>'
             f'<div class="dl-stats"><div><strong>{len(flagships)}</strong><span>{ctx.T["rmSystems"]}</span></div>'
             f'<div><strong>{done_all}/{total}</strong><span>{ctx.T["rmItems"]}</span></div></div></section>'
             f'<div class="dl-filters rm-filters" role="group" aria-label="{ctx.T["rmFilter"]}">{"".join(chips)}</div>'
             f'<div class="nn-board"><div class="nn-head"><span>{ctx.T["nnSystem"]}</span><span>{ctx.T["nnDone"]}</span>'
-            f'<span>{ctx.T["rmNow"]}</span><span>{ctx.T["nnNext"]}</span></div>{"".join(rows)}</div>')
+            f'<span>{ctx.T["rmNow"]}</span><span>{ctx.T["nnNext"]}</span></div>{"".join(rows)}</div></div>')
 
 
 TRACK_JS = """<script>
@@ -506,11 +507,12 @@ sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resi
 </script>"""
 
 ROADMAP_JS = """<script>
-(function(){var b=document.querySelectorAll('.rm-filters .filter');function set(id){b.forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.sys===id));});
+(function(){function set(id){document.querySelectorAll('.rm-filters .filter').forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.sys===id));});
 document.querySelectorAll('.nn-row').forEach(function(l){l.hidden=!!id&&l.dataset.sys!==id;});
 history.replaceState(null,'',id?'#'+id:location.pathname);window.dispatchEvent(new Event('resize'));}
-b.forEach(function(x){x.addEventListener('click',function(){set(x.dataset.sys);});});
-var h=location.hash.slice(1);if(h&&document.querySelector('.rm-filters [data-sys="'+h+'"]'))set(h);})();
+document.addEventListener('click',function(e){var x=e.target.closest&&e.target.closest('.rm-filters .filter');if(x)set(x.dataset.sys);});
+window.aivRoadmapFilter=function(){var h=location.hash.slice(1);if(h&&document.querySelector('.rm-filters [data-sys="'+h+'"]'))set(h);};
+window.aivRoadmapFilter();})();
 </script>"""
 
 

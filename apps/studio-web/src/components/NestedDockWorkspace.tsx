@@ -4,11 +4,12 @@ import { StudioContextMenu, type StudioMenuItem } from '../ui';
 import type { Dispatch, DragEvent, PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, SetStateAction } from 'react';
 import { concealNativeViews, setDockDrag } from '../nativeOverlay';
 import {
-  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, activateTab, closeTab, defaultDockTree, dockStacks,
+  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, availableStudioPanels, activateTab, closeTab, defaultDockTree, dockStacks,
   moveTab, panelStack, reopenTab, retainsExpandedStack, resizeDockSplit, splitDockRoot, splitDockStack
 } from '../nestedDock';
 import type { DockEdge, DockNode, DockSplit, DockStack, DockTree, StudioPanel } from '../nestedDock';
 import {nativeConnected, nativeWindowAction} from '../bridge';
+import { PluginTabMark } from './ExtensionSlot';
 import './NestedDockWorkspace.css';
 
 const MIME = 'application/x-aiverse-studio-tab';
@@ -92,7 +93,7 @@ function DockTabs({ node, tree, setTree, renderPanel, dragging, setDragging,
         onSelect: () => onDockBack(panel) } as StudioMenuItem] : []),
       { id: 'close', label: 'Close ' + STUDIO_PANEL_TITLES[panel], icon: <X size={13}/>, onSelect: () => setTree(t => closeTab(t, panel)) },
       { id: 'add', label: 'Add Tab', icon: <Plus size={13}/>, separator: true, onSelect: () => {},
-        children: STUDIO_PANELS.filter(candidate => !node.tabs.includes(candidate))
+        children: availableStudioPanels().filter(candidate => !node.tabs.includes(candidate))
           .map(candidate => ({ id: candidate, label: STUDIO_PANEL_TITLES[candidate], onSelect: () => setTree(t => moveTab(t, candidate, node.id)) }))
           .sort((a, b) => a.label.localeCompare(b.label)) },
       split('right', 'Split Right', <Columns2 size={13}/>, true),
@@ -165,7 +166,7 @@ function DockTabs({ node, tree, setTree, renderPanel, dragging, setDragging,
         onContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY,panel});}}>
         <span role="tab" aria-selected={node.active===panel} tabIndex={node.active === panel ? 0 : -1}
           onClick={()=>setTree(t=>activateTab(t,node.id,panel))}
-          onKeyDown={event => selectWithKeyboard(event, panel)}>{STUDIO_PANEL_TITLES[panel]}</span>
+          onKeyDown={event => selectWithKeyboard(event, panel)}>{STUDIO_PANEL_TITLES[panel]}<PluginTabMark panel={panel}/></span>
         <button className="nested-tab-close" tabIndex={node.active === panel ? 0 : -1} title={'Close '+STUDIO_PANEL_TITLES[panel]}
           aria-label={'Close '+STUDIO_PANEL_TITLES[panel]} onPointerDown={event=>event.stopPropagation()}
           onClick={()=>setTree(t=>closeTab(t,panel))}>×</button>
@@ -455,7 +456,7 @@ export default function NestedDockWorkspace({ tree, setTree, renderPanel, onFloa
         <details className="nested-panels-list">
           <summary>Panels</summary>
           <div className="nested-panels-popover">
-            {STUDIO_PANELS.map(panel=><label key={panel}>
+            {availableStudioPanels().map(panel=><label key={panel}>
               <input type="checkbox" checked={panelStack(tree,panel)!==null}
                 onChange={event=>setTree(t=>event.target.checked
                   ?reopenTab(t,panel,STUDIO_PANEL_HOME[panel]):closeTab(t,panel))}/>

@@ -173,6 +173,11 @@ and the simulation systems that run only when their data asks for them:
 `encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
 and `mapgen` (maps or world bodies with a `"generate"` block),
 and `computer-player` (built-in local bot strategy, not registered AI controllers).
+Two presentation modules follow the same rule: `roads` (the spline road view,
+maps with a `"roadNetwork"`; the road data used by traffic and driving stays
+linked) and `2d-view` (sprite types, a `"sprite"` block in rules `types`, and
+map `"tiles"` layers). Generated maps keep both. A client built without them
+prints a readable message and draws that data without roads or sprites/tiles.
 The built-in strategy remains enabled for any implicit, computer, generated,
 unknown or unreadable seat configuration, even with an older explicit module
 list. It can be omitted for maps whose authored seats are all explicitly
@@ -194,7 +199,7 @@ rules block or the voxel project manifest. Reusable voxel world, light,
 mesh, generation and query libraries are not disabled by the match-host
 gate. `-DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
 Unreadable or unknown rules/maps and native project code conservatively
-retain the newly gated hosts, progression and built-in AI. Existing module
+retain the newly gated hosts, progression, built-in AI, roads and the 2D view. Existing module
 lists retain those modules whenever evidence requires them.
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the

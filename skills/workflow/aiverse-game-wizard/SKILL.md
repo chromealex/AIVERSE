@@ -20,6 +20,7 @@ Reference: `docs/game-wizard.md`. Code: `apps/editor/core/GameWizard*.cpp`, `Wiz
    - screens: `ui_validate`, `ui_preview` on 2-3 `device_list` profiles (`skills/ui/aiverse-game-screens`);
    - `view_screenshot` of a match: imported art shows, no placeholder look.
 6. Fix gaps with the matching skills (map-build, unit-balance, look, localization) rather than re-running the wizard over edited files.
+7. For a missing mechanic, call `rules_schema` without a path first and configure a ready data block (for example `encounters.bosses` for a boss); write Lua only where no block exists. `WIZARD_TASK.md` gives the wizard agent the same rule.
 
 Report: spec used, what was generated, checks passed, what is placeholder or unverified.
 

@@ -11,6 +11,11 @@ Known debt is listed in tools/layers/allowlist.json as "<file> -> <included file
 debt id from docs/no-genre-split-audit.md (G1-G9) or docs/architecture-layers.md (L1-...).
 New edges fail. Allowlisted edges that no longer exist also fail, so the list only shrinks.
 
+Subsystems with inner layers (tools/layers/subsystems.json, e.g. VIVID core < asset < runtime < authoring) are checked
+too, without an allowlist: every source file of the subsystem belongs to exactly one layer, a layer includes only its own
+or a lower layer, an "engine_free" layer includes no repository file outside the subsystem, and inside the facade
+"scopes" (minus "exempt" test folders) only the listed facade files may include headers of the facade layer or above.
+
 The build is checked too: an engine target (a library whose sources are all under engine/) never links a library
 package (AIVERSE::lib_*, AIVERSE::libraries, ...) and never adds libraries/include to its include path; no allowlist.
 
@@ -18,7 +23,7 @@ Usage: tools/layers/check_layers.py [--update]   (--update rewrites the allowlis
 import json, re, sys
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[2]
+root = ROOT = Path(__file__).resolve().parents[2]
 allow_path = root / "tools/layers/allowlist.json"
 INC = re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]', re.M)
 EXT = {".h", ".hpp", ".cpp", ".cc", ".mm", ".m", ".inc"}
@@ -38,12 +43,14 @@ def layer(rel):
     return None
 
 
-def resolve(src, inc):
-    for base in [src.parent] + SEARCH:
+def resolve(src, inc, top=None):
+    top = top or root
+    search = SEARCH if top == root else [top, top / "libraries/include", top / "engine", top / "modules"]
+    for base in [src.parent] + search:
         cand = (base / inc).resolve()
         if cand.is_file():
             try:
-                return cand.relative_to(root)
+                return cand.relative_to(top.resolve())
             except ValueError:
                 return None
     return None
@@ -124,31 +131,106 @@ def cmake_violations():
     return out
 
 
-current = edges()
-allow = json.loads(allow_path.read_text(encoding="utf-8")) if allow_path.exists() else {}
-if "--update" in sys.argv:
-    data = {e: allow.get(e, debt_id(e)) for e in sorted(current)}
-    allow_path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"layers allowlist: {len(data)} edges written")
-    sys.exit(0)
+def subsystem_violations(top=None):
+    """Inner layers of subsystems (tools/layers/subsystems.json). No allowlist: a violation is fixed, not recorded."""
+    root = top or ROOT
+    path = root / "tools/layers/subsystems.json"
+    if not path.exists():
+        return []
+    out = []
+    for sub, spec in json.loads(path.read_text(encoding="utf-8")).items():
+        base = root / sub
+        order = spec["order"]
+        owner = {}
+        for name, files in spec["layers"].items():
+            if name not in order:
+                out.append(f"{sub}: unknown layer {name}")
+                continue
+            for f in files:
+                if f in owner:
+                    out.append(f"{sub}/{f}: listed in layers {owner[f]} and {name}")
+                owner[f] = name
+                if not (base / f).is_file():
+                    out.append(f"{sub}/{f}: listed in layer {name} but missing")
+        present = {f.relative_to(base).as_posix() for f in base.rglob("*") if f.is_file() and f.suffix in EXT}
+        for f in sorted(present - owner.keys()):
+            out.append(f"{sub}/{f}: not assigned to a layer in tools/layers/subsystems.json")
+        rank = {f: order.index(layer) for f, layer in owner.items()}
+        free = set(spec.get("engine_free", []))
+        for f in sorted(present & owner.keys()):
+            src = base / f
+            for inc in INC.findall(src.read_text(encoding="utf-8", errors="replace")):
+                t = resolve(src, inc, root)
+                if t is None:
+                    continue
+                inside = t.as_posix().startswith(sub + "/")
+                if inside:
+                    dst = t.relative_to(Path(sub)).as_posix()
+                    if dst in rank and rank[dst] > rank[f]:
+                        out.append(f"{sub}/{f} ({owner[f]}) -> {sub}/{dst} ({owner[dst]}): a lower layer includes a higher one")
+                elif owner[f] in free:
+                    out.append(f"{sub}/{f} ({owner[f]}) -> {t.as_posix()}: layer {owner[f]} must not include anything outside {sub}")
+        facade = spec.get("facade")
+        if not facade:
+            continue
+        allowed = set(facade["files"])
+        for f in sorted(allowed):
+            if not (root / f).is_file():
+                out.append(f"{f}: facade file listed in tools/layers/subsystems.json but missing")
+        level = order.index(facade["layer"])
+        for scope in facade["scopes"]:
+            for src in sorted((root / scope).rglob("*")):
+                if not src.is_file() or src.suffix not in EXT:
+                    continue
+                rel = src.relative_to(root).as_posix()
+                if rel in allowed or any(rel.startswith(x) for x in facade.get("exempt", [])):
+                    continue
+                for inc in INC.findall(src.read_text(encoding="utf-8", errors="replace")):
+                    t = resolve(src, inc, root)
+                    if t is None or not t.as_posix().startswith(sub + "/"):
+                        continue
+                    dst = t.relative_to(Path(sub)).as_posix()
+                    if dst in rank and rank[dst] >= level:
+                        out.append(f"{rel} -> {t.as_posix()} ({owner[dst]}): only the facade files may include the {facade['layer']} layer here")
+    return out
 
-new = sorted(current - allow.keys())
-gone = sorted(allow.keys() - current)
-for e in new:
-    print("NEW layer violation:", e)
-for e in gone:
-    print("FIXED, remove from allowlist:", e)
-summary = {}
-for e in current:
-    summary[allow.get(e, "new")] = summary.get(allow.get(e, "new"), 0) + 1
-print("layer edges by debt id:", dict(sorted(summary.items())))
-build = cmake_violations()
-for v in build:
-    print("ENGINE TARGET DEPENDS ON LIBRARIES:", v)
-if build:
-    print("Engine targets never link library packages (docs/architecture-layers.md): move the code into engine/.")
-    sys.exit(1)
-if new or gone:
-    print("See docs/architecture-layers.md. Fix the include, or (debt only) run tools/layers/check_layers.py --update.")
-    sys.exit(1)
-print("layers: OK")
+
+def main():
+    current = edges()
+    allow = json.loads(allow_path.read_text(encoding="utf-8")) if allow_path.exists() else {}
+    if "--update" in sys.argv:
+        data = {e: allow.get(e, debt_id(e)) for e in sorted(current)}
+        allow_path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"layers allowlist: {len(data)} edges written")
+        sys.exit(0)
+
+    new = sorted(current - allow.keys())
+    gone = sorted(allow.keys() - current)
+    for e in new:
+        print("NEW layer violation:", e)
+    for e in gone:
+        print("FIXED, remove from allowlist:", e)
+    summary = {}
+    for e in current:
+        summary[allow.get(e, "new")] = summary.get(allow.get(e, "new"), 0) + 1
+    print("layer edges by debt id:", dict(sorted(summary.items())))
+    build = cmake_violations()
+    for v in build:
+        print("ENGINE TARGET DEPENDS ON LIBRARIES:", v)
+    if build:
+        print("Engine targets never link library packages (docs/architecture-layers.md): move the code into engine/.")
+        sys.exit(1)
+    inner = subsystem_violations()
+    for v in inner:
+        print("SUBSYSTEM LAYER VIOLATION:", v)
+    if inner:
+        print("Subsystem layers and facades: tools/layers/subsystems.json (VIVID: docs/vivid.md).")
+        sys.exit(1)
+    if new or gone:
+        print("See docs/architecture-layers.md. Fix the include, or (debt only) run tools/layers/check_layers.py --update.")
+        sys.exit(1)
+    print("layers: OK")
+
+
+if __name__ == "__main__":
+    main()

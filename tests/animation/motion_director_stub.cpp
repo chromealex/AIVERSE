@@ -2,6 +2,7 @@
 // procedural humanoid (engine/render/ProceduralHumanoid.h).
 #include "engine/animation/director/StubMotionProvider.h"
 #include "engine/render/ProceduralHumanoid.h"
+#include <aiverselib/animation/HumanoidProfile.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +43,11 @@ static const ConstraintReport* find(const MotionResult& r, const char* kind, con
 
 static MotionResult run(const Rig& rig, const MotionSequence& s, MotionProgress* progress = nullptr) {
     MotionRequest req; req.sequence = &s; req.skeleton = &rig.model;
+    req.suggestRoles = [](const render::Model& m) {   // host-provided, as the editor ops do
+        std::map<std::string, std::string> out;
+        for (const auto& [role, path] : aiverse::lib::animation::suggestHumanoidRoles(m)) out[aiverse::lib::animation::roleName(role)] = path;
+        return out;
+    };
     return generateMotion(req, progress);
 }
 

@@ -5,6 +5,7 @@
   python3 tools/site/build.py add --system render --title "..." [--media a.png ...]
   python3 tools/site/build.py build [--out build/site]   site/ + devlog.json + media
   python3 tools/site/build.py publish [--dry-run]         after pushing main: check, build, push gh-pages
+  python3 tools/site/build.py feed                         regenerate docs/devlog/live/ (the site reads it live from main)
 
 Rules for agents: AGENTS.md "Ход разработки на сайте", skill skills/workflow/aiverse-devlog.
 """
@@ -34,6 +35,8 @@ SYSTEMS = DEVLOG / 'systems.json'
 FEATURES = DEVLOG / 'features'  # features/<system>/<include id>.md (+ .en.md): mini-articles
 SHOWCASE = DEVLOG / 'showcase.json'
 RELEASES = DEVLOG / 'releases.json'
+LIVE = DEVLOG / 'live'  # generated: the site reads these files from main in the browser (site/live.js)
+LIVE_FILES = ('site.json', 'entries.json')
 SITE = ROOT / 'site'
 
 STATUSES = ('done', 'in-progress', 'experimental')
@@ -347,6 +350,8 @@ def check():
             errors.append(f'entries/{path.name}: only <id>.json files belong here; media go to docs/devlog/media/<id>/')
     errors += check_showcase(systems, ids)
     errors += check_releases()
+    if not errors:
+        errors += check_live(entries)
     return entries, errors
 
 
@@ -763,6 +768,12 @@ def cmd_build(args):
                 text = text.replace('<!--CORE_SYSTEMS-->', core_html(systems, ctx))
                 text = text.replace('<!--ROADMAP_LINES-->', roadmap_lines(flagships, ctx))
                 text = text.replace('<!--RELEASE_CHIP-->', release_chip(rel_data['releases'], ctx))
+                text = text.replace('</body>', live_script(ctx, manifest) + '</body>', 1)
+            if name == 'devlog.html':
+                tag = f'<script src="{ctx.B}devlog.js">'
+                if text.count(tag) != 1:
+                    sys.exit(f'{lang}/devlog.html lost its devlog.js script')
+                text = text.replace(tag, live_script(ctx, manifest) + tag, 1)
             f.write_text(text, encoding='utf-8')
         for s in paged:
             body = system_page(s, paged, loc_entries, ctx, manifest['repoBlob'], doc_pages)
@@ -825,11 +836,13 @@ def cmd_build(args):
             gallery_page(loc_entries, systems, ctx), nav='gallery', script=FEATURE_JS + GALLERY_JS), encoding='utf-8')
         pages += 1
         (d / 'roadmap.html').write_text(render_page(layout, ctx, 'roadmap.html', T['rmPageTitle'], T['rmDesc'],
-                                                    roadmap_page([s for s in systems if s.get('roadmap')], ctx), nav='roadmap', script=ROADMAP_JS),
+                                                    roadmap_page([s for s in systems if s.get('roadmap')], ctx), nav='roadmap',
+                                                    script=ROADMAP_JS + live_script(ctx, manifest)),
                                         encoding='utf-8')
         rel_cfg = {'index': rel_data['builds']['index'], 'none': T['relDlNone'],
                    'os': {'windows': 'Windows', 'macos': 'macOS', 'linux': 'Linux'}}
-        rel_script = f'<script>window.REL_CFG={json.dumps(rel_cfg, ensure_ascii=False)};</script>' + RELEASES_JS
+        rel_script = (f'<script>window.REL_CFG={json.dumps(rel_cfg, ensure_ascii=False)};</script>' + RELEASES_JS
+                      + live_script(ctx, manifest))
         (d / 'releases.html').write_text(render_page(
             layout, ctx, 'releases.html', T['relPageTitle'], T['relLead'],
             releases_page(rel_data, loc_entries, systems, ctx, manifest['repo']), nav='releases', script=rel_script),
@@ -911,7 +924,7 @@ def cmd_build(args):
             page.write_text(t2, encoding='utf-8')
     # Cache busting: the CDN and browsers keep style.css / devlog.js for minutes, so a fresh page
     # could meet a stale stylesheet. Every page asks for the exact version it was built with.
-    for asset in ('style.css', 'devlog.js', 'demo-player.js'):
+    for asset in ('style.css', 'devlog.js', 'demo-player.js', 'live.js'):
         f = out / asset
         if f.is_file():
             v = hashlib.sha1(f.read_bytes()).hexdigest()[:10]
@@ -927,6 +940,106 @@ def cmd_build(args):
         return 1
     print(f'{out}: {len(LANGS)} languages, {pages} pages, {len(entries)} entries, {len(copied)} media files')
     return 0
+
+
+# ---------------------------------------------------------------- live feed
+# The site bakes every page at publish time and, in the browser, re-renders "Next release", the
+# roadmap and the devlog from docs/devlog/live/*.json read from main (raw.githubusercontent.com).
+# So these lists follow main without a publish. The files are generated: `build.py feed`.
+# One line per entry and per system, so parallel branches rarely conflict; on a conflict, regenerate.
+
+_NAME_KEY = re.compile(r'^name(?:[A-Z][A-Za-z]*)?$')
+
+
+def _no_middle_dot(value):
+    if isinstance(value, str):
+        return value.replace(' \u00b7 ', ', ').replace('\u00b7', ' ')
+    if isinstance(value, list):
+        return [_no_middle_dot(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _no_middle_dot(v) for k, v in value.items()}
+    return value
+
+
+def _lines(head, key, rows, tail=None):
+    body = ',\n'.join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows)
+    head_json = json.dumps(head, ensure_ascii=False, separators=(',', ':'))[:-1]
+    sep = ',' if head else ''
+    return f'{head_json}{sep}"{key}":[\n{body}\n]}}\n'
+
+
+def live_feed(entries, shipped_fallback=None):
+    """Contents of docs/devlog/live/{site,entries}.json from the sources in docs/devlog."""
+    _, systems = load_systems()
+    rel = load_releases()
+    rels = rel.get('releases') or []
+    shipped = shipped_entries(rel)
+    if shipped is None:
+        shipped = shipped_fallback
+    ordered = sorted(entries, key=lambda e: (e['date'], e['id']), reverse=True)
+    public = [_no_middle_dot({k: v for k, v in e.items() if k not in ('author', 'branch')}) for e in ordered]
+    head = {'version': 1,
+            'next': (rel.get('next') or {}).get('version', ''),
+            'latest': {'version': rels[0]['version'], 'date': rels[0]['date']} if rels else None,
+            'shipped': sorted(shipped) if shipped is not None else None,
+            'systems': [_no_middle_dot({k: v for k, v in s.items()
+                                        if _NAME_KEY.match(k) or k in ('id', 'flagship', 'core', 'color', 'roadmap')})
+                        for s in systems]}
+    index = [{k: v for k, v in e.items() if k in ('id', 'date', 'system') or k == 'title' or
+              (k.startswith('title') and k[5:6].isupper())} for e in public]
+    site = _lines(head, 'entries', index)
+    full = _lines({'version': 1}, 'entries', public)
+    return {'site.json': site, 'entries.json': full}
+
+
+def _committed_shipped():
+    try:
+        return json.loads((LIVE / 'site.json').read_text(encoding='utf-8')).get('shipped')
+    except (OSError, ValueError):
+        return None
+
+
+def check_live(entries):
+    errors = []
+    feed = live_feed(entries, _committed_shipped())
+    for name, text in feed.items():
+        if _LOCAL_PATH.search(text) or _INTERNAL_NOTE.search(text):
+            errors.append(f'docs/devlog/live/{name}: workstation path or internal instructions')
+        f = LIVE / name
+        if not f.is_file() or f.read_text(encoding='utf-8') != text:
+            errors.append(f'docs/devlog/live/{name} is stale: run python3 tools/site/build.py feed and commit it')
+    return errors
+
+
+def cmd_feed(args):
+    entries, errors = check()
+    errors = [e for e in errors if not e.startswith('docs/devlog/live/')]
+    if errors:
+        for err in errors:
+            print('error:', err)
+        return 1
+    LIVE.mkdir(parents=True, exist_ok=True)
+    for name, text in live_feed(entries, _committed_shipped()).items():
+        (LIVE / name).write_text(text, encoding='utf-8')
+        print(f'docs/devlog/live/{name}: {len(text.encode("utf-8"))} bytes')
+    return 0
+
+
+LIVE_KEYS = ('months', 'dateFmt', 'noTarget', 'stDone', 'stProgress', 'stPlanned', 'navRoadmap',
+             'lnTitle', 'lnLead', 'lnDone', 'lnAhead', 'lnAll', 'rmNow', 'rmProgress', 'rmAll', 'rmEyebrow',
+             'rmTitle', 'rmLead', 'rmSystems', 'rmItems', 'rmFilter', 'nnMore', 'nnLast', 'nnDone', 'nnNext',
+             'nnSystem', 'relNextTitle', 'relNextTitleV', 'relNextLead', 'relNextEmpty', 'relNextAll')
+
+
+def live_script(ctx, manifest):
+    """Config + site/live.js for a page whose lists follow main (see the live feed above)."""
+    m = re.match(r'^https://github\.com/([^/]+/[^/]+?)/?$', manifest['repo'])
+    raw = f'https://raw.githubusercontent.com/{m.group(1)}/main/'
+    cfg = {'lang': ctx.lang, 'base': raw + 'docs/devlog/live/', 'raw': raw, 'blob': manifest['repoBlob'],
+           'hash': {n: hashlib.sha256((LIVE / n).read_bytes()).hexdigest() for n in LIVE_FILES},
+           'T': {k: ctx.T[k] for k in LIVE_KEYS if k in ctx.T}}
+    return (f'<script>window.AIV_LIVE={json.dumps(cfg, ensure_ascii=False)};</script>'
+            f'<script src="{ctx.B}live.js"></script>')
 
 
 def git(*args, capture=True, env=None):
@@ -1012,6 +1125,7 @@ def main():
         command.add_argument('--demo-root', type=Path,
                              help='directory of verified Web builds, one subdirectory per demo ID')
     pb.set_defaults(fn=cmd_publish)
+    sub.add_parser('feed').set_defaults(fn=cmd_feed)
     args = ap.parse_args()
     return args.fn(args)
 

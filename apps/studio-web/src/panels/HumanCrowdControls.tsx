@@ -3,7 +3,7 @@
 // own character asset and added to the game as a unit type.
 import { useState } from 'react';
 import { Users } from 'lucide-react';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import type { HumanBuildStatus, HumanFaceShape, HumanLook, HumanLookInfo } from '../types';
 import { StudioButton, StudioCheckbox } from '../ui';
 import { HcCard, HcNote, HcSlider } from './HumanCreatorUi';
@@ -25,16 +25,16 @@ export default function HumanCrowdControls({ info, draft, face, guid, name, lock
         const variant = name + '_v' + i;
         const look: HumanLook = { ...draft, values: { ...draft.values, ...randomLook(base, locked) } };
         setStatus(`Вариант ${i} из ${count}: сохраняю образ`);
-        await invoke('studio.humanAppearanceSave', { name: variant, look, ...(guid ? { modelGuid: guid, face } : {}) });
+        await invokeHuman('studio.humanAppearanceSave', { name: variant, look, ...(guid ? { modelGuid: guid, face } : {}) });
         if (!bake) continue;
         setStatus(`Вариант ${i} из ${count}: собираю персонажа`);
-        let job: HumanBuildStatus = await invoke('studio.humanCharacterBuild', { guid, look, wardrobe: outfit.recipe, name: variant, textureSize: 512, face });
-        while (job.running) { await wait(1000); job = await invoke('studio.humanCharacterBuildStatus', {}); }
+        let job: HumanBuildStatus = await invokeHuman('studio.humanCharacterBuild', { guid, look, wardrobe: outfit.recipe, name: variant, textureSize: 512, face });
+        while (job.running) { await wait(1000); job = await invokeHuman('studio.humanCharacterBuildStatus', {}); }
         if (job.error || !job.path) throw Error(job.error || 'Сборка не удалась');
         setStatus(`Вариант ${i} из ${count}: добавляю в игру`);
-        await invoke('studio.humanPlaceInGame', { type: variant.replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1'), path: job.path, name: variant });
+        await invokeHuman('studio.humanPlaceInGame', { type: variant.replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1'), path: job.path, name: variant });
       }
-      onSaved((await invoke('studio.humanAppearanceList', {})).looks);
+      onSaved((await invokeHuman('studio.humanAppearanceList', {})).looks);
       setStatus(bake ? `Готово: ${count} персонажей собраны и добавлены в правила` : `Готово: ${count} образов в «Образах»`);
     } catch (e) { setError(String(e).replace(/^Error: /, '')); } finally { setBusy(false); }
   };

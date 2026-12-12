@@ -82,12 +82,19 @@ game rules (`movement.pathfinding`).
   `flowField` + `flowStep` / `flowFollow`, `lineWalk` great-circle line of sight, `smoothPath`, `sampleRoute`). GPU
   twin `GpuSphereNavigation.h`: searches are `GpuCellSearch` over the baked tables, `GpuSphereLines` line walks
   (one kernel per topology, `encodeCube` / `encodeGeodesic`, SPATIUM's shader cellFromDir inline).
+- Planet LOD and routes: `SphereNavigationLod.h` (`findPathLod` coarse route + fine corridor A*, fallback keeps
+  reachability; `flowFieldInCorridor`), incremental HPA* refresh after `setCellCost` / `setLinkEnabled`;
+  `SphereRoute.h` (`smoothRouteTurns` fillets, `sampleSmoothRoute`, `followSphereRoute`). GPU twins
+  `GpuSphereNavigationLod.h`, `GpuSphereRoute.h`.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
   `tickJobs` for resumable ones, `status` / `cancel` / `setPriority`, versioned cache); resumable cell A*
   `CellAStarQuery`. The map grid's `requestPath` / `servePathRequests` split `findPath` (`beginPath` / `stepPath`)
   over ticks; GPU batch via `pathStepTable` + `GpuCellSearch` + `finishPathCells`.
+- Game unit paths on the scheduler: rules `movement.pathRequests: "async"` (`pathBudget` searches per tick, `pathAging`).
+  Waiting requests live on the unit (`Mobile::pathWait`), `GameCore::servePathWaits` runs them through a fresh
+  `PathRequestQueue` each tick, so saves / replays stay exact; default `"sync"` is unchanged. Test `async_unit_paths`.
 - Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
   (moved from `engine/game`). GPU twin `GpuCellSearch.h`: bake the rules once (`bakeCellSteps`, `bakeCellMask`,
   `bakeClusterSteps`, `bakeFlowSteps`, `bakeFlowEntrances`, `bakeFlowDescent`, `bakeCellHpaRoute`,

@@ -1,7 +1,7 @@
 // Outfit recipe shared by the Clothing and Hair tabs, with live try-on: every
 // change re-assembles the preview (256 px textures, nothing written) while on.
 import { useEffect, useState } from 'react';
-import { invoke } from '../bridge';
+import { invokeHuman } from '../humanCreatorApi';
 import type { HumanWardrobe } from '../types';
 
 export const emptyOutfit = (): HumanWardrobe => ({ version: 1, hiddenMeshes: [], items: [] });
@@ -14,9 +14,9 @@ export function useOutfit(guid: string, hairstyle?: string) {
     let live = true;
     setError('');
     const restore = async () => {
-      const {meshes, bones} = await invoke('studio.humanWardrobeInfo', {guid});
+      const {meshes, bones} = await invokeHuman('studio.humanWardrobeInfo', {guid});
       const own = meshes.filter(m => /hair|scalp|groom/i.test(m) && !/brow|lash/i.test(m));
-      const hairBones = hairstyle ? (await invoke('studio.humanWardrobeInfo', {guid: hairstyle})).bones : [];
+      const hairBones = hairstyle ? (await invokeHuman('studio.humanWardrobeInfo', {guid: hairstyle})).bones : [];
       if (!live) return;
       const shared = hairBones.length > 0 && hairBones.every(b => bones.includes(b));
       const head = bones.find(b => /^head$/i.test(b)) ?? bones.find(b => /head/i.test(b) && !/end|top|nub/i.test(b));
@@ -38,17 +38,17 @@ export function useOutfit(guid: string, hairstyle?: string) {
   useEffect(() => {
     if (!guid) return;
     if (!recipe.items.length) {
-      void invoke('studio.humanTryOn',{wardrobe:null}).catch(()=>{});
+      void invokeHuman('studio.humanTryOn',{wardrobe:null}).catch(()=>{});
       return;
     }
     const timer = setTimeout(() => {
       setTrying(true); setError('');
-      void invoke('studio.humanTryOn', { wardrobe: tryOn ? recipe : null })
+      void invokeHuman('studio.humanTryOn', { wardrobe: tryOn ? recipe : null })
         .catch(e => setError(String(e).replace(/^Error: /, ''))).finally(() => setTrying(false));
     }, 350);
     return () => clearTimeout(timer);
   }, [recipe, tryOn, guid]);
-  useEffect(() => () => { void invoke('studio.humanTryOn', { wardrobe: null }).catch(() => {}); }, []);
+  useEffect(() => () => { void invokeHuman('studio.humanTryOn', { wardrobe: null }).catch(() => {}); }, []);
   return { recipe, setRecipe, tryOn, setTryOn, trying, error };
 }
 export type Outfit = ReturnType<typeof useOutfit>;

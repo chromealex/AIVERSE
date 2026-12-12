@@ -28,6 +28,13 @@ void registerPackageOps(Workspace& ws) {
         "List every Studio plugin from the package catalog with installed, running and available versions and the windows installed plugins add, without changing anything.",
         Json::parse(R"({"properties":{}})"),
         [&ws](const Json&) { return manageStudioPlugins(ws.engineDir, "status"); }});
+    ws.registerOp({"studio_plugin_runtime",
+        "List the UI plugins Studio runs now (read from disk): ready (the package can load) or the reason it is off, trust, "
+        "accepted permissions and the JS operations each declares. Through the Studio agent link each plugin also has page "
+        "{state: running|failed|skipped|off, error}: what its activate(studio) did in Studio. JS operations are MCP tools that answer only through the Studio agent "
+        "link while their plugin runs in Studio; safeMode true means plugins are off for this session.",
+        Json::parse(R"({"properties":{}})"),
+        [](const Json&) { return studioPluginRuntime(); }});
     const Json idSchema = Json::parse(R"({"properties":{"id":{"type":"string"},"project":{"type":"string"},"force":{"type":"boolean"}},"required":["id"]})");
     const Json projSchema = Json::parse(R"({"properties":{"project":{"type":"string"}}})");
     ws.registerOp({"package_search",

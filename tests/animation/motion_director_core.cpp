@@ -3,6 +3,7 @@
 #include "engine/animation/director/MotionSequence.h"
 #include "engine/core/FixedCurves.h"
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <cstdlib>
 
@@ -122,7 +123,7 @@ static void trackSampling() {
     check(near(rootDistanceAt(s.root, s.duration, 3.9f), 6), "root holds after the last key");
     RootSample r = sampleRoot(s, 2.5f);                    // distance 4.5: 0.5 m along the second segment
     check(near3(r.position, {0.5f, 0, 4}), "root position at 2.5 s");
-    check(near(r.yaw, float(M_PI / 2)), "root faces along +X on the second segment");
+    check(near(r.yaw, std::numbers::pi_v<float> / 2), "root faces along +X on the second segment");
     s.root.facing = FacingMode::LookAt; s.root.lookAt = {0.5f, 0, 10};
     check(near(sampleRoot(s, 2.5f).yaw, 0), "look-at facing");
     s.root.facing = FacingMode::Fixed; s.root.fixedYaw = 1; s.root.yawOffset = 0.25f;

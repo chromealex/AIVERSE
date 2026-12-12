@@ -11,6 +11,8 @@
 #include "ClientFx.h"
 #include "engine/livepatch/NativeParity.h"
 #include "engine/livepatch/UiPatch.h"
+#include "engine/livepatch/LookPatch.h"
+#include "engine/livepatch/ObjectPatch.h"
 #include "engine/pack/Sha256.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/render/Renderer3D.h"
@@ -341,7 +343,40 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             });
 #endif
     if(kind!=livepatch::Kind::Material)return {};
-    return std::make_unique<livepatch::MaterialAdapter>(
+    // Stage 40: look:<type> edits the type's view authoring block (named materials, node assignments, variant,
+    // team slots, placement) through the view's appearance hot-reload; material:... stays the scalar PBR owner.
+    auto look=std::make_unique<livepatch::LookPatchAdapter>(livepatch::LookPatchHost{
+        [this]{return hostCanDebug()&&hostPaused()&&canRenderPausedPresentation()&&!runtimeTextureTask_;},
+        [this](const std::string& id)->std::optional<Json>{
+            const int t=rules_.findType(id);
+            if(t<0||!view_->typeLoaded(uint16_t(t))){std::fprintf(stderr,"[livepatch] look:%s: no loaded type\n",id.c_str());return {};}
+            return rules_.types[size_t(t)].view;
+        },
+        [this](const std::string& id,const Json& next){
+            const int t=rules_.findType(id);
+            if(t<0)return false;
+            Json previous=rules_.types[size_t(t)].view;
+            rules_.types[size_t(t)].view=next;
+            const size_t warned=view_->warnings().size();
+            if(view_->reloadAppearanceTypes({size_t(t)}))return true;
+            rules_.types[size_t(t)].view=std::move(previous);   // the view kept its last good look
+            const auto& w=view_->warnings();
+            std::fprintf(stderr,"[livepatch] look:%s refused by the appearance reload%s%s\n",id.c_str(),
+                         w.size()>warned?": ":"",w.size()>warned?w.back().c_str():"");
+            return false;
+        },
+        [this](const std::string& id,const Json& next){
+            // Stage the edited authoring without publishing so GPU pipelines compile while MARKUP waits.
+            const int t=rules_.findType(id);
+            if(t<0)return livepatch::Preparation::Failed;
+            Json previous=rules_.types[size_t(t)].view;
+            rules_.types[size_t(t)].view=next;
+            const auto r=view_->stageAppearanceTypes({size_t(t)});
+            rules_.types[size_t(t)].view=std::move(previous);
+            return r==GameView::AppearanceReadiness::Ready?livepatch::Preparation::Ready:
+                   r==GameView::AppearanceReadiness::Pending?livepatch::Preparation::Pending:livepatch::Preparation::Failed;
+        }});
+    auto scalar=std::make_unique<livepatch::MaterialAdapter>(
         [this](livepatch::MaterialAddress a)->std::optional<livepatch::MaterialState>{
             if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
             auto state=view_->scalarPbrState(a.type,a.choice,a.material);
@@ -353,6 +388,38 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             return view_->publishScalarPbr(a.type,a.choice,id,values.color,values.roughness,values.metallic)
                 ?livepatch::Mutation::Done:livepatch::Mutation::Unchanged;
         });
+    // Stage 40: entity-look:INDEX:GEN shows one object with another type's model, a pinned model choice and a scale
+    // (presentation only, the view's per-entity look table; the simulation is untouched).
+    auto* const owner=sim_.get();
+    auto entityLook=std::make_unique<livepatch::EntityLookAdapter>(livepatch::EntityLookHost{
+        [this,owner]{return sim_.get()==owner&&owner&&hostCanDebug()&&hostPaused()&&canRenderPausedPresentation();},
+        [this,owner](livepatch::EntityLookHost::Address a){
+            if(sim_.get()!=owner||!owner)return false;
+            const Entity e{a.first,a.second};
+            return owner->world().alive(e)&&owner->world().has<Unit>(e);
+        },
+        [this](const std::string& id){return rules_.findType(id);},
+        [this,owner](livepatch::EntityLookHost::Address a)->std::optional<livepatch::EntityLookValue>{
+            const Entity e{a.first,a.second};
+            auto l=view_->entityLook(e.packed());
+            if(!l)return std::nullopt;
+            livepatch::EntityLookValue v;v.type=l->type;v.variant=l->variant;
+            v.scale[0]=l->scale.x;v.scale[1]=l->scale.y;v.scale[2]=l->scale.z;
+            return v;
+        },
+        [this,owner](livepatch::EntityLookHost::Address a,const std::optional<livepatch::EntityLookValue>& v){
+            if(sim_.get()!=owner||!owner)return false;
+            const Entity e{a.first,a.second};
+            const auto* u=owner->world().tryGetConst<Unit>(e);
+            if(!u)return false;
+            std::optional<GameView::EntityLook> look;
+            if(v){look.emplace();look->type=v->type;look->variant=v->variant;look->scale={v->scale[0],v->scale[1],v->scale[2]};}
+            if(!view_->setEntityLook(e.packed(),u->type,look))return false;
+            livePatchObjectSceneDirty_=true;   // re-extract the paused scene with the new look
+            return true;
+        }});
+    return std::make_unique<livepatch::EitherAdapter>(std::move(look),
+        std::make_unique<livepatch::EitherAdapter>(std::move(entityLook),std::move(scalar)));
 }
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
         uint64_t id,const livepatch::EffectCandidate& candidate,livepatch::EffectOwner kind) {
@@ -845,12 +912,15 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTexture(
 std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,const markup::SceneContext* scene) const {
     if(!canRenderPausedPresentation()||runtimeTextureTask_)return {};
     std::vector<std::uint32_t> types;
+    std::vector<std::uint64_t> entities;
     if(scene&&markup::validSceneContext(*scene,a.frame))for(const auto& stroke:a.strokes) {
         const auto box=markup::bounds(stroke);
         if(!box)continue;
         for(const auto& entity:scene->candidates) {
             if(entity.screen.x<box->left||entity.screen.x>box->right||
                entity.screen.y<box->top||entity.screen.y>box->bottom)continue;
+            if(std::find(entities.begin(),entities.end(),entity.entity)==entities.end()&&entities.size()<8)
+                entities.push_back(entity.entity);
             if(std::find(types.begin(),types.end(),entity.type)==types.end()&&types.size()<8)
                 types.push_back(entity.type);
         }
@@ -997,6 +1067,49 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         ++count;
     }
 #endif
+    {
+        // Stage 40: look:<type> authoring edits for the marked types; named materials come from materials.json.
+        std::string rows;
+        for(auto type:types){
+            if(type>=rules_.types.size()||!view_->typeLoaded(uint16_t(type)))continue;
+            Json row=Json::object();
+            const Json& v=rules_.types[type].view;
+            for(const char* key:{"materials","assign","variant","team"})if(v.has(key))row.set(key,v[key]);
+            std::string dump=row.dump(-1);if(dump.size()>2048)dump=dump.substr(0,2048)+"...";
+            rows+="look:"+rules_.types[type].id+" "+dump+"\n";++count;
+        }
+        if(!rows.empty()){
+            out+="\nLivePatch Look targets (Kind Material, type appearance authoring; current materials/assign/variant/team):\n"+rows;
+            const auto names=view_->materialLibraryNames();
+            if(!names.empty()){
+                out+="Project materials (materials.json):";
+                for(size_t i=0;i<names.size()&&i<64;++i)out+=(i?", ":" ")+names[i];
+                out+="\n";
+            }
+        }
+    }
+    if(sim_){
+        // Stage 41: object fields and registered persistent components of the marked entities (Kind Object).
+        std::string rows;
+        for(auto packed:entities){
+            const Entity e{std::uint32_t(packed),std::uint32_t(packed>>32)};
+            if(!sim_->world().alive(e))continue;
+            Json row=Json::object();
+            row.set("fields",livepatch::objectFieldValues(*sim_,e));
+            row.set("components",livepatch::objectComponentValues(*sim_,e));
+            std::string dump=row.dump(-1);if(dump.size()>4096)dump=dump.substr(0,4096)+"...";
+            rows+=livepatch::entityAddress(e)+" "+dump+"\n";++count;
+        }
+        if(!rows.empty()){
+            out+="\nLivePatch Object targets (Kind Object; fields = registered set fields, components = persistent ECS slots):\n"+rows;
+            const auto ids=sim_->persistentEcs().componentIds();
+            if(!ids.empty()){
+                out+="Addable persistent components:";
+                for(size_t i=0;i<ids.size()&&i<96;++i)out+=(i?", ":" ")+ids[i];
+                out+="\n";
+            }
+        }
+    }
     if(ui_.context()){
         // Stage 38: UI content files the open documents read; the payload is the whole new text of one file.
         std::string rows;
@@ -1010,6 +1123,36 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
     }
     if(!count)return {};
     return out;
+}
+#endif
+
+#if !defined(NDEBUG)   // declared with the other MARKUP hooks (GameClient.h)
+std::string GameClient::livePatchLogicContext() const {
+    if(!sim_)return {};
+    auto* core=dynamic_cast<game::GameCore*>(&sim_->module());
+    if(!core)return {};
+    const auto ids=core->native().ids();
+#if AIVERSE_NATIVE_HOT_RELOAD
+    std::string out="This build loads code (desktop Debug hot reload): code:ID is available.";
+#else
+    std::string out="This build cannot load code: logic edits use rules, native:ID or lua:ID.";
+#endif
+    out+=" Logic owners:";
+    if(sim_->liveDataOwner("rules"))out+=" rules";
+    for(const auto& id:ids) {
+        out+=" "+id+"(";
+        out+=sim_->liveDataOwner("native:"+id)?"native:"+id+" ":"";
+        if(sim_->liveDataOwner("lua:"+id))out+=std::string("lua:")+id+(core->native().luaTwinActive(id)?" twin active":"");
+        out+=")";
+        if(out.size()>4000){out+=" ...";break;}
+    }
+    if(ids.empty())out+=" (no native modules)";
+    for(const auto& id:ids) {
+        std::string last;
+        if(const auto n=core->native().luaTwinErrors(id,&last))
+            out+="\nLua twin "+id+": "+std::to_string(n)+" runtime error(s), last: "+last.substr(0,300);
+    }
+    return out+"\n";
 }
 #endif
 
