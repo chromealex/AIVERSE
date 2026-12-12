@@ -120,10 +120,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "S1 core tests pass on Linux gcc (58/58, docs/evidence/speech-synthesis-s1-tests.json); integration, GPU twin and platform tests pending.",
+      "note": "S1 core 58/58, S2 GPU twin on lavapipe (5.3e-6 / 129 dB), S3 audio engine 29/29 (Linux). Lua binding, ECS integration and platform tests pending.",
       "evidence": [
         "tests/speech/speech_test.cpp",
-        "docs/evidence/speech-synthesis-s1-tests.json"
+        "docs/evidence/speech-synthesis-s1-tests.json",
+        "tests/speech/speech_audio_test.cpp",
+        "docs/evidence/speech-synthesis-s3-audio-tests.json"
       ]
     },
     "handoff": {
@@ -131,7 +133,8 @@
       "note": "Stage handoffs per stage; S1 done.",
       "evidence": [
         "docs/agent-handoffs/speech-synthesis-s1-2026-12-12.md",
-        "docs/agent-handoffs/speech-synthesis-s2-2026-12-12.md"
+        "docs/agent-handoffs/speech-synthesis-s2-2026-12-12.md",
+        "docs/agent-handoffs/speech-synthesis-s3-2026-12-12.md"
       ]
     },
     "documentation": {
@@ -155,6 +158,7 @@
   },
   "test_reports": [
     "docs/evidence/speech-synthesis-s1-tests.json",
-    "docs/evidence/speech-synthesis-s2-gpu-vulkan.json"
+    "docs/evidence/speech-synthesis-s2-gpu-vulkan.json",
+    "docs/evidence/speech-synthesis-s3-audio-tests.json"
   ]
 }
