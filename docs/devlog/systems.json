@@ -2569,6 +2569,16 @@
           "date": "2026-12-11"
         },
         {
+          "id": "nav-unit-paths-scheduler",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Пути юнитов через планировщик запросов",
+          "titleEn": "Unit paths through the request scheduler",
+          "text": "Опция проекта movement.pathRequests: \"async\": поиски путей юнитов идут через очередь NAV с бюджетом на такт и приоритетами; сохранения и реплеи точные. По умолчанию поведение прежнее.",
+          "textEn": "Project option movement.pathRequests: \"async\": unit path searches go through the NAV queue with a per-tick budget and priorities; saves and replays stay exact. The default behaviour is unchanged."
+        },
+        {
           "id": "nav-sparse-volume",
           "status": "done",
           "date": "2026-12-12",
@@ -5758,6 +5768,15 @@
           "titleEn": "Signed Studio plugin catalog",
           "text": "Подпись Ed25519 у каталога и сборок; полный доступ только из подписанного каталога; подтверждённый автор по подписи.",
           "textEn": "Ed25519 signatures on the catalog and builds; full access only from the signed catalog; verified author by signature.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "studio-plugin-ops",
+          "status": "done",
+          "title": "Операции MCP из плагинов Studio",
+          "titleEn": "MCP operations from Studio plugins",
+          "text": "Плагины объявляют операции, которые агент вызывает как инструменты MCP, пока плагин работает в Studio.",
+          "textEn": "Plugins declare operations that agents call as MCP tools while the plugin runs in Studio.",
           "date": "2026-12-12"
         },
         {
