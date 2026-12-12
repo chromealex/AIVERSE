@@ -14,8 +14,8 @@
 // Prompts are ignored (capabilities.prompts = false). Deterministic for a given request.
 // GPU-TWIN: pending — the batched per-frame evaluation gets its GPU twin in Motion Director stage G6 (tolerance check,
 // presentation data). Until then this is the CPU reference.
+#include "ClipBake.h"
 #include "MotionProvider.h"
-#include <aiverselib/animation/HumanoidProfile.h>
 #include <cmath>
 #include <optional>
 #include <set>
@@ -33,17 +33,18 @@ inline float angleBetween(render::quat a, render::quat b) {
 // Resolves a bone by hierarchy path ("root/hips/spine"), plain node name, or humanoid role through `roles`.
 class BoneResolver {
 public:
-    BoneResolver(const render::Model& m, std::map<std::string, std::string> roles) : model_(m), roles_(std::move(roles)) {
-        if (roles_.empty()) {
-            try {
-                for (const auto& [role, path] : lib::animation::suggestHumanoidRoles(m)) roles_[lib::animation::roleName(role)] = path;
-            } catch (const std::exception&) {}   // unnamed or cyclic hierarchies: no role suggestions
+    BoneResolver(const render::Model& m, std::map<std::string, std::string> roles,
+                 const std::function<std::map<std::string, std::string>(const render::Model&)>& suggest = {})
+        : model_(m), roles_(std::move(roles)) {
+        if (roles_.empty() && suggest) {
+            try { roles_ = suggest(m); } catch (const std::exception&) {}   // unnamed or cyclic hierarchies: no suggestions
         }
     }
     int find(const std::string& bone, const std::string& role = {}) const {
         if (!bone.empty()) {
             if (bone.find('/') != std::string::npos) {
-                try { return lib::animation::findNodePath(model_, bone); } catch (const std::exception&) { return -1; }
+                for (size_t i = 0; i < model_.nodes.size(); ++i) if (pathOf(int(i)) == bone) return int(i);
+                return -1;
             }
             int hit = -1;
             for (size_t i = 0; i < model_.nodes.size(); ++i)
@@ -62,6 +63,18 @@ public:
         return {};
     }
 private:
+    // "root/hips/spine" for a node; empty for unnamed or cyclic hierarchies (same spelling as GenericRetarget bonePath).
+    std::string pathOf(int node) const {
+        std::string path;
+        for (size_t visited = 0; node >= 0; ++visited) {
+            if (size_t(node) >= model_.nodes.size() || visited > model_.nodes.size()) return {};
+            const auto& n = model_.nodes[size_t(node)];
+            if (n.name.empty()) return {};
+            path = path.empty() ? n.name : n.name + "/" + path;
+            node = n.parent;
+        }
+        return path;
+    }
     const render::Model& model_;
     std::map<std::string, std::string> roles_;
 };
@@ -99,7 +112,7 @@ public:
             for (const auto& c : m.clips) if (c.name == name) return &c;
             return nullptr;
         };
-        BoneResolver bones(m, request.roles);
+        BoneResolver bones(m, request.roles, request.suggestRoles);
 
         // Resolve everything up front; unresolved names are errors, never silent skips.
         auto fail = [&](std::string path, std::string message) {
@@ -249,7 +262,7 @@ public:
             out[f] = pose;
             if (progress) progress->set(float(f + 1) / float(frames));
         }
-        r.clip = toClip(s, m, bind, out);
+        r.clip = posesToClip(s.name, s.duration, s.fps, m, bind, out);
         r.notifies = s.notifies;
         r.ok = true;
         return r;
@@ -287,49 +300,6 @@ private:
             const float err = std::hypot(p.x - (bindT.x + root.position.x), p.z - (bindT.z + root.position.z));
             r.maxRootError = std::max(r.maxRootError, err);
         }
-    }
-
-    // One Linear channel per changed node and path; rotation signs kept continuous for interpolation.
-    static render::AnimClip toClip(const MotionSequence& s, const render::Model& m, const render::Pose& bind,
-                                   const std::vector<render::Pose>& frames) {
-        render::AnimClip clip;
-        clip.name = s.name.empty() ? "motion" : s.name;
-        clip.duration = s.duration;
-        clip.sourceFps = s.fps;
-        constexpr float eps = 1e-6f;
-        for (size_t n = 0; n < m.nodes.size(); ++n) {
-            bool movesT = false, movesR = false, movesS = false;
-            for (const auto& p : frames) {
-                const auto &a = p[n], &b = bind[n];
-                movesT |= render::length(a.t - b.t) > eps;
-                movesR |= std::abs(std::abs(render::dot(a.r, b.r)) - 1.f) > eps;
-                movesS |= render::length(a.s - b.s) > eps;
-            }
-            auto channel = [&](render::AnimChannel::Path path, uint8_t comps) {
-                render::AnimChannel c;
-                c.node = int(n); c.path = path; c.interp = render::AnimChannel::Linear; c.comps = comps;
-                c.times.reserve(frames.size()); c.values.reserve(frames.size() * comps);
-                render::quat prev = bind[n].r;
-                for (size_t f = 0; f < frames.size(); ++f) {
-                    c.times.push_back(s.frameTime(f));
-                    const auto& p = frames[f][n];
-                    if (path == render::AnimChannel::Rotation) {
-                        render::quat q = p.r;
-                        if (render::dot(q, prev) < 0) q = {-q.x, -q.y, -q.z, -q.w};
-                        prev = q;
-                        c.values.insert(c.values.end(), {q.x, q.y, q.z, q.w});
-                    } else {
-                        const render::float3 v = path == render::AnimChannel::Translation ? p.t : p.s;
-                        c.values.insert(c.values.end(), {v.x, v.y, v.z});
-                    }
-                }
-                clip.channels.push_back(std::move(c));
-            };
-            if (movesT) channel(render::AnimChannel::Translation, 3);
-            if (movesR) channel(render::AnimChannel::Rotation, 4);
-            if (movesS) channel(render::AnimChannel::Scale, 3);
-        }
-        return clip;
     }
 };
 

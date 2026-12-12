@@ -42,8 +42,11 @@ struct ProviderInfo {
 struct MotionRequest {
     const MotionSequence* sequence = nullptr;
     const render::Model* skeleton = nullptr;          // target skeleton: bind pose, hierarchy, clips
-    // Humanoid role -> bone path or name (HumanoidProfile). Empty: the provider may suggest roles from bone names.
+    // Humanoid role -> bone path or name (HumanoidProfile). Empty: the provider asks suggestRoles, if set.
     std::map<std::string, std::string> roles;
+    // Optional role suggestion from bone names. The engine does not depend on libraries/: hosts (editor ops, tests)
+    // plug in lib::animation::suggestHumanoidRoles here.
+    std::function<std::map<std::string, std::string>(const render::Model&)> suggestRoles;
     // Clip lookup for reference clips and key poses that sample a clip. Default: skeleton->clips by name.
     std::function<const render::AnimClip*(const std::string&)> clip;
 };

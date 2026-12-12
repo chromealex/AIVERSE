@@ -212,8 +212,12 @@
   "catAll": "すべて",
   "navGallery": "ギャラリー",
   "galTitle": "ギャラリー：開発中のスクリーンショット",
-  "galLead": "開発中に公開されたエンジンのフレームを新しい順に。フレームをクリックすると拡大表示、キャプションをクリックすると記事が開きます。",
+  "galLead": "開発中に公開されたエンジンのフレームを新しい順に、元の縦横比のまま並べています。フレームをクリックすると拡大表示し、矢印で切り替え、記事へ移動できます。",
   "galShots": "フレーム",
+  "galPrev": "前のフレーム",
+  "galNext": "次のフレーム",
+  "galClose": "閉じる",
+  "galOpenEntry": "記事を読む",
   "docsSearchNone": "見つかりませんでした",
   "catAddAnchor": "adding-your-package-to-the-catalog",
   "catAddSteps": [

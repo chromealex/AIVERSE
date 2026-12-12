@@ -275,7 +275,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # A sandboxed plugin cannot ship native code; entries must be listed files.
     publish_plugin("bad-native", "1.0.0", trust="sandboxed", native=True)
     fails("install", "bad-native", text="trust: trusted")
-    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
+    for bad in ({"trust": "root"}, {"permissions": ["../x"]}, {"permissions": ["fs.write"]}, {"permissions": ["ops:*"]}, {"entry": {"ui": "other.js"}}, {"studio": "latest"}):
         info = dict(id="x", version="1.0.0", abi="aiverse-studio-plugin-1", trust="sandboxed", permissions=[],
                     entry={"ui": "main.js"}, files={"main.js": "0" * 64})
         info.update(bad)
