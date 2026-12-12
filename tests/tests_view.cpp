@@ -1521,6 +1521,23 @@ TEST(lighting_quality_governor_no_gain_and_recovery_hysteresis) {
     weak.reset(2,2,1);
     run(weak,180,constant(68));
     CHECK(weak.netStepsDown()==3); // preserve the absolute FPS ladder
+
+    // A display that quantizes frames (a mix of two vsync intervals) moves the 2 s window mean by a few percent from
+    // window to window. Here 4 s of every 16 s run 6 % faster than the rest: noise, not a gain of the ladder. The
+    // steps still come back, and come back once.
+    QualityGovernor noisy;
+    noisy.reset(2,2,1);
+    run(noisy,3,constant(12));
+    double clock=0;
+    auto wobble=[&clock](const QualityGovernor&) {
+        const double ms=std::fmod(clock,16.0)>=12.0 ? 25.4 : 27.0;
+        clock+=ms/1000.0;
+        return ms;
+    };
+    run(noisy,200,wobble);
+    CHECK(noisy.stepsDown()==3 && noisy.stepsUp()==3 && noisy.netStepsDown()==0);
+    run(noisy,120,wobble);
+    CHECK(noisy.stepsDown()==3 && noisy.netStepsDown()==0); // held at the same workload
 }
 
 // #312: an absolute slow-frame bound (minimum 30 fps by default: a device slow from its first frame) and the

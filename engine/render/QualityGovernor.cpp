@@ -28,7 +28,7 @@ void QualityGovernor::reset(int shadows, int lights, int materials, int sunVsmPa
     windowMeanMs_ = beforeStepMs_ = gainPct_ = 0;
     locked_ = gainPending_ = gainMeasured_ = lastDown_ = false;
     ladderBaselineMs_ = relativeHoldMs_ = recoveryBeforeMs_ = 0;
-    noGainTime_ = 0; restoringNoGain_ = false;
+    noGainTime_ = noGainSumMs_ = 0; restoringNoGain_ = false;
     for (float& v : failedRecoveryMs_) v = 0;
     const char* off = std::getenv("AIVERSE_ADAPTIVE");
     disabled_ = off && (std::strcmp(off, "off") == 0 || std::strcmp(off, "0") == 0);
@@ -144,19 +144,26 @@ bool QualityGovernor::update(double dt) {
         relativeHoldMs_ = 0;
     // The entire ladder, not individual rungs, is the unit of this experiment.
     // Wait at the floor long enough for shader/thermal effects to settle.
-    const bool noGain = targetMet && depth > 0 && ladderBaselineMs_ > 0 &&
-        windowMeanMs_ >= ladderBaselineMs_ * (1 - kMeaningfulGain);
-    if (!noGain) { noGainTime_ = 0; restoringNoGain_ = false; }
+    // One 2 s window is a noisy sample: where the display quantizes frames (a mix of two vsync intervals) its mean
+    // moves by about the meaningful gain from window to window. Only a clear gain or a missed minimum ends the
+    // experiment; the mean of the settle period decides whether the ladder gained anything.
+    const bool judged = targetMet && depth > 0 && ladderBaselineMs_ > 0;
+    const bool clearGain = windowMeanMs_ < ladderBaselineMs_ * (1 - 2 * kMeaningfulGain);
+    if (!judged || clearGain) { noGainTime_ = noGainSumMs_ = 0; restoringNoGain_ = false; }
     else if (!restoringNoGain_ && tiersAtFloor() && resolution_ >= resolutionSteps_ && slowWindows_ >= 2) {
         noGainTime_ += kWindow;
-        if (noGainTime_ >= kNoGainSettle) restoringNoGain_ = true;
-    } else if (!restoringNoGain_) noGainTime_ = 0;
+        noGainSumMs_ += windowMeanMs_ * kWindow;
+        if (noGainTime_ >= kNoGainSettle) {
+            if (noGainSumMs_ / noGainTime_ >= ladderBaselineMs_ * (1 - kMeaningfulGain)) restoringNoGain_ = true;
+            else noGainTime_ = noGainSumMs_ = 0;   // a small real gain: keep the steps, judge the next period
+        }
+    } else if (!restoringNoGain_) noGainTime_ = noGainSumMs_ = 0;
     if (restoringNoGain_ && stepUp(true)) {
         sinceChange_ = fastTime_ = 0; slowWindows_ = 0;
         gainPending_ = false; lastDown_ = false; recoveryBeforeMs_ = 0;
         if (netStepsDown() == 0) {
             relativeHoldMs_ = windowMeanMs_;
-            ladderBaselineMs_ = 0; restoringNoGain_ = false; noGainTime_ = 0;
+            ladderBaselineMs_ = 0; restoringNoGain_ = false; noGainTime_ = noGainSumMs_ = 0;
         }
         return true; // one rung per notification; PRISMA/host see each change
     }
@@ -171,7 +178,7 @@ bool QualityGovernor::update(double dt) {
             nextDepth >= 0 && nextDepth < 9)
             failedRecoveryMs_[nextDepth] = recoveryBeforeMs_;
         recoveryBeforeMs_ = 0;
-        slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0; noGainTime_ = 0;
+        slowWindows_ = 0; sinceChange_ = 0; fastTime_ = 0; noGainTime_ = noGainSumMs_ = 0;
         beforeStepMs_ = windowMeanMs_; gainPending_ = true; lastDown_ = true;
         return true;
     }
@@ -182,7 +189,7 @@ bool QualityGovernor::update(double dt) {
         fastTime_ >= kRecover * double(1 << std::min(ups_, 4)) && stepUp()) {
         recoveryBeforeMs_ = windowMeanMs_;
         sinceChange_ = 0; fastTime_ = 0; gainPending_ = false; lastDown_ = false;
-        noGainTime_ = 0;
+        noGainTime_ = noGainSumMs_ = 0;
         if (netStepsDown() == 0) ladderBaselineMs_ = 0;
         return true;
     }
