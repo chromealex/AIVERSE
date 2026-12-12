@@ -108,8 +108,7 @@ endif()
 get_property(_decls GLOBAL PROPERTY AIVERSE_NATIVE_DECLS)
 get_property(_defs GLOBAL PROPERTY AIVERSE_NATIVE_DEFS)
 # The gameplay implementation owns the registrar regardless of project modules.
-target_sources(aiverse_game PRIVATE "${AIVERSE_NATIVE_ENGINE_ROOT}/engine/game/Native.cpp"
-    "${AIVERSE_NATIVE_ENGINE_ROOT}/engine/game/NativeLua.cpp")
+target_sources(aiverse_game PRIVATE "${AIVERSE_NATIVE_ENGINE_ROOT}/engine/game/Native.cpp")
 # An empty project needs no translation unit or static initializer. In particular,
 # a render-only program must never acquire an empty registrar dependency.
 if(_defs)
