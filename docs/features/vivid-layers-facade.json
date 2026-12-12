@@ -88,9 +88,10 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "human_* ops unchanged (apps/editor/core/HumanCreatorOps.cpp now links the authoring library through aiverse_vivid_human); built aiversemcp registry audit recorded in docs/evidence/vivid-layers-facade-mcp.json.",
+      "status": "pass",
+      "note": "Built aiversemcp registry audit (Linux, 2b78272a): human_schema/list/get/create/edit/validate registered, tools/list == mcp_registry. Op code unchanged; the Creator workbench behind them is covered by vivid_human_creator.",
       "evidence": [
+        "docs/evidence/vivid-layers-facade-mcp.json",
         "apps/editor/core/HumanCreatorOps.h"
       ]
     },
@@ -197,6 +198,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-layers-facade-linux.json"
+    "docs/evidence/vivid-layers-facade-linux.json",
+    "docs/evidence/vivid-layers-facade-mcp.json"
   ]
 }

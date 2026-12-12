@@ -50,8 +50,16 @@ The native side (`StudioHumanCreator.cpp`, runtime, MCP) stays in the engine; th
 and Studio keeps its built-in Human Creator until the plugin is released (then the built-in panels are removed in
 one move, not mirrored).
 
-## Tests
-See the stage entry below (updated with real results).
+## Tests (Linux x86_64, GCC, Release; implementation commit 2b78272a)
+- Built with no warnings: all `aiverse_vivid*` libraries and tests, `aiverse_studio` (AiverseStudio, links
+  StudioHumanCreator.cpp), `aiversemcp`, `aiverse_vivid_creator`, `aiverse_studio_building_bridge_tests`.
+- `tests/vivid/layers_facade_check.sh $BUILD` → `docs/evidence/vivid-layers-facade-linux.json` (exit 0): layer check OK,
+  6/6 subsystem layer unit tests, web facade + schema tests pass, CTest 27/27 vivid + studio_building_bridge passed
+  (vivid_vulkan_sculpt_id, vivid_gles_sculpt_id, vivid_vulkan_vertex_override skip: no GPU device).
+- `npm run typecheck`, `npm run build`, `npm run test:human` (30/30) in apps/studio-web.
+- `tools/mcp/audit_registry.py` on the built aiversemcp → `docs/evidence/vivid-layers-facade-mcp.json` (exit 0).
+- NOT RUN: macOS build (Metal/ObjC++ VIVID tests, StudioSessionTests and StudioHumanLookSessionTests are macOS
+  targets), Windows, desktop Studio UI, Mac quick gate.
 
 ## Next
 1. Linux build + vivid CTests + Studio target + aiversemcp; web tests.
