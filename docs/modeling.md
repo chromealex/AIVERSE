@@ -458,9 +458,10 @@ field program on a lattice on Vulkan, GLES 3.1 and Metal from one kernel body (c
 Tolerance). CPU reference: `sampleSdfLattice` in `SdfField.h`. Every operation kind, frame, density texture, baked
 mesh field and the integer value noise (GpuNoise's lattice, bit-identical) run on the GPU; the check allows
 `2e-4 + 2e-5 |value|` metres (measured on lavapipe and llvmpipe: 1.2e-6). Surface extraction has its own twin, `GpuVolumeMesh.h` (catalog `modeling.volume_mesh`, stage M2):
-it runs the Caverns GPU mesh kernels with this volume's lattice sampler, so chunk samples and vertex positions are
-bit-identical to the CPU mesher for the same lattice and normals agree within 1e-4; the whole GPU volume (GPU field,
-then GPU mesh) matches the CPU mesh area within 1e-3 (measured: up to 1.8e-6).
+it runs the Caverns GPU mesh pipeline (one thread per crossing edge, then emission) with this volume's lattice sampler,
+so chunk samples are bit-identical to the CPU mesher for the same lattice and the mesh measured identical on lavapipe
+and llvmpipe (tolerance kept for drivers whose float trilinear differs in the last bit); the whole GPU volume (GPU
+field, then GPU mesh) matches the CPU mesh area within 1e-3 (measured: up to 1.8e-6).
 
 Use modeling_create or modeling_edit to persist the document and modeling_export with expectedRevision to produce models/<name>.glb. Changing a native parameter binding updates the extracted mesh on the next build.
 

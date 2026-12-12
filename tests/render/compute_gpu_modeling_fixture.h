@@ -101,22 +101,28 @@ using terraweave::caverns::ChunkKey3;
 // volumeCsgGeometry's mesher call on a lattice of (n + 1)^3 node values.
 inline CaveMesh cpuChunk(const std::vector<float>& lattice, int n, ChunkKey3 key, uint32_t res) {
     return terraweave::caverns::generateCaveMeshSampled({}, key, res, 100, [&](terraweave::caverns::PointCm q) {
-        return int64_t(std::llround(double(sdf_detail::trilinear(lattice, n + 1, float(q.x) * .01f, float(q.y) * .01f, float(q.z) * .01f)) * 1000000.));
+        return volumeMeshSample(lattice, n, q);
     });
 }
-inline CaveMesh gpuChunk(gfx::Device& d, GpuVolumeMesh& gpu, Buffers& b, gfx::BufferHandle field, int n, ChunkKey3 key, uint32_t res,
-                         size_t& ties, std::vector<int64_t>* samplesOut = nullptr) {
+// lattice: the CPU copy of the node values in `field` (gpuVolumeMeshCompact samples it for ties and flagged edges).
+inline CaveMesh gpuChunk(gfx::Device& d, GpuVolumeMesh& gpu, Buffers& b, gfx::BufferHandle field, const std::vector<float>& lattice, int n,
+                         ChunkKey3 key, uint32_t res, size_t& ties, std::vector<int64_t>* samplesOut = nullptr) {
     const auto p = gpuVolumeMeshParams(uint32_t(n), key, res);
     const uint32_t ns = GpuVolumeMesh::sampleCount(p), nc = GpuVolumeMesh::cubeCount(p);
-    const auto sb = b.make(size_t(ns) * 8), cb = b.make(size_t(nc) * 4);
-    submit(d, [&] { return gpu.quantize(d, field, sb, p) && gpu.countTriangles(d, sb, cb, p); });
+    const auto sb = b.make(size_t(ns) * 8), cb = b.make(size_t(nc) * 4), mb = b.make(size_t(ns) * 4);
+    submit(d, [&] { return gpu.quantize(d, field, sb, p) && gpu.countTriangles(d, sb, cb, p) && gpu.edgeMasks(d, sb, mb, p); });
     if (samplesOut) *samplesOut = b.read<int64_t>(sb, ns);
-    std::vector<uint32_t> offsets;
+    std::vector<uint32_t> offsets, table, ids;
     const uint32_t total = terraweave::caverns::gpuCavePrefix(b.read<uint32_t>(cb, nc), offsets);
     if (!total) return CaveMesh{};
-    const auto ob = b.upload(offsets), vb = b.make(size_t(total) * 72), tb = b.make(size_t(total) * 40);
-    submit(d, [&] { return gpu.emitTriangles(d, sb, ob, vb, tb, field, total, p); });
-    return terraweave::caverns::gpuCaveCompact(key, b.read<float>(vb, size_t(total) * 18), b.read<int32_t>(tb, size_t(total) * 10), total, &ties);
+    const uint32_t edgeCount = terraweave::caverns::gpuCaveEdgeTable(b.read<uint32_t>(mb, ns), table, ids);
+    const auto ib = b.upload(ids), eb = b.make(size_t(edgeCount) * 32);
+    // short submissions (mobile GPUs)
+    for (uint32_t first = 0; first < edgeCount; first += GpuVolumeMesh::kEdgePassVertices)
+        submit(d, [&] { return gpu.edgeVertices(d, sb, ib, eb, field, edgeCount, p, first, GpuVolumeMesh::kEdgePassVertices); });
+    const auto ob = b.upload(offsets), tbl = b.upload(table), tb = b.make(size_t(total) * 12);
+    submit(d, [&] { return gpu.emitTriangles(d, sb, ob, tbl, tb, total, p); });
+    return gpuVolumeMeshCompact(lattice, n, key, res, b.read<int32_t>(eb, size_t(edgeCount) * 8), b.read<int32_t>(tb, size_t(total) * 3), total, &ties);
 }
 inline double area(const CaveMesh& m) {
     double a = 0;
@@ -217,7 +223,7 @@ inline void runModelingSdf(gfx::Device& d) {
             const auto fb = b.upload(lattice);
             size_t ties = 0;
             std::vector<int64_t> samples;
-            const CaveMesh got = modeling_sdf::gpuChunk(d, mesher, b, fb, c.n, key, c.res, ties, &samples);
+            const CaveMesh got = modeling_sdf::gpuChunk(d, mesher, b, fb, lattice, c.n, key, c.res, ties, &samples);
             const CaveMesh cpu = modeling_sdf::cpuChunk(lattice, c.n, key, c.res);
             // samples: llround(double(node) * 1e6), bit-identical
             const uint32_t m = c.res + 1;
@@ -260,7 +266,7 @@ inline void runModelingSdf(gfx::Device& d) {
             }
             const auto gfb = b.upload(gl);
             size_t ties2 = 0;
-            const CaveMesh whole = modeling_sdf::gpuChunk(d, mesher, b, gfb, c.n, key, c.res, ties2);
+            const CaveMesh whole = modeling_sdf::gpuChunk(d, mesher, b, gfb, gl, c.n, key, c.res, ties2);
             const double ac = modeling_sdf::area(cpu), ag = modeling_sdf::area(whole);
             const double tri = double(whole.indices.size()) / double(cpu.indices.size());
             if (std::abs(ag - ac) > 1e-3 * ac || tri < .99 || tri > 1.01)

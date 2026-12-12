@@ -320,11 +320,15 @@ input, not simulation state).
   `compute_gpu_vulkan` / `compute_gpu_gles` / `compute_gpu_metal`; 16384 nodes per submission.
 
 `libraries/include/aiverselib/modeling/GpuVolumeMesh.h` (`GpuVolumeMesh`), twin of the surface extraction in
-`volumeCsgGeometry` (catalog `modeling.volume_mesh`, Tolerance). It reuses the Caverns mesh kernels (counts, CPU prefix,
-emission in the CPU's triangle order) with two changes: a `quantize` kernel turns the volume lattice into chunk samples
-`llround(double(v) * 1e6)` exactly in integers (float mantissa times 10^6, then a rounding shift), and the normal probe is
-the volume's trilinear lattice sampler instead of the cave field. Same lattice: samples bit-identical, positions exact
-except flagged rational ties, normals 1e-4. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
+`volumeCsgGeometry` (catalog `modeling.volume_mesh`, Tolerance). It runs the Caverns mesh pipeline below (counts and
+edge masks, CPU prefix and edge table, one thread per crossing edge, emission as edge references, `gpuCaveCompact`)
+with two modeling kernels: `quantize` turns the volume lattice into chunk samples `llround(double(v) * 1e6)` exactly
+in integers (float mantissa times 10^6, then a rounding shift), and `edgeVertices` probes the gradient on the volume's
+trilinear lattice sampler instead of the cave field. Edges with samples beyond +-2e7 um (20 lattice units, where the
+int32 crossing arithmetic would overflow) are flagged like ties, and `gpuVolumeMeshCompact` recomputes them and the
+ties with the CPU sampler. Same lattice: samples bit-identical; measured on lavapipe and llvmpipe the mesh is
+identical too (positions and normals 0 error). The check stays Tolerance because the GPU float trilinear may differ in
+the last bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
 
 `libraries/include/aiverselib/modeling/GpuMeshOps.h` (`GpuMeshOps`), twins of `MeshOps.h` (catalog
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per

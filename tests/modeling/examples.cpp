@@ -37,6 +37,9 @@ int main(int argc, char **argv) {
             if (!problems.empty()) throw std::runtime_error("describe warnings:" + problems);
             // Optional review dump: world-space triangles with base colours (tools only, not part of the check).
             if (const char *dir = std::getenv("AIVERSE_MODELING_DUMP_DIR")) {
+                std::ofstream glb(std::filesystem::path(dir) / (name + ".glb"), std::ios::binary);
+                const auto bytes = exportGlb(*built.model);
+                glb.write(bytes.data(), std::streamsize(bytes.size()));
                 std::ofstream out(std::filesystem::path(dir) / (name + ".tris"), std::ios::binary);
                 const auto &m = *built.model;
                 for (size_t i = 0; i < m.nodes.size(); ++i) {
