@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "comment": "GitHub accounts whose plugins Plugin Manager marks as from a verified author. Ships with Studio; a catalog cannot add to it.",
+  "authors": [
+    {"github": "chromealex", "name": "AIVERSE"}
+  ]
+}

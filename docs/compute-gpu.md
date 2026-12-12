@@ -130,3 +130,36 @@ the SpectraFX static SDF baker and the `bakeSdf` graph action).
 For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
 `JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
 results, so it was not done.
+
+## Flat vision
+
+`engine/game/GpuVision.h` (`GpuVisionFlat`), twin of the flat-map vision test (docs/terrain.md "Vision").
+
+- Input: per cell the occlusion height, ground height (int64, 1/64 units) and cliff level (`gpuVisionPackCells`);
+  per viewer its cell, sight radius, eye height and mode (`VisionFlatViewer`, `gpuVisionPackViewers`).
+- Output: one flag per cell of each viewer's (2r+1)^2 sight box, in the order the reference visits them. Replaying the
+  flags viewer by viewer gives the reference's `see()` calls, so `vision` and the ordered `visibleCells` come out the
+  same.
+- Bit-identical: the same ellipse test, the same sample cells (C++ truncating division written out, since GLSL leaves
+  negative integer division to the driver), and every height product in int64 on `uvec2`. Mode 1 is the cliff-level rule
+  (target level not above the eye level).
+- CPU reference: `visionFlatViewerCells` / `visionFlatLineOfSight` in `engine/game/VisionLos.h`. The march was moved there
+  unchanged from `Vision.cpp`, which now calls it from both `visionFlatRef` and the fast path's large-radius fallback.
+- Limits: r <= 4096, map side <= 32768. A line-of-sight eye must be on the map, as in the reference.
+- Planet vision (`visionSphereRef`) has no twin yet: its cube-sphere cell walk belongs to SPATIUM's `CubeSphere`.
+
+## Cave density and mesh
+
+`engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.
+
+- `field` (points) and `gridValues` (chunk lattice): `caveFieldCmUnchecked`, bit-identical. Every hash, floor division,
+  Q16 capsule projection and truncating division runs in int64 on `uvec2`. These values are the signed-centimetre
+  authority (docs/agents/caverns.md).
+- `countTriangles` -> `gpuCavePrefix` -> `emitTriangles` -> `gpuCaveCompact`: the marching-tetrahedra mesh in the
+  CPU's triangle order and layout. `GPU-TWIN: exempt — derived visual/collision geometry, not the authoritative field;
+  tolerance-verified`. Classification and order come from integer signs and are exact. Vertex positions are the exact
+  rational edge crossing rounded half away from zero (the CPU rounds a double). The two agree except where a double
+  could misround an exact x.5 tie; such triangles are flagged, and the check allows those vertices 1 cm. Normals are
+  float instead of double (check 1e-4). Zero-area facets are culled from integer centimetres like the CPU.
+- Measured on lavapipe and llvmpipe: every sample bit-identical; every vertex position identical (4743 tie-flagged
+  candidate triangles, none differed); normals within 6e-8.

@@ -17,6 +17,7 @@
 // The cache is tied to a GameState by a token: a snapshot restore, a loaded save or another simulation starts it
 // over (full rebuild), so rollback / load can never see stale entries.
 #include "Internal.h"
+#include "VisionLos.h"
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 #include <atomic>
@@ -363,14 +364,8 @@ void GameCore::visionFlatFast(Simulation& sim) {
                         for (int x = std::max(0, cx - r); x <= std::min(W - 1, cx + r); ++x) {
                             int dx = x - cx, dy = y - cy;
                             if (dx * dx + dy * dy * e2 > r * r) continue;
-                            const int k = std::max(std::abs(dx), std::abs(dy));
                             const int64_t tgt = base[size_t(y * W + x)] + targetUp;
-                            bool visible = true;
-                            for (int st = 1; st < k && visible; ++st) {
-                                int sx = cx + (dx * st * 2 + (dx >= 0 ? k : -k)) / (2 * k), sy = cy + (dy * st * 2 + (dy >= 0 ? k : -k)) / (2 * k);
-                                if (occ[size_t(sy * W + sx)] * k > eye * (k - st) + tgt * st) visible = false;
-                            }
-                            if (visible) en.cells.push_back(y * W + x);
+                            if (visionFlatLineOfSight(occ.data(), W, cx, cy, x, y, eye, tgt)) en.cells.push_back(y * W + x);
                         }
                 }
             } else {
@@ -658,14 +653,8 @@ void GameCore::visionFlatRef(Simulation& sim) {
                     int dx = x - cx, dy = y - cy;
                     if (dx * dx + dy * dy * e2 > r * r) continue;
                     // march the cells between eye and target: hidden if ground or a blocker rises above the sight line
-                    const int k = std::max(std::abs(dx), std::abs(dy));
                     const int64_t tgt = base[size_t(y * W + x)] + targetUp;
-                    bool visible = true;
-                    for (int st = 1; st < k && visible; ++st) {
-                        int sx = cx + (dx * st * 2 + (dx >= 0 ? k : -k)) / (2 * k), sy = cy + (dy * st * 2 + (dy >= 0 ? k : -k)) / (2 * k);
-                        if (occ[size_t(sy * W + sx)] * k > eye * (k - st) + tgt * st) visible = false;
-                    }
-                    if (visible) see(o.player, size_t(y * W + x));
+                    if (visionFlatLineOfSight(occ.data(), W, cx, cy, x, y, eye, tgt)) see(o.player, size_t(y * W + x));
                 }
             return;
         }
