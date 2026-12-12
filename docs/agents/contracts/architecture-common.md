@@ -43,14 +43,27 @@ other bulk per-element computation.
   next to it, not instead of it.
 - **One shader body, every GPU backend.** The twin runs on Vulkan, OpenGL ES and Metal from one shader source,
   through the existing RHI and compute paths (no private GPU owner, pool or dispatcher).
-- **Bit for bit only where the simulation depends on it.** If the result feeds simulation state (anything that
-  replays, network lockstep or checksums depend on), the algorithm is integer / fixed-point with fixed iteration order
-  and tie breaks, and a fixture compares the CPU reference and the GPU twin exactly ("close enough" is a failure).
+- **Fixed point is optional: it belongs to the deterministic numeric mode only** (owner rule, 2026-12-12). A project
+  runs its simulation in one of two numeric modes:
+  - **deterministic** (fixed point, Q47.16 `Fixed`, integer math, fixed iteration order and tie breaks): only for
+    projects that need identical results on every machine and build: lockstep multiplayer, rollback netcode that
+    exchanges inputs, input-only replays and checksums shared between machines, server re-simulation of a client's
+    input to verify a result, and seed-only procedural content or saves that re-run simulation on another device;
+  - **float** (native floating point): the default for everything else, including single-player games and
+    multiplayer with an authoritative server (clients predict and are corrected; nothing needs bit identity).
+  Shared engine algorithms must not hard-wire fixed point: new and moved simulation code is written against the
+  engine's simulation scalar so that it runs in both modes. Until the numeric-mode switch lands, existing `Fixed` code
+  is the deterministic mode; do not add new hard-wired `Fixed` to shared algorithms where the scalar can be used,
+  and do not mass-convert existing areas outside the staged migration plan.
+- **Twin check per mode.** In the deterministic mode a result that feeds simulation state is compared CPU vs GPU bit
+  for bit ("close enough" is a failure), using the fixed-point shader helpers (`engine/spatial/GpuFixedPoint.h`). In
+  the float mode the same twin is compared by a stated tolerance (maximum absolute / relative error), with the
+  threshold written in the fixture and the area doc. A simulation algorithm ships fixtures for both modes once the
+  switch exists.
 - **No fixed point where the simulation does not depend on it.** Baked data, rendering, visual effects and other
-  presentation-only results stay in float: do not convert them to fixed point. Their GPU twin is compared with the
-  CPU reference by a stated tolerance (maximum absolute / relative error, or PSNR for images), with the threshold
-  written in the fixture and the area doc. If such a result later starts to feed simulation state, it moves to the
-  bit-for-bit class above.
+  presentation-only results stay in float in every mode: do not convert them to fixed point. Their GPU twin is compared
+  with the CPU reference by a stated tolerance (maximum absolute / relative error, or PSNR for images). If such a
+  result later starts to feed simulation state, it follows the per-mode rule above.
 - **Register the fixture** in the per-backend GPU test targets of the owning library (pattern: `aiverse_nav_gpu_vulkan`,
   `aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`; `aiverse_spatium_gpu_vulkan`). Record which backends really ran
   in the handoff; an unrun backend is NOT RUN, never PASS.
@@ -231,8 +244,10 @@ the *engine* add mechanics generically — never a special case for one game.
 
 ## 3. Non-negotiable rules
 
-**Determinism (simulation = `engine/core`, `engine/sim`, `modules/rts` except `view/`):**
-- No `float`/`double` anywhere in simulation state or logic. Use `Fixed`, integer math, `fxSqrt`.
+**Determinism (simulation = `engine/core`, `engine/sim`, `modules/rts` except `view/`):** these rules bind the
+deterministic numeric mode (lockstep, input replays, checksums); fixed point itself is optional per project, see the
+GPU twin rule above. Ordering, RNG, command and hashing rules below apply in every mode.
+- In the deterministic mode no `float`/`double` in simulation state or logic: use `Fixed`, integer math, `fxSqrt`.
 - Randomness only via `sim.rng()`; never `rand()`, time, addresses, thread ids, `std::hash`, unordered containers iteration.
 - Iterate in deterministic order (ECS order, sorted vectors, `std::map`). Tie-break by entity index.
 - Never add/remove components or create entities inside `world.each<...>()` — collect, then apply after the loop. Destroy with `destroyLater`.
