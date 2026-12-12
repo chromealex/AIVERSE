@@ -64,6 +64,7 @@
     "platform/android/template/app/build.gradle",
     "skills/workflow/aiverse-release-build/SKILL.md",
     "tests/build/build-size/msl_gate.cpp",
+    "tests/build/build-size/run.sh",
     "tests/build/build-size/settings.cpp",
     "tools/aiversebuild/BuildSize.h",
     "tools/aiversebuild/main.cpp"
