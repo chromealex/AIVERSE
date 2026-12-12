@@ -1,3 +1,0 @@
-[mods] native module 'pulse' runs the logic of a mod
-[mods] native module 'pulse': mod logic skipped: lua:pulse: pulse.twin.lua:1: syntax error near 'is'
-mods_logic: ok

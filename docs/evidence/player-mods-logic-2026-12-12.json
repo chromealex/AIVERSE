@@ -1,9 +1,0 @@
-{
-  "sha": "7be5e19a72a39ba6a67cba31ae70d8c7d2dab0b1",
-  "argv": [
-    "build/mods/aiverse_mods_logic_tests"
-  ],
-  "exit_code": 0,
-  "log": "docs/evidence/player-mods-logic-2026-12-12.log.txt",
-  "sha256": "a5cdfb6e3e65ad3d4000b1da490d8020318df9822338f19782aff45392ee21cb"
-}
