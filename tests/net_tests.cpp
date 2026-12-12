@@ -16,6 +16,7 @@
 #include "engine/net/server/Server.h"
 #include "engine/sim/Replay.h"
 #include "engine/net/LockstepMode.h"
+#include "engine/net/lockstep/Lockstep.h"
 #include "engine/net/lockstep/Desync.h"
 #include "engine/net/lockstep/MatchRecord.h"
 #include "engine/sim/ReplayKeyframes.h"
@@ -926,6 +927,26 @@ TEST(lockstep_refuses_the_float_numeric_mode) {
     CHECK(net::compatibilityKey("1.0", 3, "valley") == "1.0|protocol:3|map:valley");
     const auto keys = net::netTextKeys();
     CHECK(std::find(keys.begin(), keys.end(), "net.error.numeric_mode") != keys.end());
+}
+
+TEST(lockstep_project_setting_requires_explicit_deterministic_mode) {
+    using net::lockstep::checkProjectMultiplayer; using net::lockstep::MultiplayerMode;
+    auto check = [](const char* text) { return checkProjectMultiplayer(Json::parse(text)); };
+    auto none = check("{}");
+    CHECK(none.ok() && none.mode == MultiplayerMode::None && !none.numericModeSet && none.numericMode == NumericMode::Float);
+    auto lockstep = check(R"({"multiplayer":{"mode":"lockstep"},"simulation":{"numericMode":"deterministic"}})");
+    CHECK(lockstep.ok() && lockstep.mode == MultiplayerMode::Lockstep && lockstep.numericMode == NumericMode::Deterministic);
+    auto implicit = check(R"({"multiplayer":{"mode":"lockstep"}})");   // default is float: missing is an error
+    CHECK(!implicit.ok() && implicit.error.find("explicitly") != std::string::npos);
+    auto floaty = check(R"({"multiplayer":{"mode":"lockstep"},"simulation":{"numericMode":"float"}})");
+    CHECK(!floaty.ok() && floaty.mode == MultiplayerMode::Lockstep);
+    auto server = check(R"({"multiplayer":{"mode":"authoritative"}})");
+    CHECK(server.ok() && server.mode == MultiplayerMode::Authoritative);
+    CHECK(check(R"({"multiplayer":{"mode":"authoritative"},"simulation":{"numericMode":"float"}})").ok());
+    CHECK(!check(R"({"multiplayer":{"mode":"p2p"}})").ok());
+    CHECK(!check(R"({"multiplayer":"lockstep"})").ok());
+    CHECK(!check(R"({"simulation":{"numericMode":"fixed"}})").ok());
+    CHECK(std::string(net::lockstep::multiplayerModeName(MultiplayerMode::Lockstep)) == "lockstep");
 }
 
 TEST(replay_v2_records_numeric_mode_and_build) {

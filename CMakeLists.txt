@@ -831,6 +831,12 @@ elseif(EMSCRIPTEN)
     target_link_options(aiverse_net PUBLIC -lwebsocket.js)
 endif()
 
+# Lockstep multiplayer module (engine/net/lockstep/Lockstep.h, docs/lockstep.md): session, client, replays and
+# desync diagnosis live in aiverse_net; the room server in aiverse_net_server when it is built.
+add_library(aiverse_lockstep INTERFACE)
+target_link_libraries(aiverse_lockstep INTERFACE aiverse_net)
+add_library(AIVERSE::lockstep ALIAS aiverse_lockstep)
+
 # Replica: generic server-authoritative replication (agent-replica, docs/replica.md). No game, physics or genre deps.
 add_library(aiverse_net_replica STATIC
     engine/net/replica/ReplicaSchema.cpp
@@ -860,6 +866,7 @@ add_library(aiverse_net_server STATIC
     engine/net/server/ServerReserved.cpp
     engine/net/server/ServerExtension.cpp)
 target_link_libraries(aiverse_net_server PUBLIC aiverse_net)
+target_link_libraries(aiverse_lockstep INTERFACE aiverse_net_server)   # lockstep module: the room server too
 # Game data on the network side: match loading like the game (tile maps) and the server's verdict
 # (re-simulating a match nobody settled). Server, bot client and net tests share it.
 # Not part of the game client: exported source trees (aiversebuild iOS / Android / web) don't ship apps/server.
