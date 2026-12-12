@@ -5,6 +5,16 @@ demos. This page lists what a scene recipe (`scene.json`) and the page URL can c
 `apps/renderbench`, and how to take a fixed-view still for before/after comparisons. Added for 4.1.0
 after the external demo reports #484, #485 and #486.
 
+A copyable external project with this setup (CMake preset `web-walk`, starter scene, local server, GitHub Pages
+workflow): [examples/web-walk-project](../examples/web-walk-project/README.md).
+
+## Static hosting
+
+`python3 tools/web/stage_static.py <build dir> <site dir>` splits `index.data` into 8 MiB content-addressed,
+integrity-checked parts, adds a service worker that supplies COOP/COEP on hosts that cannot send headers
+(GitHub Pages; one reload on the first visit), `_headers` and `.nojekyll`. `tools/web/serve.py <dir>` serves a
+build locally with the headers; `--no-isolation` imitates GitHub Pages.
+
 ## Toolchain
 
 One Emscripten version: `platform/web/emscripten-version.txt` (CI and releases use the same one).
@@ -34,6 +44,7 @@ relinks; no need to delete `index.html`. Only the link step runs, not the C++ co
 | `profile=baseline\|hdr\|full\|low` | Render profile. Without it the recipe's `webProfile` is used, else `hdr`. |
 | `start=x,y,z[,yaw[,pitch]]` | Spawn position in metres (feet on the ground), yaw and pitch in degrees. Replaces `walk.start`, `walk.yawDegrees`, `walk.pitchDegrees`. |
 | `tier=0\|1\|2` | First graphics tier (Low, Medium, High), also on touch devices. |
+| `still` | No `walk.bodyCam` motion (steady review). Stills (`capture`) are always steady. |
 | `capture[=path]` | Take one still and stop (see below). |
 | `capture-frames=N` | Walking frames before the still (default 120). |
 | `freeze-time=seconds` | Hold the scene clock (animated lights, water) for comparable stills. |
@@ -43,11 +54,22 @@ names as command-line options (`--start`, `--tier`, `--capture`, `--capture-fram
 
 ## Recipe keys
 
+All keys and their ranges: [renderbench-scene-reference.md](renderbench-scene-reference.md). Check a recipe
+offline, every problem in one pass: `aiverse_scene_check <scene.json> [--profile full]` (built with
+`AIVERSE_BUILD_TOOLS`). renderbench prints the same list as `[recipe] error|warning ...` at load.
+
+Added for walk demos:
+
 | Key | Effect |
 |---|---|
 | `webProfile` | Default render profile on the web. `volumetricLight` and the screen-space pass need `full`. |
 | `walk.graphicsTier` | Default graphics tier 0..2 on every platform. Touch devices stay on Low unless `?tier=` is given. |
 | `walk.title` | Subtitle on the loading screen (default "Engine museum"). |
+| `walk.help` | Text under the control bar (replaces the museum key help; `""` = none). |
+| `walk.controlBar` | `false` hides the control bar (number keys still switch tier / time of day). A capture without the bar is a cleaner regression still. |
+| `walk.hideBarWhenLocked` | Show only the crosshair while mouse-look is captured. |
+| `walk.crosshair` | `false` removes the centre dot. |
+| `walk.bodyCam` | Worn-camera motion: look lag, footfall dip, stride sway and roll, landing spring, lean into strafes, breathing and hand tremor. Keys (all optional): `strideLength` 0.74 m, `bob` 0.032 m, `runBob` 1.7, `sway` 0.022 m, `rollDegrees` 1.6, `joltDegrees` 0.9, `breathDegrees` 0.35, `tremorDegrees` 0.22, `lagSeconds` 0.075, `landDip` 0.09 m, `leanDegrees` 2.2, `enabled`. Presentation only; off with `?still`, `--capture`, the autopilot or `AIVERSE_BODYCAM=0`. |
 | `autoExposureEnabled` | `true` turns on PRISMA auto exposure for this scene (the switch is otherwise the `AIVERSE_PRISMA_AUTO_EXPOSURE=1` environment variable, which a web page cannot set). The environment variable still wins. |
 
 ## Settings that do not apply
@@ -77,3 +99,21 @@ const ppm = await page.evaluate(() => Array.from(window.aiverseCapture));
 
 Software GL (headless Chrome with SwiftShader) runs at a few frames per second: keep `capture-frames`
 low there and compare stills from the same GPU only.
+
+## Dynamic GI on WebGL2
+
+WebGL2 has no compute shaders, so `dynamicGI` runs on the CPU backend there (one cascade, no scrolling).
+Each frame traces at most `maxProbesPerFrame` probes within `cpuBudgetMs`. The default cap is 4, raised
+with the grid (probes / 240, at most 64); set it explicitly (1..1024) for large grids. Convergence takes
+about probes ÷ probes per frame ÷ frame rate: a 24×4×16 grid (1536 probes) at 4 per frame and 30 fps needs
+13 s, and at the 1 fps of software GL several minutes.
+
+- Progress is logged every 10 %: `[gi] CPU probes 98/192 traced (50%) at 25.7 s, 4 per frame at most`.
+  The report has `dynamicGiProgress`, `dynamicGiMaxProbesPerFrame` and `dynamicGiConvergenceMs`.
+- Walk mode shows GI only once every probe has converged. `"showWhileConverging": true` presents the
+  partly traced CPU atlas instead, so bounce light fills in while you walk.
+- GI sources are separate from the direct light: `dynamicGI.sunIntensity` and `skyIntensity` default to 0,
+  and the direct `sunIntensity` does not feed GI. Set them to the direct values for a physical balance;
+  `indirectIntensity` (0..16, default 1) then scales all bounce light (sun, sky and point lights) without
+  touching the direct sun. Use it instead of doubling the GI sun.
+- `probeGI` cannot be combined with `dynamicGI`.

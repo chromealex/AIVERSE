@@ -2601,6 +2601,46 @@
         "id": "web-walk-iteration"
       },
       "api_paths": []
+    },
+    "renderbench-scene-check": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "renderbench-scene-check"
+      },
+      "api_paths": []
+    },
+    "renderbench-gi-webgl2": {
+      "requires": [],
+      "roadmap": {
+        "system": "lighting",
+        "id": "renderbench-gi-webgl2"
+      },
+      "api_paths": []
+    },
+    "prisma-bright-sun-defaults": {
+      "requires": [],
+      "roadmap": {
+        "system": "prisma",
+        "id": "prisma-bright-sun-defaults"
+      },
+      "api_paths": []
+    },
+    "walk-bodycam-bar": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "walk-bodycam-bar"
+      },
+      "api_paths": []
+    },
+    "web-walk-starter": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-walk-starter"
+      },
+      "api_paths": []
     }
   },
   "claims": []

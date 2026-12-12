@@ -1700,6 +1700,16 @@
           "id": "reflection-probes",
           "text": "Снимок комнаты добавляет в отражение объекты за пределами кадра. При смене освещения его можно обновить. Эффект проверен на Metal, а также с программным рендерингом OpenGL ES и Vulkan.",
           "textEn": "A room capture adds off-screen objects to reflections. Refresh it after lighting changes. Verified on Metal and with software rendering on OpenGL ES and Vulkan."
+        },
+        {
+          "id": "renderbench-gi-webgl2",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Динамический GI на WebGL2: прогресс, лимит проб, множитель",
+          "titleEn": "Dynamic GI on WebGL2: progress, probe cap, indirect multiplier",
+          "text": "CPU-GI пишет прогресс сходимости каждые 10 %, лимит проб за кадр задаётся в рецепте и по умолчанию растёт с сеткой, showWhileConverging показывает GI до сходимости, indirectIntensity масштабирует отражённый свет без изменения прямого солнца.",
+          "textEn": "CPU GI logs convergence progress every 10 %, the per-frame probe cap is a recipe key whose default grows with the grid, showWhileConverging presents GI before convergence, and indirectIntensity scales bounce light without changing the direct sun."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -1919,6 +1929,16 @@
           "titleEn": "Sun shafts without steps when the sun is off screen",
           "text": "sunShafts: каждый пиксель начинает радиальный путь со своей доли шага, поэтому вместо копий яркой маски остаётся мелкий шум. Лучи гаснут, когда солнце уходит далеко в сторону от кадра (issue #477).",
           "textEn": "sunShafts: each pixel starts the radial path at its own fraction of a step, so copies of a bright mask become fine noise; the shafts fade when the sun moves far to the side of the frame (issue #477)."
+        },
+        {
+          "id": "prisma-bright-sun-defaults",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Яркое солнце: autoScale линзы и подсказки для бликов",
+          "titleEn": "Bright sun: lens autoScale and flare hints",
+          "text": "lensDistortion autoScale подбирает минимальный зум без чёрных углов; проверка рецепта предупреждает о пороге lensFlare в HDR, гайд даёт стартовые значения бликов, автоэкспозиции у окон и баланса отражённого света.",
+          "textEn": "lensDistortion autoScale picks the smallest zoom without black corners; the recipe check warns about the lensFlare threshold in HDR, and a guide gives starting values for flares, auto exposure next to windows and bounce balance."
         },
         {
           "status": "in-progress",
@@ -6151,6 +6171,36 @@
           "titleEn": "Web walk iteration: URL parameters, stills, warnings",
           "text": "Одна версия Emscripten с ранней проверкой, контент сцены как зависимость линковки, URL-параметры start/tier/profile/capture, ключи walk.graphicsTier, webProfile и autoExposureEnabled, предупреждения о проигнорированных настройках рецепта и снимок с фиксированной точки.",
           "textEn": "One Emscripten version checked at configure time, scene content as a link dependency, start/tier/profile/capture URL parameters, walk.graphicsTier, webProfile and autoExposureEnabled recipe keys, warnings for ignored recipe settings and fixed-view stills."
+        },
+        {
+          "id": "renderbench-scene-check",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Справочник scene.json и офлайн-проверка рецепта",
+          "titleEn": "scene.json reference and offline recipe check",
+          "text": "aiverse_scene_check сообщает все ошибки рецепта renderbench за один проход теми же диапазонами, что и движок (PRISMA, physicalSky и interiorVolumes проверяют их собственные парсеры), подсказывает опечатки в ключах; справочник ключей генерируется из той же таблицы, renderbench печатает тот же список при загрузке.",
+          "textEn": "aiverse_scene_check reports every renderbench recipe problem in one pass with the engine's own ranges (PRISMA, physicalSky and interiorVolumes use their own parsers) and suggests the intended key for typos; the key reference is generated from the same table, and renderbench prints the same list at load."
+        },
+        {
+          "id": "walk-bodycam-bar",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Walk: body-cam и настраиваемая панель",
+          "titleEn": "Walk: body cam and configurable control bar",
+          "text": "walk.bodyCam даёт движение носимой камеры (шаг, покачивание, крен, приземление, дыхание), panel/help/crosshair настраиваются из рецепта, ?still и снимки остаются неподвижными.",
+          "textEn": "walk.bodyCam adds worn-camera motion (footfalls, sway, roll, landing, breathing), the control bar, help text and crosshair are recipe keys, and ?still and stills stay steady."
+        },
+        {
+          "id": "web-walk-starter",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": "4.1.0",
+          "title": "Шаблон внешнего веб-проекта и статический хостинг",
+          "titleEn": "External web project template and static hosting",
+          "text": "Пример examples/web-walk-project: движок как подмодуль, проверка consumer_check, пресет web-walk, сцена и сборка в браузере. tools/web/stage_static.py готовит сборку для GitHub Pages и любого статического хостинга: изоляция через service worker, загрузка данных частями с проверкой целостности. tools/web/serve.py — локальный сервер с нужными заголовками.",
+          "textEn": "Example examples/web-walk-project: engine as a submodule, consumer_check, the web-walk preset, a scene and a browser build. tools/web/stage_static.py stages the build for GitHub Pages and any static host: isolation through a service worker, data loaded in integrity-checked parts. tools/web/serve.py is a local server with the right headers."
         }
       ]
     },

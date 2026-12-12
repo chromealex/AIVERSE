@@ -62,6 +62,7 @@
 #include "BenchTerra.h"
 #include "BenchWebExhibits.h"
 #include "WalkStart.h"
+#include "RecipeCheck.h"
 
 namespace aiverse::bench {
 using namespace render;
@@ -88,6 +89,7 @@ struct Options {
     // with --capture-frames N saves one frame after N walking frames once dynamic GI has converged (at most
     // 4N frames), then exits: a fixed-view still for before/after comparisons without walking there.
     std::string start; int tier=-1, captureFrames=120;
+    bool still=false;   // --still / ?still: no walk.bodyCam motion (steady review, like --capture)
     // --walk loading screen (BenchSplash.h): --splash full|loading|off (default: full for the walk, loading with
     // --capture or the autopilot, off elsewhere); --splash-frames DIR saves the frames of the screen and its fade.
     std::string splash, splashFrames;
@@ -105,7 +107,7 @@ struct Options {
     static Options parse(int argc,const char* const* argv) {
         Options o;
         for(int i=1;i<argc;++i) {
-            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}if(k=="--nereid-capture-only"){o.nereidCaptureOnly=true;continue;}if(k=="--nereid-no-range-culling"){o.nereidRangeCulling=false;continue;}if(k=="--nereid-no-range-batching"){o.nereidRangeBatching=false;continue;}if(k=="--nereid-no-native-capture-transfer"){o.nereidCaptureTransferDisabled=true;continue;}if(k=="--nereid-no-capture-demand-culling"){o.nereidCaptureDemandDisabled=true;continue;}
+            std::string k=argv[i];if(k=="--benchmark-tour"){o.benchmarkTour=true;continue;}if(k=="--walk"){o.walk=true;continue;}if(k=="--still"){o.still=true;continue;}if(k=="--macro-review"){o.macroReview=true;continue;}if(k=="--nereid-capture-only"){o.nereidCaptureOnly=true;continue;}if(k=="--nereid-no-range-culling"){o.nereidRangeCulling=false;continue;}if(k=="--nereid-no-range-batching"){o.nereidRangeBatching=false;continue;}if(k=="--nereid-no-native-capture-transfer"){o.nereidCaptureTransferDisabled=true;continue;}if(k=="--nereid-no-capture-demand-culling"){o.nereidCaptureDemandDisabled=true;continue;}
             if(i+1>=argc)throw std::runtime_error("missing option value: "+k);
             std::string v=argv[++i];
             if(k=="--read-light-cache")o.readLightCache=v;else if(k=="--write-light-cache")o.writeLightCache=v;else if(k=="--scene")o.scene=v;else if(k=="--output")o.output=v;else if(k=="--profile")o.profile=v;
@@ -503,6 +505,12 @@ struct Bench {
 #else
         std::string font="engine/fonts/ui.ttf";
 #endif
+        // walk.help replaces the museum key help ("" = none); walk.controlBar false hides the bar (keys still
+        // work); walk.hideBarWhenLocked shows only the crosshair while mouse-look is captured; walk.crosshair.
+        if(config["walk"].has("help"))walkBar.help=config["walk"].getStr("help");
+        walkBar.shown=config["walk"].getBool("controlBar",true);
+        walkBar.hideWhenLocked=config["walk"].getBool("hideBarWhenLocked",false);
+        walkBar.crosshair=config["walk"].getBool("crosshair",true);
         if(const auto f=config["walk"].getStr("font");!f.empty())font=f;
         if(!walkBar.init(d,font))std::fprintf(stderr,"walk: control bar unavailable (%s); keys 1-4 still work\n",d.lastError().c_str());
         if(timeOfDay.takeChange())applyTimeOfDay(timeOfDay.now);
@@ -577,6 +585,15 @@ struct Bench {
     Clock::time_point lastProgress=Clock::now(), previewStart;
     explicit Bench(Options o):options(std::move(o)) {
         config=Json::parseFile(options.scene);
+        // Every recipe problem up front (RecipeCheck.h); the section parsers below still stop at the first error.
+        {   Json ignored=Json::array();size_t errors=0;
+            for(const auto& issue:checkRecipe(config,options.profile)){
+                std::fprintf(stderr,"[recipe] %s %s%s%s\n",issue.error?"error":"warning",issue.path.c_str(),issue.path.empty()?"":": ",issue.message.c_str());
+                if(issue.error)++errors;else ignored.push(Json::string(issue.path+": "+issue.message));
+            }
+            if(errors)std::fprintf(stderr,"[recipe] %zu error(s); check offline with aiverse_scene_check %s\n",errors,options.scene.c_str());
+            if(ignored.size())report.set("ignoredSettings",ignored);
+        }
         if(options.macroReview&&!config.has("macroMode"))throw std::runtime_error("--macro-review requires a MACRO recipe");
         if(!options.tourPath.empty()){
             auto track=Json::parseFile(options.tourPath);tour.load(track);
@@ -1173,6 +1190,8 @@ struct Bench {
             }
             walk.initialize(walkSettings,collision,cameras.front().fovY);
             walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
+            walk.stillCamera=options.still||!options.capture.empty();
+            if(walk.body.enabled)std::fprintf(stderr,"[walk] bodyCam %s\n",walk.stillCamera?"off (still / capture)":"on");
             walkEye=walk.flyEye;
             streamDuringStartup=config["walk"].getBool("streamDuringStartup",false) && !std::getenv("AIVERSE_METAL_SOURCE_CAPTURE");
             report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
@@ -1531,7 +1550,7 @@ struct Bench {
         if(st.warmFrames<=3||st.warmFrames%100==0)std::fprintf(stderr,"[init] warm-up frame %d at +%.2f s (quiet %d, pending: %zu shaders, %zu pipelines, %zu colour variants)\n",st.warmFrames,secondsSinceProcessStart(),st.quietFrames,ws.shaderJobs,ws.pipelineJobs,ws.colorVariants);
         // Dynamic GI converges here too: until its first convergence draw() presents nothing (the window would
         // show a frozen, half-faded loading screen for seconds after the fade, look-1 2026-11-30).
-        const bool giReady=!dynamicGi.enabled||dynamicGi.converged;
+        const bool giReady=!dynamicGi.enabled||dynamicGi.converged||dynamicGi.showWhileConverging;
         // The spawn can be presented while distant hall variants continue compiling.
         const bool spawnReady=streamDuringStartup&&renderer.drawCalls()>0&&(!luma.enabled||luma.composedFrames>=2);
         if((st.warmFrames>=12&&giReady&&(st.quietFrames>=8||spawnReady))||ms(st.warmStart,Clock::now())>30000) {
@@ -1545,19 +1564,13 @@ struct Bench {
         }
         return false;
     }
-    // Recipe keys the selected profile or environment switches off are reported, never dropped silently
-    // (#485, #486). The web entry picks the profile from ?profile=, else the recipe's "webProfile", else hdr.
+    // Environment-gated recipe settings (auto exposure). Keys the profile switches off, unknown keys and
+    // range errors are reported at load by checkRecipe (RecipeCheck.h, #485, #486).
     void warnIgnoredSettings() {
-        Json ignored=Json::array();
         const auto note=[&](const std::string& key,const std::string& why){
-            std::fprintf(stderr,"[recipe] %s %s; ignored\n",key.c_str(),why.c_str());ignored.push(Json::string(key+": "+why));};
-        const std::string how=" (web: \"webProfile\": \"full\" in scene.json or ?profile=full; native: --profile full)";
-        if(options.profile!="full"){
-            if(config.has("volumetricLight")&&config["volumetricLight"].getBool("enabled",true))note("volumetricLight","requires profile=full, running "+options.profile+how);
-        }
-        if(options.profile=="low")
-            for(const char* key:{"postfx","planarMirrors","virtualTextures","probeGI","staticPointShadows","staticPointBounce","terra"})
-                if(config.has(key))note(key,"is off in profile=low");
+            std::fprintf(stderr,"[recipe] warning %s: %s; ignored\n",key.c_str(),why.c_str());
+            Json list=report["ignoredSettings"].isArray()?report["ignoredSettings"]:Json::array();
+            list.push(Json::string(key+": "+why));report.set("ignoredSettings",list);};
         bool autoEffect=false;
         for(const auto& e:config["postfx"]["effects"].items())autoEffect|=e.getStr("type")=="autoExposure";
         // "autoExposureEnabled": true turns the PRISMA auto-exposure switch on for this scene (the web build
@@ -1575,7 +1588,6 @@ struct Bench {
         const char* ae=std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE");
         if(autoEffect&&!(ae&&std::strcmp(ae,"1")==0))note("postfx autoExposure","needs \"autoExposureEnabled\": true in the recipe or AIVERSE_PRISMA_AUTO_EXPOSURE=1");
         if(autoEffect&&options.profile=="low")note("postfx autoExposure","needs HDR (profile hdr or full)");
-        if(ignored.size())report.set("ignoredSettings",ignored);
     }
     void fail(std::string s) {failed=true;done=true;error=std::move(s);std::fprintf(stderr,"benchmark: %s\n",error.c_str());}
     // Moving Luma lights for this frame: a pure function of the frame clock
@@ -2223,7 +2235,7 @@ struct Bench {
         if(config.has("modelWindRig"))modelWindRig.apply(renderer,
             options.freezeTime>=0?double(options.freezeTime):options.previewSeconds>0
                 ?previewTime+options.tourStart:double(frame)/60.0);
-        if(options.walk&&dynamicGi.enabled&&!dynamicGi.converged&&!dynamicGi.relighting)renderer.clearDynamicGiOverlay();
+        if(options.walk&&dynamicGi.enabled&&!dynamicGi.converged&&!dynamicGi.relighting&&!dynamicGi.showWhileConverging)renderer.clearDynamicGiOverlay();
         else if(!dynamicGi.attach(renderer)){fail("dynamicGI receiver admission failed");if(ownsFrame)d.endFrame();return;}
         {auto s=stalls.scope("scene.submit/model");
         ModelDraw md;md.model=model.get();if(mainNodeWorld.size()==model->nodes.size())md.nodeWorld=&mainNodeWorld;
@@ -2733,6 +2745,8 @@ struct Bench {
             v.set("plainDraws",Json::number(int64_t(vivid.plainDraws)));v.set("publications",Json::number(int64_t(vivid.publications)));
             v.set("releases",Json::number(int64_t(vivid.releases)));report.set("vivid",v);}
         report.set("dynamicGiConvergenceMs",Json::number(dynamicGi.convergenceMs));
+        report.set("dynamicGiProgress",Json::number(dynamicGi.progress()));
+        report.set("dynamicGiMaxProbesPerFrame",Json::number(int64_t(dynamicGi.probesPerFrameCap)));
         if(options.macroReview){
             report.set("macroReviewHud",macroHud.report());
             macroHud.shutdown(d);
