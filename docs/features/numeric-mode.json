@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "numeric-mode",
+  "owner": "core",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/numeric-mode.md",
+    "engine/core/Fixed.cpp",
+    "engine/core/Fixed.h",
+    "engine/core/FixedMath.cpp",
+    "engine/core/FixedMath.h",
+    "engine/core/NumericMode.h",
+    "skills/workflow/aiverse-release-build/SKILL.md",
+    "tests/numeric_mode_test.cpp",
+    "tools/numeric/check_numeric_mode.py",
+    "tools/numeric/numeric_mode_debt.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 1 of a staged migration: engine/core Real/FloatReal/BasicVec2/3, float overloads of core math, CMake AIVERSE_NUMERIC_MODE, debt guard. Protocols, areas, Studio/MCP and aiversebuild plumbing are later stages; the feature is not complete.",
+      "evidence": [
+        "engine/core/Fixed.h",
+        "engine/core/NumericMode.h",
+        "docs/numeric-mode.md"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Owner chose build-time mode per project, float default (2026-12-12). One source, Real = Fixed | FloatReal; Fixed stays available by name for always-deterministic values. No genre code.",
+      "evidence": [
+        "docs/numeric-mode.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Public headers engine/core/Fixed.h (Real, FloatReal, Vec2/Vec3, FxVec*, FloatVec*), engine/core/NumericMode.h, engine/core/FixedMath.h.",
+      "evidence": [
+        "engine/core/NumericMode.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Build skill step 3e asks for the project's mode (owner request). Core math skill update pending.",
+      "evidence": [
+        "skills/workflow/aiverse-release-build/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Planned stage 7: project numeric mode get/set and build_start numericMode.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Planned stage 7: project setting in the Studio Build panel.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No per-entity editable data: the mode is a project build setting.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Planned stage 3: saves and replays record the mode and refuse or convert the other one.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph domain is involved; graphs consume Real through existing nodes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No measurement yet; float-mode speedup is to be measured on a migrated area with a stated workload.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux GCC/Clang build of the both-mode test ran in the cloud; Mac quick gate, Windows MSVC, Android, iOS, web not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "No new third-party dependencies; C++20 <bit>/<cmath>.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Headless runner unaffected in the deterministic default; float headless after area migration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "tests/numeric_mode_test.cpp is the mode-agnostic usage example; docs/numeric-mode.md shows the rules.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "CTest numeric_mode, numeric_mode_float, numeric_mode_debt; evidence report pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/numeric-mode-initial.md",
+      "evidence": [
+        "docs/agent-handoffs/numeric-mode-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/numeric-mode.md, rule in docs/agents/contracts/architecture-common.md.",
+      "evidence": [
+        "docs/numeric-mode.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Not visible: no screenshots or web demo.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-release-build"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

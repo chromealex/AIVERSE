@@ -69,6 +69,21 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Numeric mode of the simulation (owner rule 2026-12-12: fixed point is optional per project).
+# deterministic: Real = Fixed (Q47.16), bit-identical everywhere; lockstep, rollback over inputs, cross-machine
+#                replays and checksums. float: Real = FloatReal (double). One mode for the whole build (engine, game,
+#                plugins). The default stays deterministic until the staged migration of the engine areas ends;
+#                until then a float build compiles engine/core and the areas already migrated
+#                (docs/numeric-mode.md lists them).
+set(AIVERSE_NUMERIC_MODE "deterministic" CACHE STRING "Simulation numeric mode: deterministic (fixed point) or float")
+set_property(CACHE AIVERSE_NUMERIC_MODE PROPERTY STRINGS deterministic float)
+if(AIVERSE_NUMERIC_MODE STREQUAL "float")
+    add_compile_definitions(AIVERSE_NUMERIC_FLOAT=1)
+elseif(NOT AIVERSE_NUMERIC_MODE STREQUAL "deterministic")
+    message(FATAL_ERROR "AIVERSE_NUMERIC_MODE must be deterministic or float: ${AIVERSE_NUMERIC_MODE}")
+endif()
+message(STATUS "Simulation numeric mode: ${AIVERSE_NUMERIC_MODE}")
+
 # ---------------------------------------------------------------------------
 # Platform detection
 # ---------------------------------------------------------------------------
@@ -384,6 +399,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_coordinate_frames_test tests/coordinate_frames_test.cpp engine/core/Fixed.cpp)
     target_include_directories(aiverse_coordinate_frames_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME coordinate_frames COMMAND aiverse_coordinate_frames_test)
+
+    # Numeric mode: the same source in the build's mode and, in a deterministic build, also in the float mode.
+    add_executable(aiverse_numeric_mode_test tests/numeric_mode_test.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
+    target_include_directories(aiverse_numeric_mode_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME numeric_mode COMMAND aiverse_numeric_mode_test)
+    if(AIVERSE_NUMERIC_MODE STREQUAL "deterministic")
+        add_executable(aiverse_numeric_mode_float_test tests/numeric_mode_test.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
+        target_include_directories(aiverse_numeric_mode_float_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_definitions(aiverse_numeric_mode_float_test PRIVATE AIVERSE_NUMERIC_FLOAT=1)
+        add_test(NAME numeric_mode_float COMMAND aiverse_numeric_mode_float_test)
+    endif()
 
     add_executable(aiverse_time_series_test tests/time_series_test.cpp)
     target_include_directories(aiverse_time_series_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -4919,6 +4945,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME skill_audit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/skills/audit.py --strict)
     add_test(NAME skill_audit_parser COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/skills/audit_test.py)
     add_test(NAME genre_free_engine COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/genre/check_engine_genre_free.py ${CMAKE_CURRENT_SOURCE_DIR})   # no genres or game names in the engine; debt in tools/genre/engine_genre_debt.json only shrinks
+    add_test(NAME numeric_mode_debt COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/numeric/check_numeric_mode.py ${CMAKE_CURRENT_SOURCE_DIR})   # fixed point optional: uses of Fixed::raw/fromRaw/kFracBits/kOne outside engine/core only shrink (tools/numeric/numeric_mode_debt.json)
     add_test(NAME studio_template_kits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/apps/studio-native/tests/template_kits_check.py ${CMAKE_CURRENT_SOURCE_DIR})   # genres exist only as Studio template kits
     add_test(NAME msvc_string_limits COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/msvc/check_string_limits.py ${CMAKE_CURRENT_SOURCE_DIR})   # C2026: no string literal piece over 16380 bytes
     # tools behind workflow skills (skills/ai/aiverse-bots-tune, verification/aiverse-determinism-triage, aiverse-visual-qa)
