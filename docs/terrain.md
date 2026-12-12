@@ -61,6 +61,10 @@ Without a `terrain` block and without `corners` everything behaves and looks exa
   difference; `GameCore::setVisionReference(true)` for tests (`vision_fast_equals_reference_flat` / `_planet`: random maps,
   moving / parked units, blockers, smoke, digging, sculpting, rollback, save loading). `aiverse_headless --profile` prints
   per-system time.
+- **Shared line of sight and GPU twin:** the flat march is one function, `visionFlatLineOfSight` (`engine/game/VisionLos.h`),
+  used by the reference and the fast path's fallback; `visionFlatViewerCells` gives one viewer's seen cells in the
+  reference's order. `engine/game/GpuVision.h` (`GpuVisionFlat`) computes the same flags for many viewers at once on
+  Vulkan / GLES / Metal, bit-identical (docs/compute-gpu.md "Flat vision"). The pass itself still runs on the CPU.
 - Measured (Release, arm64 VM): Big Planet 0.72 → 0.064 ms/tick (80% → 27% of the tick); faceSize-256 planet 0.42 → 0.043;
   1024² heightfield, 500 moving units 0.47 → 0.12; metaltide 0.015 → 0.004. Checksums of every template unchanged.
 

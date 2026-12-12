@@ -79,16 +79,16 @@ bool MapGrid::lineWalkableSphere(int a, int b, uint8_t layer) const {
     if (!passable(a % w, a / w, layer)) return false;
     const int body = surf->bodyOfCell(a);
     if (surf->bodyOfCell(b) != body) return false;
-    const CubeSphere& cs = surf->cubeOf(body);
+    const spatial::CubeSphere& cs = surf->cubeOf(body);
     const Vec3 da = surf->cellDir(a), db = surf->cellDir(b);
     // samples every third of a cell along the chord (cellFromDir takes any non-zero vector)
     const Fixed cellTurn = Fixed::fromRatio(1, 4 * cs.faceSize());
-    const Fixed arc = sphereArcTurns(da, db);
+    const Fixed arc = spatial::sphereArcTurns(da, db);
     const int n = int((arc * 3 / cellTurn).floorInt()) + 2;
     int cur = a;
     for (int i = 1; i <= n; ++i) {
         const Vec3 p = da + (db - da) * Fixed::fromRatio(i, n);
-        const SphereCell sc = cs.cell(cs.cellFromDir(p));
+        const spatial::SphereCell sc = cs.cell(cs.cellFromDir(p));
         const int c = surf->gridCell(body, sc.face, sc.x, sc.y);
         if (c == cur) continue;
         if (!lineOk(c % w, c / w) || !canMoveCells(cur, c, layer)) return false;
@@ -104,7 +104,7 @@ bool MapGrid::astarSphere(int start, int goal, uint8_t layer, int maxNodes, std:
     const int body = surf->bodyOfCell(start);
     const int N = surf->cubeOf(body).faceSize();
     const Vec3 gd = surf->cellDir(goal);
-    const Fixed hk = Fixed::fromInt(9 * 4 * N) / kFxTwoPi;
+    const Fixed hk = Fixed::fromInt(9 * 4 * N) / spatial::kFxTwoPi;
     auto heur = [&](int c) { return uint32_t((((surf->cellDir(c) - gd).length()) * hk).floorInt()); };
     auto steps = [&](int cur, auto&& relax) {
         for (int k = 0; k < 8; ++k) {
@@ -161,7 +161,7 @@ bool MapGrid::findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3
                     }
         }
         const int N = surf->cubeOf(body).faceSize();
-        const Fixed cellsApart = target < 0 ? Fixed{} : (surf->cellDir(s) - surf->cellDir(target)).length() * Fixed::fromInt(4 * N) / kFxTwoPi;
+        const Fixed cellsApart = target < 0 ? Fixed{} : (surf->cellDir(s) - surf->cellDir(target)).length() * Fixed::fromInt(4 * N) / spatial::kFxTwoPi;
         if (target >= 0 && cellsApart > Fixed::fromInt(2 * SphereHpaTopo::kC)) {
             routed = hpaPathSphere(s, target, layer, cells);
             found = routed && goalOk;

@@ -1,0 +1,188 @@
+# GPU twins of compute algorithms
+
+SPATIUM (`engine/spatial`) and NAV (`engine/nav`) already have GPU twins for their algorithms. This page covers the
+GPU twins of the other engine and library compute algorithms. Each twin runs on Vulkan, OpenGL ES 3.1 and Metal and
+is checked against the unchanged CPU reference.
+
+Rules:
+
+- **Bit-identical.** A twin returns the same bits as the CPU function for every input, including the "no result"
+  answer for out-of-range input. Integer and fixed-point algorithms are written with 32-bit integer operations only
+  (every `int64` is a `uvec2`), so no driver precision or fast-math setting can change a result.
+- **Moved, not rewritten.** The CPU function stays the reference and keeps its results. The twin follows its
+  operation order line by line.
+- **One kernel source.** Kernels use the shared GLSL/MSL subset of `engine/spatial/GpuComputeKernel.h`
+  (`gpuKernelSource`, `GpuKernelSet`) and the 64-bit helpers of `engine/spatial/GpuFixedPoint.h` and `engine/core/GpuInt64.h` (`int64` multiply,
+  arithmetic shift and C++ truncating division on `uvec2`).
+- **Exceptions are named.** Baked presentation output that is not simulation state may be verified within a
+  tolerance instead. Such a twin is marked `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`
+  in its header and listed below with the reason.
+
+Tests: `compute_gpu_vulkan`, `compute_gpu_gles` (Linux; lavapipe / llvmpipe in CI) and `compute_gpu_metal`
+(macOS, with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend (plus
+`engine/game/gen/GenNoise.cpp` for the map generator reference).
+
+## Integer noise
+
+`libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
+
+| Kind (`GpuNoiseKind`) | CPU reference |
+|---|---|
+| `Value`, `Gradient` | `periodicValueNoiseSample`, `periodicGradientNoiseSample` |
+| `Simplex`, `SimplexSkew` | `simplexNoiseSample`, `simplexSkewNoiseSample` |
+| `Fractal` | `fractalNoiseSample` (all bases and modes) |
+| `DomainWarp` | `domainWarpNoiseSample` |
+| `Cellular` | `cellularNoise` (F1, F2 squared) |
+| `Curl`, `Vector` | `curlNoise`, `vectorNoise` |
+
+```cpp
+#include <aiverselib/algorithms/GpuNoise.h>
+using namespace aiverse::lib::algorithms;
+GpuNoiseRequest req{};
+req.kind = GpuNoiseKind::Fractal;
+req.dimensions = 2;
+req.seed = 7;
+auto params = gpuNoiseParams(req, count);          // nullopt: the CPU rejects these options
+GpuNoise noise; noise.initialize(device);
+// points: gpuNoisePackPoints<2>(points), 3 x int64 per point; out: 5 x int64 per point
+noise.dispatch(device, 2, pointsBuffer, outBuffer, *params);   // inside a GPU frame
+auto results = gpuNoiseDecode(readBack);            // GpuNoiseResult: ok, value, v[3]
+```
+
+`gpuNoiseReference<N>(req, point)` is the CPU result in the same layout. One thread per point; up to
+`spatial::kMaxGpuQueryEntries` points per dispatch.
+
+The map generator noise (`engine/game/gen/GenNoise`) and the voxel generator noise (`engine/systems/voxelgen`) are
+separate algorithms with different hashes. They are not merged into `Noise.h`, because that would change generated
+maps and worlds; each gets its own twin.
+
+## Grid fields
+
+`libraries/include/aiverselib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
+`gridComponents` in `Grid.h` (package `grid`).
+
+| GPU call | CPU reference | How it stays bit-identical |
+|---|---|---|
+| `squaredDistance`, `signedSquaredDistance` | `gridSquaredDistance`, `gridSignedSquaredDistance` | The same separable lower envelope, one thread per row, then one per column. Finite values are at most 2 x 4096^2, so the line transform is exact in 32-bit integers with the CPU's ceiling division. |
+| `propagate` | `gridPropagate` | The same Jacobi passes. The CPU stops when a pass changes nothing; later passes are then the identity. |
+| `volumeBegin` + `volumeStep` | `volumeDistance`, `volumeFloodFill`, `volumeComponents`, `gridComponents` | Hop distance and labels (the smallest cell index of a component) are unique, so min-relaxation until no pass changes anything reproduces them. |
+
+Each `volumeStep(pass)` reads buffer `pass % 2`, writes the other and sets `flags[pass]` when a cell changed; the
+caller stops after a pass that changed nothing.
+
+`gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
+extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
+defines the result, and an exact parallel version needs one round per distinct key.
+
+## BC texture encoding
+
+`engine/render/TextureBcGpu.h` `GpuBcEncoder`, twin of `engine/render/TextureBcEncode.h`.
+
+- `encode(device, w, h, format, pixels, blocks)`: `encodeLevel` for BC1, BC3, BC4 and BC5, any size up to 1024 x 1024.
+  Integer only; blocks are bit-identical. The block functions (`kGpuBcFunctions`) are the same text the texture
+  graph's Metal/Vulkan BC pass (`gpuBcSource`) uses.
+- `downsample(device, w, h, color, normal, pixels, next)`: `nextMip`. `GPU-TWIN: exempt — baked texture output, not
+  sim state; tolerance-verified`: the filter runs in float with `pow`, so the check is each channel within 2 units and
+  PSNR >= 50 dB of the CPU mip.
+
+Pixels are packed RGBA8, one `uint` per pixel (`gpuBcPackPixels`).
+
+## Map generation
+
+`engine/game/gen/GpuGen.h`, twins of the map generator's integer algorithms (docs/game-format.md "Map generation").
+
+| GPU call | CPU reference | How it stays bit-identical |
+|---|---|---|
+| `GpuGenNoise::dispatch` (kinds `Value2`, `Gradient2`, `Gradient3`, `Fbm2`, `Fbm3`) | `GenNoise.h` `valueNoise2`, `gradNoise2`, `gradNoise3`, `fbm2`, `fbm3` | Same hash, fade, lerp and gradients line by line. Every `int64` product, arithmetic shift and the final `sum * 65536 / norm` truncating division runs on `uvec2`. Octaves, gain, ridged mix, domain warp and the value basis are uniforms. |
+| `GpuGenDistance::run` | `distanceToSources` (`GenDistance.h`, the terrain stage's capped water distance) | The BFS result is the unique `min(cap, chessboard distance to a source)`; `cap` Jacobi passes of `d = min(d, neighbour + 1)` reproduce it. |
+
+Limits, checked by `gpuGenNoiseParams` and `gpuGenNoiseFits`: octaves 0..30, gain at most 65536 (1.0) and every
+coordinate inside +-2^32 (Q16, 65536 lattice cells). The generator stays far inside them. `distanceToSources` was
+moved out of `GenTerrain.cpp` unchanged so the reference and the twin share one header.
+
+The generator itself keeps running on the CPU at match start: a map is generated once and every peer must get the
+same bits, which the CPU code already guarantees. The twins let tools, previews and large fields use the GPU with the
+same values.
+
+## Offline mesh SDF bake
+
+`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshDistanceGrid` (`engine/bake/MeshDistanceGrid.h`, used by
+the SpectraFX static SDF baker and the `bakeSdf` graph action).
+
+- `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The CPU bake measures distance in double and
+  signs it with the solid-angle winding number. GPUs have no portable double, so the GPU path reuses SPATIUM's float
+  mesh SDF kernel (`engine/spatial/GpuMeshSdf.h`: closest triangle over a `FloatBoxHierarchy`, sign from the closest
+  feature's angle-weighted pseudonormal) instead of adding a second distance kernel.
+- Validation and lattice are shared: `prepareMeshDistanceGrid` (weld, closed and consistently wound edges,
+  degenerate faces, dimension and bounds) is the code the CPU bake runs, so both paths accept the same meshes, report
+  the same errors and use the same origin and spacing. The CPU bake's results are unchanged by the split (checked
+  sample for sample, including errors and work statistics).
+- Check: every sample within 2e-6 of the lattice extent of the CPU value (cube, nested reversed shell, 64 cubes,
+  torus, transformed welded sphere and torus up to 64^3). Measured on lavapipe and llvmpipe: at most 2.9e-7 of the
+  extent. Sign differences occur only where both values are within that bound of zero.
+- Flow: `prepare` (CPU) -> `upload` -> `encode` in a frame -> read `values` -> `finish` (surface epsilon and distance
+  checks as on the CPU). The CPU work budget does not apply on the GPU.
+
+## Planar Voronoi and Delaunay
+
+`libraries/include/aiverselib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
+`GPU-TWIN: exempt`. It is a double-precision API with no engine callers, and GPUs have no portable double.
+For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
+`JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
+results, so it was not done.
+
+## Flat vision
+
+`engine/game/GpuVision.h` (`GpuVisionFlat`), twin of the flat-map vision test (docs/terrain.md "Vision").
+
+- Input: per cell the occlusion height, ground height (int64, 1/64 units) and cliff level (`gpuVisionPackCells`);
+  per viewer its cell, sight radius, eye height and mode (`VisionFlatViewer`, `gpuVisionPackViewers`).
+- Output: one flag per cell of each viewer's (2r+1)^2 sight box, in the order the reference visits them. Replaying the
+  flags viewer by viewer gives the reference's `see()` calls, so `vision` and the ordered `visibleCells` come out the
+  same.
+- Bit-identical: the same ellipse test, the same sample cells (C++ truncating division written out, since GLSL leaves
+  negative integer division to the driver), and every height product in int64 on `uvec2`. Mode 1 is the cliff-level rule
+  (target level not above the eye level).
+- CPU reference: `visionFlatViewerCells` / `visionFlatLineOfSight` in `engine/game/VisionLos.h`. The march was moved there
+  unchanged from `Vision.cpp`, which now calls it from both `visionFlatRef` and the fast path's large-radius fallback.
+- Limits: r <= 4096, map side <= 32768. A line-of-sight eye must be on the map, as in the reference.
+- Planet vision (`visionSphereRef`) has no twin yet: its cube-sphere cell walk belongs to SPATIUM's `CubeSphere`.
+
+## Cave density and mesh
+
+`engine/render/TerraWeaveCavernsGpuMesh.h` (`GpuCaveMesh`), twins of `engine/world/TerraWeaveCavernsMesh.h`.
+
+- `field` (points) and `gridValues` (chunk lattice): `caveFieldCmUnchecked`, bit-identical. Every hash, floor division,
+  Q16 capsule projection and truncating division runs in int64 on `uvec2`. These values are the signed-centimetre
+  authority (docs/agents/caverns.md).
+- `countTriangles` -> `gpuCavePrefix` -> `emitTriangles` -> `gpuCaveCompact`: the marching-tetrahedra mesh in the
+  CPU's triangle order and layout. `GPU-TWIN: exempt — derived visual/collision geometry, not the authoritative field;
+  tolerance-verified`. Classification and order come from integer signs and are exact. Vertex positions are the exact
+  rational edge crossing rounded half away from zero (the CPU rounds a double). The two agree except where a double
+  could misround an exact x.5 tie; such triangles are flagged, and the check allows those vertices 1 cm. Normals are
+  float instead of double (check 1e-4). Zero-area facets are culled from integer centimetres like the CPU.
+- Measured on lavapipe and llvmpipe: every sample bit-identical; every vertex position identical (4743 tie-flagged
+  candidate triangles, none differed); normals within 6e-8.
+
+## Lightmap baker
+
+`engine/bake/GpuBaker.h` (`GpuLightBaker`, `bakeLightingGpu`), GPU path of `engine/bake/Baker.cpp`.
+`GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`: the baker is a float Monte Carlo path tracer and
+a fixed-point rewrite was declined (2026-12-12). Only the per-texel integration (hemisphere paths, bounces, sun and
+light shadow rays, sun mask, AO, directional moments) runs on the GPU; `bakeLightingWith` keeps the rest on the CPU.
+Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an object-median
+`spatial::FloatBoxHierarchy`, so a grazing ray can hit another triangle and that path diverges.
+
+- Check: decoded RGBM PSNR >= 40 dB, mean abs <= 0.5 % of peak, sun mask mean abs <= 1/255, over three cases
+  (shadowmask; subtractive + directional + denoise; AO with 3 bounces) on a scene with an alpha-tested card,
+  vertex colours, an emissive cube, sun, sky, point and spot lights.
+- Measured on lavapipe and llvmpipe: worst 47.1 dB, mean abs <= 0.15 % of peak, mask <= 0.15/255. Scaling the
+  indirect term by 0.7 fails the check.
+- Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
+
+## Cloth parity
+
+`engine/cloth/ClothGpu.h` (`GpuSolver`) existed before this work and runs on Metal only. Test `cloth_gpu_parity_metal`
+compares it with the CPU solver run in the same colour order (tolerance: max 2 mm, RMS 0.5 mm per particle; cloth is
+presentation-only float simulation). Details: docs/cloth.md. Porting GPU cloth to Vulkan / GLES is a separate item.
+

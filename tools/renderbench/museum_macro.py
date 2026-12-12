@@ -666,27 +666,37 @@ def performance_scene(directory, source, *, balanced=False):
     # counts from the soil; a standing eye keeps the whole-museum map (the gallery's far wall).
     # maxFilterTexels: the local map has ~0.3 mm texels, so the 9 cm world softness would filter
     # across ~300 texels with a fixed tap disk (blocky chevrons on the soil, dark wedges on blades).
-    scene.update(macroShadowRadius=3.0, macroShadowMinRadius=.5,
+    # The 0.5 m minimum radius made blade shadows on the soil razor-hard and black at a crouch;
+    # 1.5 m keeps a visible penumbra.
+    scene.update(macroShadowRadius=3.0, macroShadowMinRadius=1.5,
                  macroShadowGround={"y": bed.get("translation", [0, 0, 0])[1], "releaseAltitude": .6},
                  macroShadowPrecision={"lateralMetres": .1, "nearMetres": 12.0, "farMetres": 3.0, "biasTexels": .35,
                                        "maxFilterTexels": 6.0})
     # Sky fill on the planter only: the baked grid sees the soil under the grass as closed, so its
     # shade went black. The box spans the bed from just under the soil to above the blades (the atrium
-    # floor stays outside its 0.1 m blend); fill 8 lifts the scene's weak hemisphere ambient there.
+    # floor stays outside its 0.1 m blend); fill 16 (the maximum) lifts the scene's weak hemisphere ambient there.
     soil_y = bed.get("translation", [0, 0, 0])[1]
     scene.setdefault("interiorVolumes", []).append({"center": [0, soil_y + .25, 0], "halfSize": [4.6, .3, 4.6],
-                                                    "skyVisibility": 1.0, "blend": .1, "fill": 8.0})
+                                                    "skyVisibility": 1.0, "blend": .1, "fill": 16.0})
     # Exposure metered for the sunlit soil while the eye is low over the planter: the shade under the
     # grass fills most of such a frame, so the auto exposure lifted the sunlit soil to near white.
     # The PRISMA camera volume fades out 0.4 m above the box, so a standing eye keeps the gallery's.
     scene["prismaVolumes"] = {"volumes": [{"id": "planter-low-camera", "shape": "box",
         "center": [0, soil_y + .3, 0], "halfExtents": [4.6, .3, 4.6], "blendDistance": .4,
-        "profile": {"effects": [{"type": "autoExposure", "compensation": -1.0}]}}]}
+        "profile": {"effects": [{"type": "autoExposure", "compensation": -.5}]}}]}
     effects = scene.setdefault("postfx", {}).setdefault("effects", [])
     if balanced and not any(e["type"] == "sharpen" for e in effects):
         # The 0.88 temporal history halves the soil's measured sharpness (Laplacian variance);
         # restore the grain edges after it.
         effects.append(dict(type="sharpen", amount=.3))
+    if balanced:
+        for effect in effects:
+            # 0.42 m screen-space AO at full strength turned the shade under the blades black.
+            if effect["type"] == "ambientOcclusion":
+                effect["intensity"] = .3
+            # The film grade saturated the lit blades to a neon green at walk exposure.
+            if effect["type"] == "colorGrade":
+                effect["saturation"] = .92
     if not balanced:
         scene.setdefault("look", {}).update(sunShadowCascadeRefresh=8,
             shadowMapSize=2048, sunShadowCascadeSize=2048, screenBounce=False)

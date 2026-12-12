@@ -7144,7 +7144,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         if(!confirmClose())sendProjectCancelled(id);else openProject(importedProject_,id);
         return true;
     }
-    if (method == "studio.pluginManager" || method == "studio.pluginWindows" || method == "studio.pluginWindow" ||
+    if (method == "studio.pluginManager" || method == "studio.pluginProgress" || method == "studio.pluginWindows" || method == "studio.pluginWindow" ||
         method == "studio.hubTemplates" || method == "studio.wizardPlan") {
         // Catalog requests, plugin file verification and scanning the chosen artwork folder can all take time.
         const int64_t requestId = req["id"].integer();
@@ -7155,6 +7155,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             [engineDir = session_->workspace().engineDir, approvedArt = session_->wizardArtDir(), method, params, result, error] {
                 try {
                     if (method == "studio.pluginManager") *result = editor::manageStudioPlugins(engineDir, params.getStr("action"), params.getStr("id"));
+                    else if (method == "studio.pluginProgress") *result = editor::manageStudioPlugins(engineDir, "progress");
                     else if (method == "studio.pluginWindows") *result = editor::studioPluginWindows();
                     else if (method == "studio.pluginWindow") *result = editor::studioPluginWindow(params.getStr("plugin"), params.getStr("window"));
                     else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));

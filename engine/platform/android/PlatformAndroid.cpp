@@ -1,6 +1,7 @@
 // Android: NativeActivity (android_native_app_glue) + EGL + OpenGL ES 3.
 // Content is packed into the APK under assets/content and read through AAssetManager.
 #include "../PlatformCommon.h"
+#include "../../pack/ProtectedKey.h"
 #include "GpuExit.h"
 #include "../Plugins.h"
 #include "../GraphicsSettings.h"
@@ -672,6 +673,8 @@ bool readContentFile(const std::string& rel, std::string& out) {
         detail::requestChunkFor(rel);
         if (state().packs.read(rel, out)) return true;
     }
+    // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
+    if (pack::isProtectedBuild()) return false;
     AAsset* a = AAssetManager_open(g_app->activity->assetManager, ("content/" + rel).c_str(), AASSET_MODE_BUFFER);
     if (!a) return false;
     const char* data = static_cast<const char*>(AAsset_getBuffer(a));

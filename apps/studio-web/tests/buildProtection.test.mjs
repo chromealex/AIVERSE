@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import { MODES, modeChanges, protectionDiff, protectionMode, protectionNotes, protectionSettings, validKeyServer } from '../src/panels/buildProtectionLogic.ts';
 
 test('protection defaults match the build tool: off, strip on, offline key, offline start allowed', () => {
-  assert.deepEqual(protectionSettings(undefined), {encryptAssets:false,stripSymbols:true,keySource:'derived',keyServer:'',offlineAfterActivation:true});
+  assert.deepEqual(protectionSettings(undefined), {encryptAssets:false,stripSymbols:true,keySource:'derived',keyServer:'',offlineAfterActivation:true,antiDebug:false});
   assert.equal(protectionMode(protectionSettings(null)), 'off');
   assert.equal(protectionSettings({keySource:'bogus'}).keySource, 'derived');
 });
 
 test('mode selector maps to game.json fields and back, keeping the other settings', () => {
-  const base = protectionSettings({stripSymbols:false,keyServer:'https://k.example/a'});
+  const base = protectionSettings({stripSymbols:false,antiDebug:true,keyServer:'https://k.example/a'});
   for (const mode of ['off','basic','strengthened']) {
     const next = {...base, ...modeChanges(mode)};
     assert.equal(protectionMode(next), mode);
     assert.equal(next.stripSymbols, false);
+    assert.equal(next.antiDebug, true);
     assert.equal(next.keyServer, 'https://k.example/a');
   }
   assert.ok(MODES.basic.does && MODES.basic.outcome && MODES.basic.cost);

@@ -95,6 +95,17 @@ const RU: Strings = {
   'This plugin runs inside Studio and can change any window, project and file your user account can reach. Install it only if you trust its author.':
     'Плагин работает внутри Studio и может менять любые окна, проекты и файлы, доступные вашей учётной записи. Устанавливайте его, только если доверяете автору.',
   'Install anyway': 'Всё равно установить',
+  'Search plugins': 'Поиск плагинов', 'Filter plugins': 'Фильтр плагинов', 'All': 'Все', 'Updates': 'Обновления',
+  'No plugins match the search.': 'Ничего не найдено.', 'Select a plugin': 'Выберите плагин',
+  'Its description, screenshots, versions and requirements open here.': 'Здесь откроются описание, скриншоты, версии и зависимости.',
+  'All plugins': 'Все плагины', 'Preview': 'Предварительная версия', 'Release notes': 'Описание выпуска',
+  'Version': 'Версия', 'Download size': 'Размер загрузки', 'Platform': 'Платформа', 'Any': 'Любая', 'License': 'Лицензия',
+  'Dependencies': 'Зависимости', 'Required by': 'Нужен для', 'Nothing': 'Нет', 'Installs with it': 'Установится вместе с ним',
+  'Author': 'Автор', 'Verified author': 'Подтверждённый автор', 'The author is not verified.': 'Автор не подтверждён.',
+  'Remove it first.': 'Сначала удалите его.', 'Remove or disable it first.': 'Сначала удалите или отключите его.',
+  'Connecting to download': 'Подключение для загрузки',
+  'Enabled': 'Включён', 'Screenshots and videos': 'Скриншоты и видео', 'Previous': 'Назад', 'Next': 'Далее',
+  'Preparing download…': 'Готовлю загрузку…', 'Downloading': 'Скачиваю', 'Installing': 'Устанавливаю',
   // Plugin windows
   'Loading plugin…': 'Загружаю плагин…', 'Plugin window unavailable': 'Окно плагина недоступно',
   'Open a project first': 'Сначала откройте проект',

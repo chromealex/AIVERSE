@@ -232,7 +232,7 @@ void GameCore::setupWorld(Simulation& sim, const Json& map) {
             if (!decodeCorners(t, 6 * (b.faceSize + 1) - 1, b.faceSize, c, &err)) throw std::runtime_error("map world body '" + b.id + "': " + err);
         }
         // seam corners are stored on 2-3 faces: average the duplicates (tools write them equal)
-        const CubeSphere& cs = surf->cubeOf(int(bi));
+        const spatial::CubeSphere& cs = surf->cubeOf(int(bi));
         const int N = b.faceSize, S = (N + 1) * (N + 1);
         for (int f = 0; f < 6; ++f)
             for (int j = 0; j <= N; ++j)

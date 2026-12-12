@@ -216,3 +216,16 @@ Every algorithm below has a CPU reference and a GPU twin (Vulkan, GLES and Metal
 - Continuous collision: the existing `SweptBroadphase.h` (`sweptContacts`, exact rational time of impact). GPU twin `GpuSweptContacts.h` (swept movers and statics as two packed R-trees, exact 32/64-bit TOI, `gpuSweptGather` sorts like the CPU).
 - GPU box-tree rows keep the maxResults smallest ids; zero the rows buffer if you compare unused slots.
 - Tests: `spatium_structures47` (R-tree vs brute force incl. erase/bulk load; CPU replay of the grid kernel), GPU `tests/render/spatium_gpu47_fixture.h` in `spatium_gpu_vulkan`/`spatium_gpu_gles`/`spatium_gpu_metal` (`AIVERSE_SPATIUM_GPU_ONLY=47`).
+
+
+## SPATIUM stage 48 — cube-sphere and points on a sphere
+- Cube-sphere maths: `CubeSphere.h` / `CubeSphere.cpp` (moved from engine/game/Sphere.h, namespace `aiverse::spatial`): six N x N faces with tangent warp, `dirFromFace` / `faceFromDir` / `cellFromDir`, `neighbor` / `neighbors8` across seams (cube-corner cells have 7), `offset` walks, canonical corners, `faceTangents`, great-circle helpers `sphereArcTurns` / `sphereRotateToward` / `sphereTangentToward`, and `cubeSphereCellsAround` (coarse bucket window, moved from Surface::bucketsAround). Use it for any planet grid; do not write another cube-sphere mapping.
+- Points on a sphere: `SphereIndex.h` (unit directions in Q16 raw, bucketed by CubeSphere cells): `cap(q, chord)` (exact squared-chord test, flood over cells whose bounding spheres meet the query) and `nearest(q, k)` (smallest (chord^2, id)); `sphereChordForTurns` converts an angle to a conservative chord. GPU twin `GpuSphereIndex.h` (cap rows and k-nearest, bit-identical).
+- `GpuCubeSphere.h`: GPU twin of `CubeSphere::cellFromDir` (warp table baked from `edgeWarp`, bit-identical cells for any direction, seams and corners included).
+- Tests: `spatium_structures48` (brute force, seams, cube corners, duplicate directions), GPU `tests/render/spatium_gpu48_fixture.h` (`AIVERSE_SPATIUM_GPU_ONLY=48`).
+
+## SPATIUM stage 49 — spherical cell topology
+- `SphereTopology.h`: `SphereCellTopology` (cellCount, maxNeighbors, cellFromDir, cellCentre Q16, neighbors, cellArea Q32 sr, stepChord) so searches, fields and queries work on any sphere grid. `CubeSphereTopology` wraps `CubeSphere` and is the engine default (world, rendering, editors). `GeodesicSphere(n)` is the icosahedral alternative: 10 n^2 + 2 cells, twelve pentagons, exact integer lattice, greedy `cellFromDir` (largest dot, lowest id on ties).
+- `bakeSphereSteps(topology)` gives a CSR step table (neighbours, chord costs) for NAV cell searches and their GPU twins; path search itself belongs to NAV.
+- GPU: `GpuGeodesicSphere.h` (face pick + greedy walk, exact 64-bit dots, bit-identical); the cube-sphere uses `GpuCubeSphere.h`.
+- Tests: `spatium_topology49` (brute force argmax, counts, symmetric neighbours, areas, cube parity), GPU `tests/render/spatium_gpu49_fixture.h` (`AIVERSE_SPATIUM_GPU_ONLY=49`).
