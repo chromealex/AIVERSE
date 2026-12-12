@@ -27,3 +27,11 @@ compute runner parity.
   - `aiverse_liqua_tests` (CTest liqua_cpu): PASS. `check_twin_catalog.py`: OK (84 rows). `check_numeric_mode.py`: ok.
   - Metal (`compute_gpu_metal`), Android: NOT RUN (requested from the Mac thread through the coordinator).
 - Next: F3 colliders (container walls with boundary density, static SDF, kinematic shapes, Box3D coupling, buoyancy).
+
+## F3: walls, SDF geometry, bodies (stage commit fc9554b9)
+- engine/fluid/Liqua.h (boundary table, BasicLiquaSdf, BasicLiquaBody, body impulses), engine/fluid/GpuLiqua.h
+  (boundary/SDF/body passes, clear + body reduction kernels), engine/compute/GpuReal.h (rAbs), tests updated.
+- Tests (Linux x86_64 GCC Release): liqua_cpu PASS (rest, dam, jet, cup, floating/sinking box, both scalars);
+  compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe): liqua fixed bit-identical incl. 908 body contacts,
+  float max error 5.8e-7 / 7.3e-5; COMPUTE GPU twins PASS. Metal / Android NOT RUN.
+- Next: F4 materials (viscosity per material, cohesion, lava temperature and solidifying, mud), emitters, drains.
