@@ -348,6 +348,7 @@ endif()
 add_library(aiverse_engine STATIC
     engine/core/Fixed.cpp
     engine/core/FixedMath.cpp
+    engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
     engine/sim/Simulation.cpp
@@ -452,7 +453,6 @@ add_library(aiverse_game STATIC
     engine/game/MapGridSphere.cpp
     engine/game/MapHpaSphere.cpp
     engine/game/FlowField.cpp
-    engine/game/Sphere.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
     engine/game/LiveEdits.cpp
@@ -6058,7 +6058,7 @@ if(AIVERSE_BUILD_TESTS)
     set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
     # Link the actual shared canonical sphere topology without a genre host.
     add_executable(aiverse_physis_planet_snowpack_test tests/physis_planet_snowpack_test.cpp
-        engine/game/Sphere.cpp engine/game/Surface.cpp)
+        engine/game/Surface.cpp)
     target_link_libraries(aiverse_physis_planet_snowpack_test PRIVATE aiverse_engine)
     add_test(NAME physis_planet_snowpack COMMAND aiverse_physis_planet_snowpack_test)
     set_tests_properties(physis_planet_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
@@ -6071,7 +6071,7 @@ if(AIVERSE_BUILD_TESTS)
     add_test(NAME physis_snow_contact_model COMMAND aiverse_physis_snow_contact_model_test)
     set_tests_properties(physis_snow_contact_model PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(aiverse_physis_snow_contacts_test tests/physis_snow_contacts_test.cpp
-        engine/game/Sphere.cpp engine/game/Surface.cpp)
+        engine/game/Surface.cpp)
     target_link_libraries(aiverse_physis_snow_contacts_test PRIVATE aiverse_engine)
     add_test(NAME physis_snow_contacts COMMAND aiverse_physis_snow_contacts_test)
     set_tests_properties(physis_snow_contacts PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
@@ -6110,12 +6110,12 @@ if(AIVERSE_BUILD_TESTS)
     set_tests_properties(planet_snow_leaf_publication PROPERTIES LABELS "TerraWeave;MACRO;Renderer3D;RHI")
     if(TARGET AIVERSE::physics)
         add_executable(aiverse_physis_snow_box3d_test tests/physis_snow_box3d_test.cpp
-            engine/game/Sphere.cpp engine/game/Surface.cpp)
+            engine/game/Surface.cpp)
         target_link_libraries(aiverse_physis_snow_box3d_test PRIVATE aiverse_engine AIVERSE::physics)
         add_test(NAME physis_snow_box3d COMMAND aiverse_physis_snow_box3d_test)
         set_tests_properties(physis_snow_box3d PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO;Box3D")
         add_executable(aiverse_terraweave_planet_snow_collision_test
-            tests/terraweave_planet_snow_collision_test.cpp engine/game/Sphere.cpp engine/game/Surface.cpp)
+            tests/terraweave_planet_snow_collision_test.cpp engine/game/Surface.cpp)
         target_include_directories(aiverse_terraweave_planet_snow_collision_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
         target_link_libraries(aiverse_terraweave_planet_snow_collision_test PRIVATE aiverse_engine AIVERSE::physics)
         add_test(NAME terraweave_planet_snow_collision COMMAND aiverse_terraweave_planet_snow_collision_test)
@@ -7036,6 +7036,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     # (structures44: 53 s on the Mac Debug gate); give them headroom.
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(aiverse_spatium_trees_lists_tests PRIVATE Threads::Threads)
+    # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).
+    add_executable(aiverse_spatium_structures48_tests tests/libraries/spatium_structures48.cpp
+        engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_spatium_structures48_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_spatium_structures48_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_structures48 COMMAND aiverse_spatium_structures48_tests)
+    set_tests_properties(spatium_structures48 PROPERTIES LABELS "SPATIUM" TIMEOUT 240)
     add_executable(aiverse_spatium_migrations_tests tests/libraries/spatium_migrations.cpp)
     target_include_directories(aiverse_spatium_migrations_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
     target_compile_features(aiverse_spatium_migrations_tests PRIVATE cxx_std_20)

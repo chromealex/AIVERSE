@@ -2564,10 +2564,10 @@ TEST(fx_unity_importer_all_modules_play) {
 TEST(sphere_cells_and_dirs_round_trip) {
     using namespace aiverse::game;
     for (int N : {1, 4, 7, 16}) {
-        CubeSphere s(N);
+        spatial::CubeSphere s(N);
         int bad = 0;
         for (int id = 0; id < s.cellCount(); ++id) {
-            const SphereCell c = s.cell(id);
+            const spatial::SphereCell c = s.cell(id);
             if (s.cellId(c.face, c.x, c.y) != id) ++bad;
             const Vec3 d = s.cellCenterDir(id);
             if (fxAbs(d.length() - Fixed::fromInt(1)) > Fixed::fromRaw(8)) ++bad;
@@ -2584,7 +2584,7 @@ TEST(sphere_cells_and_dirs_round_trip) {
 TEST(sphere_neighbors_symmetric_and_adjacent) {
     using namespace aiverse::game;
     for (int N : {1, 2, 5, 8}) {
-        CubeSphere s(N);
+        spatial::CubeSphere s(N);
         int asym = 0, far = 0, cornerCells = 0, total = 0;
         const Fixed cellTurns = Fixed::fromRatio(1, 4 * N);
         for (int id = 0; id < s.cellCount(); ++id) {
@@ -2598,7 +2598,7 @@ TEST(sphere_neighbors_symmetric_and_adjacent) {
                 bool found = false;
                 for (int j = 0; j < kb; ++j) found |= back[j] == id;
                 if (!found || nb[i] == id) ++asym;
-                const Fixed arc = sphereArcTurns(s.cellCenterDir(id), s.cellCenterDir(nb[i]));
+                const Fixed arc = spatial::sphereArcTurns(s.cellCenterDir(id), s.cellCenterDir(nb[i]));
                 if (arc.raw <= 0 || arc > cellTurns * 2) ++far;
             }
             for (int i = 0; i < k; ++i) for (int j = i + 1; j < k; ++j) if (nb[i] == nb[j] && N > 1) ++asym;
@@ -2621,7 +2621,7 @@ TEST(sphere_neighbors_symmetric_and_adjacent) {
 TEST(sphere_corner_duplicates_and_seams) {
     using namespace aiverse::game;
     for (int N : {1, 3, 8}) {
-        CubeSphere s(N);
+        spatial::CubeSphere s(N);
         int bad = 0, dup2 = 0, dup3 = 0;
         for (int f = 0; f < 6; ++f) for (int j = 0; j <= N; ++j) for (int i = 0; i <= N; ++i) {
             int ids[3];
@@ -2652,9 +2652,9 @@ TEST(sphere_corner_duplicates_and_seams) {
 
 TEST(sphere_great_circle_steps) {
     using namespace aiverse::game;
-    CubeSphere s(16);
+    spatial::CubeSphere s(16);
     const Vec3 a = s.cellCenterDir(s.cellId(0, 3, 4)), b = s.cellCenterDir(s.cellId(5, 12, 9));
-    const Fixed arc0 = sphereArcTurns(a, b);
+    const Fixed arc0 = spatial::sphereArcTurns(a, b);
     CHECK(arc0 > Fixed::fromRatio(1, 8) && arc0 < Fixed::fromRatio(1, 2));
     Vec3 p = a;
     bool reached = false;
@@ -2662,8 +2662,8 @@ TEST(sphere_great_circle_steps) {
     Fixed prev = arc0;
     bool monotonic = true;
     while (!reached && steps < 1000) {
-        p = sphereRotateToward(p, b, Fixed::fromRatio(1, 200), &reached);
-        const Fixed arc = sphereArcTurns(p, b);
+        p = spatial::sphereRotateToward(p, b, Fixed::fromRatio(1, 200), &reached);
+        const Fixed arc = spatial::sphereArcTurns(p, b);
         if (!reached && arc >= prev) monotonic = false;
         prev = arc;
         ++steps;
@@ -2672,11 +2672,11 @@ TEST(sphere_great_circle_steps) {
     CHECK(steps >= arc0.raw * 200 / Fixed::kOne && steps <= arc0.raw * 200 / Fixed::kOne + 3);
     CHECK(fxAbs(p.length() - Fixed::fromInt(1)) <= Fixed::fromRaw(8));
     // antipodal start still moves deterministically
-    Vec3 q = sphereRotateToward(a, a * Fixed::fromInt(-1), Fixed::fromRatio(1, 100));
-    CHECK(sphereArcTurns(q, a) > Fixed::fromRatio(1, 200));
+    Vec3 q = spatial::sphereRotateToward(a, a * Fixed::fromInt(-1), Fixed::fromRatio(1, 100));
+    CHECK(spatial::sphereArcTurns(q, a) > Fixed::fromRatio(1, 200));
     // tangents are unit and orthogonal to the direction
     Vec3 e, so;
-    CubeSphere::faceTangents(2, s.cellCenterDir(s.cellId(2, 5, 5)), e, so);
+    spatial::CubeSphere::faceTangents(2, s.cellCenterDir(s.cellId(2, 5, 5)), e, so);
     CHECK(fxAbs(e.dot(s.cellCenterDir(s.cellId(2, 5, 5)))) < Fixed::fromRatio(1, 100));
     CHECK(fxAbs(e.length() - Fixed::fromInt(1)) < Fixed::fromRatio(1, 100));
 }
@@ -2687,7 +2687,7 @@ TEST(sphere_great_circle_steps) {
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/gen/GenNoise.h"
 #include "engine/game/gen/GenField.h"
-#include "engine/game/Sphere.h"
+#include "engine/spatial/CubeSphere.h"
 
 static const char* kGenRules = R"({
   "resources": {"gold": {"start": 500}, "wood": {"start": 200}, "ore": {"field": true, "cellMax": 100}},
@@ -2848,7 +2848,7 @@ TEST(gen_planet_seams) {
     const Json& cs = body["terrain"]["corners"];
     CHECK(cs.size() == size_t(6 * 13 * 13));
     CHECK(body["terrain"]["faces"].size() == 6);
-    game::CubeSphere S(12);
+    spatial::CubeSphere S(12);
     bool seams = true;
     for (int f = 0; f < 6; ++f)
         for (int j = 0; j <= 12; ++j)
@@ -2877,7 +2877,7 @@ TEST(planet_view_surface_seams_and_picking) {
     b.radius = 40; b.faceSize = 16;
     const int N = 16, S = (N + 1) * (N + 1);
     b.corners.assign(size_t(6 * S), 0);
-    aiverse::game::CubeSphere cs(N);
+    aiverse::spatial::CubeSphere cs(N);
     // heights as a function of the corner direction: duplicates on seams get equal values
     for (int f = 0; f < 6; ++f)
         for (int j = 0; j <= N; ++j)
