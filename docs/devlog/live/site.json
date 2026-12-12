@@ -8,6 +8,7 @@
 {"id":"2026-12-12-studio-plugin-manager-runtime","date":"2026-12-12","system":"studio","title":"Менеджер плагинов: страница плагина, прогресс, подтверждённые авторы и плагины внутри Studio","titleEn":"Plugin Manager: plugin pages, progress, verified authors and plugins inside Studio"},
 {"id":"2026-12-12-render-web-texture-budget","date":"2026-12-12","system":"render","title":"Бюджет памяти текстур и оверлей ?stats в веб-сборке","titleEn":"Texture memory budget and the ?stats overlay in web builds"},
 {"id":"2026-12-12-render-museum-walk-perf","date":"2026-12-12","system":"render","title":"Музей: трава и почва в 2–5 раз дешевле для видеокарты","titleEn":"Museum: grass and soil 2–5 times cheaper for the GPU"},
+{"id":"2026-12-12-release-packages-all-platforms","date":"2026-12-12","system":"build","title":"Релиз по тегу: движок под Apple Silicon и примеры для телефонов и веба","titleEn":"Release from a tag: the engine for Apple Silicon and samples for phones and the web"},
 {"id":"2026-12-12-prisma-bright-sun","date":"2026-12-12","system":"prisma","title":"PRISMA: яркое солнце без чёрных углов и подсказки для бликов","titleEn":"PRISMA: bright sun without black corners, with flare hints"},
 {"id":"2026-12-12-optional-fixed-point","date":"2026-12-12","system":"ecs","title":"Fixed point стал выбором проекта","titleEn":"Fixed point became a project choice"},
 {"id":"2026-12-12-navigation-unit-paths-scheduler","date":"2026-12-12","system":"navigation","title":"NAV: пути юнитов через планировщик запросов","titleEn":"NAV: unit paths through the request scheduler"},
