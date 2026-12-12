@@ -41,7 +41,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Public headers CaptureSkeleton.h, LandmarkSets.h, LandmarkJson.h, TrackCleanup.h, PoseSolver.h exercised by tests; editor ops come in C8.",
       "evidence": []
     },
     "skill": {
@@ -101,9 +101,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "animation_video_mocap_core (synthetic walk, ground truth): BlazePose mapping exact (<1e-5 m), cleanup RMS 0.0236 -> 0.0138 m, jitter 0.0455 -> 0.0090, spikes rejected and refilled, short occlusions filled, long loss kept missing, bone lengths within 1 cm and normalised; four JSON formats and error paths. Plus layers, numeric-mode and genre guards.",
+      "note": "animation_video_mocap_core (C1: mapping exact, cleanup RMS 0.0236->0.0138 m, jitter /5, gaps, outliers, bone lengths, 4 JSON formats) and animation_video_mocap_solve (C2: procedural Walk/TurnLeft solved back on the source rig within 1 cm, on a 1.2x T-pose rig with random bone axes limb directions within 0.04 deg and knee planes within 0.04 deg; noisy end to end mean hand/foot error 1.8 cm; sparse COCO-like input; error paths). Plus layers, numeric-mode, genre guards.",
       "evidence": [
-        "docs/evidence/video-mocap-c1-linux.json"
+        "docs/evidence/video-mocap-c2-linux.json"
       ]
     },
     "handoff": {
@@ -129,6 +129,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/video-mocap-c1-linux.json"
+    "docs/evidence/video-mocap-c1-linux.json",
+    "docs/evidence/video-mocap-c2-linux.json"
   ]
 }
