@@ -4,6 +4,7 @@
   "owner": "core",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
     "docs/numeric-mode.md",
     "engine/core/Fixed.cpp",
     "engine/core/Fixed.h",
