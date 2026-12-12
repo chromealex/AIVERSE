@@ -80,3 +80,16 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   fixed bit-identical including temperatures and 36 frozen particles; float temperature error 7e-5 C.
 - Tests (CPU): honey and mud mean x after 1 s 3.7 vs water 4.6 kernel units; lava all frozen after fast cooling and
   the crust stays still; emitter/drain counts consistent.
+
+### F5 (2026-12-12) ECS, persistence, Box3D bridge
+
+- `engine/fluid/LiquaEcs.h`: components `LiquaVolume` (solver with params, SDF, particles), `LiquaEmitterLink`,
+  `LiquaDrainLink`, `LiquaBodyLink` (pose from the entity's `WorldTransform`, impulse outputs per tick);
+  `stepVolumes(World&)`; portable `io` for all of them. `engine/fluid/LiquaInstall.h`: `install(Simulation&)`
+  registers `liqua.volume`, `liqua.emitter`, `liqua.drain`, `liqua.body` (v1) and the `liqua.step` system.
+  LIQUA never moves bodies: their owner applies `LiquaBodyLink::impulse`.
+- `engine/fluid/LiquaBox3D.h`: float-mode bridge to Box3D bodies (`liquaSyncBox3DBodies`,
+  `liquaApplyBox3DImpulses`). Deterministic projects drive bodies from their own fixed-point integrator.
+- Tests: `liqua_ecs` (save mid-run, load into a fresh Simulation, 20 more ticks with identical checksums; emitter,
+  drain, buoyant impulse) and `liqua_box3d` (real Box3D boxes: 400 kg/m^3 floats at 0.245 m, 3000 kg/m^3 sinks).
+  Header compiles in the float numeric mode (`-DAIVERSE_NUMERIC_FLOAT=1`).

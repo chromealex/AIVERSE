@@ -314,6 +314,17 @@ public:
         }
         return removed;
     }
+    // Replaces all particles (kernel units, as positions()/velocities() return them), for loading saved state.
+    // Positions are clamped into the container; false (and no change) for mismatched sizes or bad materials.
+    bool setState(const std::vector<V3>& x, const std::vector<V3>& v, const std::vector<uint32_t>& mat,
+                  const std::vector<S>& temp) {
+        if (!configured_ || v.size() != x.size() || mat.size() != x.size() || temp.size() != x.size() ||
+            x.size() > spatial::kMaxGpuQueryEntries) return false;
+        for (uint32_t m : mat) if (m >= kLiquaMaxMaterials) return false;
+        x_ = x; v_ = v; mat_ = mat; temp_ = temp;
+        for (auto& k : x_) k = clampBox(k);
+        return true;
+    }
     // Removes particle i (the last particle takes its index; deterministic). Returns false for a bad index.
     bool removeParticle(size_t i) {
         if (i >= x_.size()) return false;
