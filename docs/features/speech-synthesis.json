@@ -93,13 +93,18 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "S1 core tests pass on Linux gcc (58/58, docs/evidence/speech-synthesis-s1-tests.json); integration, GPU twin and platform tests pending.",
+      "evidence": [
+        "tests/speech/speech_test.cpp",
+        "docs/evidence/speech-synthesis-s1-tests.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage handoffs per stage; S1 done.",
+      "evidence": [
+        "docs/agent-handoffs/speech-synthesis-s1-2026-12-12.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -118,5 +123,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/speech-synthesis-s1-tests.json"
+  ]
 }
