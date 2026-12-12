@@ -15,7 +15,8 @@
    "dirs": [
     "meta",
     "pack",
-    "i18n"
+    "i18n",
+    "mods"
    ],
    "what": "metadata, packages, localisation"
   },
@@ -38,7 +39,9 @@
     "sim",
     "physis",
     "markup",
-    "experiments"
+    "experiments",
+    "neural",
+    "playtest"
    ],
    "what": "spatial queries, ECS simulation, environmental fields"
   },
@@ -72,7 +75,9 @@
     "cables",
     "cloth",
     "spine",
-    "ui"
+    "ui",
+    "video",
+    "xr"
    ],
    "what": "rendering, world assembly, animation, audio"
   },
@@ -84,7 +89,8 @@
     "view",
     "livepatch",
     "grpc",
-    "agent_bridge"
+    "agent_bridge",
+    "collab"
    ],
    "what": "game host, networking, views, tooling bridges"
   }
@@ -122,6 +128,7 @@
   "engine/fx/GameFx.cpp (presentation) -> engine/game/GameCore.h (host)": "T1",
   "engine/fx/GameFx.cpp (presentation) -> engine/view/game/GameView.h (host)": "T1",
   "engine/fx/GameFx.h (presentation) -> engine/game/GameData.h (host)": "T1",
+  "engine/i18n/ProjectLocalization.cpp (formats) -> engine/game/Localize.h (host)": "T1",
   "engine/mechanics/EcsHitscanSystems.h (simulation) -> engine/world/SpatialWorld.h (presentation)": "T2",
   "engine/mechanics/EcsSweepQuerySystems.h (simulation) -> engine/world/SpatialWorld.h (presentation)": "T2",
   "engine/mechanics/StructureDestruction.h (simulation) -> engine/world/SpatialWorld.h (presentation)": "T2",
