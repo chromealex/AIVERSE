@@ -5033,7 +5033,7 @@
         },
         {
           "id": "modeling-generators",
-          "status": "planned",
+          "status": "in-progress",
           "target": "4.1.0",
           "title": "Моделирование: генераторы и варианты по seed",
           "titleEn": "Modeling: generators and seeded variants",
