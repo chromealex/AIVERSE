@@ -92,7 +92,10 @@ using webgpu::WgslBinding;
 struct WProgram {
     wgpu::ShaderModule vertex, fragment;
     std::vector<WgslBinding> bindings;
+    std::vector<uint8_t> stages;   // per binding: 1 vertex, 2 fragment (bind group layout visibility)
     std::string error;
+    std::string key;               // "<vertex fnv>-<fragment fnv>" for diagnostics
+    bool missing = false;          // not in the pack (recorded; draws skipped) vs unusable (creation fails)
 };
 struct WShader { std::string vs, fs; bool linear = false; };
 // One concrete wgpu pipeline of a PipelineDesc: pass formats, HDR variant and which texture slots hold
@@ -107,7 +110,7 @@ struct WVariant {
     wgpu::BindGroupLayout layout0, layout1;
     const WProgram* program = nullptr;
 };
-struct WPipeline { PipelineDesc desc; std::vector<WVariant> variants; };
+struct WPipeline { PipelineDesc desc; std::vector<WVariant> variants; std::string label; };
 
 constexpr size_t kUniformRange = 4096;                 // per slot, as the Vulkan backend (maxUniformBytes)
 constexpr size_t kUniformChunk = 1u << 20;             // ring chunk; kUniformRange slack past the last offset
@@ -194,7 +197,7 @@ public:
           canvas_(std::move(canvas)) {
         queue_ = device_.GetQueue();
         info_.backend = Backend::WebGPU;
-        info_.clipDepthZeroToOne = true;
+        info_.clipDepthZeroToOne = false;   // GL depth range: translateGlsl remaps clip z, as on Vulkan
         info_.renderTargetFlipY = false;
         wgpu::AdapterInfo ai;
         adapter_.GetInfo(&ai);
@@ -268,7 +271,8 @@ public:
     void destroyBuffer(BufferHandle h) override {
         auto it = buffers_.find(h.id);
         if (it == buffers_.end()) return;
-        it->second.buffer.Destroy();
+        // Release, not Destroy(): the open frame's encoder may still reference it (WebGPU validates destroyed
+        // objects at submit). The browser frees it once the last command buffer using it has completed.
         buffers_.erase(it);
         if (vb_ == h.id) vb_ = 0;
         if (ib_ == h.id) ib_ = 0;
@@ -338,8 +342,7 @@ public:
     void destroyTexture(TextureHandle h) override {
         auto it = textures_.find(h.id);
         if (it == textures_.end()) return;
-        it->second.texture.Destroy();
-        textures_.erase(it);
+        textures_.erase(it);   // released, not Destroy()ed: see destroyBuffer
         bindGroups_.clear();
         for (auto& t : boundTex_) if (t == h.id) t = 0;
     }
@@ -363,8 +366,13 @@ public:
         sh.vs = glslPrelude_ + d.glslVertex;
         sh.fs = glslPrelude_ + d.glslFragment;
         sh.linear = d.linearTarget;
+        // A program missing from the pack still gets a handle: its draws are skipped and the miss is recorded
+        // (lastError, console, Module.aiverseWgslMisses), so one run lists every missing program and the game
+        // keeps running instead of failing at the first one.
+        // A program over this device's limits fails like a GL link error, so the renderer takes its fallback tier.
         const WProgram* prog = program(sh.vs, sh.fs, sh.linear);
-        if (!prog->error.empty()) { error_ = prog->error; return {}; }
+        if (!prog->error.empty()) error_ = prog->error;
+        if (!prog->error.empty() && !prog->missing) return {};
         const uint32_t id = next_++;
         shaders_.emplace(id, std::move(sh));
         return ShaderHandle{id};
@@ -374,6 +382,7 @@ public:
         if (!shaders_.count(d.shader.id)) { error_ = "WebGPU: pipeline without a shader"; return {}; }
         WPipeline p;
         p.desc = d;
+        p.label = d.label ? d.label : "";
         p.desc.label = nullptr;
         const uint32_t id = next_++;
         pipelines_.emplace(id, std::move(p));
@@ -385,6 +394,9 @@ public:
         bindGroups_.clear();
     }
     size_t maxUniformBytes() const override { return kUniformRange; }
+    int hardwareFragmentSamplerLimit() const override {
+        return int(std::min(limits_.maxSampledTexturesPerShaderStage, limits_.maxSamplersPerShaderStage));
+    }
 
     // ---- frame ----
     void beginFrame(int w, int h) override {
@@ -920,31 +932,68 @@ private:
     }
     // Program for these GLSL bodies (prelude included) at this target; cached, never null.
     const WProgram* program(const std::string& vs, const std::string& fs, bool linear) {
-        const uint64_t vh = vk::glslTextHash(vk::translateGlsl(vs, true, linear));
-        const uint64_t fh = vk::glslTextHash(vk::translateGlsl(fs, false, linear));
+        const std::string vfinal = vk::translateGlsl(vs, true, linear), ffinal = vk::translateGlsl(fs, false, linear);
+        const uint64_t vh = vk::glslTextHash(vfinal);
+        const uint64_t fh = vk::glslTextHash(ffinal);
         const uint64_t key = vh * 1099511628211ull ^ fh;
         auto it = programs_.find(key);
         if (it != programs_.end()) return &it->second;
         WProgram& p = programs_[key];
+        {
+            char k[40];
+            std::snprintf(k, sizeof k, "%016llx-%016llx", static_cast<unsigned long long>(vh), static_cast<unsigned long long>(fh));
+            p.key = k;
+        }
         const webgpu::WgslProgramSource* src = pack_.program(vh, fh);
         if (!src) {
             char msg[160];
             std::snprintf(msg, sizeof msg, "WebGPU: WGSL pack has no program %016llx-%016llx (record it into the shader corpus)",
                           static_cast<unsigned long long>(vh), static_cast<unsigned long long>(fh));
             p.error = msg;
+            p.missing = true;
             std::fprintf(stderr, "[gfx] %s\n", msg);
+            // Miss record for tools/webgpu/record_misses.mjs: the exact final GLSL this page needs, written into
+            // a corpus and translated on the host (the browser never compiles GLSL itself).
+            char vk16[17], fk16[17];
+            std::snprintf(vk16, sizeof vk16, "%016llx", static_cast<unsigned long long>(vh));
+            std::snprintf(fk16, sizeof fk16, "%016llx", static_cast<unsigned long long>(fh));
+            EM_ASM({
+                Module.aiverseWgslMisses = Module.aiverseWgslMisses || [];
+                Module.aiverseWgslMisses.push({ v: UTF8ToString($0), f: UTF8ToString($1), vs: UTF8ToString($2), fs: UTF8ToString($3) });
+            }, vk16, fk16, vfinal.c_str(), ffinal.c_str());
             return &p;
         }
         p.vertex = module(src->vertex, "aiverse vertex");
         p.fragment = module(src->fragment, "aiverse fragment");
-        for (const std::string* w : {&src->vertex, &src->fragment})
-            for (const WgslBinding& b : webgpu::parseWgslBindings(*w)) {
-                const bool dup = std::any_of(p.bindings.begin(), p.bindings.end(), [&](const WgslBinding& o) {
-                    return o.group == b.group && o.binding == b.binding; });
-                if (!dup) p.bindings.push_back(b);
+        // Union of both stages' declarations; each keeps the stages that declare it, so per-stage limits
+        // (16 sampled textures / samplers) count only real uses.
+        std::vector<std::pair<WgslBinding, uint8_t>> all;
+        for (int stage = 0; stage < 2; ++stage)
+            for (const WgslBinding& b : webgpu::parseWgslBindings(stage == 0 ? src->vertex : src->fragment)) {
+                auto it = std::find_if(all.begin(), all.end(), [&](const auto& o) {
+                    return o.first.group == b.group && o.first.binding == b.binding; });
+                if (it == all.end()) all.push_back({b, uint8_t(1u << stage)});
+                else it->second |= uint8_t(1u << stage);
             }
-        std::sort(p.bindings.begin(), p.bindings.end(), [](const WgslBinding& a, const WgslBinding& b) {
-            return a.group != b.group ? a.group < b.group : a.binding < b.binding; });
+        std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) {
+            return a.first.group != b.first.group ? a.first.group < b.first.group : a.first.binding < b.first.binding; });
+        for (const auto& [b, st] : all) { p.bindings.push_back(b); p.stages.push_back(st); }
+        // Per-stage binding limits: a program over them would only make invalid pipelines; its draws are skipped.
+        for (int stage = 0; stage < 2 && p.error.empty(); ++stage) {
+            uint32_t textures = 0, samplers = 0;
+            for (size_t i = 0; i < p.bindings.size(); ++i) {
+                if (!(p.stages[i] >> stage & 1u)) continue;
+                const auto k = p.bindings[i].kind;
+                textures += k == WgslBinding::Kind::Texture || k == WgslBinding::Kind::DepthTexture;
+                samplers += k == WgslBinding::Kind::Sampler || k == WgslBinding::Kind::ComparisonSampler;
+            }
+            if (textures > limits_.maxSampledTexturesPerShaderStage || samplers > limits_.maxSamplersPerShaderStage) {
+                p.error = "WebGPU: program " + p.key + " uses " + std::to_string(textures) + " textures / " +
+                          std::to_string(samplers) + " samplers in its " + (stage ? "fragment" : "vertex") +
+                          " stage, over this device's limit " + std::to_string(limits_.maxSampledTexturesPerShaderStage);
+                std::fprintf(stderr, "[gfx] %s\n", p.error.c_str());
+            }
+        }
         for (const WgslBinding& b : p.bindings)
             if (b.group > 1 || b.kind == WgslBinding::Kind::Storage || b.kind == WgslBinding::Kind::ReadOnlyStorage ||
                 b.kind == WgslBinding::Kind::StorageTexture) {
@@ -1026,10 +1075,13 @@ private:
         v.unfilterable = mask & usedTextureMask(*prog);
         // Bind group 0: uniform blocks (dynamic offsets) and textures; group 1: the textures' samplers.
         std::vector<wgpu::BindGroupLayoutEntry> e0, e1;
-        for (const WgslBinding& b : prog->bindings) {
+        for (size_t bi = 0; bi < prog->bindings.size(); ++bi) {
+            const WgslBinding& b = prog->bindings[bi];
             wgpu::BindGroupLayoutEntry e;
             e.binding = b.binding;
-            e.visibility = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
+            e.visibility = wgpu::ShaderStage::None;
+            if (prog->stages[bi] & 1u) e.visibility |= wgpu::ShaderStage::Vertex;
+            if (prog->stages[bi] & 2u) e.visibility |= wgpu::ShaderStage::Fragment;
             const int slot = int(b.binding) - vk::kTextureBinding0;
             const bool unf = slot >= 0 && slot < 32 && (v.unfilterable >> slot & 1u);
             switch (b.kind) {
@@ -1319,7 +1371,6 @@ private:
     int passColorCount_ = 0, passSamples_ = 1, passW_ = 0, passH_ = 0;
     wgpu::TextureFormat passDepth_ = wgpu::TextureFormat::Undefined;
     bool hdrPass_ = false, passSkipped_ = false;
-    int fbW_ = 0, fbH_ = 0;
     int configuredW_ = 0, configuredH_ = 0;
     uint64_t frameSerial_ = 0, completed_ = 0;
     bool bc_ = false, etc_ = false, astc_ = false, timestamps_ = false, lost_ = false, float32Filterable_ = false;
