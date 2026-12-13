@@ -2749,7 +2749,8 @@
         },
         {
           "id": "voice-chat",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.2.0",
           "title": "Голосовой чат в мультиплеере",
           "titleEn": "Voice chat in multiplayer",
@@ -4390,7 +4391,7 @@
         },
         {
           "id": "screen-reader",
-          "status": "planned",
+          "status": "in-progress",
           "target": "4.2.0",
           "title": "Озвучка интерфейса для незрячих игроков",
           "titleEn": "Screen reader for blind players",
@@ -5160,7 +5161,8 @@
         },
         {
           "id": "modeling-edges",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: фаски, скругления, симметрия и привязки",
           "titleEn": "Modeling: bevels, fillets, symmetry and snapping",
@@ -5188,7 +5190,7 @@
         },
         {
           "id": "modeling-generators",
-          "status": "planned",
+          "status": "done", "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: генераторы и варианты по seed",
           "titleEn": "Modeling: generators and seeded variants",

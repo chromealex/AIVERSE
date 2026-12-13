@@ -16,7 +16,8 @@ and by 32x32 terrain tile; the later write to the same field wins; Ctrl+Z (`stud
 ## Tools (linked Studio only)
 - `collab_status` — link state, participants (name, colour, kind, cursor, selection, status), recent changes
   with authors, `invite` when hosting. Read it before large edits to see who works where.
-- `collab_host {address?, port?, loopbackOnly?}` — host the open map; give the returned `invite` to the people
+- `collab_host {address?, port?, loopbackOnly?, relay?}` — host the open map (`relay`: host:port of the
+  developer's own `aiverse_collab_relay` for sessions over the internet); give the returned `invite` to the people
   who should join (it carries the session key: share it only with them).
 - `collab_join {invite}` — join; the linked Studio's map is replaced by the session map.
 - `collab_presence {name, status, cursor?, lease?}` — say what you are doing ("Placing 40 trees
@@ -34,3 +35,6 @@ and by 32x32 terrain tile; the later write to the same field wins; Ctrl+Z (`stud
 4. Prefer many small edits to one whole-map rewrite: small edits merge, a rewrite of the same fields wins over
    other people's work.
 5. Never paste the invite into logs, commits or public channels.
+6. JSON assets under `content/` (materials, graphs, data) are shared and merge per field: edit them with the
+   normal tools. Binary assets (models, textures, audio) are not sent: put their paths in `lease` before
+   changing them and tell the person to share them through version control.

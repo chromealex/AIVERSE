@@ -1,4 +1,4 @@
-import type { StudioCollabChange, StudioCollabPeer, StudioCollabStatus } from '../types';
+import type { StudioCollabChange, StudioCollabHistoryEntry, StudioCollabPeer, StudioCollabStatus } from '../types';
 
 /** Collaborative session panel logic (docs/collab.md, C5). Pure: tested in tests/collabLogic.test.mjs. */
 
@@ -96,4 +96,53 @@ export function recentChanges(status: StudioCollabStatus | null, limit = 12): St
 export function canFollow(peer: StudioCollabPeer): boolean {
   const c = peer.state?.camera;
   return !!c && Array.isArray(c.pos) && c.pos.length === 3 && Array.isArray(c.target) && c.target.length === 3;
+}
+
+/** Files a participant announced they are changing (binary assets are not merged; see docs/collab.md C4). */
+export function peerLeases(peer: StudioCollabPeer, limit = 3): string {
+  const lease = (peer.state?.lease ?? []).filter(x => typeof x === 'string' && x);
+  if (!lease.length) return '';
+  const names = lease.slice(0, limit).map(path => path.split('/').pop() || path);
+  return 'Editing ' + names.join(', ') + (lease.length > limit ? ` and ${lease.length - limit} more` : '');
+}
+
+export function filesSummary(status: StudioCollabStatus | null): string {
+  const f = status?.files;
+  if (!status?.active || !f) return '';
+  const docs = f.shared === 1 ? '1 JSON document' : `${f.shared} JSON documents`;
+  return `${docs} under content/ shared` + (f.written ? `, ${f.written} updated from others` : '');
+}
+
+/** Unfinished hosted session left by a crash, for the restore prompt ('' when there is none). */
+export function recoveryText(status: StudioCollabStatus | null, now = Date.now()): string {
+  const r = status?.recovery;
+  if (!r || status?.active) return '';
+  if (r.error) return `A session journal was found but cannot be restored: ${r.error}`;
+  const changes = r.changes === 1 ? '1 change' : `${r.changes ?? 0} changes`;
+  return `A session on ${r.map || 'this map'} stopped without leaving (${changes}, last ${ago(r.lastMs, now)}).`;
+}
+
+export function ago(ms: number | undefined, now = Date.now()): string {
+  if (!ms || !Number.isFinite(ms)) return 'at an unknown time';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+/** One history row: "Anna · Move tree" or "Claude (agent of Anna) · Agent · entity_create". */
+export function historyRow(e: StudioCollabHistoryEntry): string {
+  const who = e.by ? `${e.by} (agent of ${e.name || 'participant'})` : (e.name || `Participant ${e.actor}`);
+  return `${who} · ${e.label || 'Edit'}`;
+}
+
+/** Relay field check before hosting: host[:port], optional ws://; wss and paths are refused natively. */
+export function relayError(text: string): string {
+  const t = text.trim();
+  if (!t) return '';
+  if (/^wss:\/\//i.test(t)) return 'Studio connects to the relay without TLS (ws://); frames are end-to-end encrypted anyway.';
+  const rest = t.replace(/^ws:\/\//i, '').replace(/\/+$/, '');
+  if (!rest || /[\/@\s]/.test(rest) || rest.includes('://')) return 'Use host or host:port, for example relay.example.org:47391.';
+  return '';
 }

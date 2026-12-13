@@ -1,4 +1,7 @@
 #include "engine/ui/UiLanguage.h"
+#include "engine/ui/UiScreenReader.h"
+#include "engine/platform/SystemSpeech.h"
+#include "engine/video/VideoSystem.h"   // Indirect<VideoSystem> member
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
 #include "engine/platform/Haptics.h"
@@ -317,6 +320,7 @@ void GameClient::initAudio() {
     if (platform::readContentFile(manifest_.getStr("audio", "audio.json"), text)) { // a game without audio.json is silent
         try {
             Json bank = Json::parse(text);
+            if (!bank.has("speech")) bank.set("speech", Json::object());   // VOCE default voice for the screen reader
             world::addPhysisNatureSounds(bank);   // synth fallbacks unless audio.json has its own
             world::addPhysisTornadoSounds(bank);
             std::string err;
@@ -330,6 +334,7 @@ void GameClient::initAudio() {
     }
     menuMusic();
     loadHaptics();
+    voice_.configure(manifest_);   // game.json "voice" (ClientVoice.h)
 }
 
 void GameClient::loadHaptics() {
@@ -386,6 +391,58 @@ void GameClient::hapticSimEvent(const SimEvent& ev) {
         if (r.who == "self" ? !mine : r.who == "target" ? !target : !(mine || target || mod().isVisible(*sim_, human_, ev.pos))) continue;
         const float magnitude = r.magnitude == "value" ? float(ev.value) : r.magnitude == "fixed" ? float(double(ev.value) / 65536.0) : 1.f;
         haptics.triggerRule(index, magnitude);
+    }
+}
+
+// Screen reader (VOCE S5): lines go to the "narrator" voice (default voice when audio.json defines none) as one
+// speaker, so a new focus cuts the previous line. Setting: <userData>/accessibility.cfg, game.json
+// "accessibility": {"screenReader": true} as the default, AIVERSE_SCREEN_READER=1 to force it on.
+static constexpr uint64_t kScreenReaderSpeaker = 0x5C2EE9EADE2ull;
+void GameClient::setupScreenReader() {
+    ui::ScreenReader& sr = ui_.screenReader();
+    sr.setNarrator([this](const std::string& text, bool interrupt) {
+        const auto& set = ui_.screenReader().settings();
+        if (set.systemVoice && platform::systemSpeak(text, loc_.language(), interrupt)) return;   // the player's OS voice
+        audio::SpeakOrder o;
+        o.speaker = kScreenReaderSpeaker;
+        o.voice = scriptSoundImpl_.speech().voice("narrator") ? "narrator" : "";
+        o.text = text;
+        o.interrupt = interrupt;
+        o.priority = 10;
+        scriptSoundImpl_.speech().speak(std::move(o));
+    });
+    ui::ScreenReaderSettings rs;
+    rs.lang = loc_.language();
+    rs.enabled = manifest_["accessibility"].getBool("screenReader", false);
+    rs.hover = manifest_["accessibility"].getBool("screenReaderHover", true);
+    rs.systemVoice = manifest_["accessibility"].getStr("screenReaderVoice", "system") != "engine";
+    std::ifstream f(platform::userDataDir() + "/accessibility.cfg");
+    bool saved = false;
+    for (std::string k; f >> k;) {
+        int v = 0;
+        if (!(f >> v)) break;
+        if (k == "screenReader") { rs.enabled = v != 0; saved = true; }
+        else if (k == "screenReaderHover") rs.hover = v != 0;
+        else if (k == "screenReaderSystemVoice") rs.systemVoice = v != 0;
+    }
+    if (!saved && platform::systemScreenReaderActive()) rs.enabled = true;   // VoiceOver / Narrator runs: start reading
+    if (const char* env = std::getenv("AIVERSE_SCREEN_READER")) rs.enabled = std::string(env) != "0";
+    sr.setSettings(rs);
+    screenReader_ = boundScreenReader_ = rs.enabled ? 1 : 0;
+}
+void GameClient::setScreenReader(bool on, bool save) {
+    ui::ScreenReader& sr = ui_.screenReader();
+    auto rs = sr.settings();
+    screenReader_ = boundScreenReader_ = on ? 1 : 0;
+    if (model_) model_.DirtyVariable("screenReader");
+    if (rs.enabled == on) return;
+    if (!on) sr.announce(loc_.language().rfind("ru", 0) == 0 ? "Экранный диктор выключен" : "Screen reader off", true);
+    rs.enabled = on;
+    sr.setSettings(rs);
+    if (save) {
+        std::ofstream f(platform::userDataDir() + "/accessibility.cfg");
+        if (f) f << "screenReader " << (on ? 1 : 0) << "\nscreenReaderHover " << (rs.hover ? 1 : 0)
+                 << "\nscreenReaderSystemVoice " << (rs.systemVoice ? 1 : 0) << "\n";
     }
 }
 
@@ -476,6 +533,7 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
     langNames_.clear();
     for (auto& l : langs_.available) langNames_.push_back(i18n::languageSelfName(reader, l));
     gameName_ = loc_.trOr("game.name", manifest_.getStr("name", "AIVERSE"));
+    if (ui_.context()) { auto rs = ui_.screenReader().settings(); rs.lang = loc_.language(); ui_.screenReader().setSettings(rs); }
     if (!platform::hostedView()) platform::setTitle(gameName_);   // hosted: the editor keeps its title
     rules_ = loadRules(rulesJson_);
     localizeRules(rules_, loc_);
@@ -644,6 +702,7 @@ void GameClient::shutdown() {
     loadingSplash_.shutdown();
     net_.reset(); // detaches from the simulation before it goes away
     stopLan();
+    videoShutdown();
     fx_->shutdown();
     sound_.detach();
     audio_.shutdown();
@@ -1311,6 +1370,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     bool netAdvanced = false;
     updateNet(dt, netAdvanced);   // online: the network session drives the sim, even behind the pause menu
+    voice_.sync(net_.get(), &audio_);   // voice chat follows the online connection (lobby rooms and matches)
+    voice_.update(dt);
     if (netAdvanced && sim_) {
         alpha = float(sim_->alpha());
         processEvents();
@@ -1812,6 +1873,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 r3d_->requestMarkupReactiveCapture({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
         }
 #endif
+        // REEL: decode/upload this frame's pictures and bind entity screens before the view records its draws.
+        if(!presentationOnly)videoUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(markupContextRequested)

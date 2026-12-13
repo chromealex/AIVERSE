@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, Eye, LogOut, Radio, Redo2, Undo2, UserPlus, Users, Video, VideoOff } from 'lucide-react';
-import type { StudioCollabPeer, StudioCollabStatus, StudioSnapshot } from '../../types';
+import { Copy, Eye, History, LogOut, RotateCcw, Trash2, Radio, Redo2, Undo2, UserPlus, Users, Video, VideoOff } from 'lucide-react';
+import type { StudioCollabHistoryEntry, StudioCollabPeer, StudioCollabStatus, StudioSnapshot } from '../../types';
 import { invoke, nativeConnected, onNativeEvent } from '../../bridge';
 import { copyText } from '../../clipboard';
 import {
   StudioPanel, StudioSection, StudioBadge, StudioAlert, StudioEmptyState, StudioButton, StudioField,
   StudioInput, StudioTextarea, StudioCheckbox
 } from '../../ui';
-import { canFollow, changeAuthor, initials, linkState, maskInvite, onlinePeers, parseInvite, peerActivity, recentChanges, safeColor } from '../collabLogic';
+import { ago, canFollow, relayError, changeAuthor, filesSummary, historyRow, peerLeases, recoveryText, initials, linkState, maskInvite, onlinePeers, parseInvite, peerActivity, recentChanges, safeColor } from '../collabLogic';
 import './CollabPanel.css';
 
 const NAME_KEY = 'aiverse.studio.collab.name';
+const RELAY_KEY = 'aiverse.studio.collab.relay';
+const readRelay = () => { try { return localStorage.getItem(RELAY_KEY) ?? ''; } catch { return ''; } };
 const readName = () => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
 
 function Avatar({ name, color }: { name: string; color: string }) {
@@ -24,7 +26,10 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
   const [name, setName] = useState(readName);
   const [invite, setInvite] = useState('');
   const [localOnly, setLocalOnly] = useState(false);
+  const [overInternet, setOverInternet] = useState(() => readRelay() !== '');
+  const [relay, setRelay] = useState(readRelay);
   const [following, setFollowing] = useState(0);
+  const [history, setHistory] = useState<StudioCollabHistoryEntry[] | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [note, setNote] = useState('');
   const native = nativeConnected();
   const projectLoaded = Boolean(snapshot?.project.path);
@@ -48,7 +53,16 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
     try { localStorage.setItem(NAME_KEY, trimmed); } catch { /* private mode */ }
     return { name: trimmed || 'Studio', kind: 'human' as const };
   };
-  const host = () => run(() => invoke('studio.collabHost', { ...identity(), loopbackOnly: localOnly }));
+  const hostParams = () => {
+    const r = overInternet ? relay.trim() : '';
+    try { localStorage.setItem(RELAY_KEY, r); } catch { /* private mode */ }
+    return { ...identity(), loopbackOnly: !r && localOnly, relay: r };
+  };
+  const host = () => run(() => invoke('studio.collabHost', hostParams()));
+  const restore = () => run(() => invoke('studio.collabHost', { ...hostParams(), recover: true }));
+  const relayProblem = overInternet ? (relay.trim() ? relayError(relay) : 'Enter the address of your relay.') : '';
+  const discard = () => run(() => invoke('studio.collabDiscardRecovery', {}));
+  const loadHistory = () => run(async () => { setHistory((await invoke('studio.collabHistory', { limit: 200 })).entries); });
   const parsed = parseInvite(invite);
   const join = () => run(async () => { const s = await invoke('studio.collabJoin', { ...identity(), invite: invite.trim() }); setInvite(''); return s; });
   const leave = () => run(async () => { setFollowing(0); return invoke('studio.collabLeave', {}); });
@@ -79,6 +93,16 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
        !projectLoaded ? <StudioEmptyState icon={<Users size={22}/>} title="No project"
           description="Open a project first. People who join must open the same project."/> :
        !active ? <>
+        {recoveryText(status) && <StudioAlert tone="warning" title="Unfinished session">
+          {recoveryText(status)}
+          {!status?.recovery?.error && <> Restoring brings back the map and shared files as of the last accepted change and
+            starts hosting again; people join with the new invite.</>}
+          <div className="collab-actions">
+            {!status?.recovery?.error && <StudioButton size="sm" variant="primary" disabled={busy} onClick={() => void restore()}>
+              <RotateCcw size={13}/> Restore and host</StudioButton>}
+            <StudioButton size="sm" variant="ghost" disabled={busy} onClick={() => void discard()}><Trash2 size={13}/> Discard</StudioButton>
+          </div>
+        </StudioAlert>}
         <StudioSection title="You">
           <StudioField label="Your name" htmlFor="collab-name" hint="Shown to the others next to your cursor, selection and changes">
             <StudioInput id="collab-name" maxLength={64} value={name} placeholder="Studio" onChange={e => setName(e.currentTarget.value)}/>
@@ -86,8 +110,13 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
         </StudioSection>
         <StudioSection title="Host this scene">
           <p className="collab-hint">Everyone edits this map at the same time. Edits merge; each person undoes only their own.</p>
-          <StudioCheckbox label="Only this computer (test with a second Studio)" checked={localOnly} onChange={e => setLocalOnly(e.currentTarget.checked)}/>
-          <StudioButton variant="primary" disabled={busy} loading={busy} onClick={() => void host()}><Radio size={14}/> Start session</StudioButton>
+          <StudioCheckbox label="Over the internet, through my relay" checked={overInternet} onChange={e => setOverInternet(e.currentTarget.checked)}/>
+          {overInternet ? <StudioField label="Relay address" htmlFor="collab-relay" error={relay.trim() ? relayError(relay) || undefined : undefined}
+            hint="Run aiverse_collab_relay on a machine everyone can reach (your server or a forwarded port). It only forwards encrypted frames.">
+            <StudioInput id="collab-relay" spellCheck={false} value={relay} placeholder="relay.example.org:47391" onChange={e => setRelay(e.currentTarget.value)}/>
+          </StudioField> :
+          <StudioCheckbox label="Only this computer (test with a second Studio)" checked={localOnly} onChange={e => setLocalOnly(e.currentTarget.checked)}/>}
+          <StudioButton variant="primary" disabled={busy || !!relayProblem} loading={busy} onClick={() => void host()}><Radio size={14}/> Start session</StudioButton>
         </StudioSection>
         <StudioSection title="Join a session">
           <StudioField label="Invite" htmlFor="collab-invite" error={invite && !parsed.ok ? parsed.error : undefined}
@@ -102,8 +131,11 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
           <code className="collab-invite" title="The key is hidden; Copy copies the whole invite">{maskInvite(status.invite)}</code>
           <div className="collab-actions">
             <StudioButton size="sm" onClick={() => void copyInvite()}><Copy size={13}/> Copy invite</StudioButton>
-            <span className="collab-muted">{status.address}</span>
+            {status.relay ? <StudioBadge tone={status.relay.registered ? 'success' : 'warning'}>
+              {status.relay.registered ? 'Relay connected' : 'Connecting to relay…'}</StudioBadge> :
+              <span className="collab-muted">{status.address}</span>}
           </div>
+          {status.relay?.error && !status.relay.registered && <StudioAlert tone="warning" title="Relay">{status.relay.error}</StudioAlert>}
         </StudioSection>}
         <StudioSection title={`Participants (${peers.length + 1})`}>
           <ul className="collab-people">
@@ -117,6 +149,7 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
               <div className="collab-person-text">
                 <strong>{peer.name || `Participant ${peer.actor}`} {peer.kind === 'agent' && <StudioBadge tone="accent">Agent</StudioBadge>}</strong>
                 <span className="collab-muted">{peerActivity(peer)}</span>
+                {peerLeases(peer) && <span className="collab-lease">{peerLeases(peer)}</span>}
               </div>
               <div className="collab-person-actions">
                 <StudioButton size="sm" variant="ghost" disabled={busy || !canFollow(peer)} title="Move your Scene camera to their view"
@@ -138,6 +171,13 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
           </div>
           <p className="collab-hint">Undo reverts only your own edits; fields someone changed after you stay as they are.</p>
         </StudioSection>
+        {status?.files && <StudioSection title="Project files">
+          <p className="collab-hint">{filesSummary(status)}. Materials, graphs and other JSON assets merge field by field;
+            models, textures and audio are not sent: agree who changes them.</p>
+          {status.files.backedUp > 0 && <p className="collab-hint">{status.files.backedUp} local file(s) replaced or removed by
+            the session were kept in {status.files.backupFolder ?? 'the project backup folder'}.</p>}
+          {status.files.error && <StudioAlert tone="warning" title="File sync">{status.files.error}</StudioAlert>}
+        </StudioSection>}
         <StudioSection title="Recent changes">
           {changes.length ? <ol className="collab-changes">
             {changes.map(c => { const who = changeAuthor(c, status); return <li key={c.seq}>
@@ -146,6 +186,11 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
               <span className="collab-change-what">{c.label || 'Edit'}</span>
             </li>; })}
           </ol> : <p className="collab-hint">No changes yet.</p>}
+          <StudioButton size="sm" variant="ghost" disabled={busy} onClick={() => void loadHistory()}><History size={13}/>
+            {history ? 'Refresh full history' : 'Show full history'}</StudioButton>
+          {history && (history.length ? <ol className="collab-history">
+            {history.map(e => <li key={e.seq}><span className="collab-muted">{ago(e.time)}</span> {historyRow(e)}</li>)}
+          </ol> : <p className="collab-hint">No history yet.</p>)}
         </StudioSection>
         <StudioButton variant="ghost" disabled={busy} onClick={() => void leave()}><LogOut size={14}/> Leave session</StudioButton>
        </>}
