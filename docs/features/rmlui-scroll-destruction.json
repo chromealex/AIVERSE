@@ -74,7 +74,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Fork CI on Linux gcc ASan+UBSan; other platforms not run. See the handoff.",
+      "note": "Fork CI on Linux gcc and clang ASan+UBSan; macOS, Windows, Android and web not run. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/rmlui-scroll-destruction-initial.md"
       ]
