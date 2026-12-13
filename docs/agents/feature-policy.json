@@ -2162,7 +2162,8 @@
       },
       "api_paths": [
         "engine/xr/ArNativeBackend.h",
-        "engine/xr/ArNativeMapping.h"
+        "engine/xr/ArNativeMapping.h",
+        "engine/xr/ArProbe.h"
       ]
     },
     "xr-haptics": {
@@ -2671,6 +2672,14 @@
       },
       "api_paths": []
     },
+    "release-packages-all-platforms": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "release-packages-all-platforms"
+      },
+      "api_paths": []
+    },
     "export-sources-configure": {
       "requires": [],
       "roadmap": {
@@ -2708,6 +2717,14 @@
       "roadmap": {
         "system": "build",
         "id": "windows-build-pdb-server-idle"
+      },
+      "api_paths": []
+    },
+    "engine-tiers-voice-fluid": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "ci-main-stable"
       },
       "api_paths": []
     },

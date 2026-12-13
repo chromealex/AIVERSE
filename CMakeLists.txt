@@ -943,6 +943,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_collab_relay_tests tests/collab/collab_relay_tests.cpp)
     target_link_libraries(aiverse_collab_relay_tests PRIVATE aiverse_collab)
     add_test(NAME collab_relay_tests COMMAND aiverse_collab_relay_tests)
+    # Native side of the browser participant interop test (apps/studio-web tests/collabWebInterop.test.mjs).
+    add_executable(aiverse_collab_web_host tests/collab/collab_web_host.cpp)
+    target_link_libraries(aiverse_collab_web_host PRIVATE aiverse_collab)
+    find_program(AIVERSE_NODE_FOR_TESTS node)
+    if(AIVERSE_NODE_FOR_TESTS)
+        add_test(NAME collab_web_interop
+            COMMAND ${AIVERSE_NODE_FOR_TESTS} --experimental-strip-types --test tests/collabWebInterop.test.mjs
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/apps/studio-web)
+        set_tests_properties(collab_web_interop PROPERTIES ENVIRONMENT "AIVERSE_COLLAB_WEB_HOST=$<TARGET_FILE:aiverse_collab_web_host>" TIMEOUT 120)
+    endif()
 endif()
 
 # gRPC client + protobuf codegen (agent-grpc, docs/grpc.md). Libraries are opt-in (EXCLUDE_FROM_ALL);
@@ -2230,11 +2240,18 @@ elseif(AIVERSE_PLATFORM STREQUAL "ios")
     if(AIVERSE_ARKIT)
         list(APPEND AIVERSE_RUNTIME_SRC engine/xr/ArKitBackend.mm)
         set(_aiverse_ar_native arkit)
+        # Info.plist (platform/ios/Info.plist.in): ARKit needs the camera; games may override the text with a plugin key.
+        set(AIVERSE_IOS_AR_PLIST "<key>NSCameraUsageDescription</key><string>Augmented reality uses the camera to place the game in your room.</string>")
     endif()
+endif()
+if(NOT DEFINED AIVERSE_IOS_AR_PLIST)
+    set(AIVERSE_IOS_AR_PLIST "")
 endif()
 if(NOT _aiverse_ar_native)
     list(APPEND AIVERSE_RUNTIME_SRC engine/xr/ArNativeNone.cpp)
 endif()
+# Device check (X8b): the game client starts engine/xr/ArProbe.h and logs AR tracking/planes/anchors to the console.
+option(AIVERSE_AR_PROBE "Game client: log the native AR backend's tracking, planes and anchors (device check)" OFF)
 
 # Vulkan RHI backend next to GL (Windows, Linux, Android): opt-in at run time (AIVERSE_GFX=vulkan, --gfx vulkan,
 # game.json "graphics"), GL stays the default and the fallback. The loader is opened at run time; shaders are
@@ -3442,6 +3459,10 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
         if(NOT EMSCRIPTEN)
             target_link_libraries(${t} PRIVATE aiverse_net_server)
         endif()
+        if(AIVERSE_AR_PROBE)
+            target_sources(${t} PRIVATE apps/client/ClientArProbe.cpp)
+            target_compile_definitions(${t} PRIVATE AIVERSE_AR_PROBE=1)
+        endif()
         if(AIVERSE_CLIENT_WITH_FX)
             target_sources(${t} PRIVATE apps/client/ClientFx.cpp)
             target_link_libraries(${t} PRIVATE aiverse_game_fx)
@@ -3931,6 +3952,11 @@ if(AIVERSE_BUILD_TESTS AND NOT AIVERSE_PLATFORM STREQUAL "web")
     target_include_directories(aiverse_xr_ar_native_mapping_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(aiverse_xr_ar_native_mapping_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_native_mapping COMMAND aiverse_xr_ar_native_mapping_tests)
+    # XR stage X8b: AR device probe on a recorded session.
+    add_executable(aiverse_xr_ar_probe_tests tests/xr/ar_probe_tests.cpp engine/xr/ArNativeNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_ar_probe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_ar_probe_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_ar_probe COMMAND aiverse_xr_ar_probe_tests)
     # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
     add_executable(aiverse_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
     target_include_directories(aiverse_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
@@ -4498,9 +4524,18 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_ecs_aether_gas_test tests/ecs_aether_gas_test.cpp)
     target_link_libraries(aiverse_ecs_aether_gas_test PRIVATE aiverse_engine AIVERSE::libraries)
     add_test(NAME ecs_aether_gas_test COMMAND aiverse_ecs_aether_gas_test)
+    # EVOLVE forest demo (PHYSIS climate, NEREID water, TerraWeave forest ecology) and its rollback / save-load /
+    # continuation acceptance: the native scene acceptance of the SPATIUM-migrated EVOLVE, PHYSIS and NEREID indices
+    # (issue #490). Needs physics (the gameplay host includes the Box3D scene).
     if(AIVERSE_ENABLE_PHYSICS)
         add_executable(aiverse_evolve_forest_demo examples/world/world_processes_native/EvolveForestDemo.cpp)
         target_link_libraries(aiverse_evolve_forest_demo PRIVATE aiverse_engine AIVERSE::libraries AIVERSE::physics)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME evolve_forest_demo_acceptance
+                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/evolve-demo-acceptance.py $<TARGET_FILE:aiverse_evolve_forest_demo>
+                             --map ${CMAKE_SOURCE_DIR}/examples/native/world_processes/evolve-forest-demo.json)
+            set_tests_properties(evolve_forest_demo_acceptance PROPERTIES LABELS "SPATIUM;EVOLVE;PHYSIS;NEREID")
+        endif()
     endif()
     add_executable(aiverse_world_processes_inspector_test tests/world_processes_inspector_test.cpp)
     target_link_libraries(aiverse_world_processes_inspector_test PRIVATE aiverse_engine AIVERSE::libraries)
