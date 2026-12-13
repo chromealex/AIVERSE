@@ -84,11 +84,27 @@ Game content is untrusted code (games are downloaded data): base (without `dofil
 
 Open **Branding → UI sprites** in Studio. **Generate a style** starts with a
 fresh seed. Click **New style** to change the palette, silhouettes, edges,
-relief, surface treatment and ornaments together across the 19 sprites.
+relief, surface treatment and ornaments across the whole pack.
 Set an accent to keep it through subsequent variations. **Reset** lets the
 generator choose it again. Choose 1× or 2× and inspect the actual atlas.
 To recreate a pack, restore its **Style seed**, scale and any accent override.
 The fixed Candy, Pixel, Relic and Neon options remain available.
+
+For painted art choose **Illustrated · 100 designs**. **New design** changes
+the end ornaments, button, bars and palette. Each group of five uses one of
+20 matching frames for panels and slots. **New palette** keeps the design.
+An explicit accent stays locked until Reset. The numbered designs use four
+sheets of original painted buttons, one frame sheet and one shared set of 50
+resource illustrations. Building a pack recolors artwork and generates the
+control states locally. See [artwork sources](../tools/art2d/artwork.md).
+The offline example shows all 100 buttons. Select a thumbnail to use its
+design number as both the variant and initial palette seed.
+
+**Resources** defaults to **All 50 icons** in Studio and the offline example.
+**Basic 10 icons** keeps the original 640 × 224 layout. Expanded packs append
+four 64 px rows, bringing the 1× atlas to 640 × 480. The 9 initial controls
+and 10 original icons keep their coordinates. At 2×, all measurements double.
+Native, CLI and MCP recipes default to basic for compatibility.
 
 **Create sprite pack** adds three files under `ui/sprites/<name>/`. Existing directories
 are refused. This is a file export outside map Undo. Link one kit per document.
@@ -118,6 +134,15 @@ active and disabled rules. The explicit `kit-hover`, `kit-pressed` and `kit-disa
 classes also work independently. Other controls are `kit-panel`, `kit-slot`,
 `kit-selected`, `kit-track` and `kit-fill`. Resource names use the same `kit-` prefix
 with `coin`, `gem`, `energy`, `heart`, `star`, `wood`, `stone`, `potion`, `shield` and `leaf`.
+Extra rows use the same prefix. For instance, `kit-iron-ore` selects iron ore.
+
+| Row | Resource names from left to right |
+|---|---|
+| Raw materials | coal, iron-ore, copper-ore, gold-ore, crystal, salt, clay, sand, oil, water |
+| Food | wheat, apple, carrot, berries, mushroom, fish, bread, meat, cheese, honey |
+| Crafting | planks, brick, ingot, cloth, leather, rope, gear, battery, chip, fuel |
+| Valuables | key, crown, scroll, book, pouch, ticket, pearl, rune, feather, orb |
+
 The version 1 JSON stores the resolved style, accent and scale, the image filename,
 and top-left pixel rectangles with uniform border in source pixels (zero for icons).
 At 2×, multiply physical image dimensions by two and keep the same layout in dp.
@@ -128,7 +153,12 @@ Omitting the seed requests a fresh design. Copy the returned `seed` into
 `name`. For example, if the seed was 7, send
 `{"style":"auto","scale":2,"seed":7,"name":"inventory"}`.
 The exported `sprites.json` includes the resolved accent, seed and design
-parameters. Only auto accepts seeds (integers from 0 to 4294967295).
+parameters for auto. Both auto and illustrated accept seeds (integers from
+0 to 4294967295). A painted preview can use
+`{"style":"illustrated","variant":26,"seed":26,"expanded":true}`.
+Use variant 1–100 to keep the drawing while changing the palette seed.
+Omitting the variant derives it from the seed. Repeat the resolved variant,
+seed, scale, expansion setting and any custom accent for export.
 Native callers can set `UiRecipe::style` to `"auto"` and leave `seed` empty.
 The default native recipe still produces Candy.
 
@@ -140,6 +170,7 @@ existing parent and a vacant destination. The CLI target is `aiverse_ui_sprites`
 cmake --build "$BUILD_ROOT" --target aiverse_ui_sprites
 "$BUILD_ROOT/aiverse_ui_sprites" auto "$BUILD_ROOT/fresh"
 "$BUILD_ROOT/aiverse_ui_sprites" auto "$BUILD_ROOT/style-7" 2 - 7
+"$BUILD_ROOT/aiverse_ui_sprites" illustrated "$BUILD_ROOT/dragons" 1 - 26 26 --expanded
 "$BUILD_ROOT/aiverse_ui_sprites" neon "$BUILD_ROOT/hud" 2 '#5feacc'
 ```
 
@@ -147,14 +178,16 @@ With Emscripten active, run
 `bash examples/ui-sprites/build.sh "$BUILD_ROOT/ui-example"`. Open the resulting
 `generator.html` locally. Its embedded WebAssembly calls the same baker.
 It keeps the last six recipes for this session and downloads PNG, RCSS and
-JSON separately. Keep the three original filenames together for RmlUi.
+JSON separately. It also exports an individual resource as PNG. Keep the three original filenames together for RmlUi.
 
 The [offline gallery](../examples/ui-sprites/index.html) ships all four 1× packs.
 Open it locally to compare styles and download the three matching files.
 The host baker uses the theme color validator and existing BrandImage alpha resampling and
 PNG encoder. GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
-The largest RGBA result is 1280 × 448 (2,293,760 bytes), plus temporary tile, resampling
-and encoding storage. No simulation, runtime generator, renderer changes or model service.
+The largest RGBA result is 1280 × 960 (4,915,200 bytes), plus authoring assets,
+temporary tile, resampling and encoding storage. GPU-TWIN: exempt — embedded
+image slicing, tinting and gallery assembly are bounded offline authoring work.
+Painted source components are decoded and cached on demand per host process. No simulation, runtime generator, renderer changes or model service.
 
 ## MCP tools
 

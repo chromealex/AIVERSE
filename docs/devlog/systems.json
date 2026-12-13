@@ -4264,8 +4264,8 @@
           "target": null,
           "title": "Генератор спрайтов интерфейса",
           "titleEn": "UI sprite generator",
-          "text": "Автоматический подбор палитры, форм, отделки и деталей для всего интерфейса. Стиль можно повторить по номеру.",
-          "textEn": "Generate coordinated colors, contours, finishes and details across a UI kit and reproduce the design from its seed."
+          "text": "Процедурные стили и 100 рисованных вариантов интерфейса с выбором из 10 или 50 значков ресурсов. Стиль можно повторить по номеру.",
+          "textEn": "Generate procedural UI kits or choose from 100 illustrated designs with 10 or 50 resource icons and replay styles from a seed."
         },
         {
           "id": "rmlui-document-destruction",

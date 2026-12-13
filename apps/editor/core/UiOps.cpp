@@ -268,14 +268,24 @@ void registerUiOps(Workspace& ws) {
     const auto spriteSchema = Json::parse(R"({
         "type":"object","additionalProperties":false,
         "properties":{
-            "style":{"type":"string","enum":["auto","candy","pixel","relic","neon"]},
-            "seed":{"type":"integer","minimum":0,"maximum":4294967295,"description":"Auto only. Omit for a new style."},
+            "style":{"type":"string","enum":["auto","illustrated","candy","pixel","relic","neon"]},
+            "variant":{"type":"integer","minimum":1,"maximum":100,"description":"Illustrated design. Omit to derive from seed."},
+            "expanded":{"type":"boolean","description":"Include all 50 resource icons. Default is 10."},
+            "seed":{"type":"integer","minimum":0,"maximum":4294967295,"description":"Auto or illustrated. Omit for a new style."},
             "scale":{"type":"integer","enum":[1,2]},
             "accent":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}
         },"required":["style"]})");
     auto bake = [](const Json& args) {
         art2d::UiRecipe recipe;
         recipe.style = args.getStr("style");
+        if (args.has("expanded") && args["expanded"].type()!=Json::Type::Bool)
+            throw std::invalid_argument("expanded must be a boolean");
+        recipe.expanded = args.getBool("expanded");
+        if (args.has("variant")) {
+            double n = args["variant"].toDouble(-1);
+            if (!(n>=1 && n<=100) || n!=int(n)) throw std::invalid_argument("Variant must be 1..100");
+            recipe.variant = int(n);
+        }
         if (args.has("seed")) {
             const double n = args["seed"].toDouble(-1);
             if (!(n>=0 && n<=UINT32_MAX) || n!=uint32_t(n))
@@ -295,7 +305,7 @@ void registerUiOps(Workspace& ws) {
         return art2d::bakeUiSprites(recipe);
     };
     ws.registerOp({"ui_sprites_preview",
-        "Preview a UI atlas. Style auto synthesizes a design. Pass the returned seed to ui_sprites_create to reproduce it.",
+        "Preview a UI atlas. Use auto for procedural shapes, illustrated for 100 painted variants. Reuse the seed and options for creation.",
         spriteSchema, [bake](const Json& args) {
             auto sheet = bake(args);
             Json reply = sheet.manifest;

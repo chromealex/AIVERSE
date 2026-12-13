@@ -6,11 +6,15 @@ namespace {
 std::string png, manifest, stylesheet;
 }
 extern "C" {
-EMSCRIPTEN_KEEPALIVE int bake(uint32_t seed, int scale, const char* accent) {
-    auto sheet = aiverse::art2d::bakeUiSprites({"auto",accent,scale,seed});
+EMSCRIPTEN_KEEPALIVE int bake(uint32_t seed, int scale, const char* accent, const char* style, int expanded, int variant) {
+    auto sheet = aiverse::art2d::bakeUiSprites({style,accent,scale,seed,variant,expanded!=0});
     png = aiverse::branding::encodePng(sheet.image);
     manifest = sheet.manifest.dump(2)+"\n";
     stylesheet = std::move(sheet.rcss);
+    return int(png.size());
+}
+EMSCRIPTEN_KEEPALIVE int gallery() {
+    png = aiverse::branding::encodePng(aiverse::art2d::bakeUiIllustratedGallery());
     return int(png.size());
 }
 EMSCRIPTEN_KEEPALIVE const char* imageBytes() { return png.data(); }

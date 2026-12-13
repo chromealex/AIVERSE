@@ -57,6 +57,17 @@ def verify(binary, engine):
         assert json.loads((replay/"sprites.json").read_text()) == meta
         assert (replay/"sprites.png").read_bytes() == base64.b64decode(png["data"])
         print("PASS automatic preview and exact seed replay across independent MCP processes")
+        painted = dict(style="illustrated", variant=26, seed=17, expanded=True)
+        result = call(binary, engine, game, [
+            ("ui_sprites_preview", painted), (create, dict(painted, name="painted")),
+            (create, dict(painted, expanded=1, name="bad")),
+            *[(create, dict(painted, variant=v, name="bad")) for v in (0, 101, 2.5, "12", None)]])
+        png, info = result[0]["content"]
+        meta = json.loads(info["text"])
+        assert meta["variant"] == 26 and meta["expanded"] and len(meta["sprites"]) == 59 and "kit-orb" in meta["sprites"]
+        assert (game/"ui/sprites/painted/sprites.png").read_bytes() == base64.b64decode(png["data"])
+        assert all(r.get("isError") for r in result[2:]) and not (game/"ui/sprites/bad").exists()
+        print("PASS illustrated 50-resource export and expanded option type checks")
         if sys.platform != "win32":
             (game/"ui/sprites").rename(game/"saved")
             (game/"ui/sprites").symlink_to(game/"saved", target_is_directory=True)

@@ -24,7 +24,10 @@
     "docs/handoff/studio-html5/ui-sprites-780.png",
     "docs/handoff/studio-html5/ui-sprites-auto-240.png",
     "docs/handoff/studio-html5/ui-sprites-auto-780.png",
+    "docs/handoff/studio-html5/ui-sprites-gallery.png",
     "docs/handoff/studio-html5/ui-sprites-generator.png",
+    "docs/handoff/studio-html5/ui-sprites-illustrated.png",
+    "docs/handoff/studio-html5/ui-sprites-mobile.png",
     "docs/ui-scripting.md",
     "examples/ui-sprites/build.sh",
     "examples/ui-sprites/candy/sprites.json",
@@ -45,8 +48,18 @@
     "skills/ui/aiverse-game-screens/SKILL.md",
     "tests/editor/ui_sprites_mcp.py",
     "tests/ui_sprites.cpp",
+    "tools/art2d/EmbedArt.cmake",
+    "tools/art2d/UiPaint.cpp",
+    "tools/art2d/UiPaint.h",
     "tools/art2d/UiSprites.cpp",
     "tools/art2d/UiSprites.h",
+    "tools/art2d/alien.png",
+    "tools/art2d/artwork.md",
+    "tools/art2d/depths.png",
+    "tools/art2d/frames.png",
+    "tools/art2d/kingdoms.png",
+    "tools/art2d/resources.png",
+    "tools/art2d/stations.png",
     "tools/art2d/ui_sprites_main.cpp",
     "tools/mcp/audit_registry.py"
   ],
@@ -59,10 +72,12 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Auto synthesizes geometry, palette, materials and ornament from a random or supplied seed. Legacy outputs compared byte for byte.",
+      "note": "100 illustrated button designs, 20 frame families, independent palette seeds and 50 resource icons. Procedural mode and fixed styles support both sizes.",
       "evidence": [
         "tools/art2d/UiSprites.cpp",
-        "tests/ui_sprites.cpp"
+        "tests/ui_sprites.cpp",
+        "tools/art2d/UiPaint.cpp",
+        "tools/art2d/EmbedArt.cmake"
       ]
     },
     "architecture": {
@@ -75,7 +90,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "UiRecipe accepts an optional 32-bit seed. CLI tested for fresh, maximum, overflow and repeatable output.",
+      "note": "UiRecipe adds variant and expanded. The illustrated gallery and CLI use the same draw path. Validated 100 exports with unique palettes and hashes.",
       "evidence": [
         "tools/art2d/UiSprites.h",
         "tools/art2d/ui_sprites_main.cpp"
@@ -83,14 +98,14 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Game screens skill covers auto preview and exact replay. Catalog and scoped strict audit passed.",
+      "note": "Game screens skill covers illustration variants and resource selection. Catalog and scoped strict audit passed.",
       "evidence": [
         "skills/ui/aiverse-game-screens/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Live registry, stdio preview and create in separate processes, seed validation and exact PNG replay passed.",
+      "note": "Live registry and stdio tests passed. Illustrated preview, export and invalid option rejection checked.",
       "evidence": [
         "apps/editor/core/UiOps.cpp",
         "tests/editor/ui_sprites_mcp.py"
@@ -98,26 +113,24 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio build and seeded StudioSession dispatch passed. Native window interaction pending.",
+      "note": "Studio build and variant 100 dispatch passed. Native window interaction pending.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "apps/studio-web/src/panels/UiSprites.tsx",
-        "docs/evidence/ui-sprites-auto-mac-1213.json"
+        "apps/studio-web/src/panels/UiSprites.tsx"
       ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "React inspector checked with seeded CLI fixture at 240 and 780 px. Native WKWebView check pending.",
+      "note": "React inspector checked with a 59-sprite CLI fixture for variant 26. Native WKWebView check pending.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
-        "docs/handoff/studio-html5/ui-sprites-auto-780.png",
-        "docs/handoff/studio-html5/ui-sprites-auto-240.png"
+        "docs/handoff/studio-html5/ui-sprites-illustrated.png"
       ]
     },
     "persistence": {
       "status": "pass",
-      "note": "The exported manifest includes style seed, scale, resolved accent, design and sprite bounds. Same recipe produces identical exports.",
+      "note": "Manifest includes resolved variant, seed, scale, expansion setting and accent. Small and expanded packs keep the original coordinates.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
         "tools/art2d/UiSprites.cpp"
@@ -130,7 +143,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "At most one 1280 by 448 RGBA result with tile-local scratch and offline encoding. Interactive latency budget has not been profiled.",
+      "note": "Embedded art decoded on demand, largest atlas 1280 by 960. Host memory, latency and startup budget not profiled.",
       "evidence": [
         "docs/ui-scripting.md"
       ]
@@ -160,30 +173,30 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Single-file WebAssembly generator verified in Chrome at 375 and 1160 px. Seed 7 at 2x yielded PNG, RCSS and JSON identical to the native CLI.",
+      "note": "Single-file WebAssembly generator verified at 375 and 1180 px including 100 selectors and standalone icon download. Variant 26 exports match native files.",
       "evidence": [
         "examples/ui-sprites/index.html",
         "examples/ui-sprites/relic/sprites.png",
         "examples/ui-sprites/generator.html",
         "examples/ui-sprites/generator.cpp",
         "examples/ui-sprites/build.sh",
-        "docs/handoff/studio-html5/ui-sprites-generator.png"
+        "docs/handoff/studio-html5/ui-sprites-generator.png",
+        "docs/handoff/studio-html5/ui-sprites-gallery.png",
+        "docs/handoff/studio-html5/ui-sprites-mobile.png"
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean Mac rerun passed. Nine distinct masks with one accent, exact seed replay, live MCP and StudioSession export.",
+      "status": "not_run",
+      "note": "Focused CTest, StudioSession and web checks passed locally. Clean commit report pending.",
       "evidence": [
-        "docs/evidence/ui-sprites-auto-mac-1213.json",
-        "docs/evidence/ui-sprites-auto-mac-1213.log.txt",
         "tests/ui_sprites.cpp",
         "tests/editor/ui_sprites_mcp.py",
         "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "handoff": {
-      "status": "pass",
-      "note": "Stage 2 records the implementation SHA, verification results, pending native window and release checks.",
+      "status": "not_run",
+      "note": "Stage 3 scope recorded. Implementation SHA and evidence follow separately.",
       "evidence": [
         "docs/agent-handoffs/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
@@ -191,9 +204,10 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Game screens guide includes automatic variation, seed replay, scale and accent, CLI, MCP and offline generator build.",
+      "note": "Game screens guide includes resource keys, illustrated recipes, CLI and offline example. Original image prompts included.",
       "evidence": [
-        "docs/ui-scripting.md"
+        "docs/ui-scripting.md",
+        "tools/art2d/artwork.md"
       ]
     },
     "publishing": {
@@ -219,7 +233,5 @@
       "studio.op"
     ]
   },
-  "test_reports": [
-    "docs/evidence/ui-sprites-auto-mac-1213.json"
-  ]
+  "test_reports": []
 }

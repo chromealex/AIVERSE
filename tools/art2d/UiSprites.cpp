@@ -1,4 +1,5 @@
 #include "UiSprites.h"
+#include "UiPaint.h"
 #include <aiverselib/app/Theme.h>
 #include "engine/core/Random.h"
 #include <random>
@@ -350,6 +351,26 @@ struct Tile {
     }
 };
 
+struct Resource { const char* name; unsigned hue; };
+constexpr Resource resources[] = {
+    {"coin",0xffad16},{"gem",0x28c8ff},{"energy",0xffce22},{"heart",0xff345a},{"star",0xff9734},
+    {"wood",0xc37538},{"stone",0x859ec1},{"potion",0xd45aff},{"shield",0x388fff},{"leaf",0x59d957},
+    // Raw materials and liquids
+    {"coal",0x465269},{"iron-ore",0xabc8e0},{"copper-ore",0xf58344},{"gold-ore",0xffc326},{"crystal",0xb041ff},
+    {"salt",0xdaefff},{"clay",0xc36241},{"sand",0xf5c969},{"oil",0x394659},{"water",0x16bfff},
+    // Food and crops
+    {"wheat",0xffbc22},{"apple",0xf33236},{"carrot",0xff7c18},{"berries",0x793ce4},{"mushroom",0xee3937},
+    {"fish",0x2babb8},{"bread",0xd8862d},{"meat",0xec4e58},{"cheese",0xffbb1b},{"honey",0xfcae17},
+    // Crafting and technology
+    {"planks",0xc47a38},{"brick",0xc6472f},{"ingot",0x85add6},{"cloth",0x9d67d2},{"leather",0x9a532e},
+    {"rope",0xca9043},{"gear",0x99a8bf},{"battery",0x62d738},{"chip",0x159e86},{"fuel",0xe45929},
+    // Valuables and collectibles
+    {"key",0xffbc26},{"crown",0xffce29},{"scroll",0xe7b975},{"book",0x596ad1},{"pouch",0xd19045},
+    {"ticket",0xee487e},{"pearl",0xffb5e3},{"rune",0x35d7ba},{"feather",0x73cdf5},{"orb",0x804ae7}
+};
+constexpr int columns = 10;
+static_assert(std::size(resources) % columns == 0);
+
 // The same silhouettes remain recognizable across themes. Different material
 // ramps, silhouette bevels, highlights and pixel grids carry the style.
 void icon(Tile& tile, std::string_view name, Color hue) {
@@ -455,6 +476,249 @@ void icon(Tile& tile, std::string_view name, Color hue) {
     } else if (name=="leaf") {
         body({{11,51},{16,42},{15,31},{21,20},{34,15},{53,9},{51,30},{45,43},{33,48},{21,47},{16,54}});
         tile.paint({{15,51},{26,32},{47,16},{33,34},{43,33},{27,41}},high,dark);
+    } else if (name=="coal" || name.ends_with("-ore")) {
+        body({{9,39},{15,23},{29,12},{44,15},{54,28},{51,45},{35,53},{17,49}});
+        const Color rock = mix(p.rim,rgb(0x67718b),.68f);
+        tile.flat({{9,39},{15,23},{31,27},{35,53},{17,49}},rock);
+        tile.flat({{31,27},{44,15},{54,28},{51,45},{35,53}},p.rim);
+        tile.flat({{15,23},{29,12},{44,15},{31,27}},mix(rock,white,.28f));
+        if (name=="coal") {
+            tile.paint({{11,38},{19,26},{24,37},{19,47}},high,low);
+            tile.flat({{35,32},{46,22},{42,36}},hue);
+        } else {
+            const float dx = name=="iron-ore" ? 4 : name=="gold-ore" ? -3 : 0;
+            tile.paint({{15,31},{23,19},{32+dx,25},{29+dx,39},{20,42}},light,hue);
+            tile.flat({{15,31},{23,19},{22,32}},white);
+            tile.diamond(42+dx,32,8,light,hue);
+            tile.diamond(34+dx,44,5,white,hue);
+        }
+    } else if (name=="crystal" || name=="salt") {
+        float peak = name=="crystal" ? 9 : 18;
+        body({{12,48},{9,23},{20,29},{22,19},{33,peak},{41,22},{40,31},{54,19},{51,42},{34,54}});
+        tile.flat({{33,peak},{41,22},{34,54},{29,22}},hue);
+        tile.flat({{22,19},{33,peak},{29,22}},white);
+        tile.paint({{9,23},{20,29},{34,54},{17,41}},light,dark);
+        tile.paint({{34,54},{40,31},{54,19},{44,41}},white,hue);
+        tile.flat({{54,19},{51,42},{34,54},{44,41}},dark);
+    } else if (name=="clay") {
+        body({{10,43},{13,31},{19,28},{23,15},{41,13},{49,22},{46,31},{55,39},{50,48},{25,51}});
+        tile.flat({{14,31},{31,35},{46,31},{35,40}},dark);
+        tile.flat({{19,28},{23,15},{28,25},{46,31},{30,32}},hue);
+        tile.flat({{29,19},{41,16},{44,22}},light);
+        tile.oval(23,42,6,2,light,hue);
+    } else if (name=="sand") {
+        body({{8,45},{17,36},{26,20},{34,15},{44,30},{54,39},{56,46},{31,50}});
+        tile.flat({{34,15},{44,30},{54,39},{56,46},{41,44}},dark);
+        tile.flat({{17,36},{26,20},{34,15},{27,32}},light);
+        for (auto [x,y] : Points{{28,41},{35,33},{21,38},{39,44},{30,28}})
+            tile.oval(x,y,2,2,hue,dark);
+    } else if (name=="oil" || name=="water") {
+        body({{32,9},{44,24},{51,36},{49,45},{41,52},{30,55},{19,51},{13,44},{13,34},{21,23}});
+        tile.oval(32,38,16,14,hue,dark);
+        tile.oval(24,33,5,7,white,light);
+        tile.oval(29,25,2,2,white,light);
+        if (name=="oil") tile.flat({{20,43},{32,46},{46,37},{40,47},{30,50}},p.trim);
+        else tile.oval(39,44,6,3,light,hue);
+    } else if (name=="wheat") {
+        body({{18,51},{26,40},{13,32},{11,20},{24,26},{24,15},{33,22},{42,10},{52,9},
+              {51,23},{43,29},{53,33},{43,40},{35,40},{37,49},{24,46},{22,54}});
+        for (int i=0;i<3;i++) {
+            float x=22+8*i, y=39-8*i;
+            tile.paint({{x,y},{x-8,y-6},{x-9,y-16},{x,y-9}},light,hue);
+            tile.paint({{x,y},{x+12,y-2},{x+15,y+4},{x+6,y+5}},white,hue);
+        }
+        tile.flat({{18,51},{43,20},{23,52}},dark);
+    } else if (name=="apple") {
+        body({{32,20},{43,16},{52,21},{55,33},{48,49},{40,54},{32,51},{23,54},{15,47},
+              {10,32},{14,21},{23,16}});
+        tile.oval(24,33,11,14,light,hue);
+        tile.oval(21,27,5,4,white,light);
+        tile.flat({{30,24},{27,10},{32,9},{35,23}},rgb(0x713925));
+        tile.paint({{32,18},{39,9},{51,9},{44,16}},rgb(0xc3fa4c),rgb(0x32822e));
+    } else if (name=="carrot") {
+        body({{11,53},{17,35},{27,19},{37,16},{48,27},{46,36},{26,49}});
+        tile.flat({{11,53},{31,29},{27,19},{17,35}},light);
+        tile.flat({{22,27},{34,33},{20,31}},dark);
+        tile.flat({{27,41},{39,39},{33,44}},dark);
+        tile.paint({{36,21},{34,9},{42,8},{42,16},{51,8},{55,13},{48,21},{56,20},{54,28},{44,28}},
+                   rgb(0xbafb61),rgb(0x39833a));
+    } else if (name=="berries") {
+        body({{11,33},{15,22},{31,18},{46,19},{53,30},{50,41},{41,43},{34,54},{22,50},{19,42}});
+        tile.paint({{32,25},{16,15},{14,9},{27,11},{33,18},{43,10},{51,12},{44,21}},rgb(0xacff67),rgb(0x397633));
+        for (auto [x,y] : Points{{22,30},{42,30},{31,42}}) {
+            tile.oval(x,y,11,11,hue,dark);
+            tile.oval(x-3,y-4,4,3,white,light);
+        }
+    } else if (name=="mushroom") {
+        body({{9,33},{12,22},{20,14},{32,10},{43,13},{52,22},{55,32},{42,37},{44,48},{36,54},
+              {25,53},{19,48},{23,37}});
+        tile.oval(32,33,22,6,hue,dark);
+        tile.paint({{25,33},{39,33},{43,48},{35,53},{25,51},{21,47}},rgb(0xffdda0),white);
+        for (auto [x,y] : Points{{19,26},{31,17},{44,25}}) tile.oval(x,y,5,4,white,light);
+    } else if (name=="fish") {
+        body({{8,32},{18,22},{25,20},{34,13},{38,22},{44,28},{55,19},{52,32},{55,45},
+              {43,38},{35,44},{24,49},{24,44},{15,41}});
+        tile.paint({{8,32},{22,37},{42,34},{35,43},{22,44}},white,light);
+        tile.flat({{26,31},{40,25},{35,37}},dark);
+        tile.oval(19,29,4,4,white,white);
+        tile.oval(18,29,2.5f,2.5f,ink,ink);
+    } else if (name=="bread") {
+        body({{10,39},{16,26},{33,15},{44,12},{53,18},{55,28},{48,39},{29,50},{17,51},{10,46}});
+        tile.flat({{10,39},{16,45},{32,43},{51,33},{44,41},{26,50},{14,49}},hue);
+        for (float x : {18.f,27.f,36.f}) {
+            float y=40-x*.6f;
+            tile.paint({{x,y},{x+6,y-3},{x+12,y+7},{x+10,y+11}},dark,light);
+        }
+    } else if (name=="meat") {
+        body({{10,38},{14,27},{26,16},{42,11},{51,15},{54,27},{47,40},{30,51},{18,50},{11,46}});
+        tile.oval(32,31,20,16,light,white);
+        tile.oval(32,31,17,13,hue,dark);
+        tile.oval(38,27,7,6,white,light);
+        tile.oval(38,27,3,3,low,hue);
+        tile.flat({{14,33},{27,31},{33,43},{26,36}},light);
+    } else if (name=="cheese") {
+        body({{10,33},{39,14},{51,20},{54,30},{54,45},{10,50}});
+        tile.flat({{10,33},{54,30},{54,45},{10,50}},hue);
+        tile.oval(37,24,6,3,dark,hue);
+        tile.oval(24,41,4,4,dark,low);
+        tile.oval(43,38,6,5,dark,low);
+    } else if (name=="honey") {
+        body({{17,12},{47,12},{44,21},{52,28},{51,46},{44,53},{20,53},{13,45},{12,28},{20,21}});
+        tile.box(16,26,48,50,6,hue,dark);
+        tile.box(16,11,48,18,3,rgb(0xffdc9e),rgb(0x985732));
+        tile.flat({{17,19},{47,19},{51,28},{42,25},{36,28},{23,25},{13,28}},light);
+        tile.paint({{22,38},{27,30},{37,30},{42,38},{37,46},{27,46}},white,hue);
+        tile.diamond(32,38,5,hue,dark);
+    } else if (name=="planks") {
+        for (float dy : {10.f,0.f}) {
+            tile.paint({{9,31+dy},{41,11+dy},{55,17+dy},{55,26+dy},{23,45+dy},{9,40+dy}},edge,dark);
+            tile.flat({{11,31+dy},{41,13+dy},{53,17+dy},{23,36+dy}},high);
+            tile.flat({{23,36+dy},{53,17+dy},{53,24+dy},{23,42+dy}},low);
+            tile.flat({{19,30+dy},{38,17+dy},{29,25+dy}},hue);
+        }
+    } else if (name=="brick" || name=="ingot") {
+        float d=name=="brick" ? 0 : 6;
+        body({{9,35},{13+d,25},{37,12},{51-d,16},{55,35},{27,52},{9,46}});
+        tile.flat({{13+d,25},{37,12},{51-d,16},{27,32}},high);
+        tile.flat({{27,32},{51-d,16},{55,35},{27,52}},dark);
+        tile.flat({{9,35},{13+d,25},{27,32},{27,52},{9,46}},hue);
+        if (d) tile.flat({{18,26},{37,13},{30,24}},white);
+        else tile.flat({{31,31},{48,21},{44,32},{31,41}},low);
+    } else if (name=="cloth") {
+        body({{11,31},{40,11},{50,13},{54,23},{49,30},{55,36},{37,53},{14,48}});
+        tile.flat({{18,42},{51,23},{49,30},{27,46}},dark);
+        tile.flat({{25,46},{54,31},{54,36},{36,49}},p.trim);
+        tile.oval(20,37,11,12,light,hue);
+        tile.oval(20,38,8,8,dark,low);
+        tile.oval(19,40,5,4,light,hue);
+    } else if (name=="leather") {
+        body({{23,10},{32,14},{41,10},{53,21},{46,30},{53,44},{43,53},{32,47},
+              {21,53},{11,44},{18,30},{11,21}});
+        tile.paint({{23,16},{32,20},{41,16},{46,22},{39,31},{45,44},{32,40},{20,45},{24,30},{18,23}},hue,dark);
+        tile.flat({{23,23},{32,25},{27,36}},low);
+    } else if (name=="rope") {
+        for (float y : {39.f,32.f,25.f}) {
+            tile.oval(32,y,23,14,edge,dark);
+            tile.oval(32,y,21,12,light,hue);
+            tile.oval(32,y,13,6,dark,low);
+            for (float x : {18.f,26.f,34.f,42.f})
+                tile.flat({{x,y+5},{x+5,y+10},{x+2,y+11}},dark);
+        }
+        tile.paint({{18,34},{24,38},{15,54},{9,50}},light,hue);
+    } else if (name=="gear") {
+        Points path;
+        for (int i=0;i<32;++i) {
+            float a=(i+.5f)*std::numbers::pi_v<float>/16;
+            float r=(i%4==0 || i%4==3) ? 23 : 17;
+            path.emplace_back(32+r*std::cos(a),32+r*std::sin(a));
+        }
+        body(path);
+        tile.oval(32,32,12,12,dark,white);
+        tile.oval(32,32,9,9,p.rim,dark);
+    } else if (name=="battery") {
+        body({{18,15},{26,15},{26,9},{38,9},{38,15},{46,15},{46,54},{18,54}});
+        tile.box(18,16,46,22,2,white,dark);
+        tile.box(18,48,46,54,2,white,dark);
+        tile.flat({{32,24},{40,24},{34,33},{40,33},{27,46},{30,36},{24,36}},white);
+    } else if (name=="chip") {
+        for (float i : {19.f,27.f,35.f,43.f}) {
+            tile.box(i,8,i+4,56,1,light,p.trim);
+            tile.box(8,i,56,i+4,1,light,p.trim);
+        }
+        body({{16,16},{48,16},{48,48},{16,48}});
+        tile.box(21,21,43,43,2,dark,light);
+        tile.box(23,23,41,41,2,low,p.rim);
+        tile.oval(27,27,2,2,white,light);
+    } else if (name=="fuel") {
+        body({{12,23},{18,14},{26,17},{31,10},{48,10},{52,16},{52,50},{16,54}});
+        tile.box(31,13,48,20,3,dark,p.rim);
+        tile.flat({{11,18},{17,11},{26,17},{19,24}},ink);
+        tile.flat({{22,28},{28,28},{46,45},{40,45}},dark);
+        tile.flat({{22,45},{40,27},{46,27},{28,45}},dark);
+    } else if (name=="key") {
+        body({{9,47},{32,25},{29,18},{35,11},{45,10},{54,20},{52,30},{43,35},{37,32},
+              {28,41},{33,46},{28,51},{24,46},{17,54}});
+        tile.oval(42,22,11,11,light,hue);
+        tile.oval(42,22,7,7,dark,low);
+        tile.diamond(42,22,5,white,p.accent);
+        tile.flat({{10,47},{33,25},{35,27},{13,50}},light);
+    } else if (name=="crown") {
+        body({{9,17},{23,28},{32,11},{41,28},{55,17},{48,49},{16,49}});
+        tile.box(15,41,49,49,3,light,hue);
+        tile.diamond(32,31,9,dark,light);
+        tile.diamond(32,31,6,white,rgb(0xe0163a));
+        for (float x : {18.f,46.f}) tile.diamond(x,33,3,white,p.accent);
+    } else if (name=="scroll") {
+        body({{10,39},{38,11},{47,11},{54,21},{52,29},{24,54},{14,52}});
+        tile.oval(20,44,10,10,hue,light);
+        tile.oval(20,44,7,7,dark,hue);
+        tile.oval(21,46,4,4,light,hue);
+        tile.flat({{23,26},{29,20},{43,36},{45,53},{37,47},{32,54},{33,36}},rgb(0xb61d36));
+        tile.oval(35,33,7,7,rgb(0xff5448),rgb(0x951233));
+    } else if (name=="book") {
+        body({{10,44},{18,12},{51,12},{54,20},{47,53},{12,52}});
+        tile.flat({{12,44},{45,44},{52,16},{46,50},{12,50}},white);
+        tile.flat({{12,44},{20,13},{51,13},{44,44}},hue);
+        tile.flat({{22,46},{27,46},{25,56},{20,55}},rgb(0xdc2931));
+        tile.diamond(33,28,10,p.trim,light);
+        tile.diamond(33,28,6,dark,hue);
+    } else if (name=="pouch") {
+        body({{19,11},{31,15},{45,10},{40,23},{49,31},{54,46},{44,53},{19,53},{10,44},
+              {15,32},{24,23}});
+        tile.box(19,20,45,26,3,p.trim,dark);
+        tile.flat({{20,29},{26,25},{21,44},{16,41}},light);
+        tile.oval(34,39,9,9,rgb(0xffea95),rgb(0xf99522));
+        tile.diamond(34,39,5,white,hue);
+    } else if (name=="ticket") {
+        body({{9,26},{43,11},{47,19},{44,23},{48,28},{52,26},{55,36},{20,52},
+              {16,44},{20,39},{16,34},{12,35}});
+        tile.flat({{16,28},{40,17},{47,34},{23,45}},dark);
+        tile.flat({{19,29},{39,20},{44,33},{24,42}},hue);
+        tile.diamond(31,31,7,white,p.trim);
+    } else if (name=="pearl") {
+        body({{11,38},{9,23},{16,16},{24,15},{32,10},{41,15},{49,16},{55,26},
+              {50,38},{54,44},{33,54},{12,46}});
+        for (float x : {15.f,24.f,34.f,44.f})
+            tile.flat({{x,18},{x+4,17},{32,42}},hue);
+        tile.oval(32,42,19,6,low,dark);
+        tile.oval(32,35,12,12,white,hue);
+        tile.oval(28,30,4,4,white,light);
+    } else if (name=="rune") {
+        body({{10,32},{16,17},{32,10},{48,17},{54,33},{45,49},{29,54},{14,46}});
+        tile.paint({{15,32},{23,18},{41,18},{49,32},{39,46},{24,46}},low,p.rim);
+        tile.flat({{19,32},{32,20},{44,32},{32,44},{27,39},{33,39},{39,32},{32,26},{24,34}},light);
+    } else if (name=="feather") {
+        body({{11,53},{18,41},{16,28},{27,17},{32,21},{33,14},{53,9},{50,26},{41,29},
+              {47,32},{33,42},{22,43},{14,55}});
+        tile.flat({{18,42},{44,20},{34,37},{43,33},{31,41}},dark);
+        tile.flat({{11,53},{27,31},{48,14},{26,38}},white);
+    } else if (name=="orb") {
+        tile.oval(32,32,24,24,edge,p.rim);
+        tile.oval(32,32,21,21,hue,dark);
+        tile.oval(32,32,16,16,low,light);
+        tile.oval(34,30,12,12,dark,hue);
+        tile.diamond(31,32,9,light,white);
+        tile.oval(22,20,6,4,white,light);
     }
     if (generated && !neon && !relic)
         tile.ornament(51,13,-1,p.trim,hue);
@@ -473,24 +737,35 @@ void icon(Tile& tile, std::string_view name, Color hue) {
 
 // GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
 UiSheet bakeUiSprites(const UiRecipe& recipe) {
-    const bool automatic = recipe.style=="auto";
-    if (!automatic && recipe.seed) throw std::invalid_argument("Seed requires auto style");
+    const bool painted = recipe.style=="illustrated";
+    const bool automatic = recipe.style=="auto" || painted;
+    if (!automatic && recipe.seed) throw std::invalid_argument("Seed requires auto or illustrated");
+    if (recipe.variant<0 || recipe.variant>100 || (!painted && recipe.variant))
+        throw std::invalid_argument("Variants 1..100 require illustrated style");
     Palette p = automatic ? generatePalette(recipe.seed ? *recipe.seed : std::random_device{}()) : palette(recipe.style);
     if (!recipe.accent.empty() && (!lib::app::colorToken(recipe.accent) || !splash::parseColor(recipe.accent,p.accent)))
         throw std::invalid_argument("Accent must be #RRGGBB");
+    const int variant = recipe.variant ? recipe.variant : 1+int(p.design.seed%100);
     const int s = recipe.scale;
     if (s != 1 && s != 2) throw std::invalid_argument("Scale must be 1 or 2");
     UiSheet sheet;
-    sheet.image = branding::makeImage(640*s,224*s);
+    const int count = recipe.expanded ? int(std::size(resources)) : columns;
+    const int height = 160 + 64*(count/columns);
+    sheet.image = branding::makeImage(640*s,height*s);
     Json sprites = Json::object();
     auto number = [](int v){ return Json::number(int64_t(v)); };
     std::string rules;
     sheet.rcss = "@spritesheet kit {\n  src: sprites.png;\n  resolution: " + std::to_string(s) + "x;\n";
-    auto add = [&](std::string name, int x, int y, int w, int h, int border, unsigned hue=0) {
-        Tile tile(p,w,h,s);
-        if (border) tile.control(name);
-        else icon(tile,name,rgb(hue));
-        branding::blit(sheet.image,tile.finish(s),x*s,y*s);
+    auto add = [&](std::string name, int x, int y, int w, int h, int border, int resource=-1) {
+        if (painted) {
+            auto sprite = paint::sprite(name,resource,w,h,s,variant,p.accent);
+            branding::blit(sheet.image,sprite,x*s,y*s);
+        } else {
+            Tile tile(p,w,h,s);
+            if (border) tile.control(name);
+            else icon(tile,name,rgb(resources[resource].hue));
+            branding::blit(sheet.image,tile.finish(s),x*s,y*s);
+        }
         const std::string id = "kit-" + name;
         auto rect = [&](std::string key, int inset) {
             sheet.rcss += "  " + key + ":";
@@ -523,26 +798,32 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
     add("selected",240,72,80,80,26);
     add("track",320,64,320,48,22);
     add("fill",320,112,320,48,22);
-    x = 0;
-    for (auto [name,hue] : std::initializer_list<std::pair<const char*, unsigned>>{
-        {"coin",0xffad16},{"gem",0x28c8ff},{"energy",0xffce22},{"heart",0xff345a},{"star",0xff9734},
-        {"wood",0xc37538},{"stone",0x859ec1},{"potion",0xd45aff},{"shield",0x388fff},{"leaf",0x59d957}}) {
-        add(name,x,160,64,64,0,hue);
-        x += 64;
-    }
+    for (int i=0; i<count; ++i)
+        add(resources[i].name,(i%columns)*64,160+(i/columns)*64,64,64,0,i);
     sheet.rcss += "}\n\n" + rules;
     sheet.manifest = Json::object();
     sheet.manifest.set("version",number(1));
     sheet.manifest.set("style",Json::string(recipe.style));
     if (automatic) {
         sheet.manifest.set("seed",Json::number(int64_t(p.design.seed)));
-        sheet.manifest.set("design",describe(p));
+        if (painted) sheet.manifest.set("variant",number(variant));
+        else sheet.manifest.set("design",describe(p));
     }
+    if (recipe.expanded) sheet.manifest.set("expanded",Json::fromBool(true));
     sheet.manifest.set("accent",Json::string(splash::colorHex(p.accent)));
     sheet.manifest.set("scale",number(s));
     sheet.manifest.set("image",Json::string("sprites.png"));
     sheet.manifest.set("sprites",std::move(sprites));
     return sheet;
+}
+
+Image bakeUiIllustratedGallery() {
+    Image out = branding::makeImage(160*5,64*20);
+    for (int i=0; i<100; ++i) {
+        auto sprite = paint::sprite("button",-1,160,64,1,i+1,generatePalette(i+1).accent);
+        branding::blit(out,sprite,(i%5)*160,(i/5)*64);
+    }
+    return out;
 }
 
 void exportUiSprites(const UiSheet& sheet, const std::filesystem::path& directory) {

@@ -9,8 +9,10 @@ struct UiRecipe {
     std::string style = "candy";
     std::string accent; // optional #RRGGBB
     int scale = 1;
-    // For style "auto" only. Omit to generate a new design, reuse the returned seed to replay.
+    // For auto and illustrated. Omit to generate a new design, reuse the returned seed to replay.
     std::optional<uint32_t> seed = std::nullopt;
+    int variant = 0; // Illustrated only, 1..100. Zero selects from seed.
+    bool expanded = false; // Append 40 resources to the original 10.
 };
 
 struct UiSheet {
@@ -19,6 +21,8 @@ struct UiSheet {
     std::string rcss;
 };
 
+// 5 columns by 20 rows of 160x64 buttons, numbered from one, seed equals variant.
+branding::Image bakeUiIllustratedGallery();
 UiSheet bakeUiSprites(const UiRecipe& recipe);
 // Creates a new directory only. Never replaces an existing pack or edits screen files.
 void exportUiSprites(const UiSheet& sheet, const std::filesystem::path& directory);

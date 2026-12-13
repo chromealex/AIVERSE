@@ -123,3 +123,17 @@ workflow and check preview latency, other hosts and device screens. CI,
 merged-tree Mac quick and publication NOT RUN on this local feature branch.
 A separate checkout already had an unresolved devlog merge and was left intact.
 Before main, sync again, complete readiness and merged-tree gates, then squash.
+
+## Stage 3 scope • 2026-12-13
+
+Add four rows of stylized resources to the shared exporter. Keep the 19 original
+tiles and their coordinates. Offer a choice of 10 or 50 icons in Studio and the
+offline example. Verify export, seed replay, sprite bounds and RmlUi use.
+
+Scope extension before implementation. Add two original illustrated art directions
+to the same generator, including controls, slots, bars and resource icons.
+Verify embedded artwork on the native and WebAssembly paths.
+
+Further scope extension. Replace the two prototype controls with 100 distinct
+selectable illustrated designs across 20 frame families. Keep the color seed
+independent from the selected motif. Verify all IDs and provide a gallery.

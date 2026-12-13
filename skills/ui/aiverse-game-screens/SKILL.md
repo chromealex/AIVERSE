@@ -19,6 +19,10 @@ Runtime library: none. Workflow over the engine MCP UI tools.
 
 Call `ui_sprites_preview` with `{"style":"auto","scale":2}` for a new design
 covering controls and resource icons. Repeat without a seed for variations.
+For painted controls choose `{"style":"illustrated","variant":26,"seed":26,"expanded":true}`.
+Vary the artwork with variant 1–100 and the palette with the seed. Keep
+the chosen variant and expanded flag on create. Expanded packs include
+50 resource icons. The 10-icon layout remains available by default via MCP.
 Keep an optional accent such as `#36dace` to vary geometry around a brand color.
 To save the chosen preview, send its returned `seed`, the same style, scale and
 any accent override to `ui_sprites_create` with a fresh `name`. For fixed styles
