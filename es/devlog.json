@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T09:06:11+00:00",
+ "generated": "2026-12-13T09:10:17+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -331,6 +331,42 @@
     {
      "title": "Видео в движке (REEL)",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/video.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-modeling-sculpt",
+   "date": "2026-12-13",
+   "system": "studio",
+   "title": "Modeling: brush sculpting in Studio",
+   "summary": "A model in Studio can now be shaped with brushes right on the preview: pull and push the surface, smooth it, flatten it and protect areas with a mask. Mirror symmetry, stroke undo and pen pressure work.",
+   "body": [
+    "The Sculpt tab of the Modeling panel has five brushes: Pull, Push, Smooth, Flatten and Mask. The mask can be inverted, cleared and shown in colour on the model. Mirror X, Y and Z repeat a stroke across the part's symmetry plane. Prepare mesh adds a remesh so a simple part has enough vertices to sculpt.",
+    "Each stroke is stored in the model document as part of a sculpt modifier and replayed on build. One stroke is one revision, so Cmd+Z and Cmd+Shift+Z undo and redo strokes one at a time. Mouse and pen go through InputFlow: pen pressure is its own rebindable Pressure action. Agents draw the same strokes with the modeling_sculpt MCP operation, as points on the preview or in the part's coordinates.",
+    "Brushes run on the CPU and have a GPU twin (Vulkan, GLES and Metal from one shader body), checked against the CPU by tolerance."
+   ],
+   "status": "done",
+   "verified": "Mac (Metal, Studio): all brushes, mask, symmetry, undo and redo, face picking on the preview. Linux: 43 checks of brushes and symmetry (including a remeshed surface), MCP and panel input checks, the GPU twin on Vulkan and GLES matched the CPU (error 0 over 475 dabs).",
+   "limits": "Brushes move existing vertices and add none: simple parts need a remesh first. A stroke applies when the button is released. Instance parts cannot be sculpted.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-modeling-sculpt/mask.jpg",
+     "caption": "Studio on a Mac: the mask is shown in colour on the ball, and Pull leaves it untouched.",
+     "w": 1210,
+     "h": 627
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-modeling-sculpt/sculpted.jpg",
+     "caption": "The same ball after a few Pull, Push, Smooth and Flatten strokes.",
+     "w": 808,
+     "h": 617
+    }
+   ],
+   "links": [
+    {
+     "title": "Моделирование",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling.md"
     }
    ]
   },
