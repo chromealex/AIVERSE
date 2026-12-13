@@ -92,6 +92,9 @@ game rules (`movement.pathfinding`).
   `tickJobs` for resumable ones, `status` / `cancel` / `setPriority`, versioned cache); resumable cell A*
   `CellAStarQuery`. The map grid's `requestPath` / `servePathRequests` split `findPath` (`beginPath` / `stepPath`)
   over ticks; GPU batch via `pathStepTable` + `GpuCellSearch` + `finishPathCells`.
+- Game unit paths on the scheduler: rules `movement.pathRequests: "async"` (`pathBudget` searches per tick, `pathAging`).
+  Waiting requests live on the unit (`Mobile::pathWait`), `GameCore::servePathWaits` runs them through a fresh
+  `PathRequestQueue` each tick, so saves / replays stay exact; default `"sync"` is unchanged. Test `async_unit_paths`.
 - Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
   (moved from `engine/game`). GPU twin `GpuCellSearch.h`: bake the rules once (`bakeCellSteps`, `bakeCellMask`,
   `bakeClusterSteps`, `bakeFlowSteps`, `bakeFlowEntrances`, `bakeFlowDescent`, `bakeCellHpaRoute`,

@@ -36,7 +36,8 @@ FEATURES = DEVLOG / 'features'  # features/<system>/<include id>.md (+ .en.md): 
 SHOWCASE = DEVLOG / 'showcase.json'
 RELEASES = DEVLOG / 'releases.json'
 LIVE = DEVLOG / 'live'  # generated: the site reads these files from main in the browser (site/live.js)
-LIVE_FILES = ('site.json', 'entries.json')
+LIVE_FILES = ('site.json',)  # plus entries/<YYYY-MM-DD>.json, one file per day (see live_feed)
+DEVLOG_INDEX_KEYS = ('id', 'date', 'system', 'status')
 SITE = ROOT / 'site'
 
 STATUSES = ('done', 'in-progress', 'experimental')
@@ -238,8 +239,14 @@ def check_feature(p, sid, it, ids):
     return errors
 
 
+VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+
+
 def check_roadmap(p, items):
-    """Roadmap items of a flagship or core system: {status, title, text?, date (done) | target (YYYY-MM or null)}."""
+    """Roadmap items of a flagship or core system: {status, title, text?, date (done), target (YYYY-MM, X.Y.Z or null)}.
+
+    A release target (X.Y.Z) puts the item into that release on releases.html; it must be released, next.version
+    or listed in releases.json "later" (checked in check_releases)."""
     errors = []
     for i, it in enumerate(items):
         q = f'{p} roadmap[{i}]'
@@ -254,8 +261,9 @@ def check_roadmap(p, items):
                 dt.date.fromisoformat(it.get('date') or '')
             except ValueError:
                 errors.append(f'{q}: a done item needs "date" YYYY-MM-DD')
-        elif it.get('target') is not None and not re.match(r'^\d{4}-(0[1-9]|1[0-2])$', str(it['target'])):
-            errors.append(f'{q}: target is YYYY-MM or null')
+        elif (it.get('target') is not None and not re.match(r'^\d{4}-(0[1-9]|1[0-2])$', str(it['target']))
+              and not VERSION_RE.match(str(it['target']))):
+            errors.append(f'{q}: target is YYYY-MM, a release X.Y.Z or null')
     return errors
 
 
@@ -425,18 +433,38 @@ def check_releases():
     nxt = (data.get('next') or {}).get('version')
     if nxt is not None and (not isinstance(nxt, str) or nxt in seen):
         errors.append(f'{p}: next.version must be a version that is not released yet')
+    later = data.get('later') or []
+    if not isinstance(later, list):
+        errors.append(f'{p}: "later" must be a list of future versions after next.version')
+        later = []
+    if later and nxt is None:
+        errors.append(f'{p}: "later" needs next.version')
+    upcoming = {nxt} if nxt else set()
+    for i, r in enumerate(later):
+        v = r.get('version') if isinstance(r, dict) else None
+        if not isinstance(v, str) or not VERSION_RE.match(v):
+            errors.append(f'{p} later[{i}]: "version" must be X.Y.Z')
+        elif v in seen or v in upcoming:
+            errors.append(f'{p} later[{i}]: version {v} is already released, next or listed twice')
+        else:
+            upcoming.add(v)
     try:
         _, systems = load_systems()
     except (OSError, ValueError, KeyError):
         systems = []
     for s in systems:
         r = s.get('release')
-        if r is not None and r not in seen and r != nxt:
-            errors.append(f'systems.json {s.get("id")}: release "{r}" is neither in releases nor next.version')
+        if r is not None and r not in seen and r not in upcoming:
+            errors.append(f'systems.json {s.get("id")}: release "{r}" is neither in releases, next.version nor later')
+        for j, it in enumerate(s.get('roadmap') or []):
+            t = it.get('target') if isinstance(it, dict) else None
+            if isinstance(t, str) and VERSION_RE.match(t) and t not in seen and t not in upcoming:
+                errors.append(f'systems.json {s.get("id")} roadmap[{j}]: target release "{t}" is neither in releases, '
+                              f'next.version nor later')
     return errors
 
 
-from render import (public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
+from render import (upcoming_releases, public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
                     systems_html, core_html, fill_tokens, SITE_LANGS)
 
@@ -718,12 +746,14 @@ def cmd_build(args):
     doc_pages = {p['source']: p['id'] for sec in manifest_docs['sections'] for p in sec['pages']}
     generated = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     pages = 0
+    live_chunks = json.loads(live_feed(entries, _committed_shipped())['site.json'])['chunks']
     brand = (SITE / '_brand.html').read_text(encoding='utf-8')
     for lang in LANGS:
         T = json.loads((SITE / 'i18n' / f'{lang}.json').read_text(encoding='utf-8'))
         ctx = Ctx(lang, T, LANGS)
         ctx.rel = {'released': {r['version'] for r in rel_data.get('releases') or []},
-                   'next': (rel_data.get('next') or {}).get('version', '')}
+                   'next': (rel_data.get('next') or {}).get('version', ''),
+                   'later': [r['version'] for r in rel_data.get('later') or []]}
         d = out if lang == ROOT_LANG else out / lang
         d.mkdir(parents=True, exist_ok=True)
         # Keep contributor workflow metadata in the source log only.
@@ -877,12 +907,24 @@ def cmd_build(args):
                 pages += 1
         (d / 'docs-search.json').write_text(json.dumps(search_index, ensure_ascii=False, separators=(',', ':')),
                                             encoding='utf-8')
+        # The devlog page reads an index of every entry (devlog.json) and the full entries of the
+        # days it shows (devlog/<YYYY-MM-DD>.json); `chunks` are the hashes of the live day files
+        # this build matches, so site/live.js fetches from main only the days that changed since.
         public = [{'id': s['id'], 'name': ctx.loc(s, 'name')} for s in systems]
+        ordered = sorted(loc_entries, key=lambda e: (e['date'], e['id']), reverse=True)
         data = {'generated': generated, 'lang': lang, 'repo': manifest['repo'], 'systems': public,
-                'entries': loc_entries}
-        (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+                'chunks': live_chunks,
+                'entries': [{k: e[k] for k in (*DEVLOG_INDEX_KEYS, 'title') if k in e} for e in ordered]}
+        (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        days = {}
+        for e in ordered:
+            days.setdefault(e['date'], []).append(e)
+        (d / 'devlog').mkdir(exist_ok=True)
+        for day, rows in days.items():
+            (d / 'devlog' / f'{day}.json').write_text(
+                json.dumps({'date': day, 'entries': rows}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         # Check the final output too. Templates and localized data bypass Markdown.
-        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json']:
+        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json', *(d / 'devlog').glob('*.json')]:
             content = page.read_text(encoding='utf-8')
             if _LOCAL_PATH.search(content) or _INTERNAL_NOTE.search(content):
                 sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
@@ -968,6 +1010,9 @@ def _lines(head, key, rows, tail=None):
     return f'{head_json}{sep}"{key}":[\n{body}\n]}}\n'
 
 
+_SUMMARY_KEY = re.compile(r'^summary([A-Z][a-zA-Z]*)?$')
+
+
 def live_feed(entries, shipped_fallback=None):
     """Contents of docs/devlog/live/{site,entries}.json from the sources in docs/devlog."""
     _, systems = load_systems()
@@ -980,16 +1025,35 @@ def live_feed(entries, shipped_fallback=None):
     public = [_no_middle_dot({k: v for k, v in e.items() if k not in ('author', 'branch')}) for e in ordered]
     head = {'version': 1,
             'next': (rel.get('next') or {}).get('version', ''),
+            'upcoming': [_no_middle_dot({k: v for k, v in r.items() if k == 'version' or _SUMMARY_KEY.match(k)})
+                         for r in upcoming_releases(rel)],
             'latest': {'version': rels[0]['version'], 'date': rels[0]['date']} if rels else None,
             'shipped': sorted(shipped) if shipped is not None else None,
             'systems': [_no_middle_dot({k: v for k, v in s.items()
                                         if _NAME_KEY.match(k) or k in ('id', 'flagship', 'core', 'color', 'roadmap')})
                         for s in systems]}
-    index = [{k: v for k, v in e.items() if k in ('id', 'date', 'system') or k == 'title' or
+    # Full entries go by day (entries/<YYYY-MM-DD>.json): the devlog page loads the days it shows, and
+    # a new entry only touches the file of its day. site.json lists every entry (id, date, system,
+    # status, titles) and the SHA-256 of each day file, so the page knows which days changed in main.
+    days = {}
+    for e in public:
+        days.setdefault(e['date'], []).append(e)
+    chunks = {f'entries/{d}.json': _lines({'version': 1, 'date': d}, 'entries', rows)
+              for d, rows in sorted(days.items(), reverse=True)}
+    head['chunks'] = {name[len('entries/'):-len('.json')]: hashlib.sha256(text.encode('utf-8')).hexdigest()
+                      for name, text in chunks.items()}
+    index = [{k: v for k, v in e.items() if k in DEVLOG_INDEX_KEYS or k == 'title' or
               (k.startswith('title') and k[5:6].isupper())} for e in public]
     site = _lines(head, 'entries', index)
-    full = _lines({'version': 1}, 'entries', public)
-    return {'site.json': site, 'entries.json': full}
+    return {'site.json': site, **chunks}
+
+
+def _live_extra(feed):
+    """Files in docs/devlog/live/ that the feed no longer produces (an old entries.json, a day left empty)."""
+    if not LIVE.is_dir():
+        return []
+    have = {p.relative_to(LIVE).as_posix() for p in LIVE.rglob('*') if p.is_file()}
+    return sorted(have - set(feed))
 
 
 def _committed_shipped():
@@ -1008,6 +1072,13 @@ def check_live(entries):
         f = LIVE / name
         if not f.is_file() or f.read_text(encoding='utf-8') != text:
             errors.append(f'docs/devlog/live/{name} is stale: run python3 tools/site/build.py feed and commit it')
+    for name in _live_extra(feed):
+        errors.append(f'docs/devlog/live/{name} is not produced by the feed: run python3 tools/site/build.py feed')
+    for f in sorted(LIVE.rglob('*.json')) if LIVE.is_dir() else []:
+        try:
+            json.loads(f.read_text(encoding='utf-8'))
+        except ValueError as error:
+            errors.append(f'docs/devlog/live/{f.relative_to(LIVE).as_posix()}: broken JSON ({error})')
     return errors
 
 
@@ -1019,16 +1090,23 @@ def cmd_feed(args):
             print('error:', err)
         return 1
     LIVE.mkdir(parents=True, exist_ok=True)
-    for name, text in live_feed(entries, _committed_shipped()).items():
+    feed = live_feed(entries, _committed_shipped())
+    for name in _live_extra(feed):
+        (LIVE / name).unlink()
+        print(f'docs/devlog/live/{name}: removed')
+    for name, text in feed.items():
+        (LIVE / name).parent.mkdir(parents=True, exist_ok=True)
         (LIVE / name).write_text(text, encoding='utf-8')
-        print(f'docs/devlog/live/{name}: {len(text.encode("utf-8"))} bytes')
+    total = sum(len(t.encode('utf-8')) for t in feed.values())
+    print(f'docs/devlog/live/: {len(feed)} files, {total} bytes (site.json {len(feed["site.json"].encode("utf-8"))})')
     return 0
 
 
 LIVE_KEYS = ('months', 'dateFmt', 'noTarget', 'stDone', 'stProgress', 'stPlanned', 'navRoadmap',
              'lnTitle', 'lnLead', 'lnDone', 'lnAhead', 'lnAll', 'rmNow', 'rmProgress', 'rmAll', 'rmEyebrow',
              'rmTitle', 'rmLead', 'rmSystems', 'rmItems', 'rmFilter', 'nnMore', 'nnLast', 'nnDone', 'nnNext',
-             'nnSystem', 'relNextTitle', 'relNextTitleV', 'relNextLead', 'relNextEmpty', 'relNextAll')
+             'nnSystem', 'relNextTitle', 'relNextTitleV', 'relNextLead', 'relNextEmpty', 'relNextAll',
+             'relPlanTitle', 'relMainTitle', 'relLaterTitleV', 'relLaterEmpty', 'targetVer')
 
 
 def live_script(ctx, manifest):

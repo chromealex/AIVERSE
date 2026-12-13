@@ -18,7 +18,8 @@ void io(Archive& a, Unit& x) { a(x.type, x.hp, x.flags, x.lastAttacker, x.facing
 void io(Archive& a, Order& x) { a(x.type, x.target, x.point, x.point2, x.param, x.state, x.timer, x.flow); }
 void io(Archive& a, Orders& x) { a(x.queue); }
 void io(Archive& a, Mobile& x) { a(x.path, x.pathPos, x.goal, x.moving, x.goalRadius, x.stuck, x.roadPath, x.vel, x.yieldHome, x.yieldUntil, x.yielded, x.flow, x.flowRadius, x.flowStuck,
-                                      x.flowGoalCell, x.flowArea, x.flowNear, x.flowArrived); }
+                                      x.flowGoalCell, x.flowArea, x.flowNear, x.flowArrived);
+                                  if (a.formatVersion >= 14) a(x.pathWait, x.pathWaitTick, x.pathWaitNodes, x.pathWaitPriority, x.pathWaitSoft, x.pathWaitClear); }   // async paths
 void io(Archive& a, Combat& x) { a(x.cooldown, x.target, x.acquireTimer, x.autoTarget, x.chargeTarget, x.chargeStart, x.slotTarget, x.slot, x.slotTick, x.slotPos); }
 void io(Archive& a, Cargo& x) { a(x.res, x.amount, x.lastNode, x.lastPos, x.field); }
 void io(Archive& a, ProdItem& x) { a(x.item, x.progress, x.paid, x.upgrade); }
@@ -187,6 +188,7 @@ void ioState(Archive& a, GameState& s) {
     ioRle(a, s.roadComp);
     a(s.roadsDirty, s.lanes, s.lanesDirty, s.laneSignature, s.laneRoundRobin);
     a(s.resurface);   // save version 4
+    if (a.formatVersion >= 14) a(s.pathSeq);   // async path requests
 }
 
 template <class T> void ioPool(Archive& a, World& w) {
@@ -319,6 +321,21 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         });
     }
     ioState(a, gs);
+    if (!a.writing()) {
+        // LivePatch Stage 46: a save written before types were appended to the rules (same types first, new ones
+        // after). Pad the per-type player arrays to the rules; a save of the same rules is unchanged.
+        const size_t nt = rules_.types.size();
+        for (auto& e : gs.players) {
+            if (!e.typeCount.empty() && e.typeCount.size() < nt) e.typeCount.resize(nt, 0);
+            if (!e.typeCountAll.empty() && e.typeCountAll.size() < nt) e.typeCountAll.resize(nt, 0);
+            if (!e.typeDisabled.empty() && e.typeDisabled.size() < nt) e.typeDisabled.resize(nt, 0);
+            if (!e.mods.empty() && e.mods.size() < nt) {
+                TypeMods neutral;
+                for (size_t st = 0; st < size_t(Stat::Count); ++st) { neutral.add[st] = Fixed{}; neutral.mul[st] = Fixed::fromInt(1); }
+                e.mods.resize(nt, neutral);
+            }
+        }
+    }
     // v12 was selected only for edited spherical terrain. From v13, other
     // capabilities can require the same outer version, so tag this payload.
     // Read canonical corners before native consumers or path rebuilding.

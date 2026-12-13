@@ -173,6 +173,11 @@ and the simulation systems that run only when their data asks for them:
 `encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
 and `mapgen` (maps or world bodies with a `"generate"` block),
 and `computer-player` (built-in local bot strategy, not registered AI controllers).
+Two presentation modules follow the same rule: `roads` (the spline road view,
+maps with a `"roadNetwork"`; the road data used by traffic and driving stays
+linked) and `2d-view` (sprite types, a `"sprite"` block in rules `types`, and
+map `"tiles"` layers). Generated maps keep both. A client built without them
+prints a readable message and draws that data without roads or sprites/tiles.
 The built-in strategy remains enabled for any implicit, computer, generated,
 unknown or unreadable seat configuration, even with an older explicit module
 list. It can be omitted for maps whose authored seats are all explicitly
@@ -194,7 +199,7 @@ rules block or the voxel project manifest. Reusable voxel world, light,
 mesh, generation and query libraries are not disabled by the match-host
 gate. `-DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
 Unreadable or unknown rules/maps and native project code conservatively
-retain the newly gated hosts, progression and built-in AI. Existing module
+retain the newly gated hosts, progression, built-in AI, roads and the 2D view. Existing module
 lists retain those modules whenever evidence requires them.
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the
@@ -760,8 +765,10 @@ RuStore separately: `--plugins googleplay,admob` and `--plugins rustore,yandex-a
 
 ### Releases
 
-`.github/workflows/release.yml`: a `v1.2.3` tag (or a manual run with a game folder of your choice) builds every
-platform with `aiversebuild` and publishes a GitHub Release:
+`.github/workflows/game-release.yml` releases a game: copy it into the game's repository, where a `v1.2.3` tag (or a
+manual run with a game folder of your choice) builds every platform with `aiversebuild` and publishes a GitHub Release
+(in the engine repository it runs only by hand; an engine tag runs `release.yml`, which ships the engine for Windows,
+macOS universal and Linux plus the sample game for Android, the iOS Simulator and the web):
 
 | Platform | Output | Signing (repository secrets) |
 |---|---|---|
@@ -777,7 +784,7 @@ Without secrets the release still comes out: the APK is signed with a debug key,
 ### Prebuilt engine (the `builds` branch) and aiversemcp without a compiler
 
 The prebuilt editor and tools are published on the **`builds`** branch:
-`<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` arm64; `linux` x86_64
+`<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` universal arm64 + x86_64 from 4.1.0; `linux` x86_64
 when the integrator publishes it). Inside is an `AIVERSE/` folder with the engine sources at that commit (templates
 `templates/`, `engine/assets`, `docs/` — the MCP server reads them) and `AIVERSE/bin/` with the programs. Packaged by
 `tools/release/package_engine.py`, published by `tools/release/publish_builds.py`; the Linux package may

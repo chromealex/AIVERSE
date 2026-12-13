@@ -3,6 +3,7 @@
 // and procedural envelopes, clip events, foot IK, animation LOD, corpses that outlive their
 // entity. Presentation only; reads the scene, never the simulation.
 #include "GameView.h"
+#include "engine/core/HashPrimitives.h"
 #include "engine/render/AnimationLod.h"
 #include "engine/view/View.h"
 #include "engine/view/AppearanceAuthoringService.h"
@@ -54,12 +55,7 @@ float wrap(float a) {
     return a;
 }
 float yawOf(float3 f) { return std::atan2(-f.z, f.x); }
-uint64_t mix64(uint64_t x) { // splitmix: stable per-object variety (variant, phase, clip pick)
-    x += 0x9e3779b97f4a7c15ull;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
-    return x ^ (x >> 31);
-}
+uint64_t mix64(uint64_t x) { return splitMix64(x); }   // stable per-object variety (variant, phase, clip pick)
 bool fresh(float age, float dt) { return age <= dt + 1e-4f; }
 } // namespace
 
@@ -137,7 +133,10 @@ void GameView::handleEvents(const GameScene& s) {
 
 GameView::EntityAnim& GameView::stateFor(uint64_t key, const SceneObject& o) {
     EntityAnim& st = anims_[key];
-    if (!st.initialized || st.type != o.modelType()) {
+    int pinned = -1;
+    if (!entityLooks_.empty()) if (auto it = entityLooks_.find(key); it != entityLooks_.end()) pinned = it->second.variant;
+    if (pinned >= 0 && (o.modelType() >= looks_.size() || size_t(pinned) >= looks_[o.modelType()].models.size())) pinned = -1;
+    if (!st.initialized || st.type != o.modelType() || st.forcedChoice != pinned) {
         const TypeLook& L = looks_[o.modelType()];
         const uint64_t h = mix64(key);
         auto resumed=reloadPlayback_.find(key);
@@ -157,6 +156,8 @@ GameView::EntityAnim& GameView::stateFor(uint64_t key, const SceneObject& o) {
         if(compatibleReload && resumed->second.choice>=0 &&
            size_t(resumed->second.choice)<L.models.size())
             st.choice=resumed->second.choice;
+        if(pinned>=0)st.choice=pinned;   // LivePatch entity look
+        st.forcedChoice=pinned;
         st.anim.setModel(L.models[size_t(st.choice)].model);
         st.graph.reset(L.models[size_t(st.choice)].graph);
         st.yaw = yawOf(o.facing);
@@ -634,4 +635,42 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
     }
 }
 
+} // namespace aiverse::game
+
+namespace aiverse::game {
+// LivePatch entity look (Stage 40): GameView.h.
+bool GameView::setEntityLook(uint64_t entity, uint16_t entityType, const std::optional<EntityLook>& look) {
+    if (!look) { entityLooks_.erase(entity); entityMaterials_.erase(entity); return true; }
+    if (!look->materials.empty()) {
+        const auto names = materialLibraryNames();
+        for (const auto& [slot, name] : look->materials) {
+            (void)slot;
+            if (std::find(names.begin(), names.end(), name) == names.end()) return false;
+        }
+    }
+    const int shown = look->type >= 0 ? look->type : int(entityType);
+    if (!rules_ || shown < 0 || size_t(shown) >= rules_->types.size() || !typeLoaded(uint16_t(shown))) return false;
+    if (size_t(shown) >= looks_.size()) return false;
+    if (look->variant >= 0 && size_t(look->variant) >= looks_[size_t(shown)].models.size()) return false;
+    for (float s : {look->scale.x, look->scale.y, look->scale.z}) if (!(s >= 0.05f && s <= 20.f)) return false;
+    if (look->type >= 0 && rules_->types[size_t(shown)].structure != rules_->types[entityType].structure) return false;
+    entityLooks_[entity] = *look;
+    entityMaterials_.erase(entity);   // rebuilt for the drawn choice on the next draw
+    return true;
+}
+
+void GameView::applyEntityLooks(GameScene& scene) const {
+    if (entityLooks_.empty()) return;
+    for (auto& o : scene.objects) {
+        if (!o.entity.valid()) continue;
+        auto it = entityLooks_.find(o.entity.packed());
+        if (it == entityLooks_.end()) continue;
+        const EntityLook& l = it->second;
+        if (l.type >= 0 && size_t(l.type) < looks_.size() && typeLoaded(uint16_t(l.type))) o.upgradeType = uint16_t(l.type);
+        if (l.scale.x != 1.f || l.scale.y != 1.f || l.scale.z != 1.f) {
+            if (!o.posed) { o.posed = true; o.poseScale = {1, 1, 1}; }
+            o.poseScale = {o.poseScale.x * l.scale.x, o.poseScale.y * l.scale.y, o.poseScale.z * l.scale.z};
+        }
+    }
+}
 } // namespace aiverse::game

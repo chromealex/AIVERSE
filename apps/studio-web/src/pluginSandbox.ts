@@ -13,15 +13,20 @@ import { knownSlot } from './studioSurfaces.ts';
  *   export function mount(window, element, studio)  // one visible frame per open plugin window
  *   export function mountSlot(slot, element, studio, props)  // one frame per slot place (P4)
  * `studio` in the frame: apiVersion, plugin, locale(), invoke(method, params), menus.add/override (background),
- * windows.register(id), slots.add(slot, {id, order, height}) and parts.hide(part) (background),
- * slot.onProps(listener) (slot frames), storage.get/set/remove, log. Calls return promises.
+ * windows.register(id), slots.add(slot, {id, order, height}), parts.hide(part) and ops.register(name, handler)
+ * (background; handler(args) answers a declared JS operation, P5),
+ * slot.onProps(listener) (slot frames), theme()/onTheme(listener) ('dark' | 'light'; the frame document also gets
+ * data-theme and CSS variables --aiverse-text/-muted/-accent/-surface/-border), storage.get/set/remove, log.
+ * Calls return promises.
  */
 export const SANDBOX_ATTR = 'allow-scripts';
 
 /** The frame document: receives the module once, then runs it. Kept self-contained (no Studio code inside). */
-export const FRAME_BOOTSTRAP = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:#dfe6f3;background:transparent}</style></head><body><script type="module">
+export const FRAME_BOOTSTRAP = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><style>:root{--aiverse-text:#dfe6f3;--aiverse-muted:#9aa7bb;--aiverse-accent:#6ea8ff;--aiverse-surface:#1b2230;--aiverse-border:#2c3547;color-scheme:dark}:root[data-theme=light]{--aiverse-text:#1d2533;--aiverse-muted:#5b6678;--aiverse-accent:#2f6fdb;--aiverse-surface:#f4f6fa;--aiverse-border:#d5dbe6;color-scheme:light}html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:var(--aiverse-text);background:transparent}</style></head><body><script type="module">
 let token = null, seq = 0;
-const pending = new Map(), commands = new Map(), propsListeners = new Set();
+const pending = new Map(), commands = new Map(), propsListeners = new Set(), opHandlers = new Map(), themeListeners = new Set();
+let theme = 'dark';
+const applyTheme = next => { theme = next === 'light' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; };
 const send = message => parent.postMessage(Object.assign({ token }, message), '*');
 const call = (op, args) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); send({ type: 'aiverse-plugin-rpc', id, op, args }); });
 const handle = promise => ({ dispose() { promise.then(h => call('dispose', { handle: h })).catch(() => {}); } });
@@ -30,8 +35,10 @@ addEventListener('message', async event => {
   if (event.source !== parent || !m || typeof m !== 'object') return;
   if (m.type === 'aiverse-plugin-init' && token === null) {
     token = m.token;
+    applyTheme(m.theme);
     const studio = Object.freeze({
       apiVersion: 1, plugin: Object.freeze(m.plugin), locale: () => m.locale,
+      theme: () => theme, onTheme: listener => { themeListeners.add(listener); return { dispose: () => themeListeners.delete(listener) }; },
       invoke: (method, params) => call('invoke', { method, params: params ?? {} }),
       menus: Object.freeze({
         add(menu, item) {
@@ -44,14 +51,23 @@ addEventListener('message', async event => {
       windows: Object.freeze({ register: window => handle(call('window.register', { window })) }),
       slots: Object.freeze({ add: (slot, content) => handle(call('slot.add', { slot, content: content ?? {} })) }),
       parts: Object.freeze({ hide: part => handle(call('part.hide', { part })) }),
+      ops: Object.freeze({ register(name, fn) { opHandlers.set(name, fn); return handle(call('op.register', { name })); } }),
       slot: Object.freeze({ onProps: listener => { propsListeners.add(listener); return { dispose: () => propsListeners.delete(listener) }; } }),
       storage: Object.freeze({ get: key => call('storage.get', { key }), set: (key, value) => call('storage.set', { key, value: String(value) }), remove: key => call('storage.remove', { key }) }),
       log: Object.freeze({ info: (...a) => console.info('[' + m.plugin.id + ']', ...a), warn: (...a) => console.warn('[' + m.plugin.id + ']', ...a), error: (...a) => console.error('[' + m.plugin.id + ']', ...a) }),
     });
     try {
-      const url = URL.createObjectURL(new Blob([m.script], { type: 'text/javascript' }));
+      // Blob URL first; an engine that cannot read Blob URLs from an opaque-origin frame gets a data: URL. The probe
+      // only reads the URL, so a module that throws while it runs is reported, never loaded twice.
+      let url = URL.createObjectURL(new Blob([m.script], { type: 'text/javascript' }));
+      try { await (await fetch(url)).text(); } catch {
+        URL.revokeObjectURL(url);
+        const bytes = new TextEncoder().encode(m.script);
+        let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        url = 'data:text/javascript;base64,' + btoa(bin);
+      }
       const module = await import(url);
-      URL.revokeObjectURL(url);
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
       if (m.mode === 'slot') {
         if (typeof module.mountSlot !== 'function') throw new Error('The module does not export mountSlot(slot, element, studio, props).');
         await module.mountSlot(m.slot, document.body, studio, m.props);
@@ -70,6 +86,18 @@ addEventListener('message', async event => {
   if (m.type === 'aiverse-plugin-reply') {
     const p = pending.get(m.id); if (!p) return; pending.delete(m.id);
     if ('error' in m) p.reject(new Error(m.error)); else p.resolve(m.result);
+  } else if (m.type === 'aiverse-plugin-op') {
+    let outcome;
+    try {
+      const fn = opHandlers.get(m.name);
+      if (!fn) throw new Error('No handler for ' + m.name);
+      const result = await fn(m.args || {});
+      outcome = { call: m.call, result: result === undefined ? null : result };
+    } catch (e) { outcome = { call: m.call, error: e && e.message ? e.message : String(e) }; }
+    call('op.result', outcome).catch(() => {});
+  } else if (m.type === 'aiverse-plugin-theme') {
+    applyTheme(m.theme);
+    for (const listener of [...themeListeners]) { try { listener(theme); } catch (e) { console.error(e); } }
   } else if (m.type === 'aiverse-plugin-props') {
     for (const listener of [...propsListeners]) { try { listener(m.props); } catch (e) { console.error(e); } }
   } else if (m.type === 'aiverse-plugin-command') {
@@ -90,6 +118,8 @@ export interface SandboxContext {
   /** Puts a frame of this plugin into a built-in slot that allows frames (studioSurfaces.ts). */
   addSlot(slot: string, content: { id: string; order: number; height: number }): Disposable;
   hidePart(part: string): Disposable;
+  /** Registers a declared JS operation whose calls run in this frame (`run` sends them there). */
+  registerOp(name: string, run: (args: unknown) => Promise<unknown>): Disposable;
   storage: { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void };
   /** Sends a message into the frame. */
   post(message: Record<string, unknown>): void;
@@ -111,6 +141,13 @@ export function createSandboxRpc(ctx: SandboxContext) {
   const handles = new Map<number, Disposable>();
   let next = 0;
   const keep = (d: Disposable) => { handles.set(++next, d); return next; };
+  const opCalls = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  let nextCall = 0;
+  const runInFrame = (name: string) => (args: unknown) => new Promise<unknown>((resolve, reject) => {
+    const id = ++nextCall;
+    opCalls.set(id, { resolve, reject });
+    ctx.post({ type: 'aiverse-plugin-op', call: id, name, args: args ?? {} });
+  });
   const background = () => { if (ctx.mode !== 'background') throw new Error('Only activate(studio) may add menus, windows, slots and part changes.'); };
 
   async function run(op: string, args: Record<string, unknown>): Promise<unknown> {
@@ -140,6 +177,14 @@ export function createSandboxRpc(ctx: SandboxContext) {
           height: Number.isFinite(height) ? Math.min(SLOT_MAX_HEIGHT, Math.max(SLOT_MIN_HEIGHT, height)) : SLOT_HEIGHT }));
       }
       case 'part.hide': background(); return keep(ctx.hidePart(String(args.part ?? '')));
+      case 'op.register': { background(); const name = String(args.name ?? ''); return keep(ctx.registerOp(name, runInFrame(name))); }
+      case 'op.result': {
+        const pendingCall = opCalls.get(Number(args.call));
+        if (!pendingCall) return null;
+        opCalls.delete(Number(args.call));
+        if ('error' in args) pendingCall.reject(new Error(String(args.error))); else pendingCall.resolve(args.result);
+        return null;
+      }
       case 'dispose': { const h = handles.get(Number(args.handle)); handles.delete(Number(args.handle)); h?.dispose(); return null; }
       case 'storage.get': return ctx.storage.get(String(args.key ?? ''));
       case 'storage.set': ctx.storage.set(String(args.key ?? ''), String(args.value ?? '')); return null;
@@ -160,7 +205,12 @@ export function createSandboxRpc(ctx: SandboxContext) {
       }
     },
     /** Removes everything the frame added. */
-    dispose() { for (const h of handles.values()) h.dispose(); handles.clear(); },
+    dispose() {
+      for (const h of handles.values()) h.dispose();
+      handles.clear();
+      for (const c of opCalls.values()) c.reject(new Error('The plugin stopped'));
+      opCalls.clear();
+    },
   };
 }
 
@@ -178,6 +228,9 @@ export function openSandboxFrame(options: {
   frame.title = options.context.plugin.title;
   frame.className = 'plugin-window__frame';
   if (options.hidden) { frame.hidden = true; frame.setAttribute('aria-hidden', 'true'); frame.tabIndex = -1; }
+  // A frame whose color-scheme differs from the page gets an opaque (white) canvas: keep both on Studio's theme.
+  const theme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  frame.style.colorScheme = theme();
   frame.srcdoc = FRAME_BOOTSTRAP;
   const token = (globalThis.crypto?.randomUUID?.() ?? String(Math.random()).slice(2)) + '';
   const post = (message: Record<string, unknown>) => frame.contentWindow?.postMessage({ ...message, token }, '*');
@@ -192,17 +245,22 @@ export function openSandboxFrame(options: {
     else if (m.type === 'aiverse-plugin-error') settle?.reject(new Error(String(m.error)));
   };
   window.addEventListener('message', listen);
+  const themeWatch = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(() => {
+    frame.style.colorScheme = theme();
+    post({ type: 'aiverse-plugin-theme', theme: theme() });
+  });
+  themeWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   frame.addEventListener('load', () => {
     const { plugin } = options.context;
     frame.contentWindow?.postMessage({ type: 'aiverse-plugin-init', token, mode: options.context.mode, window: options.window,
-      slot: options.slot, props: plainProps(options.props), script: options.script, locale: options.locale, plugin: { id: plugin.id, version: plugin.version, title: plugin.title } }, '*');
+      slot: options.slot, props: plainProps(options.props), script: options.script, locale: options.locale, theme: theme(), plugin: { id: plugin.id, version: plugin.version, title: plugin.title } }, '*');
   }, { once: true });
   options.parent.appendChild(frame);
   return {
     frame, ready,
     /** Sends new slot props to a slot frame (`studio.slot.onProps`). */
     setProps(props: unknown) { post({ type: 'aiverse-plugin-props', props: plainProps(props) }); },
-    close() { window.removeEventListener('message', listen); rpc.dispose(); frame.remove(); },
+    close() { window.removeEventListener('message', listen); themeWatch?.disconnect(); rpc.dispose(); frame.remove(); },
   };
 }
 

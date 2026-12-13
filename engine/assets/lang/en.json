@@ -243,6 +243,8 @@
     "sound": "Sound:",
     "music": "Music:",
     "off": "off",
+    "on": "on",
+    "screen_reader": "Screen reader:",
     "particles": "Particles:",
     "materials": "Ground textures:",
     "low": "low",
@@ -327,6 +329,14 @@
     "rating_up": "Rating +{delta}",
     "rating_down": "Rating −{delta}",
     "bot": "Bot {slot}",
+    "markup": {
+      "paused": "{name} opened MARKUP: the game is paused for everyone",
+      "paused_orphaned": "{name} left during MARKUP: any player can resume the game",
+      "resumed": "{name} resumed the game",
+      "patch_applied": "{name} changed the game in MARKUP",
+      "patch_refused": "{name}'s MARKUP change could not be applied here: the game will desync",
+      "patch_unsent": "Could not send the MARKUP change to the other players"
+    },
     "player": {
       "back": "{name} is back",
       "dropped": "{name} lost connection",
@@ -346,6 +356,7 @@
       "bad_request": "Invalid request",
       "no_such_room": "Room not found",
       "data_mismatch": "Different version of the game or map",
+      "numeric_mode": "This build cannot play lockstep multiplayer: it needs the deterministic numeric mode",
       "in_game": "The match has already started — you can only watch",
       "no_spectators": "Spectators are not allowed",
       "not_host": "Only the room host can do that",

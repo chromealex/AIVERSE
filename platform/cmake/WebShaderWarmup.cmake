@@ -1,7 +1,7 @@
 # Web build option: which model shader programs link before the first map frame on browsers without
 # KHR_parallel_shader_compile (Android Chrome). Set by aiversebuild from game.json
 # packaging.targets.web.shaderWarmup; docs/startup-loading.md "Web shader warmup".
-#   all               - every required type links during loading (default, previous behaviour)
+#   all               - every required type links during loading (default)
 #   visible           - only types in the first camera view; the rest link after the first frame
 #   after-first-frame - nothing links during loading; draws and the post-load queue link them
 if(EMSCRIPTEN)

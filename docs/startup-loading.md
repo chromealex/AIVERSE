@@ -237,7 +237,9 @@ Set it in game.json, pass `aiversebuild --shader-warmup <mode>` (wins over game.
 `AIVERSE_WEB_SHADER_WARMUP` (`platform/cmake/WebShaderWarmup.cmake`). A web build can be tried with
 another mode without rebuilding through the URL `?shader-warmup=<mode>` (client `--shader-warmup`). A model that draws
 before its program is linked still links at that draw (a short hitch). Browsers with the extension
-always use the deferred path and ignore the option. The log prints `[loading] shader warmup after first
+always use the deferred path and ignore the option. The default stays `all`: on a Nord 2 (#427) `after-first-frame`
+showed the map 2.8 s sooner but ran at 2-3 FPS for the next 3.3 s, and both modes became smooth at about the same
+time. A game that is happy to show a static view first sets `"shaderWarmup": "after-first-frame"`. The log prints `[loading] shader warmup after first
 frame: N types` and `... done`.
 
 ## Build-time Metal compilation (macOS)

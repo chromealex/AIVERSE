@@ -6,7 +6,8 @@
 # Shared terrain preview headers expose Caverns collision value types.
 include_directories("${PROJECT_SOURCE_DIR}/third_party/box3d/include")
 set(AIVERSE_STUDIO_SOURCES StudioHost.cpp StudioScene.cpp StudioGameSurface.cpp StudioFacialGpuPreview.cpp
-    StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp StudioPreviewRenderer.cpp)
+    StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp StudioPreviewRenderer.cpp
+    StudioTelemetry.cpp)   # Device Telemetry window: collection server reader
 # GCC's Release optimizer can exceed the memory available for a single
 # translation unit in the project Studio build. Keep these large dispatch
 # and preview files buildable on an 8 GiB Linux host.
@@ -34,7 +35,7 @@ elseif(AIVERSE_PLATFORM STREQUAL "linux")
     endif()
     add_executable(aiverse_studio linux/Main.cpp ../editor/EditorSpeech.cpp ${AIVERSE_STUDIO_SOURCES})
     target_include_directories(aiverse_studio PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     target_link_libraries(aiverse_studio PRIVATE PkgConfig::GTK_STUDIO aiverse_hosted_client SQLite::SQLite3
         aiverse_lua aiverse_editor_core aiverse_runtime aiverse_fx aiverse_game_view aiverse_gfx_vulkan
         AIVERSE::vivid_human AIVERSE::libraries)
@@ -58,7 +59,7 @@ else()
     target_include_directories(aiverse_studio PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio PRIVATE aiverse_hosted_client SQLite::SQLite3 aiverse_lua aiverse_editor_core aiverse_runtime aiverse_fx aiverse_game_view AIVERSE::vivid_human AIVERSE::libraries "-framework Cocoa" "-weak_framework ScreenCaptureKit" "-framework WebKit" "-framework AVFoundation" "-framework Speech")
     target_sources(aiverse_studio PRIVATE $<TARGET_OBJECTS:aiverse_runtime>)
-    target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     set_source_files_properties(mac/Main.mm mac/StudioAssetSchemeHandler.mm ../editor/EditorSpeech_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set(AIVERSE_STUDIO_BUNDLE_ID "com.aiverse.studio.html5" CACHE STRING "Studio application bundle identifier")
     set_target_properties(aiverse_studio PROPERTIES
@@ -113,7 +114,11 @@ if(TARGET aiverse_studio)
         add_dependencies(aiverse_studio aiverse_studio_build_tool)
     endif()
     if(TARGET aiverse_client)
-        target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_GAME_CLIENT="$<TARGET_FILE:aiverse_client>")
+        # Dev fallback to the build tree's client; release packages (AIVERSE_PORTABLE_PATHS) use only the bundled
+        # Helpers/AiverseGame.app, so no build path is compiled in.
+        if(NOT AIVERSE_PORTABLE_PATHS)
+            target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_GAME_CLIENT="$<TARGET_FILE:aiverse_client>")
+        endif()
         add_dependencies(aiverse_studio aiverse_client)
         if(APPLE)
             add_custom_target(aiverse_studio_game_player
@@ -142,7 +147,7 @@ if(TARGET aiverse_studio)
         endif()
     endif()
     target_sources(aiverse_studio PRIVATE ../actor/client.cpp)
-    target_compile_definitions(aiverse_studio PRIVATE AIVERSE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(aiverse_studio PRIVATE AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     target_link_libraries(aiverse_studio PRIVATE aiverse_ui aiverse_authority aiverse_render2d aiverse_roads_view aiverse_pack AIVERSE::MotionWeave AIVERSE::View)
 endif()
 # Portable Studio image codec contract: compile the actual private stb

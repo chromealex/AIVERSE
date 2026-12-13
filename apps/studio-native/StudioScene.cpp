@@ -907,9 +907,10 @@ void StudioScene::syncSceneBake(const std::string& project,const std::string& ma
     }
 }
 std::unique_ptr<render::Model> StudioScene::loadContentModel(const std::string& projectPath,const std::string& asset) {
-    if(asset.rfind("content/",0)!=0 || asset.size()>512 || projectPath.empty())return nullptr;
-    auto read=[&projectPath](const std::string& name,std::string& out){
-        return name.rfind("content/",0)==0&&readPreviewAsset(projectPath,name,out);
+    const bool typeMesh=asset.starts_with("models/");
+    if((!asset.starts_with("content/")&&!typeMesh) || asset.size()>512 || projectPath.empty())return nullptr;
+    auto read=[&projectPath,typeMesh](const std::string& name,std::string& out){
+        return (name.starts_with("content/")||(typeMesh&&name.starts_with("models/")))&&readPreviewAsset(projectPath,name,out);
     };
     try {
         auto model=render::loadModel(asset,read);
@@ -4982,6 +4983,25 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     selectedId_=selectedId;
     selectedPivotValid_=false;
     selectedBoxValid_=false;
+    // Collaborative session: each participant's camera as a small frustum looking at its target.
+    if(!cleanMapOutput())for(const auto& m:collabMarks_){
+        if(!m.hasCamera)continue;
+        const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],235);
+        const float3 eye{m.eye[0],m.eye[1],m.eye[2]},at{m.target[0],m.target[1],m.target[2]};
+        const float3 d=at-eye;const float len=std::sqrt(dot(d,d));
+        if(!(len>1e-3f))continue;
+        const float3 f=d*(1.0f/len);
+        float3 r=cross(f,float3{0,1,0});const float rl=std::sqrt(dot(r,r));
+        r=rl>1e-4f?r*(1.0f/rl):float3{1,0,0};
+        const float3 u=cross(r,f);
+        const float s=std::clamp(len*0.06f,0.25f,3.0f);
+        const float3 base=eye+f*(s*1.6f);
+        const float3 q[4]={base+(r+u*0.6f)*s,base+(r*-1.0f+u*0.6f)*s,base+(r*-1.0f-u*0.6f)*s,base+(r-u*0.6f)*s};
+        for(int i=0;i<4;++i){renderer_.line(eye,q[i],c);renderer_.line(q[i],q[(i+1)%4],c);}
+        renderer_.line(base,at,rgba(m.rgb[0],m.rgb[1],m.rgb[2],110));
+        const float t=s*0.5f;
+        renderer_.line(at-float3{t,0,0},at+float3{t,0,0},c);renderer_.line(at-float3{0,0,t},at+float3{0,0,t},c);
+    }
     if(!planetaryChart)for(auto& cached:proxyDraws_) {
         const auto& entity=proxies[cached.proxy];
         if(hidden_.count(entity.id))continue;
@@ -4997,22 +5017,36 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 for(int i=0;i<8;++i)if(!(i&axis))
                     renderer_.line(corners[i],corners[i|axis],rgba(72,195,213));
         }
+        // Collaborative session: objects other participants have selected, boxed in their colours
+        // (slightly inflated per participant so two people on one object both show).
+        if(!collabMarks_.empty() && !cleanMapOutput()){
+            float grow=0.02f;
+            for(const auto& m:collabMarks_){
+                if(std::find(m.selection.begin(),m.selection.end(),entity.id)==m.selection.end())continue;
+                const float3 pad{grow,grow,grow};grow+=0.04f;
+                const auto lo=entity.boundsMin-pad,hi=entity.boundsMax+pad;
+                float3 corners[8];
+                for(int i=0;i<8;++i)corners[i]=preview.transformPoint({i&1?hi.x:lo.x,i&2?hi.y:lo.y,i&4?hi.z:lo.z});
+                const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],240);
+                for(int axis:{1,2,4})for(int i=0;i<8;++i)if(!(i&axis))renderer_.line(corners[i],corners[i|axis],c);
+            }
+        }
         if(entity.id==selectedId) {
             selectedOrientedCollider_=entity.orientedCollider;
             selectedPivot_=(entity.light||entity.orientedCollider)?entity.center:float3{entity.center.x,entity.boundsMin.y,entity.center.z};
             selectedPivotValid_=true;selectedIsLight_=entity.light;
             selectedAxesValid_=false;
         }
-        if(cached.water || cached.hasModel)continue;
-        // Authored entities use their full Transform (3D rotation, per-axis scale).
-        mat4 world=cached.world;
-        const mat4& frame=cached.frame;
-        if(entity.id==selectedId && !entity.light) {
+        // The proxy and loaded mesh share the document frame. Resolve the
+        // handles before skipping proxies that already have a rendered model.
+        if(entity.id==selectedId && !entity.light && !cached.water) {
+            const mat4& frame=cached.frame;
             for(int a=0;a<3;++a){const float3 axis=frame.transformDir({a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f});
                 const float l=std::sqrt(dot(axis,axis));selectedAxes_[a]=l>1e-6f?axis*(1.0f/l):float3{a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f};}
             selectedAxesValid_=true;
         }
-        world=preview*world;
+        if(cached.water || cached.hasModel)continue;
+        mat4 world=preview*cached.world;
         if(entity.id==selectedId && !entity.light) captureSelectedBox(world,{-.5f,-.5f,-.5f},{.5f,.5f,.5f});
         // Mesh Renderer with a built-in primitive: sphere, or an assigned material,
         // draws a PBR primitive Model; plain default cubes keep the cheap proxy path.

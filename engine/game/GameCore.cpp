@@ -1,5 +1,6 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
 #include "Internal.h"
+#include "PlaytestHost.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "MatchChat.h"
 #include "engine/mechanics/WeaponCadence.h"
@@ -11,6 +12,11 @@
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
+#include "engine/video/VideoSourceDocument.h"
+#include "engine/fluid/LiquaData.h"
+#include "engine/fluid/LiquaInstall.h"
+#include "engine/fluid/LiquaGpuStep.h"
+#include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -85,6 +91,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     arsenal_->setup(sim, *this, rulesJson);
     traffic_ = std::make_unique<Traffic>();   // city traffic (rules "traffic"); nothing without the block
     traffic_->setup(sim, *this, rulesJson, mapIn);
+    setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
     // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
@@ -194,11 +201,61 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         for (auto& t : rules_.types)
             if (t.speed.raw > 0 && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
     registerLiveEdits(sim);   // before native modules: built-in component fields win
+    registerPlaytestIntent(sim, *this);   // agent playtest: who is trying to move where (read-only, docs/playtest.md)
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
     // rules commands handled in C++ ("native": module id) need that module in nativeModules
     for (const auto& d : script_->commands())
         if (!d.native.empty() && !native_.loaded(d.native))
             throw std::runtime_error("commands." + d.id + ".native: module '" + d.native + "' is not listed in rules nativeModules");
+}
+
+// Map "liqua" (docs/liqua.md): LIQUA volumes with their emitters, drains and NEREID hand-over. Installed only when
+// the map has volumes, so other maps keep their systems, saves and checksums.
+namespace { const int kLiquaTwin = compute::computeTwinIndex("fluid.liqua_substep"); }
+void GameCore::LiquaGpuDeleter::operator()(fluid::LiquaGpuStepper* p) const { delete p; }
+void GameCore::setLiquaCompute() {
+    if (compute_.policy)
+        compute_.policy->setGpuAvailable(kLiquaTwin, computeDevice_ && fluid::LiquaGpuStepper::supported(*computeDevice_));
+}
+
+void GameCore::setupLiquids(Simulation& sim, const Json& map) {
+    std::vector<fluid::LiquaVolumeDesc> volumes;
+    std::string err;
+    if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
+    if (volumes.empty()) return;
+    // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
+    fluid::install(sim, [this]() -> fluid::LiquaSubstep {
+        if (!compute_.policy && !compute_.profiler) return {};
+        return [this](Entity volume, fluid::LiquaSolver& s) {
+            const auto path = compute_.choose(kLiquaTwin, {uint32_t(s.size()), false, true});
+            if (path == compute::ComputePath::Gpu && computeDevice_) {
+                if (!liquaGpu_) liquaGpu_.reset(new fluid::LiquaGpuStepper());
+                if (liquaGpu_->substep(*computeDevice_, compute_.profiler, volume.packed(), s)) return true;
+                if (compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);   // refused: CPU from now on
+            }
+            compute::ComputeScope scope(compute_.profiler, kLiquaTwin, compute::ComputePath::Cpu);
+            s.step();
+            return true;
+        };
+    });
+    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
+    if (nereid) {
+        const auto ids = sim.persistentEcs().componentIds();
+        if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
+        fluid::installNereidHandover(sim);
+    }
+    // Liquid time follows game time: a tick runs `substeps` solver steps of 1/(tickRate * substeps) s. Without an
+    // authored "substeps" the count keeps the step near 1/120 s (6 at 20 ticks/s).
+    const uint32_t rate = std::max(sim.tickRate(), 1u);
+    const Json& authored = map["liqua"]["volumes"];
+    for (size_t i = 0; i < volumes.size(); ++i) {
+        auto& v = volumes[i];
+        if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
+        v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
+    }
+    for (const auto& v : volumes)
+        if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
+            throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");
 }
 
 void GameCore::setupMap(Simulation& sim, const Json& map) {
@@ -467,6 +524,13 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     bool anyPose = false;
     for (auto& ej : map["entities"].items()) anyPose = anyPose || mapPose(ej).posed;
     if (anyPose) sim.registerPersistentComponent<AuthoredPose>("game.authored_pose", 1);
+    // REEL: components.VideoSource puts a video on the entity (played by the client's VideoSystem, docs/video.md).
+    bool anyVideo = false;
+    for (auto& ej : map["entities"].items()) anyVideo = anyVideo || ej["components"].has(video::kVideoSourceDocumentKey);
+    if (anyVideo) {
+        sim.registerPersistentComponent<video::VideoSource>(video::kVideoSourceSchema, 2);
+        sim.registerPersistentComponent<video::VideoPlayback>(video::kVideoPlaybackSchema, 1);
+    }
     for (auto& ej : map["entities"].items()) {
         int t = rules_.findType(ej.getStr("type"));
         if (t < 0) throw std::runtime_error("map entity: unknown type '" + ej.getStr("type") + "'");
@@ -490,6 +554,11 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             const Fixed turns = (Fixed::fromInt(360) - mp.yaw) / 360;
             w.get<Unit>(e).facing = {fxSinTurns(turns), Fixed{}, -fxCosTurns(turns)};
             if (mp.posed) w.add<AuthoredPose>(e) = mp.pose;
+        }
+        if (anyVideo && ej["components"].has(video::kVideoSourceDocumentKey)) {
+            try { w.add<video::VideoSource>(e) = video::readVideoSourceDocument(ej["components"][video::kVideoSourceDocumentKey]); }
+            catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
+            w.add<video::VideoPlayback>(e);
         }
         if (auto* gg = w.tryGet<Garrison>(e)) gg->count = int(ej.getInt("garrison", 0));
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
@@ -844,6 +913,7 @@ Fixed GameCore::stat(Simulation& sim, Entity e, Stat s) const {
             if (rules_.originals) add += playerModsStat(sim, owner, u.type, s, mul);   // forges, morale
             if (s == Stat::Speed && fields_ && fields_->hasSpeed()) if (auto* tr = w.tryGet<Transform>(e)) mul *= fields_->speedMul(sim, tr->pos, owner);   // grid fields
             if (s == Stat::Speed && encounters_ && encounters_->hasSpeed()) mul *= encounters_->speedMul(sim, e);   // boss phase / enrage speed
+            if (s == Stat::Damage && encounters_ && encounters_->hasDamage()) mul *= encounters_->damageMul(sim, e);   // boss phase / enrage weapon damage
             if (s == Stat::Speed && env_ && env_->active()) env_->speed(sim, e, add, mul);   // environment: wind, zones, weather, trample fields
             if (s == Stat::Speed && native_.has(kHookSpeed)) native_.unitSpeed(const_cast<GameCore&>(*this), sim, e, add, mul);
         },
@@ -1734,49 +1804,75 @@ void GameCore::hashState(Simulation& sim, Hasher& h) {
 }
 
 void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
-    if (systems_) { systems_->hashState(sim, h); return; }
+    if (systems_) { h.section("game.hostSystems"); systems_->hashState(sim, h); return; }
     World& w = sim.world();
     GameState& gs = state(sim);
+    h.section("game.players");
     for (auto& p : gs.players) {
         for (auto& s : p.stock) h.fx(s);
         h.fx(p.supplyUsed); h.fx(p.supplyCap);
         for (auto r : p.researched) h.u32(r);
     }
+    h.section("game.regions");
     for (auto o : gs.regionOwner) h.u32(o);
     for (auto t : gs.tickets) h.fx(t);
     for (auto t : gs.score) h.fx(t);
+    h.section("game.variables");
     for (auto& [k, v] : gs.trig.vars) { h.str(k); h.fx(v); }
+    h.section("game.dungeon");
     if (rules_.dungeon) hashDungeon(sim, h);
+    h.section("game.routes");
     hashRoutes(sim, h);   // authored routes / row groups / screen (only on maps / rules that use them)
+    h.section("game.settlers");
     if (rules_.settlers) hashSettlers(sim, h);
+    h.section("game.effects");
     if (rules_.advancedEffects) hashEffects(sim, h);
+    h.section("game.originals");
     if (rules_.originals) hashOriginals(sim, h);
+    h.section("game.fidelity");
     if (rules_.fidelity) hashFidelity(sim, h);
+    h.section("game.modes");
     if (modes_.any) hashModes(sim, h);   // match modes only (Modes.cpp)
+    h.section("game.lanes");
     if (rules_.lanes.enabled) {
         h.u32(gs.laneSignature); h.u32(uint32_t(gs.lanes.size()));
         for (auto& l : gs.lanes) { h.u32(uint32_t(l.points.size())); if (!l.points.empty()) h.v3(l.points[l.points.size() / 2]); }
         w.each<LaneWalker>([&](Entity e, LaneWalker& lw) { h.u64(e.packed()); h.i32(lw.lane); h.u32(lw.pos); h.u32(lw.reverse); });
         for (auto rr : gs.laneRoundRobin) h.u32(rr);
     }
+    h.section("game.triggers");
     for (auto e : gs.trig.enabled) h.u32(e);
     h.u32(gs.nextWaveTick);
+    h.section("game.paths");
+    if (rules_.movement.asyncPaths) {   // async unit paths only: every other game keeps its exact checksums
+        h.u32(gs.pathSeq);
+        w.each<Mobile>([&](Entity e, Mobile& m) { if (m.pathWait) { h.u64(e.packed()); h.u32(m.pathWait); h.u32(m.pathWaitTick); } });
+    }
+    h.section("game.native");
     if (script_) script_->flush(sim);                         // lazily persisted Lua state (ScriptEngine.cpp)
     native_.hash(sim, h);
+    h.section("game.scripts");
     if (auto* ss = w.resource<ScriptStore>()) ss->hash(h);   // only games with scripts
     if (w.count<ScriptData>()) w.each<ScriptData>([&](Entity e, ScriptData& d) { h.u64(e.packed()); h.u64(d.hash); });
     if (w.count<ScriptStats>()) w.each<ScriptStats>([&](Entity e, ScriptStats& d) { h.u64(e.packed()); for (auto& x : d.list) { h.u32(x.stat); h.fx(x.base); } });   // game.data
+    h.section("game.terrain");
     if (gs.grid.hf) { // only heightfield games: every other game keeps its exact checksums
         h.u32(uint32_t(rules_.terrain.model)); h.u32(uint32_t(gs.grid.corner.size()));
         for (size_t i = 0; i < gs.grid.corner.size(); i += 13) h.i32(gs.grid.corner[i]);
     }
+    h.section("game.surface");
     if (gs.surface) hashWorld(sim, h);   // planet maps only: flat games keep their checksums
+    h.section("game.fieldAmounts");
     for (size_t i = 0; i < gs.grid.fieldAmt.size(); i += 7) h.fx(gs.grid.fieldAmt[i]);
+    h.section("game.units");
     h.u32(uint32_t(w.count<Unit>()));
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
-        h.u64(e.packed()); h.u32(u.type); h.fx(u.hp); h.u32(u.flags); h.u32(o.player); h.v3(t.pos); h.fx(u.energy);
-        if (auto* ord = w.tryGet<Orders>(e)) { h.u32(uint32_t(ord->queue.size())); if (!ord->queue.empty()) { h.u32(uint32_t(ord->queue.front().type)); h.u32(ord->queue.front().state); } }
+        h.section("game.unit", e.packed(), 2);
+        h.label("Unit");   // component labels name the diverged component in the time-travel debugger (no hash change)
+        h.u64(e.packed()); h.u32(u.type); h.fx(u.hp); h.u32(u.flags); h.label("Owner"); h.u32(o.player); h.label("Transform"); h.v3(t.pos); h.label("Unit"); h.fx(u.energy);
+        if (auto* ord = w.tryGet<Orders>(e)) { h.label("Orders"); h.u32(uint32_t(ord->queue.size())); if (!ord->queue.empty()) { h.u32(uint32_t(ord->queue.front().type)); h.u32(ord->queue.front().state); } }
         if (auto* c = w.tryGet<Combat>(e)) {
+            h.label("Combat");
             h.u64(c->target.packed()); h.i32(c->slot); h.u64(c->slotTarget.packed());
             const auto& weapons = rules_.types[u.type].weapons;
             for (size_t i = 0; i < weapons.size() && i < 4; ++i)
@@ -1788,15 +1884,16 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
                     }
                 }
         }
-        if (auto* mb = w.tryGet<Mobile>(e)) { h.v3(mb->vel); h.u32(mb->yielded); h.u32(mb->yieldUntil); h.u32(mb->pathPos); h.u32(mb->moving); }
-        if (auto* g = w.tryGet<Garrison>(e)) { h.i32(g->count); h.fx(g->growth); h.i32(g->pendingOut); }
-        if (auto* p = w.tryGet<Production>(e)) { h.u32(uint32_t(p->queue.size())); if (!p->queue.empty()) h.fx(p->queue[0].progress); h.u32(p->ready); h.i32(p->charges); }
-        if (auto* r = w.tryGet<ResourceStock>(e)) h.fx(r->amount);
-        if (auto* c = w.tryGet<Cargo>(e)) { h.i32(c->res); h.fx(c->amount); }
-        if (auto* hr = w.tryGet<Hero>(e)) { h.i32(hr->level); h.fx(hr->xp); }
-        if (auto* cp = w.tryGet<Capture>(e)) { h.fx(cp->progress); h.u32(cp->team); }
-        if (mechOn(sim)) hashMech(sim, h, e);
+        if (auto* mb = w.tryGet<Mobile>(e)) { h.label("Mobile"); h.v3(mb->vel); h.u32(mb->yielded); h.u32(mb->yieldUntil); h.u32(mb->pathPos); h.u32(mb->moving); }
+        if (auto* g = w.tryGet<Garrison>(e)) { h.label("Garrison"); h.i32(g->count); h.fx(g->growth); h.i32(g->pendingOut); }
+        if (auto* p = w.tryGet<Production>(e)) { h.label("Production"); h.u32(uint32_t(p->queue.size())); if (!p->queue.empty()) h.fx(p->queue[0].progress); h.u32(p->ready); h.i32(p->charges); }
+        if (auto* r = w.tryGet<ResourceStock>(e)) { h.label("ResourceStock"); h.fx(r->amount); }
+        if (auto* c = w.tryGet<Cargo>(e)) { h.label("Cargo"); h.i32(c->res); h.fx(c->amount); }
+        if (auto* hr = w.tryGet<Hero>(e)) { h.label("Hero"); h.i32(hr->level); h.fx(hr->xp); }
+        if (auto* cp = w.tryGet<Capture>(e)) { h.label("Capture"); h.fx(cp->progress); h.u32(cp->team); }
+        if (mechOn(sim)) { h.label("Mechanics"); hashMech(sim, h, e); }
     });
+    h.section("game.modifiers");
     if (!rules_.modifierGroups.empty()) {
         h.u32(0x47525031u);
         w.each<Buffs>([&](Entity e, Buffs& buffs) {
@@ -1807,7 +1904,9 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
             }
         });
     }
+    h.section("game.mechanics");
     if (mechOn(sim)) hashMechGlobal(sim, h);
+    h.section("game.projectiles");
     h.u32(uint32_t(w.count<Projectile>()));
     w.each<Projectile, Transform>([&](Entity e, Projectile&, Transform& t) { h.u64(e.packed()); h.v3(t.pos); });
     w.each<Projectile>([&](Entity e, Projectile& p) {
@@ -1837,18 +1936,31 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
         h.u32(uint32_t(s.remaining.size())); for (auto n : s.remaining) h.u32(n);
         h.u32(uint32_t(s.hit.size())); for (auto hit : s.hit) h.u64(hit.packed());
     });
+    h.section("game.raid");
     if (raid_ && raid_->active()) raid_->hash(sim, h);   // extraction raids only
+    h.section("game.fields");
     if (fields_ && fields_->active()) fields_->hash(sim, h);   // games with grid fields only (per-chunk cached hashes)
+    h.section("game.directControl");
     if (directControl_ && directControl_->active()) directControl_->hash(sim, h);   // games with rules "topDown" only
+    h.section("game.progression");
     if (progression_ && progression_->active()) progression_->hash(sim, h);   // games with rules "progression" only
+    h.section("game.encounters");
     if (encounters_ && encounters_->active()) encounters_->hash(sim, h);   // games with rules "encounters" only
+    h.section("game.env");
     if (env_ && env_->active()) env_->hash(sim, h);            // games with an environment only
+    h.section("game.driving");
     if (driving_ && driving_->active()) driving_->hash(sim, h);   // games with rules "driving" only
+    h.section("game.commerce");
     if (commerce_ && commerce_->active()) commerce_->hash(sim, h);   // games with rules "commerce" only
+    h.section("game.career");
     if (career_ && career_->active()) career_->hash(sim, h);         // games with rules "careers" only
+    h.section("game.prompts");
     if (prompts_ && prompts_->active()) prompts_->hash(sim, h);      // games with rules "prompts" only
+    h.section("game.fieldOps");
     if (fieldOps_ && fieldOps_->active()) fieldOps_->hash(sim, h);   // games with field operations only
+    h.section("game.arsenal");
     if (arsenal_ && arsenal_->active()) arsenal_->hash(sim, h, layout != 0);   // games with rules "arsenal" only
+    h.section("game.traffic");
     if (traffic_ && traffic_->active()) traffic_->hash(sim, h);   // games with rules "traffic" only
 }
 

@@ -664,6 +664,11 @@ std::vector<std::string> GameView::modelSourcesOf(size_t type) const {
         [&](const std::string& path, const std::string&) {
             if (std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);
         });
+    // model:TYPE (index 0) is the type's own model whatever the authoring key order: a portrait, LOD or
+    // stage model listed before it in the JSON must not take index 0.
+    const std::string main = rules_->types[type].view.getStr("model");
+    if (const auto it = std::find(out.begin(), out.end(), main); !main.empty() && it != out.end())
+        std::rotate(out.begin(), it, it + 1);
     return out;
 }
 
@@ -768,6 +773,7 @@ size_t GameView::reloadModelSources(const std::vector<std::string>& sources) {
     // Rebind only previously resident appearances. Unloaded editor types
     // continue to load on demand from fresh sources.
     for(const auto type:rebuild)loadType(type);
+    if(invalidated)entityMaterials_.clear();   // per-object materials rebuild for the new models
     return invalidated;
 }
 
@@ -776,7 +782,8 @@ size_t GameView::reloadModelSources(const std::vector<std::string>& sources) {
 // unlinking any old animation state, so malformed edits preserve last-good.
 bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
                                     bool reloadMaterialLibrary,
-                                    size_t* refreshed) {
+                                    size_t* refreshed,
+                                    bool stageOnly) {
     if(refreshed)*refreshed=0;
     // Preserve last-good materials, pending shader state and CPU preparation.
     if(modelMutationBlocked())return false;
@@ -991,7 +998,8 @@ bool GameView::reloadAppearanceTypes(const std::set<size_t>& types,
         warnings_.push_back(std::string("appearance reload: ")+e.what());
         return false;
     }
-    if(staged.empty())return true;
+    if(staged.empty()||stageOnly)return true;   // stageOnly: staged models and images are retired unpublished
+    entityMaterials_.clear();   // per-object materials rebuild against the published looks
     try {
         // Check all cache keys and prepare shared GPU cache map nodes
         // BEFORE the first live Model image vector is modified. This
@@ -1137,7 +1145,7 @@ bool GameView::applyGraphMaterial(size_t type,size_t choice,const view::LiveAppe
     }
 }
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 std::optional<GameView::ScalarPbrState> GameView::scalarPbrState(
         size_t type,size_t choice,size_t material) const {
     if(activeStagedModels_||cameraPreparedCapture_)return {};

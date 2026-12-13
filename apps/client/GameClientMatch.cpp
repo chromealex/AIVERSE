@@ -8,7 +8,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/livepatch/NativeParity.h"
 #include "engine/pack/Sha256.h"
 #endif
@@ -43,6 +43,15 @@ std::vector<std::string> GameClient::matchFileList(bool replay) const {
     return MatchFiles::list(std::filesystem::path(saveDir())/"matches", replay);
 }
 
+// Replay seeking: back from the nearest keyframe, forward by stepping; the view is rebuilt at the new tick.
+bool GameClient::seekPlayback(uint32_t tick) {
+    if (!playback_ || !sim_) return false;
+    tick = std::min(tick, playback_->endTick);
+    if (!playbackKeys_.seek(*sim_, tick)) return false;
+    sceneFromSim(*sim_, *scene_, 0, spectator_ ? 0 : human_);
+    return true;
+}
+
 bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
     if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) {
         error_ = "A local match is required";
@@ -75,7 +84,7 @@ bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
     error_.clear();
     return true;
 }
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 
 std::optional<markup::ReproPoint> GameClient::markupReproPoint() {
     // Local authority only, like replay slots: never a network/city/playback session.
@@ -190,7 +199,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (!file) cityPrepare(rules, map);
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         // LivePatch Stage 36: a relaunch restores into the rebuilt build, whose carried-over commit may change rules
         // (a module's config); the save-state load below still checks the World it restores.
         const bool relaunchRestore = livePatchRelaunchRestoring_;
@@ -233,6 +242,8 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (!city_) { human_ = uint8_t(human); spectator_ = setup.getBool("spectator"); }
         difficulty_ = int(setup.getInt("difficulty",1));
         playback_ = playback ? std::optional<Replay>(file->replay) : std::nullopt;
+        playbackKeys_.clear();
+        if (playback) playbackKeys_.observe(*sim_);   // tick 0: every later tick stays reachable by seeking
         playbackSpeed_ = 1; playbackPaused_ = false;
         bots_ = std::move(restoredBots);
         matchSetup_ = std::move(setup); matchContentHash_ = content.value();
@@ -331,6 +342,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         else view_->setWorld(vm);
         view_->setTerrainMaterial(vm["terrainMaterial"], mod().state(*sim_).grid.w, mod().state(*sim_).grid.h);
         view_->setTerrainDetail(vm);
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+        livePatchTerrainMap_=vm;livePatchTerrain_.reset();   // terrain edits on pause start from this map
+#endif
     }
     view_->buildTerrain(*dev_, mod().state(*sim_).grid);
     if (std::getenv("AIVERSE_SCRIPT_LOG") && mod().scripts())   // testing (screenshots, captures): script log lines on stdout
@@ -344,6 +358,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         bots_.assign(ffBots.begin(), ffBots.begin() + long(bots_.size()));
     }
     sceneFromSim(*sim_, *scene_, 0, spectator_ ? 0 : human_);
+    view_->applyEntityLooks(*scene_);
     fitCamera();
     buildMinimap(map);
     mode_ = Mode::Normal;

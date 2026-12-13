@@ -8,11 +8,12 @@
 
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/WindowSettings.h"
+#include "ClientMods.h"
 #include "ClientSplash.h"
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "MarkupDebugHost.h"
 #endif
 
@@ -27,7 +28,7 @@ GameClient* g_client = nullptr;
 int actorClientMain(int argc, char** argv);   // apps/actor/client.cpp
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
-int voxelClientMain(int argc, char** argv);   // apps/voxel/client.cpp
+int voxelClientMain(int argc, char** argv);   // games/voxel-sandbox/apps/client.cpp
 #endif
 
 namespace {
@@ -95,15 +96,15 @@ int aiverseMain(int argc, char** argv) {
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Packaged Debug uses the same standalone entry point. No Studio bridge
     // or development machine connection is necessary.
     static MarkupDebugHost markup;
     static gfx::Device* markupDevice=nullptr;
     markup.bind({
-        [] {return !boot.booting() && g_client->hostCanControl();},
-        [] {return g_client->hostPaused();},
-        [](bool paused) {return g_client->setHostPaused(paused);},
+        [] {return !boot.booting() && g_client->markupCanControl();},
+        [] {return g_client->markupPaused();},
+        [](bool paused) {return g_client->setMarkupPaused(paused);},
         []() -> std::optional<std::uint64_t> {
             if (const auto* sim=g_client->simulation()) return std::uint64_t(sim->tick());
             return {};
@@ -163,13 +164,18 @@ int aiverseMain(int argc, char** argv) {
         ,[](float panX,float panY,float zoom,float focusX,float focusY) {
             return g_client->markupCameraNavigate(panX,panY,zoom,focusX,focusY);
         }
+        ,[] { return g_client->livePatchLogicContext(); }
     });
+    markup.setPauseAsync([] { return g_client && g_client->markupPauseAsync(); });   // network match: pause for everyone
+    markup.setPatchAccepted([] { if (g_client) g_client->markupPatchAccepted(); });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
 #endif
-        if (!markup.frame(d,dt)) {
+        if (markup.frame(d,dt)) {
+            if (g_client) g_client->markupNetKeepAlive();   // network match: pings and pause messages go on
+        } else {
             if(markup.refreshRequested()) {
                 const bool verified=g_client->renderPausedPresentation(d);
                 markup.afterRefreshFrame(d,verified);
@@ -250,6 +256,7 @@ int aiverseMain(int argc, char** argv) {
         } catch (const std::exception&) {}   // a broken game.json is reported by the game itself later
     };
     cb.init = [mode](gfx::Device& d) {
+        activatePlayerMods();   // game.json "mods": content overlay before any game content loads (docs/mods.md)
         boot.init(d, *g_client, mode, [] { if (autostartMap != size_t(-1)) g_client->autostart(autostartMap); });
     };
     return platform::run(cfg, cb);

@@ -1,6 +1,8 @@
 #pragma once
 #include "nav_gpu_grid_fixture.h"
 #include "engine/nav/GpuSparseVolumeAnyAngle.h"
+#include <algorithm>
+#include <cstdlib>
 
 // Sparse volume any-angle GPU twins (NAV stage 3c): the brick-skipping and plain line walks and Theta* / Lazy Theta*
 // (with and without off-mesh links, full and partial) must equal sparseLineWalk and sparseAnyAngleSearch bit for
@@ -33,7 +35,8 @@ inline NavVoxel anyVoxel(Rng& r, const SparseNavVolume& v) {
 inline NavVoxel freeVoxel(Rng& r, const SparseNavVolume& v) { for (;;) { const auto p = anyVoxel(r, v); if (!v.solid(p)) return p; } }
 inline std::array<uint32_t, 4> vox4(NavVoxel p, uint32_t w) { return {uint32_t(p[0]), uint32_t(p[1]), uint32_t(p[2]), w}; }
 
-struct Counts { size_t lines = 0, clear = 0, jumps = 0, searches = 0, reached = 0, partial = 0, linkSteps = 0, lazy = 0; };
+inline constexpr uint32_t kSparseAnyPops = 128;
+struct Counts { size_t resumes = 0, lines = 0, clear = 0, jumps = 0, searches = 0, reached = 0, partial = 0, linkSteps = 0, lazy = 0; };
 
 inline void checkLines(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, Buffers& b, gfx::BufferHandle vb, const SparseNavVolume& v,
                        const std::vector<std::pair<NavVoxel, NavVoxel>>& segs, const std::string& at, Counts& n) {
@@ -42,6 +45,7 @@ inline void checkLines(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, Buffers& b, 
     const auto sb = b.upload(sw), ob = b.make(segs.size() * 16);
     GpuSparseAnyParams p;
     p.info[0] = uint32_t(segs.size());
+    if (std::getenv("AIVERSE_GPU_DUMP")) std::cout << "DUMP " << at << " lines " << segs.size() << std::endl;
     submit(d, [&] { return gk.encodeLines(d, vb, sb, ob, p); });
     const auto out = b.read<std::array<uint32_t, 4>>(ob, segs.size());
     for (size_t k = 0; k < segs.size(); ++k) {
@@ -63,14 +67,31 @@ inline void checkSearches(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, const Spa
         Buffers b(d);
         uint32_t lb = 0;
         const auto vb = b.upload(gpuSparseAnyWords(v, L, &lb));
-        std::vector<std::array<uint32_t, 4>> qw;
-        for (const auto& q : sel) { qw.push_back(vox4(q.s, q.maxE)); qw.push_back(vox4(q.t, 0)); }
-        const GpuSparseAnyParams p = gpuSparseAnyParams(uint32_t(sel.size()), mode, table, heapCap, pathCap, lb, L);
-        const auto qb = b.upload(qw), sb = b.make(size_t(p.extra[3]) * sel.size() * 4), hb = b.make(size_t(heapCap) * sel.size() * 16);
-        const auto rb = b.make(sel.size() * 16), pb = b.make(size_t(pathCap) * sel.size() * 8);
-        submit(d, [&] { return gk.encodeSearch(d, vb, qb, sb, hb, rb, pb, p); });
-        const auto res = b.read<std::array<uint32_t, 4>>(rb, sel.size());
-        const auto path = b.read<uint32_t>(pb, size_t(pathCap) * sel.size() * 2);
+        // short submissions (mobile): 4 searches per submit
+        std::vector<std::array<uint32_t, 4>> res(sel.size());
+        std::vector<uint32_t> path(size_t(pathCap) * sel.size() * 2);
+        for (size_t c0 = 0; c0 < sel.size(); c0 += 4) {
+            const size_t m = std::min<size_t>(4, sel.size() - c0);
+            std::vector<std::array<uint32_t, 4>> qw;
+            for (size_t i = c0; i < c0 + m; ++i) { qw.push_back(vox4(sel[i].s, sel[i].maxE)); qw.push_back(vox4(sel[i].t, 0)); }
+            GpuSparseAnyParams p = gpuSparseAnyParams(uint32_t(m), mode, table, heapCap, pathCap, lb, L);
+            p.step = {kSparseAnyPops, 1, 0, 0};   // resumable: a bounded number of heap pops per submission (mobile)
+            const auto qb = b.upload(qw), sb = b.make(size_t(p.extra[3]) * m * 4), hb = b.make(size_t(heapCap) * m * 16);
+            const auto rb = b.make(m * 16), pb = b.make(size_t(pathCap) * m * 8);
+            if (std::getenv("AIVERSE_GPU_DUMP")) std::cout << "DUMP " << at << " searches " << c0 << "+" << m << std::endl;
+            submit(d, [&] { return gk.encodeSearch(d, vb, qb, sb, hb, rb, pb, p); });
+            auto r = b.read<std::array<uint32_t, 4>>(rb, m);
+            p.step[1] = 0;
+            for (uint32_t rounds = 0; std::any_of(r.begin(), r.end(), [](const auto& x) { return (x[0] & kGpuSparsePending) != 0; }); ++rounds) {
+                require(rounds < 100000, at + " resumable search rounds", d);
+                submit(d, [&] { return gk.encodeSearch(d, vb, qb, sb, hb, rb, pb, p); });
+                r = b.read<std::array<uint32_t, 4>>(rb, m);
+                ++n.resumes;
+            }
+            const auto pp = b.read<uint32_t>(pb, size_t(pathCap) * m * 2);
+            std::copy(r.begin(), r.end(), res.begin() + std::ptrdiff_t(c0));
+            std::copy(pp.begin(), pp.end(), path.begin() + std::ptrdiff_t(size_t(pathCap) * c0 * 2));
+        }
         for (size_t i = 0; i < sel.size(); ++i) {
             SparseAnyAngleOptions o;
             o.mode = mode; o.maxExpanded = sel[i].maxE; o.links = L;
@@ -159,7 +180,7 @@ inline void runSparseAnyAngle(gfx::Device& d) {
     require(n.partial > 0 && n.reached > 0 && n.linkSteps > 0 && n.jumps > 0 && n.clear > 0 && n.clear < n.lines && n.lazy > 0,
             "sparse any-angle coverage", d);
     std::cout << "NAV GPU sparse any-angle parity PASS (" << n.searches << " Theta* / Lazy Theta* searches, " << n.reached << " reached, " << n.partial
-              << " partial, " << n.linkSteps << " link steps; " << n.lines << " line walks, " << n.clear << " clear, " << n.jumps << " brick jumps)\n";
+              << " partial, " << n.linkSteps << " link steps; " << n.lines << " line walks, " << n.clear << " clear, " << n.jumps << " brick jumps; " << n.resumes << " resumed submissions)\n";
     gk.shutdown(d);
 }
 
