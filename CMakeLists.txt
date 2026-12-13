@@ -1258,6 +1258,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_screen_reader_input_tests tests/speech/screen_reader_input_test.cpp)
     target_include_directories(aiverse_screen_reader_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include ${CMAKE_CURRENT_SOURCE_DIR}/libraries/..)
     add_test(NAME screen_reader_input COMMAND aiverse_screen_reader_input_tests)
+    if(AIVERSE_PLATFORM STREQUAL "linux")
+        add_executable(aiverse_system_speech_tests tests/speech/system_speech_linux_test.cpp engine/platform/speech/SystemSpeechLinux.cpp)
+        target_include_directories(aiverse_system_speech_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME system_speech COMMAND aiverse_system_speech_tests)
+    endif()
 endif()
 
 add_library(aiverse_game_audio STATIC engine/audio/GameAudio.cpp engine/audio/AudioScriptSound.cpp)
@@ -2219,7 +2224,7 @@ if(AIVERSE_VULKAN)
         add_subdirectory(third_party/spirv-tools EXCLUDE_FROM_ALL)
     endif()
     add_subdirectory(third_party/glslang)
-    add_library(aiverse_gfx_vulkan STATIC engine/gfx/vulkan/VkApi.cpp engine/gfx/vulkan/VkShaderCompiler.cpp engine/gfx/vulkan/VkSurface.cpp
+    add_library(aiverse_gfx_vulkan STATIC engine/gfx/vulkan/VkApi.cpp engine/gfx/vulkan/VkShaderCompiler.cpp engine/gfx/vulkan/VkGlslText.cpp engine/gfx/vulkan/VkSurface.cpp
         engine/gfx/vulkan/GfxVulkan.cpp engine/gfx/vulkan/VkResources.cpp engine/gfx/vulkan/VkDraw.cpp
         engine/gfx/vulkan/VkCompute.cpp engine/gfx/vulkan/VkRayTracing.cpp engine/gfx/vulkan/VkTextureTable.cpp)
     target_include_directories(aiverse_gfx_vulkan PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
@@ -2240,6 +2245,10 @@ if(AIVERSE_VULKAN)
                 $<TARGET_FILE:aiverse_glsl_webgpu_spv>
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/webgpu/fixture_webgpu_prepare.comp.glsl")
     endif()
+    # Smoke app programs -> shader corpus without a GPU (tools/webgpu/smoke.mjs packs their WGSL).
+    add_executable(aiverse_webgpu_smoke_corpus EXCLUDE_FROM_ALL tests/webgpu/webgpu_smoke_corpus.cpp engine/gfx/vulkan/VkGlslText.cpp)
+    target_include_directories(aiverse_webgpu_smoke_corpus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_webgpu_smoke_corpus PRIVATE cxx_std_20)
     if(AIVERSE_BUILD_TESTS)   # offscreen device; skips without a Vulkan driver (CI: Mesa lavapipe)
         add_executable(aiverse_vulkan_two_pass_hiz_tests tests/render/vulkan_two_pass_hiz.cpp)
         target_link_libraries(aiverse_vulkan_two_pass_hiz_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
@@ -2511,6 +2520,15 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
         "Expose read-only WebGL2 lifecycle counters for browser GPU recovery acceptance" OFF)
     if(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
         target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_WEBGL_CONTEXT_ACCEPTANCE=1)
+    endif()
+    # WebGPU backend (docs/webgpu.md, feature webgpu-web): compiled in with the emdawnwebgpu port; chosen at
+    # run time by game.json "graphics": "webgpu" or ?gfx=webgpu, WebGL2 otherwise and as the fallback.
+    option(AIVERSE_WEBGPU "Web: compile the WebGPU backend next to WebGL2 (emdawnwebgpu port)" OFF)
+    target_sources(aiverse_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)   # without the option: stubs only
+    if(AIVERSE_WEBGPU)
+        target_compile_definitions(aiverse_runtime PUBLIC AIVERSE_WITH_WEBGPU=1)
+        target_compile_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
+        target_link_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
     endif()
     # -lidbfs.js: userDataDir() is persisted in IndexedDB (engine/platform/web)
     target_link_options(aiverse_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -lidbfs.js)
@@ -2872,7 +2890,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_audio)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_neural)   # neural_* ops (SYNAPSE)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
-    target_sources(aiverse_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp)   # map as a COLLAB document (docs/collab.md)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp apps/editor/core/MapCollabFiles.cpp apps/editor/core/MapCollabJournal.cpp)   # map as a COLLAB document (docs/collab.md)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_collab)
     if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(aiverse_collab_studio_tests tests/collab/collab_studio_map_tests.cpp)
@@ -3819,6 +3837,11 @@ if(AIVERSE_BUILD_TESTS AND NOT AIVERSE_PLATFORM STREQUAL "web")
     target_include_directories(aiverse_xr_world_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(aiverse_xr_world_ui_tests PRIVATE cxx_std_20)
     add_test(NAME xr_world_ui COMMAND aiverse_xr_world_ui_tests)
+    # XR stage X6b: drawing in-world panels (quad matrix, laser and cursor from the world UI driver).
+    add_executable(aiverse_xr_panel_view_tests tests/xr/xr_panel_view_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_panel_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_panel_view_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_panel_view COMMAND aiverse_xr_panel_view_tests)
     # XR stage X7: phone AR core (recorded sessions, planes, hit tests, anchors, ECS mirror).
     add_executable(aiverse_xr_ar_session_tests tests/xr/ar_session_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
     target_include_directories(aiverse_xr_ar_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
@@ -4861,6 +4884,7 @@ if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
         libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
         libraries/modeling/Curves.cpp
+        libraries/modeling/Edges.cpp
         libraries/modeling/TextureBake.cpp
         libraries/modeling/Generators.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
@@ -4964,6 +4988,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     add_executable(aiverse_modeling_curves_tests tests/modeling/curves.cpp)
     target_link_libraries(aiverse_modeling_curves_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_curves COMMAND aiverse_modeling_curves_tests)
+    add_executable(aiverse_modeling_edges_tests tests/modeling/edges.cpp)
+    target_link_libraries(aiverse_modeling_edges_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    add_test(NAME modeling_edges COMMAND aiverse_modeling_edges_tests)
     add_executable(aiverse_modeling_examples_tests tests/modeling/examples.cpp)
     target_link_libraries(aiverse_modeling_examples_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_executable(aiverse_modeling_physics_tests tests/modeling/physics.cpp)
@@ -5001,7 +5028,7 @@ if(TARGET aiverse_editor_core AND AIVERSE_BUILD_TOOLS)
             add_test(NAME animation_video_mocap_flag_off COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/animation/video_mocap_flag_off.py $<TARGET_FILE:aiversemcp> ${CMAKE_SOURCE_DIR})
         endif()
         if(AIVERSE_VIDEO_MOCAP)
-            add_test(NAME animation_video_mocap_ops COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/animation/video_mocap_ops.py $<TARGET_FILE:aiverse_modeling_cli> ${CMAKE_SOURCE_DIR})
+            add_test(NAME animation_video_mocap_ops COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/animation/video_mocap_ops.py $<TARGET_FILE:aiverse_modeling_cli> ${CMAKE_SOURCE_DIR} "$<$<TARGET_EXISTS:aiverse_video_core_test>:$<TARGET_FILE:aiverse_video_core_test>>")
             set_tests_properties(animation_video_mocap_ops PROPERTIES LABELS "ANIMATION")
         endif()
         if(AIVERSE_MOTION_DIRECTOR)
@@ -5857,6 +5884,23 @@ if(TARGET aiverse_runtime)
         target_sources(aiverse_runtime PRIVATE engine/platform/haptics/HapticsNone.cpp)
     endif()
 endif()
+# System text-to-speech for the screen reader (engine/platform/SystemSpeech.h, VOCE S5): one backend per platform.
+if(TARGET aiverse_runtime)
+    if(AIVERSE_PLATFORM STREQUAL "macos" OR AIVERSE_PLATFORM STREQUAL "ios")
+        target_sources(aiverse_runtime PRIVATE engine/platform/speech/SystemSpeechApple.mm)
+        set_source_files_properties(engine/platform/speech/SystemSpeechApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(aiverse_runtime PUBLIC "-framework AVFoundation")
+    elseif(AIVERSE_PLATFORM STREQUAL "web")
+        target_sources(aiverse_runtime PRIVATE engine/platform/speech/SystemSpeechWeb.cpp)
+    elseif(AIVERSE_PLATFORM STREQUAL "windows")
+        target_sources(aiverse_runtime PRIVATE engine/platform/speech/SystemSpeechWin.cpp)
+        target_link_libraries(aiverse_runtime PUBLIC ole32)
+    elseif(AIVERSE_PLATFORM STREQUAL "linux")
+        target_sources(aiverse_runtime PRIVATE engine/platform/speech/SystemSpeechLinux.cpp)
+    else()
+        target_sources(aiverse_runtime PRIVATE engine/platform/speech/SystemSpeechNone.cpp)
+    endif()
+endif()
 if(AIVERSE_BUILD_TESTS)   # envelopes, rules, mixer, fake-backend device system, event sources
     add_executable(aiverse_haptics_tests tests/haptics_tests.cpp engine/platform/haptics/HapticsCommon.cpp engine/platform/haptics/HapticsNone.cpp)
     target_link_libraries(aiverse_haptics_tests PRIVATE aiverse_engine)
@@ -5981,6 +6025,31 @@ if(AIVERSE_PLATFORM STREQUAL "web" AND AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
         PROPERTIES OUTPUT_NAME "webgl-vt-acceptance" SUFFIX ".html")
     target_link_options(aiverse_webgl_vt_acceptance PRIVATE
         "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
+endif()
+
+# WebGPU web backend smoke app (docs/webgpu.md): production platform + Device, standard web shell.
+# tools/webgpu/smoke.mjs drives it in headless Chromium on WebGPU and on the WebGL2 fallback.
+if(AIVERSE_PLATFORM STREQUAL "web")   # without AIVERSE_WEBGPU it exercises the WebGL2 path only
+    add_executable(aiverse_webgpu_smoke tests/webgpu/webgpu_smoke_app.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_link_libraries(aiverse_webgpu_smoke PRIVATE aiverse_runtime)
+    target_include_directories(aiverse_webgpu_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    set_target_properties(aiverse_webgpu_smoke PROPERTIES OUTPUT_NAME "webgpu-smoke" SUFFIX ".html")
+    target_link_options(aiverse_webgpu_smoke PRIVATE "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
+    # WGSL pack of the smoke programs (aiverse_webgpu_smoke_corpus -> wgsl_corpus.py -> wgsl_pack.py, needs Tint
+    # on the host): mounted where the backend looks for it. Without it the WebGPU case cannot draw.
+    set(AIVERSE_WEBGPU_SMOKE_PACK "" CACHE FILEPATH "WebGPU smoke: WGSL pack of the smoke programs")
+    if(AIVERSE_WEBGPU_SMOKE_PACK)
+        target_link_options(aiverse_webgpu_smoke PRIVATE "--preload-file=${AIVERSE_WEBGPU_SMOKE_PACK}@/shaders.wgslpack")
+        set_property(TARGET aiverse_webgpu_smoke APPEND PROPERTY LINK_DEPENDS "${AIVERSE_WEBGPU_SMOKE_PACK}")
+    endif()
+endif()
+
+# WebGPU web backend: WGSL pack reader and binding parser (CPU).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_wgsl_pack_test tests/webgpu/wgsl_pack_test.cpp)
+    target_include_directories(aiverse_wgsl_pack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_wgsl_pack_test PRIVATE cxx_std_20)
+    add_test(NAME webgpu_wgsl_pack COMMAND aiverse_wgsl_pack_test)
 endif()
 
 # GPU-independent descriptor validation; a foundation for subsequent texture backends.
