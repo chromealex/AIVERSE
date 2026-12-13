@@ -80,14 +80,18 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
     return ()=>{live=false;};
   },[name,revision,view]);
 
+  // onChanged is usually an inline arrow from the parent, new on every parent render. Keep it in a ref so `run` (and
+  // the InputFlow effect below) stay stable: re-attaching the panel input on each render cancelled every press.
+  const changed=useRef(onChanged);
+  changed.current=onChanged;
   const run=useCallback(async(work:()=>Promise<Json|void>)=>{
     setBusy(true);setError('');
     try{
       const r=await work();
-      if(r&&isObject(r.document)){setDoc(r.document);setRevision(Number(r.revision));onChanged?.();}
+      if(r&&isObject(r.document)){setDoc(r.document);setRevision(Number(r.revision));changed.current?.();}
     }catch(e){setError(String(e));}
     finally{setBusy(false);}
-  },[onChanged]);
+  },[]);
   const edit=(commands:Json[])=>run(()=>op('modeling_edit',{name,expectedRevision:revision,commands}));
 
   // InputFlow events from the preview surface.
@@ -151,6 +155,10 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
   const nodes=Array.isArray(doc?.nodes)?(doc!.nodes as unknown[]).filter(isObject):[];
   const parameters=isObject(doc?.parameters)?Object.entries(doc!.parameters as Json).filter(([,v])=>typeof v==='number') as [string,number][]:[];
   const picked=pick?nodes.find(n=>n.id===pick.node):undefined;
+  // Nodes the sculpt tool can work on (own geometry, not instances); the target defaults to the chosen node, then the
+  // picked one, then the first such node, so mask and prepare work before any preview hit.
+  const sculptable=nodes.filter(n=>isObject(n.geometry)&&!n.instance).map(n=>String(n.id));
+  const sculptTarget=sculptNode||(pick&&sculptable.includes(pick.node)?pick.node:'')||sculptable[0]||'';
   const extrude=()=>{
     if(!picked||!isObject(picked.geometry))return;
     const geometry={...picked.geometry};
@@ -204,12 +212,13 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
           <polyline points={stroke.map(p=>p[0]+','+p[1]).join(' ')} vectorEffect="non-scaling-stroke"/>
         </svg>}
       </div>
-      {tool==='sculpt'&&<ModelingSculptControls settings={sculpt} onChange={setSculpt} node={sculptNode||pick?.node||''} busy={busy}
-        showMask={sculptMaskShown(nodes,sculptNode||pick?.node||'')}
-        onShowMask={on=>setShowMask(sculptNode||pick?.node||'',on)}
-        onMask={brush=>{const node=sculptNode||pick?.node||'';
+      {tool==='sculpt'&&<ModelingSculptControls settings={sculpt} onChange={setSculpt} node={sculptTarget} nodes={sculptable}
+        onNode={setSculptNode} busy={busy}
+        showMask={sculptMaskShown(nodes,sculptTarget)}
+        onShowMask={on=>setShowMask(sculptTarget,on)}
+        onMask={brush=>{const node=sculptTarget;
           void run(async()=>{const r=await op('modeling_sculpt',{name,expectedRevision:revision,node,stroke:{brush}});setSculptNode(node);return r;});}}
-        onPrepare={resolution=>prepare(sculptNode||pick?.node||'',resolution)}/>}
+        onPrepare={resolution=>prepare(sculptTarget,resolution)}/>}
       {tool!=='sculpt'&&<p className="modeling-workbench__hint">{pick?`Selected ${pick.node} (triangle ${pick.triangle}). Drag with ${TOOLS.find(t=>t.id===tool)!.label} to edit it.`:'Select a face to pick its node; drag to orbit.'}</p>}
       {pick&&picked&&isObject(picked.geometry)&&<div className="au-row">
         <StudioField label="Extrude distance" htmlFor="modeling-extrude">

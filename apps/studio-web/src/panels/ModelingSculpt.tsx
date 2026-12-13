@@ -1,7 +1,7 @@
 // Sculpt brushes for the Modeling workbench (docs/modeling.md, "Sculpting"). The workbench forwards InputFlow drag
 // events from the preview (studio.panelInput: positions and, for a pen, pressure); one finished stroke is one
 // modeling_sculpt call, which saves a revision, so the model's undo/redo removes and restores strokes.
-import {StudioButton,StudioCheckbox,StudioField,StudioInput,StudioSection,StudioTabs} from '../ui';
+import {StudioButton,StudioCheckbox,StudioField,StudioInput,StudioSection,StudioSelect,StudioTabs} from '../ui';
 
 export type SculptBrush='pull'|'push'|'smooth'|'flatten'|'mask'|'unmask';
 export type SculptSettings={brush:SculptBrush;radius:number;strength:number;symmetry:{x:boolean;y:boolean;z:boolean}};
@@ -18,12 +18,17 @@ export function sculptRequest(s:SculptSettings,points:SculptPoint[]){
   return {brush:s.brush,radiusView:s.radius,strength:s.strength,...(symmetry?{symmetry}:{}),points:kept};
 }
 
-export default function ModelingSculptControls({settings,onChange,node,busy,onMask,onPrepare,showMask,onShowMask}:{
-  settings:SculptSettings;onChange:(s:SculptSettings)=>void;node:string;busy:boolean;
+export default function ModelingSculptControls({settings,onChange,node,nodes,onNode,busy,onMask,onPrepare,showMask,onShowMask}:{
+  settings:SculptSettings;onChange:(s:SculptSettings)=>void;node:string;nodes:string[];onNode:(node:string)=>void;busy:boolean;
   onMask:(brush:'maskInvert'|'maskClear')=>void;onPrepare:(resolution:number)=>void;showMask:boolean;onShowMask:(on:boolean)=>void;
 }){
   const set=(patch:Partial<SculptSettings>)=>onChange({...settings,...patch});
   return <StudioSection title="Sculpt">
+    <StudioField label="Node" htmlFor="modeling-sculpt-node">
+      <StudioSelect id="modeling-sculpt-node" value={node} disabled={busy||!nodes.length} onChange={e=>onNode(e.target.value)}>
+        {nodes.map(n=><option key={n} value={n}>{n}</option>)}
+      </StudioSelect>
+    </StudioField>
     <StudioTabs label="Sculpt brush" items={SCULPT_BRUSHES} selected={settings.brush} onChange={brush=>set({brush})}/>
     <div className="au-row">
       <StudioField label="Radius (view)" htmlFor="modeling-sculpt-radius">
@@ -48,8 +53,8 @@ export default function ModelingSculptControls({settings,onChange,node,busy,onMa
       <StudioButton size="sm" disabled={busy||!node} title="Adds a remesh modifier so the surface has enough vertices to sculpt"
         onClick={()=>onPrepare(96)}>Prepare mesh for sculpting</StudioButton>
     </div>
-    <p className="modeling-workbench__hint">{node?`Sculpting ${node}. Drag on the preview to stroke; a pen's pressure scales the brush. Undo removes the last stroke.`:
-      'Drag on the preview to sculpt the node under the stroke. Low-poly nodes need "Prepare mesh" first.'}</p>
+    <p className="modeling-workbench__hint">{node?`Sculpting ${node}. Low-poly nodes need "Prepare mesh" first. Drag on the preview to stroke; a pen's pressure scales the brush. Undo removes the last stroke.`:
+      'This model has no node with its own geometry to sculpt.'}</p>
   </StudioSection>;
 }
 // Whether a node's trailing sculpt modifier shows its mask (vertex tint in the preview).

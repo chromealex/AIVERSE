@@ -71,3 +71,17 @@ Merged `origin/main` (asset packs 377b9384, Mac-gate fixes f02db8d1) into the br
 `modeling-sculpt-s1-mcp-0f85efab.json`, `modeling-sculpt-s1-panel-input-0f85efab.json`. `compute_twin_catalog` fails on
 main for `libraries/modeling/AssetPack.cpp` (exempt marker, no catalog line; asset-pack thread notified via the
 coordinator). Next unchanged: Mac run and frames, then squash with the devlog entry.
+
+## Stage 2 — Mac live check fixes (workbench input, node choice)
+
+Mac live run (0f85efab, Metal): Sculpt tab shown but clicks and strokes did nothing (revision stayed 1); in Orbit a
+click did not pick either; mask / prepare buttons stayed disabled with no picked node.
+- Cause: `ModelingWorkbench` re-created `run` whenever the parent re-rendered (ToolPanel passes an inline
+  `onChanged`), so the InputFlow effect (deps `[name, run]`) detached and re-attached the panel input on every parent
+  render; detach cancels the gesture, so presses never completed. M6 picking/gizmos had the same defect. Fix: keep
+  `onChanged` in a ref, `run` has no deps, the input stays attached per model.
+- Sculpt controls get a **Node** list (nodes with their own geometry); the target defaults to the chosen node, then
+  the picked node, then the first such node, so mask / show mask / prepare mesh work without a preview hit. Strokes
+  restrict to the chosen node only after the user picks one in the list (otherwise the first hit).
+- Files: `apps/studio-web/src/panels/ModelingWorkbench.tsx`, `apps/studio-web/src/panels/ModelingSculpt.tsx`.
+- Checks: `npx tsc --noEmit` and `npm run build` PASS. NOT RUN: live WebView (Mac recheck requested).
