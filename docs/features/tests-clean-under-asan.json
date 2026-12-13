@@ -15,7 +15,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "DeviceTelemetry.cpp defines __asan_default_options returning handle_segv=0 when built with ASan; voice_core_test.cpp also replaces the nothrow operator new/delete. Engine code is unchanged.",
+      "note": "In DeviceTelemetry.cpp the crash child resets SIGSEGV to the default action before installCrashCapture, so the capture chains to the default action under any sanitizer (ASan, TSan). voice_core_test.cpp also replaces the nothrow operator new/delete; under ThreadSanitizer it keeps the runtime's operator new/delete and skips the allocation and time bounds. Engine code is unchanged.",
       "evidence": [
         "docs/agent-handoffs/tests-clean-under-asan-initial.md"
       ]
@@ -64,12 +64,12 @@
     },
     "performance": {
       "status": "not_applicable",
-      "note": "No engine code changes; the voice allocation budget counts the same allocations as before.",
+      "note": "No engine code changes; the voice allocation budget counts the same allocations as before (not checked under ThreadSanitizer).",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC Release: both tests pass. Linux ASan run and macOS not run yet. Results are recorded in the handoff; no in-repo test report.",
+      "note": "Windows MSVC Release: both tests pass. Linux ASan and ThreadSanitizer fork CI runs are recorded in the handoff; macOS not run. No in-repo test report.",
       "evidence": [
         "docs/agent-handoffs/tests-clean-under-asan-initial.md"
       ]
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "device_telemetry and voice_core pass on Windows MSVC Release; the Linux clang/gcc ASan run is pending. Results are recorded in the handoff; no in-repo test report.",
+      "note": "device_telemetry and voice_core pass on Windows MSVC Release; Linux ASan and ThreadSanitizer fork CI runs are recorded in the handoff. Under ThreadSanitizer voice_core skips its allocation and time bounds. No in-repo test report.",
       "evidence": [
         "docs/agent-handoffs/tests-clean-under-asan-initial.md"
       ]
