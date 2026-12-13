@@ -62,9 +62,14 @@ JSON допускает комментарии `//`. **Числа — обычн
 | `macos`, `windows`, `linux` | объекты с любыми из ключей выше, переопределяющие их на этой платформе |
 
 Запуски с `AIVERSE_EXIT_AFTER_FRAMES` (скриншоты, CI) и `--size WxH` остаются оконными с запрошенным размером.
-На macOS `AIVERSE_BACKGROUND=1` убирает такой запуск с глаз: без значка в Dock, без активации и фокуса, окно стоит за
-пределами всех экранов (рисует и снимает кадры как обычно), режимы окна не применяются; ввода у него нет.
-Код: `engine/platform/WindowSettings.h` (парсер, проверки), поля окна в `AppConfig`, `AppCallbacks::configure`.
+`AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux) открывает окно, не забирая фокус клавиатуры у человека за компьютером:
+окно видно, но приложение само не активируется (macOS: без значка в Dock, `orderFrontRegardless`; Windows:
+`SW_SHOWNOACTIVATE`; Linux: `_NET_WM_USER_TIME` 0), режимы окна не применяются; щелчок по окну активирует его как
+обычно. Запуски агентов и тестов включают его по умолчанию (ctest, `run-tests.sh`, Studio, запущенная `aiversemcp`;
+Studio `--no-focus`). `AIVERSE_BACKGROUND=1` строже: окно не активируется даже по щелчку, а на macOS стоит за пределами
+всех экранов без значка в Dock (рисует и снимает кадры как обычно); ввода у него нет.
+Код: `engine/platform/WindowSettings.h` (парсер, проверки), `engine/platform/WindowPresence.h` (режимы фокуса),
+поля окна в `AppConfig`, `AppCallbacks::configure`.
 
 Необязательный блок `"ui"`: как смешивается внутриигровой UI (документы RmlUi).
 `"ui": {"blend": "linear"}` заставляет полупрозрачный UI смешиваться в линейном свете, как в проекте Unity с линейным цветовым пространством
@@ -258,6 +263,13 @@ JSON допускает комментарии `//`. **Числа — обычн
   по графу, участки используют решатель своего кластера, результат стягивается (string-pulling); поля потока используют тот же граф кластеров.
   Для больших или смешанных карт (города, пещеры, лабиринты рядом с открытой местностью); измерьте карту командой `aiverse_headless --bench-nav N`
   (docs/nav.md "Mesh, grid or composite on game maps").
+- `movement.pathRequests: "async"` (правила, по умолчанию `"sync"`): поиски путей юнитов (приказы и перепрокладка) идут через
+  планировщик запросов путей NAV (`PathRequestQueue`, docs/nav.md), а не выполняются сразу. Юнит, запросивший путь, ждёт
+  (движется, пути ещё нет) своей очереди: действующий приоритет (приказы 1, перепрокладка 0, +1 за каждые `movement.pathAging`
+  тиков ожидания, по умолчанию 30, 0 — без старения), затем порядок запросов; `movement.pathBudget` поисков за тик (по умолчанию 8),
+  каждый от позиции юнита в этот тик. Ожидающие запросы хранятся на юните (`Mobile`), поэтому сейвы и реплеи восстанавливают их
+  точно. Для карт, где много юнитов одновременно запрашивают пути и один тик не должен платить за все; под нагрузкой юниты трогаются
+  на несколько тиков позже, поэтому включается явно.
 - `movement.airOverRock: false` (по умолчанию `true`): летающие ограничены открытыми клетками — землёй и водой — поэтому они
   следуют по туннелям, как все остальные, вместо пересечения невыкопанной породы и `#` (`MapGrid::airSolid`; их пути
   ищутся как у пеших, строения и юниты их по-прежнему не блокируют). Игры-подземелья (`underlord`).
@@ -2963,7 +2975,7 @@ LUT, виньетка, tilt-shift, солнечные лучи, FXAA, зерно
   (source / aim), `offset`, `windup`, `active`, `recovery`, `interval`, `cooldown`, `damage`, `damageMin`, `falloff`,
   `damageType`, `statuses` (id статусов из правил или `{"status", "duration"}`), `statusDuration`, `oncePerTarget`,
   `trackAim`, `sweep`, `cancelOnDeath`, `friendlyFire`, `minRange`, `maxRange`, `ability` (её запускает способность юнита).
-- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `phases[]` (`hpBelow`, `after`,
+- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `weaponDamage`, `phases[]` (`hpBelow`, `after`,
   `damage`, `speed`, `cooldown`, `globalCooldown`, `transition`, `mode` byRange / sequence / weighted, `pattern[]`
   (`attack`, `alternate`, `minRange`, `maxRange`, `weight`), `adds[]` (`unit`, `count`, `every`, `maxAlive`,
   `minRadius`, `maxRadius`)), `enrage` (`after`, `hpBelow`, `damage`, `speed`, `cooldown`).

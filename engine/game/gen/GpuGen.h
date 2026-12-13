@@ -100,17 +100,27 @@ uvec2 genGrad2(uint h,uvec2 x,uvec2 y){
     if(k==6u)return genDiag(xSub(x,y));
     return genDiag(xSub(xNeg(x),y));
 }
+uvec2 genBlend(uvec2 a,uvec2 b,uint useB){uint m=0u-useB;return uvec2((a.x&~m)|(b.x&m),(a.y&~m)|(b.y&m));}
+// (v*c)>>16 with floor semantics, computed on the magnitude: Adreno returns a wrong high word for
+// lMul of a negative operand by a constant. floor(-M/2^16) = -ceil(M/2^16).
+uvec2 genScaleQ(uvec2 v,uint c){
+    uint n=v.y>>31u; uvec2 a=genBlend(v,xNeg(v),n);
+    uvec2 q=mul32(a.x,c); uvec2 m=uvec2(q.x,q.y+mul32(a.y,c).x);
+    uvec2 up=lShr(xAdd(m,uvec2(65535u,0u)),16u),dn=lShr(m,16u);
+    return genBlend(dn,xNeg(up),n);
+}
 uvec2 genGrad3(uint h,uvec2 x,uvec2 y,uvec2 z){
-    uint k=h%12u;
-    uvec2 a=k<4u?x:(k<8u?x:y);
-    uvec2 b=k<4u?y:z;
+    // CPU switch on h%12: k<4 -> (x, y), k<8 -> (x, z), else (y, z); s=k&3 picks the signs.
+    // Adreno (Galaxy A05s, Vulkan) got some corners wrong with selects / ifs here (gen noise gradient3), so
+    // k comes from a multiply-high (h/12 = (h*0xAAAAAAAB)>>35, exact for all uint) and the axes and signs from
+    // bit masks, with no data-dependent select.
+    uint q=mul32(h,0xAAAAAAABu).y>>3u;
+    uint k=h-q*12u;
+    uvec2 a=genBlend(x,y,uint(k>=8u)),b=genBlend(z,y,uint(k<4u));
     uint s=k&3u;
-    uvec2 r;
-    if(s==0u)r=xAdd(a,b);
-    else if(s==1u)r=xAdd(xNeg(a),b);
-    else if(s==2u)r=xSub(a,b);
-    else r=xSub(xNeg(a),b);
-    return genDiag(r);
+    uvec2 sa=genBlend(a,xNeg(a),s&1u);
+    uvec2 sb=genBlend(b,xNeg(b),s>>1);
+    return genDiag(xAdd(sa,sb));
 }
 uvec2 genFrac(uvec2 v){return uvec2(v.x&0xffffu,0u);}
 int genCell(uvec2 v){return int(lAsr(v,16u).x);}
@@ -147,7 +157,7 @@ int genGradNoise3(uvec2 x,uvec2 y,uvec2 z,uint seed){
                     xSub(fx,L(dx*65536)),xSub(fy,L(dy*65536)),xSub(fz,L(dz*65536)));
     uvec2 a=genLerp(genLerp(c[0],c[1],u),genLerp(c[2],c[3],u),v);
     uvec2 b=genLerp(genLerp(c[4],c[5],u),genLerp(c[6],c[7],u),v);
-    return genClampQ(lAsr(lMul(genLerp(a,b,w),L(80000)),16u));
+    return genClampQ(genScaleQ(genLerp(a,b,w),80000u));
 }
 uvec2 genRidge(uvec2 n,int mixQ){
     if(mixQ<=0)return n;

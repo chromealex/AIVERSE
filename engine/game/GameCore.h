@@ -40,7 +40,12 @@
 #include "Routes.h"
 #include "Arsenal.h"
 #include "Traffic.h"
+#include "engine/compute/ComputePolicy.h"
 #include <memory>
+
+namespace aiverse::gfx { class Device; }
+namespace aiverse::nav { class OrcaGpuBatch; }
+namespace aiverse::fluid { class LiquaGpuStepper; }
 
 namespace aiverse::game {
 
@@ -63,6 +68,13 @@ public:
     // tooling only (Studio "Keep play changes"); not part of the simulation state or its checksum.
     const std::vector<Entity>& mapPlaced() const { return mapPlaced_; }
     ~GameCore() override;
+    // Runtime CPU/GPU choice for the module's compute algorithms (engine/compute/ComputePolicy.h): the host owns the
+    // profiler, the policy and a dedicated compute device (never the window's render device). Today the ORCA solve of
+    // moveAgents ("nav.orca", bit-exact) and LIQUA substeps ("fluid.liqua_substep", bit-exact in the deterministic
+    // mode) can run on the GPU; results are identical on either path, so checksums,
+    // replays and rollback do not depend on the choice. Call setCompute({}, nullptr) before the device goes away.
+    void setCompute(const compute::ComputeContext& ctx, gfx::Device* device);
+    const compute::ComputeContext& computeContext() const { return compute_; }
     // Systems that run the whole match when the project's data asks for them (HostSystems.h): actor systems on
     // world-space maps (map "colliders" + "spawns"), voxel worlds (rules "voxelGame"). nullptr on grid maps.
     HostSystems* systems() const { return systems_.get(); }
@@ -412,6 +424,7 @@ private:
     bool hypnotisedSend(Simulation& sim, const Command& cmd);   // Hypnosis.cpp: kCmdSend out of a hypnotised garrison
     Json generated_;                 // generated map (see generatedMap())
     void setupMap(Simulation& sim, const Json& map);
+    void setupLiquids(Simulation& sim, const Json& map);   // map "liqua" (engine/fluid)
     // ---- planets (Planets.cpp)
     void setupWorld(Simulation& sim, const Json& map);               // world block -> Surface + stacked grid
     Vec3 mapPos(Simulation& sim, const Json& p) const;               // [x, z] / [x, y, z] or {"body", "face", "x", "y"}
@@ -544,6 +557,10 @@ private:
     void startRouteWalk(Simulation& sim, Entity unit, int lane);
     bool attackSlot(Simulation& sim, Entity e, Entity target, Fixed range, Vec3& out); // melee surround
     void moveToVia(Simulation& sim, Entity e, Vec3 goal, Fixed radius, bool aroundAllies);
+    // A unit's path to m.goal (Units.cpp): rules movement.pathRequests "sync" runs findPath now; "async" queues the
+    // search (Mobile::pathWait) and servePathWaits runs the waiting searches through the NAV path request scheduler.
+    void unitPath(Simulation& sim, Entity e, Mobile& m, const UnitType& t, Vec3 from, int maxNodes, int clearance, bool soft, int8_t priority);
+    void servePathWaits(Simulation& sim);
 
     // fidelity mechanics hooks (Originals.cpp)
     void sysOriginals(Simulation& sim);
@@ -591,6 +608,13 @@ private:
     std::unique_ptr<Traffic> traffic_;     // rules "traffic" (state: TrafficStore resource)
     std::unique_ptr<Driving> driving_;     // rules "driving": the grid-map host of the vehicle system (engine/vehicles)
     std::unique_ptr<DirectControl> directControl_;     // rules "topDown" (state: DirectControlStore resource)
+    struct OrcaGpuDeleter { void operator()(nav::OrcaGpuBatch* p) const; };   // Avoidance.cpp
+    compute::ComputeContext compute_{};                // setCompute: host-owned profiler and policy (not sim state)
+    gfx::Device* computeDevice_ = nullptr;             // host-owned dedicated compute device
+    std::unique_ptr<nav::OrcaGpuBatch, OrcaGpuDeleter> orcaGpu_;   // GPU ORCA buffers on computeDevice_
+    struct LiquaGpuDeleter { void operator()(fluid::LiquaGpuStepper* p) const; };   // GameCore.cpp
+    std::unique_ptr<fluid::LiquaGpuStepper, LiquaGpuDeleter> liquaGpu_;   // LIQUA substeps on computeDevice_
+    void setLiquaCompute();   // setCompute: GPU availability of "fluid.liqua_substep" (GameCore.cpp)
     std::unique_ptr<Progression> progression_;   // rules "progression" (state: ProgressionStore resource)
     std::unique_ptr<Encounters> encounters_;   // rules "encounters" (state: EncounterStore resource)
     std::unique_ptr<Environment> env_;     // map environment (Environment.h; state: EnvState resource)

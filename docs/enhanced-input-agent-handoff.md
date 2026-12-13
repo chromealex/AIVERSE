@@ -1151,3 +1151,77 @@ Checks (Linux): `library_enhanced_input`, `library_enhanced_input_adapter`, `lib
 name case) and `library_enhanced_rts_input` PASS. NOT RUN: client / editor / Studio builds, Mac quick gate.
 
 Next: none for this rename; rename `tests/libraries/enhanced_rts_input_tests.cpp` with the remaining test names.
+
+
+## Stage 69 — XR controllers and tracked hands as InputFlow controls (2026-12-12, roadmap xr-ar stage X1)
+
+Goal: full XR input for 4.2.0 starts in the canonical InputFlow, not a second resolver. Status: implemented.
+
+- `engine/platform/input/XrInput.h` (new): `Device::XrButton` / `Device::XrAxis` codes (`XrButton`, `XrAxis`,
+  `kXrButtonNames`, `kXrAxisNames`), deviceIndex = hand. Tracking types `XrPose`, `XrHandSkeleton` (26 joints in
+  `XR_EXT_hand_tracking` order), `XrControllerSample`, `XrFrame`. `evaluateHandGestures()` (pinch, grab, point,
+  per-finger curl, hysteresis; fist is grab not pinch, point is not grab). `XrInput` bridge: `submit()` writes every
+  XR control of both hands each frame, hands drive trigger/grip when no controller is active (option), controllers
+  mirror trigger/grip into pinch/grab; `focusLost()` cancels; `tracking()`, `gesture()`, `pointer()`.
+  `GPU-TWIN: exempt` — control code over ≤ 52 joints per frame.
+- `engine/platform/input/EnhancedInputCore.h`: enum `Device` gains `XrButton, XrAxis` after `Voice` (ordinals of
+  older devices unchanged). `InputFlowCore.h` exports the XR names.
+- `engine/platform/EnhancedInputConfig.h`: device names `xrButton` / `xrAxis`, string codes, code range, deviceIndex
+  0..1, writer emits names.
+- `engine/platform/EnhancedInputPresets.h`: `xrReference()` (contexts `XR.Locomotion`, `XR.Interaction`, inactive
+  `XR.UI` priority 10).
+- `engine/platform/XrSimulator.h` (new, exported by `engine/platform/InputFlow.h`): keyboard/mouse headset,
+  controllers and synthetic hands through its own rebindable `XR.Simulator` context; `syntheticHand()` for tests.
+- Editor `InputWindow.cpp` and Studio (`StudioTools.h` names `xrButtons`/`xrAxes`, `StudioSession.cpp` preset `xr`,
+  Studio Web Input panel codes, hand selector, "Use XR defaults").
+- Tests: `tests/libraries/inputflow_xr_tests.cpp`, CTest `library_inputflow_xr`.
+- Docs: `docs/enhanced-input.md` section "XR controllers and hands", `skills/ui/aiverse-input/SKILL.md`.
+- Feature manifest `docs/features/inputflow-xr.json`, policy entry `inputflow-xr` → roadmap `inputflow/xr-ar`.
+
+Checks (Linux container): standalone `tests/libraries` CMake + Ninja, `ctest -R "library_enhanced|library_inputflow"`
+— 6/6 PASS (enhanced_input, adapter, config, voice, xr, units_input). `inputflow_xr_tests.cpp` also built and run
+with Clang 18 `-Wall -Wextra -Werror -pedantic` and GCC ASan/UBSan: PASS. Studio Web `tsc --noEmit` PASS.
+`StudioTools.h` `-fsyntax-only` with GCC clean. NOT RUN: editor and native Studio builds, macOS quick gate,
+any headset or OpenXR runtime.
+
+Risks: gesture thresholds are tuned on synthetic skeletons only; tune on a real hand-tracking runtime in X2.
+Next (X2): `engine/xr/OpenXrInput.{h,cpp}` — action set with suggested bindings for khr/simple, oculus/touch,
+valve/index, htc/vive, microsoft/motion, bytedance/pico4, ext/hand_interaction; `XR_EXT_hand_tracking` joints into
+`XrFrame::hands`; `XrInput::submit` from `OpenXrStereo::frame`; session focus state → `focusLost()`; vibration
+through `XrHapticVibration`; Android GLES host. Acceptance: a fake OpenXR runtime test (or loader-less unit test of
+the binding table) plus a headset run by the user.
+## Stage 70 — voice chat actions (consumer, 2026-12-12)
+
+Status: implemented on `claude/project-thread-lou7fx` (PR #500, feature `voice-chat`). InputFlow core unchanged.
+`engine/voice/VoiceChatInput.h` defines `Voice.PushToTalk` (Boolean, held; V + gamepad D-pad down, `consume = false`),
+`Voice.ToggleMute` and `Voice.CycleChannel` (Pressed; F7 / F9, F8 stays the client UI debugger) in the owner-scoped context `VoiceChat`
+(`installVoiceChatInput`, `activateVoiceChatInput`), and `VoiceChatInput::apply(flow, events, chat)` maps action state
+to `voice::VoiceChat`. No raw device reads: push-to-talk is the action's `active` state, so `cancelAll()` on focus loss
+releases it (the transmitter then sends its end-of-talk packet). Regression: CTest `voice_chat`
+(`tests/voice/voice_chat_test.cpp`, `testInputFlowPushToTalk`: keyboard and gamepad bindings, focus-loss cancel,
+mute toggle, channel cycle) — PASS on Linux; see `docs/agent-handoffs/voice-chat-v3.md`.
+Next: Studio/settings rebinding UI for the `VoiceChat` context in V7.
+
+## Stage 71 · Studio list selection, 2026-12-13
+
+Local implementation `86c8634357137fa63a3b99d11767df587bff15eb` on `feature/studio_graphite`.
+`apps/studio-native/StudioPanelInput.h` resolves effective Command and Shift actions.
+`apps/studio-native/StudioPanelInputHost.h` handles optional `widgetSelection` on a dedicated viewport
+of `studio.panelInput` and cancels that owner after the reply. Unfocused views return no intent.
+Existing requests and saved key profiles remain compatible. Web types live in `apps/studio-web/src/types.ts`
+and `apps/studio-web/src/ui/panelInput.ts`. The client in `apps/studio-web/src/components/AssetsPanel.tsx`
+orders replies and invalidates on blur. See `apps/studio-native/tests/StudioPanelInputTests.cpp`.
+PASS `cmake --build "$BUILD_ROOT/native" --target aiverse_studio_panel_input_tests -j 4`,
+`ctest --test-dir "$BUILD_ROOT/native" -R studio_panel_input --output-on-failure` (1/1),
+`npm run test:web` (461/461). Three Python baseline failures and remaining work are listed in
+[the Studio handoff](handoff/studio-html5/graphite-workspace.md). Full host and Mac quick gate NOT RUN.
+Next check that `chooseFolder` fires exactly once per Ctrl-click in WKWebView and no pending activation
+crosses a focus change. Verify both Meta and Shift against a real nested catalog.
+
+## 2026-12-13 · Studio dock tabs
+
+Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`. The workspace dock-tabs owner forwards normalized widget samples through the existing per-view panel host. Preserve the pressed button when WebKit reports a zero mask, flush the final move before release and cancel pending replies on lost capture. Native desktop tab moves and layout undo verified on macOS. Web transport regression and studio_panel_input passed. Next check cancellation on the other desktop hosts. See [stage files and verification](handoff/studio-html5/graphite-workspace.md) and [test report](evidence/studio-graphite-dock-1213.json).
+
+## 2026-12-13 · Captured dividers and reference widgets
+
+Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`. Use `latestPosition` only for absolute-position gestures. The window transport keeps the first press and last held position across a slow native reply. Studio tracks folder and workspace splitters and uses a separate transfer owner per source panel. The macOS fixture verified captures across Metal, field assignment and ground placement. See the [complete stage](handoff/studio-html5/graphite-workspace.md) and [automated results](evidence/studio-graphite-fields-1213.json). Check Windows and Linux next.

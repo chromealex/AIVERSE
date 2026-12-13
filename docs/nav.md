@@ -287,6 +287,12 @@ batch: `pathStepTable(job)` bakes the grid's steps for a begun job, `GpuCellSear
 `finishPathCells` pulls the string (`tests/render/nav_gpu_cells_fixture.h`). Verify: `aiverse_tests
 map_path_requests`.
 
+Unit paths of a game (rules `movement.pathRequests: "async"`, docs/game-format.md) use the same queue for the
+simulation: waiting requests are kept on the units (`Mobile::pathWait`, submit tick, priority), and each tick a fresh
+`PathRequestQueue` built from them in request order runs `movement.pathBudget` whole `findPath` searches
+(`GameCore::servePathWaits`). Nothing of the queue lives outside ECS, so saves, replays and checksums stay exact; the
+default `"sync"` runs the searches when asked, bit for bit as before. Verify: `aiverse_tests async_unit_paths`.
+
 ## Navigation mesh (`NavMesh.h`)
 
 One header, Fixed / integer math only. Walkability comes from a `nav::Source` (columns of walkable spans and the links

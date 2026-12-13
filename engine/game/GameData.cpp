@@ -182,6 +182,11 @@ void loadFlowFieldRules(const Json& ff, FlowFieldRules& fr, const std::string& w
 Rules loadRules(const Json& j) {
     if (needsExtends(j)) return loadRules(resolveExtends(j));   // "extends" / "abstract" entries (engine/data/JsonCompose.h)
     if (j.has("designs")) return loadRules(expandDesigns(j));   // agent-mech UD
+    // Module blocks whose parsers treat a non-object as "no block": a JSON text stored as a string (an agent's rules_set)
+    // would otherwise switch the whole module off without an error. null still means no block.
+    for (const char* block : {"encounters", "topDown", "arsenal", "careers", "commerce"})
+        if (j.has(block) && !j[block].isNull() && !j[block].isObject())
+            throw std::runtime_error(std::string(block) + ": expected an object");
     Rules r;
     if (j.has("minUnitSpeed")) {
         if (!j["minUnitSpeed"].isNumber() || j["minUnitSpeed"].fx().raw < 0)
@@ -874,6 +879,21 @@ Rules loadRules(const Json& j) {
             const std::string bg = mv.getStr("blockedGoals");
             if (bg != "nearest" && bg != "search") fail("movement.blockedGoals", "expected 'nearest' or 'search', got '" + bg + "'");
             r.movement.blockedGoalNearest = bg == "nearest";
+        }
+        if (mv.has("pathRequests")) {
+            const std::string pr = mv.getStr("pathRequests");
+            if (pr != "sync" && pr != "async") fail("movement.pathRequests", "expected 'sync' or 'async', got '" + pr + "'");
+            r.movement.asyncPaths = pr == "async";
+        }
+        if (mv.has("pathBudget")) {
+            const int64_t b = mv.getInt("pathBudget", r.movement.pathBudget);
+            if (b < 1 || b > 100000) fail("movement.pathBudget", "expected searches per tick in 1..100000");
+            r.movement.pathBudget = int(std::clamp<int64_t>(b, 1, 100000));
+        }
+        if (mv.has("pathAging")) {
+            const int64_t g = mv.getInt("pathAging", r.movement.pathAging);
+            if (g < 0 || g > 1000000) fail("movement.pathAging", "expected ticks in 0..1000000 (0: no aging)");
+            r.movement.pathAging = int(std::clamp<int64_t>(g, 0, 1000000));
         }
         if (mv.has("pathfinding")) {
             const std::string pf = mv.getStr("pathfinding");

@@ -1,5 +1,7 @@
 # AGENTS.md — mandatory AIVERSE agent entry point
 
+**Using AIVERSE from another project, not changing the engine?** Start with [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md); it says which of these rules apply to you.
+
 Read this file completely before changing anything. The linked contracts are binding. Load the common contracts first and the relevant area contracts before touching their code. Do not treat a shorter entry point as a relaxation of any owner rule.
 
 ## Universal rules
@@ -19,7 +21,7 @@ Read this file completely before changing anything. The linked contracts are bin
 - Default HTML5 builds to [fast startup](docs/agents/contracts/build-testing.md#html5-fast-startup). Verify the first interactive screen on a cold and a repeat visit.
 - Every applicable feature exposes native API, skill, MCP and Studio, with appropriate persistence, tests and examples. Visible features require real captures and web demos subject to the publishing contract.
 - **Merged to `main` — update the site.** The agent that squashes user-visible work (a feature, a noticeable fix, a roadmap item) into `main` adds or updates its devlog entry with frames, flips the roadmap items to `done`, regenerates `docs/devlog/live/` with `python3 tools/site/build.py feed`, then checks that the `Site` workflow published the pushed `main` (if that run failed: `python3 tools/site/build.py check` and `python3 tools/site/build.py publish` from clean `origin/main`). Purely internal changes (refactoring, tests, infrastructure, agent rules) need no site update. See [Release and site](docs/agents/contracts/release-site.md#ход-разработки-на-сайте--обязательная-запись-2026-11-21-указание-пользователя).
-- Current release: 3.2.0 released; next 4.0.0. MAIN integrator owns release tags and publication.
+- Current release: 4.0.0 released; next 4.1.0. MAIN integrator owns release tags and publication.
 
 ## Contract routing
 
@@ -61,6 +63,9 @@ back into AGENTS.md: this file holds only rules that apply to every agent.
 | terrain, foliage, shoreline, erosion, ecology | [docs/agents/terraweave.md](docs/agents/terraweave.md) — TerraWeave terrain/foliage/ecology stages 53-65, cosmetic rocks |
 | animation, VIVID digital humans, View model lifetime, LOD retarget | [docs/agents/motionweave.md](docs/agents/motionweave.md) — MotionWeave / Universal View stages 117-161, VIVID digital humans, animation reporting rule |
 | climbing, legged locomotion | [docs/agents/surface-locomotion.md](docs/agents/surface-locomotion.md) — Procedural climbing, spider gaits and surface locomotion |
+| destruction, fracture, debris, breakables | [docs/agents/destruction.md](docs/agents/destruction.md) — SHATTER destruction owner: ownership, determinism, GPU twins, stage log |
+| XR headsets and phone AR: OpenXR/WebXR input, XR rig, grab, teleport, in-world UI, ARKit/ARCore | [docs/agents/xr.md](docs/agents/xr.md) — XR and AR owner rules, GPU-twin exemptions, stage log (roadmap xr-ar) |
+| volumetric liquids, particle fluids, lava, mud | [docs/agents/liqua.md](docs/agents/liqua.md) — LIQUA particle liquids: ownership, solver and GPU twin contract, stages |
 
 
 ## World Processes skill routing

@@ -183,6 +183,24 @@ public:
     using CommandSink = std::function<uint32_t(Command&&)>;
     void setCommandSink(CommandSink sink) { sink_ = std::move(sink); }
     bool hasCommandSink() const { return bool(sink_); }
+    // Lockstep LivePatch (docs/livepatch.md Stage 50): the session lets live edits through its command sink while the
+    // whole match is paused for MARKUP at one stop tick; the server relays them so every client applies them there.
+    // setNetworkLiveEdits: the session runs agreed live commands (relayed or in the confirmed input).
+    // setLiveEditHold: this client holds the match pause at the stop tick and may author live edits now.
+    void setNetworkLiveEdits(bool on) { networkLiveEdits_ = on; }
+    bool networkLiveEdits() const { return networkLiveEdits_; }
+    void setLiveEditHold(bool on) { liveEditHold_ = on; }
+    // Live edits may be authored here: no network sink, or this client holds the agreed match pause.
+    bool liveEditsAllowed() const { return !sink_ || (networkLiveEdits_ && liveEditHold_); }
+    // Agreed live commands run here: no network sink, or a session that agrees on them.
+    bool agreedLiveEdits() const { return !sink_ || networkLiveEdits_; }
+    // Another client's live edits of this tick, relayed by the server: player-0 live commands (kLiveEditCommand,
+    // edits and live data chunks) applied NOW at the tick boundary exactly as the step would run them at the start of
+    // the tick, and recorded. When the tick is stepped later, the same commands in the confirmed input are not run
+    // again. Refused (nothing applied) unless agreedLiveEdits(), at an empty boundary, for non-live commands.
+    LiveEditResult applyAgreedLiveCommands(const std::vector<Command>& cmds);
+    // Player-0 live commands recorded at the current tick (applied at this boundary, not yet stepped).
+    std::vector<Command> boundaryLiveCommands() const;
     // Queue a command exactly as given (tick and seq kept), bypassing the sink.
     void inject(Command cmd);
 
@@ -212,6 +230,8 @@ public:
     // unchanged) before setup, with a network command sink, when a player-0 command is already pending for
     // the current tick, for malformed edits, unregistered fields, stale entities or a refusing owner.
     LiveEditResult applyLiveEdit(const LiveEdit& edit, Entity* spawned = nullptr);
+    // Reason of the last refused persistent component edit (Stage 41), for MARKUP/agent messages.
+    const std::string& liveEditWhy() const { return liveEditWhy_; }
     // LivePatch live data reload (LiveData.h, docs/livepatch.md Stage 33). Owners register during setup; a reload
     // folds the payload into the owner's state, installs it NOW (same boundary rules as applyLiveEdit, plus
     // recordCommands, since the command log is what save states and replays re-apply) and records the payload
@@ -265,6 +285,11 @@ public:
     // tick). Compares a data/Lua preview with a rebuilt C++ build from the same snapshot (the preview's reload is a
     // live data mark the rebuilt build never has).
     uint64_t stateChecksum();
+    // Desync diagnosis (engine/net/lockstep): the same pass as checksum(), split into named sections (header parts,
+    // module systems / pools, persistent ECS entries; detail 2 adds one section per entity where the module marks
+    // them). Comparing two machines' lists names the parts of the state that diverged.
+    // captureValues: also every hashed primitive per section, with component labels (time-travel debugger).
+    HashSections checksumSections(int detail = 1, bool captureValues = false);
 
     // Rollback support. loadState() also drops executed commands recorded after the snapshot.
     void saveState(SimSnapshot& out);
@@ -337,6 +362,7 @@ public:
 private:
     bool deserializeArchive(Archive& archive, uint32_t version, std::string* err);
     Hasher checksumHeader(bool liveDataMarks = true) const;
+    void hashHeader(Hasher& h, bool liveDataMarks) const;
     struct System { std::string name; SystemFn fn; };
 
     SimConfig cfg_;
@@ -357,6 +383,7 @@ private:
     std::vector<LiveEditField> liveEditFields_;
     LiveEditSpawn liveEditSpawn_;
     LiveEditRemove liveEditRemove_;
+    std::string liveEditWhy_;
     LiveEditResult checkLiveEdit(const LiveEdit& edit) const;
     bool runLiveEdit(const Command& cmd, Entity* spawned);
     struct LiveDataSlot { std::shared_ptr<const std::string> base, current; uint64_t hash = 0; };
@@ -384,6 +411,7 @@ private:
     std::vector<PlayerInfo> players_;
     std::map<uint8_t, uint32_t> seqByPlayer_;
     CommandSink sink_;
+    bool networkLiveEdits_ = false, liveEditHold_ = false;
 };
 
 } // namespace aiverse

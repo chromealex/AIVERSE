@@ -11,6 +11,7 @@
 #include "engine/atlas/AtlasFormat.h"
 #include "tools/atlas/AtlasBuild.h"
 #include "engine/render/Animation.h"
+#include "engine/render/PrismaData.h"
 #include "engine/fx/ParticleSystem.h"
 #include "engine/fx/FxModelMesh.h"
 #include "engine/game/ScriptInternal.h"
@@ -1521,6 +1522,63 @@ TEST(lighting_quality_governor_no_gain_and_recovery_hysteresis) {
     weak.reset(2,2,1);
     run(weak,180,constant(68));
     CHECK(weak.netStepsDown()==3); // preserve the absolute FPS ladder
+
+    // A 90 Hz phone whose frames are quantized to two vsync intervals: 45 % at 22.2 ms, the rest at 33.3 ms. Each 2 s
+    // window's mean and slow share move at random (with a 16.5 ms best frame about half the windows are not "slow"),
+    // and the ladder gains nothing. The steps come back within 200 s and stay back; a lone bad window changes nothing.
+    // floorGain: frame times x (1 - gain) at the floor tiers; a raw LCG gives the same frames on every standard library.
+    auto quantized=[](unsigned seed, double fastMs, double slowMs, double floorGain=0) {
+        return [state=seed, fastMs, slowMs, floorGain](const QualityGovernor& g) mutable {
+            state=state*1664525u+1013904223u;
+            const double ms=(state>>8)%100<45 ? fastMs : slowMs;
+            return g.netStepsDown()==3 ? ms*(1-floorGain) : ms;
+        };
+    };
+    for (double best : {12.0, 16.5})
+        for (unsigned seed=1; seed<=4; ++seed) {
+            QualityGovernor noisy;
+            noisy.reset(2,2,1);
+            run(noisy,3,constant(best));
+            run(noisy,200,quantized(seed,22.2,33.3));
+            CHECK(noisy.stepsDown()==3 && noisy.stepsUp()==3 && noisy.netStepsDown()==0);
+            run(noisy,1.5,constant(45));
+            run(noisy,200,quantized(seed+10,22.2,33.3));
+            CHECK(noisy.stepsDown()==3 && noisy.netStepsDown()==0); // held: noise and one bad window are no change
+            // the same phone under the minimum after the restore (mean ~39 ms): steps down again within 8 s (+ a frame)
+            run(noisy,9,quantized(seed,33.3,44.4));
+            CHECK(noisy.stepsDown()==4);
+        }
+    // a real gain at the floor (20 % faster) keeps the steps on the same noisy phone
+    QualityGovernor gain;
+    gain.reset(2,2,1);
+    run(gain,3,constant(16.5));
+    run(gain,300,quantized(7,22.2,33.3,0.2));
+    CHECK(gain.stepsDown()==3 && gain.netStepsDown()==3);
+    // and a 15 % gain after an abrupt load onset, where the slow run's first window is half light frames
+    for (double warm : {4.9, 6.9}) {
+        QualityGovernor onset;
+        onset.reset(2,2,1);
+        run(onset,warm,constant(12));
+        run(onset,200,[](const QualityGovernor& g) { return g.netStepsDown()==3 ? 27*0.85 : 27.0; });
+        CHECK(onset.stepsDown()==3 && onset.netStepsDown()==3);
+    }
+    // a sustained workload change (18 % lighter, minimum still met) ends the hold after three windows
+    QualityGovernor lighter;
+    lighter.reset(2,2,1);
+    run(lighter,3,constant(12));
+    run(lighter,160,constant(27));
+    CHECK(lighter.stepsDown()==3 && lighter.netStepsDown()==0);
+    run(lighter,4.5,constant(22));
+    CHECK(lighter.stepsDown()==3);
+    run(lighter,4,constant(22));
+    CHECK(lighter.stepsDown()==4);
+    // no configured minimum: no no-gain restore, the relative ladder stays down
+    QualityGovernor noMin;
+    noMin.setMinFps(0.0f);
+    noMin.reset(2,2,1);
+    run(noMin,3,constant(12));
+    run(noMin,200,constant(27));
+    CHECK(noMin.stepsDown()==3 && noMin.netStepsDown()==3);
 }
 
 // #312: an absolute slow-frame bound (minimum 30 fps by default: a device slow from its first frame) and the
@@ -1673,6 +1731,24 @@ TEST(lighting_quality_governor_resolution) {
 
 // The same frame-time governor manages VSM page work only when an actual
 // certified VSM host opts in. No default activation or separate timing controller.
+TEST(prisma_sun_shafts_offscreen_fade) {
+    // #477: on screen and near it full strength; far outside the frustum to the side it fades out; behind the camera
+    // near the view axis (top-down cameras, sun above and behind) it stays; continuous through 90 degrees (w -> 0).
+    CHECK(shaftsOffscreenFade(0.2f, -0.5f, 1.0f) == 1.0f);
+    CHECK(shaftsOffscreenFade(1.3f, 0.0f, 1.0f) == 1.0f);
+    CHECK(shaftsOffscreenFade(0.0f, 0.0f, 0.0f) == 1.0f);
+    const float mid = shaftsOffscreenFade(3.4f, 0.4f, 1.0f);
+    CHECK(mid > 0.05f && mid < 0.35f);
+    CHECK(shaftsOffscreenFade(5.2f, 0.0f, 1.0f) == 0.0f);
+    CHECK(shaftsOffscreenFade(0.4f, 0.3f, -0.9f) == 1.0f);
+    CHECK(shaftsOffscreenFade(1.0f, 0.0f, 1e-4f) == 0.0f && shaftsOffscreenFade(1.0f, 0.0f, -1e-4f) == 0.0f);
+    float last = 1.0f;
+    for (int i = 0; i <= 40; ++i) {   // monotone as the sun moves outward
+        const float v = shaftsOffscreenFade(1.0f + 0.15f * float(i), 0.0f, 1.0f);
+        CHECK(v <= last); last = v;
+    }
+}
+
 TEST(lighting_quality_governor_sun_vsm_budget) {
     using render::QualityGovernor;
     auto next = [](QualityGovernor& g,double ms,double limit) {
