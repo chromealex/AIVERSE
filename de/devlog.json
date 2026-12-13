@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T23:34:07+00:00",
+ "generated": "2026-12-13T00:28:30+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -125,6 +125,36 @@
   }
  ],
  "entries": [
+  {
+   "id": "2026-12-13-voce-speech",
+   "date": "2026-12-13",
+   "system": "audio",
+   "title": "VOCE: characters speak with the engine's own voice, lips and subtitles follow the words",
+   "summary": "The engine now has its own speech synthesis in Russian and English, with no network and no recorded lines. A character speaks a dialogue line or a neural network reply, its mouth follows the sounds, and subtitles highlight the word being spoken.",
+   "body": [
+    "Text becomes speech sounds with stress, numbers read as words and question and exclamation intonation, then audio. Voices are set in audio.json: male, female, child, elder, robot, giant, whisper, and with the vary key each character gets its own shade of the same voice. Lines play in 3D on the voice bus and duck the music.",
+    "Each speaking character says one line at a time and the next ones wait in a queue; an important line goes first or interrupts. Lua: sound.say with a speaker field, sound.speaker for lips, sound.captions for subtitles. The VIVID face blends six mouth shapes smoothly, with no snapping between sounds.",
+    "Speech rendering has a GPU twin for Vulkan, GLES and Metal from one shader; it matches the CPU to 5e-6."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: 58 synthesis checks (stress, intonation, spectra, determinism), 43 audio engine checks (speaker queues, captions, 3D), 7 Lua checks, a VIVID mouth-blend check; GPU twin on lavapipe: error 5.3e-6, PSNR 129 dB. In renderbench a VIVID bust receives mouth shapes from a line (checked with debug output).",
+   "limits": "The formant voice is clear but sounds synthetic: natural voices from external and neural models come later (4.2.0). The procedural VIVID reference bust barely opens its jaw; expressive lips show on imported faces with ARKit channels, not yet captured. The UI screen reader, Studio and MCP are ahead. Mac, Android and web not checked.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-voce-speech/line-spectrogram-visemes.png",
+     "caption": "One VOCE line: audio with words, spectrogram and the mouth shapes the face receives.",
+     "w": 1400,
+     "h": 770
+    }
+   ],
+   "links": [
+    {
+     "title": "Синтез речи VOCE",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/speech.md"
+    }
+   ]
+  },
   {
    "id": "2026-12-12-vfx-editor-gpu-twin-markup",
    "date": "2026-12-12",
@@ -640,6 +670,48 @@
    ]
   },
   {
+   "id": "2026-12-12-modeling-texture-bake",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "Modeling: baking normals, AO and wear",
+   "summary": "Detail from a detailed model now moves onto a simple one: grooves, bolts and dents bake into a normal map, corner shading into AO, and curvature paints worn edges, dirt in cavities and chips. The result goes straight into the model's material, its LODs and GLB export.",
+   "body": [
+    "A simple visible model node gets a bake key that names a detailed source node, for example a volume CSG part with grooves and bolts. For every texel of the unwrap a ray goes from a point above the surface to the source; the hit gives a tangent-space normal, hemisphere occlusion and curvature. Without a source the node bakes occlusion, curvature and wear from itself.",
+    "Wear comes from a preset (painted metal, old metal, dusty stone) or custom layers: paint rubs off convex edges, dirt gathers in cavities and heavily occluded spots, chips follow noise along edges. The output is a colour map and a glTF ORM map with occlusion, roughness and metalness in one texture.",
+    "With the lods key every level of the LOD chain is baked too, so a simplified level keeps the detail in its normal map. Tracing and wear run on the GPU the same way as on the CPU (Vulkan, GLES and Metal from one shader body). The MCP operation modeling_texture_bake returns map thumbnails, and Studio has a Texture baking panel."
+   ],
+   "status": "done",
+   "verified": "Linux: 848 bake checks (sphere normals against analytic ones, cup occlusion and curvature, wear, a document with LODs, GLB export, determinism) and 21 modeling tests; the GPU twins on lavapipe and llvmpipe show zero error on 24,000 texels. Mac: modeling tests and the Metal bake twin pass. Frames are real engine Vulkan renders from the model viewer.",
+   "limits": "Studio bakes on all CPU cores; the GPU path is available to a host with a device. No baking of source colour or height into separate maps, no hand-made cage, only a ray distance. Not run on phones or the web.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-modeling-texture-bake/low-baked-detail.png",
+     "caption": "Left: the plain low-poly crate; middle: the same crate with baked normals, AO and wear; right: the detailed source.",
+     "w": 1280,
+     "h": 720
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-modeling-texture-bake/baked-close.png",
+     "caption": "Close up: grooves, bolts and worn edges on a simple bevelled box.",
+     "w": 1280,
+     "h": 720
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-modeling-texture-bake/maps.png",
+     "caption": "Baked maps: normals, ORM and colour with wear.",
+     "w": 1536,
+     "h": 384
+    }
+   ],
+   "links": [
+    {
+     "title": "Моделирование",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling.md"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-modeling-packages",
    "date": "2026-12-12",
    "system": "studio",
@@ -811,6 +883,44 @@
    ]
   },
   {
+   "id": "2026-12-12-markup-multiplayer-edits",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "MARKUP in a network match: edits reach every player",
+   "summary": "The player who paused a network match with MARKUP can now change the game: an accepted edit reaches every client at the stop tick and applies identically everywhere.",
+   "body": [
+    "An accepted edit is recorded as commands at the stop tick. The client sends them to the server, which checks they come from the player holding the pause, keeps them as the first input of that tick and relays them. Every client applies them at the stop tick, so checksums stay equal and the replay and the server's check see the same commands. Resume waits for the server's acknowledgement; after a dropped link the client sends the edit again. Everything that goes through the simulation changes: objects, their fields and components, spawning and removal. Presentation (materials, PRISMA, UI) changes only for the player who edits."
+   ],
+   "status": "done",
+   "verified": "Linux: a network test (no edit without the pause or from the other player; both links drop while sending, the edit arrives after the reconnect, Resume waits for the acknowledgement, the match ends without desync, the server replay agrees). A live run of the server and two clients with the agent through the bridge: the agent added five mushrooms for Anna on the pause, Boris's count showed 25 at once, after Resume the match ran without desync.",
+   "limits": "C++ reload (code:) and new types (types) stay closed in a network match. Mac, phones and web were not checked.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-multiplayer-edits/applied-while-paused.jpg",
+     "caption": "Left: Anna accepted the edit in MARKUP; right: Boris, still paused, already sees Anna at 25",
+     "w": 1400,
+     "h": 420
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-multiplayer-edits/after-resume.jpg",
+     "caption": "After Resume the new mushrooms move on both screens",
+     "w": 1400,
+     "h": 420
+    }
+   ],
+   "links": [
+    {
+     "title": "MARKUP",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/markup.md"
+    },
+    {
+     "title": "Lockstep",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/lockstep.md"
+    }
+   ]
+  },
+  {
    "id": "2026-12-12-markup-lua-to-cpp",
    "date": "2026-12-12",
    "system": "studio",
@@ -839,6 +949,44 @@
     {
      "title": "Native modules",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/native-modules.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-12-markup-in-release",
+   "date": "2026-12-12",
+   "system": "studio",
+   "title": "MARKUP in a Release build for testers",
+   "summary": "The Studio Build window has a MARKUP in Release build checkbox with a red sign: the Release build gets MARKUP, LivePatch and the Agent Bridge client, so a tester marks a problem on the real build and sends it to the agent.",
+   "body": [
+    "Turn it on with the Studio checkbox, game.json markup.release, aiversebuild --markup-release or MCP build_start. The risks are listed under the checkbox: anyone who runs such a build can change the game live, and the build trusts the bridge certificate. Never publish it. It is refused together with the protected build everywhere: Studio does not let you turn one on while the other is on, and the build tool, MCP and CMake stop with an error. Debug builds are unchanged."
+   ],
+   "status": "done",
+   "verified": "Linux: a Release game build with MARKUP and the bridge built and run: pause, mark, Send to Agent, the agent's edit (5 mushrooms), preview and Accept passed; CMake stops when combined with protection; Studio card tests and type check.",
+   "limits": "Copying the image to the clipboard on Android stays Debug-only. Mac, phones and web were not checked.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-in-release/studio-card.jpg",
+     "caption": "The MARKUP in Release card in the Studio Build window: the red sign and the risks under the checkbox",
+     "w": 1248,
+     "h": 584
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-12-markup-in-release/release-build-accepted.jpg",
+     "caption": "A Release build: MARKUP on pause, the agent proposed an edit through the bridge, accepted",
+     "w": 640,
+     "h": 420
+    }
+   ],
+   "links": [
+    {
+     "title": "MARKUP",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/markup.md"
+    },
+    {
+     "title": "Protected build",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/protected-build.md"
     }
    ]
   },
