@@ -63,3 +63,17 @@ compute runner parity.
   float-mode syntax check of LiquaNereid.h + LiquaRender.h passed. liqua_render_metal / Android NOT RUN.
 - Not done in F6: spray/foam emission into SpectraFX, occlusion by scene depth, Renderer3D hook (moved to F7).
 - Next: F7 Studio panel, MCP ops, skill aiverse-liqua, examples (vessel, fountain, lava, mud), web demo.
+
+## F7a: scene data, GameCore, MCP, Studio panel, skill (stage commit 7b4aaee5)
+- engine/fluid/LiquaData.h, engine/game/GameCore.{h,cpp} (setupLiquids), apps/editor/core/LiquaOps.cpp (+ Workspace
+  registration, CMake), apps/studio-native/StudioTools.h, apps/studio-web/src (nestedDock, toolPanels, windowGroups,
+  workspaces, StudioPanelRenderer), skills/world/aiverse-liqua/SKILL.md, tools/skills/catalog.py + skills/catalog.json,
+  docs/liqua.md, tools/mcp/audit_registry.py; LiquaRender composite depth; tests liqua_data_test.cpp,
+  liqua_gamecore_test.cpp, tests/liqua_mcp.py, render fixture occlusion case.
+- Tests (Linux x86_64 GCC Release): liqua_data PASS; liqua_gamecore PASS (mushrooms template, 672 -> 737 particles,
+  20 ticks identical after load); liqua_mcp PASS against built aiversemcp (preview hash equal after save/reload);
+  liqua_render_vulkan + liqua_render_gles PASS incl. occlusion (0 px leaked); audit_registry.py PASS
+  (tools/list == mcp_registry); skills audit --strict 0 errors; catalog check OK; studio-web typecheck OK,
+  test:dock 80/80, test:shell 68/68; tools/studio/test_scene_tools.py has 1 failure that also fails without these
+  changes (capture lifecycle string). Native Studio visual check NOT RUN (no Mac/desktop here). Metal NOT RUN.
+- Next: F7b examples (vessel, fountain, lava, mud) as demo project + web build, Studio frames; then F8.
