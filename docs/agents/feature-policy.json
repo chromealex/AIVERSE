@@ -12,6 +12,8 @@
     "liqua-fluids": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-volumetric-liquids"}, "api_paths": ["engine/fluid/Liqua.h", "engine/fluid/LiquaEcs.h", "engine/fluid/GpuLiqua.h"]},
     "studio-graphite": {"requires": [], "roadmap": {"system": "studio", "id": "studio-graphite"}, "api_paths": []},
     "quality-governor-noisy-no-gain": {"requires": ["quality-governor-absolute-materials"], "roadmap": {"system": "render", "id": "quality-governor-noisy-no-gain"}, "api_paths": []},
+    "spatial-tree-loose-region-overflow": {"requires": [], "roadmap": {"system": "ecs", "id": "spatial-tree-loose-region-overflow"}, "api_paths": []},
+    "rules-module-block-not-object": {"requires": [], "roadmap": {"system": "gameplay", "id": "rules-module-block-not-object"}, "api_paths": []},
     "project-history-utf8-label": {"requires": [], "roadmap": {"system": "studio", "id": "project-history-utf8-label"}, "api_paths": []},
     "vivid-layers-facade": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-layers-facade"}, "api_paths": ["apps/studio-web/src/humanCreatorApi.ts", "apps/studio-native/StudioHumanCreator.h"]},
     "human-creator-plugin": {"requires": ["vivid-layers-facade", "studio-plugin-extensions"], "roadmap": {"system": "vivid", "id": "human-creator-plugin"}, "api_paths": ["apps/studio-web/src/pluginHost.ts"]},
@@ -27,6 +29,7 @@
     "game-localization": {"requires": [], "roadmap": {"system": "ui", "id": "game-localization"}, "api_paths": ["engine/i18n/Translation.h", "engine/i18n/ProjectLocalization.h", "engine/i18n/TextDirection.h", "engine/i18n/FontSet.h", "engine/ui/UiLanguage.h"]},
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "pack-bcrypt-link"}, "api_paths": []},
+    "liqua-heatpass-unused-pi": {"requires": [], "roadmap": {"system": "physics", "id": "liqua-heatpass-unused-pi"}, "api_paths": []},
     "protected-build": {
       "requires": [],
       "roadmap": {
@@ -2843,6 +2846,7 @@
       },
       "api_paths": []
     },
+    "rules-edit-load-error": {"requires": [], "roadmap": {"system": "studio", "id": "rules-edit-load-error"}, "api_paths": []},
     "engine-release-400": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-400"}, "api_paths": []},
     "web-shader-warmup-settings-test": {
       "requires": [],
