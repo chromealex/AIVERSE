@@ -24,68 +24,81 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
+      "status": "pass",
+      "note": "Captured dividers and typed reference assignment. Loaded models provide the local frame before the proxy drawing skip.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css",
         "docs/handoff/studio-html5/graphite-workspace.md",
         "apps/studio-web/src/dockPlacement.ts",
-        "apps/studio-web/src/components/useDockDrag.tsx"
+        "apps/studio-web/src/components/useDockDrag.tsx",
+        "apps/studio-web/src/ui/useSplitter.ts",
+        "apps/studio-web/src/ui/useReferenceDrag.ts",
+        "apps/studio-native/StudioScene.cpp"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Presentation only. Reuses dock state, asset catalog, InputFlow and existing graph projections. No engine compute or simulation change.",
+      "note": "Studio uses existing document, asset, material, InputFlow and camera owners. No new simulation or bulk computation.",
       "evidence": [
         "apps/studio-web/src/components/AssetShelf.ts",
-        "apps/studio-web/src/graphs/graphGeometry.ts"
+        "apps/studio-web/src/graphs/graphGeometry.ts",
+        "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
+      "status": "pass",
+      "note": "Existing Studio inspection and property edits now support per-object overrides. Resolved drop placement calls StudioHost::placeAsset.",
       "evidence": [
         "apps/studio-native/StudioPanelInputHost.h",
-        "apps/studio-native/tests/StudioPanelInputTests.cpp"
+        "apps/studio-native/tests/StudioPanelInputTests.cpp",
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "apps/studio-native/StudioHost.cpp",
+        "apps/studio-native/StudioSession.cpp"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "Shared widget transport, placement and descriptor-based property rows documented.",
+      "note": "Documented the shared absolute-position widget transport and reference editing.",
       "evidence": [
         "skills/ui/aiverse-input/SKILL.md",
-        "skills/editor/studio-ui/SKILL.md"
+        "skills/editor/studio-ui/SKILL.md",
+        "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
-      "evidence": []
+      "note": "Standalone registry audit passed. End-to-end MCP parity for renderer assignment has not been verified.",
+      "evidence": [
+        "docs/handoff/studio-html5/graphite-workspace.md"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
+      "status": "pass",
+      "note": "Verified rapid splitter travel, resource drops, folder review and both transform spaces in the Mac desktop host.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
+      "status": "pass",
+      "note": "Verified model and material picker, invalid paste rejection, reference drag and wildcard material fallback.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md",
         "apps/studio-web/src/propertyLogic.ts",
-        "apps/studio-web/src/components/PropertyVector.tsx"
+        "apps/studio-web/src/components/PropertyVector.tsx",
+        "apps/studio-web/src/components/AssetReferencePicker.tsx",
+        "apps/studio-web/src/referenceLogic.ts"
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
+      "status": "pass",
+      "note": "Saved and reopened a disposable map with two objects and verified the model and material. Undo restored the prior named slot.",
       "evidence": [
-        "apps/studio-web/src/components/AssetShelf.ts"
+        "apps/studio-web/src/components/AssetShelf.ts",
+        "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "graphs": {
@@ -126,8 +139,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
+      "status": "pass",
+      "note": "479 web, 77 Python and 13 focused native checks passed on the feature commit.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -135,7 +148,10 @@
         "docs/handoff/studio-html5/graphite-workspace.md",
         "apps/studio-web/tests/nested-dock.mjs",
         "apps/studio-web/tests/propertyLogic.test.mjs",
-        "apps/studio-web/tests/markupPanelInput.test.mjs"
+        "apps/studio-web/tests/markupPanelInput.test.mjs",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "tools/studio/test_scene_tools.py",
+        "tools/studio/test_reference_pin_zoom.py"
       ]
     },
     "handoff": {
@@ -183,5 +199,7 @@
       "studio.viewportInput"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-graphite-fields-1213.json"
+  ]
 }

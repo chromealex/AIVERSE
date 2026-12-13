@@ -252,3 +252,50 @@ Changed files
 - `docs/studio-design-system.md`
 - `skills/editor/studio-ui/SKILL.md`
 - `skills/ui/aiverse-input/SKILL.md`
+
+## 2026-12-13 · Fast resize, renderer references and local axes
+
+Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`.
+
+* Docked and floating layouts share the same divider. Preserve the grab offset, preview the ratio locally at display rate and persist the release. Folder width uses the same capture. A synthetic host stall with 500 moves kept press, final held position and release. Browser range and desktop loss paths have separate regression coverage.
+* The previous native OS drag trial left the material unchanged over the embedded scene. The panel host now resolves in-window reference drags. A model can still be placed through StudioHost::placeAsset. Folder drops still enter the move review. Mesh and material assignments use the existing setProperty owner. Inherited references create a per-entity override without writing rules. Type-owned procedural shapes need a mesh before accepting a material.
+* PASS macOS WebKit and Metal, 1440 × 900 on a disposable Triplanar copy. Dragged the left divider from 19% to 59%, the right from 74% to 35%, the bottom from 74% to 29%, and the folder divider from 170 to 511 px. All returned to their starting positions by dragging back. A rotated Y=45° model followed its local X from (10, 0, 10) to (11.4643, 0, 8.5357). World X then moved to (13.5345, 0, 8.5357). Rendering, hit testing and movement share the cached frame. Scale stays local.
+* PASS material chooser and paste, rejected invalid model path, valid catalog model paste, direct model and material drops across Metal, folder move review then Cancel, and model drop onto the ground creating a second entity. Saved and reopened the fixture with both references intact. The first object-to-slot trial exposed an empty named slot hiding the common material. Fixed precedence and verified a Hierarchy drop assigned copper to the second object's named slot. Edit menu Undo restored the default. Left the disposable review scene at Y=45° with Local active.
+* PASS production web build and portable Release desktop build. Updated two source contracts for typed references and reran the suites. Clean commit report docs/evidence/studio-graphite-fields-1213.json covers 479 web tests, 77 Python checks and 13 focused native tests. Existing chunk-size warning remains.
+* PASS standalone MCP registry audit for tools/list and mcp_registry. NOT RUN renderer mutation through MCP, cross-window resource transfer, hosted CI, Windows, Linux, large scenes or merged-tree Mac quick gate. Next check those workflows and release captures before integration.
+
+Changed files
+
+- `apps/studio-native/StudioHost.cpp`
+- `apps/studio-native/StudioScene.cpp`
+- `apps/studio-native/StudioSession.cpp`
+- `apps/studio-native/tests/StudioSessionTests.cpp`
+- `apps/studio-web/src/components/AssetReferencePicker.css`
+- `apps/studio-web/src/components/AssetReferencePicker.tsx`
+- `apps/studio-web/src/components/AssetsPanel.tsx`
+- `apps/studio-web/src/components/EntityReferencePicker.tsx`
+- `apps/studio-web/src/components/NestedDockWorkspace.css`
+- `apps/studio-web/src/components/NestedDockWorkspace.tsx`
+- `apps/studio-web/src/components/PropertyField.tsx`
+- `apps/studio-web/src/components/SceneToolbar.tsx`
+- `apps/studio-web/src/panels/HierarchyPanel.tsx`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `apps/studio-web/src/panels/MaterialsPanel.tsx`
+- `apps/studio-web/src/panels/inspectorActions.ts`
+- `apps/studio-web/src/propertyLogic.ts`
+- `apps/studio-web/src/referenceLogic.ts`
+- `apps/studio-web/src/types.ts`
+- `apps/studio-web/src/ui/panelInput.ts`
+- `apps/studio-web/src/ui/useReferenceDrag.ts`
+- `apps/studio-web/src/ui/useSplitter.ts`
+- `apps/studio-web/tests/assetTree.test.mjs`
+- `apps/studio-web/tests/markupPanelInput.test.mjs`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/enhanced-input.md`
+- `docs/features/studio-graphite.json`
+- `docs/studio-design-system.md`
+- `skills/editor/studio-ui/SKILL.md`
+- `skills/ui/aiverse-input/SKILL.md`
+- `tools/studio/test_reference_pin_zoom.py`
+- `tools/studio/test_scene_tools.py`

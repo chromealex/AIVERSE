@@ -1171,3 +1171,7 @@ crosses a focus change. Verify both Meta and Shift against a real nested catalog
 ## 2026-12-13 · Studio dock tabs
 
 Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`. The workspace dock-tabs owner forwards normalized widget samples through the existing per-view panel host. Preserve the pressed button when WebKit reports a zero mask, flush the final move before release and cancel pending replies on lost capture. Native desktop tab moves and layout undo verified on macOS. Web transport regression and studio_panel_input passed. Next check cancellation on the other desktop hosts. See [stage files and verification](handoff/studio-html5/graphite-workspace.md) and [test report](evidence/studio-graphite-dock-1213.json).
+
+## 2026-12-13 · Captured dividers and reference widgets
+
+Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`. Use `latestPosition` only for absolute-position gestures. The window transport keeps the first press and last held position across a slow native reply. Studio tracks folder and workspace splitters and uses a separate transfer owner per source panel. The macOS fixture verified captures across Metal, field assignment and ground placement. See the [complete stage](handoff/studio-html5/graphite-workspace.md) and [automated results](evidence/studio-graphite-fields-1213.json). Check Windows and Linux next.

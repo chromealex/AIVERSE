@@ -111,3 +111,16 @@ See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all ch
 ## 2026-12-13 · Divider capture, reference fields and object space
 
 Keep dock and folder splitters captured across rapid movement and commit the final location. Replace inherited read-only mesh and material values with validated per-object overrides through the existing Studio property owner. Retain the selected frame for loaded models before skipping proxy drawing. Check undo, invalid assignment, independent type defaults and local versus world movement.
+
+## 2026-12-13 · Fast resize, renderer references and local axes
+
+Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`.
+
+* Docked and floating layouts share the same divider. Preserve the grab offset, preview the ratio locally at display rate and persist the release. Folder width uses the same capture. A synthetic host stall with 500 moves kept press, final held position and release. Browser range and desktop loss paths have separate regression coverage.
+* The previous native OS drag trial left the material unchanged over the embedded scene. The panel host now resolves in-window reference drags. A model can still be placed through StudioHost::placeAsset. Folder drops still enter the move review. Mesh and material assignments use the existing setProperty owner. Inherited references create a per-entity override without writing rules. Type-owned procedural shapes need a mesh before accepting a material.
+* PASS macOS WebKit and Metal, 1440 × 900 on a disposable Triplanar copy. Dragged the left divider from 19% to 59%, the right from 74% to 35%, the bottom from 74% to 29%, and the folder divider from 170 to 511 px. All returned to their starting positions by dragging back. A rotated Y=45° model followed its local X from (10, 0, 10) to (11.4643, 0, 8.5357). World X then moved to (13.5345, 0, 8.5357). Rendering, hit testing and movement share the cached frame. Scale stays local.
+* PASS material chooser and paste, rejected invalid model path, valid catalog model paste, direct model and material drops across Metal, folder move review then Cancel, and model drop onto the ground creating a second entity. Saved and reopened the fixture with both references intact. The first object-to-slot trial exposed an empty named slot hiding the common material. Fixed precedence and verified a Hierarchy drop assigned copper to the second object's named slot. Edit menu Undo restored the default. Left the disposable review scene at Y=45° with Local active.
+* PASS production web build and portable Release desktop build. Updated two source contracts for typed references and reran the suites. Clean commit report docs/evidence/studio-graphite-fields-1213.json covers 479 web tests, 77 Python checks and 13 focused native tests. Existing chunk-size warning remains.
+* PASS standalone MCP registry audit for tools/list and mcp_registry. NOT RUN renderer mutation through MCP, cross-window resource transfer, hosted CI, Windows, Linux, large scenes or merged-tree Mac quick gate. Next check those workflows and release captures before integration.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
