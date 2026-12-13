@@ -18,6 +18,8 @@
     "docs/agent-handoffs/build-size-stage4.md",
     "docs/agents/contracts/build-testing.md",
     "docs/build-size.md",
+    "docs/devlog/entries/2026-12-13-build-size.json",
+    "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/overview.md",
     "engine/fx/FxDisplayShaders.h",
