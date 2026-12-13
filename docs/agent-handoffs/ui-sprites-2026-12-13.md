@@ -334,3 +334,10 @@ Commit `79b006a14225425799164990d5a2f458514adfe1` on
   Studio target also rebuilt after the second upstream window change.
 - Next run Mac quick on the exact combined tree. Record the test SHA and
   count in the squash message. CI and live deployment pending the main push.
+
+## Catalog correction scope • 2026-12-13
+
+The initial unfiltered Mac quick run at 3b86150e8fa767615804a266ba20de120a770516
+reported a missing catalog record for the explicit UI layout exemption.
+Register the bounded setup work with the existing compute table and verify
+the profiler and policy consumers before repeating the entire gate.

@@ -62,6 +62,7 @@
     "docs/handoff/studio-html5/ui-sprites-studio-controls.png",
     "docs/ru/ui-scripting.md",
     "docs/ui-scripting.md",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/ui/UiLayer.cpp",
     "engine/ui/UiPatch.cpp",
     "engine/ui/UiPatch.h",
@@ -208,20 +209,24 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Verified bounded quads and cached submission. Mac arm64 release CLI median of five cold processes under build load including disk export was 207 ms for the 17-part illustrated frame and 604 ms for 64 illustrated button states.",
+      "note": "Verified bounded quads and cached submission. Mac arm64 release CLI median of five cold processes under build load including disk export was 207 ms for the 17-part illustrated frame and 604 ms for 64 illustrated button states. Bounded UI layout exemption is catalogued as ui.patch_layout.",
       "evidence": [
         "docs/ui-scripting.md",
         "tests/ui_sprites.cpp",
-        "docs/agent-handoffs/ui-sprites-2026-12-13.md"
+        "docs/agent-handoffs/ui-sprites-2026-12-13.md",
+        "engine/compute/ComputeTwinCatalog.h",
+        "engine/ui/UiPatch.h"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Verified the authored UI on Mac Metal, x86_64 CLI/Studio, arm64 CLI and WebAssembly in desktop Chrome including a mobile viewport. Decoded Mac frame and patch differ by at most 1/255 per channel. No Windows, Linux or physical phone runtime claim.",
+      "note": "Verified the authored UI on Mac Metal, x86_64 CLI/Studio, arm64 CLI and WebAssembly in desktop Chrome including a mobile viewport. Decoded Mac frame and patch differ by at most 1/255 per channel. No Windows, Linux or physical phone runtime claim. Bounded UI layout exemption is catalogued as ui.patch_layout.",
       "evidence": [
         "tests/ui_sprites.cpp",
         "docs/handoff/studio-html5/ui-sprites-metal.png",
-        "docs/agent-handoffs/ui-sprites-2026-12-13.md"
+        "docs/agent-handoffs/ui-sprites-2026-12-13.md",
+        "engine/compute/ComputeTwinCatalog.h",
+        "engine/ui/UiPatch.h"
       ]
     },
     "dependencies": {
@@ -261,8 +266,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean synchronized Mac rerun passed for Metal, runtime resize, PNGs, MCP export, StudioSession, both CLI architectures, skill review, site, layers and catalog checks.",
+      "status": "not_run",
+      "note": "Repeat the Mac quick suite and catalog checks on the combined tree.",
       "evidence": [
         "docs/evidence/ui-sprites-web-mac-1213.json",
         "docs/evidence/ui-sprites-web-mac-1213.log.txt",
@@ -329,7 +334,5 @@
       "studio.op"
     ]
   },
-  "test_reports": [
-    "docs/evidence/ui-sprites-web-mac-1213.json"
-  ]
+  "test_reports": []
 }
