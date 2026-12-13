@@ -23,10 +23,10 @@ Branch `claude/project-thread-uwgpyk`. Stage 1 commit `f090bb74` (code, docs, fr
   `modeling_view` CPU render because `modeling_preview` needs the editor).
 
 ## Tests (real runs)
-- `docs/evidence/modeling-joints-s1-f090bb74.json`: ctest 32/32 PASS (modeling_*, model_inspector, surface_proxy,
+- `docs/evidence/modeling-joints-s1-merged-c19fbbc8.json`: ctest 32/32 PASS (modeling_*, model_inspector, surface_proxy,
   physics_runtime, physics_scene, compute_twin_catalog, numeric_mode*, compute_gpu_vulkan, compute_gpu_gles), Linux, built with
   `-DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_TESTS=ON`.
-- `docs/evidence/modeling-joints-s1-web-34d52801.json`: studio-web typecheck PASS.
+- `docs/evidence/modeling-joints-s1-web-a7c0992f.json`: studio-web typecheck PASS.
 - Not run: Mac quick gate, Metal twin, Mac Studio WebView, Windows.
 
 ## Gotchas

@@ -16,12 +16,10 @@
     "docs/devlog/media/2026-12-13-modeling-joints/chest.png",
     "docs/devlog/media/2026-12-13-modeling-joints/studio.png",
     "docs/devlog/systems.json",
-    "docs/evidence/modeling-joints-s1-f090bb74.json",
-    "docs/evidence/modeling-joints-s1-f090bb74.log.txt",
     "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json",
     "docs/evidence/modeling-joints-s1-merged-c19fbbc8.log.txt",
-    "docs/evidence/modeling-joints-s1-web-34d52801.json",
-    "docs/evidence/modeling-joints-s1-web-34d52801.log.txt",
+    "docs/evidence/modeling-joints-s1-web-a7c0992f.json",
+    "docs/evidence/modeling-joints-s1-web-a7c0992f.log.txt",
     "docs/features/modeling-joints.json",
     "docs/modeling.md",
     "docs/physics.md",
@@ -57,7 +55,7 @@
       "evidence": [
         "libraries/modeling/Joints.cpp",
         "engine/physics/JointJson.h",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "architecture": {
@@ -66,7 +64,7 @@
       "evidence": [
         "libraries/include/aiverselib/modeling/Joints.h",
         "engine/physics/JointJson.h",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "native_api": {
@@ -74,7 +72,7 @@
       "note": "Joints.h (parseJoints, jointMatrix, applyJoints, jointList, setJointValues, setJoint, jointClip, jointPhysics, jointSweep, jointCatalog), JointSweep.h, GpuJointSweep.h, physics::createJsonJoint, World::joints/jointValue.",
       "evidence": [
         "libraries/include/aiverselib/modeling/Joints.h",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "skill": {
@@ -82,7 +80,7 @@
       "note": "aiverse-modeling skill lists the joint key and the six joint ops.",
       "evidence": [
         "skills/visuals/aiverse-modeling/SKILL.md",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "mcp": {
@@ -91,7 +89,7 @@
       "evidence": [
         "apps/editor/core/ModelingOps.cpp",
         "apps/studio-native/StudioTools.h",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "studio": {
@@ -100,7 +98,7 @@
       "evidence": [
         "apps/studio-web/src/panels/ModelingJointsPanel.tsx",
         "docs/devlog/media/2026-12-13-modeling-joints/studio.png",
-        "docs/evidence/modeling-joints-s1-web-34d52801.json"
+        "docs/evidence/modeling-joints-s1-web-a7c0992f.json"
       ]
     },
     "inspector": {
@@ -108,7 +106,7 @@
       "note": "Joints live in the node JSON shown by the Modeling panel and modeling_get; modeling_joints lists them with world pivot/axis.",
       "evidence": [
         "apps/studio-web/src/panels/ModelingJointsPanel.tsx",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "persistence": {
@@ -116,7 +114,7 @@
       "note": "Joint data and values persist in the model document with revisions, undo and redo; values may bind document parameters.",
       "evidence": [
         "docs/modeling.md",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "graphs": {
@@ -141,7 +139,7 @@
       "note": "No new third-party dependencies (Box3D joint API already vendored).",
       "evidence": [
         "engine/physics/JointJson.h",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "headless": {
@@ -149,7 +147,7 @@
       "note": "Library and MCP ops run headless (tests, aiverse_modeling CLI).",
       "evidence": [
         "tests/modeling/joints.cpp",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "examples": {
@@ -157,15 +155,15 @@
       "note": "examples/modeling/scripts/chest.lua: lid hinge on a parameter, drawer slider in a pocket with a physics spring, swinging handles, Open clip; built by modeling_examples without describe warnings.",
       "evidence": [
         "examples/modeling/scripts/chest.lua",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "tests": {
       "status": "pass",
       "note": "Linux ctest 32/32 PASS at f090bb74: modeling_joints 63 checks (incl. Box3D World: lid falls shut onto its limit, drawer settles at spring target), modeling_authoring MCP, physics_runtime (world-axis hinge to limit, tilted slider, motor speed, weld, values after restore), physics_scene, modeling examples, compute_twin_catalog, numeric_mode, compute_gpu_vulkan/gles (joint sweep distance error 1.2e-7, flags equal); Studio web typecheck. Repeated on the tree merged with main (c19fbbc8): 32/32 PASS.",
       "evidence": [
-        "docs/evidence/modeling-joints-s1-f090bb74.json",
-        "docs/evidence/modeling-joints-s1-web-34d52801.json",
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json",
+        "docs/evidence/modeling-joints-s1-web-a7c0992f.json",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
@@ -174,7 +172,7 @@
       "note": "docs/agent-handoffs/modeling-joints.md",
       "evidence": [
         "docs/agent-handoffs/modeling-joints.md",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "documentation": {
@@ -184,7 +182,7 @@
         "docs/modeling.md",
         "docs/physics.md",
         "docs/compute-gpu.md",
-        "docs/evidence/modeling-joints-s1-f090bb74.json"
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "publishing": {
@@ -215,8 +213,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/modeling-joints-s1-f090bb74.json",
-    "docs/evidence/modeling-joints-s1-web-34d52801.json",
-    "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
+    "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json",
+    "docs/evidence/modeling-joints-s1-web-a7c0992f.json"
   ]
 }
