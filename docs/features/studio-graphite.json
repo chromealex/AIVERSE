@@ -171,9 +171,13 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Port lookup indexed per node. Native drawing checked on a small scene. Large-project timing remains pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Measured graph geometry and traversal for 1,000 nodes plus three-folder selection over 10,000 files. Timing and heap observations in the handoff exclude rendering.",
+      "evidence": [
+        "apps/studio-web/tests/graphiteProfile.mjs",
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "docs/evidence/graphite-integration-web-esm-1213.json"
+      ]
     },
     "platforms": {
       "status": "pass",
@@ -203,8 +207,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Rerun all Studio checks on the combined tree.",
+      "status": "pass",
+      "note": "Combined web build passed, 492 web checks passed, five require a native collaboration host. 77 Python checks passed.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -277,5 +281,7 @@
       "studio.projectDirectory"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/graphite-integration-web-esm-1213.json"
+  ]
 }

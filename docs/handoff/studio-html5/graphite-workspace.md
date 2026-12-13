@@ -435,3 +435,19 @@ Changed files
 - `tools/studio/graphite_mcp.py`
 - `tools/studio/test_reference_pin_zoom.py`
 - `tools/studio/test_scene_tools.py`
+
+## 2026-12-13 · Browser import verification
+
+Branch `codex/graphite-main-1213` at `45ae5e5080c11717cffb6163b0d5dc74bf901b01`.
+
+Explicit module extensions and a JSON import attribute allow Node to load the same demo used by Vite. Production web build succeeded. PASS 15 mock tests, 492 of 497 web tests with five native collaboration checks skipped until the interop host builds. PASS all 77 Python Studio tests and site check on 236 entries. See docs/evidence/graphite-integration-web-esm-1213.json for commands and raw results.
+
+Performance smoke on the Mac during the parallel native build, Node with exposed GC. Five warmups and 50 measured iterations. Computing a 1,000-node graph with a moved node, its port index and a 999-link branch took 0.89 ms median and 1.55 ms p95. Filtering and sorting three selected folders from 10,000 files across 100 folders took 4.13 ms median and 16.88 ms p95. Peak sampled JS heap growth 6.67 and 7.98 MiB respectively. The graph computation fits inside a 16.7 ms frame in this measurement. Folder changes are discrete, not per-frame. The list operation can exceed one frame under load. Maps and arrays are rebuilt per query or changed graph. No GPU compute change. This measures the data model only, excluding WebKit layout, catalog I/O and GPU thumbnail latency.
+
+Next run the combined native server audit, the collaboration tests and Mac quick suite. The local macOS verification scope covers native Metal with the HTML5 interface. The hosted Studio-specific validation and desktop workflows were disabled. No changes were made to workflow settings. Windows and Linux remain unverified.
+
+Changed files
+
+- `apps/studio-web/src/mock.ts`
+- `apps/studio-web/src/mockCloudBuild.ts`
+- `docs/features/studio-graphite.json`
