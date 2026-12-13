@@ -41,7 +41,7 @@ def main():
                 {'type': 'oak', 'pos': [2, 2]}, {'type': 'rock', 'pos': [3, 3]}]}),
             'prefabs/oak.json': json.dumps({'title': 'Oak', 'view': {'model': 'content/packs/demo-scenes/oak.glb'}}),
             'oak.glb': b'glTF-oak',
-            'environments/dusk.json': json.dumps({'title': 'Dusk', 'preset': 'dusk', 'sunDir': [0.2, -0.3, 0.9]})})
+            'environments/dusk.json': json.dumps({'title': 'Dusk', 'title-ru': 'Вечер', 'preset': 'dusk', 'sunDir': [0.2, -0.3, 0.9]})})
         cat = tmp / 'catalog'
         index = {'schema': 2, 'packages': []}
         for m, z in ((cast, c1), (scenes, s1)):
@@ -118,7 +118,8 @@ def main():
         # environment: merged into a chosen map
         code, r, err = run('copy', 'demo-scenes/environments/dusk', '--project', str(project), '--map', 'maps/a.json')
         assert code == 0 and r['result']['keys'] == ['preset', 'sunDir'], (r, err)
-        assert json.loads((project / 'maps/a.json').read_text())['preset'] == 'dusk'
+        doc = json.loads((project / 'maps/a.json').read_text())
+        assert doc['preset'] == 'dusk' and not any(k.startswith('title') for k in doc), doc
         code, r, err = run('copy', 'demo-scenes/environments/dusk', '--project', str(project), '--map', '../x.json')
         assert code == 2
 

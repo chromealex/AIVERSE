@@ -205,7 +205,7 @@ def copy_item(project: Path, lock: dict, pack: str, kind: str, iid: str, name: s
             raise PackError(f'{target_map} not found')
         env = _read(src)
         doc = _read(mp)
-        keys = sorted(k for k in env if k not in ('title', 'description'))
+        keys = sorted(k for k in env if not _is_text_key(k))
         for k in keys:
             doc[k] = env[k]
         _write(mp, doc)
@@ -232,6 +232,11 @@ def copy_item(project: Path, lock: dict, pack: str, kind: str, iid: str, name: s
             'from': row['path']}
 
 
+def _is_text_key(k: str) -> bool:
+    """Pack item names (title, title-ru, description-de...) describe the item, they are not map or rules keys."""
+    return k.split('-', 1)[0] in ('title', 'description')
+
+
 def merge_prefabs(project: Path, lock: dict, pack: str, ids: list[str], rules_path: Path | None) -> list[str]:
     """Adds pack prefabs to the rules' "types"; an id the project already uses differently is refused."""
     if not ids:
@@ -246,7 +251,8 @@ def merge_prefabs(project: Path, lock: dict, pack: str, ids: list[str], rules_pa
     for iid in ids:
         row = _find(project, lock, pack, 'prefabs', iid)
         doc = _read(project / row['path'])
-        doc.pop('title', None)
+        for k in [k for k in doc if _is_text_key(k)]:
+            doc.pop(k)
         if iid in types:
             if types[iid] != doc:
                 raise PackError(f"rules already have a different type '{iid}'; rename it or remove it first")
