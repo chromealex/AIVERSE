@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diario de desarrollo: InputFlow | AIVERSE</title>
+<meta name="description" content="Cada etapa de InputFlow con capturas: qué se verificó y qué todavía no.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<link rel="alternate" hreflang="en" href="../devblog-inputflow.html">
+<link rel="alternate" hreflang="ru" href="../ru/devblog-inputflow.html">
+<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devblog-inputflow.html">
+<link rel="alternate" hreflang="ja" href="../ja/devblog-inputflow.html">
+<link rel="alternate" hreflang="ko" href="../ko/devblog-inputflow.html">
+<link rel="alternate" hreflang="es" href="../es/devblog-inputflow.html">
+<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devblog-inputflow.html">
+<link rel="alternate" hreflang="de" href="../de/devblog-inputflow.html">
+<link rel="alternate" hreflang="fr" href="../fr/devblog-inputflow.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=669c7edb5b">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menú principal">
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">Sistemas</a>
+<a href="./#genres" data-nav="genres">Géneros</a>
+<a href="roadmap.html" data-nav="roadmap">Hoja de ruta</a>
+<a href="releases.html" data-nav="releases">Versiones</a>
+<a href="catalog.html" data-nav="catalog">Catálogo</a>
+<a href="gallery.html" data-nav="gallery">Galería</a>
+<a href="devlog.html" data-nav="devlog" aria-current="page">Devlog</a>
+<a href="docs.html" data-nav="docs">Docs</a>
+</div>
+<details class="lang-menu"><summary aria-label="Idioma"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ES</span></summary><ul><li><a href="../devblog-inputflow.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devblog-inputflow.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/devblog-inputflow.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/devblog-inputflow.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devblog-inputflow.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/devblog-inputflow.html" hreflang="es" lang="es" aria-current="true">Español</a></li><li><a href="../pt-BR/devblog-inputflow.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devblog-inputflow.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devblog-inputflow.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero"><div><p class="crumbs"><a href="./#systems">Sistemas del motor</a> / <a href="system-inputflow.html">InputFlow</a> / Diario</p><h1>Diario de desarrollo: InputFlow</h1><p>Cada etapa de InputFlow con capturas: qué se verificó y qué todavía no.</p></div><div class="dl-stats"><div><strong>1</strong><span>etapas</span></div><div><strong class="blog-stat-date">13/12/2026</strong><span>última</span></div></div></section><ol class="blog-list"><li class="blog-post" id="2026-12-13-inputflow-xr-room" data-sys="inputflow"><time class="blog-date mono" datetime="2026-12-13">13/12/2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">Hecho</span></div><h2>An XR room in the browser: pick up a cube and aim a teleport</h2><p class="summary">The engine&#x27;s first XR demo. In a browser with WebXR, Enter VR starts a headset session. Without a headset the page replays a scripted controller.</p><div class="blog-media n3"><figure><a href="../media/docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg" data-cap="The right controller (blue) reaches for the middle cube."><img src="../media/docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg" alt="The right controller (blue) reaches for the middle cube." loading="lazy"></a><figcaption>The right controller (blue) reaches for the middle cube.</figcaption></figure><figure><a href="../media/docs/devlog/media/2026-12-13-inputflow-xr-room/lift.jpg" data-cap="The grip is closed and the cube is lifted above the table."><img src="../media/docs/devlog/media/2026-12-13-inputflow-xr-room/lift.jpg" alt="The grip is closed and the cube is lifted above the table." loading="lazy"></a><figcaption>The grip is closed and the cube is lifted above the table.</figcaption></figure><figure><a href="../media/docs/devlog/media/2026-12-13-inputflow-xr-room/teleport-aim.jpg" data-cap="The teleport arc and its landing mark to the right of the table."><img src="../media/docs/devlog/media/2026-12-13-inputflow-xr-room/teleport-aim.jpg" alt="The teleport arc and its landing mark to the right of the table." loading="lazy"></a><figcaption>The teleport arc and its landing mark to the right of the table.</figcaption></figure></div><p>The demo uses only shared engine parts: InputFlow XR bindings, the player rig, grab and throw, and an arc teleport. Each eye is drawn into its own texture and handed to the WebXR layer.</p><p>Without a headset the right controller reaches for the middle cube, closes its grip and lifts it. Then the stick tilts forward and the teleport arc appears with a landing mark on the floor.</p><dl class="facts-list"><div><dt>Verificado</dt><dd>Checked the replay without a headset in Chromium (WebGL 2): the cube stays held and the frames change. The WebXR host was checked against a mocked navigator.xr: session, two views, output to the layer, controller input.</dd></div><div><dt>Limitaciones</dt><dd>Not yet run on a real headset or a phone browser. The room has no physics, so a released cube stays where it was let go. In-world UI panels are not drawn yet.</dd></div></dl><div class=entry-links><a href="https://chromealex.github.io/AIVERSE/demos/xr-room/">Play Web</a><a href="https://github.com/chromealex/AIVERSE/blob/main/demos/xr-room/README.md">Source</a></div></article></li></ol><p class="blog-first mono">primera entrada: 13/12/2026</p><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="foot-cols">
+<div><span>Motor</span><a href="./#pillars">Funciones</a><a href="./#genres">Géneros</a><a href="./#templates">Plantillas</a><a href="catalog.html">Catálogo</a><a href="brand.html">Manual de marca</a></div>
+<div><span>Desarrolladores</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Hoja de ruta</a><a href="releases.html">Versiones</a></div>
+<div><span>Comunidad</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE, licencia MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="../demo-player.js?v=006c0bed54" defer></script></body>
+</html>

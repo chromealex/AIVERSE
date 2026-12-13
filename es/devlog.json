@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T00:28:30+00:00",
+ "generated": "2026-12-13T00:42:16+00:00",
  "lang": "es",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -152,6 +152,90 @@
     {
      "title": "Синтез речи VOCE",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/speech.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-inputflow-xr-room",
+   "date": "2026-12-13",
+   "status": "done",
+   "system": "inputflow",
+   "title": "An XR room in the browser: pick up a cube and aim a teleport",
+   "summary": "The engine's first XR demo. In a browser with WebXR, Enter VR starts a headset session. Without a headset the page replays a scripted controller.",
+   "body": [
+    "The demo uses only shared engine parts: InputFlow XR bindings, the player rig, grab and throw, and an arc teleport. Each eye is drawn into its own texture and handed to the WebXR layer.",
+    "Without a headset the right controller reaches for the middle cube, closes its grip and lifts it. Then the stick tilts forward and the teleport arc appears with a landing mark on the floor."
+   ],
+   "verified": "Checked the replay without a headset in Chromium (WebGL 2): the cube stays held and the frames change. The WebXR host was checked against a mocked navigator.xr: session, two views, output to the layer, controller input.",
+   "limits": "Not yet run on a real headset or a phone browser. The room has no physics, so a released cube stays where it was let go. In-world UI panels are not drawn yet.",
+   "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/xr-room/"
+    },
+    {
+     "title": "Source",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/xr-room/README.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg",
+     "caption": "The right controller (blue) reaches for the middle cube.",
+     "w": 1280,
+     "h": 721
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-room/lift.jpg",
+     "caption": "The grip is closed and the cube is lifted above the table.",
+     "w": 1280,
+     "h": 721
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-room/teleport-aim.jpg",
+     "caption": "The teleport arc and its landing mark to the right of the table.",
+     "w": 1280,
+     "h": 721
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-ecs-synapse-neural",
+   "date": "2026-12-13",
+   "system": "ecs",
+   "title": "SYNAPSE: on-device neural networks — bots, locomotion, upscale, a Studio window",
+   "summary": "The engine runs trained ONNX models on the CPU and through GPU twins: bot policies as an ECS component (in integers, bit for bit, in the deterministic mode), neural locomotion for Motion Director, image upscaling, MCP tools and a Neural Models window.",
+   "body": [
+    "The SYNAPSE runtime (engine/neural) reads ONNX without third-party libraries and runs about a hundred operators. Every kernel has a GPU twin from one shader for Vulkan, OpenGL ES and Metal. Float models are checked against the CPU within a tolerance (at most 4.8e-7 apart on lavapipe and llvmpipe). Integer QLinearMatMul and QLinearConv match bit for bit, onnxruntime included.",
+    "The NeuralPolicy component: the game writes an observation and reads an action, and the system runs all entities that share a model in one batch. The component is saved and is part of the checksum. Matches and replays can be recorded into a SYNDS1 dataset. tools/neural/train_policy.py trains a model on it and also exports a calibrated integer version for lockstep. In the test the trained policy reached 111 targets against the scripted teacher's 128, and checksums matched across runs and after loading a save.",
+    "The neural.locomotion provider builds a gait from speed and the root path. At a speed it never saw in training it is 0.027 rad from the authored gait. NeuralImageFilter upscales images of any size in tiles. The Neural Models window in Studio shows the game's models and datasets: inputs, outputs, operators, the execution plan and whether the deterministic mode accepts the model. A model can be run and timed there. The same is available through the neural_* MCP tools and the aiverse-neural skill."
+   ],
+   "status": "in-progress",
+   "verified": "Linux x64: neural_tests (CPU vs onnxruntime), compute_gpu_vulkan and compute_gpu_gles (all twins, integer path bit for bit), neural_policy_test, neural_motion_test, neural_image_test, neural_mcp, MCP registry audit. Web Studio: tsc and 80 dock tests. The window frame comes from the web Studio shell backed by a real aiversemcp.",
+   "limits": "Metal, Android and web have not run yet. The upscaler beats bilinear only slightly so far: +0.6 dB on a grass frame outside the training set. There is no render-graph pass that keeps the frame on the GPU and no trained denoiser yet. GPU timing in the window needs a host with a compute device.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-ecs-synapse-neural/studio-neural-models.png",
+     "caption": "Neural Models window: an integer policy, its plan, a run, a benchmark and a recorded match dataset",
+     "w": 1120,
+     "h": 1800
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-ecs-synapse-neural/upscale-compare.png",
+     "caption": "x2 upscale of a frame outside the training set: input, bilinear, SYNAPSE, original",
+     "w": 1548,
+     "h": 1116
+    }
+   ],
+   "links": [
+    {
+     "title": "SYNAPSE: план и статус",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/neural.md"
+    },
+    {
+     "title": "Скилл aiverse-neural",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/ai/aiverse-neural/SKILL.md"
     }
    ]
   },

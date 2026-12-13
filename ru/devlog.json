@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T00:28:30+00:00",
+ "generated": "2026-12-13T00:42:16+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -152,6 +152,90 @@
     {
      "title": "Синтез речи VOCE",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/speech.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-inputflow-xr-room",
+   "date": "2026-12-13",
+   "status": "done",
+   "system": "inputflow",
+   "title": "XR-комната в браузере: взять кубик и прицелиться телепортом",
+   "summary": "Первое демо XR в движке. В браузере с WebXR кнопка «Войти в VR» запускает сессию на шлеме, без шлема страница проигрывает записанный контроллер.",
+   "body": [
+    "Демо собрано только из общих частей движка: XR-привязки InputFlow, риг игрока, захват и бросок, телепорт по дуге. Для каждого глаза кадр рисуется в свою текстуру и передаётся в слой WebXR.",
+    "Без шлема правый контроллер тянется к среднему кубику, сжимает хват и поднимает его. Потом стик наклоняется вперёд, и появляется дуга телепорта с меткой приземления на полу."
+   ],
+   "verified": "Проигрывание без шлема проверено в Chromium (WebGL 2): кубик удерживается, кадры меняются. Хост WebXR проверен с имитацией navigator.xr: сессия, два вида, вывод в слой, ввод контроллера.",
+   "limits": "На настоящем шлеме и в браузере телефона демо ещё не запускалось. В комнате нет физики: отпущенный кубик остаётся в воздухе. Панели интерфейса в мире пока не рисуются.",
+   "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/xr-room/"
+    },
+    {
+     "title": "Source",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/xr-room/README.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg",
+     "caption": "Правый контроллер (синий) тянется к среднему кубику.",
+     "w": 1280,
+     "h": 721
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-room/lift.jpg",
+     "caption": "Хват сжат, кубик поднят над столом.",
+     "w": 1280,
+     "h": 721
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-room/teleport-aim.jpg",
+     "caption": "Дуга телепорта и метка приземления справа от стола.",
+     "w": 1280,
+     "h": 721
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-ecs-synapse-neural",
+   "date": "2026-12-13",
+   "system": "ecs",
+   "title": "SYNAPSE: нейросети на устройстве — боты, локомоция, апскейл, окно в Studio",
+   "summary": "Движок запускает обученные ONNX-модели на CPU и через GPU-двойники: политики ботов как ECS-компонент (в детерминированном режиме в целых числах, бит в бит), нейролокомоция для Motion Director, апскейл картинок, MCP и окно Neural Models.",
+   "body": [
+    "Рантайм SYNAPSE (engine/neural) читает ONNX без сторонних библиотек и выполняет около ста операторов. У каждого ядра есть GPU-двойник из одного шейдера для Vulkan, OpenGL ES и Metal. Float-модели сверяются с CPU по допуску (на lavapipe и llvmpipe расхождение не больше 4,8e-7). Целочисленные QLinearMatMul и QLinearConv совпадают бит в бит, и с onnxruntime тоже.",
+    "Компонент NeuralPolicy: игра пишет наблюдение и читает действие, а система пакетно прогоняет все сущности с одной моделью. Компонент сохраняется и входит в контрольную сумму. Матчи и реплеи можно записывать в датасет SYNDS1. Скрипт tools/neural/train_policy.py обучает по нему модель и выпускает целочисленную версию с калибровкой для lockstep. В тесте обученная политика дошла до 111 целей против 128 у скриптового учителя, контрольные суммы совпали между прогонами и после загрузки сохранения.",
+    "Провайдер neural.locomotion строит походку по скорости и пути корня. На скорости, которой не было в обучении, он отличается от эталонной походки на 0,027 рад. NeuralImageFilter увеличивает картинки любого размера по тайлам. Окно Neural Models в Studio показывает модели и датасеты игры: входы, выходы, операторы, план выполнения, готовность к детерминированному режиму. Модель можно прогнать и замерить по времени. То же доступно через MCP neural_* и скилл aiverse-neural."
+   ],
+   "status": "in-progress",
+   "verified": "Linux x64: neural_tests (CPU против onnxruntime), compute_gpu_vulkan и compute_gpu_gles (все двойники, целочисленный путь бит в бит), neural_policy_test, neural_motion_test, neural_image_test, neural_mcp, аудит реестра MCP. Веб-Studio: tsc и 80 тестов дока. Кадр окна снят в веб-оболочке Studio на настоящем aiversemcp.",
+   "limits": "Metal, Android и веб ещё не запускались. Апскейл пока выигрывает у билинейного немного: на кадре с травой, которого не было в обучении, +0,6 дБ. Нет прохода в рендер-графе, при котором кадр не уходит с GPU, и нет обученного денойзера. Замер на GPU в окне доступен только в хосте с вычислительным устройством.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-ecs-synapse-neural/studio-neural-models.png",
+     "caption": "Окно Neural Models: целочисленная политика, её план, прогон, замер и датасет записанного матча",
+     "w": 1120,
+     "h": 1800
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-ecs-synapse-neural/upscale-compare.png",
+     "caption": "Апскейл x2 на кадре, которого не было в обучении: вход, билинейный, SYNAPSE, оригинал",
+     "w": 1548,
+     "h": 1116
+    }
+   ],
+   "links": [
+    {
+     "title": "SYNAPSE: план и статус",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/neural.md"
+    },
+    {
+     "title": "Скилл aiverse-neural",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/ai/aiverse-neural/SKILL.md"
     }
    ]
   },
