@@ -36,12 +36,12 @@ Engine code is unchanged.
 
 - Windows MSVC Release, targets `aiverse_voice_tests` and `aiverse_device_telemetry_test`: `ctest -C Release -R "^(voice_core|device_telemetry)$"` passed 2 of 2. `voice_core` printed `budget: ... 0.00 allocs/frame; ... 0.00 allocs/frame; 550 frames` and `all checks passed`; `device_telemetry` printed `device telemetry: OK`. The ASan block and the POSIX crash part are not compiled on Windows.
 - The ASan guard and hook, copied into a small file, were compiled with clang 24 for `x86_64-linux-gnu`: with `-fsanitize=address` the hook is defined, without it it is not, and with `-D__SANITIZE_ADDRESS__` (the gcc path) it is defined. With `-fvisibility=hidden` the object exports `__asan_default_options` as a global default-visibility symbol.
+- After the fix: fork verify run https://github.com/VirtualMaestro/AIVERSE/actions/runs/49143332041 (sanitize=address, ASan+UBSan), Linux clang and gcc: `device_telemetry` and `voice_core` pass on both.
 
 ## Not run
 
-- Linux clang and gcc with `sanitize=address` (fork verify run pending).
 - macOS and the Mac quick gate.
 
 ## Next step
 
-Run fork verify with `sanitize=address` and ctest `device_telemetry|voice_core`, record the run here, then open the PR.
+Review and squash into main.
