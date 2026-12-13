@@ -26,4 +26,4 @@ One row in `engine/compute/ComputeTwinCatalog.h`: `X("ui.touch_scroll", "ui", "e
 
 ## Next step
 
-Open the PR; confirm `compute_twin_catalog` passes in CI.
+Review and squash into main (PR #569).

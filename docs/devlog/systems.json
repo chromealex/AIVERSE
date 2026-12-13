@@ -3238,7 +3238,7 @@
           "id": "twin-catalog-ui-touch-scroll",
           "status": "done",
           "date": "2026-12-13",
-          "target": null,
+          "target": "4.1.0",
           "title": "Каталог GPU-двойников знает про прокрутку касанием",
           "titleEn": "GPU twin catalog lists touch scrolling",
           "text": "Прокрутка касанием с инерцией получила строку в каталоге GPU-двойников как исключение, и проверка каталога снова проходит на всех сборках.",
