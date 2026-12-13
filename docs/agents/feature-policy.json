@@ -2146,9 +2146,48 @@
         "id": "xr-ar"
       },
       "api_paths": [
-        "engine/platform/web/WebXrHost.h",
-        "engine/platform/web/WebXrHost.cpp",
+        "engine/xr/WebXrHost.h",
+        "engine/xr/WebXrHost.cpp",
         "engine/gfx/gl/GlExternalBlit.h"
+      ]
+    },
+    "xr-inspectors": {
+      "requires": [
+        "xr-tools"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrTools.h",
+        "apps/editor/core/XrOps.cpp"
+      ]
+    },
+    "xr-panel-view": {
+      "requires": [
+        "xr-world-ui"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrPanelView.h"
+      ]
+    },
+    "xr-room": {
+      "requires": [
+        "xr-webxr-host",
+        "xr-grab",
+        "xr-teleport"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "demos/xr-room/main.cpp"
       ]
     },
     "xr-tools": {

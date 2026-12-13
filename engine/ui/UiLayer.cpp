@@ -1,4 +1,5 @@
 #include "UiLayer.h"
+#include "UiScreenReader.h"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Debugger.h>
@@ -141,13 +142,14 @@ int toRmlMods(uint8_t m) {
 } // namespace
 
 struct UiLayer::Impl {
+    ScreenReader reader;   // VOCE S5: reads focus, hover and live regions when enabled
     UiSystem system;
     UiFiles files;
     UiRenderer renderer;
     UiFontEngine fonts;
     UiKeyboard keyboard;
     UiLinearComposite linear;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     markup::UiCoverage* markupCoverage=nullptr; // synchronous render call only
 #endif
     gfx::TextureHandle targetColor, targetDepth;
@@ -434,7 +436,10 @@ void UiLayer::update() {
         if (Rml::ElementDocument* d = c.GetDocument(i); d && d->IsClassSet("rtl") != impl_->rtl) d->SetClass("rtl", impl_->rtl);
     c.Update();
     syncTextInput(); // focus changed by a script or a closed document
+    impl_->reader.update(&c);
 }
+
+ScreenReader& UiLayer::screenReader() { return impl_->reader; }
 
 bool UiLayer::setLinearBlending(bool on) {
     if (!impl_) return false;
@@ -456,7 +461,7 @@ void UiLayer::setTarget(gfx::TextureHandle color, gfx::TextureHandle depth) {
     if (impl_) { impl_->targetColor = color; impl_->targetDepth = depth; }
 }
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 std::optional<markup::UiCoverage> UiLayer::renderMarkupCoverage(markup::FrameKey frame) {
     if(!context()||!frame.valid()) {render();return {};}
     Impl& m=*impl_;
@@ -487,7 +492,7 @@ void UiLayer::render() {
             m.dev->endPass();
         }
         const bool drew=layer && m.renderer.draws() > 0;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(drew&&m.markupCoverage&&m.markupCoverage->recorded)
             m.markupCoverage->alphaEvidence=m.linear.captureMarkupAlpha(m.markupCoverage->frame);
 #endif

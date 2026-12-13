@@ -1,4 +1,5 @@
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Generators.h>
 #include <aiverselib/modeling/Outline.h>
 #include <algorithm>
 #include <cmath>
@@ -50,7 +51,8 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
     int seg = kind == "cable" ? 24 : count("segments", 24, 3, 128);
     float r = number(s["radius"], .5f, "radius"), h = number(s["height"], 1, "height");
     require(r > 0 && h > 0, "radius and height must be positive");
-    if (kind == "volumeCsg") {
+    if (generatorGeometry(s, m)) {   // boxes / skeleton / foliage (Generators.h)
+    } else if (kind == "volumeCsg") {
         m = volumeCsgGeometry(s, cancel);
     } else if (kind == "cable") {
         m = cableGeometry(s, cancel);
@@ -169,6 +171,14 @@ void modifier(Mesh &m, const Json &op) {
     auto kind = op.getStr("kind");
     if (kind == "bevel") {
         bevelConvex(m, number(op["amount"], .05f, "bevel amount"));
+    } else if (kind == "bevelEdges" || kind == "fillet") {
+        Json o = op;
+        if (kind == "fillet" && !o.has("segments")) o.set("segments", Json::number(int64_t(4)));
+        bevelEdges(m, o);
+    } else if (kind == "symmetrize") {
+        symmetrize(m, op);
+    } else if (kind == "reflect") {
+        reflect(m, op);
     } else if (kind == "smoothSubdivision") {
         smoothSubdivision(m, int(op.getInt("levels", 1)));
     } else if (kind == "transform") {

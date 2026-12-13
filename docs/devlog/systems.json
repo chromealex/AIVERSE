@@ -4390,7 +4390,7 @@
         },
         {
           "id": "screen-reader",
-          "status": "planned",
+          "status": "in-progress",
           "target": "4.2.0",
           "title": "Озвучка интерфейса для незрячих игроков",
           "titleEn": "Screen reader for blind players",
@@ -4565,6 +4565,16 @@
           "titleEn": "MARKUP in multiplayer: everyone pauses (4.1.0)",
           "text": "Когда любой игрок открывает MARKUP, игра встаёт на паузу у всех, и на экране у остальных написано, кто поставил паузу. Снять паузу может только тот, кто открыл MARKUP.",
           "textEn": "When any player opens MARKUP, the game pauses for everyone and the others see on screen who paused it. Only the player who opened MARKUP can resume.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "markup-in-release",
+          "status": "done",
+          "target": "4.1.0",
+          "title": "MARKUP в Release-сборке для тестеров (галка с красным предупреждением)",
+          "titleEn": "MARKUP in a Release build for testers (checkbox with a red warning)",
+          "text": "Галка в окне сборки Studio включает MARKUP, LivePatch и Agent Bridge в Release-сборке; рядом красный знак и риски; вместе с защищённой сборкой запрещено.",
+          "textEn": "A Studio Build window checkbox puts MARKUP, LivePatch and the Agent Bridge into the Release build; a red sign and the risks next to it; refused together with the protected build.",
           "date": "2026-12-12"
         },
         {
@@ -5150,7 +5160,8 @@
         },
         {
           "id": "modeling-edges",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: фаски, скругления, симметрия и привязки",
           "titleEn": "Modeling: bevels, fillets, symmetry and snapping",
@@ -5178,7 +5189,7 @@
         },
         {
           "id": "modeling-generators",
-          "status": "planned",
+          "status": "done", "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: генераторы и варианты по seed",
           "titleEn": "Modeling: generators and seeded variants",

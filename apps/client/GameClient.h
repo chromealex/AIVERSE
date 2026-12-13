@@ -42,7 +42,7 @@
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
 #include "engine/render/SunShadowCascadeSettings.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupRepro.h"
@@ -84,6 +84,7 @@
 #include "ClientTelemetry.h"
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
+#include "ScreenReaderInput.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/compute/ComputeRuntime.h"
 
@@ -256,7 +257,7 @@ public:
     // the pause / resume messages, other players' notices). The sim stays at the stop tick.
     void markupNetKeepAlive() { if (netMatch_ && net_) { bool advanced = false; updateNet(0, advanced); } }
     size_t hostMapIndex() const{return mapIndex_;}
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Debug-only, one-shot presentation frame under the existing local pause.
     bool canRenderPausedPresentation() const;
     bool renderPausedPresentation(gfx::Device& dev);
@@ -322,7 +323,7 @@ public:
 private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchAppearanceActive_=false;
     livepatch::StudioObjectAuthority studioObjectAuthority_;
@@ -444,7 +445,7 @@ private:
     void selectSameType(Entity e);
     void command(uint16_t type, float sx, float sy, bool queue);
     void issue(Command c) {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(pausedPresentation_||pausedPresentationFault_)return;
 #endif
         c.player = human_;
@@ -789,6 +790,10 @@ private:
     bool messageLogOpen_ = false;
 
     // input
+    ScreenReaderInput readerInput_;      // Ctrl+Alt+R / Ctrl+Alt+Space: screen reader on/off, read again (any screen)
+    void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
+    void setScreenReader(bool on, bool save);
+    int screenReader_ = 0, boundScreenReader_ = 0;   // pause menu "Screen reader" row (0 / 1)
     ClientInputRouting inputShortcuts_;  // presentation-only semantic Actions -> validated Commands
     std::vector<Entity> selection_;
     std::array<std::vector<Entity>, 10> groups_;

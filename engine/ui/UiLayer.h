@@ -15,7 +15,7 @@
 
 #include "engine/gfx/Gfx.h"
 #include "engine/platform/Platform.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiCoverage.h"
 #endif
 
@@ -24,6 +24,8 @@ namespace Rml { class Context; class ElementDocument; }
 typedef struct lua_State lua_State;
 
 namespace aiverse::ui {
+
+class ScreenReader;
 
 class UiLayer {
 public:
@@ -47,7 +49,7 @@ public:
     bool pointerHasAttribute(const char* name) const;   // the hovered element or an ancestor carries the attribute
     void update();   // layout + data bindings; call once per frame before render()
     void render();   // inside an active render pass, after the scene
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Draw once through the existing renderer and collect same-frame bounds.
     std::optional<markup::UiCoverage> renderMarkupCoverage(markup::FrameKey frame);
 #endif
@@ -119,6 +121,8 @@ public:
     float dpRatio() const;              // framebuffer pixels per dp
     bool textInputFocused() const;
     void toggleDebugger();              // RmlUi visual debugger (F8 in the client)
+    // Screen reader (engine/ui/UiScreenReader.h): off by default; the host sets its narrator and settings.
+    ScreenReader& screenReader();
 
     struct Impl;
 private:

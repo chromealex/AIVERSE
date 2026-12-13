@@ -177,7 +177,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Next: Studio inspectors for XrRig / XrGrabbable / XrTeleporter / XrWorldPanel, X9b web host, X8 native AR.
 
 ### X9b — WebXR session host (2026-12-12)
-- `engine/platform/web/WebXrHost.{h,cpp}`: opt-in with CMake `AIVERSE_WEB_XR` (default OFF, so other web games keep
+- `engine/xr/WebXrHost.{h,cpp}` (moved from engine/platform/web: the host sits in the xr tier above device): opt-in with CMake `AIVERSE_WEB_XR` (default OFF, so other web games keep
   their startup size; aiversebuild should set it when game.json enables XR). `available()/supported(mode)` (async
   isSessionSupported), `start(Vr|Ar)` from a user gesture, `end()`. While a session runs the window loop pauses and the
   session's frame loop runs the platform frame (`platform::detail::runWebFrame()` in PlatformWeb.cpp); inside it
@@ -196,3 +196,44 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `emcmake` configure with `AIVERSE_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
 - Not yet: game client wiring (render two eye views with `makeXrCameraViews` and call `present`) — X11 sample; the
   native OpenXrStereo host is likewise not wired into a game client yet.
+
+### X11 — XR room sample and web client wiring (2026-12-13)
+- `demos/xr-room/`: room with a table and three cubes, played with InputFlow `xrReference` + `XrInput`, `XrRigDriver`,
+  `XrGrabDriver`, `XrTeleportDriver` (arc + landing marker). In a WebXR session each view is rendered by Renderer3D into
+  an RGBA8 + Depth target (depth filter Nearest) and `webxr::present()` copies the targets into the layer. Without a
+  session a scripted controller replays reach, grip, lift and teleport aim; the canvas shows the simulated head's view.
+- `webxr.js` creates the XRWebGLLayer with `antialias:false, depth:false`: present() is a framebuffer blit and a
+  blit into a multisampled framebuffer is invalid in WebGL2 (the same error made the first desktop blit black).
+- Gotcha: `SpriteBatch::flush` without lighting raised "uniform buffer that is too small" on every draw in WebGL2;
+  the demo does not use it.
+- `WebXrHost` moved to `engine/xr/` (PR #529): the device tier must not include xr headers (check_layers).
+- Checks: `node demos/xr-room/check.cjs` PASS on the `build.sh` output (headless Chromium, swiftshader): replay
+  reaches frames 40/130/170, cube held, captures differ, Enter VR disabled without WebXR. `tests/xr/web/test.sh` PASS.
+  NOT RUN: a real headset, a phone browser (AR), the native OpenXrStereo client wiring.
+- Next: X6b panel drawing, X10c Studio inspectors, X8 native ARCore/ARKit, X2b Android OpenXR + haptics.
+
+### X6b — drawing in-world panels (2026-12-13)
+- `engine/xr/XrPanelView.h`: `panelWorldMatrix()` (unit quad -> panel rectangle), `xrLaser()` (beam to the hit while
+  ray-pointing, cursor only while poking, optional idle beam), `laserWorldMatrix()`; `XrPanelView` renders the game's
+  `UiLayer` into an RGBA8 + Depth target sized by `XrWorldPanel` (`setViewport` + `setTarget`, own pass) and draws it on
+  a quad through Renderer3D (borrowed texture as emissive, v flipped where `renderTargetFlipY`), plus laser/cursor
+  boxes (pressed colour while select is held). `deliver()` forwards `XrWorldUiDriver` events of the attached panel.
+- RmlUi is process-global (one `Rml::Initialise`, one UiLayer): ONE live panel. Several live panels need several
+  RmlUi contexts inside UiLayer (ui owner change, follow-up).
+- GPU-TWIN: exempt (presentation glue), catalog row `xr.panel_view`.
+- Demo: `demos/xr-room` panel with a Reset cubes button; build.sh packs engine/assets/fonts/ui.ttf and
+  engine/assets/ui (UiKeyboard loads keyboard.rml at init) under /xr and strips the output path from the loader.
+- Checks: `xr_panel_view` PASS (GCC -Werror -pedantic, Fixed and float); root ctest `xr_` 10/10;
+  `demos/xr-room/check.cjs` PASS (left laser presses the button once at frame ~176). NOT RUN: real headset,
+  Metal (flip path), finger poke on a device.
+- Next: X10c Studio inspectors, X8 native ARCore/ARKit, X2b Android OpenXR + haptics.
+
+### X10c — Studio inspector rows (2026-12-13)
+- `engine/xr/XrTools.h`: `xrInspectorFields(component)` (id, title, kind) and `xrInspect(XrRig | XrGrabbable | XrHeld |
+  XrTeleporter | XrWorldPanel)` -> JSON rows (metres, seconds, turns).
+- `apps/editor/core/XrOps.cpp` registers one `WorldInspectorExtension` per component in `registerXrOps`, so the
+  entity inspector shows them next to Transform. Read-only: the extension API has no write path; values are edited in
+  map entity data / through persistence.
+- Checks: `xr_tools` PASS (every listed field present with its kind; Fixed and float); `XrOps.cpp` syntax-checked.
+  NOT RUN: a built Studio (no editor build in the cloud container), Studio capture.
+- Next: X8 native ARCore/ARKit backends, X2b Android OpenXR (Quest) + haptics: both need devices (coordinator).

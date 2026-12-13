@@ -173,8 +173,9 @@ StudioSession::StudioSession(const std::string& engineRoot, const std::string& p
             if(!collab_.active())throw std::runtime_error("Not in a collaborative session");
             collab_.setAgentPresence(p.getStr("name","Agent"),p.getStr("status"));
             Json state=Json::object();
-            for(const char* k:{"cursor","selection","lease"})if(p.has(k))state.set(k,p[k]);
-            if(state.size())collab_.setPresence(state);
+            // Selection is not taken here: Studio publishes its own selection (select through the Studio tools).
+            for(const char* k:{"cursor","lease"})if(p.has(k))state.set(k,p[k]);
+            if(state.size())collab_.mergePresence(state);
             return collab_.status();
         });
         for(const bool redo:{false,true})bind(redo?"collab_redo":"collab_undo",[this,redo](const Json&){
@@ -1764,21 +1765,47 @@ Json StudioSession::collabRequest(const std::string& method,const Json& params){
         who.color=params.getStr("color");
         return who;
     };
-    if(method=="studio.collabStatus")return collab_.status();
+    if(method=="studio.collabStatus"){
+        Json st=collab_.status();
+        if(!collab_.active()&&!ws_.project.dir.empty()){
+            collab_.setProjectDir(ws_.project.dir);
+            Json r=collab_.recovery();
+            if(r.size())st.set("recovery",std::move(r));
+        }
+        return st;
+    }
+    if(method=="studio.collabHistory"){
+        const int64_t limit=params.getInt("limit",200);
+        Json out=Json::object();
+        out.set("entries",collab_.history(size_t(std::clamp<int64_t>(limit,1,1000))));
+        return out;
+    }
+    if(method=="studio.collabDiscardRecovery"){
+        if(collab_.active())throw std::runtime_error("Leave the session first");
+        collab_.setProjectDir(ws_.project.dir);collab_.discardRecovery();return collab_.status();
+    }
     if(method=="studio.collabHost"){
         if(ws_.project.dir.empty())throw std::runtime_error("Open a project first");
         if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
         const int64_t port=params.getInt("port",0);
         if(port<0||port>65535)throw std::runtime_error("Invalid port");
+        collab_.setProjectDir(ws_.project.dir);
+        if(params.getBool("recover")){
+            Json st=collab_.hostRecovered(ws_.map,params.getStr("address"),uint16_t(port),params.getBool("loopbackOnly",false),identity());
+            dropOrdinalFlags();
+            if(!selected_.empty()&&!documentHas(selected_))clearSelection();
+            return st;
+        }
         return collab_.host(ws_.map,params.getStr("address"),uint16_t(port),params.getBool("loopbackOnly",false),identity());
     }
     if(method=="studio.collabJoin"){
         if(ws_.project.dir.empty())throw std::runtime_error("Open the same project as the host first");
         if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        collab_.setProjectDir(ws_.project.dir);
         return collab_.join(params.getStr("invite"),identity());
     }
     if(method=="studio.collabLeave"){collab_.leave();return collab_.status();}
-    if(method=="studio.collabPresence"){collab_.setPresence(params["state"]);return Json::object();}
+    if(method=="studio.collabPresence"){collab_.mergePresence(params["state"]);return Json::object();}   // keeps camera/selection
     if(method=="studio.undo"||method=="studio.redo"){
         if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
         Json r=method=="studio.redo"?collab_.redo(ws_.map,aiverse::net::nowMs()):collab_.undo(ws_.map,aiverse::net::nowMs());
@@ -1788,6 +1815,11 @@ Json StudioSession::collabRequest(const std::string& method,const Json& params){
         return out;
     }
     throw std::runtime_error("Unknown collaborative session request");
+}
+
+bool StudioSession::publishCollabView(const float eye[3], const float target[3]) {
+    if(!collab_.active())return false;
+    return collab_.mergePresence(editor::collabViewPresence(eye,target,selectedObjectIds()));
 }
 
 bool StudioSession::pollCollab() {
@@ -3007,6 +3039,25 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         }
         return snapshot();
     }
+    // MARKUP in Release (game.json "markup.release", docs/markup.md "MARKUP in a Release build"): MARKUP,
+    // LivePatch and the Agent Bridge client in Release builds for testers. Refused while protection is on.
+    if (method == "studio.buildMarkup") {
+        const Json& original=manifest["markup"];
+        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=original.dump())
+            throw std::runtime_error("MARKUP settings changed or a build is running. Reload the Build window.");
+        if (!params.has("release") || params["release"].type()!=Json::Type::Bool) throw std::runtime_error("Expected release: true or false.");
+        const bool release=params.getBool("release",false);
+        if (release && manifest["protection"].getBool("encryptAssets",false))
+            throw std::runtime_error("Turn protection off first: a protected build cannot carry MARKUP, LivePatch and the Agent Bridge.");
+        Json next=original.isObject()?original:Json::object();
+        next.set("release",Json::fromBool(release));
+        if (next!=original) {
+            Json patch=Json::object();patch.set("path",str("markup"));patch.set("value",next);
+            const Json result=ws_.call("set_manifest",patch);
+            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
+        }
+        return snapshot();
+    }
     // Protected build settings (game.json "protection", docs/protected-build.md): mode, symbol strip,
     // offline / online key and the key server. Same optimistic revision check as the game window.
     if (method == "studio.buildProtection") {
@@ -3027,6 +3078,8 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             } else throw std::runtime_error("Unknown protection setting: "+key);
             next.set(key,value);
         }
+        if (next.getBool("encryptAssets",false) && manifest["markup"].getBool("release",false))
+            throw std::runtime_error("Turn off MARKUP in Release first: a protected build cannot carry MARKUP, LivePatch and the Agent Bridge.");
         if (next.getBool("encryptAssets",false) && next.getStr("keySource","derived")=="server" &&
             !pack::validKeyServerUrl(next.getStr("keyServer","")))
             throw std::runtime_error("The online key needs a key server address: https://… (plain http only for localhost).");
@@ -3082,6 +3135,8 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         out.set("windowRevision",str(manifest["window"].dump()));
         out.set("protection",manifest["protection"]);
         out.set("protectionRevision",str(manifest["protection"].dump()));
+        out.set("markup",manifest["markup"]);
+        out.set("markupRevision",str(manifest["markup"].dump()));
         auto fileRules = [](const Json& rules) {
             Json rows = Json::array();
             for (const auto& rule : rules.items()) {
@@ -5675,7 +5730,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",sceneBrushJson());
         } else if (method == "studio.agentInfo" || method == "studio.agentStart" || method == "studio.agentStop" || method == "studio.agentReset") {
             reply.set("result", agentRequest(method, params));
-        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
+        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildMarkup" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
                    method == "studio.buildLog" || method == "studio.buildEstimate" || method == "studio.buildCancel") {
             reply.set("result", buildRequest(method, params));
         } else if(method=="studio.worldProcessAreaBatchResize"){
