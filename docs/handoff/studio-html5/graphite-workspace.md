@@ -299,3 +299,37 @@ Changed files
 - `skills/ui/aiverse-input/SKILL.md`
 - `tools/studio/test_reference_pin_zoom.py`
 - `tools/studio/test_scene_tools.py`
+
+## 2026-12-13 · Reference previews and location
+
+Branch `feature/studio_graphite` at `c5c86e61c8f398b4ac27773a53146fa1a74677b3`.
+
+Shared asset fields now display native image and model thumbnails. The material swatch approximates color, roughness, metallic and an unambiguous sRGB texture, including repeated triplanar samples. It does not evaluate arbitrary shader graphs. Choosing a preview opens the typed picker. The folder button follows exact identifiers, inherited slot values and project model paths. Inline materials without a separate file route to Materials. No search action changes scene selection or edits project data.
+
+Mac desktop checks used disposable Triplanar copies. Verified model-copy.glb in a closed shelf, copper through an inherited slot, pinned navigation, changing the wildcard to brass, disabling location for the built-in sphere and locating models/sculpt.glb in Project files. The first cold project model retained its placeholder despite a cached PNG. Added bounded cache recovery and regression tests for early events, quiet frames, stale replies and failed renders. On a clean profile the final native capture showed the rendered sculpt in Mesh and the textured stone in both the field and the selected shelf tile. The same object remained in the inspector.
+
+The production web build and portable Mac Studio build succeeded. The feature commit report covers 487 web tests, 77 Studio tool tests and 13 focused native checks. Other desktop hosts, hosted CI, MCP parity and the merged-tree Mac quick gate remain open. Next verify detached windows and the integration gates before squash.
+
+Changed files
+
+- `apps/studio-native/StudioHost.cpp`
+- `apps/studio-native/StudioScene.cpp`
+- `apps/studio-web/src/App.tsx`
+- `apps/studio-web/src/assetNavigation.ts`
+- `apps/studio-web/src/components/AssetReferencePicker.css`
+- `apps/studio-web/src/components/AssetReferencePicker.tsx`
+- `apps/studio-web/src/components/AssetThumb.tsx`
+- `apps/studio-web/src/components/AssetsPanel.tsx`
+- `apps/studio-web/src/components/ProjectDirectory.tsx`
+- `apps/studio-web/src/components/PropertyField.tsx`
+- `apps/studio-web/src/components/ReferencePreview.tsx`
+- `apps/studio-web/src/components/ReferenceProvider.tsx`
+- `apps/studio-web/src/components/thumbnailCache.ts`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `apps/studio-web/src/panels/MaterialsPanel.tsx`
+- `apps/studio-web/src/propertyLogic.ts`
+- `apps/studio-web/src/referenceLogic.ts`
+- `apps/studio-web/tests/assetTree.test.mjs`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/features/studio-graphite.json`

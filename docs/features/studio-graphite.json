@@ -24,8 +24,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Check reference previews and location in the Studio shelf.",
+      "status": "pass",
+      "note": "Shared asset fields now display effective resources and locate them in project panels.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css",
@@ -47,8 +47,8 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Check reference previews and location in the Studio shelf.",
+      "status": "pass",
+      "note": "Existing thumbnail service accepts type meshes under models with the shared project file resolver.",
       "evidence": [
         "apps/studio-native/StudioPanelInputHost.h",
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
@@ -74,23 +74,26 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Check reference previews and location in the Studio shelf.",
+      "status": "pass",
+      "note": "Tested model and material location in a temporary and pinned shelf in native Mac Studio.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Check reference previews and location in the Studio shelf.",
+      "status": "pass",
+      "note": "Tested native thumbnails, texture-backed swatches, inherited material slots, resource replacement and built-in handling.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md",
         "apps/studio-web/src/propertyLogic.ts",
         "apps/studio-web/src/components/PropertyVector.tsx",
         "apps/studio-web/src/components/AssetReferencePicker.tsx",
-        "apps/studio-web/src/referenceLogic.ts"
+        "apps/studio-web/src/referenceLogic.ts",
+        "apps/studio-web/src/components/ReferencePreview.tsx",
+        "apps/studio-web/src/components/ReferenceProvider.tsx",
+        "apps/studio-web/src/components/thumbnailCache.ts"
       ]
     },
     "persistence": {
@@ -139,8 +142,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Check reference previews and location in the Studio shelf.",
+      "status": "pass",
+      "note": "487 web, 77 Python and 13 focused native checks passed on the feature commit.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -201,5 +204,7 @@
       "studio.projectDirectory"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-graphite-thumbs-1213.json"
+  ]
 }
