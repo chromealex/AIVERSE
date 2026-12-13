@@ -73,7 +73,9 @@ import WorldExplorerPanel from './generated/WorldExplorerPanel';
 import SimulationProfilerPanel from './generated/SimulationProfilerPanel';
 import ComputeProfilerPanel from './generated/ComputeProfilerPanel';
 import SoundGeneratorPanel from './SoundGeneratorPanel';
+import NeuralModelsPanel from './NeuralModelsPanel';
 import DeviceTelemetryPanel from './generated/DeviceTelemetryPanel';
+import CollabPanel from './generated/CollabPanel';
 import LocalizationPanel from './generated/LocalizationPanel';
 import TimeTravelPanel from './generated/TimeTravelPanel';
 import TerraweaveGeneratorPanel from './generated/TerraweaveGeneratorPanel';
@@ -303,6 +305,8 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'compute_profiler': return <ComputeProfilerPanel snapshot={snapshot}/>;
       case 'device_telemetry': return <DeviceTelemetryPanel snapshot={snapshot}/>;
+      case 'collab': return <CollabPanel snapshot={snapshot}/>;
+      case 'neural_models': return <NeuralModelsPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       case 'localization': return <LocalizationPanel snapshot={snapshot}/>;
       case 'time_travel': return <TimeTravelPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
