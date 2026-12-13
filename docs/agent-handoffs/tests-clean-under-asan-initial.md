@@ -42,9 +42,9 @@ Engine code is unchanged.
 - Windows MSVC Release, first version 5e8bf2fbf4, targets `aiverse_voice_tests` and `aiverse_device_telemetry_test`: `ctest -C Release -R "^(voice_core|device_telemetry)$"` passed 2 of 2. `voice_core` printed `budget: ... 0.00 allocs/frame; ... 0.00 allocs/frame; 550 frames` and `all checks passed`; `device_telemetry` printed `device telemetry: OK`. The POSIX crash part and the sanitizer blocks are not compiled on Windows. 4768730ed9 and 8453c8eace change only POSIX-only or ThreadSanitizer-only code, so this run was not repeated.
 - First version 5e8bf2fbf4 (history): fork verify run https://github.com/VirtualMaestro/AIVERSE/actions/runs/49143332041 (sanitize=address, ASan+UBSan), Linux clang and gcc: `device_telemetry` and `voice_core` pass on both. This run predates 4768730ed9 and 8453c8eace.
 - Before 8453c8eace: the full ThreadSanitizer run 49141930374 (Linux clang) fails to link `aiverse_voice_tests` with the error above.
-- Current branch, ASan: <ASAN RUN PENDING>
-- Current branch, ThreadSanitizer: <TSAN RUN PENDING>
-- ThreadSanitizer baseline on main: <TSAN BASELINE PENDING>
+- Current branch, ASan: fork verify https://github.com/VirtualMaestro/AIVERSE/actions/runs/49151891419 (sanitize=address), Linux clang and gcc: `device_telemetry` and `voice_core` pass.
+- Current branch, ThreadSanitizer: fork verify https://github.com/VirtualMaestro/AIVERSE/actions/runs/49151894222 (sanitize=thread), Linux clang and gcc: `device_telemetry` and `voice_core` pass.
+- ThreadSanitizer baseline on main: fork verify https://github.com/VirtualMaestro/AIVERSE/actions/runs/49151682691 (sanitize=thread, same two tests on main 6f519a770c): failure.
 
 ## Known, not fixed here
 
