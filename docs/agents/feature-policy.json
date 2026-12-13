@@ -2146,9 +2146,23 @@
         "id": "xr-ar"
       },
       "api_paths": [
-        "engine/platform/web/WebXrHost.h",
-        "engine/platform/web/WebXrHost.cpp",
+        "engine/xr/WebXrHost.h",
+        "engine/xr/WebXrHost.cpp",
         "engine/gfx/gl/GlExternalBlit.h"
+      ]
+    },
+    "xr-room": {
+      "requires": [
+        "xr-webxr-host",
+        "xr-grab",
+        "xr-teleport"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "demos/xr-room/main.cpp"
       ]
     },
     "xr-tools": {

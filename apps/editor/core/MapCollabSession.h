@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include "apps/editor/core/MapCollab.h"
+#include "apps/editor/core/MapCollabFiles.h"
 #include "engine/collab/Link.h"
 
 namespace aiverse::editor {
@@ -28,6 +29,10 @@ public:
     // Joins with an invite; the open map is replaced by the session's map at the first welcome.
     Json join(const std::string& invite, const Identity& who, collab::ParticipantLink::Connect connect = {});
     void leave();
+    // Project whose content/ JSON documents are shared too (C4). Set before host() / join(); "" = map only.
+    void setProjectDir(const std::string& dir) { projectDir_ = dir; }
+    // Grows each time files from others were written (or removed) on disk: the host then reloads panels.
+    uint64_t filesRevision() const { return files_.revision(); }
     bool active() const { return client_ != nullptr; }
     bool hosting() const { return server_ != nullptr; }
 
@@ -43,6 +48,10 @@ public:
     bool canRedo(int author = 0) const { return client_ && client_->canRedo(author); }
 
     void setPresence(const Json& state);
+    // Changes only the keys in `patch` (a null value removes the key); other keys stay. Returns false when
+    // nothing changed, so callers can publish selection / camera every frame without flooding the link.
+    bool mergePresence(const Json& patch);
+    const Json& presence() const { return presence_; }
     // The local agent's name and status shown to everyone (presence "agent"); "" name clears it.
     void setAgentPresence(const std::string& name, const std::string& status);
     Json status() const;
@@ -53,6 +62,12 @@ private:
     Json presence_ = Json::object();
     void pump(uint64_t nowMs);
     void applyRemote(MapDoc& map);
+    bool reconcile(MapDoc& map, bool firstWelcome);   // remote document -> map + files; true when the map changed
+    static Json withPart(const Json& doc, const char* key, const Json& value);
+    std::string projectDir_;
+    CollabProjectFiles files_;
+    std::string filesError_;
+    size_t filesBackedUp_ = 0;
 
     std::unique_ptr<collab::HostServer> server_;
     std::unique_ptr<collab::Client> client_;

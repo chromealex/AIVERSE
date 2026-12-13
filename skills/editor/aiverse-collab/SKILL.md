@@ -19,8 +19,10 @@ and by 32x32 terrain tile; the later write to the same field wins; Ctrl+Z (`stud
 - `collab_host {address?, port?, loopbackOnly?}` — host the open map; give the returned `invite` to the people
   who should join (it carries the session key: share it only with them).
 - `collab_join {invite}` — join; the linked Studio's map is replaced by the session map.
-- `collab_presence {name, status, cursor?, selection?, lease?}` — say what you are doing ("Placing 40 trees
-  along the river"); put the ids you are about to change in `lease` so people avoid them.
+- `collab_presence {name, status, cursor?, lease?}` — say what you are doing ("Placing 40 trees
+  along the river"); put the ids you are about to change in `lease` so people avoid them. Your selection and
+  Scene camera are published by Studio itself (select with the Studio selection tools); everyone sees them as
+  coloured boxes and a camera marker in Scene and as dots in Hierarchy.
 - `collab_undo` / `collab_redo` — undo only your own last edit; `skipped` counts paths someone else changed since.
 - `collab_leave`.
 
@@ -32,3 +34,6 @@ and by 32x32 terrain tile; the later write to the same field wins; Ctrl+Z (`stud
 4. Prefer many small edits to one whole-map rewrite: small edits merge, a rewrite of the same fields wins over
    other people's work.
 5. Never paste the invite into logs, commits or public channels.
+6. JSON assets under `content/` (materials, graphs, data) are shared and merge per field: edit them with the
+   normal tools. Binary assets (models, textures, audio) are not sent: put their paths in `lease` before
+   changing them and tell the person to share them through version control.

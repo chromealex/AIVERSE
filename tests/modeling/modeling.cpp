@@ -328,12 +328,25 @@ int main() {
         auto mirrored = call("modeling_mirror", mirror);
         check(mirrored.getInt("revision") == 7 && mirrored["document"]["nodes"].dump(-1).find("\"c1m\"") != std::string::npos,
               "modeling_mirror adds the mirrored copy");
+        // Generators through MCP: catalogue, seeded variants with sizes, generate + save as versioned model source.
+        check(call("modeling_generators", Json::object())["kinds"].size() == 7, "generator catalogue");
+        auto variants = call("modeling_variants", Json::parse(R"({"kind":"rock","seed":3,"count":3,"parameters":{"resolution":16}})"));
+        check(variants["variants"].size() == 3 && variants["variants"][1]["summary"]["triangles"].integer() > 0 &&
+                  variants["variants"][0]["seed"].integer() == 3 && !variants["variants"][0].has("document"),
+              "variants report seeds and sizes");
+        auto yard = call("modeling_generate", Json::parse(R"({"kind":"fence","seed":2,"path":[[0,0],[4,0],[4,3]],"name":"yard"})"));
+        check(yard.getInt("revision") == 1 && yard["summary"]["size"][2].toDouble() > 2.9, "generate saves a new model along the path");
+        rejects([&] { call("modeling_generate", Json::parse(R"({"kind":"fence","seed":3,"name":"yard"})")); }, "replacing needs expectedRevision");
+        auto regenerated = call("modeling_generate", Json::parse(R"({"kind":"fence","seed":3,"name":"yard","expectedRevision":1})"));
+        check(regenerated.getInt("revision") == 2, "generate replaces through a revision");
+        rejects([&] { call("modeling_generate", Json::parse(R"({"kind":"castle"})")); }, "unknown generator");
         auto list = ws.toolList().dump(-1);
         check(list.find("modeling_snap") != std::string::npos && list.find("modeling_place") != std::string::npos &&
                   list.find("modeling_mirror") != std::string::npos,
               "M10 tools are listed");
         check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos &&
-                  list.find("modeling_texture_bake") != std::string::npos,
+                  list.find("modeling_texture_bake") != std::string::npos &&
+                  list.find("modeling_variants") != std::string::npos,
               "headless MCP discovery");
         fs::remove_all(root);
         std::cout << checks << " modeling checks passed\n";

@@ -62,6 +62,38 @@ Studio bridge (`StudioSession`): `studio.collabHost {address?, port?, loopbackOn
 opening another map or project are refused until the session is left. The host frame loop calls
 `pollCollab()` and emits `document.changed` + `collab.changed` when someone else's edit arrives.
 
+## Project files (C4)
+
+When the session starts, the host's JSON documents under `content/` (materials, shader / effect / AI graphs, data
+tables: any `content/**/*.json` up to 1 MiB each, 16 MiB and 2000 files in total) go into the session document as
+`{"files": {"content/x.json": <json>}}` next to the map, and merge per JSON field like the map. Each Studio polls
+its own copies about once a second (size and mtime; immediately when someone else's change arrives, so an unsent
+save is merged instead of overwritten), sends what changed, and writes what others changed atomically
+(`apps/editor/core/MapCollabFiles.h`). Hidden paths, symlinks, backslashes and paths outside `content/` are never
+read or written. On joining, local files that differ from the session's are copied to
+`.aiverse-cache/collab-backup/<time>/` before they are replaced; a file someone deletes is moved there rather than
+deleted. A half-written or invalid file keeps its shared value instead of reading as a deletion. Local files the
+session does not have yet are added to it. Binary assets (models, textures, audio) are not sent: participants
+announce what they are changing with a presence `lease` (shown in the Collaboration panel; agents set it with
+`collab_presence`) and exchange the files through their own version control. Studio reloads panels and asset
+caches (`workspace.changed`, `ui.assetsChanged`) when files from others are written. `rules.json`, maps other
+than the open one and project settings are not shared.
+
+## Presence in Studio (C5)
+
+Every 120 ms the Studio host publishes its view as presence: the Scene camera (`camera {pos, target}`, rounded to
+centimetres so an idle camera sends nothing) and the current selection (Studio object ids). Presence updates merge
+keys (`MapCollabSession::mergePresence`), so the panel status line, the agent entry and the view do not overwrite
+each other. Other participants appear in Scene in their colour: a box around every object they have selected and
+a small camera frustum looking at their target (`StudioScene::setCollabMarks`, built by the pure helpers in
+`apps/editor/core/MapCollabPresence.h`). `studio.collabFollow {actor, mode: once|follow|stop}` moves the Scene
+camera to a participant's view, once or continuously while their camera moves (a programmatic camera setter,
+not a physical input mapping; it stops when they leave). The HTML **Collaboration** panel (Window menu, Scene
+group) hosts or joins, shows the invite with its key hidden and copies it, lists participants with their
+activity (agent status, status line, selection) and View / Follow buttons, own Undo / Redo, and recent changes
+with authors. Hierarchy rows show coloured dots for objects other participants have selected. The host emits
+`collab.changed` whenever someone's presence changes.
+
 ## Agents (C6)
 
 An agent works inside a session through the linked Studio's agent link. Every map tool it calls is synced as
@@ -79,8 +111,8 @@ tools are refused while in a session.
 | C1 | `engine/collab` core: operations, host order, per-field merge, replica with rebase, per-author undo, presence model; randomized convergence test |
 | C2 | Protocol and transport: host and participants, invite with key, encryption, reconnect with snapshot |
 | C3 | Studio scene: `MapData` as a document, `dispatch` sends operations, remote operations applied to `MapDoc`, own undo in collab mode |
-| C4 | Project files: JSON assets, materials and graphs as documents; binary assets by lease |
-| C5 | Presence in Studio: cursors, selections, cameras in Scene; avatars; Hierarchy/Inspector badges; InputFlow actions |
+| C4 | Project files: `content/**/*.json` (materials, graphs, data) merged per field, atomic writes, backups on replace/delete; binary assets announced by lease |
+| C5 | Presence in Studio: selections and cameras in Scene, follow a participant's camera, Collaboration panel (host/join/invite, participants, own undo, changes with authors), Hierarchy dots |
 | C6 | Agents as participants: name, undo, status, area lease; MCP `collab_*` tools; skill |
 | C7 | Host operation journal, crash recovery, History with authors |
 | C8 | Over the internet: WebSocket and room relay; web Studio as a participant |
