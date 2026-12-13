@@ -31,4 +31,4 @@ Other copies checked in `engine/render/splat/`:
 
 ## Next step
 
-Review and squash into main.
+Review and squash into main (PR #563).
