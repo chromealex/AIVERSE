@@ -20,7 +20,7 @@ also in the build skill. Coordinator: think how it combines with the protected b
 - Syntax check of the 13 touched Linux TUs with `-DNDEBUG -DAIVERSE_MARKUP_RELEASE=1`: 0 errors; aiversebuild main.cpp,
   Workspace.cpp, StudioSession.cpp syntax checks: 0 errors.
 - Studio: `tests/buildMarkup.test.mjs` + `tests/buildProtection.test.mjs` 7/7, `tsc --noEmit` clean; card capture.
-- Release build of AiverseGame with the option and the bridge identity: see the PR for the result.
+- Release build (CMAKE_BUILD_TYPE=Release, NDEBUG) of AiverseGame with the option and the bridge identity: 1030/1030, 0 errors. Run under Xvfb (Vulkan/lavapipe) with the MARKUP E2E driver: pause, mark, pair, Send to Agent, agent Kind Object spawn proposal, preview verified, Accept, receipt recorded (step 11).
 
 ## Not run
 Mac quick gate, Windows, Android release APK with the bridge CA, iOS, web.
