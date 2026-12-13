@@ -10,12 +10,13 @@
 #include <string>
 #include <vector>
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "ClientFx.h"
 #include "engine/livepatch/NativeParity.h"
 #include "engine/livepatch/UiPatch.h"
 #include "engine/livepatch/LookPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/SoundGenHost.h"
 #include "engine/pack/Sha256.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/render/Renderer3D.h"
@@ -37,7 +38,7 @@ using i18n::Args;
 
 namespace aiverse::client {
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 
 void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t serial,
                                       float width,float height) {
@@ -302,7 +303,10 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
     }
     if(kind==livepatch::Kind::Sound) {
         // Stage 32: replace the clips of one loaded sound; voices already playing keep their clip.
-        return std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
+        // Sound generation (4.1.0): sound-gen:/music-gen: render a description or synth on the device (SoundGenPatch.h).
+        return std::make_unique<livepatch::EitherAdapter>(
+            std::make_unique<livepatch::SoundGenAdapter>(livepatch::makeSoundGenHost(audio_)),
+            std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
             [this](const std::string& name){return audio_.find(name)!=audio::kNoSound;},
             [](const std::string& encoded)->std::shared_ptr<const audio::Clip>{
                 auto clip=std::make_shared<audio::Clip>();
@@ -319,7 +323,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             },
             [this](const std::string& name,livepatch::SoundClips clips){
                 return audio_.replaceSoundClips(audio_.find(name),std::move(clips));
-            }});
+            }}));
     }
     if(kind==livepatch::Kind::PresentationSettings)
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
@@ -340,7 +344,11 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             });
 #if !defined(AIVERSE_CLIENT_NO_FX)
     if(kind==livepatch::Kind::Effect)
-        return std::make_unique<livepatch::EffectAdapter>(
+        return std::make_unique<livepatch::EitherAdapter>(
+            std::make_unique<livepatch::EntityEffectsAdapter>([this](const livepatch::EntityEffectsCandidate& candidate){
+                return prepareLivePatchEntityEffects(candidate);
+            }),
+            std::make_unique<livepatch::EffectAdapter>(
             [this](int id,const livepatch::EffectCandidate& candidate){
                 return prepareLivePatchEffect(id,candidate);
             },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
@@ -357,7 +365,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 return prepareLivePatchProgram(publication,candidate);
             },[this](uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
                 return prepareLivePatchGraphEffect(publication,candidate);
-            });
+            }));
 #endif
     if(kind!=livepatch::Kind::Material)return {};
     // Stage 40: look:<type> edits the type's view authoring block (named materials, node assignments, variant,
@@ -623,6 +631,53 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffec
 #endif
 }
 
+// Stage 49: fx-entities replaces the live "spectraFx" layer (read after the rules and the map). Presentation only:
+// the simulation, its hash and every saved value stay as they were; rollback restores the previous layer.
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEntityEffects(
+        const livepatch::EntityEffectsCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||!gpuDeviceLease_.validFor(*dev_)||
+       runtimeTextureTask_||livePatchAppearanceActive_||!fx_->entityEffectsConfigured()||
+       candidate.version!=fx_->entityEffectsLayerVersion())return {};
+    // Check every name before the transaction, so a refused edit never touches the running table.
+    if(!candidate.block.isNull()){
+        fx::SpectraFxEntityTable probe;
+        if(!probe.read(candidate.block))return {};
+        for(const auto& name:probe.effectNames())
+            if(!fx_->entityEffectResolves(name)){
+                const auto& errors=fx_->particles().errors();
+                std::fprintf(stderr,"[livepatch] fx-entities: effect '%s' resolves to no valid fx/gpu or fx file%s%s\n",
+                             name.c_str(),errors.empty()?"":": ",errors.empty()?"":errors.back().c_str());
+                return {};
+            }
+    }
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            std::string why;
+            if(fx_->setEntityEffectsLayer(candidate.block,&why))return Mutation::Done;
+            std::fprintf(stderr,"[livepatch] fx-entities refused: %s\n",why.c_str());
+            return Mutation::Unchanged;
+        },
+        [this,previous=fx_->entityEffectsLayer(),safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_->setEntityEffectsLayer(previous)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrisma(const livepatch::PrismaCandidate& candidate){
     using namespace livepatch;
     if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
@@ -795,6 +850,10 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(cons
     if(!hostCanDebug()||!hostPaused()||pendingHostSteps_||!canRenderPausedPresentation()||runtimeTextureTask_||
        livePatchAppearanceActive_)return fail("not at the paused barrier");
     Json next;
+    if(netMatch_){   // Stage 50: a types patch reopens the match, which a lockstep session cannot do on one client
+        if(why)*why="new types reopen the match: not in a network match yet (edit objects, rules and modules instead)";
+        return {};
+    }
     if(!appendTypes(rulesJson_,c,next,why))return {};
     try{
         const Rules check=loadRules(next);
@@ -1268,6 +1327,17 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         out+="program-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
         ++count;
     }
+    if(fx_->entityEffectsConfigured()){
+        // Stage 49: the live entity-effects layer (add/replace/remove effects carried by objects on this pause).
+        Json row=Json::object();
+        row.set("version",Json::string(std::to_string(fx_->entityEffectsLayerVersion())));
+        row.set("spectraFx",fx_->entityEffectsLayer());
+        Json names=Json::array();
+        for(const auto& name:fx_->entityEffectNames())if(names.size()<64)names.push(Json::string(name.substr(0,128)));
+        out+="\nLivePatch entity effects layer (selector rules read after rules and map; effects in use: "+names.dump(-1)+"):\n";
+        out+=std::string(livepatch::kEntityEffectsTarget)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
     const auto graphs=fx_->liveGraphTargets();
     if(!graphs.empty())out+="\nLivePatch compatible full graph replacement targets (future births only):\n";
     for(const auto& target:graphs){
@@ -1339,7 +1409,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 }
 #endif
 
-#if !defined(NDEBUG)   // declared with the other MARKUP hooks (GameClient.h)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared with the other MARKUP hooks (GameClient.h)
 std::string GameClient::livePatchLogicContext() const {
     if(!sim_)return {};
     auto* core=dynamic_cast<game::GameCore*>(&sim_->module());

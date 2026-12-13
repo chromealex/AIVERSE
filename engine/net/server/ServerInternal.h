@@ -65,6 +65,8 @@ struct Match {
     uint32_t pauseAt = 0, pausedBy = 0;
     uint8_t pausedSlot = 0;
     std::string pausedName;
+    std::vector<Command> livePatch;   // Stage 50: live commands accepted at pauseAt, the first input of that tick
+    size_t livePatchArgs = 0;
     uint32_t nominal(uint64_t now, uint32_t tickRate) const {
         if (frozen) return clockTick;
         return now > clockMs ? clockTick + uint32_t((now - clockMs) * tickRate * clockRate / 65536000ull) : clockTick;
@@ -169,6 +171,10 @@ struct Server::Impl {
     std::map<uint64_t, uint32_t> hostedRooms;      // match id -> room id
     std::vector<MatchReport> reports;
     std::string lastReplayPath;
+    voice::VoiceRelay voice;
+    void syncVoice();                                    // relay membership follows rooms, slots and teams
+    void onVoice(Client& c, const uint8_t* packet, size_t n);
+    void onVoiceControl(Client& c, ByteReader& r);
 #ifndef __EMSCRIPTEN__
     std::unique_ptr<SecureListener> secure;
     std::function<uint64_t()> ticketClock = unixMs;
@@ -217,6 +223,8 @@ struct Server::Impl {
     void memberResumed(Room& r, Client& c, uint64_t resumeSeed, uint32_t resumeTick);
     void onMarkupPause(Client& c, Room& r, bool on);
     void broadcastPause(Room& r);
+    void onLivePatchCommit(Client& c, Room& r, const LivePatchMsg& m);
+    void sendLivePatch(Room& r, Client& c);
     void reassignBots(Room& r);
     void endMatch(Room& r, int32_t result, const NetText& reason, uint32_t endTick, uint64_t endHash, bool verified);
     void requestVerdict(Room& r, const NetText& fallback);

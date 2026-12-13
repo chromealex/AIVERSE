@@ -12,6 +12,11 @@
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
+#include "engine/video/VideoSourceDocument.h"
+#include "engine/fluid/LiquaData.h"
+#include "engine/fluid/LiquaInstall.h"
+#include "engine/fluid/LiquaGpuStep.h"
+#include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -86,6 +91,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     arsenal_->setup(sim, *this, rulesJson);
     traffic_ = std::make_unique<Traffic>();   // city traffic (rules "traffic"); nothing without the block
     traffic_->setup(sim, *this, rulesJson, mapIn);
+    setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
     // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
@@ -201,6 +207,55 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     for (const auto& d : script_->commands())
         if (!d.native.empty() && !native_.loaded(d.native))
             throw std::runtime_error("commands." + d.id + ".native: module '" + d.native + "' is not listed in rules nativeModules");
+}
+
+// Map "liqua" (docs/liqua.md): LIQUA volumes with their emitters, drains and NEREID hand-over. Installed only when
+// the map has volumes, so other maps keep their systems, saves and checksums.
+namespace { const int kLiquaTwin = compute::computeTwinIndex("fluid.liqua_substep"); }
+void GameCore::LiquaGpuDeleter::operator()(fluid::LiquaGpuStepper* p) const { delete p; }
+void GameCore::setLiquaCompute() {
+    if (compute_.policy)
+        compute_.policy->setGpuAvailable(kLiquaTwin, computeDevice_ && fluid::LiquaGpuStepper::supported(*computeDevice_));
+}
+
+void GameCore::setupLiquids(Simulation& sim, const Json& map) {
+    std::vector<fluid::LiquaVolumeDesc> volumes;
+    std::string err;
+    if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
+    if (volumes.empty()) return;
+    // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
+    fluid::install(sim, [this]() -> fluid::LiquaSubstep {
+        if (!compute_.policy && !compute_.profiler) return {};
+        return [this](Entity volume, fluid::LiquaSolver& s) {
+            const auto path = compute_.choose(kLiquaTwin, {uint32_t(s.size()), false, true});
+            if (path == compute::ComputePath::Gpu && computeDevice_) {
+                if (!liquaGpu_) liquaGpu_.reset(new fluid::LiquaGpuStepper());
+                if (liquaGpu_->substep(*computeDevice_, compute_.profiler, volume.packed(), s)) return true;
+                if (compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);   // refused: CPU from now on
+            }
+            compute::ComputeScope scope(compute_.profiler, kLiquaTwin, compute::ComputePath::Cpu);
+            s.step();
+            return true;
+        };
+    });
+    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
+    if (nereid) {
+        const auto ids = sim.persistentEcs().componentIds();
+        if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
+        fluid::installNereidHandover(sim);
+    }
+    // Liquid time follows game time: a tick runs `substeps` solver steps of 1/(tickRate * substeps) s. Without an
+    // authored "substeps" the count keeps the step near 1/120 s (6 at 20 ticks/s).
+    const uint32_t rate = std::max(sim.tickRate(), 1u);
+    const Json& authored = map["liqua"]["volumes"];
+    for (size_t i = 0; i < volumes.size(); ++i) {
+        auto& v = volumes[i];
+        if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
+        v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
+    }
+    for (const auto& v : volumes)
+        if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
+            throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");
 }
 
 void GameCore::setupMap(Simulation& sim, const Json& map) {
@@ -469,6 +524,13 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     bool anyPose = false;
     for (auto& ej : map["entities"].items()) anyPose = anyPose || mapPose(ej).posed;
     if (anyPose) sim.registerPersistentComponent<AuthoredPose>("game.authored_pose", 1);
+    // REEL: components.VideoSource puts a video on the entity (played by the client's VideoSystem, docs/video.md).
+    bool anyVideo = false;
+    for (auto& ej : map["entities"].items()) anyVideo = anyVideo || ej["components"].has(video::kVideoSourceDocumentKey);
+    if (anyVideo) {
+        sim.registerPersistentComponent<video::VideoSource>(video::kVideoSourceSchema, 2);
+        sim.registerPersistentComponent<video::VideoPlayback>(video::kVideoPlaybackSchema, 1);
+    }
     for (auto& ej : map["entities"].items()) {
         int t = rules_.findType(ej.getStr("type"));
         if (t < 0) throw std::runtime_error("map entity: unknown type '" + ej.getStr("type") + "'");
@@ -492,6 +554,11 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             const Fixed turns = (Fixed::fromInt(360) - mp.yaw) / 360;
             w.get<Unit>(e).facing = {fxSinTurns(turns), Fixed{}, -fxCosTurns(turns)};
             if (mp.posed) w.add<AuthoredPose>(e) = mp.pose;
+        }
+        if (anyVideo && ej["components"].has(video::kVideoSourceDocumentKey)) {
+            try { w.add<video::VideoSource>(e) = video::readVideoSourceDocument(ej["components"][video::kVideoSourceDocumentKey]); }
+            catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
+            w.add<video::VideoPlayback>(e);
         }
         if (auto* gg = w.tryGet<Garrison>(e)) gg->count = int(ej.getInt("garrison", 0));
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
@@ -846,6 +913,7 @@ Fixed GameCore::stat(Simulation& sim, Entity e, Stat s) const {
             if (rules_.originals) add += playerModsStat(sim, owner, u.type, s, mul);   // forges, morale
             if (s == Stat::Speed && fields_ && fields_->hasSpeed()) if (auto* tr = w.tryGet<Transform>(e)) mul *= fields_->speedMul(sim, tr->pos, owner);   // grid fields
             if (s == Stat::Speed && encounters_ && encounters_->hasSpeed()) mul *= encounters_->speedMul(sim, e);   // boss phase / enrage speed
+            if (s == Stat::Damage && encounters_ && encounters_->hasDamage()) mul *= encounters_->damageMul(sim, e);   // boss phase / enrage weapon damage
             if (s == Stat::Speed && env_ && env_->active()) env_->speed(sim, e, add, mul);   // environment: wind, zones, weather, trample fields
             if (s == Stat::Speed && native_.has(kHookSpeed)) native_.unitSpeed(const_cast<GameCore&>(*this), sim, e, add, mul);
         },
@@ -1800,9 +1868,11 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     h.u32(uint32_t(w.count<Unit>()));
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
         h.section("game.unit", e.packed(), 2);
-        h.u64(e.packed()); h.u32(u.type); h.fx(u.hp); h.u32(u.flags); h.u32(o.player); h.v3(t.pos); h.fx(u.energy);
-        if (auto* ord = w.tryGet<Orders>(e)) { h.u32(uint32_t(ord->queue.size())); if (!ord->queue.empty()) { h.u32(uint32_t(ord->queue.front().type)); h.u32(ord->queue.front().state); } }
+        h.label("Unit");   // component labels name the diverged component in the time-travel debugger (no hash change)
+        h.u64(e.packed()); h.u32(u.type); h.fx(u.hp); h.u32(u.flags); h.label("Owner"); h.u32(o.player); h.label("Transform"); h.v3(t.pos); h.label("Unit"); h.fx(u.energy);
+        if (auto* ord = w.tryGet<Orders>(e)) { h.label("Orders"); h.u32(uint32_t(ord->queue.size())); if (!ord->queue.empty()) { h.u32(uint32_t(ord->queue.front().type)); h.u32(ord->queue.front().state); } }
         if (auto* c = w.tryGet<Combat>(e)) {
+            h.label("Combat");
             h.u64(c->target.packed()); h.i32(c->slot); h.u64(c->slotTarget.packed());
             const auto& weapons = rules_.types[u.type].weapons;
             for (size_t i = 0; i < weapons.size() && i < 4; ++i)
@@ -1814,14 +1884,14 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
                     }
                 }
         }
-        if (auto* mb = w.tryGet<Mobile>(e)) { h.v3(mb->vel); h.u32(mb->yielded); h.u32(mb->yieldUntil); h.u32(mb->pathPos); h.u32(mb->moving); }
-        if (auto* g = w.tryGet<Garrison>(e)) { h.i32(g->count); h.fx(g->growth); h.i32(g->pendingOut); }
-        if (auto* p = w.tryGet<Production>(e)) { h.u32(uint32_t(p->queue.size())); if (!p->queue.empty()) h.fx(p->queue[0].progress); h.u32(p->ready); h.i32(p->charges); }
-        if (auto* r = w.tryGet<ResourceStock>(e)) h.fx(r->amount);
-        if (auto* c = w.tryGet<Cargo>(e)) { h.i32(c->res); h.fx(c->amount); }
-        if (auto* hr = w.tryGet<Hero>(e)) { h.i32(hr->level); h.fx(hr->xp); }
-        if (auto* cp = w.tryGet<Capture>(e)) { h.fx(cp->progress); h.u32(cp->team); }
-        if (mechOn(sim)) hashMech(sim, h, e);
+        if (auto* mb = w.tryGet<Mobile>(e)) { h.label("Mobile"); h.v3(mb->vel); h.u32(mb->yielded); h.u32(mb->yieldUntil); h.u32(mb->pathPos); h.u32(mb->moving); }
+        if (auto* g = w.tryGet<Garrison>(e)) { h.label("Garrison"); h.i32(g->count); h.fx(g->growth); h.i32(g->pendingOut); }
+        if (auto* p = w.tryGet<Production>(e)) { h.label("Production"); h.u32(uint32_t(p->queue.size())); if (!p->queue.empty()) h.fx(p->queue[0].progress); h.u32(p->ready); h.i32(p->charges); }
+        if (auto* r = w.tryGet<ResourceStock>(e)) { h.label("ResourceStock"); h.fx(r->amount); }
+        if (auto* c = w.tryGet<Cargo>(e)) { h.label("Cargo"); h.i32(c->res); h.fx(c->amount); }
+        if (auto* hr = w.tryGet<Hero>(e)) { h.label("Hero"); h.i32(hr->level); h.fx(hr->xp); }
+        if (auto* cp = w.tryGet<Capture>(e)) { h.label("Capture"); h.fx(cp->progress); h.u32(cp->team); }
+        if (mechOn(sim)) { h.label("Mechanics"); hashMech(sim, h, e); }
     });
     h.section("game.modifiers");
     if (!rules_.modifierGroups.empty()) {
