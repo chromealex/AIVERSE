@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T10:32:08+00:00",
+ "generated": "2026-12-13T10:37:51+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -619,9 +619,9 @@
     "Studio на macOS, Windows и Linux принимает --no-focus и --background и передаёт режим играм, которые запускает. Плавающие окна Studio на Windows, открытые агентом через MCP, больше не перехватывают передний план. Конец CMakeLists.txt добавляет AIVERSE_NO_FOCUS=1 каждому зарегистрированному тесту, run-tests.sh и renderbench ставят его по умолчанию, aiversemcp запускает редактор без фокуса (--focus возвращает обычный запуск). Правило для агентов записано в контракте сборки и тестов и в скилле визуальной проверки."
    ],
    "status": "done",
-   "verified": "Linux x64: конфигурация CMake, все тесты получают AIVERSE_NO_FOCUS=1; PlatformLinux.cpp, tools/mcp/main.cpp и тест window_presence_no_focus_and_background собраны с -Wall -Wextra без предупреждений. CI PR #497: Windows MSVC, Linux x64 gcc/clang и arm64 gcc собирают движок и MCP; упавшие тесты (compute_policy, release_tools, рендер на llvmpipe) не связаны с этой работой.",
-   "limits": "Код macOS (PlatformMac.mm, Studio mac/Main.mm) и Studio для Windows в облаке не компилировался; проверка на Mac с другим активным приложением и Mac quick gate идут после вливания.",
-   "commit": "d5ae74f1",
+   "verified": "Linux x64: конфигурация CMake, все тесты получают AIVERSE_NO_FOCUS=1; PlatformLinux.cpp, tools/mcp/main.cpp и тест window_presence_no_focus_and_background собраны с -Wall -Wextra без предупреждений. CI PR #497: Windows MSVC, Linux x64 gcc/clang и arm64 gcc собирают движок и MCP; упавшие тесты (compute_policy, release_tools, рендер на llvmpipe) не связаны с этой работой. Mac (main 9f22461b, CMake 3.27): AiverseGame с AIVERSE_NO_FOCUS=1 и Studio с --no-focus по 3 запуска, фронтальное приложение опрашивалось каждые 0,25 с — фокус не сменился ни разу, окна на экране.",
+   "limits": "Studio для Windows в облаке не компилировался; Mac quick gate по общему расписанию.",
+   "commit": "9f22461b",
    "media": [],
    "links": [
     {

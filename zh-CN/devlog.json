@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T10:32:08+00:00",
+ "generated": "2026-12-13T10:37:51+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -619,9 +619,9 @@
     "Studio on macOS, Windows and Linux accepts --no-focus and --background and passes the mode to the games it starts. Studio floating windows on Windows that an agent opens over MCP no longer take the foreground. The end of CMakeLists.txt adds AIVERSE_NO_FOCUS=1 to every registered test, run-tests.sh and renderbench set it by default, and aiversemcp starts the editor without focus (--focus restores a normal launch). The agent rule is written in the build and testing contract and the visual QA skill."
    ],
    "status": "done",
-   "verified": "Linux x64: CMake configure, every test gets AIVERSE_NO_FOCUS=1; PlatformLinux.cpp, tools/mcp/main.cpp and the window_presence_no_focus_and_background test build with -Wall -Wextra without warnings. PR #497 CI: Windows MSVC, Linux x64 gcc/clang and arm64 gcc build the engine and MCP; the failing tests (compute_policy, release_tools, rendering on llvmpipe) are unrelated to this work.",
-   "limits": "The macOS code (PlatformMac.mm, Studio mac/Main.mm) and Windows Studio were not compiled in the cloud; a Mac check with another app focused and the Mac quick gate follow after landing.",
-   "commit": "d5ae74f1",
+   "verified": "Linux x64: CMake configure, every test gets AIVERSE_NO_FOCUS=1; PlatformLinux.cpp, tools/mcp/main.cpp and the window_presence_no_focus_and_background test build with -Wall -Wextra without warnings. PR #497 CI: Windows MSVC, Linux x64 gcc/clang and arm64 gcc build the engine and MCP; the failing tests (compute_policy, release_tools, rendering on llvmpipe) are unrelated to this work. Mac (main 9f22461b, CMake 3.27): AiverseGame with AIVERSE_NO_FOCUS=1 and Studio with --no-focus, 3 runs each with the frontmost app polled every 0.25 s: focus never changed, windows on screen.",
+   "limits": "Windows Studio was not compiled in the cloud; the Mac quick gate runs on its usual schedule.",
+   "commit": "9f22461b",
    "media": [],
    "links": [
     {
