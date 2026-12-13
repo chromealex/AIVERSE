@@ -62,6 +62,23 @@ Studio bridge (`StudioSession`): `studio.collabHost {address?, port?, loopbackOn
 opening another map or project are refused until the session is left. The host frame loop calls
 `pollCollab()` and emits `document.changed` + `collab.changed` when someone else's edit arrives.
 
+## Project files (C4)
+
+When the session starts, the host's JSON documents under `content/` (materials, shader / effect / AI graphs, data
+tables: any `content/**/*.json` up to 1 MiB each, 16 MiB and 2000 files in total) go into the session document as
+`{"files": {"content/x.json": <json>}}` next to the map, and merge per JSON field like the map. Each Studio polls
+its own copies about once a second (size and mtime; immediately when someone else's change arrives, so an unsent
+save is merged instead of overwritten), sends what changed, and writes what others changed atomically
+(`apps/editor/core/MapCollabFiles.h`). Hidden paths, symlinks, backslashes and paths outside `content/` are never
+read or written. On joining, local files that differ from the session's are copied to
+`.aiverse-cache/collab-backup/<time>/` before they are replaced; a file someone deletes is moved there rather than
+deleted. A half-written or invalid file keeps its shared value instead of reading as a deletion. Local files the
+session does not have yet are added to it. Binary assets (models, textures, audio) are not sent: participants
+announce what they are changing with a presence `lease` (shown in the Collaboration panel; agents set it with
+`collab_presence`) and exchange the files through their own version control. Studio reloads panels and asset
+caches (`workspace.changed`, `ui.assetsChanged`) when files from others are written. `rules.json`, maps other
+than the open one and project settings are not shared.
+
 ## Presence in Studio (C5)
 
 Every 120 ms the Studio host publishes its view as presence: the Scene camera (`camera {pos, target}`, rounded to
@@ -76,6 +93,21 @@ group) hosts or joins, shows the invite with its key hidden and copies it, lists
 activity (agent status, status line, selection) and View / Follow buttons, own Undo / Redo, and recent changes
 with authors. Hierarchy rows show coloured dots for objects other participants have selected. The host emits
 `collab.changed` whenever someone's presence changes.
+
+## Journal, crash recovery and history (C7)
+
+The hosting Studio journals the session in `<project>/.aiverse-cache/collab-journal.jsonl`
+(`apps/editor/core/MapCollabJournal.h`): a header with the session document (map + shared files) and the open
+map's project-relative path, then one flushed line per accepted change (sequence, time, author name, agent name,
+label, operations). Every 2000 changes the header is rewritten from the current document. The session key is never
+written. A clean **Leave session** deletes the journal. When the host stops without leaving (crash, power cut, quit),
+`studio.collabStatus` reports `recovery {map, changes, startedMs, lastMs}` and the Collaboration panel offers
+**Restore and host** (`studio.collabHost {recover: true}`: restores the map and shared files as of the last accepted
+change and hosts again with a new invite) or **Discard** (`studio.collabDiscardRecovery`). A torn last line is
+ignored; any other damage is reported and nothing is applied. The session must be restored on the same map.
+Participants keep their replicas, so a participant can also take over: Leave, then Start session from its copy.
+`studio.collabHistory {limit}` returns the session history with authors, newest first (the host: up to 1000
+journaled changes; a participant: its recent 64), shown under **Show full history** in the panel.
 
 ## Agents (C6)
 
@@ -94,9 +126,9 @@ tools are refused while in a session.
 | C1 | `engine/collab` core: operations, host order, per-field merge, replica with rebase, per-author undo, presence model; randomized convergence test |
 | C2 | Protocol and transport: host and participants, invite with key, encryption, reconnect with snapshot |
 | C3 | Studio scene: `MapData` as a document, `dispatch` sends operations, remote operations applied to `MapDoc`, own undo in collab mode |
-| C4 | Project files: JSON assets, materials and graphs as documents; binary assets by lease |
+| C4 | Project files: `content/**/*.json` (materials, graphs, data) merged per field, atomic writes, backups on replace/delete; binary assets announced by lease |
 | C5 | Presence in Studio: selections and cameras in Scene, follow a participant's camera, Collaboration panel (host/join/invite, participants, own undo, changes with authors), Hierarchy dots |
 | C6 | Agents as participants: name, undo, status, area lease; MCP `collab_*` tools; skill |
-| C7 | Host operation journal, crash recovery, History with authors |
+| C7 | Host journal (`collab-journal.jsonl`), restore after a crash, full session history with authors |
 | C8 | Over the internet: WebSocket and room relay; web Studio as a participant |
 | C9 | Documentation, example, devlog with frames, roadmap done |
