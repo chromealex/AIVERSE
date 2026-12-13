@@ -38,6 +38,7 @@
     "apps/studio-web/src/locale.ts",
     "apps/studio-web/src/main.tsx",
     "apps/studio-web/src/mock.ts",
+    "apps/studio-web/src/mockCloudBuild.ts",
     "apps/studio-web/src/nativeOverlay.ts",
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/src/panels/HierarchyPanel.css",

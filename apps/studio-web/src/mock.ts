@@ -1,6 +1,6 @@
 import type { StudioMethod, StudioParams, StudioResult, StudioSnapshot } from './types';
-import { mockBuildPanel, mockCloudBuildOp } from './mockCloudBuild';
-import { webCollabInvoke } from './collab/webCollabMock';
+import { mockBuildPanel, mockCloudBuildOp } from './mockCloudBuild.ts';
+import { webCollabInvoke } from './collab/webCollabMock.ts';
 
 let snapshot: StudioSnapshot = {
   project: { name: 'AIVERSE Demo', path: 'DEMO / no native project', dirty: false },
