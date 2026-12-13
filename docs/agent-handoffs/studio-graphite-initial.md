@@ -282,3 +282,11 @@ Native source is byte identical to bbf1a20d280f1d916825aec12fc72a3fc5402103. Reb
 Next confirm the final combined checkout with the same Debug binaries and all 992 checks, squash into main and verify Site publication.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Final combined checkout confirmation
+
+Branch `codex/graphite-main-1213` at `8929d85523edbdd879336175eab5551cace2bee4`.
+
+On the clean combined checkout based on ec27ae693c92fdb95ee9634efb85edbf128e55fc, ./run-tests.sh --quick --no-build --debug-info none --jobs 20 --ctest-jobs 8 --build-dir "$GATE" passed CTest in 917.52 seconds. Reused the complete Debug build and verified that the application contains the updated web bundle. All 992 tests accounted for, 986 passed, 0 failed. The same six skips are listed in the preceding record. The previously failing HTTP resume, skill audit, video core, building topology and lighting tests all passed. Next squash this tree into main, verify the remote SHA and check the Site workflow.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
