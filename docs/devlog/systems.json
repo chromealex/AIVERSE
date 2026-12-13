@@ -4997,6 +4997,16 @@
           "textEn": "Closing the Studio window on Windows before WebView2 was ready logged a WebView2 creation error and exited with code 1. Such a close now counts as a normal close: no error in the log, exit code 0."
         },
         {
+          "id": "studio-win-webview-controller-hresult",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "Studio на Windows сообщает о сбое создания WebView2 вместо пустого окна",
+          "titleEn": "Studio on Windows reports a failed WebView2 control instead of an empty window",
+          "text": "Если создание элемента WebView2 сразу возвращало ошибку, Studio на Windows оставалась пустым окном, а процесс не завершался. Теперь Studio показывает ошибку и завершается с кодом 1.",
+          "textEn": "Studio on Windows ignored the result of CreateCoreWebView2Controller. When the call failed at once, WebView2 might never run the completion handler, so Studio stayed an empty window and the process did not exit. The result is now checked: Studio shows the existing error and exits with code 1."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",
