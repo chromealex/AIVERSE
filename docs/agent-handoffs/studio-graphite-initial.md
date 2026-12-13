@@ -186,3 +186,11 @@ The workspace entry belongs to Studio. Moved it out of Build and regenerated the
 Built aiverse_enhanced_input_config_tests from tests/libraries. Ran it and aiverse_studio_panel_input_tests from the combined build plus the seven markupPanelInput tests. PASS modifiers through InputFlow, separate owners, profile round trip, focus loss and release at the final position after 500 moves with the host blocked. See docs/evidence/graphite-input-1213.json. No changes to profile storage or bindings. Next check both manifests and finish Mac CTest.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Panel integration metadata validation
+
+Branch `codex/graphite-main-1213` at `0638cb0eb15b57329ca889186682e48053a8a724`.
+
+The native and browser tests passed. Strict validation of the panel input record found a missing consumer ID in studio_panels. AssetsPanel.tsx invokes studio.panelInput with panel assets and viewport folders. Add that consumer and repeat the two readiness checks and the audit against main.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
