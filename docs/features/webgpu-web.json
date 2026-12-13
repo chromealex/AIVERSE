@@ -3,8 +3,19 @@
   "id": "webgpu-web",
   "owner": "render",
   "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/webgpu.md",
+    "engine/gfx/vulkan/VkShaderCompiler.cpp",
     "engine/gfx/webgpu/GfxWebGPU.cpp",
-    "platform/web/shell.html"
+    "platform/web/shell.html",
+    "tests/webgpu/check_webgpu_prepare.py",
+    "tests/webgpu/fixture_webgpu_prepare.comp.glsl",
+    "tools/webgpu/glsl_webgpu_spv.cpp",
+    "tools/webgpu/validate_wgsl.mjs",
+    "tools/webgpu/wgsl_corpus.py"
   ],
   "traits": {
     "editable": false,
