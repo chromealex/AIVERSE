@@ -37,7 +37,8 @@ Normal play (no `AIVERSE_EXIT_AFTER_FRAMES`) is unchanged.
 ## Verification
 
 - Windows MSVC Debug, target `aiverse_video_player_test`: `ctest -R ^video_player$` passes. With the `VideoSystem.cpp` change reverted, `testCaptureGameClock` fails (`positionUs == gameUs`), so the check covers the fix.
-- Linux CI: see the PR description (fork verify runs, linux-clang and linux-arm64).
+- Probe (fix plus a forced failure so CI prints the means), Linux x64 clang and arm64 gcc. Right screen 111.3 -> 92.4 in every job. Left screen 100.2 -> 111.8 in three jobs and 99.9 -> 111.4 in one. Before the fix the left screen changed from run to run (110.2 -> 110.8, 92.3 -> 91.7). The 0.3 left offset comes from the first playing frame: loading ends after async pipeline jobs (`apps/client/ClientLoading.cpp:294`), so it can move by a frame. This affects every capture, not only video, and the left change stays about 11.5 against a limit of 2. Runs: https://github.com/VirtualMaestro/AIVERSE/actions/runs/49170572064, https://github.com/VirtualMaestro/AIVERSE/actions/runs/49170773557
+- Fix branch, Linux x64 clang and arm64 gcc, `ctest -R "^(video_demo_frames|video_player)$"`: both tests pass on both platforms in two runs. https://github.com/VirtualMaestro/AIVERSE/actions/runs/49174805403, https://github.com/VirtualMaestro/AIVERSE/actions/runs/49174809494
 
 ## Not run
 
