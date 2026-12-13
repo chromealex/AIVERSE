@@ -35,3 +35,13 @@ Local, after the change:
 ## Next step
 
 Check that "Layer dependencies" passes on the PR, then mark the PR ready for review.
+
+## Mac integration for 4.1.0, PR #564
+
+Branch `feature/aiv564_release41`, tested commit `9d63dc5bbc51fb06a6b07faec763f925bfb8230a`.
+Scope: tools/flags/runtime_flags.json, docs/runtime-flags.md, docs/agents/feature-policy.json. Regenerated `docs/devlog/live/site.json` from the combined roadmap.
+No public API or save format changes.
+
+Command: `bash -ec python3.12 tools/flags/runtime_flags.py && python3.12 tools/layers/check_layers.py && python3.12 tests/layers_subsystems_test.py && python3.12 tools/site/build.py check`.
+macOS arm64, Python 3.12: 362 flags, no problems, layers OK, 8 subsystem tests passed and the site check reported 253 entries with no errors. Catalog-only change. No provider or GPU runtime was exercised.
+Evidence: `docs/evidence/pr564-mac-41.json`. Next: strict compliance and Mac quick on the final combined tree before publication.

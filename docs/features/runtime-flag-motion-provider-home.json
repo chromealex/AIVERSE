@@ -69,10 +69,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Data-only change checked by Python tools on any OS; macOS not run. Local results are recorded in the handoff; no in-repo test report.",
+      "status": "pass",
+      "note": "macOS arm64, Python 3.12: 362 flags, no problems, layers OK, 8 subsystem tests passed and the site check reported 253 entries with no errors. Catalog-only change. No provider or GPU runtime was exercised.",
       "evidence": [
-        "docs/agent-handoffs/runtime-flag-motion-provider-home-initial.md"
+        "docs/agent-handoffs/runtime-flag-motion-provider-home-initial.md",
+        "docs/evidence/pr564-mac-41.json",
+        "docs/evidence/pr564-mac-41.log.txt"
       ]
     },
     "dependencies": {
@@ -93,10 +95,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "tools/flags/runtime_flags.py, tools/layers/check_layers.py and tests/layers_subsystems_test.py pass locally. Results are recorded in the handoff; no in-repo test report.",
+      "status": "pass",
+      "note": "macOS arm64, Python 3.12: 362 flags, no problems, layers OK, 8 subsystem tests passed and the site check reported 253 entries with no errors. Catalog-only change. No provider or GPU runtime was exercised.",
       "evidence": [
-        "docs/agent-handoffs/runtime-flag-motion-provider-home-initial.md"
+        "docs/agent-handoffs/runtime-flag-motion-provider-home-initial.md",
+        "docs/evidence/pr564-mac-41.json",
+        "docs/evidence/pr564-mac-41.log.txt"
       ]
     },
     "handoff": {
@@ -125,5 +129,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pr564-mac-41.json"
+  ]
 }

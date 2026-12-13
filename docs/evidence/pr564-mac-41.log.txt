@@ -1,0 +1,10 @@
+runtime flags: 362 listed, 0 problems
+layer edges by debt id: {}
+engine tier inversions: 72 (debt 72)
+layers: OK
+........
+----------------------------------------------------------------------
+Ran 8 tests in 3.139s
+
+OK
+253 entries, 0 errors
