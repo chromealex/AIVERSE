@@ -41,7 +41,7 @@ def main():
                 {'type': 'oak', 'pos': [2, 2]}, {'type': 'rock', 'pos': [3, 3]}]}),
             'prefabs/oak.json': json.dumps({'title': 'Oak', 'view': {'model': 'content/packs/demo-scenes/oak.glb'}}),
             'oak.glb': b'glTF-oak',
-            'environments/dusk.json': json.dumps({'title': 'Dusk', 'preset': 'dusk', 'sunDir': [0.2, -0.3, 0.9]})})
+            'environments/dusk.json': json.dumps({'title': 'Dusk', 'title-ru': 'Вечер', 'preset': 'dusk', 'sunDir': [0.2, -0.3, 0.9]})})
         cat = tmp / 'catalog'
         index = {'schema': 2, 'packages': []}
         for m, z in ((cast, c1), (scenes, s1)):
@@ -62,7 +62,8 @@ def main():
         (project / 'maps').mkdir(parents=True)
         (project / 'game.json').write_text(json.dumps({'name': 'G', 'rules': 'rules.json',
                                                         'maps': [{'file': 'maps/a.json', 'title': 'A'}]}))
-        (project / 'rules.json').write_text(json.dumps({'types': {'rock': {'name': 'Rock'}}}))
+        # like the official templates: a // header and a comment inside (the engine's reader allows both)
+        (project / 'rules.json').write_text('// Rules of G\n// second line\n{"types": {"rock": {"name": "Rock"}} // stone\n}\n')
         (project / 'maps' / 'a.json').write_text(json.dumps({'name': 'A', 'size': [4, 4], 'entities': []}))
 
         code, r, err = run('search', '--category', 'characters')
@@ -71,7 +72,7 @@ def main():
 
         code, r, err = run('add', 'demo-scenes', '--project', str(project))
         assert code == 0, err
-        lock = json.loads((project / 'aiverse.lock').read_text())
+        lock = json.loads((project / 'aiverse.lock').read_text(encoding='utf-8'))
         assert lock['packages']['demo-cast']['mount'] == 'content/packs/demo-cast'   # dependency first
         assert lock['packages']['demo-scenes']['provides']['scenes'][0]['id'] == 'glade'
         assert (project / 'content/packs/demo-scenes/scenes/glade/map.json').is_file()
@@ -91,7 +92,7 @@ def main():
             code, r, err = run('copy', 'demo-cast/looks/ann', '--project', str(project))
             assert code == 0 and r['result']['name'] == want, (r, err)
         assert r['result']['origin'] == {'pack': 'demo-cast', 'version': '1.0.0', 'item': 'ann'}
-        doc = json.loads((project / 'human-looks/ann_2.json').read_text())
+        doc = json.loads((project / 'human-looks/ann_2.json').read_text(encoding='utf-8'))
         assert doc == {'version': 1, 'skin': {'tone': .4}}, doc   # unchanged: the engine refuses extra sections
         assert (project / 'human-looks/ann.png').read_bytes() == b'png'
         code, r, err = run('copy', 'demo-cast/characters/ann', '--project', str(project), '--name', 'hero')
@@ -104,12 +105,16 @@ def main():
         # scene: map copy + game.json maps + the prefab its entities use; existing types are kept
         code, r, err = run('copy', 'demo-scenes/scenes/glade', '--project', str(project))
         assert code == 0 and r['result']['path'] == 'maps/glade.json' and r['result']['prefabs'] == ['oak'], (r, err)
-        game = json.loads((project / 'game.json').read_text())
+        assert 'rules.json' in r['result'].get('note', ''), r   # the inner comment could not be kept: said so
+        game = json.loads((project / 'game.json').read_text(encoding='utf-8'))
         assert game['maps'][-1] == {'file': 'maps/glade.json', 'title': 'Glade'}
-        rules = json.loads((project / 'rules.json').read_text())
+        text = (project / 'rules.json').read_text(encoding='utf-8')
+        assert text.startswith('// Rules of G\n// second line\n{'), text   # header kept
+        rules = json.loads(text.split('\n', 2)[2])
         assert set(rules['types']) == {'rock', 'oak'} and 'title' not in rules['types']['oak']
         code, r, err = run('copy', 'demo-scenes/scenes/glade', '--project', str(project))
         assert code == 0 and r['result']['name'] == 'glade_2' and r['result']['prefabs'] == []
+        assert 'note' not in r['result'] and (project / 'rules.json').read_text(encoding='utf-8').startswith('// Rules of G'), r
         rules['types']['oak'] = {'name': 'Mine'}
         (project / 'rules.json').write_text(json.dumps(rules))
         code, r, err = run('copy', 'demo-scenes/prefabs/oak', '--project', str(project))
@@ -118,7 +123,8 @@ def main():
         # environment: merged into a chosen map
         code, r, err = run('copy', 'demo-scenes/environments/dusk', '--project', str(project), '--map', 'maps/a.json')
         assert code == 0 and r['result']['keys'] == ['preset', 'sunDir'], (r, err)
-        assert json.loads((project / 'maps/a.json').read_text())['preset'] == 'dusk'
+        doc = json.loads((project / 'maps/a.json').read_text(encoding='utf-8'))
+        assert doc['preset'] == 'dusk' and not any(k.startswith('title') for k in doc), doc
         code, r, err = run('copy', 'demo-scenes/environments/dusk', '--project', str(project), '--map', '../x.json')
         assert code == 2
 
