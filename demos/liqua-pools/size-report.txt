@@ -1,4 +1,4 @@
-web: web — 16.0 MB
+web: web — 16.2 MB
 
 контент (content.rpak):
 файлов: 61, исходный размер 4.1 MB -> пак 2.0 MB (48.1%)
@@ -6,7 +6,7 @@ web: web — 16.0 MB
   1.4 MB	engine/  (исходно 2.2 MB)
   539.4 KB	_atlas/  (исходно 1.9 MB)
   805 B	(корень)  (исходно 1.2 KB)
-  571 B	maps/  (исходно 3.5 KB)
+  578 B	maps/  (исходно 3.5 KB)
 самые большие файлы (в паке):
   539.2 KB	_atlas/effects-0.rtex
   518.7 KB	engine/fx/physis/flame_tall_16x4.png  [без сжатия]
