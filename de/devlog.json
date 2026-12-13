@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T00:57:14+00:00",
+ "generated": "2026-12-13T01:03:30+00:00",
  "lang": "de",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -164,11 +164,12 @@
    "body": [
     "The reader works with ordinary RmlUi UI documents. Buttons, links, fields, checkboxes, sliders, lists and headings are recognised on their own; icons and custom widgets need only aria-label, role, aria-checked, aria-valuenow, and aria-hidden skips decoration. Text marked aria-live is read when it changes, and assertive text cuts in.",
     "Shortcuts go through InputFlow and can be rebound: Ctrl+Alt+R turns the reader on and off, Ctrl+Alt+Space repeats the last phrase, Ctrl+Alt+A reads the whole screen. The player's choice is saved, a game can turn the reader on by default in game.json, and UI Lua can speak a message with game.announce.",
-    "Passwords are never read, typing is not echoed letter by letter, and role words follow the UI language (Russian or English)."
+    "Passwords are never read, typing is not echoed letter by letter, and role words follow the UI language (Russian or English).",
+    "Reading can use the player's system voice: the Apple voice on Mac and iPhone, Windows voices, Web Speech in browsers, speech-dispatcher on Linux, so the rate and voice chosen in the OS apply. If VoiceOver or Windows Narrator is already on, the game starts reading by itself. The pause menu got a \"Screen reader: off / on\" row."
    ],
    "status": "in-progress",
-   "verified": "Linux: the reader test on real RmlUi documents (focus, hover, values, live regions, read screen, Russian) with no failures, 8 InputFlow shortcut checks, client build.",
-   "limits": "Platform voices (VoiceOver, TalkBack, Web Speech, SAPI) and an accessibility settings screen are still ahead. No live client run with sound in the cloud; Mac, Android and web not checked. No frames: the reader is heard, not seen.",
+   "verified": "Linux: the reader test on real RmlUi documents (focus, hover, values, live regions, read screen, Russian) with no failures, 8 InputFlow shortcut checks, client build. The Linux speech-dispatcher voice checked against a stand-in program: text goes as one argument without a shell, a cancel lands before the next phrase.",
+   "limits": "System voices on Mac, iPhone, Windows and in browsers are written but not yet run on those devices; on Android the engine voice reads for now. No live client run with sound in the cloud. No frames: the reader is heard, not seen.",
    "commit": null,
    "media": [],
    "links": [
