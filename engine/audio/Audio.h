@@ -225,6 +225,10 @@ public:
     // ---- playback
     VoiceId play(SoundId id, const PlayParams& p = {});
     VoiceId play(std::string_view name, const PlayParams& p = {}) { return play(find(name), p); }
+    // A clip that is not in the bank (the sound of a video, generated audio): an ordinary voice on `bus`, positional
+    // with `distance` when p.positional. voiceState()/setVoice()/pauseVoice()/seekVoice()/stop() work as for play().
+    VoiceId playClip(std::shared_ptr<const Clip> clip, const PlayParams& p = {}, Bus bus = Bus::Sfx,
+                     const DistanceDef& distance = {});
     // Live stream (voice chat speakers, generated audio): plays `feed` (AudioFeed.h) until stop(); silence while it
     // is empty. Positional when p.positional, with `distance` or the bank's spatial defaults. Feeds are never
     // limited by sound/group limits; priority decides who yields when every voice is busy. duckMusic as SoundDef.
