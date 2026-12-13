@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T06:14:19+00:00",
+ "generated": "2026-12-13T06:22:59+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -857,6 +857,29 @@
     }
    ],
    "links": []
+  },
+  {
+   "id": "2026-12-12-release-packages-all-platforms",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Релиз по тегу: движок под Apple Silicon и примеры для телефонов и веба",
+   "summary": "Тег версии сам собирает релиз: движок для Windows, Linux и macOS одним универсальным пакетом и пример игры для Android, симулятора iOS и веба.",
+   "body": [
+    "Пакет macOS 4.0.0 вышел только под x86_64: cmake на Mac работает через Rosetta, а архитектуры никто не задавал, поэтому на M-чипах Studio шла через эмуляцию. Теперь скрипт tools/release/build_engine_mac.sh всегда собирает arm64 и x86_64 в одном файле, а упаковщик отказывается упаковывать macOS без arm64.",
+    "Старый release.yml был шаблоном релиза игры и с версии 3.0 не запускался. Новый release.yml выпускает движок: тег собирает пакеты Windows, macOS (на собственном Mac-раннере) и Linux, пример игры для Android (APK и AAB), симулятора iOS и веба, создаёт релиз на GitHub с описанием из списка релизов и обновляет ветку builds. Ручной запуск собирает всё то же без публикации, чтобы проверить релиз до тега. Шаблон релиза игры переехал в game-release.yml.",
+    "Пакеты, собранные на своём Mac, проверяются на локальные пути: aiversebuild получил ключ --portable-paths."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: тесты упаковщика (проверка архитектур Mach-O, тег и версия, описание релиза, поиск локальных путей), aiversebuild с --portable-paths, actionlint. Пробный прогон workflow запущен.",
+   "limits": "Универсальная сборка на Mac и пробный прогон всех платформ ещё идут. Пакет iOS — приложение для симулятора: для устройства нужна подпись.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Release rules",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agents/contracts/release-site.md"
+    }
+   ]
   },
   {
    "id": "2026-12-12-prisma-bright-sun",

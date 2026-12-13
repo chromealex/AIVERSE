@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T06:14:19+00:00",
+ "generated": "2026-12-13T06:22:59+00:00",
  "lang": "en",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -857,6 +857,29 @@
     }
    ],
    "links": []
+  },
+  {
+   "id": "2026-12-12-release-packages-all-platforms",
+   "date": "2026-12-12",
+   "system": "build",
+   "title": "Release from a tag: the engine for Apple Silicon and samples for phones and the web",
+   "summary": "A version tag builds the release by itself: the engine for Windows, Linux and macOS as one universal package and the sample game for Android, the iOS Simulator and the web.",
+   "body": [
+    "The 4.0.0 macOS package was x86_64 only: the Mac's cmake runs under Rosetta and nothing set the architectures, so Studio ran emulated on M chips. tools/release/build_engine_mac.sh now always builds arm64 and x86_64 into one file, and the packager refuses a macOS package without arm64.",
+    "The old release.yml was a game release template and had not run since 3.0. The new release.yml releases the engine: a tag builds the Windows, macOS (on the own Mac runner) and Linux packages and the sample game for Android (APK and AAB), the iOS Simulator and the web, creates the GitHub release with the notes from the release list and updates the builds branch. A manual run builds the same without publishing, to check a release before tagging. The game release template moved to game-release.yml.",
+    "Packages built on the own Mac are checked for local paths: aiversebuild gained --portable-paths."
+   ],
+   "status": "in-progress",
+   "verified": "Linux: packager tests (Mach-O architecture check, tag and version, release notes, local path scan), aiversebuild with --portable-paths, actionlint. A dry run of the workflow is under way.",
+   "limits": "The universal Mac build and the dry run of every platform are still running. The iOS package is a Simulator app: a device needs signing.",
+   "commit": null,
+   "media": [],
+   "links": [
+    {
+     "title": "Release rules",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/agents/contracts/release-site.md"
+    }
+   ]
   },
   {
    "id": "2026-12-12-prisma-bright-sun",
