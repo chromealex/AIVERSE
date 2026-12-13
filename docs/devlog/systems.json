@@ -2993,6 +2993,16 @@
           "text": "Частичная жидкость, которая течёт по любой геометрии: вода в сосудах, струи и фонтаны, вязкая лава, которая остывает и застывает, грязь и мёд. Жидкость толкает физические тела, держит их на плаву и переходит в реки и океан NEREID. Работает во float и в детерминированном режиме для lockstep; у шага решателя есть GPU-двойник на Vulkan, GLES и Metal. Рендер поверхности, панель в Studio, MCP и навык агентов.",
           "textEn": "Particle liquid that flows over any geometry: water in vessels, jets and fountains, viscous lava that cools and solidifies, mud and honey. The liquid pushes physics bodies, keeps them afloat and hands over to NEREID rivers and oceans. Works in float and in deterministic mode for lockstep; the solver step has a GPU twin on Vulkan, GLES and Metal. Surface rendering, a Studio panel, MCP and an agent skill.",
           "date": "2026-12-13"
+        },
+        {
+          "id": "liqua-heatpass-unused-pi",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "LIQUA: без неиспользуемой переменной в heatPass",
+          "titleEn": "LIQUA: drop the unused particle position in heatPass",
+          "text": "Из Liqua::heatPass убрана неиспользуемая переменная, из-за которой сборка под Linux с -Werror падала.",
+          "textEn": "Liqua::heatPass kept an unused copy of the particle position, so every Linux gcc and clang build with -Werror failed on targets that include Liqua.h. The line is removed; behaviour is unchanged."
         }
       ],
       "name": "Физика и ткань",
@@ -3230,6 +3240,16 @@
           "titleEn": "On-device neural networks: the SYNAPSE runtime",
           "text": "Движок сам запускает обученные модели ONNX на CPU и на GPU (Vulkan, OpenGL ES, Metal) без сторонних библиотек: ботов, обученных на записях матчей, нейро-локомоцию персонажей, апскейл и шумоподавление кадров, распознавание поз на видео и синтез речи. В детерминированном режиме политики считаются в целых числах и дают один результат бит в бит на всех машинах; у каждого оператора есть GPU-двойник.",
           "textEn": "The engine runs trained ONNX models on the CPU and the GPU (Vulkan, OpenGL ES, Metal) with no third-party libraries: bots trained on recorded matches, neural character locomotion, frame upscaling and denoising, pose detection in video and speech synthesis. In deterministic mode policies run in integers and give bit-identical results on every machine; every operator has a GPU twin."
+        },
+        {
+          "id": "spatial-tree-loose-region-overflow",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "SPATIUM: свободное дерево без знакового переполнения у границ int64",
+          "titleEn": "SPATIUM: loose tree regions without signed overflow at the int64 limits",
+          "text": "Расстояния до границ int64 в SpatialTree::region() считаются без знакового переполнения.",
+          "textEn": "SpatialTree::region() (loose octree and quadtree) computed b.min - INT64_MIN and INT64_MAX - b.max in signed int64, which overflows for most coordinates (undefined behaviour; gcc UBSan stops spatium_trees_lists). The distances are now computed in uint64, the result is unchanged, and the test covers boxes at the int64 limits."
         }
       ]
     },
@@ -4419,14 +4439,14 @@
       "article": "docs/editor-windows.md",
       "tagline": "Редактор, где работают человек и агент",
       "taglineEn": "An editor for a person and an agent",
-      "essence": "Редактор в стиле Unity со сценой, инспектором и тестовой игрой. Агент правит тот же проект, и каждое его действие можно отменить.",
-      "essenceEn": "A Unity-style editor with a scene, an inspector and play testing. An agent edits the same project, and every action can be undone.",
+      "essence": "Редактор со сценой, инспектором, выдвижной панелью ресурсов и тестовой игрой. Агент правит тот же проект, и каждое его действие можно отменить.",
+      "essenceEn": "A scene editor with an inspector, an asset drawer and play testing. An agent edits the same project, and every action can be undone.",
       "includes": [
         {
           "name": "Окна",
-          "text": "Сцена, иерархия, инспектор, рельеф, эффекты, свет, интерфейс; свободная стыковка.",
+          "text": "При переносе вкладки видно, где появится окно. Панель ресурсов выдвигается снизу и закрепляется по кнопке.",
           "nameEn": "Windows",
-          "textEn": "Scene, hierarchy, inspector, terrain, effects, lighting, UI; free docking."
+          "textEn": "A preview shows where a dragged tab will land. The asset drawer slides up from the bottom and can be pinned."
         },
         {
           "name": "Игра и симулятор устройств",
@@ -4455,10 +4475,20 @@
       ],
       "enables": [
         "Сделать и проверить игру, не выходя из редактора.",
+        "Найти модель или материал из инспектора и заменить ресурс перетаскиванием.",
         "Работать вместе с агентом в одном проекте.",
         "Проверить вёрстку на экранах разных телефонов."
       ],
       "roadmap": [
+        {
+          "id": "studio-graphite",
+          "status": "done",
+          "title": "Рабочее пространство Studio и браузер ресурсов",
+          "titleEn": "Studio workspace and asset browser",
+          "text": "Выдвижная панель ресурсов, выбор нескольких папок, миниатюры с подписями, сворачивание при выборе в сцене, компактная иерархия, положение, поворот и масштаб в инспекторе, общие поля векторов, перенос панелей и изменение их размеров, превью моделей и материалов с переходом к ресурсу, локальные оси объектов, закрытие окон на Mac и больше места для графов.",
+          "textEn": "A dockable asset drawer, multi-folder selection, captioned thumbnails, dismissal on scene selection, compact Hierarchy, responsive position, rotation and scale fields, shared vector fields, panel placement and resizing, model and material previews with resource location, local object axes, Mac window cleanup and larger graph canvases.",
+          "date": "2026-12-13"
+        },
         {
           "id": "project-history-utf8-label",
           "status": "done",
@@ -5201,7 +5231,8 @@
         },
         {
           "id": "modeling-sculpt",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: скульптинг кистями в Studio",
           "titleEn": "Modeling: brush sculpting in Studio",
@@ -5247,10 +5278,21 @@
           "titleEn": "Collaborative editing in Studio",
           "text": "Несколько людей и агентов правят одну сцену и один проект одновременно. Видны курсоры, выделение и камеры друг друга, у агента своя метка и статус. Правки сливаются сами по объектам, полям и тайлам рельефа, Ctrl+Z отменяет только свои правки, а разрыв сети не теряет работу.",
           "textEn": "Several people and agents edit one scene and one project at the same time. Everyone sees each other's cursors, selections and cameras; an agent has its own badge and status. Edits merge by object, field and terrain tile, Ctrl+Z undoes only your own edits, and a dropped connection loses no work."
+        },
+        {
+          "id": "rules-edit-load-error",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "Правка правил сообщает ошибку загрузки, а не «непрочитанные» ключи",
+          "titleEn": "Rules edits report the loader error instead of every later key as unread",
+          "text": "Если полная загрузка останавливается на открытой карте, rules_set и rules_merge возвращают ошибку загрузчика, а не список «непрочитанных» ключей.",
+          "textEn": "When the full load stopped early on the open map (for example, the map still places a unit type the rules no longer have), rules_set and rules_merge reported every block after that point as an unknown key the loader never reads. They now return loadError with the loader message and no unknownKeys; map_validate already lists the loader error itself."
         }
       ],
       "enablesEn": [
         "Make and test a game without leaving the editor.",
+        "Find a mesh or material from the Inspector and replace it by dragging a resource into the field.",
         "Work together with an agent on one project.",
         "Check layouts on the screens of different phones."
       ]
@@ -5369,6 +5411,16 @@
           "titleEn": "Agent playtest",
           "text": "Боты сами играют в проект по всем картам и сидам через обычный ввод игрока и ищут падения, ошибки скриптов, застрявших юнитов, тупики, простой, замёрзший мир, матчи без победителя и расхождение реплея. Каждая находка с кадром сверху и реплеем, вместе со статистикой баланса по слотам; отчёт HTML/Markdown, aiverse_headless --playtest, tools/playtest/playtest.py, MCP playtest_run, панель Studio и skill.",
           "textEn": "Bots play the project on every map and seed through ordinary player input and look for crashes, script errors, stuck units, dead ends, idle players, a frozen world, matches nobody wins and replays that diverge. Every finding has a top-down frame and a replay, plus balance numbers per slot; an HTML/Markdown report, aiverse_headless --playtest, tools/playtest/playtest.py, MCP playtest_run, a Studio panel and a skill."
+        },
+        {
+          "id": "agent-windows-no-focus",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "Окна тестов агентов не забирают фокус",
+          "titleEn": "Agent test windows do not steal focus",
+          "text": "Когда агент запускает игру или Studio на Mac или ПК для тестов, скриншотов или проверки, окно открывается и видно, но фокус клавиатуры остаётся у человека за компьютером. AIVERSE_NO_FOCUS=1 (macOS без активации и значка в Dock, Windows SW_SHOWNOACTIVATE, Linux без фокуса при показе), Studio --no-focus передаёт режим запускаемым играм. Включено по умолчанию во всех тестах ctest, run-tests.sh и в Studio, которую запускает MCP-сервер.",
+          "textEn": "When an agent starts a game or Studio on a Mac or PC for tests, screenshots or checks, the window opens and is visible, but keyboard focus stays with the person at the computer. AIVERSE_NO_FOCUS=1 (macOS: no activation and no Dock icon, Windows: SW_SHOWNOACTIVATE, Linux: no focus on map); Studio --no-focus passes the mode to the games it runs. On by default for every ctest test, run-tests.sh and the Studio the MCP server starts."
         }
       ]
     },
@@ -7491,6 +7543,16 @@
           "titleEn": "Player mods",
           "text": "Игра принимает моды игроков: замену и добавление моделей, текстур и звуков, патчи правил и карт, интерфейс и игровую логику через Lua-двойники нативных модулей. Доверие как у плагинов Studio: мод с подписью Ed25519 автора, которого перечислила игра, работает с полными правами, остальные в песочнице с правами, которые открыла игра. Порядок загрузки задаёт игрок, конфликты файлов, ключей и логики видны в отчёте. В защищённой сборке моды не подменяют зашифрованный контент. Есть утилита автора (подпись, проверка, упаковка), MCP, панель Studio и skill.",
           "textEn": "A game accepts its players' mods: new and replaced models, textures and sounds, patches of rules and maps, UI, and gameplay logic through Lua twins of native modules. Trust works like Studio plugins: a mod signed (Ed25519) by an author the game lists runs with full permissions, others run sandboxed with the permissions the game opens. The player sets the load order; file, key and logic conflicts are reported. In a protected build mods never replace the encrypted content. Comes with an author tool (sign, verify, pack), MCP, a Studio panel and a skill."
+        },
+        {
+          "id": "rules-module-block-not-object",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "Правила: блок модуля, который не объект, — ошибка загрузки, а не тихо выключенный модуль",
+          "titleEn": "Rules: a module block that is not an object is a loader error, not silently off",
+          "text": "Блоки encounters, topDown, arsenal, careers и commerce, которые не объект и не null, теперь дают ошибку загрузки правил.",
+          "textEn": "The parsers of the rules blocks encounters, topDown, arsenal, careers and commerce treated a value that is not an object as no block, so a block that rules_set stored as a JSON string switched the whole module off without an error. game::loadRules now throws \"<block>: expected an object\" for such a value; null still means no block. rules_set rolls back and reports the error, and match start fails with the same message."
         }
       ]
     }

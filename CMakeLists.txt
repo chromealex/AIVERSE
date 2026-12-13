@@ -5881,7 +5881,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_video_core_test tests/video/video_core_test.cpp)
     target_link_libraries(aiverse_video_core_test PRIVATE aiverse_video)
     add_test(NAME video_core COMMAND aiverse_video_core_test)
-    set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 300)   # Debug under Rosetta is ~30x slower
     add_executable(aiverse_video_player_test tests/video/video_player_test.cpp)
     target_link_libraries(aiverse_video_player_test PRIVATE aiverse_video_runtime)
     add_test(NAME video_player COMMAND aiverse_video_player_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
@@ -9667,4 +9667,28 @@ if(AIVERSE_PCH AND CMAKE_GENERATOR MATCHES "Ninja|Visual Studio" AND CMAKE_CXX_C
         endif()
     endforeach()
     message(STATUS "Precompiled standard headers: reused by ${_aiverse_pch_count} targets")
+endif()
+
+# Agent and test runs must not take keyboard focus from the person at the computer: every registered test starts its
+# windows with AIVERSE_NO_FOCUS=1 (engine/platform/WindowPresence.h: shown, never activated; macOS tests that also set
+# AIVERSE_BACKGROUND=1 stay off screen). Applied last, after every add_subdirectory, so it reaches all directories.
+# set_property(TEST ... DIRECTORY) needs CMake 3.28; older CMake (Macs with 3.27) covers the tests of this directory
+# only (the large majority), run-tests.sh exports the variable for the rest.
+function(aiverse_tests_without_focus dir)
+    get_property(_tests DIRECTORY "${dir}" PROPERTY TESTS)
+    if(_tests)
+        set_property(TEST ${_tests} DIRECTORY "${dir}" APPEND PROPERTY ENVIRONMENT "AIVERSE_NO_FOCUS=1")
+    endif()
+    get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(_sub IN LISTS _subdirs)
+        aiverse_tests_without_focus("${_sub}")
+    endforeach()
+endfunction()
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+    aiverse_tests_without_focus("${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+    get_property(_aiverse_top_tests DIRECTORY PROPERTY TESTS)
+    if(_aiverse_top_tests)
+        set_property(TEST ${_aiverse_top_tests} APPEND PROPERTY ENVIRONMENT "AIVERSE_NO_FOCUS=1")
+    endif()
 endif()
