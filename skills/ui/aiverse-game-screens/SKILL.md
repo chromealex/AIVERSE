@@ -17,10 +17,12 @@ Runtime library: none. Workflow over the engine MCP UI tools.
 
 ## Reusable UI artwork
 
-Use `ui_sprites_preview` with `{"style":"neon","scale":2}` for buttons, slots, bars
-and resource icons. Choose `candy`, `pixel`, `relic` or `neon`, scale 1 or 2 and
-optionally an accent such as `#36dace`. Once the preview fits, call
-`ui_sprites_create` with the same recipe plus a new `name`. Link
+Call `ui_sprites_preview` with `{"style":"auto","scale":2}` for a new design
+covering controls and resource icons. Repeat without a seed for variations.
+Keep an optional accent such as `#36dace` to vary geometry around a brand color.
+To save the chosen preview, send its returned `seed`, the same style, scale and
+any accent override to `ui_sprites_create` with a fresh `name`. For fixed styles
+choose `candy`, `pixel`, `relic` or `neon` and omit the seed. Link
 `../sprites/<name>/sprites.rcss` from the screen. Size the `kit-button` and
 `kit-coin` elements explicitly. Use one kit per document. Check the real screen
 with `ui_preview`. See `docs/ui-scripting.md` and `tools/art2d/UiSprites.h`

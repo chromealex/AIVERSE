@@ -1,5 +1,7 @@
 #include "UiSprites.h"
 #include <aiverselib/app/Theme.h>
+#include "engine/core/Random.h"
+#include <random>
 #include <algorithm>
 #include <string_view>
 #include <cmath>
@@ -21,11 +23,87 @@ Color mix(Color a, Color b, float t) {
 }
 const Color white = rgb(0xffffff), ink = rgb(0x100e28);
 
-enum class Finish { Candy, Pixel, Relic, Neon };
+enum class Finish { Candy, Pixel, Relic, Neon, Generated };
+enum class Contour { Round, Bevel, Slant, Notch, Capsule };
+enum class Surface { Satin, Glass, Metal, Outline, Flat };
+enum class Ornament { None, Studs, Stars, Wings, Stripes, Inlay };
+struct Design {
+    uint32_t seed = 0;
+    Contour contour{};
+    Surface surface{};
+    Ornament ornament{};
+    int radius = 0, stroke = 0, lift = 0, relief = 0;
+    int rays = 5, crown = 25;
+    bool pixel = false;
+};
 struct Palette {
     Finish finish;
     Color accent, trim, base, rim;
+    Design design{};
+    bool pixels() const { return finish == Finish::Pixel || design.pixel; }
 };
+
+// Each channel is a 120-degree shift of the same HSV ramp. Quantize at the
+// recipe boundary so feeding the exported #RRGGBB back in is lossless.
+Color wheel(int angle, int saturation, int value) {
+    auto channel = [&](int shift) {
+        const int distance = std::abs((angle + shift) % 360 - 180);
+        const int ramp = std::clamp(distance - 60, 0, 60);
+        return float(value * (6000 - saturation * (60-ramp)) / 6000) / 255;
+    };
+    return {channel(0),channel(240),channel(120)};
+}
+
+// GPU-TWIN: exempt — bounded recipe selection once per offline export.
+Palette generatePalette(uint32_t seed) {
+    Random rng(seed);
+    const int hue = rng.range(0,359);
+    const int secondary = hue + (rng.below(2) ? rng.range(140,215) : rng.range(24,62));
+    const int ground = rng.below(2) ? hue : secondary;
+    const int saturation = rng.range(52,88);
+    const int trimSaturation = rng.range(24,68);
+    const int baseSaturation = rng.range(35,68);
+    Palette p{Finish::Generated,
+        wheel(hue,saturation,rng.range(185,253)),
+        wheel(secondary,trimSaturation,rng.range(215,255)),
+        wheel(ground,baseSaturation,rng.range(49,92)),
+        wheel(ground,55,rng.range(22,39))};
+    auto& d = p.design;
+    d.seed = seed;
+    d.contour = Contour(rng.below(5));
+    d.surface = Surface(rng.below(5));
+    d.ornament = Ornament(rng.below(6));
+    d.pixel = rng.below(6)==0;
+    d.radius = d.contour==Contour::Capsule ? 21 : rng.range(5,16);
+    d.stroke = rng.range(d.pixel ? 2 : 1,4);
+    d.lift = rng.range(2,6);
+    d.relief = rng.range(20,65);
+    d.rays = rng.range(4,8);
+    d.crown = rng.range(21,30);
+    return p;
+}
+
+Json describe(const Palette& p) {
+    static constexpr const char* contours[] = {"round","bevel","slant","notch","capsule"};
+    static constexpr const char* surfaces[] = {"satin","glass","metal","outline","flat"};
+    static constexpr const char* ornaments[] = {"none","studs","stars","wings","stripes","inlay"};
+    const auto& d = p.design;
+    Json data = Json::object();
+    data.set("contour",Json::string(contours[int(d.contour)]));
+    data.set("surface",Json::string(surfaces[int(d.surface)]));
+    data.set("ornament",Json::string(ornaments[int(d.ornament)]));
+    data.set("radius",Json::number(int64_t(d.radius)));
+    data.set("stroke",Json::number(int64_t(d.stroke)));
+    data.set("lift",Json::number(int64_t(d.lift)));
+    data.set("relief",Json::number(int64_t(d.relief)));
+    data.set("rays",Json::number(int64_t(d.rays)));
+    data.set("crown",Json::number(int64_t(d.crown)));
+    data.set("pixel",Json::fromBool(d.pixel));
+    data.set("trim",Json::string(splash::colorHex(p.trim)));
+    data.set("base",Json::string(splash::colorHex(p.base)));
+    data.set("rim",Json::string(splash::colorHex(p.rim)));
+    return data;
+}
 
 Palette palette(const std::string& style) {
     if (style == "candy") return {Finish::Candy, rgb(0xff5974), rgb(0xffefbb), rgb(0x513792), rgb(0x31194e)};
@@ -43,13 +121,13 @@ struct Tile {
     Image image;
 
     Tile(const Palette& colors, int width, int height, int scale)
-        : p(colors), w(width), h(height), samples(p.finish == Finish::Pixel ? 1 : 2 * scale),
+        : p(colors), w(width), h(height), samples(p.pixels() ? 1 : 2 * scale),
           image(branding::makeImage(w*samples, h*samples)) {}
 
     void paint(const Points& points, Color top, Color bottom) {
         float lo = float(h), hi = 0;
         for (auto v : points) { lo = std::min(lo,v.second); hi = std::max(hi,v.second); }
-        const int step = p.finish == Finish::Pixel ? 2 : 1;
+        const int step = p.pixels() ? 2 : 1;
         std::vector<float> hits;
         hits.reserve(points.size());
         for (int row = 0; row < image.height; row += step) {
@@ -91,7 +169,8 @@ struct Tile {
 
     void box(float x, float y, float r, float b, float radius, Color top, Color bottom) {
         float k = std::min({radius, (r-x)/2, (b-y)/2});
-        if (p.finish == Finish::Candy) {
+        if (p.finish == Finish::Candy || (p.finish==Finish::Generated &&
+            (p.design.contour==Contour::Round || p.design.contour==Contour::Capsule))) {
             Points path;
             for (int i = 0; i < 4; ++i) {
                 for (int j = 0; j <= 10; ++j) {
@@ -102,12 +181,100 @@ struct Tile {
             }
             paint(path,top,bottom);
         } else {
-            float q = p.finish == Finish::Neon ? 0 : k;
+            if (p.finish==Finish::Generated && p.design.contour==Contour::Notch) {
+                float n = k*.55f;
+                paint({{x+n,y},{r-n,y},{r-n,y+n},{r,y+n},{r,b-n},{r-n,b-n},
+                       {r-n,b},{x+n,b},{x+n,b-n},{x,b-n},{x,y+n},{x+n,y+n}},top,bottom);
+                return;
+            }
+            float q = p.finish==Finish::Neon || p.design.contour==Contour::Slant ? 0 : k;
             paint({{x+k,y},{r-q,y},{r,y+q},{r,b-k},{r-k,b},{x+q,b},{x,b-q},{x,y+k}},top,bottom);
         }
     }
     void diamond(float x, float y, float r, Color a, Color b) {
         paint({{x,y-r},{x+r,y},{x,y+r},{x-r,y}},a,b);
+    }
+
+    // Ornaments stay inside the fixed ends of the nine-patch. No motif is
+    // stamped into the horizontal stretch region.
+    void ornament(float x, float y, float side, Color trim, Color gem) {
+        const Color shine = mix(trim,white,.76f);
+        switch (p.design.ornament) {
+        case Ornament::None: break;
+        case Ornament::Studs:
+            oval(x,y,5,5,p.rim,shine);
+            oval(x,y,3,3,shine,trim);
+            break;
+        case Ornament::Stars:
+            paint({{x,y-8},{x+2,y-2},{x+6,y},{x+2,y+2},
+                   {x,y+8},{x-2,y+2},{x-6,y},{x-2,y-2}},shine,trim);
+            diamond(x,y,2,gem,gem);
+            break;
+        case Ornament::Wings:
+            for (float dy : {-1.f,1.f})
+                paint({{x-side*4,y},{x+side*2,y+dy*10},{x+side*4,y+dy*11},
+                       {x,y},{x+side*4,y+dy*4}},shine,trim);
+            diamond(x+side*3,y,3,shine,gem);
+            break;
+        case Ornament::Stripes:
+            for (float offset : {-3.f,2.f}) {
+                float a = x+side*offset;
+                flat({{a-2,y+5},{a+1,y+5},{a+5,y-5},{a+2,y-5}},trim);
+            }
+            break;
+        case Ornament::Inlay:
+            diamond(x,y,7,shine,trim);
+            diamond(x,y,5,p.rim,trim);
+            diamond(x,y,3,white,gem);
+            break;
+        }
+    }
+
+    void generatedControl(Color face, Color trim, bool inset, bool pressed, bool hover) {
+        const auto& d = p.design;
+        const float drop = pressed ? d.lift : 0;
+        const float depth = inset || pressed ? 0 : d.lift;
+        const float relief = d.relief*.01f;
+        const Color bright = mix(face,white,relief), shade = mix(face,p.rim,relief);
+        const Color line = inset ? mix(trim,p.base,.28f) : trim;
+        auto frame = [&](float insetPx, Color a, Color b, float lift) {
+            box(insetPx,insetPx+drop,w-insetPx,h-insetPx-lift,
+                std::max(0.f,d.radius-insetPx+2),a,b);
+        };
+        frame(2,p.rim,p.rim,0);
+        const float edge = 2+d.stroke, inner = edge+2;
+        frame(edge,shade,mix(face,p.rim,.68f),0);
+        frame(edge,mix(line,white,.52f),mix(line,p.rim,.25f),depth);
+        const float mid = (h+drop-depth)*.5f;
+        switch (d.surface) {
+        case Surface::Flat:
+            frame(edge,face,face,depth);
+            break;
+        case Surface::Satin:
+            frame(inner,inset ? shade : bright,inset ? face : shade,depth);
+            break;
+        case Surface::Metal:
+            frame(inner,p.rim,p.rim,depth);
+            frame(inner+2,shade,bright,depth);
+            box(inner+3,inner+3+drop,w-inner-3,mid,std::max(1.f,d.radius-inner-2),
+                face,mix(bright,white,.22f));
+            break;
+        case Surface::Glass:
+            frame(inner,bright,shade,depth);
+            box(inner+2,inner+2+drop,w-inner-2,mid+1,std::max(1.f,d.radius-inner),
+                mix(bright,white,.45f),mix(face,white,.14f));
+            break;
+        case Surface::Outline:
+            frame(edge,mix(face,white,.55f),inset ? line : face,depth);
+            frame(edge+d.stroke,p.rim,mix(p.rim,face,hover ? .60f : .32f),depth);
+            break;
+        }
+        // Keep the decorative end caps away from the narrow bar fill.
+        if (h >= 64) {
+            const float x = 16;
+            for (float side : {1.f,-1.f})
+                ornament(side>0 ? x : w-x,mid,side,line,face);
+        }
     }
 
     void control(std::string_view name) {
@@ -122,6 +289,9 @@ struct Tile {
             box(d,d+offset,w-d,h-d-lift,k,a,b);
         };
         switch (p.finish) {
+        case Finish::Generated:
+            generatedControl(face,trim,inset,pressed,hover);
+            break;
         case Finish::Candy: {
             const float k = name=="panel" ? 19 : 21;
             float lift = inset || pressed ? 1 : 5;
@@ -184,7 +354,13 @@ struct Tile {
 // ramps, silhouette bevels, highlights and pixel grids carry the style.
 void icon(Tile& tile, std::string_view name, Color hue) {
     auto& p = tile.p;
-    const bool neon = p.finish==Finish::Neon, relic = p.finish==Finish::Relic;
+    const bool generated = p.finish==Finish::Generated;
+    const bool neon = p.finish==Finish::Neon || (generated && p.design.surface==Surface::Outline);
+    const bool relic = p.finish==Finish::Relic || (generated && p.design.surface==Surface::Metal);
+    if (generated) {
+        hue = mix(hue,p.accent,p.design.relief*.0035f);
+        if (p.design.surface==Surface::Flat) hue = mix(hue,p.trim,.36f);
+    }
     const Color edge = neon ? mix(hue,white,.5f) : relic ? p.trim : p.rim;
     const Color light = mix(hue,white,relic ? .42f : .65f);
     const Color dark = mix(hue,ink,neon ? .82f : .54f);
@@ -196,6 +372,12 @@ void icon(Tile& tile, std::string_view name, Color hue) {
             for (auto& [x,y] : shape) { x = 32+(x-32)*k; y = 32+(y-32)*k+dy; }
             tile.paint(shape,a,b);
         };
+        if (generated) {
+            layer(1.08f+p.design.stroke*.027f,p.design.lift*.25f,p.rim,p.rim);
+            layer(1.06f+p.design.stroke*.022f,0,neon ? light : p.trim,relic ? p.trim : edge);
+            layer(1,0,high,low);
+            return;
+        }
         layer(1.18f,1,p.rim,p.rim);
         layer(neon ? 1.16f : 1.12f,0,edge,neon ? hue : edge);
         layer(neon ? .98f : 1.f,0,high,low);
@@ -206,16 +388,22 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         tile.oval(32,30,22,21,light,hue);
         tile.oval(32,30,17,16,dark,white);
         tile.oval(32,30,15,14,low,high);
-        tile.diamond(32,30,11,white,hue);
-        tile.diamond(32,30,6,dark,hue);
+        if (generated && p.design.ornament != Ornament::None) {
+            tile.oval(32,30,11,11,dark,hue);
+            tile.ornament(32,30,1,light,p.accent);
+        } else {
+            tile.diamond(32,30,11,white,hue);
+            tile.diamond(32,30,6,dark,hue);
+        }
     } else if (name=="gem") {
-        body({{8,25},{19,12},{45,12},{56,25},{32,54}});
-        tile.flat({{8,25},{22,25},{32,54}},dark);
-        tile.flat({{22,25},{42,25},{32,54}},neon ? dark : hue);
-        tile.flat({{42,25},{56,25},{32,54}},mix(hue,ink,.35f));
-        tile.flat({{19,12},{22,25},{32,12}},white);
-        tile.flat({{32,12},{42,25},{45,12}},hue);
-        tile.flat({{22,25},{32,12},{42,25}},light);
+        const float crown = float(p.design.crown);
+        body({{8,crown},{19,12},{45,12},{56,crown},{32,54}});
+        tile.flat({{8,crown},{22,crown},{32,54}},dark);
+        tile.flat({{22,crown},{42,crown},{32,54}},neon ? dark : hue);
+        tile.flat({{42,crown},{56,crown},{32,54}},mix(hue,ink,.35f));
+        tile.flat({{19,12},{22,crown},{32,12}},white);
+        tile.flat({{32,12},{42,crown},{45,12}},hue);
+        tile.flat({{22,crown},{32,12},{42,crown}},light);
     } else if (name=="energy") {
         body({{31,9},{49,9},{37,26},{51,26},{20,56},{27,36},{13,36}});
         tile.flat({{13,36},{34,14},{49,9},{31,9}},light);
@@ -227,13 +415,14 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         tile.oval(20,21,5,3,white,light);
     } else if (name=="star") {
         Points star;
-        for (int i=0; i<10; ++i) {
-            float a = i*std::numbers::pi_v<float>/5;
-            float radius = i%2 ? 13 : 25;
+        const int count = 2 * p.design.rays;
+        for (int i=0; i<count; ++i) {
+            float a = i*std::numbers::pi_v<float>/p.design.rays;
+            float radius = i%2 ? 13 : (generated ? 23 : 25);
             star.emplace_back(32+radius*std::sin(a),33-radius*std::cos(a));
         }
         body(star);
-        for (int i=0; i<10; i+=2)
+        for (int i=0; i<count; i+=2)
             tile.paint({star[i],star[i+1],{32,33}},hue,dark);
     } else if (name=="wood") {
         body({{9,36},{32,11},{41,10},{52,18},{55,28},{31,53},{19,53},{11,47}});
@@ -267,6 +456,8 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         body({{11,51},{16,42},{15,31},{21,20},{34,15},{53,9},{51,30},{45,43},{33,48},{21,47},{16,54}});
         tile.paint({{15,51},{26,32},{47,16},{33,34},{43,33},{27,41}},high,dark);
     }
+    if (generated && !neon && !relic)
+        tile.ornament(51,13,-1,p.trim,hue);
     if (p.finish==Finish::Candy && name!="heart") {
         tile.diamond(49,12,5,white,light);
         tile.diamond(55,18,2,white,light);
@@ -282,7 +473,9 @@ void icon(Tile& tile, std::string_view name, Color hue) {
 
 // GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
 UiSheet bakeUiSprites(const UiRecipe& recipe) {
-    Palette p = palette(recipe.style);
+    const bool automatic = recipe.style=="auto";
+    if (!automatic && recipe.seed) throw std::invalid_argument("Seed requires auto style");
+    Palette p = automatic ? generatePalette(recipe.seed ? *recipe.seed : std::random_device{}()) : palette(recipe.style);
     if (!recipe.accent.empty() && (!lib::app::colorToken(recipe.accent) || !splash::parseColor(recipe.accent,p.accent)))
         throw std::invalid_argument("Accent must be #RRGGBB");
     const int s = recipe.scale;
@@ -341,6 +534,10 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
     sheet.manifest = Json::object();
     sheet.manifest.set("version",number(1));
     sheet.manifest.set("style",Json::string(recipe.style));
+    if (automatic) {
+        sheet.manifest.set("seed",Json::number(int64_t(p.design.seed)));
+        sheet.manifest.set("design",describe(p));
+    }
     sheet.manifest.set("accent",Json::string(splash::colorHex(p.accent)));
     sheet.manifest.set("scale",number(s));
     sheet.manifest.set("image",Json::string("sprites.png"));

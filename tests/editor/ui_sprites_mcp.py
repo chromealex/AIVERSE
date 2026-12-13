@@ -43,6 +43,20 @@ def verify(binary, engine):
         assert not (game/"ui/escape").exists()
         reopened = call(binary, engine, game, [("game_file_read", {"path":"ui/sprites/demo/sprites.rcss"})])
         assert "ninepatch(kit-button" in reopened[0]["content"][0]["text"]
+        preview = call(binary, engine, game, [("ui_sprites_preview", {"style":"auto"})])[0]
+        png, info = preview["content"]
+        meta = json.loads(info["text"])
+        assert 0 <= meta["seed"] <= 4294967295 and "design" in meta
+        result = call(binary, engine, game, [
+            (create, dict(style="auto", seed=meta["seed"], name="replay")),
+            *[(create, dict(style="auto", seed=seed, name="bad")) for seed in (-1, 2**32, 0.5, "23", None)],
+            (create, dict(style="pixel", seed=123, name="bad"))])
+        assert not result[0].get("isError") and all(r.get("isError") for r in result[1:])
+        assert not (game/"ui/sprites/bad").exists()
+        replay = game/"ui/sprites/replay"
+        assert json.loads((replay/"sprites.json").read_text()) == meta
+        assert (replay/"sprites.png").read_bytes() == base64.b64decode(png["data"])
+        print("PASS automatic preview and exact seed replay across independent MCP processes")
         if sys.platform != "win32":
             (game/"ui/sprites").rename(game/"saved")
             (game/"ui/sprites").symlink_to(game/"saved", target_is_directory=True)

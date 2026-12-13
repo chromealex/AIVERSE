@@ -20,10 +20,16 @@
     "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
     "docs/handoff/studio-html5/ui-sprites-240.png",
     "docs/handoff/studio-html5/ui-sprites-780.png",
+    "docs/handoff/studio-html5/ui-sprites-auto-240.png",
+    "docs/handoff/studio-html5/ui-sprites-auto-780.png",
+    "docs/handoff/studio-html5/ui-sprites-generator.png",
     "docs/ui-scripting.md",
+    "examples/ui-sprites/build.sh",
     "examples/ui-sprites/candy/sprites.json",
     "examples/ui-sprites/candy/sprites.png",
     "examples/ui-sprites/candy/sprites.rcss",
+    "examples/ui-sprites/generator.cpp",
+    "examples/ui-sprites/generator.html",
     "examples/ui-sprites/index.html",
     "examples/ui-sprites/neon/sprites.json",
     "examples/ui-sprites/neon/sprites.png",
@@ -51,7 +57,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The shared baker produces 19 controls and resource sprites for four styles and two scales. Exercised each through RmlUi.",
+      "note": "Auto synthesizes geometry, palette, materials and ornament from a random or supplied seed. Legacy outputs compared byte for byte.",
       "evidence": [
         "tools/art2d/UiSprites.cpp",
         "tests/ui_sprites.cpp"
@@ -67,7 +73,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "UiRecipe, bakeUiSprites and create-only exportUiSprites are consumed by the CLI and editor.",
+      "note": "UiRecipe accepts an optional 32-bit seed. CLI tested for fresh, maximum, overflow and repeatable output.",
       "evidence": [
         "tools/art2d/UiSprites.h",
         "tools/art2d/ui_sprites_main.cpp"
@@ -75,14 +81,14 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Catalog check and scoped strict audit passed. The full audit reports an unrelated modeling_undo reference.",
+      "note": "Game screens skill covers auto preview and exact replay. Catalog and scoped strict audit passed.",
       "evidence": [
         "skills/ui/aiverse-game-screens/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Built stdio server registry, preview/PNG byte parity, duplicate refusal, bad inputs, symlink rejection and reopened stylesheet verified.",
+      "note": "Live registry, stdio preview and create in separate processes, seed validation and exact PNG replay passed.",
       "evidence": [
         "apps/editor/core/UiOps.cpp",
         "tests/editor/ui_sprites_mcp.py"
@@ -90,25 +96,25 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Production frontend build and native StudioSession preview, stale project guard and create flow passed. WKWebView QA pending.",
+      "note": "Studio build and seeded StudioSession dispatch passed. Native window interaction pending.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "docs/evidence/ui-sprites-mac-1213.json"
+        "apps/studio-web/src/panels/UiSprites.tsx"
       ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Chrome layout checked at 240 and 780 px with fixture previews. Native host visual acceptance pending.",
+      "note": "React inspector checked with seeded CLI fixture at 240 and 780 px. Native WKWebView check pending.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
-        "docs/handoff/studio-html5/ui-sprites-240.png",
-        "docs/handoff/studio-html5/ui-sprites-780.png"
+        "docs/handoff/studio-html5/ui-sprites-auto-780.png",
+        "docs/handoff/studio-html5/ui-sprites-auto-240.png"
       ]
     },
     "persistence": {
       "status": "pass",
-      "note": "Version 1 sprite manifest, PNG and RCSS persisted and read after restarting MCP. New directories only, outside map undo.",
+      "note": "The exported manifest includes style seed, scale, resolved accent, design and sprite bounds. Same recipe produces identical exports.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
         "tools/art2d/UiSprites.cpp"
@@ -151,26 +157,28 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Real 1x exports and offline Chrome gallery exercised at narrow and desktop sizes.",
+      "note": "Single-file WebAssembly generator verified in Chrome at 375 and 1160 px. Seed 7 at 2x yielded PNG, RCSS and JSON identical to the native CLI.",
       "evidence": [
         "examples/ui-sprites/index.html",
-        "examples/ui-sprites/relic/sprites.png"
+        "examples/ui-sprites/relic/sprites.png",
+        "examples/ui-sprites/generator.html",
+        "examples/ui-sprites/generator.cpp",
+        "examples/ui-sprites/build.sh",
+        "docs/handoff/studio-html5/ui-sprites-generator.png"
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean Mac run covered RmlUi draws for all eight variants, MCP and native StudioSession. See the recorded SHA and log.",
+      "status": "not_run",
+      "note": "Focused CTest, StudioSession and web checks passed locally. Clean commit report pending.",
       "evidence": [
-        "docs/evidence/ui-sprites-mac-1213.json",
-        "docs/evidence/ui-sprites-mac-1213.log.txt",
         "tests/ui_sprites.cpp",
         "tests/editor/ui_sprites_mcp.py",
         "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "handoff": {
-      "status": "pass",
-      "note": "Separate stage record includes code SHA, commands, results, limitations and next steps.",
+      "status": "not_run",
+      "note": "Stage 2 scope recorded. Implementation SHA and evidence follow separately.",
       "evidence": [
         "docs/agent-handoffs/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
@@ -178,14 +186,14 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Recipe, classes, example, host API, output constraints, and no-clobber behavior documented.",
+      "note": "Game screens guide includes automatic variation, seed replay, scale and accent, CLI, MCP and offline generator build.",
       "evidence": [
         "docs/ui-scripting.md"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Offline gallery verified. Native Studio captures and main site publication have not run.",
+      "note": "Offline generator checked in Chrome. Native captures, site and main publication pending.",
       "evidence": [
         "examples/ui-sprites/index.html"
       ]
@@ -206,7 +214,5 @@
       "studio.op"
     ]
   },
-  "test_reports": [
-    "docs/evidence/ui-sprites-mac-1213.json"
-  ]
+  "test_reports": []
 }

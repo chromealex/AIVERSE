@@ -2,3 +2,5 @@
 .ui-sprites__options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--au-space-3); }
 .ui-sprites figure img { display: block; width: 100%; margin-block: var(--au-space-4); }
 .ui-sprites input[type=color] { width: 4rem; }
+.ui-sprites__seed { display: flex; flex-wrap: wrap; gap: var(--au-space-2); align-items: flex-end; margin-top: var(--au-space-3); }
+.ui-sprites__seed > label { flex: 1 1 10rem; min-width: 0; }

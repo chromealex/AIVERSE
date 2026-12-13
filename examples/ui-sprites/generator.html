@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Генератор UI · AIVERSE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#eef1fa;background:#10131a;font:15px/1.5 system-ui,sans-serif;color-scheme:dark}
+main{width:min(1040px,94%);margin:clamp(20px,7vh,76px) auto}
+header,footer,.row,nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header b,small{font-size:12px;letter-spacing:.13em;font-weight:650;text-transform:uppercase}
+small,footer,header span,output{color:#a7b2c7}
+h1{font-size:clamp(30px,5vw,54px);line-height:1.04;letter-spacing:-.05em;margin:16px 0 30px}
+section,aside{display:grid;gap:18px;align-content:start}
+section{grid-template-columns:minmax(0,1fr) 294px}
+aside,article{background:#1b202b;border:1px solid #2c3240;border-radius:20px;padding:22px;min-width:0}
+article{display:flex;flex-direction:column;justify-content:space-between;gap:22px}
+figure{margin:0;background:#11151e;border-radius:14px;padding:clamp(6px,1vw,16px)}
+img{display:block;width:100%;height:auto;max-width:640px;margin:auto}
+input,select,button,a{font:inherit;border:1px solid #414a5d;border-radius:10px;color:inherit;background:#262d3b;min-width:0;padding:10px 12px}
+a,button{cursor:pointer;font-weight:600;text-align:center;text-decoration:none}
+button:hover,a:hover{border-color:#b8c2db}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid #9decd2;outline-offset:3px}
+#roll{color:#0d2f29;background:#9decd2;border:none;width:100%;padding:14px}
+#roll:hover{background:#c2f9e6}
+form button{flex:none} input[type=text]{flex:1;width:0;font-variant-numeric:tabular-nums}
+input[type=color]{height:44px;width:62px;padding:5px}
+input[type=checkbox]{accent-color:#9decd2}
+label{display:grid;gap:6px}
+label.inline{display:flex;align-items:center}
+.row label:not(.inline){flex:1}
+#history{justify-content:flex-start;gap:7px;min-height:37px}
+#history button{padding:7px 10px;font-size:13px;font-variant-numeric:tabular-nums}
+#history button[aria-pressed=true]{border-color:#9decd2}
+#history i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
+nav a{flex:auto}
+footer{margin-top:22px;font-size:13px}
+#status{overflow-wrap:anywhere}
+#preview{width:160px;height:64px;display:grid;place-items:center;background:var(--art) 0 0/640px 224px no-repeat;font-weight:750;color:white;text-shadow:0 1px 3px #000,0 0 6px #000}
+#preview:hover{background-position:-160px 0}
+#preview:active{background-position:-320px 0;padding-top:5px}
+#label{font-weight:550}
+@media(max-width:850px){section{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr;align-items:end}#roll{grid-column:1/-1}}
+@media(max-width:560px){aside{grid-template-columns:1fr}aside,article{padding:14px}main{margin-top:24px}article{gap:14px}h1{margin-bottom:20px}footer{gap:4px}nav{gap:6px}nav a{font-size:14px}}
+</style>
+<main>
+<header><b>AIVERSE / UI</b><span>19 спрайтов · генерация на устройстве</span></header>
+<h1>Генератор стилей</h1>
+<section>
+<article>
+<div class="row"><small>Атлас</small><output id="size"></output></div>
+<figure><img id="sheet" width="640" height="224" alt="Кнопки, панель, ячейки, шкалы и десять значков ресурсов"></figure>
+<div class="row"><div id="preview">Играть</div><span id="label"></span></div>
+<nav aria-label="Скачать набор"><a id="png" download="sprites.png">Скачать PNG</a><a id="rcss" download="sprites.rcss">Стили RCSS</a><a id="json" download="sprites.json">Разметка JSON</a></nav>
+</article>
+<aside>
+<button id="roll" disabled>Новый стиль ↻</button>
+<form id="replay">
+<label for="seed">Номер стиля</label>
+<div class="row" style="flex-wrap:nowrap;margin-top:6px">
+<input type="text" inputmode="numeric" id="seed" required pattern="[0-9]{1,10}" autocomplete="off">
+<button type="submit">Применить</button>
+</div>
+</form>
+<label>Масштаб<select id="scale"><option value="1">1×</option><option value="2">2×</option></select></label>
+<div class="row">
+<label class="inline"><input type="checkbox" id="lock">Закрепить цвет</label>
+<input aria-label="Акцент" type="color" id="accent">
+</div>
+<output id="status" role="status">Загрузка…</output>
+</aside>
+</section>
+<footer><small>Последние варианты</small><span>Выберите номер, чтобы вернуться к варианту.</span></footer>
+<div class="row" id="history"></div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const words = {round:'Скругление',bevel:'Фаски',slant:'Срезы',notch:'Вырезы',capsule:'Капсула',
+  satin:'сатин',flat:'плоская заливка',outline:'контур',metal:'металл',glass:'стекло',
+  none:'без декора',studs:'заклёпки',stars:'звёзды',wings:'крылья',stripes:'полосы',inlay:'инкрустация'};
+let active, recent = [], urls = [];
+function show(seed, accent = '', scale = +el('scale').value) {
+  if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+    el('status').textContent = 'Введите номер от 0 до 4294967295.';
+    return;
+  }
+  const bytes = Module.ccall('bake','number',['number','number','string'],[seed,scale,accent]);
+  const start = Module._imageBytes();
+  const raw = Module.UTF8ToString(Module._metadata());
+  const meta = JSON.parse(raw), d = meta.design;
+  const css = Module.UTF8ToString(Module._styles());
+  urls.forEach(url=>URL.revokeObjectURL(url));
+  urls = [new Blob([Module.HEAPU8.slice(start,start+bytes)],{type:'image/png'}),
+    new Blob([css],{type:'text/plain'}),new Blob([raw],{type:'application/json'})].map(b=>URL.createObjectURL(b));
+  ['png','rcss','json'].forEach((id,i)=>el(id).href=urls[i]);
+  el('sheet').src=urls[0];
+  el('preview').style.setProperty('--art','url('+urls[0]+')');
+  el('sheet').style.imageRendering=d.pixel?'pixelated':'auto';
+  el('seed').value=seed;
+  el('accent').value=meta.accent;
+  el('scale').value=scale;
+  el('label').textContent=[d.contour,d.surface,d.ornament].map(key=>words[key]).join(' · ');
+  el('size').textContent=(640*scale)+' × '+(224*scale)+' px';
+  el('status').textContent='Стиль № '+seed+(accent?' · '+meta.accent:'');
+  active={seed,accent,scale,color:meta.accent};
+  recent=[active,...recent.filter(item=>item.seed!==seed||item.accent!==accent)].slice(0,6);
+  el('history').replaceChildren(...recent.map(item=>{
+    const button=document.createElement('button'), dot=document.createElement('i');
+    dot.style.backgroundColor=item.color;
+    button.append(dot,String(item.seed));
+    button.setAttribute('aria-pressed',String(item===active));
+    button.onclick=()=>{el('lock').checked=!!item.accent; show(item.seed,item.accent,item.scale)};
+    return button;
+  }));
+}
+function generate(){
+  let seed;
+  do { seed=crypto.getRandomValues(new Uint32Array(1))[0]; } while (recent.some(item=>item.seed===seed));
+  show(seed,el('lock').checked?el('accent').value:'');
+}
+var Module = {onRuntimeInitialized(){
+  el('roll').disabled=false;
+  el('roll').onclick=generate;
+  el('replay').onsubmit=event=>{
+    event.preventDefault();
+    show(Number(el('seed').value),el('lock').checked?el('accent').value:'');
+  };
+  el('scale').onchange=()=>show(active.seed,active.accent);
+  el('lock').onchange=()=>show(active.seed,el('lock').checked?el('accent').value:'');
+  el('accent').onchange=()=>{el('lock').checked=true; show(active.seed,el('accent').value)};
+  generate();
+}};
+</script>
+<script src="baker.js"></script>
+</html>

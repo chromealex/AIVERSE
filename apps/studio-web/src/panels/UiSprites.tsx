@@ -4,15 +4,23 @@ import {StudioAlert, StudioButton, StudioField, StudioInput, StudioSection, Stud
 import './UiSprites.css';
 
 const finishes = [
+  ['auto', 'Generate a style'],
   ['candy', 'Candy · glossy'], ['pixel', 'Pixel · stepped'],
   ['relic', 'Relic · gilded'], ['neon', 'Neon · cut corners'],
 ];
-type Recipe = {style: string; scale: number; accent?: string};
-type Preview = {png_base64: string; accent: string; sprites: Record<string, unknown>};
+function newSeed() {
+  return String(crypto.getRandomValues(new Uint32Array(1))[0]);
+}
+
+type Recipe = {style: string; scale: number; accent?: string; seed?: number};
+type Preview = {seed?: number; design?: {contour: string; surface: string; ornament: string}; png_base64: string; accent: string; sprites: Record<string, unknown>};
 
 export default function UiSprites({project}: {project: string}) {
   const id = useId();
-  const [style, setStyle] = useState('candy');
+  const [style, setStyle] = useState('auto');
+  const [seed, setSeed] = useState(newSeed);
+  const automatic = style === 'auto';
+  const validSeed = !automatic || (/^\d{1,10}$/.test(seed) && Number(seed) <= 4294967295);
   const [scale, setScale] = useState(1);
   const [accent, setAccent] = useState('');
   const [name, setName] = useState('');
@@ -20,26 +28,30 @@ export default function UiSprites({project}: {project: string}) {
   const [error, setError] = useState('');
   const [path, setPath] = useState('');
   const [saving, setSaving] = useState(false);
-  const recipe = useMemo(() => ({style, scale, ...(accent ? {accent} : {})}), [style, scale, accent]);
+  const recipe = useMemo<Recipe>(() => ({
+    style, scale, ...(accent ? {accent} : {}), ...(automatic ? {seed:Number(seed)} : {}),
+  }), [style, scale, accent, automatic, seed]);
   const preview = frame?.recipe === recipe ? frame.data : undefined;
-  const pack = name || style;
+  const pack = name || (automatic ? `auto-${seed}` : style);
   const valid = /^[a-zA-Z0-9_-]{1,48}$/.test(pack);
 
   useEffect(() => {
     let live = true;
     setError('');
     setPath('');
+    if (!validSeed) return;
     const timer = setTimeout(() => {
       void invoke('studio.op', {op:'ui_sprites_preview', expectedProject:project, params:recipe})
         .then(({result}) => {
           if (!live) return;
           const data = result as Preview;
           if (!data?.png_base64) throw new Error('Sprite preview unavailable');
+          if (automatic && data.seed !== recipe.seed) throw new Error('Preview seed mismatch');
           setFrame({recipe, data});
         }).catch(e => { if (live) setError(String(e)); });
     }, 140);
     return () => { live = false; clearTimeout(timer); };
-  }, [project, recipe]);
+  }, [project, recipe, validSeed, automatic]);
 
   async function create() {
     if (!preview || !valid || saving) return;
@@ -79,10 +91,19 @@ export default function UiSprites({project}: {project: string}) {
           </span>
         </StudioField>
       </div>
+      {automatic && <div className="ui-sprites__seed">
+        <StudioField label="Style seed" htmlFor={id+'-seed'} error={validSeed ? undefined : 'Enter a number from 0 to 4294967295.'}>
+          <StudioInput id={id+'-seed'} inputMode="numeric" value={seed} disabled={saving}
+            onChange={e => setSeed(e.target.value)}/>
+        </StudioField>
+        <StudioButton disabled={saving} onClick={() => setSeed(newSeed())}>New style</StudioButton>
+      </div>}
       {preview ? <figure>
         <img src={'data:image/png;base64,'+preview.png_base64} alt={style+' controls and resource icons'}/>
-        <figcaption>{Object.keys(preview.sprites).length} sprites · Default, hover, pressed and disabled buttons, panel, slots, bars and resources</figcaption>
-      </figure> : !error && <StudioSkeleton height={160}/>}
+        <figcaption>{Object.keys(preview.sprites).length} sprites
+          {preview.design && ` · ${preview.design.contour} · ${preview.design.surface} · ${preview.design.ornament}`}
+        </figcaption>
+      </figure> : validSeed && !error && <StudioSkeleton height={160}/>}
     </StudioSection>
     <StudioSection title="New pack">
       <div className="au-stack">

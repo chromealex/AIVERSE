@@ -268,13 +268,20 @@ void registerUiOps(Workspace& ws) {
     const auto spriteSchema = Json::parse(R"({
         "type":"object","additionalProperties":false,
         "properties":{
-            "style":{"type":"string","enum":["candy","pixel","relic","neon"]},
+            "style":{"type":"string","enum":["auto","candy","pixel","relic","neon"]},
+            "seed":{"type":"integer","minimum":0,"maximum":4294967295,"description":"Auto only. Omit for a new style."},
             "scale":{"type":"integer","enum":[1,2]},
             "accent":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}
         },"required":["style"]})");
     auto bake = [](const Json& args) {
         art2d::UiRecipe recipe;
         recipe.style = args.getStr("style");
+        if (args.has("seed")) {
+            const double n = args["seed"].toDouble(-1);
+            if (!(n>=0 && n<=UINT32_MAX) || n!=uint32_t(n))
+                throw std::invalid_argument("Seed must be an unsigned 32-bit integer");
+            recipe.seed = uint32_t(n);
+        }
         if (args.has("scale")) {
             const auto& scale = args["scale"];
             if (!scale.isNumber() || (scale.toDouble()!=1 && scale.toDouble()!=2))
@@ -288,7 +295,7 @@ void registerUiOps(Workspace& ws) {
         return art2d::bakeUiSprites(recipe);
     };
     ws.registerOp({"ui_sprites_preview",
-        "Preview a UI kit as a transparent PNG with sprite rectangles and nine-patch borders. No files change.",
+        "Preview a UI atlas. Style auto synthesizes a design. Pass the returned seed to ui_sprites_create to reproduce it.",
         spriteSchema, [bake](const Json& args) {
             auto sheet = bake(args);
             Json reply = sheet.manifest;

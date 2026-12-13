@@ -1071,13 +1071,14 @@ void uiSpritesWorkflow() {
         studio::StudioSession session(root.string(),project.string());
         const auto path = session.workspace().project.dir;
         AIVERSE_TEST_CHECK(!path.empty());
-        auto request = Json::parse(R"({"id":1,"method":"studio.op","params":{"op":"ui_sprites_preview","params":{"style":"relic"}}})");
+        auto request = Json::parse(R"({"id":1,"method":"studio.op","params":{"op":"ui_sprites_preview","params":{"style":"auto","seed":4294967295}}})");
         auto& params = request.member("params");
         params.set("expectedProject", Json::string(path));
         const auto preview = session.dispatch(request);
         AIVERSE_TEST_CHECK(!preview.has("error") && !preview["result"].getBool("changed",true));
         const auto& data = preview["result"]["result"];
         AIVERSE_TEST_CHECK(data["sprites"].size()==19 && !data.getStr("png_base64").empty());
+        AIVERSE_TEST_CHECK(data.getInt("seed")==4294967295LL && data["design"].has("surface"));
         const auto output = project/"ui/sprites/inventory";
         AIVERSE_TEST_CHECK(!fs::exists(output));
         params.set("op", Json::string("ui_sprites_create"));
@@ -1087,7 +1088,8 @@ void uiSpritesWorkflow() {
         params.set("expectedProject", Json::string(path));
         const auto saved = session.dispatch(request);
         AIVERSE_TEST_CHECK(!saved.has("error") && saved["result"].getBool("changed"));
-        AIVERSE_TEST_CHECK(Json::parseFile((output/"sprites.json").string())["sprites"] == data["sprites"]);
+        const auto metadata = Json::parseFile((output/"sprites.json").string());
+        AIVERSE_TEST_CHECK(metadata["sprites"] == data["sprites"] && metadata["design"] == data["design"]);
         AIVERSE_TEST_CHECK(session.dispatch(request).has("error"));
     }
     removeFixtureRoot(root);

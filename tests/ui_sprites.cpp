@@ -68,6 +68,12 @@ void exercise(const art2d::UiSheet& sheet, int scale) {
             AIVERSE_TEST_CHECK(inner->rectangle.Width()==w-2*b && inner->rectangle.Height()==h-2*b);
         }
         AIVERSE_TEST_CHECK(sheet.image.px(x,y)[3]==0);
+        if (sheet.manifest.has("seed")) {
+            for (int i=x; i<x+w; ++i)
+                AIVERSE_TEST_CHECK(!sheet.image.px(i,y)[3] && !sheet.image.px(i,y+h-1)[3]);
+            for (int j=y; j<y+h; ++j)
+                AIVERSE_TEST_CHECK(!sheet.image.px(x,j)[3] && !sheet.image.px(x+w-1,j)[3]);
+        }
         std::string bytes;
         int filled = 0;
         for (int j=y; j<y+h; ++j) {
@@ -92,10 +98,30 @@ int main() {
             std::cout << style << " " << scale << "x: 19 RmlUi decorator draws\n";
         }
     }
+    std::set<std::string> silhouettes, designs;
+    for (uint32_t seed : {0u,1u,2u,3u,4u,5u,6u,7u,UINT32_MAX}) {
+        auto sheet = art2d::bakeUiSprites({"auto","#3377ab",1,seed});
+        const auto& meta = sheet.manifest;
+        AIVERSE_TEST_CHECK(meta.getInt("seed",-1)==seed && meta.getStr("accent")=="#3377ab");
+        AIVERSE_TEST_CHECK(designs.insert(meta["design"].dump()).second);
+        std::string alpha;
+        for (size_t i=3; i<sheet.image.rgba.size(); i+=4) alpha.push_back(char(sheet.image.rgba[i]));
+        silhouettes.insert(alpha);
+        exercise(sheet,1);
+    }
+    AIVERSE_TEST_CHECK(silhouettes.size()>=5);
+    auto fresh = art2d::bakeUiSprites({"auto",{},2});
+    exercise(fresh,2);
+    auto replay = art2d::bakeUiSprites({"auto",fresh.manifest.getStr("accent"),2,
+                                       uint32_t(fresh.manifest.getInt("seed"))});
+    AIVERSE_TEST_CHECK(replay.image.rgba==fresh.image.rgba && replay.rcss==fresh.rcss && replay.manifest==fresh.manifest);
+    auto small = art2d::bakeUiSprites({"auto",{},1,uint32_t(fresh.manifest.getInt("seed"))});
+    AIVERSE_TEST_CHECK(small.manifest["design"]==fresh.manifest["design"]);
+    std::cout << "Auto: " << silhouettes.size() << " distinct alpha masks at one accent, exact seed replay and scale stability\n";
     auto tinted = art2d::bakeUiSprites({"candy","#1faacd",1});
     AIVERSE_TEST_CHECK(tinted.manifest.getStr("accent")=="#1faacd");
     AIVERSE_TEST_CHECK(tinted.image.rgba!=art2d::bakeUiSprites({}).image.rgba);
-    for (auto invalid : {art2d::UiRecipe{"other",{},1}, {"pixel","blue",1}, {"relic",{},3}}) {
+    for (auto invalid : {art2d::UiRecipe{"other",{},1}, {"pixel","blue",1}, {"relic",{},3}, {"candy",{},1,0u}}) {
         bool rejected = false;
         try { art2d::bakeUiSprites(invalid); }
         catch (const std::invalid_argument&) { rejected = true; }

@@ -4264,8 +4264,8 @@
           "target": null,
           "title": "Генератор спрайтов интерфейса",
           "titleEn": "UI sprite generator",
-          "text": "Кнопки, панели, шкалы и значки ресурсов в четырёх стилях с экспортом в PNG и RCSS.",
-          "textEn": "Buttons, panels, bars and resource icons in four styles with PNG and RCSS export."
+          "text": "Автоматический подбор палитры, форм, отделки и деталей для всего интерфейса. Стиль можно повторить по номеру.",
+          "textEn": "Generate coordinated colors, contours, finishes and details across a UI kit and reproduce the design from its seed."
         },
         {
           "id": "rmlui-document-destruction",

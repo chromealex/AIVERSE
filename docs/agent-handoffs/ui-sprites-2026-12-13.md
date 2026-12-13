@@ -61,3 +61,9 @@ Check phone rendering, non-Mac hosts and preview latency. Review the unrelated
 modeling skill diagnostic with its owner. Run the strict feature check again,
 sync the updated main and pass the merged-tree Mac quick suite before squash.
 CI, merged-tree quick, site publication and hardware rendering NOT RUN.
+
+## Stage 2 scope • 2026-12-13
+
+Generate new coordinated designs in the existing baker from an optional seed.
+Verify variation beyond tint, exact preview replay, existing presets, safe export
+and use of the same native code in Studio, CLI, MCP and a local WebAssembly example.

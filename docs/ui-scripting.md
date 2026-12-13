@@ -82,9 +82,14 @@ Game content is untrusted code (games are downloaded data): base (without `dofil
 
 ## Generated UI sprites
 
-Open **Branding → UI sprites** in Studio. Select Candy (gloss), Pixel (stepped),
-Relic (gilded) or Neon (cut corners). Choose 1× or 2×, optionally override the
-control accent, and enter a new folder name. The preview shows the actual atlas.
+Open **Branding → UI sprites** in Studio. **Generate a style** starts with a
+fresh seed. Click **New style** to change the palette, silhouettes, edges,
+relief, surface treatment and ornaments together across the 19 sprites.
+Set an accent to keep it through subsequent variations. **Reset** lets the
+generator choose it again. Choose 1× or 2× and inspect the actual atlas.
+To recreate a pack, restore its **Style seed**, scale and any accent override.
+The fixed Candy, Pixel, Relic and Neon options remain available.
+
 **Create sprite pack** adds three files under `ui/sprites/<name>/`. Existing directories
 are refused. This is a file export outside map Undo. Link one kit per document.
 Change the stylesheet link to restyle a screen without renaming its elements.
@@ -117,9 +122,15 @@ The version 1 JSON stores the resolved style, accent and scale, the image filena
 and top-left pixel rectangles with uniform border in source pixels (zero for icons).
 At 2×, multiply physical image dimensions by two and keep the same layout in dp.
 
-For MCP use `ui_sprites_preview` with `{"style":"relic","scale":2,"accent":"#168675"}`.
-Use `ui_sprites_create` with the same arguments plus `"name":"inventory"` and read the
-resulting stylesheet with `game_file_read`. Use a new name to keep previous versions.
+For MCP, call `ui_sprites_preview` with `{"style":"auto","scale":2}`.
+Omitting the seed requests a fresh design. Copy the returned `seed` into
+`ui_sprites_create` with the original scale, any accent override and a new
+`name`. For example, if the seed was 7, send
+`{"style":"auto","scale":2,"seed":7,"name":"inventory"}`.
+The exported `sprites.json` includes the resolved accent, seed and design
+parameters. Only auto accepts seeds (integers from 0 to 4294967295).
+Native callers can set `UiRecipe::style` to `"auto"` and leave `seed` empty.
+The default native recipe still produces Candy.
 
 For a host tool link `aiverse_ui_art` and include `tools/art2d/UiSprites.h`.
 Call `aiverse::art2d::bakeUiSprites` before `exportUiSprites`. The latter requires an
@@ -127,8 +138,16 @@ existing parent and a vacant destination. The CLI target is `aiverse_ui_sprites`
 
 ```sh
 cmake --build "$BUILD_ROOT" --target aiverse_ui_sprites
+"$BUILD_ROOT/aiverse_ui_sprites" auto "$BUILD_ROOT/fresh"
+"$BUILD_ROOT/aiverse_ui_sprites" auto "$BUILD_ROOT/style-7" 2 - 7
 "$BUILD_ROOT/aiverse_ui_sprites" neon "$BUILD_ROOT/hud" 2 '#5feacc'
 ```
+
+With Emscripten active, run
+`bash examples/ui-sprites/build.sh "$BUILD_ROOT/ui-example"`. Open the resulting
+`generator.html` locally. Its embedded WebAssembly calls the same baker.
+It keeps the last six recipes for this session and downloads PNG, RCSS and
+JSON separately. Keep the three original filenames together for RmlUi.
 
 The [offline gallery](../examples/ui-sprites/index.html) ships all four 1× packs.
 Open it locally to compare styles and download the three matching files.
