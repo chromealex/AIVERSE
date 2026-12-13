@@ -555,8 +555,8 @@ Owner rules:
   the `animation_*` authoring transaction. Curve formulas come from `engine/core/CurveKernels.h`, shared with the
   deterministic `FixedCurves.h` (whose results stay bit-identical; `animation_motion_director_core` pins them).
 - Presentation only: float math, never simulation state, never a genre dependency.
-- Build flag `AIVERSE_MOTION_DIRECTOR` (CMake, default OFF until 4.1.0): gates editor operations, MCP tools and the Studio
-  panel. With the flag OFF behaviour is unchanged. The header-only core and its tests build in every configuration.
+- Build flag `AIVERSE_MOTION_DIRECTOR` (CMake, default ON since 4.1.0; OFF in 4.0.0): gates editor operations, MCP tools
+  and the Studio panel. An OFF build drops them and otherwise behaves the same (`animation_motion_director_flag_off`). The header-only core and its tests build in every configuration.
 - Stage plan: G0 manifest/roadmap/schema; G1 core document, root path, track sampling; G2 `MotionProvider` + registry +
   stub; G3 retarget/bake, editor ops and MCP `motion_*`, skill; G4 Studio sequencer panel; G5 viewport gizmos for path
   points and targets via InputFlow; G6 GPU twin of batched frame evaluation (tolerance, presentation); G7 external
@@ -584,8 +584,8 @@ stored as `<project>/motion/<name>.motion.json` = `{revision, document, undo, re
 revision required, undo works); `dryRun` previews constraint errors without writing. Retarget reuses
 `HumanoidRetargeter` (auto when both rigs have Hips and ≥10 suggested roles) or `GenericRetargetMap` (bone paths +
 aliases). Shared pose → clip → authoring JSON conversion: `engine/animation/director/ClipBake.h`. With the flag OFF none
-of these sources are compiled and `tools/list` is unchanged; the MCP family baseline in `tools/mcp/audit_registry.py`
-is therefore not extended until the flag defaults ON in 4.1.0.
+of these sources are compiled and `tools/list` has no `motion_*`; since the flag defaults ON (4.1.0) the family
+`motion_director` is part of the MCP baseline in `tools/mcp/audit_registry.py`.
 
 Studio (G4): panel id `motion_director` (`apps/studio-web/src/panels/MotionDirectorPanel.tsx`), group "animation",
 on-demand (not in the default dock). It is gated: `nestedDock.ts` `GATED_PANELS` keeps it out of menus, the palette,
