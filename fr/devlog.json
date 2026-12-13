@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T09:10:17+00:00",
+ "generated": "2026-12-13T09:37:04+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -248,6 +248,42 @@
     {
      "title": "Мокап по видео (MIMIC)",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/video-mocap.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-studio-graphite",
+   "date": "2026-12-13",
+   "system": "studio",
+   "status": "done",
+   "title": "Studio adds an asset drawer and resource lookup from the Inspector",
+   "summary": "Use the folder button next to a mesh or material to find its file while keeping the object in the Inspector. Pin the Assets drawer for repeated use or collapse it to give the scene more space.",
+   "body": [
+    "The tree on the left shows folders. Hold Shift to select a range or Ctrl to add another folder. The center pane combines the resources in the selected folders.",
+    "Click the thumbnail to choose another mesh or material, or drag an asset into the field. If a slot inherits the common material, the folder button locates that material.",
+    "A highlight shows where a dragged tab will land. You can undo the last panel move. In graphs you can trace the connections of a selected node and use compact mode to fit more nodes on screen."
+   ],
+   "verified": "In Studio on macOS with Metal, we selected sculpt in Triplanar stone and located the stone material from the Inspector. We also checked model lookup and the pinned drawer.",
+   "limits": "Material spheres approximate the color and texture. Complex shaders may look different in the scene. These editor tools are shown in Studio captures in place of a playable web demo. Windows and Linux remain unverified.",
+   "commit": "8bfe6384bb",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-studio-graphite/inspector.png",
+     "caption": "The Inspector keeps sculpt selected while Assets highlights its stone material.",
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-studio-graphite/scene.png",
+     "caption": "With the Assets drawer collapsed, the scene uses the full height of the workspace.",
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "links": [
+    {
+     "title": "Studio",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/studio-design-system.md"
     }
    ]
   },
