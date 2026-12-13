@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T01:03:30+00:00",
+ "generated": "2026-12-13T01:05:12+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -220,6 +220,44 @@
      "caption": "The teleport arc and its landing mark to the right of the table.",
      "w": 1280,
      "h": 721
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-inputflow-xr-panel",
+   "date": "2026-12-13",
+   "status": "done",
+   "system": "inputflow",
+   "title": "A UI panel in XR: point the laser and press a button",
+   "summary": "The game's ordinary UI can now hang in the world on a panel. A controller draws a laser and a cursor, and pulling the trigger works like a mouse click.",
+   "body": [
+    "The panel draws the same UI as the screen, only into a texture of the chosen size. A headset has no screen UI, so the game's whole UI moves onto the panel. There is no separate UI system for VR.",
+    "In the XR room a panel with a Reset cubes button hangs left of the table. Without a headset the left controller points its laser at it, the button lights up, the trigger presses it and the press counter goes up."
+   ],
+   "verified": "Checked a laser press in Chromium (WebGL 2): the button fired once. A separate test checks the panel placement, that the texture matches the laser hit point, and the laser and cursor.",
+   "limits": "Only one panel is live at a time because the UI library keeps one shared state. Not yet run on a real headset. Finger presses are checked only in the test.",
+   "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/xr-room/"
+    },
+    {
+     "title": "Source",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/demos/xr-room/README.md"
+    }
+   ],
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-panel/panel.jpg",
+     "caption": "The left controller points its laser at the button and presses it.",
+     "w": 1280,
+     "h": 721
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-inputflow-xr-panel/panel-close.jpg",
+     "caption": "Close up: the button is highlighted, the cursor sits on it and the counter shows one press.",
+     "w": 960,
+     "h": 750
     }
    ]
   },
