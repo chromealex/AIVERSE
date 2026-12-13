@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T07:15:55+00:00",
+ "generated": "2026-12-13T07:17:20+00:00",
  "lang": "fr",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -248,6 +248,48 @@
     {
      "title": "Мокап по видео (MIMIC)",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/video-mocap.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-studio-collab",
+   "date": "2026-12-13",
+   "system": "studio",
+   "title": "Collaborative editing in Studio: several people and agents in one scene",
+   "summary": "One Studio starts a session and the others join with the invite: from another Studio, from a browser or through an agent. Everyone edits one map at the same time, sees each other's selections and cameras, and Ctrl+Z undoes only your own edits.",
+   "body": [
+    "Edits merge by object, by field and by 32×32 terrain tile; when two people change the same field, the later edit stays, and a removed object does not come back from someone else's write. Each participant sees their own edits at once on top of the confirmed state, so every copy converges to the host's document. Undo is per author and skips fields someone changed after you.",
+    "Participants see each other: selection boxes and cameras in Scene in their colour, dots in Hierarchy, an agent's status; you can follow someone's camera. Shared JSON project files under content/ (materials, graphs, data) merge by field too, with backups before local copies are replaced. The host keeps a session journal: after a crash the session can be restored, and the full history shows who made each edit.",
+    "Sessions run on the local network or through your own relay (aiverse_collab_relay), with no AIVERSE servers. Every frame is sealed with the invite key (XChaCha20-Poly1305), so the relay can neither read nor change it. The HTML5 Studio in a browser joins too and edits the shared map in Hierarchy and Inspector. Agents work through the collab_* operations and the aiverse-collab skill with their own undo."
+   ],
+   "status": "done",
+   "verified": "Mac (Metal): two Studios on one computer. The host started a session and the guest joined with the invite. The host's selection showed at the guest as a box and a Hierarchy dot, Unit.Owner travelled from host to guest and the map name from guest to host, and both copies converged. collab_tests, collab_link_tests, collab_relay_tests, collab_studio_tests and collab_web_interop (the browser client against the native host: encryption equal to Monocypher, joins directly and through the relay, a wrong key refused) pass on Mac and Linux. The browser was checked in Chromium against the native host.",
+   "limits": "The relay over the internet, crash recovery and per-author undo are covered by tests only, not run live on a Mac. A browser cannot start a session, has no Scene view, does not edit terrain and does not receive project files; an HTTPS page needs a relay behind a TLS proxy. Models, textures and audio are not sent: people agree on them through leases.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-studio-collab/two-studios-mac.jpg",
+     "caption": "Two Studios in one session on a Mac. The host on the left edits the map; the guest on the right selected the town hall and changes its owner, and both see the edit at once.",
+     "w": 1488,
+     "h": 418
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-studio-collab/guest-presence-mac.jpg",
+     "caption": "The guest's Collaboration panel: the host selected an object, its box shows in Scene in the host's colour and a dot marks it in Hierarchy.",
+     "w": 833,
+     "h": 521
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-studio-collab/browser-participant.jpg",
+     "caption": "The HTML5 Studio in a browser joined a native Studio session: the shared map in Hierarchy with another participant's edit.",
+     "w": 2880,
+     "h": 1800
+    }
+   ],
+   "links": [
+    {
+     "title": "Совместное редактирование",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/collab.md"
     }
    ]
   },
