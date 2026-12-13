@@ -85,3 +85,15 @@ click did not pick either; mask / prepare buttons stayed disabled with no picked
   restrict to the chosen node only after the user picks one in the list (otherwise the first hit).
 - Files: `apps/studio-web/src/panels/ModelingWorkbench.tsx`, `apps/studio-web/src/panels/ModelingSculpt.tsx`.
 - Checks: `npx tsc --noEmit` and `npm run build` PASS. NOT RUN: live WebView (Mac recheck requested).
+
+## Stage 2b — main merged again (c71bffc0), evidence, landing
+
+Merged origin/main (curves, edges, texture bake, image/text, generators, asset packs and many engine commits).
+Conflicts in CMakeLists.txt, StudioTools.h, ComputeTwinCatalog.h, Document.cpp, Geometry.cpp, compute_gpu_fixture.h,
+ModelingWorkbench.tsx/.css, modeling.cpp, docs and skill: both sides kept (sculpt entries added to main's lists).
+Evidence on c71bffc0: `docs/evidence/modeling-sculpt-s2-c71bffc0.json` (ctest 25/25 PASS),
+`modeling-sculpt-s2-mcp-c71bffc0.json`, `modeling-sculpt-s2-panel-input-c71bffc0.json`. `compute_twin_catalog`
+fails on clean origin/main for `engine/compute/GpuFixedPoint.h` (moved by the layers commit; not this feature).
+Roadmap `modeling-sculpt` set to in-progress; it flips to done with the devlog entry once the Mac recheck gives real
+frames of the working Sculpt tool. User approved landing without a card (2026-12-12 22:50 UTC, "Вливай без
+разрешения").
