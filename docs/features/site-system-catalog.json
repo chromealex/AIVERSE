@@ -13,6 +13,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/site-directory-1213.json",
     "docs/evidence/site-directory-1213.log.txt",
+    "docs/evidence/site-directory-device-1214.json",
+    "docs/evidence/site-directory-device-1214.log.txt",
     "docs/evidence/site-directory-latest-1214.json",
     "docs/evidence/site-directory-latest-1214.log.txt",
     "docs/evidence/site-directory-synced-1214.json",
@@ -123,7 +125,7 @@
       "status": "pass",
       "note": "Chromium desktop and mobile viewport on macOS, with generated pages in nine locales. Safari and Firefox not run.",
       "evidence": [
-        "docs/evidence/site-directory-latest-1214.json",
+        "docs/evidence/site-directory-device-1214.json",
         "docs/agent-handoffs/site-system-catalog-initial.md"
       ]
     },
@@ -153,7 +155,7 @@
       "status": "pass",
       "note": "Generator checks, registered Python suite and live and baked page checks in Chromium.",
       "evidence": [
-        "docs/evidence/site-directory-latest-1214.json",
+        "docs/evidence/site-directory-device-1214.json",
         "tests/site_web_demos.py",
         "tests/site_live_parity.mjs"
       ]
@@ -178,7 +180,7 @@
       "evidence": [
         "docs/devlog/entries/2026-12-13-build-system-directory.json",
         "docs/devlog/media/2026-12-13-build-system-directory/directory.jpg",
-        "docs/evidence/site-directory-latest-1214.json"
+        "docs/evidence/site-directory-device-1214.json"
       ]
     }
   },
@@ -192,6 +194,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-directory-latest-1214.json"
+    "docs/evidence/site-directory-device-1214.json"
   ]
 }
