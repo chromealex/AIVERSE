@@ -135,7 +135,9 @@ export default function MaterialsPanel({documentEpoch,projectPath,previewMateria
   const open=(path:string|null)=>{
    if(!path)return;
    requestedFile.current={project:projectPath,path};
-   const match=Object.entries(library.files??{}).find(([,file])=>file===path);
+   const match=path.startsWith('name:')
+    ? Object.hasOwn(library.library,path.slice(5))?[path.slice(5)]:undefined
+    : Object.entries(library.files??{}).find(([,file])=>file===path);
    if(match){
     requestedFile.current=null;
     if(localStorage.getItem(key)===path)localStorage.removeItem(key);

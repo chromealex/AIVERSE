@@ -124,3 +124,7 @@ Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`.
 * PASS standalone MCP registry audit for tools/list and mcp_registry. NOT RUN renderer mutation through MCP, cross-window resource transfer, hosted CI, Windows, Linux, large scenes or merged-tree Mac quick gate. Next check those workflows and release captures before integration.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Reference thumbnails and reveal
+
+Show the effective resource in shared asset fields. Reuse the thumbnail service and material library. Reveal exact files in Assets, retaining the object inspector and respecting shelf pinning. Check inherited values, missing files, catalog IDs, project models and repeat navigation.

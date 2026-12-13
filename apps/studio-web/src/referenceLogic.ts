@@ -33,3 +33,39 @@ export function rendererReference(components:StudioInspectorComponent[],key:stri
   const fallback=materials.find(f=>f.key==='material:*')??(materials.length===1?materials[0]:undefined);
   if(typeof fallback?.value==='string'&&fallback.value)return fallback.value;
 }
+
+export type ReferenceLocation={target:'asset'|'project'|'material'|'folder';path:string};
+export function projectMesh(value:string){
+  const path=safeAssetPath(value);
+  return path?.startsWith('models/')&&/\.(glb|gltf|obj)$/i.test(path)?path:undefined;
+}
+
+/** Stored references are exact. A unique basename is only useful during explicit paste. */
+export function referenceLocation(value:string,files:readonly StudioAsset[],materials?:StudioMaterialLibrary):ReferenceLocation|undefined{
+  if(!value)return;
+  if(materials){
+    if(!Object.hasOwn(materials.library,value))return;
+    const source=materials.files?.[value];
+    if(!source)return {target:'material',path:value};
+    if(!source.startsWith('content/'))return;
+    const path=contentPath(source);
+    if(path)return {target:'asset',path};
+    return;
+  }
+  const path=contentPath(value);
+  if(!path)return;
+  const file=files.find(item=>item.guid===value)??files.find(item=>item.path===path);
+  if(file&&safeAssetPath(file.path))return {target:'asset',path:file.path};
+}
+
+/** A color swatch can use one unambiguous sRGB map, including repeated triplanar samples. */
+export function swatchTexture(data:StudioMaterialLibrary['library'][string]){
+  if(typeof data.texture==='string'&&data.texture)return safeAssetPath(data.texture);
+  const graph=data.shaderGraph;
+  if(!graph||typeof graph!=='object'||!('nodes' in graph)||!Array.isArray(graph.nodes))return;
+  const colors=new Set<string>();
+  for(const node of graph.nodes){
+    if(node?.op==='sampleTexture'&&node.srgb===true&&typeof node.texture==='string')colors.add(node.texture);
+  }
+  if(colors.size===1)return safeAssetPath([...colors][0]);
+}

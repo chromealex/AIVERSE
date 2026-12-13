@@ -76,7 +76,7 @@ export default function PropertyField({ property, disabled, onChange, variant = 
     return <div data-property-key={property.key} className="property-row">
       <span title={property.label}>{property.label==='Material (all slots)'?'Material':property.label}</span>
       <AssetReferencePicker reference={property.reference} inherited={property.inherited} mixed={property.mixed}
-        slot={property.key} fallbackLabel={property.fallbackLabel} label={property.label} value={String(property.value)}
+        slot={property.key} fallbackMaterial={property.fallbackMaterial} label={property.label} value={String(property.value)}
         kinds={property.assetKinds} disabled={locked}
         onChange={value => { if (property.mixed || value !== property.value) onChange(value); }}/>
       {property.description && <small className="property-description">{property.description}</small>}

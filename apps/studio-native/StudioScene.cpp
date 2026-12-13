@@ -907,9 +907,10 @@ void StudioScene::syncSceneBake(const std::string& project,const std::string& ma
     }
 }
 std::unique_ptr<render::Model> StudioScene::loadContentModel(const std::string& projectPath,const std::string& asset) {
-    if(asset.rfind("content/",0)!=0 || asset.size()>512 || projectPath.empty())return nullptr;
-    auto read=[&projectPath](const std::string& name,std::string& out){
-        return name.rfind("content/",0)==0&&readPreviewAsset(projectPath,name,out);
+    const bool typeMesh=asset.starts_with("models/");
+    if((!asset.starts_with("content/")&&!typeMesh) || asset.size()>512 || projectPath.empty())return nullptr;
+    auto read=[&projectPath,typeMesh](const std::string& name,std::string& out){
+        return (name.starts_with("content/")||(typeMesh&&name.starts_with("models/")))&&readPreviewAsset(projectPath,name,out);
     };
     try {
         auto model=render::loadModel(asset,read);

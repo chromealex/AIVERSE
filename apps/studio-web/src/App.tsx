@@ -3,6 +3,7 @@ import { extensionWindowFor } from './panels/agentLogic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {AssetShelf,useBottomShelf} from './components/AssetShelf';
 import {windowPanelGroups} from './windowGroups';
+import { ReferenceProvider } from './components/ReferenceProvider';
 import { revealProjectAsset } from './assetNavigation';
 import { menuShortcut, shortcutKey } from './keyboard';
 import { ChevronDown, Search, Settings2 } from 'lucide-react';
@@ -808,12 +809,14 @@ export default function App() {
     {projectMenuFeedback}
     {error && <div role="alert" className="error-banner">{error}
       <button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
+    <ReferenceProvider project={projectPath}>
     <AssetShelf.Provider value={shelf.bottom?{mode:shelf.mode,setMode:shelf.setMode,
       inspector:shelf.enabled&&shelf.mode!=='closed'?assetHost:null,entityId:snapshot?.selectedId??null}:null}>
     <NestedDockWorkspace tree={dock} setTree={setDock} renderPanel={renderPanel}
       onFloat={connected ? floatOut : undefined} onAdopt={adopt}
       onMoved={(previous,next)=>setDockUndo({previous,next})}/>
     </AssetShelf.Provider>
+    </ReferenceProvider>
     {FLOAT ? <ProjectLoadingDialog state={loading} onClose={clearLoading}/> : <ProjectSplash state={loading} onClose={clearLoading} onHub={() => setHubOpen(true)}/>}
     {dockHover && <div className="dock-drop-hint" data-native-overlay role="status">Release to dock the window's tabs here</div>}
     {tourOpen && !FLOAT && <WelcomeTour onClose={() => setTourOpen(false)}/>}

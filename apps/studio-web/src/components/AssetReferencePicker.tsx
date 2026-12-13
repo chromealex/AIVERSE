@@ -5,10 +5,11 @@ import { StudioDialog } from '../ui';
 import { Box, ChevronDown, File, FolderSearch, Palette, Search, X } from 'lucide-react';
 import { invoke, onNativeEvent } from '../bridge';
 import { assetFileName, assetKind, assetFolders, assetParent } from '../assetTree';
-import type { StudioAsset, StudioAssetList } from '../types';
-import {compatibleMesh, contentPath, materialId, projectFile, rendererReference} from '../referenceLogic';
-import type {StudioMaterialLibrary} from '../types';
-import {materialSwatchColor} from '../panels/materialSchema';
+import type { StudioAsset, StudioAssetList, StudioMaterialLibrary } from '../types';
+import {compatibleMesh, contentPath, materialId, projectFile, rendererReference, projectMesh, referenceLocation, type ReferenceLocation} from '../referenceLogic';
+import {ReferencePreview} from './ReferencePreview';
+import {useReferenceSource} from './ReferenceProvider';
+import {locateReference} from '../assetNavigation';
 import './AssetReferencePicker.css';
 
 export const STUDIO_ASSET_DRAG_MIME = 'application/x-aiverse-content-path';
@@ -26,7 +27,7 @@ export interface AssetReferencePickerProps {
   reference?: 'mesh'|'material';
   slot?:string;
   inherited?:boolean;
-  fallbackLabel?:string;
+  fallbackMaterial?:string;
   mixed?:boolean;
 }
 
@@ -44,7 +45,7 @@ const ENTITY='application/x-aiverse-entity';
 
 /** Asset reference editor shared by any inspector/panel, never a filesystem picker. */
 export default function AssetReferencePicker({
-  value, onChange, disabled=false, label, kinds, allowClear=true, folderMode=false, reference, slot, inherited, mixed, fallbackLabel
+  value, onChange, disabled=false, label, kinds, allowClear=true, folderMode=false, reference, slot, inherited, mixed, fallbackMaterial
 }: AssetReferencePickerProps) {
   const material=reference==='material';
   const [library,setLibrary]=useState<StudioMaterialLibrary>({library:{}});
@@ -66,48 +67,67 @@ export default function AssetReferencePicker({
     if (event === 'workspace.changed' || event === 'document.changed' || event === 'assets.changed') setVersion(n => n + 1);
   }), []);
 
-  // A GUID reference is shown by its content path (GUID stays in the tooltip).
-  const [names, setNames] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (material || folderMode || !value || names[value] !== undefined || !/^[0-9a-f]{16,64}$/i.test(value)) return;
-    let alive = true;
-    void invoke('studio.assets', {}).then(result => {
-      if (!alive) return;
-      const found = result.files.find(item => item.guid === value);
-      setNames(old => ({ ...old, [value]: found ? found.path : '' }));
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [value, names, folderMode]);
-  const shown = (!folderMode && value && names[value]) || value;
+  const source=useReferenceSource();
+  const effective=mixed?'':value||fallbackMaterial||'';
+  const fallbackLabel=fallbackMaterial?fallbackMaterial+' (all slots)':undefined;
+  const external=reference==='mesh'?projectMesh(effective):undefined;
+  const [externalFile,setExternalFile]=useState('');
+  useEffect(()=>{
+    let live=true;
+    setExternalFile('');
+    if(external)void source.hasProjectFile(external).then(found=>{
+      if(live&&found)setExternalFile(external);
+    }).catch(()=>{});
+    return ()=>{live=false};
+  },[source,external]);
+  useLayoutEffect(()=>{setCatalog(emptyCatalog);setLibrary({library:{}})},[source]);
   const folderPaths = (list: StudioAssetList) => new Set([
     ...(list.folders??[]).map(item=>normalized(item.path)),
     ...assetFolders(list.files).map(item=>item.path)
   ].filter((path):path is string=>Boolean(path)));
-  const folders = useMemo(()=>folderMode?[...folderPaths(catalog)].filter(path=>path.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>a.localeCompare(b)).slice(0,500):[],[folderMode,catalog,search]);
+  const folders = useMemo(()=>folderMode&&open?[...folderPaths(catalog)].filter(path=>path.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>a.localeCompare(b)).slice(0,500):[],[open,folderMode,catalog,search]);
 
   useEffect(() => {
-    if (!open) return;
+    if(!open&&(!effective||external||effective.startsWith('builtin:')||effective.endsWith(' (built-in)')))return;
     let alive = true;
-    setLoading(true);
-    const load=material?invoke('studio.materials',{}).then(result=>{
+    setLoading(open);
+    const load=material?source.materials().then(result=>{
       if(alive)setLibrary(result);
       return emptyCatalog;
-    }):invoke('studio.assets',{});
+    }):source.assets();
     void load.then(result => {
       if (alive) { setCatalog(result); setError(''); }
     }).catch(cause => {
-      if (alive) setError(String(cause instanceof Error ? cause.message : cause));
+      if (alive&&open) setError(String(cause instanceof Error ? cause.message : cause));
     }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [open, version, material]);
+  }, [open, source, effective, external, material]);
+
+  const location=useMemo<ReferenceLocation|undefined>(()=>{
+    if(!effective)return;
+    if(folderMode){
+      const path=normalized(effective);
+      if(path&&folderPaths(catalog).has(path))return {target:'folder',path};
+      return;
+    }
+    if(external)return external===externalFile?{target:'project',path:external}:undefined;
+    return referenceLocation(effective,catalog.files,material?library:undefined);
+  },[effective,folderMode,external,externalFile,catalog,material,library]);
+  const shown=!material&&location?.target==='asset'&&!value.startsWith('content/')?location.path:value;
+  const previewPath=location?.target==='project'?location.path:
+    location?.target==='asset'?'content/'+location.path:undefined;
+  const destination=location?.target==='material'?'Materials':'Assets';
+  const locateLabel='Find '+label+' in '+destination;
+  const locateHint=location?locateLabel+' · '+(previewPath??location.path):
+    mixed?'Multiple values':effective?'No project file for this reference':'No resource assigned';
 
   const permitted = (asset: StudioAsset) => (reference!=='mesh'||compatibleMesh(asset)) && (!kinds?.length || kinds.includes(assetKind(asset.path))) &&
     (!kinds?.includes('image') || kinds.length !== 1 || !asset.importer || asset.importer === 'texture');
-  const files = useMemo(() => catalog.files.filter(asset => permitted(asset) &&
+  const files = useMemo(() => !open||material||folderMode?[]:catalog.files.filter(asset => permitted(asset) &&
     (asset.path.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
      asset.guid?.toLocaleLowerCase().includes(search.toLocaleLowerCase())))
     .sort((a,b) => a.path.localeCompare(b.path)).slice(0, 500),
-  [catalog, kinds, search, reference]);
+  [open, folderMode, material, catalog, kinds, search, reference]);
 
   const choose = (asset: StudioAsset) => {
     if (disabled || folderMode || !permitted(asset)) return;
@@ -166,12 +186,12 @@ export default function AssetReferencePicker({
     event.preventDefault();event.stopPropagation();
     event.dataTransfer.dropEffect='copy';setHover(true);
   };
-  const namesFound=material?Object.keys(library.library).filter(name=>
+  const namesFound=open&&material?Object.keys(library.library).filter(name=>
     (name+' '+(library.files?.[name]??'')).toLowerCase().includes(search.trim().toLowerCase())).sort():[];
   const Icon=material?Palette:kinds?.includes('model')?Box:folderMode?FolderSearch:File;
   const display=material?shown:shown.startsWith('builtin:')?builtinLabel(shown):assetFileName(shown);
-  const hint=[mixed?'Mixed values':shown||fallbackLabel,inherited?'Inherited · changes apply only to this object':'',
-    'Drop or paste a reference · use the arrow to browse'].filter(Boolean).join(' · ');
+  const hint=[mixed?'Mixed values':shown||fallbackLabel,!mixed&&shown!==value?value:'',inherited?'Inherited · changes apply only to this object':'',
+    'Drop or paste a reference · click the preview to browse'].filter(Boolean).join(' · ');
   function browse(){++request.current;setError('');setSearch('');setOpen(true)}
   const reset=reference==='mesh'?'builtin:cube':'';
   const resetLabel=reference==='mesh'?'Reset mesh to Cube':material?'Use default material':'Clear '+label;
@@ -179,7 +199,11 @@ export default function AssetReferencePicker({
     data-drop={hover||undefined} onDragOver={dragOver} onDrop={drop}
     onDragLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setHover(false)}}>
     <div className="studio-asset-reference__control" title={hint}>
-      <Icon size={14} aria-hidden="true"/>
+      <button type="button" className="reference-preview" onClick={browse} disabled={disabled}
+        title={'Choose '+label+' · '+(mixed?'Mixed values':shown||fallbackLabel||'None')} aria-label={'Browse '+label}>
+        <ReferencePreview value={effective} path={previewPath}
+          material={material&&location?library.library[effective]:undefined} fallback={<Icon size={15}/>}/>
+      </button>
       <input className="au-input" disabled={disabled} aria-label={label} autoComplete="off" spellCheck={false}
         value={draft??(mixed?'':display)} placeholder={mixed?'—':fallbackLabel??(material?'Default':'None')}
         onFocus={event=>event.currentTarget.select()} onBlur={()=>setDraft(null)}
@@ -198,6 +222,9 @@ export default function AssetReferencePicker({
         onClick={browse}><ChevronDown size={14}/></button>
       {allowClear&&(mixed||value&&value!==reset)&&<button type="button" disabled={disabled} title={resetLabel}
         onClick={()=>{++request.current;setError('');onChange(reset)}} aria-label={resetLabel}><X size={13}/></button>}
+      <button type="button" className="reference-locate" disabled={!location||!source.project}
+        title={locateHint} aria-label={locateLabel}
+        onClick={()=>{if(location)locateReference(source.project,location)}}><FolderSearch size={15}/></button>
     </div>
     {error && !open && <p role="alert">{error}</p>}
     {open && <StudioDialog className="studio-asset-reference__overlay" label={'Choose '+label}
@@ -215,7 +242,7 @@ export default function AssetReferencePicker({
           {error && <p role="alert">{error}</p>}
           {material&&!loading&&namesFound.map(name=><button type="button" key={name} role="option" aria-selected={!mixed&&value===name}
             onClick={()=>{if(!disabled){if(mixed||value!==name)onChange(name);setOpen(false)}}}>
-            <span><i className="material-chip" style={{background:materialSwatchColor(library.library[name])}}/> {name}</span>
+            <span className="reference-option"><ReferencePreview value={name} material={library.library[name]} fallback={null}/>{name}</span>
             <small>{library.files?.[name]}</small></button>)}
           {!loading && !error && (material?!namesFound.length:folderMode?!folders.length:!files.length && !kinds?.includes('model')) && <p>No matching assets.</p>}
           {folderMode && !loading && folders.map(path=><button type="button" key={path} role="option" aria-selected={value===path} onClick={()=>{if(!disabled){onChange(path);setOpen(false);}}}><span>{assetFileName(path)}</span><small>{path}</small></button>)}
@@ -223,12 +250,12 @@ export default function AssetReferencePicker({
             .filter(item => item.label.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
             .map(item => <button type="button" key={item.value} role="option" aria-selected={!mixed&&value === item.value}
               onClick={() => { if (!disabled) { if(mixed||value!==item.value)onChange(item.value); setOpen(false); } }}>
-              <span>{item.label}</span><small>Built-in mesh</small>
+              <span className="reference-option"><ReferencePreview value={item.value} fallback={null}/>{item.label}</span><small>Built-in mesh</small>
             </button>)}
           {!folderMode && !loading && files.map(asset => <button type="button" key={asset.path}
             role="option" aria-selected={!mixed&&(value === asset.guid || value === asset.path || value === 'content/' + asset.path)}
             onClick={() => choose(asset)}>
-            <span>{assetFileName(asset.path)}</span>
+            <span className="reference-option"><ReferencePreview value={asset.path} path={'content/'+asset.path} fallback={<File size={14}/>}/>{assetFileName(asset.path)}</span>
             <small>{asset.path}{asset.guid ? ' · '+asset.guid : ''}</small>
           </button>)}
         </div>

@@ -21,7 +21,7 @@ export interface FieldDescriptor {
   entityReference?: boolean;
   reference?: 'mesh' | 'material';
   inherited?: boolean;
-  fallbackLabel?: string;
+  fallbackMaterial?: string;
   /** Multi-selection: values differ between the selected objects (shown as "—"). */
   mixed?: boolean;
 }

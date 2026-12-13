@@ -1,7 +1,7 @@
 import {useReferenceDrag} from '../ui/useReferenceDrag';
 import {useSplitter} from '../ui/useSplitter';
 import { MaterialRecipeFields, useMaterialRecipe } from './MaterialRecipeFields';
-import { revealProjectAsset } from '../assetNavigation';
+import { readAssetReveal, revealProjectAsset } from '../assetNavigation';
 import { StudioDialog } from '../ui';
 import { copyText } from '../clipboard';
 import type React from 'react';
@@ -20,6 +20,8 @@ import type {
   StudioAssetConflictAction, StudioAssetTransferItem, StudioDependencyPage
 } from '../types';
 import AssetThumb from './AssetThumb';
+import {ReferencePreview} from './ReferencePreview';
+import {useMaterialFiles} from './ReferenceProvider';
 import ProjectDirectory, {absoluteChildPath} from './ProjectDirectory';
 import { assetKind, assetFolders, assetDisplayName, matchesAssetSearch, assetFileName, assetBreadcrumbs,
   assetParent, selectFolders, folderUnion, type FolderSelection, childFolders, visibleAssetFiles, safeAssetPath } from '../assetTree';
@@ -154,7 +156,12 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     setSelection({paths:path?[path]:[],anchor:path});
   };
   const [tileSize,setTileSize]=useState(104);
-  const [selected,setSelected]=useState<string|null>(null);
+  // Location highlights a resource without replacing the object in Inspector.
+  const [selected,setSelectedPath]=useState<string|null>(null);
+  const [reveal,setReveal]=useState<ReturnType<typeof readAssetReveal>>();
+  const setSelected=(path:string|null)=>{setReveal(undefined);setSelectedPath(path)};
+  const activeFile=useRef<HTMLButtonElement>(null);
+  const activeFolder=useRef<HTMLButtonElement>(null);
   const [pinnedAssetGuid,setPinnedAssetGuid]=useState<string|null>(null);
   const [search,setSearch]=useState('');
   // Usage: files no project data names (filter) and "Find References" for one asset.
@@ -261,19 +268,24 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
   },[reload]);
   useEffect(()=>{setProjectFiles(false);setFolder('');setSelected(null);setPinnedAssetGuid(null);clearAssetFilters();setPlan(null);setRenameTarget(null);setDeleteTarget(null);setTrashOpen(false);setMentions(null);setReferenceLoading(false);++referenceRequest.current;},[projectPath,clearAssetFilters]);
   useEffect(()=>{setSelected(null)},[shelf?.entityId]);
-  // Command palette (# assets) reveals a file: open its folder and select it.
+  // A palette result opens Import Settings. A field lookup keeps the object editable.
   useEffect(()=>{
     if(!projectPath)return;
     const key='studio.assetToReveal:'+projectPath;
-    const selectPath=(path:unknown)=>{
-      if(typeof path!=='string'||!safeAssetPath(path))return;
-      if(localStorage.getItem(key)===path)localStorage.removeItem(key);
-      const cut=path.lastIndexOf('/');
-      setProjectFiles(false);clearAssetFilters();setFolder(cut>0?path.slice(0,cut):'');setSelected(path);
+    const selectPath=(raw:unknown)=>{
+      const next=readAssetReveal(raw);
+      if(!next)return;
+      if(localStorage.getItem(key)===raw)localStorage.removeItem(key);
+      const {mode,path}=next;
+      setProjectFiles(mode==='project');
+      clearAssetFilters();
+      setFolder(mode==='folder'?path:assetParent(path));
+      setSelectedPath(mode==='folder'||mode==='project'?null:path);
+      setReveal(next);
     };
     const reveal=(event:Event)=>{
-      const request=(event as CustomEvent<{project?:string;path?:unknown}>).detail;
-      if(!request?.project || request.project===projectPath)selectPath(request?.path ?? localStorage.getItem(key));
+      const request=(event as CustomEvent<{project?:string;raw?:unknown;path?:unknown}>).detail;
+      if(!request?.project || request.project===projectPath)selectPath(request?.raw??request?.path??localStorage.getItem(key));
     };
     const onStorage=(event:StorageEvent)=>{if(event.key===key)selectPath(event.newValue);};
     selectPath(localStorage.getItem(key));
@@ -356,14 +368,25 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     if(unusedOnly&&unused)return catalog.files.filter(f=>unused.has(f.path)&&(!search||matchesAssetSearch(f.path,search.trim().toLowerCase())));
     return visibleAssetFiles(catalog.files,folder,search);
   },[catalog.files,folder,search,unusedOnly,unused,selection,multiple]);
+  useEffect(()=>{
+    if(!reveal||loading||projectFiles||shelf?.mode==='closed')return;
+    const frame=requestAnimationFrame(()=>{
+      activeFolder.current?.scrollIntoView({block:'nearest',inline:'nearest'});
+      activeFile.current?.scrollIntoView({block:'center',inline:'nearest'});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[reveal,loading,projectFiles,shelf?.mode]);
+  const showMaterials=useMemo(()=>mode==='grid'&&!projectFiles&&shownFiles.some(file=>assetKind(file.path)==='material'),
+    [mode,projectFiles,shownFiles]);
+  const materialFiles=useMaterialFiles(showMaterials);
   const filtering=Boolean(search.trim()) || unusedOnly;
   const crumbs=useMemo(()=>assetBreadcrumbs(folder),[folder]);
   // Asset identities survive renames/moves; a pinned Import Settings panel
   // must follow GUID, never a stale path or a new external selection.
   const selectedAsset=useMemo(()=>pinnedAssetGuid
     ? catalog.files.find(a=>a.guid===pinnedAssetGuid)
-    : catalog.files.find(a=>a.path===selected),
-    [catalog,pinnedAssetGuid,selected]);
+    : reveal?.mode==='asset'?undefined:catalog.files.find(a=>a.path===selected),
+    [catalog,pinnedAssetGuid,selected,reveal]);
   const toggleAssetPin=()=>setPinnedAssetGuid(current=>current ? null : selectedAsset?.guid ?? null);
   useEffect(()=>{
     if (pinnedAssetGuid && !loading && !catalog.files.some(a=>a.guid===pinnedAssetGuid))
@@ -558,13 +581,13 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     asset={selectedAsset} refreshToken={refreshToken} locked={pinnedAssetGuid!==null}
     onToggleLock={toggleAssetPin} onClose={()=>{setSelected(null);setPinnedAssetGuid(null)}}
     onSaved={reload} onError={setError} onOpenMaterial={openMaterial}/>:null;
-  if(projectFiles && projectPath)return <ProjectDirectory key={projectPath} project={projectPath} onContent={()=>{goTo('');setProjectFiles(false);}}/>;
+  if(projectFiles && projectPath)return <ProjectDirectory key={projectPath} project={projectPath} reveal={reveal?.mode==='project'?reveal:undefined} onContent={()=>{goTo('');setProjectFiles(false);}}/>;
   return <section className="studio-assets" aria-label="Project Assets"
       data-multiple={multiple||undefined} data-content-drop-root={multiple?undefined:'true'} data-content-drop-target={multiple?undefined:folder}>
     <div className="studio-assets-toolbar">
       <div className="studio-assets-breadcrumb" aria-label="Asset location">
         {native&&projectPath&&<span className="studio-assets-crumb">
-          <button type="button" aria-label="Browse project files" disabled={busy||!!plan} onClick={()=>setProjectFiles(true)}>Project</button>
+          <button type="button" aria-label="Browse project files" disabled={busy||!!plan} onClick={()=>{setReveal(undefined);setProjectFiles(true)}}>Project</button>
           <ChevronRight size={13} aria-hidden="true"/>
         </span>}
         {multiple?<button type="button" className="studio-assets-selection" title={selection.paths.join(' · ')}
@@ -646,13 +669,13 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     {error&&<div className="studio-assets-status studio-assets-error" role="alert">{error}</div>}
     <div className="studio-assets-layout">
       <nav className="studio-assets-folders" aria-label="Project asset folders" style={{width:`var(--folder-width, ${treeWidth}px)`,maxWidth:'none',minWidth:0}}>
-        <button type="button" className={'studio-assets-folder'+(folder===''?' active':'')}
+        <button type="button" ref={!folder?activeFolder:undefined} className={'studio-assets-folder'+(folder===''?' active':'')}
           {...folderDropProps('')} onClick={()=>goTo('')}>
           <Library size={13}/><span>content</span>
           <small>{catalog.files.length}</small>
         </button>
         {folders.map(entry=>
-          <button type="button" key={entry.path} title={entry.path}
+          <button type="button" key={entry.path} ref={folder===entry.path?activeFolder:undefined} title={entry.path}
             draggable onDragStart={e=>dragStart(e,entry.path)}
             {...folderDropProps(entry.path)}
             className={'studio-assets-folder'+(selectedPaths.has(entry.path)?' active':'')} aria-pressed={selectedPaths.has(entry.path)}
@@ -696,12 +719,13 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
                 </button>)}
               {shownFiles.map((asset:StudioAsset)=>{
                 const kind=assetKind(asset.path);
+                const swatch=kind==='material'&&mode==='grid'?materialFiles?.get('content/'+asset.path):undefined;
                 const captured=native&&(kind==='material'||kind==='model');
                 return <button key={asset.path} type="button" role="listitem" draggable={!captured}
                   onPointerDown={captured?event=>startReference(event,asset.path):undefined}
                   onDragStart={e=>dragStart(e,asset.path)}
                   className={'studio-assets-item'+(selected===asset.path?' active':'')}
-                  data-kind={kind} aria-selected={selected===asset.path}
+                  ref={selected===asset.path?activeFile:undefined} data-kind={kind} aria-selected={selected===asset.path}
                   onDoubleClick={()=>{if(asset.path.endsWith('.material.json'))openMaterial(asset.path);}}
                   onKeyDown={event=>{
                     if(event.key==='Enter' && !event.repeat && asset.path.endsWith('.material.json')){
@@ -710,7 +734,9 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
                   }}
                   title={'content/'+asset.path} onClick={event=>{if(!captured||!event.detail)setSelected(asset.path)}}
                   onContextMenu={event=>openMenu(event,asset.path,false)}>
-                  <span className="studio-assets-icon">{mode==='grid' && (kind==='model'||kind==='image')
+                  <span className="studio-assets-icon">{swatch
+                    ? <ReferencePreview value={asset.path} material={swatch} fallback={null}/>
+                    : mode==='grid' && (kind==='model'||kind==='image')
                     ? <AssetThumb path={'content/'+asset.path} fallback={<AssetIcon kind={kind} size={24}/>}/>
                     : <AssetIcon kind={kind} size={mode==='grid'?24:14}/>}</span>
                   <span className="studio-assets-name">{kind==='material' && mode==='grid'

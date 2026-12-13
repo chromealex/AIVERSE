@@ -24,8 +24,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Captured dividers and typed reference assignment. Loaded models provide the local frame before the proxy drawing skip.",
+      "status": "not_run",
+      "note": "Check reference previews and location in the Studio shelf.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css",
@@ -47,8 +47,8 @@
       ]
     },
     "native_api": {
-      "status": "pass",
-      "note": "Existing Studio inspection and property edits now support per-object overrides. Resolved drop placement calls StudioHost::placeAsset.",
+      "status": "not_run",
+      "note": "Check reference previews and location in the Studio shelf.",
       "evidence": [
         "apps/studio-native/StudioPanelInputHost.h",
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
@@ -74,16 +74,16 @@
       ]
     },
     "studio": {
-      "status": "pass",
-      "note": "Verified rapid splitter travel, resource drops, folder review and both transform spaces in the Mac desktop host.",
+      "status": "not_run",
+      "note": "Check reference previews and location in the Studio shelf.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "pass",
-      "note": "Verified model and material picker, invalid paste rejection, reference drag and wildcard material fallback.",
+      "status": "not_run",
+      "note": "Check reference previews and location in the Studio shelf.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md",
@@ -139,8 +139,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "479 web, 77 Python and 13 focused native checks passed on the feature commit.",
+      "status": "not_run",
+      "note": "Check reference previews and location in the Studio shelf.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -196,10 +196,10 @@
       "studio.inspect",
       "studio.setProperty",
       "studio.materials",
-      "studio.viewportInput"
+      "studio.viewportInput",
+      "studio.assetThumbnail",
+      "studio.projectDirectory"
     ]
   },
-  "test_reports": [
-    "docs/evidence/studio-graphite-fields-1213.json"
-  ]
+  "test_reports": []
 }

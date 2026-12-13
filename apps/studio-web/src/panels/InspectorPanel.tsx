@@ -74,7 +74,7 @@ function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChang
         const property=row.field;
         const missing = missingOption(property);
         const shown = property.reference==='material'&&!property.value&&allSlots
-          ? {...property,fallbackLabel:String(allSlots)+' (all slots)'}
+          ? {...property,fallbackMaterial:String(allSlots)}
           : missing&&!property.reference
             ? {...property,options:[...(property.options??[]),{label:String(property.value)+' (missing)',value:String(property.value)}]}
             : property;

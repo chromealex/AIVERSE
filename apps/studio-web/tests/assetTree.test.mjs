@@ -125,3 +125,74 @@ test('an empty named slot uses the common material, explicit assignments take pr
   slot.value='basalt';
   assert.equal(rendererReference(source,slot.key),'basalt');
 });
+
+import {projectMesh,referenceLocation} from '../src/referenceLogic.ts';
+import {readAssetReveal} from '../src/assetNavigation.ts';
+test('reference previews and reveal use exact catalog identities, including moved files',()=>{
+  const files=[{path:'moved/rock.glb',guid:'abc'},{path:'other/rock.glb',guid:'def'}];
+  assert.deepEqual(referenceLocation('abc',files),{target:'asset',path:'moved/rock.glb'});
+  assert.deepEqual(referenceLocation('content/other/rock.glb',files),{target:'asset',path:'other/rock.glb'});
+  for(const key of ['rock.glb','builtin:cube','../moved/rock.glb','missing/rock.glb',''])
+    assert.equal(referenceLocation(key,files),undefined);
+});
+test('type meshes distinguish the project models folder from content/models',()=>{
+  assert.equal(projectMesh('models/sculpt.glb'),'models/sculpt.glb');
+  for(const path of ['content/models/sculpt.glb','models/../bad.glb','models/x.txt','builtin:cube'])
+    assert.equal(projectMesh(path),undefined);
+});
+test('material lookup follows the index and preserves inline, missing and inherited identities',()=>{
+  const library={library:{stone:{},sand:{}},files:{stone:'content/surfaces/stone~1.material.json'}};
+  assert.deepEqual(referenceLocation('stone',[],library),{target:'asset',path:'surfaces/stone~1.material.json'});
+  assert.deepEqual(referenceLocation('sand',[],library),{target:'material',path:'sand'});
+  for(const name of ['missing','constructor',''])assert.equal(referenceLocation(name,[],library),undefined);
+});
+test('palette, inspector, folder and project reveal survive deferred panel mounting',()=>{
+  assert.deepEqual(readAssetReveal('one/a.png'),{mode:'inspect',path:'one/a.png'});
+  for(const mode of ['asset','folder','project']){
+    assert.deepEqual(readAssetReveal(mode+'\nmodels/a.glb'),{mode,path:'models/a.glb'});
+    assert.equal(readAssetReveal(mode+'\n../bad'),undefined);
+  }
+  for(const raw of [null,'','unknown\npath','../outside'])assert.equal(readAssetReveal(raw),undefined);
+});
+
+import {swatchTexture} from '../src/referenceLogic.ts';
+test('material swatches use a single color texture and ignore the normal map',()=>{
+  const albedo={op:'sampleTexture',srgb:true,texture:'content/stone.png'};
+  const nodes=[albedo,albedo,{op:'sampleTexture',texture:'content/normal.png'}];
+  assert.equal(swatchTexture({shaderGraph:{nodes}}),'content/stone.png');
+  assert.equal(swatchTexture({texture:'content/iron.png'}),'content/iron.png');
+  assert.equal(swatchTexture({texture:'../iron.png'}),null);
+  nodes.push({...albedo,texture:'content/cloud.png'});
+  assert.equal(swatchTexture({shaderGraph:{nodes}}),undefined);
+});
+
+import {createThumbnailCache} from '../src/components/thumbnailCache.ts';
+const idle=()=>new Promise(resolve=>setImmediate(resolve));
+test('a cold mesh shared by a field and tile handles completion before the pending reply',async()=>{
+  let reads=0;
+  const cache=createThumbnailCache(async()=>++reads===1?{pending:true}:{url:'rendered'},()=>{});
+  cache.load('mesh');cache.load('mesh');cache.finished('mesh');
+  await idle();
+  assert.equal(cache.url('mesh'),'rendered');
+  assert.equal(reads,2);
+});
+test('a quiet viewport gets one deferred read and stale project replies are dropped',async()=>{
+  const timers=[];
+  let reads=0;
+  const cache=createThumbnailCache(async()=>++reads===1?{pending:true}:{url:'rendered'},()=>{},fn=>timers.push(fn));
+  cache.load('mesh');await idle();
+  timers.shift()();await idle();
+  assert.equal(cache.url('mesh'),'rendered');
+  assert.equal(timers.length,0);
+  cache.clear();cache.load('mesh');cache.clear();
+  await idle();assert.equal(cache.url('mesh'),undefined);
+});
+test('failed renders do not trigger repeated native requests',async()=>{
+  let reads=0;
+  const cache=createThumbnailCache(async()=>{reads++;return {pending:true}},()=>{},()=>{});
+  cache.load('bad');await idle();
+  cache.finished('bad');await idle();
+  cache.finished('bad');await idle();
+  assert.equal(reads,2);
+  assert.equal(cache.url('bad'),undefined);
+});
