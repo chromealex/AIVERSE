@@ -8,6 +8,8 @@
     "player-mods": {"requires": [], "roadmap": {"system": "gameplay", "id": "player-mods"}, "api_paths": ["engine/mods/Mods.h", "engine/mods/Ed25519.h"]},
     "voice-chat": {"requires": [], "roadmap": {"system": "network", "id": "voice-chat"}, "api_paths": []},
     "neural-inference": {"requires": [], "roadmap": {"system": "ecs", "id": "neural-inference"}, "api_paths": []},
+    "liqua-fluids": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-volumetric-liquids"}, "api_paths": ["engine/fluid/Liqua.h", "engine/fluid/LiquaEcs.h", "engine/fluid/GpuLiqua.h"]},
+    "studio-graphite": {"requires": [], "roadmap": {"system": "studio", "id": "studio-graphite"}, "api_paths": []},
     "quality-governor-noisy-no-gain": {"requires": ["quality-governor-absolute-materials"], "roadmap": {"system": "render", "id": "quality-governor-noisy-no-gain"}, "api_paths": []},
     "project-history-utf8-label": {"requires": [], "roadmap": {"system": "studio", "id": "project-history-utf8-label"}, "api_paths": []},
     "vivid-layers-facade": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-layers-facade"}, "api_paths": ["apps/studio-web/src/humanCreatorApi.ts", "apps/studio-native/StudioHumanCreator.h"]},
@@ -1513,6 +1515,11 @@
       "roadmap": {"system": "studio", "id": "modeling-library"},
       "api_paths": ["libraries/include/aiverselib/modeling/Modeling.h", "libraries/include/aiverselib/modeling/Inspector.h"]
     },
+    "modeling-sculpt": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-sculpt"},
+      "api_paths": ["libraries/include/aiverselib/modeling/Sculpt.h", "libraries/include/aiverselib/modeling/GpuSculpt.h", "libraries/include/aiverselib/modeling/SculptDocument.h"]
+    },
     "terrain-editor": {
       "requires": [],
       "roadmap": {"system": "terraweave", "id": "terrain-editor"},
@@ -2151,6 +2158,32 @@
         "engine/gfx/gl/GlExternalBlit.h"
       ]
     },
+    "xr-native-ar": {
+      "requires": [
+        "xr-ar-session"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/ArNativeBackend.h",
+        "engine/xr/ArNativeMapping.h",
+        "engine/xr/ArProbe.h"
+      ]
+    },
+    "xr-haptics": {
+      "requires": [
+        "xr-openxr-input"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrHaptics.h"
+      ]
+    },
     "xr-inspectors": {
       "requires": [
         "xr-tools"
@@ -2645,6 +2678,22 @@
       },
       "api_paths": []
     },
+    "release-packages-all-platforms": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "release-packages-all-platforms"
+      },
+      "api_paths": []
+    },
+    "export-sources-configure": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "export-sources-configure"
+      },
+      "api_paths": []
+    },
     "emscripten-6-ci-release": {
       "requires": [],
       "roadmap": {
@@ -2674,6 +2723,14 @@
       "roadmap": {
         "system": "build",
         "id": "windows-build-pdb-server-idle"
+      },
+      "api_paths": []
+    },
+    "engine-tiers-voice-fluid": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "ci-main-stable"
       },
       "api_paths": []
     },

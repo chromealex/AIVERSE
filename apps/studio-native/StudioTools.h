@@ -24,6 +24,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"building_generator", {"building_graph_diagnostics", "building_module_simulate", "building_module_list"}},
         {"simulation_profiler", {"time_series_preview", "scenario_timeline_preview"}},
         {"compute_profiler", {"studio_compute_profile"}},
+        {"voice_chat", {"voice_get", "voice_set", "voice_simulate"}},
         {"video", {"video_list", "video_info", "video_preview", "video_frame", "video_codecs"}},
         {"sound_generator", {"audio_generate_providers", "audio_generate_preview", "audio_generate_sound", "audio_generate_music", "audio_generate_livepatch"}},
         {"device_telemetry", {"studio_device_telemetry"}},
@@ -57,6 +58,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"raid", {"raid_info", "raid_set", "raid_point", "raid_run"}},
         {"haptics", {"haptics_get", "haptics_validate", "haptics_preview", "haptics_set"}},
         {"xr", {"xr_bindings", "xr_ar_recording_info", "xr_ar_recording_hit"}},
+        {"liqua", {"liqua_presets", "liqua_list", "liqua_get", "liqua_set", "liqua_delete", "liqua_preview"}},
         {"lockstep", {"lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"}},
         {"mods", {"mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"}},
         {"playtest", {"playtest_report_get", "playtest_run"}},   // agent playtest (docs/playtest.md)
@@ -65,7 +67,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
                       "fx_graph_bake", "fx_graph_delete", "fx_graph_draft_list", "fx_graph_draft_get", "fx_graph_draft_set", "fx_graph_draft_publish", "fx_graph_preview", "fx_asset_check", "fx_replay_prepare", "fx_replay_status", "fx_replay_capture", "fx_checkpoint_timeline", "fx_checkpoint_file", "fx_replay_preset_list", "fx_replay_preset_get", "fx_replay_preset_save", "fx_replay_preset_check", "fx_replay_preset_relocate_preview", "fx_replay_preset_relocate_apply", "fx_replay_preset_portable_export", "fx_replay_preset_portable_preview", "fx_replay_preset_portable_apply", "fx_replay_package_list", "fx_replay_package_export", "fx_replay_package_preview", "fx_replay_package_apply"}},
         {"fx_functions", {"fx_gpu_list", "fx_gpu_read", "fx_gpu_validate", "fx_gpu_save", "fx_function_list", "fx_function_get", "fx_function_set", "fx_function_import", "fx_function_export", "fx_import_unity"}},
         {"modeling", {"anatomy_atlas_preview", "medical_viewer_preview", "modeling_inspector_preview", "modeling_preview", "modeling_catalog", "modeling_volume_texture_import", "modeling_list", "modeling_get", "modeling_create", "modeling_edit", "modeling_validate", "strata_capabilities", "strata_model_analyze", "modeling_apply", "modeling_build",
-                      "modeling_duplicate", "modeling_lod", "modeling_export", "modeling_script", "modeling_live_packet", "modeling_pick", "modeling_gizmo", "modeling_describe", "modeling_curve", "modeling_snap", "modeling_place", "modeling_mirror", "modeling_collision", "modeling_fracture", "modeling_generators", "modeling_generate", "modeling_variants", "modeling_texture_bake", "modeling_view", "modeling_reference", "modeling_outline", "modeling_graph_set", "modeling_graph_import", "modeling_graph_publish",
+                      "modeling_duplicate", "modeling_lod", "modeling_export", "modeling_script", "modeling_live_packet", "modeling_pick", "modeling_gizmo", "modeling_sculpt", "modeling_undo", "modeling_redo", "modeling_describe", "modeling_curve", "modeling_snap", "modeling_place", "modeling_mirror", "modeling_collision", "modeling_fracture", "modeling_generators", "modeling_generate", "modeling_variants", "modeling_texture_bake", "modeling_view", "modeling_reference", "modeling_outline", "modeling_graph_set", "modeling_graph_import", "modeling_graph_publish",
                       "texture_patterns", "texture_generate", "texture_graph_catalog", "texture_graph_image_asset", "texture_graph_list", "texture_graph_get", "texture_graph_validate", "texture_graph_set", "texture_graph_preview", "texture_graph_bake", "texture_graph_templates", "texture_graph_bake_set", "texture_graph_cache", "texture_graph_material_variant", "texture_graph_gpu_preview", "texture_graph_publications_get", "texture_graph_publication_finalize", "texture_graph_publication_quarantine", "texture_graph_quarantine_get", "texture_graph_quarantine_restore", "texture_graph_publication_resume"}},
         {"anim_assets", {"animation_model_info", "animation_root_motion_generate", "animation_ragdoll_generate", "animation_asset_list", "animation_avatar_suggest", "animation_avatar_validate", "modeling_list", "animation_get", "animation_asset_get", "animation_asset_save", "animation_generate", "animation_bake", "animation_sample"}},
         {"anim_graph", {"graph_catalog", "graph_list", "graph_get", "graph_node_catalog", "graph_validate", "graph_diagnostics", "graph_dependencies", "graph_property_schema", "graph_asset_dependencies", "graph_runtime_capabilities", "graph_runtime_probe", "graph_live_snapshot", "graph_live_watch", "graph_live_profile", "graph_gpu_profile", "graph_debug_session", "animation_graph_preview", "animation_graph_edit", "animation_graph_list", "animation_graph_get", "animation_graph_validate", "animation_graph_set", "animation_graph_apply",
@@ -121,6 +123,7 @@ inline bool studioToolReadOnly(const std::string& op) {
     if(op=="i18n_pending"||op=="i18n_fonts")return true; // localization reads (i18n_status/_estimate/_check match the suffixes)
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
+    if(op=="liqua_preview"||op=="liqua_presets")return true; // liqua: headless preview / preset table, no map change
     if(op=="lockstep_replay_verify"||op=="lockstep_desync_diff")return true; // lockstep: re-simulation / comparison, no project change
     if(op=="mods_resolve"||op=="mods_preview_file")return true; // player mods: resolution preview, writes nothing
     if(op.rfind("timetravel_",0)==0)return true; // time-travel debugger: replay re-simulation, traces/reports only, no map or project change

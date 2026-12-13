@@ -141,12 +141,108 @@ the canvas come out black. Plain JS pages show the same. `smoke.mjs` launches Ch
   back with an indexed, tinted quad (U0, tex0). WebGPU, the fallback and WebGL2 give the same quadrant
   colours in the device readback and in the page screenshot: TL 64,191,0 · TR 191,191,0 · BL 64,64,0 ·
   BR 191,64,0.
-- **Still to do in W2:** mip generation (`TextureDesc::mipmaps`), cube/array/3D textures and views,
-  texture readbacks (`readTextureAsync` family), `readBufferAsync`, the game running on WebGPU with a pack
-  recorded from it.
+- **Mips and readbacks (W2 part 2).** `TextureDesc::mipmaps` chains for RGBA8/sRGB/R8/RG8 (as GL), generated
+  by a backend-internal downsample pass on creation and update. `readBufferAsync`, `readBufferRangeAsync`,
+  `readColorTextureAsync`, `readDepthTextureAsync`, `readTexturePixelAsync`, `readTextureDepthPixelAsync`:
+  copies go into the frame's encoder (or a one-off submit), buffers are mapped after submit, callbacks run at a
+  later `beginFrame`; render targets return top-down rows. The smoke checks a texel and an index buffer.
+- **Recording programs from the browser.** On a pack miss the backend pushes the exact final GLSL of both
+  stages to `Module.aiverseWgslMisses`. `node tools/webgpu/record_misses.mjs --dir $WEB_BUILD --corpus
+  $CORPUS [--query '&map=0&spectate']` opens the page with `?gfx=webgpu` and writes the misses as a corpus;
+  then `wgsl_corpus.py --glsl-tool`, `wgsl_pack.py`, relink with `-DAIVERSE_WEBGPU_PACK=<pack>` (game targets
+  mount it at `/shaders.wgslpack`) and record again. This is exact for the web build's own configuration
+  (prelude, GLES-style paths), which a native Vulkan corpus is not. A program missing from the pack still
+  gets a valid shader handle (its draws are skipped, the miss recorded), so one run lists every missing
+  program instead of aborting in `Renderer3D::init`.
+- **Binding limits.** `wgsl_corpus.py` drops module-scope resources the entry point never reads (Tint keeps
+  every declaration glslang emitted): terrain declares 18 textures but reads 12, and WebGPU allows 16
+  sampled textures and 16 samplers per stage (SwiftShader and most devices; WebGL2 on the same machine
+  reports 32). Layout entries carry per-stage visibility. A program still over the limit fails creation
+  (`lastError` names it), so the renderer takes its lower tier. Until W6 WebGPU uses the web (GLES) tiers:
+  `mobileGlslBackend`, the terrain `webTier` caps and compact terrain GI.
+- **Fixes found by the game.** The device no longer shadows `Device::fbW_`/`fbH_` (the renderer read 0 and
+  drew the scene into a 1x1 capture target); `clipDepthZeroToOne` is false (shaders get the GL clip-z remap,
+  as on Vulkan); destroyed buffers/textures are released, not `Destroy()`ed, because the open frame's encoder
+  may still use them.
+- **Result.** The game client (`?gfx=webgpu&map=0&spectate`, pack of 107 programs recorded from it, 4.1 MB)
+  draws the whole match on headless Chromium WebGPU (SwiftShader): terrain, buildings, units, sun shadows,
+  trees, water edge, particles, RmlUi and minimap, with no pack misses and no WebGPU validation errors.
+- **Still to do:** cube/array/3D textures and views (the engine falls back while `supportsTextureDimension`
+  says no), `readTextureAsync`, `copyColor`; building the pack in the normal build (W3).
+
+## W3 result (2026-12-13): the pack ships with the build
+
+- **Format 2, smaller.** `wgsl_pack.py` stores every distinct stage module once (`M` records) and programs
+  refer to them by number (`P <vfnv> <ffnv> <vmod> <fmod>`); `wgsl_corpus.py` also writes a Tint-minified copy
+  of each module (`--minify`: entry points and binding numbers kept), which the pack prefers. The game's pack
+  went from 4.13 MB (930 KB gzip) to 1.84 MB (580 KB gzip): 107 programs, 86 modules. `WgslPack` still reads
+  format 1; CTest `webgpu_wgsl_pack` covers both.
+- **A file next to index.html, not inside index.data.** `shaders.wgslpack` is fetched only when the page asks
+  for WebGPU, in parallel with the adapter/device request (`emscripten_async_wget_data`), so WebGL2 visits
+  download nothing extra and fast startup is unchanged. CMake `AIVERSE_WEBGPU_PACK` copies it into the game's
+  build directory; `aiversebuild` web output and `tools/web/stage_static.py` carry it. A pack preloaded at
+  `/shaders.wgslpack` (the smoke app) still wins.
+- **Never draw with missing programs.** No pack, an empty or malformed pack: the device request ends with
+  WebGL2. A program the pack lacks (stale pack after a shader change): the page reloads itself with
+  `?gfx=webgl2`. A reload, not an in-place restart: the game client's init is not re-entrant after a
+  shutdown, and with exception catching off a throw aborts the page. `?wgslrecord=1` (record mode) keeps the
+  page on WebGPU and lists misses instead.
+- **Recording.** `tools/webgpu/record_pack.sh $WEB_BUILD $CORPUS $TINT $GLSL_TOOL [query ...]` records each
+  query (default: menu and `&map=0&spectate`) until a run finds nothing new, translates and writes
+  `$WEB_BUILD/shaders.wgslpack`. From an empty corpus the menu needs one pass (23 programs, about 2 minutes on
+  SwiftShader). `record_misses.mjs --play 1` opens the page as a player and prints the backend it settled on.
+- **Checked** (headless Chromium, SwiftShader): pack fetched lazily, match on WebGPU, `settled: webgpu`; pack
+  removed, `settled: webgl2`, match drawn; a third of the programs removed from the pack, the page reloads on
+  WebGL2 and the match is drawn; `smoke.mjs` PASS x3; incremental web build with
+  `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` clean.
+- **Open:** the pack is per game build and has to be recorded again after shader changes (otherwise players
+  get WebGL2). Recording in CI with a cached Tint, or translating misses in the browser, is W5 work, before
+  WebGPU becomes the default.
+
+## W4 result (2026-12-13): compute and GPU twins in the browser
+
+- **Compute on the WebGPU device.** `GfxWebGPU` now implements the compute part of the RHI with the same ABI as
+  Vulkan (`VkCompute.cpp`): texture-resource kernels (storage images 0..3, sampled 4..11, buffers 12..15,
+  uniforms 16), buffer + push-constant kernels (push block becomes a read-only storage buffer at group 3) and
+  storage-uniform kernels (buffers 0..N-1, uniforms 8). Kernels come from the same pack as graphics programs
+  (`C <fnv> <module>` records keyed by the hash of the final compute source), so a twin whose kernel the pack
+  lacks reports itself unsupported and the CPU reference runs. Storage textures RGBA8/RGBA16F/RGBA32F; an unbound
+  image gets a 1x1 dummy; pipelines are cached per unfilterable-texture mask.
+- **Blocking reads only with ASYNCIFY.** `readBuffer` and `waitForSubmittedGpuWork` wait with
+  `emscripten_sleep` (600 s limit) and work only in `-sASYNCIFY` builds. The game build has no ASYNCIFY, so in-game
+  twins on the web stay on the CPU for now (`supportsCompute` is false there); asynchronous readback for the game
+  runtime is W6 work. `GpuFlatQuery::supported` accepts WebGPU with 9 storage slots; SpectraFx keeps its
+  compute GLSL when the WebGPU backend is built (its execution policy still excludes WebGPU).
+- **Translation fixes for kernels.** `aiverse_glsl_webgpu_spv` rewrites the -Inf bit pattern to `-3.4e38` and
+  NaN bit patterns to a private variable (Tint aborts on NaN constants). `wgsl_corpus.py` moves every split
+  `<name>_sampler` to group 1 with its image's binding, translates browser-recorded `.comp.glsl` files and
+  works around a Tint minifier bug (`/*` produced by division by a dereference). The compute corpus is recorded
+  natively (`AIVERSE_SHADER_CORPUS_DIR` with `aiverse_compute_gpu_vulkan` on lavapipe): the browser-recorded
+  texts were a byte-identical subset, so native and web hashes agree. `record_misses.mjs` gained `--page`,
+  `--until` and `--show` and writes compute misses.
+- **Test page.** CMake target `aiverse_compute_gpu_web` (AIVERSE_WEBGPU=ON, EXCLUDE_FROM_ALL) builds
+  `compute-gpu-web.html` from `tests/webgpu/compute_gpu_web.cpp`: the 19 fixture families of the native
+  `compute_gpu_*` tests on the browser's WebGPU device, unchanged tolerances, `?only=a,b` to pick families,
+  output `TWIN <family> PASS|FAIL|SKIP` and `TWINS p/t`. Run it with the pack of 101 kernels next to it:
+  `node tools/webgpu/record_misses.mjs --dir $DIR --page compute-gpu-web.html --until 'TWINS [0-9]+/' --show '^TWIN'`.
+- **Checked** (headless Chromium, WebGPU on SwiftShader, pack of 101 compute kernels): 16 of 19 families pass
+  against unchanged tolerances (noise, grid fields, BC encode, gen, bake SDF, vision, caves, modeling bake,
+  terrain brush, modeling image, fx evolution, video colour, speech, neural, destruction, voice denoise).
+  Two miss by a hair, probably WGSL builtin precision on the software adapter: modeling SDF (one "frames" node
+  2.5e-4 off, tolerance 2.2e-4) and audio notes (max error 2.69e-3, tolerance 2e-3; PSNR 88.7 dB passes).
+  LIQUA: its kernels compile (pipeline validation passes), but the browser's GPU process drops the device on the
+  first fixed-point substep (also with the GPU watchdog off), so it needs a real GPU. Native
+  `aiverse_compute_gpu_vulkan` on lavapipe: all families pass. Web build (game + test page) with
+  `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` clean; CTest `webgpu_glsl_prepare` and `webgpu_wgsl_pack` pass.
+- **Chrome on a real GPU** (Chrome 158, Mac M3 Ultra, WebGPU on Metal, same files): 18 of 19 pass, modeling SDF
+  and LIQUA included, no device loss. Only audio notes misses: synthetic/chunked max error 2.45e-3 against 2e-3
+  (PSNR 93.6 dB passes; the other 23 stems pass). The kernel already range-reduces phases; the likely cause is
+  the browser compiling WGSL with fast math. Native Metal/Vulkan twins pass the same bound.
+- **Open:** audio notes precision under browser fast math (W6 with the game-runtime twins); asynchronous twins
+  in the game build (W6).
 
 ## Stages
 
-W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (part 1 done) · W3 WGSL pack · W4 compute and twins in
-the browser · W5 GPU timers, WebGPU by default, device checks · W6 compute GI / shadows / GPU culling ·
+W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
+the browser (done) · W5 GPU timers, WebGPU by default, device checks · W6 compute GI / shadows / GPU culling ·
 W7 Studio, MCP, skill, devlog.

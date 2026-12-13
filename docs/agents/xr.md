@@ -15,7 +15,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
   A profile the runtime rejects is skipped, never fatal. Extension profiles are listed with their extension.
 - `engine/` never includes `libraries/`. No genre names: XR code is shared by every kind of game and tool.
 - Every XR capability exposes native API, skill, MCP and Studio when it reaches users (stage X10 at the latest).
-- Optional SDKs stay behind options that are OFF by default (`AIVERSE_OPENXR`, later `AIVERSE_ARCORE`,
+- Optional SDKs stay behind options that are OFF by default (`AIVERSE_OPENXR`, `AIVERSE_ARCORE`,
   `AIVERSE_ARKIT`); a default build must not grow.
 
 ## GPU twin exemptions
@@ -33,6 +33,10 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/ArSession.h` | tens of planes with ≤ 64-vertex convex outlines (fan triangulation), a few updates per second |
 | `engine/xr/WebXrProtocol.h` | decodes one small buffer per frame (I/O) |
 | `engine/xr/XrTools.h` | tool-time inspection of small recordings (I/O) |
+| `engine/xr/ArNativeMapping.h` | per-frame conversion of one camera pose, a handful of planes and one light estimate |
+| `engine/xr/ArNativeBackend.h`, `ArNativeNone.cpp` | backend selection, no computation |
+| `engine/xr/ArCoreBackend.cpp`, `ArKitBackend.mm` | SDK glue: a handful of planes and anchors per frame |
+| `engine/xr/ArProbe.h` | device diagnostics: one ray against a handful of planes per frame |
 
 Planned and to be recorded here when they land: AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
 occlusion and the camera background are render passes and are compared to reference frames by PSNR.
@@ -237,3 +241,66 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Checks: `xr_tools` PASS (every listed field present with its kind; Fixed and float); `XrOps.cpp` syntax-checked.
   NOT RUN: a built Studio (no editor build in the cloud container), Studio capture.
 - Next: X8 native ARCore/ARKit backends, X2b Android OpenXR (Quest) + haptics: both need devices (coordinator).
+
+### X2b (part 1) — controller haptics (2026-12-13)
+- `engine/xr/XrHaptics.h`: `XrHapticsBridge` wraps the current `platform::haptics` backend. While `setControllers(true)`
+  both XR controllers are listed as gamepads in free gamepad slots (real pads keep theirs), so every haptics effect and
+  rule (game.json "haptics", player settings, mixer, keep-alive) reaches them. Motor levels on those slots become
+  controller pulses through the sink (`OpenXrInput::vibrate`): amplitude = max(low, high), frequency lowHz..highHz by
+  the light-motor share, pulse length 2.5 × keep-alive; zero levels call the stop callback. `pulse(hand, ...)` is the
+  direct per-hand path (grab, UI hover), scaled by the player's settings. One bridge at a time; uninstall restores the
+  previous backend.
+- Checks: `xr_haptics` PASS (Fixed and float); root ctest `xr_` 11/11. NOT RUN: a real controller.
+- Still in X2b: Android OpenXR host for Quest (loader, Android instance/session, Vulkan or GLES swapchain) — needs
+  a device; the coordinator is asking the user about a headset.
+
+### X8 — native phone AR backends, behind flags (2026-12-13)
+- `engine/xr/ArNativeBackend.h`: `makeNativeArBackend(&why)` returns the phone's ARCore / ARKit backend for
+  `ArSession::start`, or nullptr with a reason (not built with AR, AR runtime missing, device unsupported) so a game
+  that offers AR still starts. `nativeArSetDisplay(backend, rotation, w, h)` passes Android's Surface rotation and size
+  to ARCore (iOS reads the interface orientation itself). `ArNativeNone.cpp` is the stub for every other build.
+- `engine/xr/ArNativeMapping.h`: everything the game sees from either SDK, as plain C++ tested on Linux: ARCore raw
+  poses, simd column-major transforms, ARKit's sensor-frame camera turned to the interface orientation, plane outlines
+  re-centred (ARKit `center`) and normalised to the engine's counter-clockwise winding, ARCore pixel intensity and
+  colour correction, ARKit lumens and Kelvin.
+- `engine/xr/ArCoreBackend.cpp` (CMake `AIVERSE_ARCORE`, Android): ArSession with plane finding, ambient light,
+  optional depth; camera feed bound to an external OES texture the backend creates (needs the GL renderer, Vulkan
+  games get no Android AR yet); planes by ArTrackable identity, subsumed planes, anchors on a plane or free.
+  Build needs `ARCORE_SDK_DIR` with `include/arcore_c_api.h` and `jni/<abi>/libarcore_sdk_c.so`. The APK also needs
+  Gradle `com.google.ar:core`, `android.permission.CAMERA`, `<uses-feature android:name="android.hardware.camera.ar"
+  android:required="false"/>` and `<meta-data android:name="com.google.ar.core" android:value="optional"/>` so phones
+  without ARCore still install. The game must request the camera permission before `start()`.
+- `engine/xr/ArKitBackend.mm` (CMake `AIVERSE_ARKIT`, iOS, ARC): ARWorldTrackingConfiguration, polled
+  `currentFrame`; planes keyed by anchor UUID, ceilings as HorizontalDown, iOS 16 `planeExtent`; anchors are ARAnchor.
+  Info.plist needs `NSCameraUsageDescription`; do not list `arkit` in UIRequiredDeviceCapabilities.
+- Not yet: camera background and depth occlusion (render stage, compared by PSNR), aiversebuild switches for the
+  manifest/plist entries above.
+- Checks: `xr_ar_native_mapping` PASS (Fixed and float, also the desktop stub); root ctest `xr_` 12/12.
+  `ArCoreBackend.cpp` passes `-fsyntax-only -Wall -Wextra -Werror` with clang and GCC against the published
+  `arcore_c_api.h` (host JNI/EGL/GLES headers). NOT RUN: an Android NDK build, any ARCore device (the team's
+  Galaxy A05s has no ARCore: it checks only that the app starts without AR), the ARKit build and an iPhone (Mac
+  syntax build requested through the coordinator).
+- Fix after the Mac syntax check (iPhoneOS 26.2 SDK): the constant is `ARFrameSemanticSceneDepth`; no other errors.
+- Device checks (coordinator, 2026-12-13): `xcrun --sdk iphoneos clang++ -fsyntax-only -fobjc-arc` of `ArKitBackend.mm`
+  clean on main b1d71bbe (exit 0, no warnings). Galaxy A05s regression on main 9c211f6b: Android export (no ARCore)
+  installs and starts, menu first frame 4516 ms. Still NOT RUN: an `AIVERSE_ARCORE=ON` APK, ARCore/ARKit devices.
+
+### X8b — AR device probe and build switches (2026-12-13)
+- `engine/xr/ArProbe.h`: runs an `ArSession` on any backend, places one anchor where the camera's view ray first hits
+  a plane and reports a summary line every 2 s (backend, tracking, planes h/v, anchors, light, camera position).
+  `apps/client/ClientArProbe.cpp` starts it from `GameClient::frame` in builds with CMake `AIVERSE_AR_PROBE=ON`;
+  lines go to stderr (iOS console) or logcat tag `aiverse-ar` (Android).
+- CMake `AIVERSE_ARKIT=ON` adds `NSCameraUsageDescription` to `platform/ios/Info.plist.in` (`AIVERSE_IOS_AR_PLIST`).
+- aiversebuild: `--ar` (or game.json `"xr": {"ar": true}`) passes `-DAIVERSE_ARKIT=ON` for iOS; `--ar-probe` also
+  passes `-DAIVERSE_AR_PROBE=ON`. Android ARCore is not wired into aiversebuild yet (needs the SDK and Gradle entries
+  listed under X8).
+- iPhone check recipe (Mac with Xcode, iPhone on the same network, paired for wireless debugging):
+  1. `aiversebuild --project <any game, e.g. a copy of templates/mushrooms> --target ios --config Debug --ar-probe
+     --team <AppleTeamID>` (simulator build first checks that it compiles and links).
+  2. Open the generated Xcode project, choose the iPhone, run; allow camera access.
+  3. Point the phone at the floor and a wall for ~20 s. Expected console lines: `AR probe: backend=arkit started`,
+     `AR probe: tracking tracking`, `planes=N (h=… v=…)` growing, `AR probe: anchor 1 on plane …`, `light=…`.
+     The game's own screen stays as usual (the camera image is not drawn yet).
+- Checks: `xr_ar_probe` PASS (Fixed and float, recorded session + no-backend report); root ctest `xr_` 13/13;
+  aiversebuild builds on Linux. NOT RUN: iOS build with `--ar-probe`, the iPhone run.
+
