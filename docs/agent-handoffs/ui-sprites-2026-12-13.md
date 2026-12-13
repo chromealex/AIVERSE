@@ -369,3 +369,23 @@ the profiler and policy consumers before repeating the entire gate.
 - Next run Mac quick on the exact combined tree. Record the tested tip,
   counts and exception in the squash message. Verify the Site workflow
   and first upload of the pinned demo after pushing main.
+
+## Integrated skill catalog and site • 2026-12-13
+
+- Commit `95961c1b79294673798ab16b3d3d7445a2c071f1` synchronizes
+  `feature/aiv20261213_ui_sprites` with `4950f7a6ca44c634924026aa859c4e57cd88157f`.
+  Six upstream commits arrived before the second quick run. Preserved
+  the new skill summary logic in `tools/skills/catalog.py`, main policy
+  entries and roadmap updates. Regenerated `docs/devlog/live/site.json`
+  from the merged sources with `python3 tools/site/build.py feed`.
+- `docs/evidence/ui-sprites-integrated-mac-1213.json` and matching log
+  verify the updated integration. The catalog and its short list checks,
+  native UI, CLI, StudioSession, MCP, Metal capture, site checks and compute
+  tests passed. `docs/features/ui-sprites.json` references the clean rerun.
+  No change to native UI code or pinned web demo bytes.
+- The same exception as above applies. Roadmap baseline and catalog API
+  diagnostics rechecked against this new main. The four newly landed
+  upstream manifests bring its roadmap baseline from 161 to 165. The UI
+  evidence on 4d186f91c1 became stale for two files on sync, so reran
+  instead of reusing it. Next, run unfiltered Mac
+  quick on this combined tree and verify Pages after the squash.
