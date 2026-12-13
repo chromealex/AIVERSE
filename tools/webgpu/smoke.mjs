@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// WebGPU web backend smoke (docs/webgpu.md, stage W1). Serves a build of tests/webgpu/webgpu_smoke_app.cpp
-// (webgpu-smoke.html) and checks, in headless Chromium:
-//   1. ?gfx=webgpu                      -> platform picks WebGPU, frames run, screen is the clear colour;
-//   2. ?gfx=webgpu, navigator.gpu gone  -> falls back to WebGL2 on the same build, frames run;
-//   3. ?gfx=webgl2                      -> WebGL2, frames run.
+// WebGPU web backend smoke (docs/webgpu.md, stages W1-W2). Serves a build of tests/webgpu/webgpu_smoke_app.cpp
+// (webgpu-smoke.html, linked with -DAIVERSE_WEBGPU_SMOKE_PACK=<pack of its programs>) and checks, in headless
+// Chromium:
+//   1. ?gfx=webgpu                      -> platform picks WebGPU and draws the scene;
+//   2. ?gfx=webgpu, navigator.gpu gone  -> falls back to WebGL2 on the same build and draws it;
+//   3. ?gfx=webgl2                      -> WebGL2 draws it.
+// The scene is a red-right / green-up gradient rendered into a target and drawn back through a textured quad,
+// so each quadrant has a known colour: the device readback and the page screenshot must both show it.
 //
 //   node tools/webgpu/smoke.mjs --dir $WEB_BUILD [--page webgpu-smoke.html] [--json report.json]
 //
@@ -34,7 +37,7 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 
-// Minimal PNG reader (8-bit RGB/RGBA, non-interlaced) for the centre pixel of a screenshot.
+// Minimal PNG reader (8-bit RGB/RGBA, non-interlaced) for pixels of a screenshot.
 function pngPixel(buf, x, y) {
     let off = 8, w = 0, h = 0, ct = 0; const idat = [];
     while (off < buf.length) {
@@ -87,7 +90,7 @@ for (const c of cases) {
     const t0 = Date.now();
     while (Date.now() - t0 < 60000) {
         state = await page.evaluate(() => ({ backend: window.Module && Module.aiverseSmokeBackend, frames: window.Module && Module.aiverseSmokeFrames || 0,
-                                             capture: window.Module && Module.aiverseSmokePixel || null }));
+                                             capture: window.Module && Module.aiverseSmokeQuadrants && Module.aiverseSmokeQuadrants.length === 12 ? Module.aiverseSmokeQuadrants : null }));
         if (state.frames >= 60 && state.capture) break;
         await page.waitForTimeout(250);
     }
@@ -96,12 +99,16 @@ for (const c of cases) {
     let pixel = null;
     if (box) {
         const png = await page.screenshot({ clip: { x: box.x, y: box.y, width: Math.max(1, Math.floor(box.width)), height: Math.max(1, Math.floor(box.height)) } });
-        pixel = pngPixel(png, Math.floor(box.width / 2), Math.floor(box.height / 2));
+        const w = Math.floor(box.width), h = Math.floor(box.height);
+        pixel = [];
+        for (const [x, y] of [[w / 4, h / 4], [3 * w / 4, h / 4], [w / 4, 3 * h / 4], [3 * w / 4, 3 * h / 4]])
+            pixel.push(...pngPixel(png, Math.floor(x), Math.floor(y)).slice(0, 3));
     }
-    // Clear colour (0, 0.5, 1): sRGB/linear surfaces may give 127/128 on green. Both the device's own frame
-    // capture (captureNextFrame) and the composited page screenshot must show it.
-    const near = p => !!p && p[0] >= 0 && p[0] <= 8 && Math.abs(p[1] - 128) <= 10 && p[2] >= 245;
-    const colourOk = near(state.capture) && near(pixel);
+    // Quadrants TL, TR, BL, BR at their centres: gradient (0.25|0.75, 0.75|0.25) -> about 64|191 per channel.
+    const expected = [[0, 1], [1, 1], [0, 0], [1, 0]];   // [red high, green high]
+    const quadOk = q => !!q && q.length === 12 && expected.every(([r, g], i) =>
+        (r ? q[i * 3] > 150 : q[i * 3] < 100) && (g ? q[i * 3 + 1] > 150 : q[i * 3 + 1] < 100) && q[i * 3 + 2] < 30);
+    const colourOk = quadOk(state.capture) && quadOk(pixel);
     const ok = state.backend === c.expect && state.frames >= 60 && colourOk;
     results.push({ case: c.name, ok, backend: state.backend, frames: state.frames, capture: state.capture, screenshot: pixel,
                    log: logs.filter(l => /webgpu|WebGPU|WebGL|gfx|error/i.test(l)).slice(0, 12) });
