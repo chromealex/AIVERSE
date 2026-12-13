@@ -412,3 +412,18 @@ the profiler and policy consumers before repeating the entire gate.
   Next run the unfiltered Mac quick suite again on the final combined
   tree, reusing the Debug build. Include final results in the squash
   message and confirm live publication.
+
+## GL capture sync • 2026-12-13
+
+- Unfiltered Mac quick (Debug reuse) at
+  `90c5a447da81bdf5a4be362302fc80ebfd19fb5d` passed. 927 passed,
+  6 skipped, 0 failed out of 933. No other failures since the initial
+  missing catalog row. The UI manifest passed with verified Git evidence.
+- Synced `85c083d7fcec2294fb5bcc9c9770ba3d5aac4994` in
+  `84bdc3067addaf2d61fb993665588193de2b6523` on
+  `feature/aiv20261213_ui_sprites`. Only upstream file changed was
+  `engine/gfx/gl/GfxGL.cpp`. UI sources, APIs, serialization, site and
+  evidence scope unchanged. Manifest check passed again after syncing.
+- Next rebuild and run the entire Mac quick suite on the exact combined
+  tree, record counts and SHA in the squash, then verify Site and the
+  live demo. Same roadmap and catalog review as above.
