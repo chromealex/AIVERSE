@@ -389,3 +389,26 @@ the profiler and policy consumers before repeating the entire gate.
   evidence on 4d186f91c1 became stale for two files on sync, so reran
   instead of reusing it. Next, run unfiltered Mac
   quick on this combined tree and verify Pages after the squash.
+
+## Paged devlog integration • 2026-12-13
+
+- Mac `./run-tests.sh --quick` on
+  `8dc5387be51741e022983e9d658da39667ab9488` was green. 927 passed, 6
+  skipped, no failures across 933 tests in 821.81 s. Skips were
+  museum_range_assets, material_technique_frame, model_triplanar_frame,
+  prisma_compositor_metal, quake3_bsp_frame and lens_metal_frame.
+  The three UI sprite tests and the corrected compute_twin_catalog passed.
+- Upstream site-only change `b11e575f5d22a478f6aa0d5f8808aafbdb873147`
+  landed during testing. Integration commit
+  `12688a46c40452bb697cde8ddbb7287f5509294f` on
+  `feature/aiv20261213_ui_sprites` uses the daily file
+  `docs/devlog/live/entries/2026-12-13.json` in the UI feature manifest,
+  and refreshes the generated feed from both sets of sources. No compiled
+  file changed. Built the site with the pinned demo, checked the UI links
+  and ran `node tests/site_live_parity.mjs "$SITE_BUILD"` in Chromium. All nine languages, pagination, search, entry links and the fallback passed.
+- Fresh clean report `docs/evidence/ui-sprites-paged-mac-1213.json` and
+  matching log cover the UI and updated site checks. See
+  `docs/features/ui-sprites.json`. Same audit exception as above.
+  Next run the unfiltered Mac quick suite again on the final combined
+  tree, reusing the Debug build. Include final results in the squash
+  message and confirm live publication.

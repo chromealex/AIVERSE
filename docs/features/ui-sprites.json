@@ -47,6 +47,8 @@
     "docs/evidence/ui-sprites-integration-mac-1213.log.txt",
     "docs/evidence/ui-sprites-mac-1213.json",
     "docs/evidence/ui-sprites-mac-1213.log.txt",
+    "docs/evidence/ui-sprites-paged-mac-1213.json",
+    "docs/evidence/ui-sprites-paged-mac-1213.log.txt",
     "docs/evidence/ui-sprites-web-mac-1213.json",
     "docs/evidence/ui-sprites-web-mac-1213.log.txt",
     "docs/features/ui-sprites.json",
@@ -187,7 +189,8 @@
         "docs/evidence/ui-sprites-integration-mac-1213.json",
         "docs/evidence/ui-sprites-web-mac-1213.json",
         "docs/evidence/ui-sprites-catalog-mac-1213.json",
-        "docs/evidence/ui-sprites-integrated-mac-1213.json"
+        "docs/evidence/ui-sprites-integrated-mac-1213.json",
+        "docs/evidence/ui-sprites-paged-mac-1213.json"
       ]
     },
     "inspector": {
@@ -275,6 +278,8 @@
       "status": "pass",
       "note": "Clean synchronized Mac rerun passed for Metal, runtime resize, PNGs, MCP export, StudioSession, both CLI architectures, skill review, site, layers and compute catalog checks.",
       "evidence": [
+        "docs/evidence/ui-sprites-paged-mac-1213.json",
+        "docs/evidence/ui-sprites-paged-mac-1213.log.txt",
         "docs/evidence/ui-sprites-integrated-mac-1213.json",
         "docs/evidence/ui-sprites-integrated-mac-1213.log.txt",
         "docs/evidence/ui-sprites-catalog-mac-1213.json",
@@ -345,6 +350,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/ui-sprites-integrated-mac-1213.json"
+    "docs/evidence/ui-sprites-paged-mac-1213.json"
   ]
 }
