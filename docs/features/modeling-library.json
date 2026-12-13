@@ -116,7 +116,10 @@
     "examples/modeling/scripts/hook.lua",
     "docs/agent-handoffs/modeling-library-m9.md",
     "docs/devlog/entries/2026-12-12-modeling-curves.json",
-    "docs/devlog/media/2026-12-12-modeling-curves/curves.png"
+    "docs/devlog/media/2026-12-12-modeling-curves/curves.png",
+    "apps/modelview/HeadlessModelCapture.cpp",
+    "examples/modeling/showcase/airship.lua",
+    "docs/agent-handoffs/modeling-library-m9-followups.md"
   ],
   "traits": {
     "editable": true,
