@@ -8,6 +8,8 @@
 // livePatchModelPacket wraps an exported GLB in the LivePatch LPMDL1 frame (engine/livepatch/AssetPatch.h), so
 // an agent can show a changed model on a paused game through livepatch_propose without rebuilding the game.
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Generators.h>
+#include <cstdio>
 #include "engine/livepatch/AssetPatch.h"
 #include <algorithm>
 #include <cmath>
@@ -195,6 +197,41 @@ int luaInstance(lua_State *L) {
     pushJson(L, node);
     return luaNode(L);
 }
+// generator{id=, kind=, seed=, parameters=, materials=, path=, vary=, ...node keys} -> a node that expands into the
+// generator's nodes at build time (Generators.h). generate(kind, parameters?, seed?, options?) -> the generated
+// document as a table (inspect it, or copy nodes out of it).
+int luaGenerator(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    Json spec = toJson(L, 1, 0);
+    auto node = Json::object();
+    auto g = Json::object();
+    for (auto &[k, v] : spec.members()) {
+        if (k == "kind" || k == "seed" || k == "parameters" || k == "materials" || k == "path" || k == "vary") g.set(k, v);
+        else node.set(k, v);
+    }
+    if (!g["kind"].isString()) luaL_error(L, "generator needs kind");
+    node.set("generator", g);
+    lua_settop(L, 0);
+    pushJson(L, node);
+    return luaNode(L);
+}
+int luaGenerate(lua_State *L) {
+    const std::string kind = luaL_checkstring(L, 1);
+    Json params = lua_istable(L, 2) ? toJson(L, 2, 0) : Json::object();
+    const lua_Integer seed = luaL_optinteger(L, 3, 1);
+    Json options = lua_istable(L, 4) ? toJson(L, 4, 0) : Json();
+    Json doc;
+    std::string error;
+    try {
+        if (seed < 0 || seed > 2147483647) throw std::runtime_error("generator seed must be 0..2147483647");
+        doc = generateDocument(kind, params.isObject() ? params : Json::object(), uint64_t(seed), options);
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    if (!error.empty()) luaL_error(L, "%s", error.c_str());
+    pushJson(L, doc);
+    return 1;
+}
 // parameter(name, default) -> value from the caller's parameters, else default; recorded in document.parameters
 // so the document stays parametric ({"param":name} references keep working after the script ran).
 int luaParameter(lua_State *L) {
@@ -213,6 +250,40 @@ int luaSet(lua_State *L) {
         if (key == k) luaL_error(L, "use node/material/part/clip/skin to add to '%s'", k);
     state(L)->document.set(key, toJson(L, 2, 0));
     return 0;
+}
+// curve(spec, dims) -> list of points ({x, y} or {x, y, z}) and the curve length: the same sampling sweep, loft
+// and lathe use (sampleCurve), so details can be placed exactly on a curve-driven surface.
+int luaCurve(lua_State *L) {
+    const Json spec = toJson(L, 1, 0);
+    const lua_Integer dims = luaL_optinteger(L, 2, 3);
+    std::string error;
+    Json points = Json::array();
+    double total = 0;
+    try {
+        require(dims == 2 || dims == 3, "curve dimensions must be 2 or 3");
+        const auto c = sampleCurve(spec, int(dims), lua_toboolean(L, 3) != 0);
+        for (auto q : c.points) {
+            Json p = Json::array();
+            p.push(Json::number(double(q.x), 6));
+            p.push(Json::number(double(q.y), 6));
+            if (dims == 3) p.push(Json::number(double(q.z), 6));
+            points.push(p);
+        }
+        total = c.length.back();
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    if (!error.empty()) {
+        char message[256];   // luaL_error does not return: release the C++ objects first
+        std::snprintf(message, sizeof message, "curve: %s", error.c_str());
+        points = Json();
+        error.clear();
+        error.shrink_to_fit();
+        return luaL_error(L, "%s", message);
+    }
+    pushJson(L, points);
+    lua_pushnumber(L, total);
+    return 2;
 }
 int luaPrint(lua_State *L) {
     auto *s = state(L);
@@ -256,7 +327,9 @@ Json runModelingScript(const std::string &source, const Json &parameters, Json *
         lua_pop(L, 1);
         const luaL_Reg functions[] = {{"node", luaNode},       {"material", luaMaterial}, {"part", luaPart},
                                       {"clip", luaClip},       {"skin", luaSkin},         {"instance", luaInstance},
-                                      {"parameter", luaParameter}, {"set", luaSet},       {"print", luaPrint}};
+                                      {"parameter", luaParameter}, {"set", luaSet},       {"print", luaPrint},
+                                      {"generator", luaGenerator}, {"generate", luaGenerate},
+                                      {"curve", luaCurve}};
         for (const auto &f : functions) {
             lua_pushcfunction(L, f.func);
             lua_setglobal(L, f.name);

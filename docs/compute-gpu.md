@@ -337,6 +337,16 @@ dispatch on the welded CSR topology (neighbours summed in the CPU order), and di
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
 
+`libraries/include/aiverselib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
+`TextureBake.h` (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance: baked texture data).
+Trace: one thread per texel walks the uploaded `FloatBoxHierarchy` with the CPU's stack order, slab test and
+Möller–Trumbore, front-facing cage ray, then occlusion rays from the same cosine direction table rotated by the same
+integer hash (no trigonometry on the GPU). Wear: edge wear, dirt and chips through GpuNoise's `latticeSample`. Bounds
+(fixture `tests/render/compute_gpu_modeling_bake_fixture.h`, bumpy displaced sphere, 24,000 texels): normals within
+2e-3 for 99.5% of texels and mean 1e-3, occlusion mean |delta| 0.01 and 99% within 2 samples, curvature 1e-3 relative,
+wear 2/255 for 99% of texels. Measured on lavapipe and llvmpipe: 0 on every channel. Texel rasterization, source
+curvature and seam dilation are exempt (`modeling.texture_bake_setup`, linear passes).
+
 `libraries/include/aiverselib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
 picture): `raster` (catalog `modeling.view_raster`, Tolerance) draws the screen triangles of `renderView` one thread per
 pixel with the same bounds test, edge functions and depth rule as `rasterizeView` (nearest z, ties keep the lower
@@ -353,6 +363,11 @@ thread per (profile ring, contour vertex) computes `point (1 - t) + target t` an
 (t = 1) hit the shared target exactly on both sides, so collapsed corners weld. Measured on lavapipe and llvmpipe: 0.
 Font decoding, SVG parsing, curve flattening, nesting and ear clipping are exempt (`modeling.outline_triangulate`:
 sequential per contour, once per authoring edit).
+
+Generator element meshing (`modeling.generator_mesh`, Tolerance): `GpuGenerators.h` meshes `boxes`, `skeleton` and
+`foliage` element lists one thread per vertex with the formulas of `genBoxVertex` / `genTubeVertex` / `genCardVertex`
+(`Generators.h`); positions within 1e-4 + 1e-4 |p| m, normals and UVs within 1e-3. The generator layout
+(`modeling.generator_layout`, `libraries/modeling/Generators.cpp`) is exempt: branching control over a few hundred elements.
 
 ## Terrain brushes
 
@@ -373,7 +388,8 @@ order-dependent spacing test. Fixture: `tests/render/compute_gpu_terrain_brush_f
 order, operands in a constant buffer W and an activation arena A addressed like the CPU `StepMemory`. Steps larger than
 one dispatch run as several dispatches with a base index. Check: `|gpu - cpu| <= 1e-4 + 1e-3 |cpu|`
 (`tests/render/compute_gpu_neural_fixture.h`); measured on lavapipe and llvmpipe: max error 4.8e-7. The integer path for
-the deterministic mode (`neural.int_gemm`, BitExact) follows in stage N3. Planning and ONNX parsing are control / I/O code
+the deterministic mode (`neural.int_gemm`, `neural.quantize`, BitExact) uses the same bodies: int32 accumulation and
+fixed-point requantize, GPU output compared bit for bit (lavapipe, llvmpipe: identical, also with split dispatch). Planning and ONNX parsing are control / I/O code
 outside the rule. Details: `docs/neural.md`.
 
 ## Cave density and mesh

@@ -42,7 +42,7 @@
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
 #include "engine/render/SunShadowCascadeSettings.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupRepro.h"
@@ -84,6 +84,7 @@
 #include "ClientTelemetry.h"
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
+#include "ScreenReaderInput.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/compute/ComputeRuntime.h"
 
@@ -252,11 +253,12 @@ public:
     bool markupPaused() const;
     bool setMarkupPaused(bool paused);
     bool markupPauseAsync() const { return netMatch_; }
+    void markupPatchAccepted() { commitNetLivePatch(); }   // MARKUP: a LivePatch edit was accepted
     // While MARKUP owns the frame the game frame does not run: keep the network session alive (pings,
     // the pause / resume messages, other players' notices). The sim stays at the stop tick.
     void markupNetKeepAlive() { if (netMatch_ && net_) { bool advanced = false; updateNet(0, advanced); } }
     size_t hostMapIndex() const{return mapIndex_;}
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Debug-only, one-shot presentation frame under the existing local pause.
     bool canRenderPausedPresentation() const;
     bool renderPausedPresentation(gfx::Device& dev);
@@ -322,7 +324,7 @@ public:
 private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchAppearanceActive_=false;
     livepatch::StudioObjectAuthority studioObjectAuthority_;
@@ -444,7 +446,7 @@ private:
     void selectSameType(Entity e);
     void command(uint16_t type, float sx, float sy, bool queue);
     void issue(Command c) {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(pausedPresentation_||pausedPresentationFault_)return;
 #endif
         c.player = human_;
@@ -761,6 +763,10 @@ private:
     uint64_t netKey_ = 0;
     bool netMatch_ = false, prevSpectator_ = false;
     bool markupNetMatch() const;
+    // Stage 50: this client holds the network match pause at the stop tick, so its MARKUP may author live edits;
+    // accepted ones go to the other players (commitNetLivePatch).
+    bool netLiveEditHold() const;
+    void commitNetLivePatch();
     void netPauseChanged(bool paused, const std::string& text);
     bool markupWantsNetPause_ = false;                // MARKUP on this client asked for the match pause
     size_t netPauseNotice_ = SIZE_MAX;                // the on-screen pause notice, kept until the match resumes
@@ -789,6 +795,9 @@ private:
     bool messageLogOpen_ = false;
 
     // input
+    ScreenReaderInput readerInput_;      // Ctrl+Alt+R / Ctrl+Alt+Space: screen reader on/off, read again (any screen)
+    void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
+    void setScreenReader(bool on, bool save);
     ClientInputRouting inputShortcuts_;  // presentation-only semantic Actions -> validated Commands
     std::vector<Entity> selection_;
     std::array<std::vector<Entity>, 10> groups_;
