@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, Redo2, Save, SkipBack, Undo2 } from 'lucide-react';
-import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSelect } from '../ui';
+import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSelect, StudioTextarea } from '../ui';
 import { invoke } from '../bridge';
 import type { StudioPanel as PanelId } from '../nestedDock';
 import SequencerTimeline from './SequencerTimeline';
 import {
   HUMANOID_EFFECTOR_ROLES, addEffector, addEffectorKey, addKeyPose, addPathPoint, addPrompt, addRootPath, keyTimes, lanes as buildLanes,
-  moveItem, pathPolyline, removeItem, snap, topDown, type Diagnostic, type MotionDoc, type Selection, type Vec3,
+  moveItem, parseProviderParams, pathPolyline, removeItem, setProviderParam, snap, topDown, type Diagnostic, type MotionDoc, type Selection, type Vec3,
 } from './motionDirectorModel';
 import './ToolPanel.css';
 import './ProjectToolPanels.css';
@@ -26,8 +26,29 @@ interface Sample {
   prompts?: string[];
 }
 interface Constraint { kind: string; id: string; time: number; error: number; met: boolean }
-interface Report { dryRun?: boolean; keys: number; constraints: Constraint[]; maxEffectorError: number; maxKeyPoseError: number; maxRootError: number; summary?: string; clip: string }
-interface Provider { id: string; name: string; version: string }
+interface Report { audited?: boolean; provider?: string; dryRun?: boolean; keys: number; constraints: Constraint[]; maxEffectorError: number; maxKeyPoseError: number; maxRootError: number; summary?: string; clip: string }
+interface ProviderCaps { prompts?: boolean; rootPath?: boolean; keyPoses?: boolean; effectors?: boolean; referenceClips?: boolean; deterministic?: boolean; remote?: boolean }
+interface Provider { id: string; name: string; version: string; capabilities?: ProviderCaps; external?: boolean }
+interface ProviderError { file: string; error: string }
+const CAP_LABELS: [keyof ProviderCaps, string][] = [['rootPath', 'path'], ['effectors', 'targets'], ['keyPoses', 'key poses'], ['prompts', 'prompts'], ['referenceClips', 'clips'], ['deterministic', 'deterministic']];
+
+/** Provider parameters as JSON text; commits on blur when it parses to an object. */
+function ParamsBox({ value, onCommit }: { value: Record<string, unknown> | undefined; onCommit: (v: Record<string, unknown> | undefined) => void }) {
+  const shown = value ? JSON.stringify(value, null, 1) : '';
+  const [text, setText] = useState(shown);
+  const [error, setError] = useState('');
+  useEffect(() => { setText(shown); setError(''); }, [shown]);
+  return <div className="md__params">
+    <StudioTextarea aria-label="Provider parameters (JSON)" rows={3} spellCheck={false} value={text} placeholder='{"speed": 1.2}'
+      onChange={e => setText(e.target.value)} onBlur={() => {
+        const r = parseProviderParams(text);
+        if (!r.ok) { setError(r.error); return; }
+        setError('');
+        if (JSON.stringify(r.value ?? null) !== JSON.stringify(value ?? null)) onCommit(r.value);
+      }}/>
+    {error && <small className="md__err">{error}</small>}
+  </div>;
+}
 
 const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v : 0).toFixed(d);
 
@@ -56,6 +77,7 @@ export default function MotionDirectorPanel({ projectPath, showPanel }: { projec
   const [names, setNames] = useState<string[]>([]);
   const [models, setModels] = useState<string[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [providerErrors, setProviderErrors] = useState<ProviderError[]>([]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [time, setTime] = useState(0);
@@ -80,8 +102,13 @@ export default function MotionDirectorPanel({ projectPath, showPanel }: { projec
     if (!projectPath) return;
     void refreshList().catch(e => setError(message(e)));
     void op(projectPath, 'modeling_list').then(r => setModels(r.models ?? [])).catch(() => setModels([]));
-    void op(projectPath, 'motion_providers').then(r => setProviders(r.providers ?? [])).catch(() => setProviders([]));
+    void loadProviders(false);
   }, [projectPath]);
+  function loadProviders(reload: boolean) {
+    return op(projectPath, 'motion_providers', reload ? { reload: true } : {})
+      .then(r => { setProviders(r.providers ?? []); setProviderErrors(r.externalErrors ?? []); })
+      .catch(() => { setProviders([]); setProviderErrors([]); });
+  }
 
   const adopt = (name: string, r: OpResult) => {
     const document = r.document as MotionDoc;
@@ -247,7 +274,25 @@ export default function MotionDirectorPanel({ projectPath, showPanel }: { projec
             <option value="">—</option>{models.map(m => <option key={m} value={m}>{m}</option>)}</StudioSelect></Row>
           <Row label="Provider"><StudioSelect aria-label="Motion provider" value={doc.provider} onChange={e => { const v = e.target.value; edit(d => { d.provider = v; }); }}>
             {!providers.some(p => p.id === doc.provider) && <option value={doc.provider}>{doc.provider}</option>}
-            {providers.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}</StudioSelect></Row>
+            {providers.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}</StudioSelect>
+            <StudioButton size="sm" variant="ghost" title="Rescan external providers in the user provider home" onClick={() => void loadProviders(true)}>Rescan</StudioButton></Row>
+          {(() => {
+            const info = providers.find(p => p.id === doc.provider);
+            if (!info) return <p className="ptp__hint">Provider not installed here: generation will fail until it is.</p>;
+            return <div className="md__caps">
+              {info.external && <StudioBadge tone="warning">external process</StudioBadge>}
+              {CAP_LABELS.filter(([k]) => info.capabilities?.[k]).map(([k, label]) => <StudioBadge key={k}>{label}</StudioBadge>)}
+            </div>;
+          })()}
+          {doc.provider === 'neural.locomotion' && <>
+            <Row label="Model"><StudioInput aria-label="Neural model (project path)" placeholder="neural/walk.onnx" value={String(doc.providerParams?.model ?? '')}
+              onChange={e => { const v = e.target.value; setDoc(setProviderParam(doc, 'model', v)); }}/></Row>
+            <Row label="Speed (m/s)"><Num label="Speed" value={Number(doc.providerParams?.speed ?? 0)} min={0} max={20} step={0.1}
+              onCommit={v => setDoc(setProviderParam(doc, 'speed', v || undefined))}/></Row>
+          </>}
+          <Row label="Parameters"><ParamsBox value={doc.providerParams} onCommit={v => edit(d => { if (v) d.providerParams = v; else delete d.providerParams; })}/></Row>
+          {!!providerErrors.length && <StudioAlert tone="warning" title="External providers not loaded">
+            {providerErrors.map(e => `${e.file}: ${e.error}`).join(' · ')}</StudioAlert>}
           {selection && lane && inspector()}
           {!!diagnostics.length && <>
             <h4>Diagnostics <small>saved version</small></h4>
@@ -377,6 +422,7 @@ function ReportView({ report }: { report: Report }) {
     <StudioAlert tone={failed.length ? 'warning' : 'success'} title={report.dryRun ? 'Dry run' : report.summary ?? 'Clip written'}>
       {report.keys} keys · effector error ≤ {fmt(report.maxEffectorError, 3)} m · key pose ≤ {fmt(report.maxKeyPoseError, 3)} rad · root ≤ {fmt(report.maxRootError, 3)} m
       {failed.length ? ` · ${failed.length} constraint(s) not met` : ' · all constraints met'}
+      {report.audited ? ' · measured by Studio (provider reports are not trusted)' : ''}
     </StudioAlert>
     {!!report.constraints.length && <table className="md__table">
       <thead><tr><th>Constraint</th><th>Time</th><th>Error</th><th>Met</th></tr></thead>

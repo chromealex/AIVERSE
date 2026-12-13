@@ -159,6 +159,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("neural.quantize", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
     X("modeling.sculpt", "modeling", "libraries/include/aiverselib/modeling/Sculpt.h", "libraries/include/aiverselib/modeling/GpuSculpt.h", Tolerance) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
+    X("animation.director_frame_eval", "animation", "engine/animation/director/StubMotionProvider.h", "engine/animation/director/GpuMotionEval.h", Tolerance) \
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
     X("net.time_travel", "net", "engine/net/lockstep/TimeTravel.h", "", Exempt) \
     X("playtest.observer", "playtest", "engine/playtest/Playtest.cpp", "", Exempt) \

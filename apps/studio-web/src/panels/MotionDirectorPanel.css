@@ -38,3 +38,7 @@
 .md__table th,.md__table td{text-align:left;padding:2px var(--au-space-2);border-bottom:1px solid var(--au-line)}
 .md__table th{color:var(--au-text-faint);font-weight:600}
 .md__table tr.is-bad td{color:var(--au-danger)}
+.md__caps{display:flex;flex-wrap:wrap;gap:var(--au-space-1);margin:0 0 var(--au-space-1)}
+.md__params{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.md__params textarea{font-family:var(--au-font-mono,monospace);font-size:var(--au-font-xs);min-height:3.5em;resize:vertical}
+.md__err{color:var(--au-danger,#e5484d);font-size:var(--au-font-xs)}

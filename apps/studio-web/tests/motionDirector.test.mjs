@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emptyDoc, lanes, keyTimes, addRootPath, addEffector, addEffectorKey, addKeyPose, addPrompt, moveItem, removeItem, pathPolyline, topDown, snap,
+  parseProviderParams, setProviderParam,
 } from '../src/panels/motionDirectorModel.ts';
 import { availableStudioPanels, panelAvailable, setPanelAvailable, gatedPanels, STUDIO_PANELS } from '../src/nestedDock.ts';
 
@@ -71,4 +72,16 @@ test('Motion Director panel is registered but hidden until the host reports its 
   setPanelAvailable('motion_director', false);
   setPanelAvailable('scene', false);
   assert.equal(panelAvailable('scene'), true, 'only gated panels can be hidden');
+});
+
+test('provider parameters: JSON object only, empty clears; single params set and drop', () => {
+  assert.deepEqual(parseProviderParams(' '), { ok: true, value: undefined });
+  assert.deepEqual(parseProviderParams('{"speed": 1.5}'), { ok: true, value: { speed: 1.5 } });
+  assert.equal(parseProviderParams('[1]').ok, false);
+  assert.equal(parseProviderParams('{"speed":').ok, false);
+  const doc = emptyDoc('walk', 'hero');
+  const withModel = setProviderParam(doc, 'model', 'neural/walk.onnx');
+  assert.deepEqual(withModel.providerParams, { model: 'neural/walk.onnx' });
+  assert.equal(doc.providerParams, undefined, 'edits never mutate the input');
+  assert.equal(setProviderParam(withModel, 'model', '').providerParams, undefined, 'last param removed drops the object');
 });

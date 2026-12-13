@@ -194,3 +194,25 @@ export function pathPolyline(root: RootTrack, samplesPerSegment = 12): Vec3[] {
   }
   return out;
 }
+
+/** Provider parameters typed as JSON text in the panel: must be an object; empty text clears them. */
+export function parseProviderParams(text: string): { ok: true; value: Record<string, unknown> | undefined } | { ok: false; error: string } {
+  const t = text.trim();
+  if (!t) return { ok: true, value: undefined };
+  try {
+    const v = JSON.parse(t);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'parameters must be a JSON object' };
+    return { ok: true, value: v as Record<string, unknown> };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Sets or clears one provider parameter, dropping providerParams when it becomes empty. */
+export function setProviderParam(doc: MotionDoc, key: string, value: unknown): MotionDoc {
+  const params = { ...(doc.providerParams ?? {}) };
+  if (value === undefined || value === '') delete params[key]; else params[key] = value;
+  const next: MotionDoc = { ...doc, providerParams: params };
+  if (!Object.keys(params).length) delete next.providerParams;
+  return next;
+}
