@@ -236,5 +236,7 @@
       "studio.buildInfo"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/webgpu-web-w7-host.json"
+  ]
 }
