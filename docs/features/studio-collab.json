@@ -224,6 +224,9 @@
     "docs/evidence/studio-collab-c8-web-linux.json",
     "docs/evidence/studio-collab-c8-typecheck-linux.json",
     "docs/evidence/studio-collab-c8-mcp-linux.json",
-    "docs/evidence/studio-collab-racy-studio-linux.json"
+    "docs/evidence/studio-collab-racy-studio-linux.json",
+    "docs/evidence/studio-collab-c10-interop-linux.json",
+    "docs/evidence/studio-collab-c10-mapview-linux.json",
+    "docs/evidence/studio-collab-c10-typecheck-linux.json"
   ]
 }
