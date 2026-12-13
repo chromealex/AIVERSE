@@ -28,7 +28,7 @@ Evidence: docs/evidence/reel-video-v2b-linux.json.
 - video_player adds: VideoSource document read/write/refusals, `Host::open` with a BufferSource, missing file ->
   instance error, stalled mixer (offline engine never rendered: picture still advances), schema v2 round trip.
 - video_ops adds video_preview (48x32 PNG at 100 ms) and video_list.
-- AiverseGame Release, Vulkan lavapipe under Xvfb, `AIVERSE_AUDIO=null`: both demo screens play; frames 150 and 330
+- tests/video/video_demo_frames.py (ctest video_demo_frames, evidence reel-video-v2b-demo-linux): AiverseGame Release, Vulkan lavapipe under Xvfb, `AIVERSE_AUDIO=null`: both demo screens play; frames 150 and 330
   differ per speed; `AIVERSE_AUDIO_CAPTURE` mix has the clip's tone (RMS ~577 of 32767 per 0.5 s window).
 - Studio window: real VideoPanel in Vite against a local shim that forwards `studio.op` to aiversemcp (file list,
   info, scrub to 2.5 s, Save frame wrote captures/videos_reel-demo_2500000.png, Play advanced). npm typecheck and

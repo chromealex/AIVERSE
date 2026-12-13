@@ -32,6 +32,8 @@
     "docs/compute-gpu.md",
     "docs/devlog/releases.json",
     "docs/devlog/systems.json",
+    "docs/evidence/reel-video-v2b-demo-linux.json",
+    "docs/evidence/reel-video-v2b-demo-linux.log.txt",
     "docs/evidence/reel-video-v2b-linux.json",
     "docs/evidence/reel-video-v2b-linux.log.txt",
     "docs/features/reel-video.json",
@@ -65,6 +67,7 @@
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_video_fixture.h",
     "tests/video/video_core_test.cpp",
+    "tests/video/video_demo_frames.py",
     "tests/video/video_ffmpeg_interop.py",
     "tests/video/video_ops.py",
     "tests/video/video_player_test.cpp",
@@ -161,7 +164,7 @@
       "status": "pass",
       "note": "demos/video-screen: two in-world screens from map components.VideoSource, one positional with sound, one muted at half speed; run in AiverseGame on Linux (Vulkan lavapipe), frames in docs/devlog/media.",
       "evidence": [
-        "docs/evidence/reel-video-v2b-linux.json"
+        "docs/evidence/reel-video-v2b-demo-linux.json"
       ]
     },
     "tests": {
@@ -213,6 +216,7 @@
   "test_reports": [
     "docs/evidence/reel-video-v1-linux.json",
     "docs/evidence/reel-video-v2a-linux.json",
+    "docs/evidence/reel-video-v2b-demo-linux.json",
     "docs/evidence/reel-video-v2b-linux.json"
   ]
 }
