@@ -147,3 +147,35 @@ Changed files
 - `docs/devlog/systems.json`
 - `docs/features/studio-graphite.json`
 - `docs/studio-design-system.md`
+
+## 2026-12-13 · Metal selection and Inspector notes
+
+Branch `feature/studio_graphite` at `8526df3185cb84d69f8b41d294f446a059e1888a`.
+
+* PASS portable Release `aiverse_studio` on macOS, 9 matching web files, 131 app files checked for private paths.
+  The first non-portable build was interrupted to enable path stripping. Generic prefix literals in the executable
+  terminate immediately and contain no local path.
+* PASS `npm run build` (large bundle warning), `npm run test:web` (463), Studio Python discovery (76),
+  structural feature check and diff check.
+* Native UI on a disposable Triplanar stone copy with duplicate textures under Textures/Stone. Selected sculpt
+  shows Position 10/0/10, Rotation 0/0/0 and Scale 1/1/1. The Mesh Renderer header exposes its rule note
+  and read-only mesh. Type grouping and restore worked. Shift and Command combined three folders into
+  three distinct files. A Metal pick returned from texture settings to the same sculpt and closed the temporary
+  drawer. Pin retained the drawer. Lock retained texture details through another pick.
+* FAIL Ctrl-click did not change selection on macOS and thumbnails painted over captions in WebKit.
+  CTest passed 8/9. studio_session expects four example widgets but StudioLuaPanel now creates a fifth
+  preview3d widget. Next correct the example assertion, handle Mac context clicks once and contain thumbnails.
+  Hosted CI, other desktop hosts and merged-tree quick gate pending.
+
+Changed files
+
+- `apps/studio-web/src/components/AssetShelf.ts`
+- `apps/studio-web/src/components/AssetsPanel.tsx`
+- `apps/studio-web/src/panels/InspectorPanel.css`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/features/studio-graphite.json`
+- `docs/studio-design-system.md`
+- `tools/studio/test_reference_pin_zoom.py`
+- `tools/studio/test_scene_tools.py`

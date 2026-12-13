@@ -38,3 +38,24 @@ Follow-up on dc7b4c200c. Exercise the portable macOS host with a copy of the bun
 including asset selection and the inspector. Preserve native component notes on the entire header without an icon. Native scene picks in the normal Metal sibling bypass browser
 clicks. Use the existing native selection notification for temporary shelf dismissal. Reconcile the three
 outdated Studio verification checks with current project asset resolution, InputFlow and capture lifecycle.
+
+## 2026-12-13 · Metal selection and Inspector notes
+
+Branch `feature/studio_graphite` at `8526df3185cb84d69f8b41d294f446a059e1888a`.
+
+* PASS portable Release `aiverse_studio` on macOS, 9 matching web files, 131 app files checked for private paths.
+  The first non-portable build was interrupted to enable path stripping. Generic prefix literals in the executable
+  terminate immediately and contain no local path.
+* PASS `npm run build` (large bundle warning), `npm run test:web` (463), Studio Python discovery (76),
+  structural feature check and diff check.
+* Native UI on a disposable Triplanar stone copy with duplicate textures under Textures/Stone. Selected sculpt
+  shows Position 10/0/10, Rotation 0/0/0 and Scale 1/1/1. The Mesh Renderer header exposes its rule note
+  and read-only mesh. Type grouping and restore worked. Shift and Command combined three folders into
+  three distinct files. A Metal pick returned from texture settings to the same sculpt and closed the temporary
+  drawer. Pin retained the drawer. Lock retained texture details through another pick.
+* FAIL Ctrl-click did not change selection on macOS and thumbnails painted over captions in WebKit.
+  CTest passed 8/9. studio_session expects four example widgets but StudioLuaPanel now creates a fifth
+  preview3d widget. Next correct the example assertion, handle Mac context clicks once and contain thumbnails.
+  Hosted CI, other desktop hosts and merged-tree quick gate pending.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
