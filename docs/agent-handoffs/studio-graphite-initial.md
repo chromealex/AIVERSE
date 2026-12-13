@@ -260,3 +260,13 @@ Branch `codex/graphite-main-1213` at `bbf1a20d280f1d916825aec12fc72a3fc5402103`.
 Integrated native instant click handling and Android capture changes through d01e073436f1026a6ba018b18ec8109531f42cd4. All three previously failing CTest cases passed in the full rerun. PASS 497 web tests, native panel capture and modifier tests, profile round trip, seven browser input tests, topology, lighting persistence, 112 network checks, 77 Python Studio tests, skill audit and MCP persistence. See docs/evidence/graphite-studio-complete-1213.json. Next integrate the web half of the upstream click fix, rebuild web resources and repeat affected checks.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Combined Studio web and panel verification
+
+Branch `codex/graphite-main-1213` at `0417be3333fb43ced9626f607b2c5075c51de77a`.
+
+Integrated 66d390a30027b239f1ecb2e5aa3acbe90630cb09. The only overlap was two tests appended at the same location. Kept all eight tests. The native source matches the full Mac run started on bbf1a20d280f1d916825aec12fc72a3fc5402103. Built the updated production frontend and staged it into the Studio application through aiverse_studio_web_assets.
+
+PASS 498 web tests with native collaboration, eight focused panel input tests. Native panel input, profile round trip, building topology, lighting persistence, 112 network checks, 77 Python Studio tests, skill audit and real MCP persistence checks passed. Graph geometry p95 1.73 ms for 1,000 nodes, folder union p95 9.03 ms for 10,000 files. See docs/evidence/graphite-studio-accepted-1213.json. Next integrate the upstream site record and check the full suite.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.

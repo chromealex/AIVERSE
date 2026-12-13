@@ -138,7 +138,7 @@
       "evidence": [
         "tools/studio/graphite_mcp.py",
         "docs/handoff/studio-html5/graphite-workspace.md",
-        "docs/evidence/graphite-verified-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "studio": {
@@ -186,7 +186,7 @@
       "evidence": [
         "apps/studio-web/tests/graphiteProfile.mjs",
         "docs/handoff/studio-html5/graphite-workspace.md",
-        "docs/evidence/graphite-verified-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "platforms": {
@@ -296,6 +296,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/graphite-verified-1213.json"
+    "docs/evidence/graphite-studio-accepted-1213.json"
   ]
 }

@@ -64,7 +64,7 @@
         "apps/studio-native/StudioPanelInput.h",
         "apps/studio-native/StudioPanelInputHost.h",
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
-        "docs/evidence/graphite-input-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "skill": {
@@ -101,7 +101,7 @@
         "apps/studio-native/StudioHost.cpp",
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
         "tests/libraries/enhanced_input_config_tests.cpp",
-        "docs/evidence/graphite-input-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "graphs": {
@@ -114,14 +114,14 @@
       "note": "Under a blocked reply, 500 moves produced two requests including the reset. The final batch retained press, last held position and release.",
       "evidence": [
         "apps/studio-web/tests/markupPanelInput.test.mjs",
-        "docs/evidence/graphite-input-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Verified the native macOS host and the browser adapter. Windows and Linux hosts were not tested.",
       "evidence": [
-        "docs/evidence/graphite-input-1213.json",
+        "docs/evidence/graphite-studio-accepted-1213.json",
         "docs/agent-handoffs/studio-graphite-initial.md"
       ]
     },
@@ -130,7 +130,7 @@
       "note": "Uses existing InputFlow and the Studio bridge. No additional libraries. Both native test targets built on macOS.",
       "evidence": [
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
-        "docs/evidence/graphite-input-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "headless": {
@@ -148,11 +148,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Passed native panel input, InputFlow profile round trip and seven web adapter tests.",
+      "note": "Passed native panel input, InputFlow profile round trip and eight browser adapter tests.",
       "evidence": [
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
         "apps/studio-web/tests/markupPanelInput.test.mjs",
-        "docs/evidence/graphite-input-1213.json"
+        "docs/evidence/graphite-studio-accepted-1213.json"
       ]
     },
     "handoff": {
@@ -183,7 +183,9 @@
       "aiverse-input"
     ],
     "mcp_tools": [],
-    "studio_panels": ["assets"],
+    "studio_panels": [
+      "assets"
+    ],
     "studio_methods": [
       "studio.panelInput",
       "studio.panelInput.get",
@@ -191,6 +193,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/graphite-input-1213.json"
+    "docs/evidence/graphite-studio-accepted-1213.json"
   ]
 }
