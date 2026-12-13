@@ -125,10 +125,12 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Standalone registry audit passed. End-to-end MCP parity for renderer assignment has not been verified.",
+      "status": "pass",
+      "note": "Combined server registration and live stdio model/material round trip with undo, redo, save and fresh-process reopen. Picker behavior checked separately in Studio.",
       "evidence": [
-        "docs/handoff/studio-html5/graphite-workspace.md"
+        "tools/studio/graphite_mcp.py",
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "docs/evidence/graphite-studio-native-1213.json"
       ]
     },
     "studio": {
@@ -208,7 +210,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Combined web build passed, 492 web checks passed, five require a native collaboration host. 77 Python checks passed.",
+      "note": "Combined build passed. 497 web checks with the collaboration host and 77 Python Studio checks passed.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -219,7 +221,9 @@
         "apps/studio-web/tests/markupPanelInput.test.mjs",
         "apps/studio-native/tests/StudioSessionTests.cpp",
         "tools/studio/test_scene_tools.py",
-        "tools/studio/test_reference_pin_zoom.py"
+        "tools/studio/test_reference_pin_zoom.py",
+        "apps/studio-web/tests/graphiteProfile.mjs",
+        "tools/studio/graphite_mcp.py"
       ]
     },
     "handoff": {
@@ -282,6 +286,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/graphite-integration-web-esm-1213.json"
+    "docs/evidence/graphite-integration-web-esm-1213.json",
+    "docs/evidence/graphite-studio-native-1213.json"
   ]
 }

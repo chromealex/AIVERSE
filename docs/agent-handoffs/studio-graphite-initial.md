@@ -164,3 +164,15 @@ Performance smoke on the Mac during the parallel native build, Node with exposed
 Next run the combined native server audit, the collaboration tests and Mac quick suite. The local macOS verification scope covers native Metal with the HTML5 interface. The hosted Studio-specific validation and desktop workflows were disabled. No changes were made to workflow settings. Windows and Linux remain unverified.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Combined host and collaboration checks
+
+Branch `codex/graphite-main-1213` at `c9196e03d571ff7062a2031ffb9ac4de55305b1e`.
+
+Included the upstream WebGPU documentation through `2730b18d7f`. Feature work in `ff86a8da36` and `45ae5e5080` is unchanged.
+
+PASS 497 of 497 Studio web tests, including all browser collaboration checks with aiverse_collab_web_host. PASS the combined aiversemcp server tools/list and mcp_registry audit against docs/features/studio-graphite.json. Ran tools/studio/graphite_mcp.py on a disposable Triplanar copy. Verified material_list identity, map_open, entity_update of the StaticModel component block, map_get, undo, redo, map_save, and reopen in a second process. This tests map serialization through existing operations. Picker validation and native image presentation are exercised in Studio. The earlier portable server was replaced for these checks. Contract routing, layer audit and genre registry passed. Commands and outputs are in docs/evidence/graphite-studio-native-1213.json and its log.
+
+Site build generated both language variants, the Studio diary and system cards, roadmap item and devlog data. Both frames were byte-identical to their source captures. Remaining gate is the Mac quick suite and publication after the single main commit.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
