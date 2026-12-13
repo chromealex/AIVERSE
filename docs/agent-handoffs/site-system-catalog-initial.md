@@ -18,3 +18,7 @@ The earlier preliminary Mac build was interrupted at 17% (exit 143, tests NOT RU
 ## Browser synchronization
 
 3f406fe97a746801cd085347f83c1d81ffbe9e1e changes tests/site_live_parity.mjs only. Waiting for the first diary item before counting it succeeded three consecutive times with ONLY='related posts' node tests/site_live_parity.mjs "$SITE_BUILD" in Chromium. Initial eight Python checks for 41430400c0 are in docs/evidence/site-directory-1213.json. Next record fresh evidence for the entire scope, finish Mac quick on the final tree, then check Site and Pages.
+
+## Final site evidence
+
+Manifest and fresh report commit 5d2210da823caa5761aef3a5d723f40e540cee07. Tested d6a38c357e0cc98b6aa4df25105ea9f263b419e3. The built payload was unchanged since 41430400c0. The Python generator reported 1,377 pages, 254 entries and 507 media files. English homepage HTML was 89,810 bytes. In docs/evidence/site-directory-verified-1213.json and matching log, built-site check 0 errors, 8 Python tests and 40 Chromium checks passed. Browser checks cover nine locales, three live lists, daily paging, search, offline fallback, and the LIQUA diary and filter. Layout inspected at 1360 and 390 CSS pixels. Safari and Firefox NOT RUN. No game client changes, new web build or release tag. Next verify feature policy and run the complete Mac quick gate on the exact squash candidate. Check the Site workflow and Pages after push.
