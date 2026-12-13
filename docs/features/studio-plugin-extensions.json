@@ -58,7 +58,9 @@
     "examples/studio-plugins/hello-studio/plugin.json",
     "examples/studio-plugins/hello-studio/main.js",
     "apps/studio-web/src/panels/generated/PluginManagerPanel.css",
-    "docs/agent-handoffs/studio-plugin-extensions-p5b.md"
+    "docs/agent-handoffs/studio-plugin-extensions-p5b.md",
+    "apps/editor/core/PackageTool.cpp",
+    "tools/studio-plugins/catalog.json"
   ],
   "traits": {
     "editable": true,
