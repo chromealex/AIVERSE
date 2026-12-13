@@ -14,6 +14,9 @@
 #if AIVERSE_MOTION_DIRECTOR
 #include "MotionDirectorOps.h"
 #endif
+#if AIVERSE_VIDEO_MOCAP
+#include "MocapOps.h"
+#endif
 #include "GeometryOps.h"
 #include "engine/actor/ActorModule.h"
 #include "ScenarioOps.h"
@@ -448,6 +451,9 @@ void registerLensOps(Workspace& ws);
 Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
 #if AIVERSE_MOTION_DIRECTOR
     registerMotionDirectorOps(*this);   // 4.1.0 preview, off by default
+#endif
+#if AIVERSE_VIDEO_MOCAP
+    registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
     registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
@@ -1117,8 +1123,8 @@ void Workspace::registerCoreOps() {
         R"({"type":"object","properties":{"invite":{"type":"string"},"name":{"type":"string"}},"required":["invite"],"additionalProperties":false})",requireStudioLink);
     addLinked("collab_leave","Leave the collaborative session (the map keeps its current state).",
         R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_presence","Tell the other participants what the agent is doing: name, status line, world cursor {x,y,z}, selection and lease (ids it is working on).",
-        R"({"type":"object","properties":{"name":{"type":"string"},"status":{"type":"string"},"cursor":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}}},"selection":{"type":"array","items":{"type":"string"}},"lease":{"type":"array","items":{"type":"string"}}},"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_presence","Tell the other participants what the agent is doing: name, status line, world cursor {x,y,z} and lease (ids it is working on). Selection comes from the Studio selection.",
+        R"({"type":"object","properties":{"name":{"type":"string"},"status":{"type":"string"},"cursor":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}}},"lease":{"type":"array","items":{"type":"string"}}},"additionalProperties":false})",requireStudioLink);
     addLinked("collab_undo","Undo the agent's own last map edit in the session; paths someone else changed since are skipped and counted.",
         R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
     addLinked("collab_redo","Redo the agent's own last undone map edit in the session.",
