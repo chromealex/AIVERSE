@@ -48,7 +48,9 @@
     "apps/studio-web/tests/nested-dock.mjs",
     "apps/studio-web/package.json",
     "apps/editor/core/MapCollabFiles.h",
-    "apps/editor/core/MapCollabFiles.cpp"
+    "apps/editor/core/MapCollabFiles.cpp",
+    "apps/editor/core/MapCollabJournal.h",
+    "apps/editor/core/MapCollabJournal.cpp"
   ],
   "traits": {
     "editable": true,
