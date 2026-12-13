@@ -12,6 +12,8 @@
     "docs/devlog/media/2026-12-13-ui-touch-scroll/menu-top.jpg",
     "docs/devlog/systems.json",
     "docs/enhanced-input.md",
+    "docs/evidence/ui-touch-scroll-linux.json",
+    "docs/evidence/ui-touch-scroll-linux.log.txt",
     "docs/features/ui-touch-scroll.json",
     "docs/ui-scripting.md",
     "engine/assets/ui/theme.rcss",
@@ -123,7 +125,8 @@
       "status": "pass",
       "note": "aiverse_ui_viewport_tests (touch scroll section) on Linux.",
       "evidence": [
-        "tests/ui_touch_scroll.cpp"
+        "tests/ui_touch_scroll.cpp",
+        "docs/evidence/ui-touch-scroll-linux.json"
       ]
     },
     "handoff": {
@@ -157,5 +160,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ui-touch-scroll-linux.json"
+  ]
 }
