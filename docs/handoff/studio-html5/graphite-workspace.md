@@ -209,3 +209,46 @@ Changed files
 - `docs/agent-handoffs/studio-graphite-initial.md`
 - `docs/devlog/systems.json`
 - `docs/features/studio-graphite.json`
+
+## 2026-12-13 · Tab placement and shared property rows
+
+Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`.
+
+* Reproduced Project dropped on Inspector opening a full-width top row. The former perimeter zone covered the tab strip. Hit-test tab insertion by midpoint, use the body for stacking or local splits, and reserve four explicit handles for workspace splits. Compute the preview from the resulting dock tree after empty stacks disappear. Guard invalid splits and support one-step layout undo only while the result is current. No scene history or layout format changes.
+* Route desktop tab drags via the existing panel InputFlow host. Preserve button state in WebKit, flush the last motion before release and discard stale replies on capture loss. The browser preview uses the same placement rules with native HTML drag and drop.
+* Standard Inspector components share propertyRows and PropertyVector. Numeric axes group by consistent labels, keys or explicit descriptors. Cover 2–4 axes, units, limits, mixed values, locks, ambiguous labels, independent numeric fields and menu fields. Custom editors retain their own layouts.
+* PASS macOS Release Studio build, web production build and staged assets. The prior close crash (signal 11 in the gamepad timer) no longer reproduced after retaining the main window and invalidating both timers on close. Exit 0, relaunched successfully.
+* PASS native macOS WebKit and Metal preview at 1440 × 900 on a disposable Triplanar stone sample. Project inserted before Inspector, empty strip insertion and both reorder directions worked. Split below Inspector and merged back via the center. Verified single-click undo after tab insertion, local split and full-height right split. Confirmed Hierarchy and the previous layout returned. Selected sculpt and checked Position (10, 0, 10), Rotation (0, 0, 0) and Scale (1, 1, 1). Additional component descriptors and cancellation covered by automated tests.
+* PASS clean commit report docs/evidence/studio-graphite-dock-1213.json with 473 web, 76 Python and 9 focused native tests. Existing chunk-size and WKProcessPool deprecation warnings remain.
+* NOT RUN hosted CI, Windows, Linux, large project timing and merged-tree Mac quick gate. Next check those targets, verify drag feedback and capture release frames before integration.
+
+Changed files
+
+- `apps/studio-native/mac/Main.mm`
+- `apps/studio-web/src/App.tsx`
+- `apps/studio-web/src/components/NestedDockWorkspace.css`
+- `apps/studio-web/src/components/NestedDockWorkspace.tsx`
+- `apps/studio-web/src/components/PropertyVector.tsx`
+- `apps/studio-web/src/components/StudioStatusBar.tsx`
+- `apps/studio-web/src/components/useDockDrag.tsx`
+- `apps/studio-web/src/dockPlacement.ts`
+- `apps/studio-web/src/locale.ts`
+- `apps/studio-web/src/nativeOverlay.ts`
+- `apps/studio-web/src/nestedDock.ts`
+- `apps/studio-web/src/panels/InspectorPanel.css`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `apps/studio-web/src/propertyLogic.ts`
+- `apps/studio-web/src/ui/compact-shell.css`
+- `apps/studio-web/src/ui/first-concept.css`
+- `apps/studio-web/src/ui/graphite.css`
+- `apps/studio-web/src/ui/panelInput.ts`
+- `apps/studio-web/tests/markupPanelInput.test.mjs`
+- `apps/studio-web/tests/nested-dock.mjs`
+- `apps/studio-web/tests/propertyLogic.test.mjs`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/enhanced-input.md`
+- `docs/features/studio-graphite.json`
+- `docs/studio-design-system.md`
+- `skills/editor/studio-ui/SKILL.md`
+- `skills/ui/aiverse-input/SKILL.md`

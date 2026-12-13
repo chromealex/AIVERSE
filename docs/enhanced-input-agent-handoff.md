@@ -1167,3 +1167,7 @@ PASS `cmake --build "$BUILD_ROOT/native" --target aiverse_studio_panel_input_tes
 [the Studio handoff](handoff/studio-html5/graphite-workspace.md). Full host and Mac quick gate NOT RUN.
 Next check that `chooseFolder` fires exactly once per Ctrl-click in WKWebView and no pending activation
 crosses a focus change. Verify both Meta and Shift against a real nested catalog.
+
+## 2026-12-13 · Studio dock tabs
+
+Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`. The workspace dock-tabs owner forwards normalized widget samples through the existing per-view panel host. Preserve the pressed button when WebKit reports a zero mask, flush the final move before release and cancel pending replies on lost capture. Native desktop tab moves and layout undo verified on macOS. Web transport regression and studio_panel_input passed. Next check cancellation on the other desktop hosts. See [stage files and verification](handoff/studio-html5/graphite-workspace.md) and [test report](evidence/studio-graphite-dock-1213.json).

@@ -21,11 +21,14 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Unify Inspector vector rows and add precise docking previews.",
+      "status": "pass",
+      "note": "Shared property rows, dock target preview and guarded layout undo built for the Mac preview.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
-        "apps/studio-web/src/ui/graphite.css"
+        "apps/studio-web/src/ui/graphite.css",
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "apps/studio-web/src/dockPlacement.ts",
+        "apps/studio-web/src/components/useDockDrag.tsx"
       ]
     },
     "architecture": {
@@ -38,7 +41,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "The existing per-view panel input host resolves list selection intents and cancels one-shot state. Verified with CTest.",
+      "note": "The existing InputFlow host resolves tab gestures and folder selection. Focused native tests and WebKit verification passed.",
       "evidence": [
         "apps/studio-native/StudioPanelInputHost.h",
         "apps/studio-native/tests/StudioPanelInputTests.cpp"
@@ -46,7 +49,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Documented the shared dock and one-shot list input.",
+      "note": "Shared widget transport, placement and descriptor-based property rows documented.",
       "evidence": [
         "skills/ui/aiverse-input/SKILL.md",
         "skills/editor/studio-ui/SKILL.md"
@@ -58,19 +61,21 @@
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Verify tab ordering, target selection and cancellation in the desktop host.",
+      "status": "pass",
+      "note": "Verified tab ordering, stacking, local and perimeter splits and one-step undo in macOS Studio. Automated cancellation checks passed.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Verify shared grouping and standalone numeric fields.",
+      "status": "pass",
+      "note": "Verified Transform values in the desktop Inspector and tested component-independent vector rows, locks, mixed values and independent fields.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx",
-        "docs/handoff/studio-html5/graphite-workspace.md"
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "apps/studio-web/src/propertyLogic.ts",
+        "apps/studio-web/src/components/PropertyVector.tsx"
       ]
     },
     "persistence": {
@@ -118,13 +123,16 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Previous evidence covers the earlier stage. Refresh after the docking and field changes.",
+      "status": "pass",
+      "note": "Clean commit passed 473 web, 76 Python and 9 focused native tests.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
         "apps/studio-native/tests/StudioPanelInputTests.cpp",
-        "docs/handoff/studio-html5/graphite-workspace.md"
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "apps/studio-web/tests/nested-dock.mjs",
+        "apps/studio-web/tests/propertyLogic.test.mjs",
+        "apps/studio-web/tests/markupPanelInput.test.mjs"
       ]
     },
     "handoff": {
@@ -168,5 +176,7 @@
       "studio.project"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-graphite-dock-1213.json"
+  ]
 }
