@@ -183,7 +183,7 @@
       "aiverse-input"
     ],
     "mcp_tools": [],
-    "studio_panels": [],
+    "studio_panels": ["assets"],
     "studio_methods": [
       "studio.panelInput",
       "studio.panelInput.get",
