@@ -137,3 +137,59 @@ Verify embedded artwork on the native and WebAssembly paths.
 Further scope extension. Replace the two prototype controls with 100 distinct
 selectable illustrated designs across 20 frame families. Keep the color seed
 independent from the selected motif. Verify all IDs and provide a gallery.
+
+## Stage 3 results • 2026-12-13
+
+`feature/aiv20261213_ui_sprites` at `9f7e7b06a999b9e1ee05b2abec2ce072886d23f2`
+on `d1f4a65738b101d140158d63f03f1d76fb38fef1`. Synced with `ec27ae693c`
+at stage start. See `docs/features/ui-sprites.json` for the full file list.
+
+- `tools/art2d/UiSprites.h`, `UiSprites.cpp`, `UiPaint.h`, `UiPaint.cpp`,
+  `ui_sprites_main.cpp`, `EmbedArt.cmake`, `artwork.md`, the six adjacent PNGs
+  and root CMake embed 100 illustrated designs in four collections. Each five
+  share a frame. Resource artwork is shared. Variant and palette are independent.
+  Replaced two preliminary control designs after scope expansion. Alpha threshold
+  100 merged adjacent alien buttons. Checked the actual component counts at 190.
+  Long bars now keep separate cap and center slices. GPU-TWIN: exempt — bounded
+  offline preparation of fixed source sheets, no renderer or simulation changes.
+- The CLI and MCP still default to 10 icons. Studio and the offline example default
+  to 50. Version 1 JSON adds expanded and variant when relevant. Existing 19 tiles
+  keep their names and coordinates. Existing saves, maps and screens are unchanged.
+  `apps/editor/core/UiOps.cpp` and `apps/studio-web/src/panels/UiSprites.tsx` use the
+  same baker. See `docs/ui-scripting.md` and `skills/ui/aiverse-game-screens/SKILL.md`.
+  `examples/ui-sprites/build.sh`, `generator.cpp` and `generator.html` provide the
+  standalone gallery. `docs/devlog/systems.json` remains in progress.
+
+### Verification
+
+- macOS x86_64 Debug. Built `aiverse_ui_sprites`, `aiverse_ui_sprite_tests`,
+  `aiversemcp`, `aiverse_studio_session_tests` and `aiverse_studio`.
+  `ctest --test-dir "$BUILD_ROOT" -R '^ui_sprites(_mcp)?$' --output-on-failure`
+  passed twice (2/2). Real RmlUi draws, all 100 gallery buttons, 20 frame groups,
+  basic cell preservation, 1× and 2×, stdio export and invalid option rejection
+  covered by `tests/ui_sprites.cpp` and `tests/editor/ui_sprites_mcp.py`.
+  `aiverse_studio_session_tests --ui-sprites` passed variant 100 at the maximum seed
+  in `apps/studio-native/tests/StudioSessionTests.cpp`. Clean rerun in
+  `docs/evidence/ui-sprites-art-mac-1213.json` and corresponding log.
+- Exported all 100 variants at 1× with seed equal to variant using
+  `aiverse_ui_sprites illustrated "$OUT" 1 - "$N" "$N" --expanded`.
+  Verified 100 distinct accent colors and PNG hashes, 59 entries per sheet and
+  ZIP integrity for all 300 files. The archive is a local deliverable.
+- `bash examples/ui-sprites/build.sh "$BUILD_ROOT/ui-example"` with Emscripten
+  built a 24.9 MB standalone HTML. Chrome Playwright checked first load, reload,
+  illustrated designs 1, 26, 100, palette change, color lock, 10 and 50 icons,
+  auto, individual crystal PNG and 2× at 375 px. Variant 26 PNG, RCSS and JSON
+  matched native CLI bytes. `npm run typecheck` and `npm run build` passed in the
+  isolated web copy, with Vite chunk warnings. Studio panel checked in Chrome with
+  fixture data, see `docs/handoff/studio-html5/ui-sprites-2026-12-13.md`.
+- `python3 tools/mcp/audit_registry.py "$BUILD_ROOT/aiversemcp" --engine . --feature-manifest docs/features/ui-sprites.json`
+  found both operations. `python3 tools/skills/catalog.py check` (330 skills)
+  and scoped strict skill audit passed. See stage 2 for the unrelated full audit issue.
+
+### Next
+
+Check actual project export through native WKWebView, measure initial decoding,
+memory and preview latency on target hosts. Embedded PNGs increase host binary
+size. CI, hardware, non-Mac hosts, merged-tree Mac quick and publication NOT RUN.
+Main advanced during verification, including Studio work. Sync again and recheck
+integration before readiness, merged-tree checks and eventual squash.

@@ -32,3 +32,22 @@ Check the native WKWebView with a live project before release.
 The standalone WebAssembly example below runs the shared baker locally.
 
 ![Standalone generator with seed 7 at double resolution](ui-sprites-generator.png)
+
+## Illustrated designs and 50 resources • 2026-12-13
+
+`feature/aiv20261213_ui_sprites` at `9f7e7b06a999b9e1ee05b2abec2ce072886d23f2`.
+
+Choose Illustrated in Branding → UI sprites. New design changes the drawing
+and palette. Use New palette for a fixed drawing or override Accent for a fixed
+tint. Artwork and palette seed are separate. Resources switches between 10 and
+50. The React fixture below uses a fixed native CLI sheet for design 26 and
+echoes the requested seed. The StudioSession test exercised live dispatch for
+design 100. Native window QA is still pending.
+
+![Studio isolated panel](ui-sprites-illustrated.png)
+
+The standalone example runs the real C++ baker via WebAssembly. The gallery
+uses seed N for variant N. Its mobile view shows all 50 resource icons.
+
+![Gallery in Chrome](ui-sprites-gallery.png)
+![Mobile viewport at 375 px](ui-sprites-mobile.png)

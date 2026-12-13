@@ -14,6 +14,8 @@
     "docs/agent-handoffs/ui-sprites-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/ui-sprites-art-mac-1213.json",
+    "docs/evidence/ui-sprites-art-mac-1213.log.txt",
     "docs/evidence/ui-sprites-auto-mac-1213.json",
     "docs/evidence/ui-sprites-auto-mac-1213.log.txt",
     "docs/evidence/ui-sprites-mac-1213.json",
@@ -117,7 +119,8 @@
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "apps/studio-web/src/panels/UiSprites.tsx"
+        "apps/studio-web/src/panels/UiSprites.tsx",
+        "docs/evidence/ui-sprites-art-mac-1213.json"
       ]
     },
     "inspector": {
@@ -186,17 +189,19 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Focused CTest, StudioSession and web checks passed locally. Clean commit report pending.",
+      "status": "pass",
+      "note": "Clean Mac rerun passed. 100 gallery designs, 59 RmlUi draws, exact seed replay, live MCP and StudioSession export.",
       "evidence": [
+        "docs/evidence/ui-sprites-art-mac-1213.json",
+        "docs/evidence/ui-sprites-art-mac-1213.log.txt",
         "tests/ui_sprites.cpp",
         "tests/editor/ui_sprites_mcp.py",
         "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Stage 3 scope recorded. Implementation SHA and evidence follow separately.",
+      "status": "pass",
+      "note": "Stage 3 records the implementation SHA, verification results, pending native window and release checks.",
       "evidence": [
         "docs/agent-handoffs/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
@@ -233,5 +238,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ui-sprites-art-mac-1213.json"
+  ]
 }
