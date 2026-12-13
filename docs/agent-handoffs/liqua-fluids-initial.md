@@ -77,3 +77,27 @@ compute runner parity.
   test:dock 80/80, test:shell 68/68; tools/studio/test_scene_tools.py has 1 failure that also fails without these
   changes (capture lifecycle string). Native Studio visual check NOT RUN (no Mac/desktop here). Metal NOT RUN.
 - Next: F7b examples (vessel, fountain, lava, mud) as demo project + web build, Studio frames; then F8.
+
+## F7b: game view, demo project (stage commit 71a11bec)
+- engine/view/game/GameLiquids.{h,cpp} + GameView.{h,cpp} (GameScene::liquids, layer "liquids", liquids_ owner),
+  CMakeLists.txt (aiverse_game_view links aiverse_fluid_render), engine/fluid/LiquaEcs.h (LiquaLook),
+  LiquaInstall.h (liqua.look v1), LiquaData.h (liquaSpawn writes the look; liquaRealJson template),
+  LiquaRender.{h,cpp} + LiquaShaders.h (depth reference ref.x, two smoothing rounds), engine/fluid/CMakeLists.txt
+  (Fixed.cpp moved from aiverse_fluid_render to the render test executables; new liqua_game_view test),
+  engine/game/GameCore.cpp (dt/substeps follow the tick rate), engine/core/Fixed.cpp (fast exact isqrt64),
+  demos/liqua-pools, docs/liqua.md, docs/agents/liqua.md, tests/fluid/liqua_game_view_test.cpp,
+  liqua_gamecore_test.cpp; frame docs/evidence/liqua-f7b-game-vulkan.png.
+- Tests (Linux x86_64 GCC Release): liqua_game_view PASS (1968 particles, water 672 / lava 576 / mud 720, radius
+  0.045, half-tick shift 0.0205 m); liqua_gamecore PASS (672 -> 867 particles, 6 substeps of 1/120 s, look recorded,
+  20 ticks identical after load); liqua_cpu, liqua_ecs, liqua_nereid, liqua_data, liqua_mcp PASS; full
+  aiverse_compute_gpu_vulkan (lavapipe) and aiverse_compute_gpu_gles (llvmpipe) suites rc=0, liqua fixed 40 substeps
+  bit-identical; liqua_render_vulkan + liqua_render_gles PASS (mud speckle 0.000 after the depth reference).
+  isqrt64 new == old on 25M inputs. AiverseGame on demos/liqua-pools under Xvfb, Vulkan lavapipe: liquids drawn,
+  frame captured at 14 s game time. check_twin_catalog OK, check_numeric_mode ok, check_contracts 0 errors,
+  float-mode syntax check of GameLiquids.cpp OK (GameCore.cpp float-mode errors are pre-existing in other headers).
+  Metal / Android / web NOT RUN (no Emscripten here).
+- Perf measured (bench over the demo map, 6 substeps): deterministic ~150 ms per 5000 particles per tick after the
+  sqrt fix (was ~460 ms with the build running), float ~70 ms. The CPU path in games is limited to a few thousand
+  particles; F8 must step volumes on the GPU twin in the game.
+- Next: F8 (GPU-resident stepping in game hosts, incremental upload, terrain boundary), web build of the demo via
+  coordinator, then squash into main with devlog entry.
