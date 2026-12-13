@@ -1,6 +1,7 @@
 // GameClient input: platform events, picking, selection, commands and their acknowledgements, notices
 // and simulation event processing. Split from GameClient.cpp (build memory).
 #include <algorithm>
+#include "engine/ui/UiScreenReader.h"
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -67,7 +68,7 @@ bool GameClient::groundAt(float sx, float sy, float3& out) const {
     return cam_.screenToGround(sx, sy, platform::windowWidth(), platform::windowHeight(), out);
 }
 
-#if !defined(NDEBUG)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
 bool GameClient::markupCameraAvailable() const {
     return !planet() && !directControlActive() && !campaignCamera_;
 }
@@ -224,8 +225,14 @@ void GameClient::event(const Event& incoming) {
         (e.type == EventType::MouseMove || e.type == EventType::MouseDown || e.type == EventType::MouseUp ||
          e.type == EventType::MouseWheel) && platform::pointerLocked();
     if (encounterPointer && e.type == EventType::MouseWheel) return;
+    for (const std::string& a : readerInput_.onEvent(e)) {   // screen reader shortcuts work on every screen
+        if (a == "Accessibility.ToggleReader") setScreenReader(!ui_.screenReader().enabled(), true);
+        else if (a == "Accessibility.ReadScreen") ui_.screenReader().readScreen(ui_.context());
+        else ui_.screenReader().readAgain();
+    }
     bool uiWants = !encounterPointer && ui_.handleEvent(e);
     if (e.type == EventType::FocusLost) {
+        telemetry_.flush();   // the OS may kill a backgrounded app: send / store what was measured
         std::fill_n(keys_,int(platform::Key::Count),false);
         mouseX_ = mouseY_ = -1;
         edgePointer_.reset();

@@ -3,6 +3,7 @@
 #pragma once
 #include "Platform.h"
 #include "Gamepad.h"
+#include "KeyNames.h"
 #include "input/InputFlowCore.h"
 #include "engine/data/Json.h"
 #include "HapticsData.h"
@@ -96,14 +97,7 @@ inline bool flag(const Json& object,const char* field,bool& out,
     out=object[field].boolean();
     return true;
 }
-inline const std::array<const char*,static_cast<std::size_t>(Key::Count)> kKeyNames={{
-    "Unknown","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T",
-    "U","V","W","X","Y","Z","Num0","Num1","Num2","Num3","Num4","Num5","Num6","Num7","Num8","Num9",
-    "Escape","Enter","Tab","Backspace","Delete","Insert","Space","Left","Right","Up","Down","Home",
-    "End","PageUp","PageDown","LeftShift","RightShift","LeftCtrl","RightCtrl","LeftAlt","RightAlt",
-    "LeftSuper","RightSuper","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12",
-    "Minus","Equal","LeftBracket","RightBracket","Semicolon","Apostrophe","Comma","Period","Slash",
-    "Backslash","GraveAccent"}};
+inline constexpr const auto& kKeyNames=::aiverse::platform::kKeyNames;   // engine/platform/KeyNames.h
 inline const std::array<const char*,static_cast<std::size_t>(PadButton::Count)> kPadButtons={{
     "A","B","X","Y","LB","RB","Back","Start","LStick","RStick","Up","Down",
     "Left","Right","Guide"}};
@@ -119,13 +113,16 @@ inline std::string deviceName(ei::Device d) {
     case ei::Device::GamepadAxis:return "gamepadAxis";
     case ei::Device::Touch:return "touch";
     case ei::Device::Voice:return "voice";
+    case ei::Device::XrButton:return "xrButton";
+    case ei::Device::XrAxis:return "xrAxis";
     }
     return "";
 }
 inline bool deviceFromName(const std::string& name,ei::Device& out) {
     for (ei::Device device : {ei::Device::Keyboard,ei::Device::MouseButton,ei::Device::MouseAxis,
                                ei::Device::MouseWheel,ei::Device::GamepadButton,
-                               ei::Device::GamepadAxis,ei::Device::Touch,ei::Device::Voice})
+                               ei::Device::GamepadAxis,ei::Device::Touch,ei::Device::Voice,
+                               ei::Device::XrButton,ei::Device::XrAxis})
         if (deviceName(device)==name) {out=device;return true;}
     return false;
 }
@@ -166,6 +163,12 @@ inline bool readControl(const Json& value,ei::Control& out,
             return fail(error,path+".code","touch code must be integer");
         case ei::Device::Voice:
             return fail(error,path+".code","voice code must be the integer voice command id");
+        case ei::Device::XrButton:
+            if(!findName(name,ei::kXrButtonNames,code))return fail(error,path+".code","unknown XR button");
+            break;
+        case ei::Device::XrAxis:
+            if(!findName(name,ei::kXrAxisNames,code))return fail(error,path+".code","unknown XR axis");
+            break;
         }
     } else {
         std::int64_t parsed=0;
@@ -181,6 +184,8 @@ inline bool readControl(const Json& value,ei::Control& out,
     case ei::Device::GamepadAxis:maxCode=int(PadAxis::Count)-1;break;
     case ei::Device::Touch:maxCode=16;break;
     case ei::Device::Voice:maxCode=4095;break;
+    case ei::Device::XrButton:maxCode=int(ei::XrButton::Count)-1;break;
+    case ei::Device::XrAxis:maxCode=int(ei::XrAxis::Count)-1;break;
     }
     if(code>maxCode || (out.device==ei::Device::Keyboard&&code==0))
         return fail(error,path+".code","control code out of range");
@@ -189,7 +194,8 @@ inline bool readControl(const Json& value,ei::Control& out,
     if(value.has("deviceIndex")&&!integer(value["deviceIndex"],index,0,31,path+".deviceIndex",error))
         return false;
     const int indexLimit=out.device==ei::Device::Touch?31:
-        (out.device==ei::Device::GamepadButton||out.device==ei::Device::GamepadAxis||out.device==ei::Device::Voice?3:0);
+        (out.device==ei::Device::GamepadButton||out.device==ei::Device::GamepadAxis||out.device==ei::Device::Voice?3:
+         out.device==ei::Device::XrButton||out.device==ei::Device::XrAxis?1:0);
     if(index>indexLimit) return fail(error,path+".deviceIndex","invalid device index");
     out.deviceIndex=int(index);
     return true;
@@ -215,6 +221,12 @@ inline Json writeControl(const ei::Control& control) {
         break;
     case ei::Device::GamepadAxis:
         if(control.code>=0&&control.code<int(PadAxis::Count))name=kPadAxes[std::size_t(control.code)];
+        break;
+    case ei::Device::XrButton:
+        if(control.code>=0&&control.code<int(ei::XrButton::Count))name=ei::kXrButtonNames[std::size_t(control.code)];
+        break;
+    case ei::Device::XrAxis:
+        if(control.code>=0&&control.code<int(ei::XrAxis::Count))name=ei::kXrAxisNames[std::size_t(control.code)];
         break;
     case ei::Device::Touch:case ei::Device::Voice:break;
     }

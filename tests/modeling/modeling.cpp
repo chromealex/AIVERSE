@@ -292,8 +292,61 @@ int main() {
         auto fractured = call("modeling_fracture", fracture);
         check(fractured.getInt("revision") == 4 && fractured["pieces"].size() >= 2 && fractured["bonds"].size() >= 1,
               "fracture saves pieces and bonds");
+        // 4.1.0 texture baking through MCP: preview without saving, then save the bake key as the next revision.
+        auto bake = Json::object();
+        bake.set("name", Json::string("crates"));
+        bake.set("node", Json::string("c0"));
+        bake.set("bake", Json::parse(R"({"resolution":32,"maps":["normal","occlusion"],"aoSamples":8,"wear":"oldMetal"})"));
+        bake.set("thumbnail", Json::number(int64_t(16)));
+        auto bakedMaps = call("modeling_texture_bake", bake);
+        check(bakedMaps.getInt("revision") == 4 && bakedMaps["textureBakes"].size() == 1 &&
+                  bakedMaps["textureBakes"][0]["targets"][0]["images"].size() == 3 &&
+                  bakedMaps["textureBakes"][0]["targets"][0]["images"][0].getStr("thumbnail").rfind("data:image/png;base64,", 0) == 0,
+              "texture bake preview with thumbnails");
+        bake.set("save", Json::fromBool(true));
+        check(ws.call("modeling_texture_bake", bake).has("error"), "saving a bake needs the current revision");
+        bake.set("expectedRevision", Json::number(int64_t(4)));
+        auto savedBake = call("modeling_texture_bake", bake);
+        check(savedBake.getInt("revision") == 5 && savedBake["document"]["nodes"][0]["bake"]["resolution"].integer(0) == 32,
+              "texture bake saved as the next revision");
+        // Stage M10: snapping, placement and mirrored copies through MCP (crates c1..c3 of size 0.5 at x = 1..3).
+        auto snap = Json::parse(R"({"name":"crates","point":[1.24,0.27,0.26],"radius":0.1,"targets":["vertex","face"]})");
+        auto snapped = call("modeling_snap", snap);
+        check(snapped.getStr("kind") == "vertex" && snapped.getStr("node") == "c1" && snapped["position"][1].toDouble() == 0.25 &&
+                  snapped.getInt("revision") == 5,
+              "modeling_snap snaps to a crate corner");
+        auto place = Json::parse(R"({"name":"crates","node":"c3","onto":"c2","origin":[2,5,0],"direction":[0,-1,0]})");
+        check(ws.call("modeling_place", place).has("error"), "modeling_place needs the current revision");
+        place.set("expectedRevision", Json::number(int64_t(5)));
+        auto placed = call("modeling_place", place);
+        Json c3;
+        for (auto &n : placed["document"]["nodes"].items())
+            if (n.getStr("id") == "c3") c3 = n;
+        check(placed.getInt("revision") == 6 && c3["translation"][0].toDouble() == 2 && c3["translation"][1].toDouble() == 0.25,
+              "modeling_place stacks c3 on c2");
+        auto mirror = Json::parse(R"({"name":"crates","node":"c1","newId":"c1m","axis":"x","expectedRevision":6})");
+        auto mirrored = call("modeling_mirror", mirror);
+        check(mirrored.getInt("revision") == 7 && mirrored["document"]["nodes"].dump(-1).find("\"c1m\"") != std::string::npos,
+              "modeling_mirror adds the mirrored copy");
+        // Generators through MCP: catalogue, seeded variants with sizes, generate + save as versioned model source.
+        check(call("modeling_generators", Json::object())["kinds"].size() == 7, "generator catalogue");
+        auto variants = call("modeling_variants", Json::parse(R"({"kind":"rock","seed":3,"count":3,"parameters":{"resolution":16}})"));
+        check(variants["variants"].size() == 3 && variants["variants"][1]["summary"]["triangles"].integer() > 0 &&
+                  variants["variants"][0]["seed"].integer() == 3 && !variants["variants"][0].has("document"),
+              "variants report seeds and sizes");
+        auto yard = call("modeling_generate", Json::parse(R"({"kind":"fence","seed":2,"path":[[0,0],[4,0],[4,3]],"name":"yard"})"));
+        check(yard.getInt("revision") == 1 && yard["summary"]["size"][2].toDouble() > 2.9, "generate saves a new model along the path");
+        rejects([&] { call("modeling_generate", Json::parse(R"({"kind":"fence","seed":3,"name":"yard"})")); }, "replacing needs expectedRevision");
+        auto regenerated = call("modeling_generate", Json::parse(R"({"kind":"fence","seed":3,"name":"yard","expectedRevision":1})"));
+        check(regenerated.getInt("revision") == 2, "generate replaces through a revision");
+        rejects([&] { call("modeling_generate", Json::parse(R"({"kind":"castle"})")); }, "unknown generator");
         auto list = ws.toolList().dump(-1);
-        check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos,
+        check(list.find("modeling_snap") != std::string::npos && list.find("modeling_place") != std::string::npos &&
+                  list.find("modeling_mirror") != std::string::npos,
+              "M10 tools are listed");
+        check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos &&
+                  list.find("modeling_texture_bake") != std::string::npos &&
+                  list.find("modeling_variants") != std::string::npos,
               "headless MCP discovery");
         fs::remove_all(root);
         std::cout << checks << " modeling checks passed\n";

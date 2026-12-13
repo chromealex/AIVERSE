@@ -1,7 +1,7 @@
 #pragma once
 // Standalone development-build adapter. The engine model is independent of
 // the game host; callers supply the existing local pause authority.
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/PausedFrame.h"
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -88,6 +88,8 @@ public:
     // Network match (docs/markup.md "Multiplayer"): the pause is asynchronous. The host asks the server, every
     // client runs on to one stop tick, and only then does paused() turn true; MARKUP waits for it before capturing.
     void setPauseAsync(std::function<bool()> async) {pauseAsync_=std::move(async);}
+    // Called after a LivePatch edit was accepted (a network match sends it to the other players).
+    void setPatchAccepted(std::function<void()> accepted) {patchAccepted_=std::move(accepted);}
     // Optional real renderer evidence, delivered on the UI/render owner.
     // Native opaque replay results remain explicitly limited to opaque depth.
     bool acceptPixelOwnership(markup::PixelOwnership map) {
@@ -750,6 +752,7 @@ private:
                 const bool local=localProposal(patchActionId_);
                 resolveProposal(patchActionId_,"accepted");
                 status_=local?"Edit accepted in running build (recorded in the replay at this tick).":"Patch accepted in running build.";
+                if(patchAccepted_)patchAccepted_();   // network match: the edit goes to every player (Stage 50)
             } else status_="Accept refused; preview retained.";
         } else if(action==PatchAction::Rollback) {
             if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
@@ -834,6 +837,7 @@ private:
             *text+="Program migration: Kind Effect, program-effect:PUBLICATION, exact JSON {publication,version,program}. Program is bounded validated particleProgram v1 Spawn/Update only; cannot introduce parameter lanes. Up to four retained private generations per eligible CPU/GPU-owned source, no raw shader or graph resource paths. ParticleProgram expressions support bounded {curve:[[t,value],...],t:expression} with 2..8 ordered normalized keys; default input ageNormalized. Curves can drive size, velocity components and tint, within GPU VM budgets. New births only; old particles retain old VM. One source appearance applies to all retained generations; each must draw or have a published empty stream before optical preview verification. Paused program-edit image unchanged; rollback before the next normal presentation frame.\n";
             *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
             *text+="New types from scratch: Kind Logic, target types, exact JSON {\"add\":{\"<new id>\":{<rules type block with its view block: shape or model, scale, materials...>}},\"spawn\":[{\"type\",\"owner\",\"x\",\"z\"}]} (spawn optional, <=16 types, <=64 spawns, <=256 KiB). New ids only, appended after the listed ones; existing types are edited with look:/model:/rules. The match reopens at the same paused tick with the extended rules (state hash checked), then the spawns are recorded as object edits; rollback reopens the previous rules. A new type's model can be uploaded first with Kind Model or reference a project file. See docs/livepatch.md Stage 46.\n";
+            *text+="Entity effects: Kind Effect, target fx-entities, exact JSON {version,spectraFx}: version = the listed layer version (decimal string), spectraFx = a docs/spectrafx-entity-effects.md block {entities:{SELECTOR:{attach:[...],on:{...}}}} or null to clear. The layer is read after rules and map: a selector's attach list replaces the inherited one (attach:[] removes), on cues replace or switch off (null). Selectors: *, unit, structure, projectile, type:ID, player:N, weapon:ID, ability:ID. Effect names must resolve to fx/gpu/NAME.gpu.json or fx/NAME.json (upload new files first with Kind Asset). Presentation only; attachments restart quietly (no spawned cues); particles move after Resume.\n";
             *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form and owes a C++ port once accepted: make the same change in the module's C++, record one project patch with that C++ and native/[MODULE/]ID.twin.lua holding exactly the accepted bytes, build, and mark it carried_over with the passing aiverse_headless --lua-twin-parity report of that build (carry_over.py --parity-cmd; Stage 45). On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
             if(authority_.logicContext)*text+=authority_.logicContext();
             *text+="Look correction: Kind Material, target look:TYPE_ID; payload {\"set\":{KEY:VALUE},\"remove\":[KEY]} over the type view authoring keys shape (built-in procedural shape), scale, color, materials ({\"*\":NAME} or {SLOT:NAME|{...}} with NAME from materials.json), assign (node glob -> material), variant, team, offset, yaw, height, forward, fit, center. Whole type, reloaded through the appearance hot-reload; a failed stage keeps the old look. One object only: target entity-look:INDEX:GEN, payload {type,variant,scale,materials:{SLOT|\"*\":NAME|null}} (NAME from materials.json; null clears).\n";
@@ -1422,7 +1426,7 @@ private:
                 }
                 if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
                     ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
-                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:"))
+                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:")||patchSession_.staged()->target=="fx-entities")
                         ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
                     if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
                         patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
@@ -2138,6 +2142,7 @@ private:
     std::vector<std::array<char,markup::MaxNoteBytes+1>> noteBuf_;
     std::string status_,toastText_;
     std::function<bool()> pauseAsync_;
+    std::function<void()> patchAccepted_;
     bool pauseWaiting_=false;
     std::chrono::steady_clock::time_point pauseWaitStarted_{};
     std::chrono::steady_clock::time_point toastAt_{};

@@ -164,9 +164,15 @@ ModelVertex vertex(float3 p, float3 n, float2 uv) {
     v.uv = uv;
     return v;
 }
+// Degenerate: two corners coincide exactly (pole and axis points), or the area is ~0. The exact test comes first: with
+// fused multiply-add (arm64, -ffp-contract) cross(b - a, c - a) of a triangle with b == c is not exactly zero.
+bool degenerate(float3 a, float3 b, float3 c) {
+    auto same = [](float3 p, float3 q) { return p.x == q.x && p.y == q.y && p.z == q.z; };
+    return same(a, b) || same(b, c) || same(a, c) || length(cross(b - a, c - a)) < 1e-10f;
+}
 void flatTriangle(Mesh &m, float3 a, float3 b, float3 c, float2 ua, float2 ub, float2 uc) {
+    if (degenerate(a, b, c)) return;
     auto n = cross(b - a, c - a);
-    if (length(n) < 1e-10f) return;
     n = normalize(n);
     emitTriangle(m, {vertex(a, n, ua), vertex(b, n, ub), vertex(c, n, uc)});
 }
@@ -207,6 +213,18 @@ void emitGrid(Mesh &m, const Grid &g) {
             }
         for (auto &n : normals) n = length(n) > 1e-12f ? normalize(n) : float3{0, 1, 0};
     }
+    // Smooth surfaces share one vertex per grid point (the seam column and row are separate for their UVs).
+    std::vector<uint32_t> shared;
+    if (g.smooth) shared.assign((qj + 1) * (qk + 1), UINT32_MAX);
+    auto sharedVertex = [&](size_t j, size_t k) {
+        uint32_t &id = shared[j * (qk + 1) + k];
+        if (id == UINT32_MAX) {
+            id = uint32_t(m.vertices.size());
+            m.vertices.push_back(vertex(at(j, k), normals[(j % J) * K + k % K], float2{u[k], v[j]}));
+            require(m.vertices.size() <= 500000, "geometry budget exceeded");
+        }
+        return id;
+    };
     for (size_t j = 0; j < qj; ++j)
         for (size_t k = 0; k < qk; ++k) {
             std::array<std::pair<size_t, size_t>, 4> c{{{j, k}, {j, k + 1}, {j + 1, k + 1}, {j + 1, k}}};
@@ -218,13 +236,9 @@ void emitGrid(Mesh &m, const Grid &g) {
                     flatTriangle(m, pos(tri[0]), pos(tri[1]), pos(tri[2]), uv(tri[0]), uv(tri[1]), uv(tri[2]));
                     continue;
                 }
-                if (length(cross(pos(tri[1]) - pos(tri[0]), pos(tri[2]) - pos(tri[0]))) < 1e-10f) continue;
-                std::array<ModelVertex, 3> t;
-                for (int i = 0; i < 3; ++i) {
-                    const auto [jj, kk] = c[tri[i]];
-                    t[i] = vertex(pos(tri[i]), normals[(jj % J) * K + kk % K], uv(tri[i]));
-                }
-                emitTriangle(m, t);
+                if (degenerate(pos(tri[0]), pos(tri[1]), pos(tri[2]))) continue;
+                for (int i = 0; i < 3; ++i) m.indices.push_back(sharedVertex(c[tri[i]].first, c[tri[i]].second));
+                require(m.indices.size() <= 1500000, "geometry budget exceeded");
             }
         }
 }
@@ -301,10 +315,14 @@ CurveSamples sampleCurve(const Json &spec, int dims, bool closedDefault) {
             const auto p = points(spec["points"], dims, 2, "catmullRom");
             const int steps = samplesOf(spec, 8, 1, 64, "catmullRom");
             const size_t n = p.size(), segs = out.closed ? n : n - 1;
+            // axisEnds (set by lathe): an end on the axis (x = 0) mirrors its neighbour across the axis, so the
+            // revolved surface meets the axis at a right angle (a dome, not a point).
+            const bool axisEnds = spec.getBool("axisEnds", false);
             auto get = [&](long i) {
                 if (out.closed) return p[size_t((i % long(n) + long(n)) % long(n))];
-                if (i < 0) return p[0] * 2.f - p[1];
-                if (i >= long(n)) return p[n - 1] * 2.f - p[n - 2];
+                if (i < 0) return axisEnds && std::abs(p[0].x) < 1e-6f ? float3{-p[1].x, p[1].y, p[1].z} : p[0] * 2.f - p[1];
+                if (i >= long(n))
+                    return axisEnds && std::abs(p[n - 1].x) < 1e-6f ? float3{-p[n - 2].x, p[n - 2].y, p[n - 2].z} : p[n - 1] * 2.f - p[n - 2];
                 return p[size_t(i)];
             };
             for (size_t s = 0; s < segs; ++s)
@@ -359,6 +377,38 @@ CurveSamples sampleCurve(const Json &spec, int dims, bool closedDefault) {
     if (out.closed && clean.size() > 1 && length(clean.front() - clean.back()) <= 1e-6f) clean.pop_back();
     out.points = std::move(clean);
     require(out.points.size() >= 2 && out.points.size() <= kMaxPathSamples, "curve needs 2..4096 samples");
+    // offset (stage M10): parallel curve at a signed distance, mitred joins (limit 4x). 2D curves in (x, y), 3D curves
+    // in (x, z) with y kept; positive is to the right of travel, i.e. outward for counter-clockwise closed curves.
+    if (spec.isObject() && spec.has("offset")) {
+        const float d = number(spec["offset"], 0, "curve offset");
+        require(std::abs(d) <= 1000, "curve offset must be within +/-1000");
+        auto ab = [&](float3 p) { return dims == 2 ? float2{p.x, p.y} : float2{p.x, p.z}; };
+        const size_t n = out.points.size();
+        auto rightOf = [&](size_t i, size_t j) {
+            const float2 a = ab(out.points[i]), b = ab(out.points[j]);
+            const float dx = b.x - a.x, dy = b.y - a.y, l = std::sqrt(dx * dx + dy * dy);
+            return l > 1e-12f ? float2{dy / l, -dx / l} : float2{0, 0};
+        };
+        std::vector<float3> moved(n);
+        for (size_t i = 0; i < n; ++i) {
+            const bool first = i == 0 && !out.closed, last = i + 1 == n && !out.closed;
+            const float2 n1 = first ? rightOf(0, 1) : rightOf((i + n - 1) % n, i);
+            const float2 n2 = last ? rightOf(n - 2, n - 1) : rightOf(i, (i + 1) % n);
+            float2 m{n1.x + n2.x, n1.y + n2.y};
+            const float ml = std::sqrt(m.x * m.x + m.y * m.y);
+            float k = d;
+            if (ml > 1e-6f) {
+                m = {m.x / ml, m.y / ml};
+                const float c = m.x * n1.x + m.y * n1.y;
+                k = d / std::max(c, .25f);
+            } else {
+                m = n1;
+            }
+            const float3 p = out.points[i];
+            moved[i] = dims == 2 ? float3{p.x + m.x * k, p.y + m.y * k, p.z} : float3{p.x + m.x * k, p.y, p.z + m.y * k};
+        }
+        out.points = std::move(moved);
+    }
     out.length.assign(1, 0.f);
     const size_t edges = out.closed ? out.points.size() : out.points.size() - 1;
     for (size_t i = 0; i < edges; ++i)
@@ -559,7 +609,10 @@ Mesh loftGeometry(const Json &s) {
 
 Mesh latheGeometry(const Json &s) {
     bool closed = false;
-    auto p = profile2(s["profile"], false, closed);
+    Json profileSpec = s["profile"];
+    if (profileSpec.isObject() && profileSpec.getStr("type") == "catmullRom" && !profileSpec.has("axisEnds"))
+        profileSpec.set("axisEnds", Json::fromBool(true));
+    auto p = profile2(profileSpec, false, closed);
     for (auto q : p) require(q.x >= 0, "lathe radius must be nonnegative");
     const auto seg = s.getInt("segments", 24);
     require(seg >= 3 && seg <= 256, "segments outside limits");

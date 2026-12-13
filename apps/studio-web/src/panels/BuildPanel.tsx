@@ -7,6 +7,8 @@ import { buildErrors, buildPhase, buildSteps, buildTitle, formatBytes, missingTo
 import { useBuildTranscript } from './useBuildTranscript';
 import BuildGameWindow from './BuildGameWindow';
 import BuildProtection from './BuildProtection';
+import BuildCloud from './BuildCloud';
+import BuildMarkup from './BuildMarkup';
 import './BuildPanel.css';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
@@ -390,6 +392,10 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
           failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();}}/>}
         {info?.project===projectPath&&<BuildProtection info={info} project={projectPath} target={target} config={config}
           disabled={state.running} failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();queueEstimate();}}/>}
+        {info?.project===projectPath&&<BuildCloud project={projectPath} config={config}
+          protect={config==='Release'&&!!info.protection?.encryptAssets} disabled={state.running} failed={setError}/>}
+        {info?.project===projectPath&&<BuildMarkup info={info} project={projectPath} config={config}
+          disabled={state.running} failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();}}/>}
         <section className="build__card" aria-label="Toolchain">
           <h3>Toolchain · {selected?.name ?? target}{checking && <StudioLoader size={15}/>}</h3>
           {toolchain && !toolchain.hostSupported && <p className="build__note">{toolchain.hostNote || 'Not buildable on this computer'}</p>}

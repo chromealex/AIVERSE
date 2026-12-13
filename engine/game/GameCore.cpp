@@ -1,5 +1,6 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
 #include "Internal.h"
+#include "PlaytestHost.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "MatchChat.h"
 #include "engine/mechanics/WeaponCadence.h"
@@ -11,6 +12,7 @@
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
+#include "engine/video/VideoSourceDocument.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
@@ -199,6 +201,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         for (auto& t : rules_.types)
             if (t.speed.raw > 0 && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
     registerLiveEdits(sim);   // before native modules: built-in component fields win
+    registerPlaytestIntent(sim, *this);   // agent playtest: who is trying to move where (read-only, docs/playtest.md)
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
     // rules commands handled in C++ ("native": module id) need that module in nativeModules
     for (const auto& d : script_->commands())
@@ -521,6 +524,13 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     bool anyPose = false;
     for (auto& ej : map["entities"].items()) anyPose = anyPose || mapPose(ej).posed;
     if (anyPose) sim.registerPersistentComponent<AuthoredPose>("game.authored_pose", 1);
+    // REEL: components.VideoSource puts a video on the entity (played by the client's VideoSystem, docs/video.md).
+    bool anyVideo = false;
+    for (auto& ej : map["entities"].items()) anyVideo = anyVideo || ej["components"].has(video::kVideoSourceDocumentKey);
+    if (anyVideo) {
+        sim.registerPersistentComponent<video::VideoSource>(video::kVideoSourceSchema, 2);
+        sim.registerPersistentComponent<video::VideoPlayback>(video::kVideoPlaybackSchema, 1);
+    }
     for (auto& ej : map["entities"].items()) {
         int t = rules_.findType(ej.getStr("type"));
         if (t < 0) throw std::runtime_error("map entity: unknown type '" + ej.getStr("type") + "'");
@@ -544,6 +554,11 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             const Fixed turns = (Fixed::fromInt(360) - mp.yaw) / 360;
             w.get<Unit>(e).facing = {fxSinTurns(turns), Fixed{}, -fxCosTurns(turns)};
             if (mp.posed) w.add<AuthoredPose>(e) = mp.pose;
+        }
+        if (anyVideo && ej["components"].has(video::kVideoSourceDocumentKey)) {
+            try { w.add<video::VideoSource>(e) = video::readVideoSourceDocument(ej["components"][video::kVideoSourceDocumentKey]); }
+            catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
+            w.add<video::VideoPlayback>(e);
         }
         if (auto* gg = w.tryGet<Garrison>(e)) gg->count = int(ej.getInt("garrison", 0));
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
@@ -1852,9 +1867,11 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     h.u32(uint32_t(w.count<Unit>()));
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
         h.section("game.unit", e.packed(), 2);
-        h.u64(e.packed()); h.u32(u.type); h.fx(u.hp); h.u32(u.flags); h.u32(o.player); h.v3(t.pos); h.fx(u.energy);
-        if (auto* ord = w.tryGet<Orders>(e)) { h.u32(uint32_t(ord->queue.size())); if (!ord->queue.empty()) { h.u32(uint32_t(ord->queue.front().type)); h.u32(ord->queue.front().state); } }
+        h.label("Unit");   // component labels name the diverged component in the time-travel debugger (no hash change)
+        h.u64(e.packed()); h.u32(u.type); h.fx(u.hp); h.u32(u.flags); h.label("Owner"); h.u32(o.player); h.label("Transform"); h.v3(t.pos); h.label("Unit"); h.fx(u.energy);
+        if (auto* ord = w.tryGet<Orders>(e)) { h.label("Orders"); h.u32(uint32_t(ord->queue.size())); if (!ord->queue.empty()) { h.u32(uint32_t(ord->queue.front().type)); h.u32(ord->queue.front().state); } }
         if (auto* c = w.tryGet<Combat>(e)) {
+            h.label("Combat");
             h.u64(c->target.packed()); h.i32(c->slot); h.u64(c->slotTarget.packed());
             const auto& weapons = rules_.types[u.type].weapons;
             for (size_t i = 0; i < weapons.size() && i < 4; ++i)
@@ -1866,14 +1883,14 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
                     }
                 }
         }
-        if (auto* mb = w.tryGet<Mobile>(e)) { h.v3(mb->vel); h.u32(mb->yielded); h.u32(mb->yieldUntil); h.u32(mb->pathPos); h.u32(mb->moving); }
-        if (auto* g = w.tryGet<Garrison>(e)) { h.i32(g->count); h.fx(g->growth); h.i32(g->pendingOut); }
-        if (auto* p = w.tryGet<Production>(e)) { h.u32(uint32_t(p->queue.size())); if (!p->queue.empty()) h.fx(p->queue[0].progress); h.u32(p->ready); h.i32(p->charges); }
-        if (auto* r = w.tryGet<ResourceStock>(e)) h.fx(r->amount);
-        if (auto* c = w.tryGet<Cargo>(e)) { h.i32(c->res); h.fx(c->amount); }
-        if (auto* hr = w.tryGet<Hero>(e)) { h.i32(hr->level); h.fx(hr->xp); }
-        if (auto* cp = w.tryGet<Capture>(e)) { h.fx(cp->progress); h.u32(cp->team); }
-        if (mechOn(sim)) hashMech(sim, h, e);
+        if (auto* mb = w.tryGet<Mobile>(e)) { h.label("Mobile"); h.v3(mb->vel); h.u32(mb->yielded); h.u32(mb->yieldUntil); h.u32(mb->pathPos); h.u32(mb->moving); }
+        if (auto* g = w.tryGet<Garrison>(e)) { h.label("Garrison"); h.i32(g->count); h.fx(g->growth); h.i32(g->pendingOut); }
+        if (auto* p = w.tryGet<Production>(e)) { h.label("Production"); h.u32(uint32_t(p->queue.size())); if (!p->queue.empty()) h.fx(p->queue[0].progress); h.u32(p->ready); h.i32(p->charges); }
+        if (auto* r = w.tryGet<ResourceStock>(e)) { h.label("ResourceStock"); h.fx(r->amount); }
+        if (auto* c = w.tryGet<Cargo>(e)) { h.label("Cargo"); h.i32(c->res); h.fx(c->amount); }
+        if (auto* hr = w.tryGet<Hero>(e)) { h.label("Hero"); h.i32(hr->level); h.fx(hr->xp); }
+        if (auto* cp = w.tryGet<Capture>(e)) { h.label("Capture"); h.fx(cp->progress); h.u32(cp->team); }
+        if (mechOn(sim)) { h.label("Mechanics"); hashMech(sim, h, e); }
     });
     h.section("game.modifiers");
     if (!rules_.modifierGroups.empty()) {
