@@ -964,3 +964,28 @@ and low-angle views. Preserve ears, body and mobile export.
   the new report. No public release or CI acceptance. Both FUR and the existing
   compute-profiler fail strict readiness. Next integrate numeric mode and
   mobile WebGPU policy changes and recheck the daily feed before acceptance.
+
+### 2026-12-14 · Numeric mode and mobile WebGPU integration
+
+- Branch `feature/aiv20261213_fur_integrate`, source `7f9180bec0145a2f5bc7417be9aef4de4b3beccb`.
+  Combined the FUR candidate with `30bfe6b85562f7e7b72714619a083a46df143713`.
+  `CMakeLists.txt` and `docs/devlog/systems.json` merged directly. Regenerated
+  `docs/devlog/live/site.json` and `docs/devlog/live/entries/2026-12-13.json`
+  from the merged entries. No changes to FUR data, Studio controls or public API.
+- Rebuilt the affected Mac Debug targets including aiversemcp, the mesh, FUR
+  and shadow tests, compute_profile and compute_policy. The configured
+  simulation mode was deterministic. CTest passed 6/6. MCP registry, shadow
+  controls, 332 skills and 255 site entries passed. Studio web 504 passed
+  and five skipped. Studio Python 76 passed and one skipped.
+  See `docs/evidence/modeling-fur-numeric-mac.json` and its log for commands.
+  `docs/features/modeling-fur.json` lists the current report and path scope.
+- Rebuilt aiverse_nav_sparse_anyangle_tests and ran
+  `ctest --test-dir "$B" -C Debug -R '^nav_sparse_anyangle$' --no-tests=error --output-on-failure`.
+  Navigation owner: the test timed out at 240.16 s with the normal 240 s limit.
+- Two earlier full runs each had one failure. Full quick on this new base
+  is NOT RUN pending resolution of the release blockers. Neither previous
+  result covers this tree. The work is staged for integration only.
+  No release, CI pass, native UI walkthrough, mobile runtime acceptance or
+  publication claimed. Next close the FUR inspector and native Studio checks,
+  collect platform and performance evidence, and coordinate the modeling
+  and compute dependency reviews before rerunning strict audit and Mac quick.

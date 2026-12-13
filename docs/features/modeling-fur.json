@@ -56,6 +56,8 @@
     "docs/evidence/modeling-fur-muzzle-mac.log.txt",
     "docs/evidence/modeling-fur-nose-fit-mac.json",
     "docs/evidence/modeling-fur-nose-fit-mac.log.txt",
+    "docs/evidence/modeling-fur-numeric-mac.json",
+    "docs/evidence/modeling-fur-numeric-mac.log.txt",
     "docs/evidence/modeling-fur-occlusion-mac.json",
     "docs/evidence/modeling-fur-occlusion-mac.log.txt",
     "docs/evidence/modeling-fur-portrait-floor-mac.json",
@@ -233,8 +235,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "After the shared feed refresh, FUR, mesh edits, MCP, catalog, compute_profile and compute_policy passed on Mac. See the handoff for both full runs and isolated retries.",
+      "note": "After integrating numeric mode and mobile WebGPU, FUR, mesh edits, MCP, catalog, compute_profile and compute_policy passed on Mac. See the handoff for both full runs and isolated retries.",
       "evidence": [
+        "docs/evidence/modeling-fur-numeric-mac.json",
         "docs/evidence/modeling-fur-sync-mac.json",
         "docs/evidence/modeling-fur-integration-mac.json",
         "docs/evidence/modeling-fur-nose-fit-mac.json"
@@ -288,6 +291,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/modeling-fur-sync-mac.json"
+    "docs/evidence/modeling-fur-numeric-mac.json"
   ]
 }
