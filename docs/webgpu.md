@@ -114,8 +114,39 @@ every later `mapAsync` fail ("A valid external Instance reference no longer exis
 the canvas come out black. Plain JS pages show the same. `smoke.mjs` launches Chromium with
 `--use-gl=angle --use-angle=vulkan --disable-features=SkiaGraphite`, which fixes both.
 
+## W2 result, part 1 (2026-12-13): drawing
+
+- **Shared text translation.** The glslang-free half of the Vulkan GLSL translation (`vk::translateGlsl`,
+  `vk::scaleUByte4Inputs`, `vk::glslTextHash`) moved verbatim to `engine/gfx/vulkan/VkGlslText.cpp`, which the
+  web runtime also compiles (a few KB). The browser derives the same final GLSL as the native backend and
+  looks it up; it never compiles GLSL.
+- **Programs, not stages.** Native corpus runs now also write `<vertex fnv>-<fragment fnv>.pair`;
+  `aiverse_glsl_webgpu_spv pair` links both stages (varying locations match) and `wgsl_corpus.py` translates
+  pairs. `tools/webgpu/wgsl_pack.py` writes the pack (`engine/gfx/webgpu/WgslPack.h`), mounted at
+  `/shaders.wgslpack` (W3 moves it into `index.data` for games). Record corpora with
+  `AIVERSE_VK_NO_USCALED=1` so the UByte4 rescaled programs the browser needs are recorded too; corpus mode
+  skips the SPIR-V disk cache.
+- **Orientation.** The WGSL vertex stage negates clip y (prepare step), so texel row 0 is the bottom of clip
+  space, as in GL and the unflipped Vulkan backend: render-target sampling and `gl_FragCoord.y` agree.
+  Screen passes draw into an RGBA8 back buffer; `endFrame` blits it flipped onto the canvas
+  (backend-internal WGSL), and frame capture reads the back buffer bottom-up.
+- **Backend.** Explicit bind group layouts from the WGSL declarations: group 0 = uniform blocks (one
+  per-frame ring with dynamic offsets, 4 KB per slot as on Vulkan) + textures, group 1 = samplers (Tint
+  sampler mapping). Pipeline variants per pass formats, depth, samples, HDR (RGBA16F pass, `AIVERSE_HDR=1`
+  program) and which slots hold unfilterable textures (depth, float32 without `float32-filterable`), so
+  `sampler2D` on a depth texture works. Offscreen `PassDesc` targets and `beginRenderTargets` (MRT, mip/layer,
+  MSAA resolve). Depth textures are `depth32float`. Missing program: `lastError()` names its pair key.
+- **Smoke.** `aiverse_webgpu_smoke_corpus` writes the smoke programs' corpus without a GPU; link the smoke
+  with `-DAIVERSE_WEBGPU_SMOKE_PACK=<pack>`. The scene renders a gradient into a 64x64 target and draws it
+  back with an indexed, tinted quad (U0, tex0). WebGPU, the fallback and WebGL2 give the same quadrant
+  colours in the device readback and in the page screenshot: TL 64,191,0 · TR 191,191,0 · BL 64,64,0 ·
+  BR 191,64,0.
+- **Still to do in W2:** mip generation (`TextureDesc::mipmaps`), cube/array/3D textures and views,
+  texture readbacks (`readTextureAsync` family), `readBufferAsync`, the game running on WebGPU with a pack
+  recorded from it.
+
 ## Stages
 
-W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing · W3 WGSL pack · W4 compute and twins in
+W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (part 1 done) · W3 WGSL pack · W4 compute and twins in
 the browser · W5 GPU timers, WebGPU by default, device checks · W6 compute GI / shadows / GPU culling ·
 W7 Studio, MCP, skill, devlog.
