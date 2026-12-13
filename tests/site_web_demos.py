@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/site'))
 from web_demos import check_portable, portable_loader, copy_web_demos, unversioned_index, versioned_index
-from render import catalog_nav, core_html, system_entries, Ctx, SITE_LANGS, esc, roadmap_lines, sorted_roadmap
+from render import catalog_nav, catalog_systems, core_html, system_entries, Ctx, SITE_LANGS, esc, roadmap_lines, sorted_roadmap
 
 
 class WebDemoPublication(unittest.TestCase):
@@ -104,6 +104,14 @@ class SystemDirectory(unittest.TestCase):
             self.assertCountEqual(re.findall(r'href="#group-([^"]+)"', nav), re.findall(r'id="group-([^"]+)"', grid))
             self.assertEqual(sum(map(int, re.findall(r'<span>([0-9]+)</span>', nav))),
                              sum(bool(s.get('flagship') or s.get('core')) for s in systems))
+
+    def test_roadmap_has_one_public_row_per_item(self):
+        item = {'displaySystem': 'child', 'title': 'A'}
+        systems = [{'id': 'parent', 'roadmap': [item]}, {'id': 'child'}]
+        parent, child = catalog_systems(systems)
+        self.assertEqual(parent['roadmap'], [])
+        self.assertEqual(child['roadmap'], [item])
+        self.assertEqual(systems[0]['roadmap'], [item])
 
     def test_related_posts_keep_order_and_original_topic(self):
         posts = [{'id': 'new', 'system': 'child'}, {'id': 'old', 'system': 'parent'}]

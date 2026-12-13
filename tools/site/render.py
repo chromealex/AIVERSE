@@ -204,6 +204,16 @@ def systems_html(systems, ctx):
 CORE_GROUPS = ('world', 'simulation', 'graphics', 'interaction', 'network', 'studio', 'delivery')
 
 
+def catalog_systems(systems):
+    """Project roadmap items onto public pages without changing their feature-policy owner."""
+    pages = {s['id']: dict(s, roadmap=[]) for s in systems}
+    for owner in systems:
+        for item in owner.get('roadmap', []):
+            target = item.get('displaySystem', owner['id'])
+            pages[target]['roadmap'].append(item)
+    return list(pages.values())
+
+
 def catalog_nav(systems, ctx):
     featured = sum(bool(s.get('flagship')) for s in systems)
     links = [f'<a class="chip" href="#featured">{esc(ctx.T["group_featured"])} <span>{featured}</span></a>']

@@ -361,6 +361,11 @@ def check():
     for s in rows:
         if s.get('core') and (s.get('flagship') or s.get('group') not in CORE_GROUPS):
             errors.append(f'systems.json {s["id"]}: choose a core group or flagship')
+        for item in s.get('roadmap') or []:
+            if isinstance(item, dict) and 'displaySystem' in item:
+                target = systems.get(item['displaySystem'], {})
+                if not (target.get('core') or target.get('flagship')):
+                    errors.append(f'systems.json {s["id"]}: unknown displaySystem {item["displaySystem"]}')
         for entry in s.get('relatedEntries', []):
             if entry not in ids:
                 errors.append(f'systems.json {s["id"]}: unknown related entry {entry}')
@@ -474,7 +479,7 @@ def check_releases():
 
 from render import (upcoming_releases, public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
-                    systems_html, core_html, catalog_nav, system_entries, CORE_GROUPS, fill_tokens, SITE_LANGS)
+                    systems_html, core_html, catalog_nav, catalog_systems, system_entries, CORE_GROUPS, fill_tokens, SITE_LANGS)
 
 LANGS = SITE_LANGS
 DOCS_MANIFEST = SITE / 'docs.json'
@@ -686,6 +691,7 @@ def cmd_build(args):
             print('error:', err)
         return 1
     _, systems = load_systems()
+    systems = catalog_systems(systems)
     by_id = {s['id']: s for s in systems}
     out = Path(args.out).resolve()
     if out == ROOT or (ROOT in out.parents and out.relative_to(ROOT).parts[0] not in ('build', 'dist')):
@@ -1027,6 +1033,7 @@ _SUMMARY_KEY = re.compile(r'^summary([A-Z][a-zA-Z]*)?$')
 def live_feed(entries, shipped_fallback=None):
     """Contents of docs/devlog/live/{site,entries}.json from the sources in docs/devlog."""
     _, systems = load_systems()
+    systems = catalog_systems(systems)
     rel = load_releases()
     rels = rel.get('releases') or []
     shipped = shipped_entries(rel)

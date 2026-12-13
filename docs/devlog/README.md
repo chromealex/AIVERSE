@@ -9,6 +9,8 @@ The site (`site/`, published to GitHub Pages from the `gh-pages` branch) include
   The home page counts systems with pages and builds topic links from those groups. Optional
   `relatedEntries` lists existing post IDs for a system page and its diary. This keeps the original
   post URL, topic, release and gallery entry intact. New posts use the system ID directly.
+  Set an older roadmap item's `displaySystem` to its new system ID to show it there on the website
+  without changing its feature policy owner. An item appears once in roadmap and release counts.
 
 Entries about topics that are not flagship systems (Studio, builds, networking, meta, gameplay,
 render, world, ECS, agent tools) appear in the same development log, `devlog.html`, filterable by system. Their
