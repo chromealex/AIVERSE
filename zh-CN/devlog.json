@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T07:13:14+00:00",
+ "generated": "2026-12-13T07:15:55+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -206,6 +206,48 @@
     {
      "title": "Экранный диктор",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/speech.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-video-mocap",
+   "date": "2026-12-13",
+   "system": "motionweave",
+   "title": "Motion capture from ordinary video: from a phone clip to animation on the project skeleton",
+   "summary": "The engine turns an ordinary clip of a person into animation with no suit: joints per frame, smoothing, feet without sliding and retargeting to any humanoid skeleton. Studio has a new Video mocap window with the skeleton over the video and foot contacts.",
+   "body": [
+    "From video to clip: body keypoints per frame (ready JSON, an external estimator such as MediaPipe, or an on-device network through SYNAPSE), outlier cleanup and smoothing, lifting 2D points into 3D along camera rays with torso-referenced scale, foot contact detection and foot locking, then the pose solver turns joints into bone rotations of the chosen model and writes a clip. Fingers and face go into separate tracks.",
+    "The Video mocap window in Studio (Animation workspace) opens a project video, draws the skeleton over the frame, colours joints by confidence, shows left and right foot contact lanes and a camera view in metres that follows the person. Estimation, processing and retargeting start from there too. Agents get the same through MCP: mocap_estimators, mocap_list, mocap_import, mocap_estimate, mocap_get, mocap_process, mocap_solve, mocap_frame, mocap_estimate_picture.",
+    "Checked on two free Mixkit clips: a man walking side-on and a woman walking three-quarter towards the camera. The person was found on all 356 and 386 frames; on the second clip foot slide dropped from 0.24 to 0 m/s after locking. When foot locking makes things worse (for example, the camera follows the person), the engine reverts it and says so.",
+    "Footage: Mixkit, \"Young man walking listening to music from his headphones\" (https://mixkit.co/free-stock-video/young-man-walking-listening-to-music-from-his-headphones-4855/) and \"Young woman walking slowly through nature\" (https://mixkit.co/free-stock-video/young-woman-walking-slowly-through-nature-32743/), Mixkit Stock Video Free License."
+   ],
+   "status": "in-progress",
+   "verified": "Linux x64: tests for capture, formats, cleanup, the pose solver, 3D lifting, face and fingers, estimators, MCP operations with the flag on and off; GPU twins on Vulkan (lavapipe) and GLES checked against the CPU by tolerance; MediaPipe on two Mixkit clips; the Video mocap window captured in the web Studio shell on real engine replies; tsc and web Studio tests.",
+   "limits": "The feature is behind the AIVERSE_VIDEO_MOCAP flag until release 4.2.0. Mac, Metal, Android, iOS and native Studio are not checked yet. The on-device RTMPose network has not run with real weights; MediaPipe supplied the keypoints for the check. Live webcam capture comes with camera capture in REEL. When the camera follows the person a lot, the root and foot contacts are less accurate.",
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-video-mocap/man-overlay.jpg",
+     "caption": "The skeleton over the frame: a man walking side-on, joints coloured by confidence",
+     "w": 1600,
+     "h": 902
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-video-mocap/woman-overlay.jpg",
+     "caption": "A woman walking three-quarter on: detected joints over the video and foot contact lanes",
+     "w": 1600,
+     "h": 902
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-video-mocap/world-contacts.jpg",
+     "caption": "Camera view in metres and alternating planted feet",
+     "w": 1600,
+     "h": 985
+    }
+   ],
+   "links": [
+    {
+     "title": "Мокап по видео (MIMIC)",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/video-mocap.md"
     }
    ]
   },
