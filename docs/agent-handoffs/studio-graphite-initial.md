@@ -140,3 +140,15 @@ Mac desktop checks used disposable Triplanar copies. Verified model-copy.glb in 
 The production web build and portable Mac Studio build succeeded. The feature commit report covers 487 web tests, 77 Studio tool tests and 13 focused native checks. Other desktop hosts, hosted CI, MCP parity and the merged-tree Mac quick gate remain open. Next verify detached windows and the integration gates before squash.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Integration with current Studio
+
+Branch `codex/graphite-main-1213` at `cf7b70b26841ebe4748e2e091af5137e6d6e9ef6`.
+
+Squash candidate `ff86a8da36` combines the Studio feature through `8bfe6384bb` with `e24d90f47b`. Included upstream WebGPU adjustment `f13f02e52e` on this integration branch. Kept the new XR and voice handoffs, the Studio interaction notes and both groups of roadmap registrations. The redesigned hierarchy retains collaboration selection.
+
+The production web build passed. Existing portable Metal host with the combined web bundle captured both Triplanar stone window states through view_screenshot. The project frame in docs/devlog/media/2026-12-13-studio-graphite/inspector.png shows the selected material and object together. Site check passed with 236 entries. Editor-only demo exception applies. The standalone MCP probe passed with the previous portable server. Its global registry audit does not match the newer core. Rerun with the combined server.
+
+FAILED npm run test:web in the combined checkout. Node could not resolve the extensionless mockCloudBuild import in apps/studio-web/src/mock.ts. Follow up with explicit ES module imports for the cloud and collaboration browser mocks, then retest. Mac quick gate running. Windows and Linux native runs not performed. Studio-specific hosted workflows are disabled.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
