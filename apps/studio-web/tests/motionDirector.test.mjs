@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emptyDoc, lanes, keyTimes, addRootPath, addEffector, addEffectorKey, addKeyPose, addPrompt, moveItem, removeItem, pathPolyline, topDown, snap,
-  parseProviderParams, setProviderParam,
+  parseProviderParams, setProviderParam, planeView, overlayHandles, pickHandle, moveHandle,
 } from '../src/panels/motionDirectorModel.ts';
 import { availableStudioPanels, panelAvailable, setPanelAvailable, gatedPanels, STUDIO_PANELS } from '../src/nestedDock.ts';
 
@@ -84,4 +84,29 @@ test('provider parameters: JSON object only, empty clears; single params set and
   assert.deepEqual(withModel.providerParams, { model: 'neural/walk.onnx' });
   assert.equal(doc.providerParams, undefined, 'edits never mutate the input');
   assert.equal(setProviderParam(withModel, 'model', '').providerParams, undefined, 'last param removed drops the object');
+});
+
+test('overlay gizmos: plane views invert, handles pick and move only the view axes', () => {
+  let doc = addRootPath(emptyDoc('walk', 'hero', 3, 30), 4);
+  doc = addEffector(doc, 'RightHand', 1, [1, 1.2, 2]);
+  doc = { ...doc, effectors: [...doc.effectors, { id: 'local', role: 'Head', space: 'root', keys: [{ t: 1, position: [0, 1.6, 0] }] }] };
+  const handles = overlayHandles(doc);
+  assert.equal(handles.filter(h => h.handle.kind === 'path').length, doc.root.path.length);
+  assert.equal(handles.filter(h => h.handle.kind === 'target').length, 1, 'root-space targets are not dragged in world views');
+  const pts = handles.map(h => h.position);
+  for (const view of ['top', 'side']) {
+    const v = planeView(pts, 260, 200, view);
+    const [x, y] = v.project([1, 1.2, 2]);
+    const back = v.inverse(x, y);
+    assert.ok(Math.abs(back[0] - 1) < 1e-9 && Math.abs(back[1] - (view === 'top' ? 2 : 1.2)) < 1e-9, view + ' inverse');
+    assert.deepEqual(pickHandle(doc, v.project, x + 2, y - 2), { kind: 'target', track: 0, key: 0 });
+    assert.equal(pickHandle(doc, v.project, -100, -100), null);
+  }
+  const top = moveHandle(doc, { kind: 'target', track: 0, key: 0 }, 'top', [1.5004, -0.25]);
+  assert.deepEqual(top.effectors[0].keys[0].position, [1.5, 1.2, -0.25], 'top view keeps the height');
+  const side = moveHandle(doc, { kind: 'target', track: 0, key: 0 }, 'side', [0.5, -1]);
+  assert.deepEqual(side.effectors[0].keys[0].position, [0.5, 0, 2], 'side view keeps depth and clamps to the ground');
+  const path = moveHandle(doc, { kind: 'path', index: 1 }, 'top', [3, 3]);
+  assert.deepEqual([path.root.path[1][0], path.root.path[1][2]], [3, 3]);
+  assert.deepEqual(doc.effectors[0].keys[0].position, [1, 1.2, 2], 'edits never mutate the input');
 });

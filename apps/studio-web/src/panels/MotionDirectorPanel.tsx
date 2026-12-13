@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, Redo2, Save, SkipBack, Undo2 } from 'lucide-react';
-import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSelect, StudioTextarea } from '../ui';
+import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSelect, StudioTextarea, createPanelInput } from '../ui';
+import type { PanelInputEvent } from '../ui';
 import { invoke } from '../bridge';
 import type { StudioPanel as PanelId } from '../nestedDock';
 import SequencerTimeline from './SequencerTimeline';
 import {
   HUMANOID_EFFECTOR_ROLES, addEffector, addEffectorKey, addKeyPose, addPathPoint, addPrompt, addRootPath, keyTimes, lanes as buildLanes,
-  moveItem, parseProviderParams, pathPolyline, removeItem, setProviderParam, snap, topDown, type Diagnostic, type MotionDoc, type Selection, type Vec3,
+  moveHandle, moveItem, overlayHandles, parseProviderParams, pathPolyline, pickHandle, planeView, removeItem, setProviderParam, snap, type Diagnostic, type MotionDoc, type OverlayHandle, type OverlayView, type Selection, type Vec3,
 } from './motionDirectorModel';
 import './ToolPanel.css';
 import './ProjectToolPanels.css';
@@ -69,6 +70,87 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => <la
 function VecRow({ label, value, onCommit }: { label: string; value: Vec3; onCommit: (v: Vec3) => void }) {
   return <Row label={label}>{([0, 1, 2] as const).map(i => <Num key={i} label={label + ' ' + 'xyz'[i]} value={value[i]}
     onCommit={v => { const next = [...value] as Vec3; next[i] = v; onCommit(next); }}/>)}</Row>;
+}
+
+const VIEW_W = 260, VIEW_H = 200;
+/** One overlay view (top or side) of the path, targets and the sampled pose. Path points and world-space targets are
+ *  dragged through InputFlow: the DOM only forwards samples (PanelInput); the native host resolves Select / Drag /
+ *  Cancel with the user's bindings. A drag edits the local draft; Cancel restores the document from before it. */
+function DirectorView({ view, doc, sample, onDraft, onPick }: {
+  view: OverlayView; doc: MotionDoc; sample: Sample | null;
+  onDraft: (next: MotionDoc) => void; onPick: (handle: OverlayHandle) => void;
+}) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const latest = useRef({ doc, onDraft, onPick });
+  latest.current = { doc, onDraft, onPick };
+  const [dragging, setDragging] = useState<OverlayHandle | null>(null);
+  const poly = doc.root ? pathPolyline(doc.root) : [];
+  const fit = [...poly, ...overlayHandles(doc).map(h => h.position)];
+  if (view === 'side') fit.push([0, 0, 0], [0, 1.8, 0]);   // ground and a person's height stay in frame
+  const v = planeView(fit, VIEW_W, VIEW_H, view);
+  const frozen = useRef<{ handle: OverlayHandle; origin: MotionDoc; view: ReturnType<typeof planeView> } | null>(null);
+  const viewRef = useRef(v);
+  viewRef.current = v;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const toView = (e: PanelInputEvent): [number, number] => {
+      const r = svg.getBoundingClientRect();
+      return [e.x * VIEW_W / Math.max(r.width, 1), e.y * VIEW_H / Math.max(r.height, 1)];
+    };
+    const stop = (restore: boolean) => {
+      const f = frozen.current;
+      frozen.current = null;
+      setDragging(null);
+      if (f && restore) latest.current.onDraft(f.origin);
+    };
+    const receive = (events: PanelInputEvent[]) => {
+      for (const e of events) {
+        if (e.kind === 'dragCancel' || e.kind === 'cancel') { stop(true); continue; }
+        if (e.kind === 'select' || e.kind === 'dragStart') {
+          const [x, y] = toView(e);
+          const handle = pickHandle(latest.current.doc, viewRef.current.project, x, y);
+          if (!handle) continue;
+          latest.current.onPick(handle);
+          if (e.kind === 'dragStart') { frozen.current = { handle, origin: latest.current.doc, view: viewRef.current }; setDragging(handle); }
+        } else if ((e.kind === 'drag' || e.kind === 'dragEnd') && frozen.current) {
+          const f = frozen.current;
+          const [x, y] = toView(e);
+          latest.current.onDraft(moveHandle(f.origin, f.handle, view, f.view.inverse(x, y)));
+          if (e.kind === 'dragEnd') stop(false);
+        }
+      }
+    };
+    const input = createPanelInput((method, params) => invoke(method, params), {
+      panel: 'motion_director', viewport: view, gestureOnly: true, latestPosition: true, onEvents: receive,
+      onCancel: () => stop(true), onError: () => stop(true),
+    });
+    const detach = input.attach(svg);
+    return () => { detach(); frozen.current = null; };
+  }, [view]);
+  const project = (frozen.current?.view ?? v).project;
+  const pt = (p: Vec3) => project(p).map(n => n.toFixed(1)).join(',');
+  const isDragged = (h: OverlayHandle) => !!dragging && JSON.stringify(dragging) === JSON.stringify(h);
+  const label = view === 'top' ? 'Top view of the root path and targets (drag points to move them)' : 'Side view: target heights (drag to move up/down)';
+  return <svg ref={svgRef} viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="img" aria-label={label} className={'md__view md__view--' + view + (dragging ? ' is-dragging' : '')}>
+    <text x={6} y={13} className="md__viewlabel">{view === 'top' ? 'Top' : 'Side'}</text>
+    {view === 'side' && (() => { const [, gy] = project([0, 0, 0]); return <line x1={0} x2={VIEW_W} y1={gy} y2={gy} className="md__ground"/>; })()}
+    {poly.length > 1 && <polyline points={poly.map(pt).join(' ')} className="md__path"/>}
+    {doc.root?.path.map((p, i) => <circle key={'p' + i} cx={project(p)[0]} cy={project(p)[1]} r={isDragged({ kind: 'path', index: i }) ? 5 : 3.5}
+      className="md__pathpt"><title>{`Path point ${i + 1}`}</title></circle>)}
+    {(doc.effectors ?? []).map((e, ti) => e.space === 'root' ? null : e.keys.map((k, i) => {
+      const [x, y] = project(k.position), r = isDragged({ kind: 'target', track: ti, key: i }) ? 4 : 2.5;
+      return <rect key={e.id + i} x={x - r} y={y - r} width={2 * r} height={2 * r}
+        className={'md__target' + (k.contact ? ' md__target--contact' : '')}><title>{`${e.id} @ ${fmt(k.t)} s`}</title></rect>;
+    }))}
+    {sample?.effectors?.filter(e => e.active).map(e => { const [x, y] = project(e.position); return <circle key={'s' + e.id} cx={x} cy={y} r={4} className="md__live"><title>{e.id}</title></circle>; })}
+    {sample?.root && (() => {
+      const [x, y] = project(sample.root.position);
+      if (view === 'side') return <g className="md__root"><circle cx={x} cy={y} r={5}/></g>;
+      const dx = Math.sin(sample.root.yaw) * 12, dy = -Math.cos(sample.root.yaw) * 12;
+      return <g className="md__root"><circle cx={x} cy={y} r={5}/><line x1={x} y1={y} x2={x + dx} y2={y + dy}/></g>;
+    })()}
+  </svg>;
 }
 
 /** Motion Director: guided-animation sequences (motion/*.motion.json) on a generic sequencer timeline — root path,
@@ -215,12 +297,9 @@ export default function MotionDirectorPanel({ projectPath, showPanel }: { projec
 
   if (!projectPath) return <StudioPanel title="Motion Director"><StudioEmptyState title="No project" description="Open a project to direct animation sequences."/></StudioPanel>;
 
-  // Top-down overlay geometry.
-  const W = 260, H = 200;
-  const poly = doc?.root ? pathPolyline(doc.root) : [];
-  const targets = (doc?.effectors ?? []).flatMap(e => e.space === 'root' ? [] : e.keys.map(k => k.position));
-  const project = topDown([...poly, ...(doc?.root?.path ?? []), ...targets], W, H);
-  const pt = (p: Vec3) => project(p).map(v => v.toFixed(1)).join(',');
+  const pick = (h: OverlayHandle) => {
+    if (h.kind === 'target' && doc?.effectors?.[h.track]) setSelection({ lane: 'effector:' + doc.effectors[h.track].id, item: h.key });
+  };
   const selectedTrack = lane?.kind === 'effector' ? doc?.effectors?.[lane.track!] : undefined;
   const effectorKey = selectedTrack && selection ? selectedTrack.keys[selection.item] : undefined;
 
@@ -248,18 +327,10 @@ export default function MotionDirectorPanel({ projectPath, showPanel }: { projec
     {doc && <>
       <div className="md__body">
         <figure className="md__overlay">
-          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Top-down view of the root path and targets">
-            {poly.length > 1 && <polyline points={poly.map(pt).join(' ')} className="md__path"/>}
-            {doc.root?.path.map((p, i) => <circle key={'p' + i} cx={project(p)[0]} cy={project(p)[1]} r={3.5} className="md__pathpt"><title>{`Path point ${i + 1}`}</title></circle>)}
-            {(doc.effectors ?? []).map(e => e.space === 'root' ? null : e.keys.map((k, i) => <rect key={e.id + i} x={project(k.position)[0] - 2.5} y={project(k.position)[1] - 2.5} width={5} height={5}
-              className={'md__target' + (k.contact ? ' md__target--contact' : '')}><title>{`${e.id} @ ${fmt(k.t)} s`}</title></rect>))}
-            {sample?.effectors?.filter(e => e.active).map(e => { const [x, y] = project(e.position); return <circle key={'s' + e.id} cx={x} cy={y} r={4} className="md__live"><title>{e.id}</title></circle>; })}
-            {sample?.root && (() => {
-              const [x, y] = project(sample.root.position);
-              const dx = Math.sin(sample.root.yaw) * 12, dy = -Math.cos(sample.root.yaw) * 12;
-              return <g className="md__root"><circle cx={x} cy={y} r={5}/><line x1={x} y1={y} x2={x + dx} y2={y + dy}/></g>;
-            })()}
-          </svg>
+          <div className="md__views">
+            <DirectorView view="top" doc={doc} sample={sample} onDraft={d => setDoc(d)} onPick={pick}/>
+            <DirectorView view="side" doc={doc} sample={sample} onDraft={d => setDoc(d)} onPick={pick}/>
+          </div>
           <figcaption className="ptp__meta">
             {sample?.root ? `${fmt(sample.root.distance)} / ${fmt(sample.root.length)} m` : 'No root path'}
             {sample?.keyPose ? ` · pose ${sample.keyPose.from} → ${sample.keyPose.to} ${fmt(sample.keyPose.alpha * 100, 0)}%` : ''}
