@@ -23,8 +23,12 @@
     "docs/agent-handoffs/motion-director-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/motionweave.md",
+    "docs/devlog/entries/2026-12-13-motion-director.json",
     "docs/devlog/systems.json",
+    "docs/evidence/motion-director-g5-gizmos.png",
+    "docs/evidence/motion-director-g7-external-audit.png",
     "docs/features/motion-director.json",
+    "docs/motion-director.md",
     "engine/animation/director/ClipBake.h",
     "engine/animation/director/ExternalMotionProvider.h",
     "engine/animation/director/GpuMotionEval.h",
@@ -184,8 +188,9 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/agents/motionweave.md Motion Director section (owner rules, twin table, providers, Studio) and the aiverse-motionweave skill.",
+      "note": "User guide docs/motion-director.md (sequence, Studio, providers, writing an external provider, MCP, native API), area rules in docs/agents/motionweave.md and the aiverse-motionweave skill.",
       "evidence": [
+        "docs/motion-director.md",
         "docs/agents/motionweave.md",
         "skills/gameplay/aiverse-motionweave/SKILL.md"
       ]
@@ -194,6 +199,7 @@
       "status": "pass",
       "note": "Devlog entry with the Studio captures and roadmap item motion-director done on landing in main.",
       "evidence": [
+        "docs/devlog/entries/2026-12-13-motion-director.json",
         "docs/devlog/systems.json"
       ]
     }
