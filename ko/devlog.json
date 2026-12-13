@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T03:42:47+00:00",
+ "generated": "2026-12-13T03:52:12+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -424,8 +424,8 @@
     "The neural.locomotion provider builds a gait from speed and the root path. At a speed it never saw in training it is 0.027 rad from the authored gait. NeuralImageFilter upscales images of any size in tiles. The Neural Models window in Studio shows the game's models and datasets: inputs, outputs, operators, the execution plan and whether the deterministic mode accepts the model. A model can be run and timed there. The same is available through the neural_* MCP tools and the aiverse-neural skill."
    ],
    "status": "in-progress",
-   "verified": "Linux x64: neural_tests (CPU vs onnxruntime), compute_gpu_vulkan and compute_gpu_gles (all twins, integer path bit for bit), neural_policy_test, neural_motion_test, neural_image_test, neural_mcp, MCP registry audit. Web Studio: tsc and 80 dock tests. The window frame comes from the web Studio shell backed by a real aiversemcp.",
-   "limits": "Metal, Android and web have not run yet. The upscaler beats bilinear only slightly so far: +0.6 dB on a grass frame outside the training set. There is no render-graph pass that keeps the frame on the GPU and no trained denoiser yet. GPU timing in the window needs a host with a compute device.",
+   "verified": "Linux x64 and macOS (Metal: float kernels within 9.5e-7, the integer model bit for bit): neural_tests (CPU vs onnxruntime), compute_gpu_vulkan and compute_gpu_gles (all twins, integer path bit for bit), neural_policy_test, neural_motion_test, neural_image_test, neural_mcp, MCP registry audit. Web Studio: tsc and 80 dock tests. The window frame comes from the web Studio shell backed by a real aiversemcp.",
+   "limits": "Android and web have not run yet. The upscaler beats bilinear only slightly so far: +0.6 dB on a grass frame outside the training set. There is no render-graph pass that keeps the frame on the GPU and no trained denoiser yet. GPU timing in the window needs a host with a compute device.",
    "commit": null,
    "media": [
     {
