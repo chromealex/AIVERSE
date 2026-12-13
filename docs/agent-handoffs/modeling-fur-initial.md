@@ -945,3 +945,22 @@ and low-angle views. Preserve ears, body and mobile export.
   `ctest --test-dir "$B" -C Debug -R '^studio_session$' --output-on-failure`
   then passed 1/1 in isolation in 34.61 s. The combined gate is still red.
   Next integrate 64788d8b69, regenerate the feed and rerun the gate.
+
+### 2026-12-14 · Shared feed refresh and full gate retry
+
+- Branch `feature/aiv20261213_fur_integrate`, source `c00eb7a19816ff954f1516e686b4b72824300643`,
+  base `64788d8b6906ab60e0284a97ea9256a820525965`.
+  Rebuilt `docs/devlog/live/site.json` and `docs/devlog/live/entries/2026-12-13.json`
+  with the WebGPU entry. No FUR API, persistence or panel changes.
+- Mac `./run-tests.sh --quick --build-dir "$B" --jobs 24 --ctest-jobs 2` built successfully.
+  CTest 994 passed, the same six skipped, one timeout. Studio session passed
+  in 41.30 s. Navigation owner: nav_sparse_anyangle timed out in 240.16 s.
+  The first gate had passed it in 235.86 s. The unchanged standalone command
+  `ctest --test-dir "$B" -C Debug -R '^nav_sparse_anyangle$' --output-on-failure`
+  timed out again at 240.18 s. There is no green Mac gate.
+- `docs/evidence/modeling-fur-sync-mac.json` and its log record 6/6 focused
+  CTests including compute_profile and compute_policy, shadow control, registry,
+  site, skills and Studio suites. Updated `docs/features/modeling-fur.json` with
+  the new report. No public release or CI acceptance. Both FUR and the existing
+  compute-profiler fail strict readiness. Next integrate numeric mode and
+  mobile WebGPU policy changes and recheck the daily feed before acceptance.
