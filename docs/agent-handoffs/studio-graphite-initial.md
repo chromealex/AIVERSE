@@ -232,3 +232,13 @@ The HTTP test checks the fixture size and drops its last handle before the downl
 PASS 497 browser tests with native interop, 77 Python Studio tests, three scanner tests, strict skill audit, MCP registry and persistence, layer checks and site validation. 1,000 graph nodes p95 0.84 ms and 10,000 files p95 5.31 ms. See docs/evidence/graphite-verified-1213.json. Next finish CTest and recheck both readiness records and the exact diff against origin/main.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Integrate Mac sculpt fixes and diagnose native Studio tests
+
+Branch `codex/graphite-main-1213` at `b70bce5e10acbec398c16714ea19792856f3cf74`.
+
+Integrated 6da5600909682b177d22fa337cddd82de60407a6 without conflicts. Web production build passed. Both verified manifests have zero local errors, with 159 inherited registry errors vs 160 on the base.
+
+The second Mac gate reached a video_core timeout at 120 seconds. Unchanged binary passed in 116.73 seconds standalone. Using local Debug -Og on aiverse_video and aiverse_video_core_test with assertions enabled, this passed in 4.19 seconds. The Studio topology test assumes eight structures even for industrial-steel, which defines five. Studio lighting validation accepts shadowMode but LightOps drops this field. Next verify actual catalog entries against the shipped definitions, persist per-light mode through the shared authoring path and repeat the combined Mac gate.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.

@@ -3,12 +3,14 @@
   "id": "studio-graphite",
   "owner": "studio",
   "changed_paths": [
+    "apps/editor/core/LightOps.cpp",
     "apps/studio-native/StudioHost.cpp",
     "apps/studio-native/StudioPanelInput.h",
     "apps/studio-native/StudioPanelInputHost.h",
     "apps/studio-native/StudioScene.cpp",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/mac/Main.mm",
+    "apps/studio-native/tests/StudioBuildingTopologyTests.cpp",
     "apps/studio-native/tests/StudioPanelInputTests.cpp",
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-web/src/App.tsx",
@@ -95,7 +97,8 @@
         "apps/studio-web/src/components/useDockDrag.tsx",
         "apps/studio-web/src/ui/useSplitter.ts",
         "apps/studio-web/src/ui/useReferenceDrag.ts",
-        "apps/studio-native/StudioScene.cpp"
+        "apps/studio-native/StudioScene.cpp",
+        "apps/editor/core/LightOps.cpp"
       ]
     },
     "architecture": {
@@ -228,7 +231,9 @@
         "tools/studio/test_scene_tools.py",
         "tools/studio/test_reference_pin_zoom.py",
         "apps/studio-web/tests/graphiteProfile.mjs",
-        "tools/studio/graphite_mcp.py"
+        "tools/studio/graphite_mcp.py",
+        "apps/studio-native/tests/StudioBuildingTopologyTests.cpp",
+        "apps/studio-native/tests/StudioRenderLightingTests.cpp"
       ]
     },
     "handoff": {
