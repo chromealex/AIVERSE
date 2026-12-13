@@ -23,12 +23,12 @@ Other copies checked in `engine/render/splat/`:
 - Test: `testSpz` already decodes legacy SPZ v2 and v3 at SH degree 0; this is the regression case and a comment now marks it. No new test case.
 - Windows MSVC Debug, target `aiverse_splat_import_tests`: `ctest -R ^splat_import$` passes (`1/1 Test #60: splat_import ... Passed`); the executable prints `splat_import: ok`.
 - Before the fix: fork verify run https://github.com/VirtualMaestro/AIVERSE/actions/runs/49121299286, job "Linux x64 clang" (sanitize), fails with the UBSan error above.
-- After the fix: Linux clang sanitize run pending.
+- After the fix: fork verify run https://github.com/VirtualMaestro/AIVERSE/actions/runs/49135234432 (sanitize=address, ASan+UBSan), Linux clang and gcc: `splat_import` passes on both, no UBSan report.
 
 ## Not run
 
-- Linux clang sanitize after the fix (pending), Linux gcc, macOS and the Mac quick gate.
+- macOS and the Mac quick gate.
 
 ## Next step
 
-Run the fork sanitize job on the fix, record the result above, then open the PR.
+Review and squash into main.
