@@ -74,3 +74,11 @@ native CLI output at the same size for each edge mapping.
 ![Offline generator](ui-sprites-constructor.png)
 ![Button states in a 375 px viewport](ui-sprites-buttons-mobile.png)
 ![Component styles and fill modes](ui-sprites-controls.png)
+
+## Integration • 2026-12-13
+
+Implementation `b02083103990d90d9aeb8e5542079d3d26c709cd`. The built
+client rendered the layouts from `examples/ui-sprites/patches.rml`.
+The frame and button packs use illustrated variant 1 with seed 1.
+
+![Metal patch comparison](ui-sprites-metal.png)

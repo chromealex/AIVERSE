@@ -261,3 +261,45 @@ before integration. CI, site publication and main squash NOT RUN.
 Sync main, apply the chosen recipe in the constructor skill, verify the runtime
 on Metal and the host workflows, prepare site documentation, release the feature
 through the merged-tree Mac quick gate and check the Site publication.
+
+## Integration check • 2026-12-13
+
+Branch `feature/aiv20261213_ui_sprites`, implementation
+`b02083103990d90d9aeb8e5542079d3d26c709cd` synchronized through
+`e63980c15e`. Preserved both new feature policies when resolving the
+registry and regenerated the shared site feed after the next sync.
+
+- Updated `skills/ui/aiverse-ui-constructor/SKILL.md` and the installed copy
+  with selected recipe reuse, RCSS, parts and button states. The scoped
+  strict audits, skill validator, 331-skill catalog and the two host review
+  tests passed. Replayed choice one from batch 42 for fantasy, sci-fi,
+  auto, Modern and Flat on arm64. All five PNG digests matched.
+- Added the working `examples/ui-sprites/patches.rml`, bilingual guides under
+  `docs/{en,ru}/ui-scripting.md` and a matching `site/docs.json` entry.
+  Updated the UI roadmap and `docs/devlog/entries/2026-12-13-ui-sprite-constructor.json`
+  with four real screenshots and `docs/devlog/live/`. The initial article
+  referenced internal notes. Replaced those links with identical public
+  media. Site feed/check passed (239 entries). Local build generated 810
+  pages in nine languages. Verified the RU and EN links and media.
+- Rebuilt the x86_64 Mac client, Studio, session test and host tools.
+  Ran `tools/agents/evidence.py` on the clean implementation. See
+  `docs/evidence/ui-sprites-integration-mac-1213.json` and its log.
+  All focused checks passed, including registry audit, UI sprites, MCP,
+  StudioSession, CLI review, skills, site, layer and contract checks.
+  First draft of the comparison screen used inline divs. Corrected its
+  layout to block and inline-block before capture. The 1440 × 854 Metal
+  comparison had zero failed pipelines and reproduced the same pixels
+  after rebuild. The capture is `docs/handoff/studio-html5/ui-sprites-metal.png`.
+- Compiled the CLI on Apple Silicon with clang++ -arch arm64 -O2 using the
+  same source set and embedded artwork as the standalone generator.
+  RGBA comparisons with the x86_64 debug bake of illustrated variant/seed 1
+  gave maximum channel error 1/255 for sprites.png and patch.png.
+  JSON and RCSS identical. Under build load, five cold CLI launches per
+  case including PNG exports took 183–222 ms (median 207) for the frame
+  and 574–710 ms (median 604) for the full button set. The test process
+  recorded 113 MiB peak child RSS. These are authoring costs.
+- The automated host run initially lacked the new background flags.
+  Native-window interaction, final Mac quick and live site checks are
+  pending. CI NOT RUN. Windows, Linux and physical phones not exercised.
+  Next prepare the verified offline builder as a browser demo and check
+  the combined tree before squash. No save format changes.
