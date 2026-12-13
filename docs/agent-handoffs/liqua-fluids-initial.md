@@ -101,3 +101,16 @@ compute runner parity.
   particles; F8 must step volumes on the GPU twin in the game.
 - Next: F8 (GPU-resident stepping in game hosts, incremental upload, terrain boundary), web build of the demo via
   coordinator, then squash into main with devlog entry.
+
+## F8a: GPU stepping of live volumes in games (stage commit cbee2007)
+- engine/fluid/LiquaGpuStep.h (new), Liqua.h (adoptSubstep), LiquaEcs.h (LiquaSubstep hook), LiquaInstall.h
+  (install provider), engine/game/GameCore.{h,cpp} + Avoidance.cpp (policy-driven runner, setLiquaCompute),
+  tests/render/compute_gpu_liqua_fixture.h (runStepper), docs/compute-gpu.md, docs/liqua.md, docs/agents/liqua.md.
+- Tests (Linux x86_64 GCC Release): aiverse_compute_gpu_vulkan (lavapipe) and aiverse_compute_gpu_gles (llvmpipe)
+  full suites rc=0; LIQUA: fixed 40 substeps bit-identical, live stepper 48 substeps 367..564 particles (emitted 115,
+  drained 312) hash and body impulses bit-identical, float within tolerance. liqua_cpu, liqua_ecs, liqua_gamecore
+  PASS. AiverseGame demos/liqua-pools with AIVERSE_COMPUTE=gpu: gdb shows LiquaGpuStepper::substep called from
+  liqua.step; frame rendered. check_twin_catalog OK, check_numeric_mode ok, check_contracts 0 errors, float-mode
+  syntax check of LiquaGpuStep.h OK. Metal / Android NOT RUN; real-GPU speed not measured here (lavapipe is a CPU).
+- Next: squash F1-F8a into main (devlog entry with frames, roadmap item stays in-progress or done per scope),
+  later: batch substeps per GPU frame, GPU-resident render upload, terrain boundary.
