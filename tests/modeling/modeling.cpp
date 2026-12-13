@@ -1,4 +1,4 @@
-#include "tools/modeling/Modeling.h"
+#include <aiverselib/modeling/Modeling.h>
 #include "apps/editor/core/ModelingOps.h"
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/AnimationRig.h"
@@ -225,8 +225,93 @@ int main() {
         auto imported = call("modeling_graph_import", p);
         check(imported.getInt("revision") == 5 && imported["document"]["graph"].isObject(),
               "graph roundtrip into model source");
+        // Stage M5: live packet for livepatch_propose and Lua model scripts through MCP.
+        auto live = Json::object();
+        live.set("name", Json::string("robot"));
+        live.set("target", Json::string("model:robot"));
+        auto packet = call("modeling_live_packet", live);
+        check(packet.getStr("kind") == "Model" && packet.getStr("target") == "model:robot" &&
+                  packet.getStr("payload_base64").rfind("TFBNREwxC", 0) == 0 && packet.getInt("revision") == 5,
+              "live packet is an LPMDL1 frame of the saved revision");
+        live.set("target", Json::string("robot"));
+        check(ws.call("modeling_live_packet", live).has("error"), "live packet needs a model: target");
+        auto script = Json::object();
+        script.set("source", Json::string("for i=0,parameter('n',3)-1 do node{id='c'..i,translation={i,0,0},"
+                                          "geometry={kind='box',size={0.5,0.5,0.5}}} end print('ok')"));
+        auto scripted = call("modeling_script", script);
+        check(scripted["document"]["nodes"].size() == 3 && scripted["log"][0].str() == "ok", "script returns document");
+        script.set("name", Json::string("crates"));
+        check(call("modeling_script", script).getInt("revision") == 1, "script creates a model source");
+        script.set("parameters", Json::parse(R"({"n":5})"));
+        check(ws.call("modeling_script", script).has("error"), "existing model needs expectedRevision");
+        script.set("expectedRevision", Json::number(int64_t(1)));
+        auto saved = call("modeling_script", script);
+        check(saved.getInt("revision") == 2 && saved["document"]["nodes"].size() == 5, "script saves next revision");
+        // Stage M6: pick and gizmo through MCP on the scripted crates (c0..c4 along X; c2 is in the view centre).
+        auto pick = Json::object();
+        pick.set("name", Json::string("crates"));
+        pick.set("yaw", Json::number(int64_t(0)));
+        pick.set("pitch", Json::number(int64_t(0)));
+        auto hit = call("modeling_pick", pick);
+        check(hit.getBool("hit") && hit.getStr("node") == "c2" && hit.getInt("revision") == 2, "pick centre crate");
+        pick.set("expectedRevision", Json::number(int64_t(2)));
+        pick.set("node", Json::string("c0"));
+        pick.set("mode", Json::string("translate"));
+        pick.set("dy", Json::number(-0.1, 3));
+        auto moved = call("modeling_gizmo", pick);
+        check(moved.getInt("revision") == 3 && moved["document"]["nodes"][0]["translation"][1].toDouble() > 0.1,
+              "gizmo saves the moved node");
+        check(ws.call("modeling_gizmo", pick).has("error"), "gizmo needs the current revision");
+        // Stage M7: describe reports bounds and flags the crates' bottom below y = 0.
+        auto describe = Json::object();
+        describe.set("name", Json::string("crates"));
+        auto described = call("modeling_describe", describe);
+        check(described["parts"].size() == 5 && described.getInt("revision") == 3 &&
+                  described["warnings"].dump(-1).find("y = ") != std::string::npos,
+              "describe lists parts and the ground warning");
+        // Stage M9: curve sampling through MCP.
+        auto curve = Json::parse(R"({"dimensions":2,"curve":{"type":"rect","size":[2,1],"radius":0.2,"samples":4}})");
+        auto sampled = call("modeling_curve", curve);
+        check(sampled.getInt("count") == 20 && sampled["closed"].boolean() && sampled["length"].toDouble() > 5.6 &&
+                  sampled["length"].toDouble() < 5.7,
+              "modeling_curve samples a rounded rect");
+        check(ws.call("modeling_curve", Json::parse(R"({"dimensions":4,"curve":[[0,0],[1,1]]})")).has("error"), "modeling_curve checks dimensions");
+        // Stage M8: colliders and fracture through MCP.
+        auto collide = Json::object();
+        collide.set("name", Json::string("crates"));
+        collide.set("motion", Json::string("static"));
+        auto colliders = call("modeling_collision", collide);
+        check(colliders["shapes"].size() == 5 && colliders["bodies"].size() == 5 &&
+                  colliders["bodies"][0].getStr("id") == "crates.c0",
+              "collision bodies per crate");
+        auto fracture = Json::object();
+        fracture.set("name", Json::string("crates"));
+        fracture.set("expectedRevision", Json::number(int64_t(3)));
+        fracture.set("node", Json::string("c4"));
+        fracture.set("pieces", Json::number(int64_t(5)));
+        auto fractured = call("modeling_fracture", fracture);
+        check(fractured.getInt("revision") == 4 && fractured["pieces"].size() >= 2 && fractured["bonds"].size() >= 1,
+              "fracture saves pieces and bonds");
+        // 4.1.0 texture baking through MCP: preview without saving, then save the bake key as the next revision.
+        auto bake = Json::object();
+        bake.set("name", Json::string("crates"));
+        bake.set("node", Json::string("c0"));
+        bake.set("bake", Json::parse(R"({"resolution":32,"maps":["normal","occlusion"],"aoSamples":8,"wear":"oldMetal"})"));
+        bake.set("thumbnail", Json::number(int64_t(16)));
+        auto bakedMaps = call("modeling_texture_bake", bake);
+        check(bakedMaps.getInt("revision") == 4 && bakedMaps["textureBakes"].size() == 1 &&
+                  bakedMaps["textureBakes"][0]["targets"][0]["images"].size() == 3 &&
+                  bakedMaps["textureBakes"][0]["targets"][0]["images"][0].getStr("thumbnail").rfind("data:image/png;base64,", 0) == 0,
+              "texture bake preview with thumbnails");
+        bake.set("save", Json::fromBool(true));
+        check(ws.call("modeling_texture_bake", bake).has("error"), "saving a bake needs the current revision");
+        bake.set("expectedRevision", Json::number(int64_t(4)));
+        auto savedBake = call("modeling_texture_bake", bake);
+        check(savedBake.getInt("revision") == 5 && savedBake["document"]["nodes"][0]["bake"]["resolution"].integer(0) == 32,
+              "texture bake saved as the next revision");
         auto list = ws.toolList().dump(-1);
-        check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos,
+        check(list.find("modeling_preview") != std::string::npos && list.find("animation_bake") != std::string::npos &&
+                  list.find("modeling_texture_bake") != std::string::npos,
               "headless MCP discovery");
         fs::remove_all(root);
         std::cout << checks << " modeling checks passed\n";

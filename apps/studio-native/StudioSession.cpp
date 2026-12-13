@@ -152,6 +152,40 @@ void prepareProjectMaterials(editor::Workspace& ws) {
 }
 StudioSession::StudioSession(const std::string& engineRoot, const std::string& project) {
     ws_.engineDir = engineRoot;
+    {   // Collaborative session tools for the agent link (placeholders in Workspace.cpp advertise them headless).
+        const auto linked=[this](const char* name){
+            for(const auto& op:ws_.ops())if(op.name==name){auto copy=op;return copy;}
+            throw std::logic_error("collab op not advertised");
+        };
+        auto bind=[&](const char* name,editor::Workspace::OpFn fn){auto op=linked(name);op.fn=std::move(fn);op.studioLinkOnly=true;ws_.registerOp(std::move(op));};
+        bind("collab_status",[this](const Json&){return collab_.status();});
+        bind("collab_host",[this](const Json& p){
+            Json q=p;if(!q.has("name"))q.set("name",str("Studio"));
+            return collabRequest("studio.collabHost",q);
+        });
+        bind("collab_join",[this](const Json& p){
+            Json q=p;if(!q.has("name"))q.set("name",str("Agent"));
+            q.set("kind",str("agent"));
+            return collabRequest("studio.collabJoin",q);
+        });
+        bind("collab_leave",[this](const Json&){collab_.leave();return collab_.status();});
+        bind("collab_presence",[this](const Json& p){
+            if(!collab_.active())throw std::runtime_error("Not in a collaborative session");
+            collab_.setAgentPresence(p.getStr("name","Agent"),p.getStr("status"));
+            Json state=Json::object();
+            for(const char* k:{"cursor","selection","lease"})if(p.has(k))state.set(k,p[k]);
+            if(state.size())collab_.setPresence(state);
+            return collab_.status();
+        });
+        for(const bool redo:{false,true})bind(redo?"collab_redo":"collab_undo",[this,redo](const Json&){
+            if(!collab_.active())throw std::runtime_error("Not in a collaborative session");
+            if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+            Json r=redo?collab_.redo(ws_.map,aiverse::net::nowMs(),1):collab_.undo(ws_.map,aiverse::net::nowMs(),1);
+            dropOrdinalFlags();
+            if(!selected_.empty()&&!documentHas(selected_))clearSelection();
+            return r;
+        });
+    }
     ws_.aiGraphReplacementPublisher=[this](const editor::ProjectFileEdit& edit){
         if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
         if(!assetHistoryPersistenceWarning_.empty())throw std::runtime_error("Resolve asset history warning before saving AI graph");
@@ -1718,6 +1752,52 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
 // Agent link, protocol 2 (docs/mcp-agent-link.md): hello + token, then {"method":"call"} lines from
 // aiversemcp. Every call runs through ws_.call with source "agent": validated, logged, undoable; each
 // MapDoc snapshot it adds becomes a History step "Agent · <op>" and an entry of the panel's change list.
+Json StudioSession::collabRequest(const std::string& method,const Json& params){
+    // Session-wide changes of the shared map would reach every participant: refused while in a session.
+    if(method!="studio.collabStatus"&&method!="studio.collabPresence"&&method!="studio.collabLeave"&&
+       method!="studio.undo"&&method!="studio.redo"&&method.rfind("studio.collab",0)!=0)
+        throw std::runtime_error("Leave the collaborative session first (map history and map switching are shared)");
+    const auto identity=[&]{
+        editor::MapCollabSession::Identity who;
+        who.name=params.getStr("name","Studio");
+        who.kind=params.getStr("kind")=="agent"?"agent":"human";
+        who.color=params.getStr("color");
+        return who;
+    };
+    if(method=="studio.collabStatus")return collab_.status();
+    if(method=="studio.collabHost"){
+        if(ws_.project.dir.empty())throw std::runtime_error("Open a project first");
+        if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        const int64_t port=params.getInt("port",0);
+        if(port<0||port>65535)throw std::runtime_error("Invalid port");
+        return collab_.host(ws_.map,params.getStr("address"),uint16_t(port),params.getBool("loopbackOnly",false),identity());
+    }
+    if(method=="studio.collabJoin"){
+        if(ws_.project.dir.empty())throw std::runtime_error("Open the same project as the host first");
+        if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        return collab_.join(params.getStr("invite"),identity());
+    }
+    if(method=="studio.collabLeave"){collab_.leave();return collab_.status();}
+    if(method=="studio.collabPresence"){collab_.setPresence(params["state"]);return Json::object();}
+    if(method=="studio.undo"||method=="studio.redo"){
+        if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
+        Json r=method=="studio.redo"?collab_.redo(ws_.map,aiverse::net::nowMs()):collab_.undo(ws_.map,aiverse::net::nowMs());
+        dropOrdinalFlags();
+        if(!selected_.empty()&&!documentHas(selected_))clearSelection();
+        Json out=snapshot();out.set("collab",std::move(r));
+        return out;
+    }
+    throw std::runtime_error("Unknown collaborative session request");
+}
+
+bool StudioSession::pollCollab() {
+    if(!collab_.active())return false;
+    if(!collab_.sync(ws_.map,!stroking_,"Scene edit",aiverse::net::nowMs()))return false;
+    dropOrdinalFlags();
+    if(!selected_.empty()&&!documentHas(selected_))clearSelection();
+    return true;
+}
+
 bool StudioSession::pollAgentLink() {
     pollMarkupAgentOutcome();
     const auto reapPreviewClients=[&]{
@@ -1848,7 +1928,14 @@ bool StudioSession::pollAgentLink() {
         if(name=="open_game"||name=="open_project"||name=="create_game"||name=="create_project")assetHistory_.reset();
         const auto assetProjectBefore=ws_.project.dir;
         if(!agentBatchOwnerVersion_.empty()&&agentBatchOwnerVersion_!=batchOwnerVersion())agentBatchFenced_=true;
+        static const std::set<std::string> switchingTools={"open_game","open_project","create_game","create_project","open_map","new_map"};
+        if(collab_.active()&&switchingTools.count(name)){
+            agentServer_.send(m.client,reply(id,error("Leave the collaborative session first (collab_leave): the map is shared")).dump(-1));continue;
+        }
         const Json result=agentLinkedCall(name,args);
+        // In a session the agent's map edits go out as its own changes (own undo stack, its name on them).
+        if(collab_.active()&&name.rfind("collab_",0)!=0)
+            changed|=collab_.sync(ws_.map,!stroking_,"Agent · "+studioToolLabel(name),aiverse::net::nowMs(),1);
         agentBatchOwnerVersion_=batchOwnerVersion();
         if(name=="studio_agent_history_step"||name=="studio_agent_batch_apply"||name=="studio_owner_history_step"){
             const bool ownerChanged=ws_.map.historyMark()!=before||ws_.project.documentHistory.version()!=projectBefore||
@@ -1927,7 +2014,7 @@ namespace {
 bool brushPathKind(const std::string& k){return k=="road"||k=="river";}
 const char* brushLabel(const std::string& k){
     return k=="sparse"?"Sparse terrain brush":k=="terrain"?"Terrain brush":k=="paint"?"Paint terrain":k=="region"?"Paint region":k=="tiles"?"Paint tiles":k=="field"?"Paint field":
-           k=="objects"?"Scatter objects":k=="road"?"Draw road":k=="river"?"Draw river":k=="caverns"?"Caverns brush":"Brush";
+           k=="objects"?"Scatter objects":k=="scatter"?"Vegetation & objects":k=="road"?"Draw road":k=="river"?"Draw river":k=="caverns"?"Caverns brush":"Brush";
 }
 }
 StudioLuaContext StudioSession::luaContext() const {
@@ -2061,6 +2148,11 @@ Json StudioSession::sceneBrushJson() const {
     o.set("value",Json::number(b.value,3));o.set("type",str(b.type));o.set("owner",num(int64_t(b.owner)));
     o.set("count",num(int64_t(b.count)));o.set("spread",Json::number(b.spread,3));
     o.set("roadType",str(b.roadType));o.set("width",Json::number(b.width,3));
+    {Json types=Json::array();for(const auto& t:b.scatterTypes)types.push(str(t));o.set("scatterTypes",std::move(types));}
+    o.set("density",Json::number(b.density,3));o.set("spacing",Json::number(b.spacing,3));o.set("maxSlope",Json::number(b.maxSlope,2));
+    o.set("minHeight",Json::number(b.minHeight,3));o.set("maxHeight",Json::number(b.maxHeight,3));
+    o.set("scaleMin",Json::number(b.scaleMin,3));o.set("scaleMax",Json::number(b.scaleMax,3));
+    o.set("randomYaw",Json::fromBool(b.randomYaw));o.set("scatterErase",Json::fromBool(b.scatterErase));
     o.set("caveMode",str(b.caveMode));o.set("caveY",Json::number(b.caveY,3));o.set("caveSurface",Json::fromBool(b.caveSurface));o.set("caveDepth",Json::number(b.caveDepth,3));
     return o;
 }
@@ -2138,7 +2230,7 @@ bool StudioSession::strokeDabImpl(double x, double z, std::string* error,double 
         return true;
     }
     // Dabs closer than about a third of the radius add little but cost a full map snapshot each.
-    const double spacing=b.kind=="objects"?std::max(1.0,b.radius):b.kind=="tiles"||b.kind=="field"?std::max(1.0,b.radius*0.5):b.radius*0.33;
+    const double spacing=b.kind=="objects"?std::max(1.0,b.radius):b.kind=="scatter"?std::max(0.5,b.radius*0.5):b.kind=="tiles"||b.kind=="field"?std::max(1.0,b.radius*0.5):b.radius*0.33;
     if(strokeDabs_>0 && (d<spacing || (b.kind=="terrain" && b.op=="stamp")))return true;
     Json p=Json::object();std::string op;
     if(b.kind=="terrain"){
@@ -2204,6 +2296,19 @@ bool StudioSession::strokeDabImpl(double x, double z, std::string* error,double 
         p.set("xCm",num(std::llround(x*100)));p.set("yCm",num(std::llround(y*100)));
         p.set("zCm",num(std::llround(z*100)));p.set("radiusCm",num(std::llround(b.radius*100)));
     }
+    else if(b.kind=="scatter"){
+        // Vegetation & objects: one terrain_scatter per dab (seed advances per dab so neighbouring dabs differ).
+        op="terrain_scatter";
+        const bool erase=shift!=b.scatterErase;
+        Json types=Json::array();for(const auto& t:b.scatterTypes)types.push(str(t));
+        p.set("types",std::move(types));p.set("mode",str(erase?"erase":"add"));
+        p.set("x",Json::number(x,3));p.set("z",Json::number(z,3));p.set("radius",Json::number(b.radius,3));
+        p.set("density",Json::number(b.density,3));p.set("spacing",Json::number(b.spacing,3));p.set("maxSlope",Json::number(b.maxSlope,2));
+        p.set("minHeight",Json::number(b.minHeight,3));p.set("maxHeight",Json::number(b.maxHeight,3));
+        p.set("scaleMin",Json::number(b.scaleMin,3));p.set("scaleMax",Json::number(b.scaleMax,3));
+        p.set("randomYaw",Json::fromBool(b.randomYaw));p.set("owner",num(int64_t(b.owner)));
+        p.set("seed",num(int64_t(uint32_t(b.seed+uint32_t(strokeDabs_)*7919u+uint32_t(ws_.map.historyMark())*104729u))));
+    }
     else if(b.kind=="objects"){op="entity_place";p.set("type",str(b.type));p.set("owner",num(int64_t(b.owner)));
         p.set("x",Json::number(x,3));p.set("z",Json::number(z,3));
         if(b.count>1){p.set("count",num(int64_t(b.count)));p.set("spread",Json::number(b.spread,3));}}
@@ -2220,8 +2325,9 @@ bool StudioSession::strokeDabImpl(double x, double z, std::string* error,double 
 bool StudioSession::strokeBegin(double x, double z, std::string* error,double y,bool shift,const std::string& body) {
     if(!brush_.armed||brush_.pickHeight||ws_.project.dir.empty()||stroking_)return false;
     const auto& b=brush_;
-    if((b.kind=="tiles"&&b.tile.empty())||(b.kind=="field"&&b.field.empty())||(b.kind=="objects"&&b.type.empty())||(b.kind=="road"&&b.roadType.empty())){
-        if(error)*error=std::string("choose a ")+(b.kind=="tiles"?"tile terrain":b.kind=="field"?"field":b.kind=="objects"?"type":"road type")+" first";
+    if((b.kind=="tiles"&&b.tile.empty())||(b.kind=="field"&&b.field.empty())||(b.kind=="objects"&&b.type.empty())||(b.kind=="road"&&b.roadType.empty())||
+       (b.kind=="scatter"&&b.scatterTypes.empty()&&!b.scatterErase&&!shift)){
+        if(error)*error=std::string("choose a ")+(b.kind=="tiles"?"tile terrain":b.kind=="field"?"field":b.kind=="objects"||b.kind=="scatter"?"type":"road type")+" first";
         return false;
     }
     syncHistoryLabels();
@@ -3256,6 +3362,12 @@ Json StudioSession::dispatch(const Json& request) {
         return reply;
     }
     const bool switching=method=="studio.openProject"||method=="studio.openMap"||method=="studio.newMap"||method=="studio.hubOpen"||method=="studio.hubCreate";
+    if(method.rfind("studio.collab",0)==0||(collab_.active()&&(switching||method=="studio.undo"||method=="studio.redo"||method=="studio.historyJump"))){
+        Json reply=Json::object();reply.set("id",request["id"]);
+        try{reply.set("result",collabRequest(method,request["params"]));}
+        catch(const std::exception& e){reply.set("error",str(e.what()));}
+        return reply;
+    }
     if(switching){strokeCancel();brush_.fixedTile=-1;brush_.armed=false;brush_.pickHeight=false;brush_.regionBorders=false;agentHistoryUnsafe_=true;agentBatchFenced_=true;}
     if(stroking_){
         // The stroke owns the MapDoc transaction across frames. Only explicit
@@ -3448,6 +3560,7 @@ Json StudioSession::dispatch(const Json& request) {
     const auto before=ws_.map.historyMark();
     const auto beforeEpoch=ws_.map.historyEpoch();
     Json reply=dispatchImpl(request);
+    if(collab_.active()&&!reply.has("error"))collab_.sync(ws_.map,!stroking_,historyLabel(method,request["params"]),aiverse::net::nowMs());
     if(!reply.has("error")&&beforeEpoch==ws_.map.historyEpoch()&&method!="studio.undo"&&method!="studio.redo"&&
        method!="studio.openMap"&&method!="studio.newMap"&&method!="studio.openProject")
         labelNewHistory(before,historyLabel(method,request["params"]));
@@ -4220,6 +4333,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             Json presets=Json::object();
             presets.set("fps",ecfg::writeAsset(platform::enhanced_presets::characterReference()));
             presets.set("rts",ecfg::writeAsset(platform::enhanced_presets::unitsReference()));
+            presets.set("xr",ecfg::writeAsset(platform::enhanced_presets::xrReference()));
             out.set("presets",std::move(presets));
             std::error_code ec;
             const bool exists=std::filesystem::exists(file,ec);
@@ -5426,7 +5540,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if(params.has("scope") && !sameDocumentScope(params["scope"],graphDocumentScope()))
                 throw std::runtime_error("Map changed. Reload the region before painting.");
             auto next=brush_;auto& b=next;
-            static const std::set<std::string> kinds={"sparse","terrain","paint","tiles","region","field","objects","road","river","caverns"};
+            static const std::set<std::string> kinds={"sparse","terrain","paint","tiles","region","field","objects","scatter","road","river","caverns"};
             static const std::set<std::string> ops={"set","raise","lower","smooth","flatten","noise","erode","stamp"};
             static const std::set<std::string> modes={"set","add","max","erase"};
             auto number=[&](const char* k,double lo,double hi){const double v=params[k].toDouble();
@@ -5508,6 +5622,27 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (params.has("spread")) b.spread=number("spread",0,32);
             if (params.has("roadType")) b.roadType=text("roadType");
             if (params.has("width")) b.width=number("width",1,200);
+            if(params.has("scatterTypes")){
+                const auto& list=params["scatterTypes"];
+                if(!list.isArray()||list.size()>32)throw std::runtime_error("scatterTypes: at most 32 object types");
+                b.scatterTypes.clear();
+                for(const auto& t:list.items()){
+                    if(!t.isString()||t.str().empty()||t.str().size()>128)throw std::runtime_error("scatterTypes: type names");
+                    if(ws_.project.rules.findType(t.str())<0)throw std::runtime_error("Unknown type '"+t.str()+"'");
+                    b.scatterTypes.push_back(t.str());
+                }
+            }
+            if(params.has("density"))b.density=number("density",0,400);
+            if(params.has("spacing"))b.spacing=number("spacing",0,100);
+            if(params.has("maxSlope"))b.maxSlope=number("maxSlope",0,90);
+            if(params.has("minHeight"))b.minHeight=number("minHeight",-100000,100000);
+            if(params.has("maxHeight"))b.maxHeight=number("maxHeight",-100000,100000);
+            if(params.has("scaleMin"))b.scaleMin=number("scaleMin",.01,100);
+            if(params.has("scaleMax"))b.scaleMax=number("scaleMax",.01,100);
+            if(params.has("randomYaw")){if(params["randomYaw"].type()!=Json::Type::Bool)throw std::runtime_error("randomYaw is a flag");b.randomYaw=params.getBool("randomYaw");}
+            if(params.has("scatterErase")){if(params["scatterErase"].type()!=Json::Type::Bool)throw std::runtime_error("scatterErase is a flag");b.scatterErase=params.getBool("scatterErase");}
+            if(b.armed&&b.kind=="scatter"&&(ws_.map.data.worldSpace||ws_.map.data.planet()))
+                throw std::runtime_error("The vegetation & objects brush requires a flat map");
             if(params.has("caveMode")){const auto mode=params.getStr("caveMode");if(mode!="carve"&&mode!="fill"&&mode!="shaft")throw std::runtime_error("Unknown cave brush mode");b.caveMode=mode;}
             if(params.has("caveY"))b.caveY=number("caveY",-10000000,10000000);
             if(params.has("caveSurface"))b.caveSurface=params.getBool("caveSurface");
