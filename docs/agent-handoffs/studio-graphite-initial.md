@@ -194,3 +194,13 @@ Branch `codex/graphite-main-1213` at `0638cb0eb15b57329ca889186682e48053a8a724`.
 The native and browser tests passed. Strict validation of the panel input record found a missing consumer ID in studio_panels. AssetsPanel.tsx invokes studio.panelInput with panel assets and viewport folders. Add that consumer and repeat the two readiness checks and the audit against main.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Combined gate diagnostics
+
+Branch `codex/graphite-main-1213` at `48cc3110d24ae6d5b1e47a97d2640112264521ca`.
+
+Both feature manifests validate individually with verified Git evidence. The two --ready runs and audit_compliance.py --base origin/main report 159 pre-existing roadmap errors vs 160 at 2730b18d7faebebbece26c34e060b29d124e657a. No new errors. Studio panel input is now covered. Site output includes the entry and both matching captures in English and Russian.
+
+The first Mac quick run failed at aiverse_remote_tests (the 2 GiB partial download timed out) and skill_audit (the scanner misses the literal range-for registration for modeling_undo in apps/editor/core/ModelingOps.cpp). Neither path changed with the workspace. Next cover direct range-for registrations with positive and negative parser tests and rerun the full suite with sparse file support in temporary storage.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.

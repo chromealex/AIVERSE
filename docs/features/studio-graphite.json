@@ -70,6 +70,8 @@
     "docs/agents/feature-policy.json",
     "skills/editor/studio-ui/SKILL.md",
     "skills/ui/aiverse-input/SKILL.md",
+    "tests/skills/audit_test.py",
+    "tools/skills/audit.py",
     "tools/studio/graphite_mcp.py",
     "tools/studio/test_reference_pin_zoom.py",
     "tools/studio/test_scene_tools.py"
@@ -121,7 +123,9 @@
       "evidence": [
         "skills/ui/aiverse-input/SKILL.md",
         "skills/editor/studio-ui/SKILL.md",
-        "docs/handoff/studio-html5/graphite-workspace.md"
+        "docs/handoff/studio-html5/graphite-workspace.md",
+        "tools/skills/audit.py",
+        "tests/skills/audit_test.py"
       ]
     },
     "mcp": {
