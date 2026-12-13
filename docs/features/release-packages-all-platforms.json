@@ -24,7 +24,8 @@
     "docs/agents/feature-policy.json",
     "docs/features/release-packages-all-platforms.json",
     "docs/agent-handoffs/release-packages-all-platforms-stage1.md",
-    "platform/web/smoke.mjs"
+    "platform/web/smoke.mjs",
+    "docs/agent-handoffs/release-packages-all-platforms-stage2.md"
   ],
   "traits": {
     "editable": false,
@@ -92,9 +93,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Workflow not yet run end to end: needs the Release workflow enabled (it was disabled by hand after v3.0.0) and a dispatch run; Mac universal build pending on the own runner.",
-      "evidence": []
+      "status": "pass",
+      "note": "Release dry runs (workflow_dispatch, publish=false): run 49035413313 (Windows MSVC, macOS universal on the own Mac, Linux, Android, web) and run 49056894320 (Linux, macOS universal, Android APK+AAB, iOS Simulator app, web). Windows in run 49056894320 failed in main code (ModelingOps.cpp, MSVC), not in the workflow.",
+      "evidence": [
+        "docs/agent-handoffs/release-packages-all-platforms-stage2.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -115,17 +118,18 @@
     },
     "tests": {
       "status": "pass",
-      "note": "python3 tools/release/test_release.py (CTest release_tools without the aiversemcp argument): index.json, Mach-O slice check (universal/arm64/x86_64-only refused, Java class not Mach-O), tag/version match, release notes from releases.json, local path scan. aiversebuild --portable-paths checked with a cmake shim at 66b55e79 (flag ON, default OFF, env ON).",
+      "note": "python3 tools/release/test_release.py (CTest release_tools without the aiversemcp argument): index.json, Mach-O slice check (universal/arm64/x86_64-only refused, Java class not Mach-O), tag/version match, release notes from releases.json, local path scan. aiversebuild --portable-paths checked with a cmake shim at 66b55e79 (flag ON, default OFF, env ON). Re-run at 12acb96e: exit 0.",
       "evidence": [
         "tools/release/test_release.py",
-        "docs/evidence/release-packages-test-release-66b55e79.json"
+        "docs/evidence/release-packages-test-release-12acb96e.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff with SHA and evidence.",
       "evidence": [
-        "docs/agent-handoffs/release-packages-all-platforms-stage1.md"
+        "docs/agent-handoffs/release-packages-all-platforms-stage1.md",
+        "docs/agent-handoffs/release-packages-all-platforms-stage2.md"
       ]
     },
     "documentation": {
@@ -149,6 +153,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/release-packages-test-release-66b55e79.json"
+    "docs/evidence/release-packages-test-release-12acb96e.json"
   ]
 }
