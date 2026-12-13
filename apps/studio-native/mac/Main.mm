@@ -10,6 +10,7 @@
 #import "StudioPreviewPackageWindow.h"
 #include "apps/studio-native/StudioHost.h"
 #include "apps/studio-native/StudioFramePolicy.h"
+#import "StudioWindowPresence.h"
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/editor/core/BuildTool.h"
@@ -893,7 +894,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
                 core_->setPendingProject(dir);
                 hasFinderProject_=YES;
             } else if (mainWebReady_ && core_->session().workspace().project.dir==dir) {
-                [window_ makeKeyAndOrderFront:nil];
+                studioPresentWindow(window_);
             } else {
                 platform_->openProjectStudio(NSBundle.mainBundle.executablePath.fileSystemRepresentation,dir);
             }
@@ -986,8 +987,14 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     [window_.contentView addSubview:chrome positioned:NSWindowAbove relativeTo:nil];
     window_.acceptsMouseMovedEvents=YES;
     [self installEditMenu];
-    [window_ makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
+    if (studioTakesFocus()) {
+        [window_ makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    } else {
+        // --no-focus / AIVERSE_NO_FOCUS (agent runs, MCP launch): on screen, the person keeps keyboard focus
+        [window_ orderFrontRegardless];
+        if (NSApp.isActive) [NSApp deactivate];
+    }
     if (devURL_) [web_ loadRequest:[NSURLRequest requestWithURL:devURL_]];
     else {
         NSString* entry=[dist_ stringByAppendingPathComponent:@"index.html"];
@@ -1110,7 +1117,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     }
     NSString* nsKey=ns(key);
     if (NSWindow* existing=floatWindows_[nsKey]) {
-        [existing makeKeyAndOrderFront:nil];
+        studioPresentWindow(existing);
         result.set("opened",Json::fromBool(true));return result;
     }
     if (panels.empty()) throw std::runtime_error("A floating window needs a panel");
@@ -1146,7 +1153,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     NSURL* url=devURL_ ? [NSURL URLWithString:query relativeToURL:devURL_]
                        : [NSURL URLWithString:[@"aiverse-studio://shell/index.html" stringByAppendingString:query]];
     [web loadRequest:[NSURLRequest requestWithURL:url]];
-    [window makeKeyAndOrderFront:nil];
+    studioPresentWindow(window);
     result.set("opened",Json::fromBool(true));
     return result;
 }
@@ -1514,7 +1521,9 @@ int aiverseMain(int argc,char** argv) {
                 if(!listenPort){std::fprintf(stderr,"Invalid --listen port\n");return 2;}
             }
             else if(arg=="--project"&&i+1<argc)project=argv[++i];
-            else { std::fprintf(stderr,"Usage: AiverseStudioHTML5 [--dev] [--html-composite] [--listen PORT] [--project /path/to/project]\n"); return 2; }
+            else if(const auto p=aiverse::platform::windowPresenceArgument(argv[i]);p!=aiverse::platform::WindowPresence::Foreground)
+                setenv(aiverse::platform::windowPresenceEnvName(p),"1",1);   // Studio and every game it starts
+            else { std::fprintf(stderr,"Usage: AiverseStudioHTML5 [--dev] [--html-composite] [--listen PORT] [--project /path/to/project] [--no-focus|--background]\n"); return 2; }
         }
         // Without --project, reopen the last project chosen in the Open panel.
         if(project.empty()) {
@@ -1525,6 +1534,7 @@ int aiverseMain(int argc,char** argv) {
             [NSApplication sharedApplication];
             const auto association = aiverse::editor::ensureFileAssociation(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
             if (!association.empty()) std::fprintf(stderr, "%s\n", association.c_str());
+            // Regular even without focus: Studio keeps its Dock icon and menu bar; it just never activates itself
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
             StudioShell* shell=[[StudioShell alloc] initWithProject:project dev:dev composite:composite listenPort:listenPort];
             [NSApp setDelegate:shell];
