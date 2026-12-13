@@ -205,3 +205,53 @@ Add a UI constructor workflow that asks for a style and prepares ten numbered op
 Extend the shared UI engine with runtime RCSS patch rendering. Share the
 tiling policy with the baker and test the actual geometry under resize.
 Keep existing ninepatch sheets working.
+
+## Stage 4 implementation and checks • 2026-12-13
+
+Commit `bb57dd4d2015be7412d0bb1fed27de2e99cc307b` on
+`feature/aiv20261213_ui_sprites` after sync at `050cb71e70191dffa6b615c7f3071dd91abc4e6d`.
+The feature manifest enumerates the paths. The original checkout's existing
+devlog conflict is untouched.
+
+- `engine/ui/UiPatch.h`, `UiPatch.cpp`, `UiLayer.cpp` and root CMake add a
+  registered RCSS decorator. Both layout and axis policy are shared with the
+  baker. Fixed corner and optional ornament spans, a separate fill sample,
+  stretch, repeat, round, mirror and a hidden center use one cached mesh.
+  Existing ninepatch and the vendored library are unchanged.
+- `tools/art2d/UiControls.{h,cpp}`, `UiSprites.{h,cpp}` and `ui_sprites_main.cpp`
+  bake hand-painted or procedural parts, Modern and Flat, optional material
+  colors, transparent frames, individual controls and 16 × 4 button states.
+  Dynamic frame/button packs include patch.png. The PNG preview is independent.
+- `apps/editor/core/UiOps.cpp`, Studio's `panels/UiSprites.tsx` and CSS and
+  `examples/ui-sprites/generator.{html,cpp}` expose control options.
+  The standalone Emscripten build includes ZIP creation. See
+  `docs/handoff/studio-html5/ui-sprites-2026-12-13.md` for screenshots and limits.
+- `skills/ui/aiverse-ui-constructor/`, the screen skill, skill catalog and
+  `docs/ui-scripting.md` cover ten-choice exploration, selection, exports and RCSS.
+  Registered in the project and installed locally. Verified matching skill
+  and script. Generated ten Modern and ten Flat palettes with review seed 42.
+
+### Evidence
+
+- Built `aiverse_ui`, `aiverse_ui_sprites`, `aiverse_ui_sprite_tests`, `aiversemcp`,
+  `aiverse_studio_session_tests` and `aiverse_studio` on Mac. Final CTest
+  `^(ui_sprites(_mcp)?|ui_constructor_review)$` passed 3/3 in 53.34 s.
+  See `docs/evidence/ui-sprites-controls-mac-1213.json` and its log for the
+  clean rerun. `tests/ui_sprites.cpp` captures the submitted RmlUi geometry at
+  widths 713, 945 and 21 and checks UVs, covered area, 2× and cache reuse.
+  `tests/ui_controls.inc` checks sizes through 4096 px, tints, parts and states.
+  `tests/editor/ui_sprites_mcp.py` checks exported PNGs, modes and rejection.
+  `tests/ui_constructor.py` verifies ten distinct choices and no overwrite.
+- Catalog check passed (331 skills), both scoped strict audits returned zero
+  warnings and errors. The first combined audit used invalid CLI syntax and
+  was rerun separately. Registry audit found both operations.
+- Initial preview inspection exposed a hard tint boundary on painted buttons.
+  Replaced it with a blended material mask and used a quieter interior on frames.
+  Rebuilt and inspected the results. Native CLI produced 42 sample packs with
+  650 files. Verified archive CRCs and scanned exports and changes for local paths.
+
+### Next
+
+Check the native WKWebView and real GPU device output, measure host memory and
+latency, test non-Mac targets, sync the newer main and run merged-tree Mac quick
+before integration. CI, site publication and main squash NOT RUN.

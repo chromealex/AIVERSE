@@ -51,3 +51,26 @@ uses seed N for variant N. Its mobile view shows all 50 resource icons.
 
 ![Gallery in Chrome](ui-sprites-gallery.png)
 ![Mobile viewport at 375 px](ui-sprites-mobile.png)
+
+## Modular controls and runtime patches • 2026-12-13
+
+Implementation `bb57dd4d2015be7412d0bb1fed27de2e99cc307b`.
+
+Branding → UI sprites → Output offers an atlas, individual control or button set.
+For Frame and Button, adjust the two pairs of edges and center separately.
+The screen below uses the real React panel with a native CLI fixture for a
+520 × 300 Modern frame. TypeScript and Vite passed with a chunk-size warning.
+The native StudioSession dispatch test verified the Modern set of 64 states.
+This capture does not exercise a native window.
+
+![Frame options at 780 px](ui-sprites-studio-controls.png)
+
+The standalone constructor uses the compiled C++ baker. Chrome Playwright
+checked the initial load and reload, a resize to 685 px, independent modes,
+individual parts and two ZIP downloads. Verified CRCs and file counts for
+the 21-file frame and 67-file Modern set. The comparison below displays
+native CLI output at the same size for each edge mapping.
+
+![Offline generator](ui-sprites-constructor.png)
+![Button states in a 375 px viewport](ui-sprites-buttons-mobile.png)
+![Component styles and fill modes](ui-sprites-controls.png)
