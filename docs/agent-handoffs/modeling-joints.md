@@ -1,6 +1,6 @@
 # Modeling: moving parts and joints (4.1.0, roadmap studio/modeling-joints)
 
-Branch `claude/project-thread-uwgpyk`. Stage 1 commit `f090bb74` (code, docs, frames), evidence commit `34d52801`.
+Branch `claude/project-thread-uwgpyk`. Stage 1 commit `f090bb74` (code, docs, frames), evidence commit `34d52801`, merged with main and retested at `c19fbbc8` (32/32, `docs/evidence/modeling-joints-s1-merged-c19fbbc8.json`).
 
 ## What
 - `libraries/include/aiverselib/modeling/Joints.h`, `libraries/modeling/Joints.cpp`: node key `joint {type hinge|slider|ball|fixed,

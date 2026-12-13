@@ -18,6 +18,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/modeling-joints-s1-f090bb74.json",
     "docs/evidence/modeling-joints-s1-f090bb74.log.txt",
+    "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json",
+    "docs/evidence/modeling-joints-s1-merged-c19fbbc8.log.txt",
     "docs/evidence/modeling-joints-s1-web-34d52801.json",
     "docs/evidence/modeling-joints-s1-web-34d52801.log.txt",
     "docs/features/modeling-joints.json",
@@ -160,10 +162,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux ctest 32/32 PASS at f090bb74: modeling_joints 63 checks (incl. Box3D World: lid falls shut onto its limit, drawer settles at spring target), modeling_authoring MCP, physics_runtime (world-axis hinge to limit, tilted slider, motor speed, weld, values after restore), physics_scene, modeling examples, compute_twin_catalog, numeric_mode, compute_gpu_vulkan/gles (joint sweep distance error 1.2e-7, flags equal); Studio web typecheck.",
+      "note": "Linux ctest 32/32 PASS at f090bb74: modeling_joints 63 checks (incl. Box3D World: lid falls shut onto its limit, drawer settles at spring target), modeling_authoring MCP, physics_runtime (world-axis hinge to limit, tilted slider, motor speed, weld, values after restore), physics_scene, modeling examples, compute_twin_catalog, numeric_mode, compute_gpu_vulkan/gles (joint sweep distance error 1.2e-7, flags equal); Studio web typecheck. Repeated on the tree merged with main (c19fbbc8): 32/32 PASS.",
       "evidence": [
         "docs/evidence/modeling-joints-s1-f090bb74.json",
-        "docs/evidence/modeling-joints-s1-web-34d52801.json"
+        "docs/evidence/modeling-joints-s1-web-34d52801.json",
+        "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "handoff": {
@@ -213,6 +216,7 @@
   },
   "test_reports": [
     "docs/evidence/modeling-joints-s1-f090bb74.json",
-    "docs/evidence/modeling-joints-s1-web-34d52801.json"
+    "docs/evidence/modeling-joints-s1-web-34d52801.json",
+    "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
   ]
 }
