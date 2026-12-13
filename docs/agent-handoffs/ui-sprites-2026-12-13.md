@@ -427,3 +427,37 @@ the profiler and policy consumers before repeating the entire gate.
 - Next rebuild and run the entire Mac quick suite on the exact combined
   tree, record counts and SHA in the squash, then verify Site and the
   live demo. Same roadmap and catalog review as above.
+
+## Main and Pages verification • 2026-12-13
+
+Post-publication record on the source branch only. The tested tip of
+`feature/aiv20261213_ui_sprites` was
+`5f337eb67bd90768f85df63af99e366f28a70495`. Main squash
+[6ec0c503b1](https://github.com/chromealex/AIVERSE/commit/6ec0c503b12414d1cece3d28aa43ce1a75efd783)
+has the identical Git tree. No further code changes.
+
+- Final Mac `./run-tests.sh --quick` including build, 933 tests in
+  746.25 seconds, 927 passed, 0 failed, 6 skipped (same six as above).
+  Direct UI validation including Git evidence passed. Global roadmap
+  diagnostics matched all 165 from the base. The strict audit also flags
+  the compute catalog row described above. Owner-approved exception
+  recorded in the squash. No validation policy change.
+- `python3 tools/site/build.py check` passed on clean main (240 entries).
+  [Site](https://github.com/chromealex/AIVERSE/actions/runs/49107539115)
+  first lacked the new demo assets. Published via the official script with
+  `--demo-root` from clean main. First Pages deployment
+  [succeeded](https://github.com/chromealex/AIVERSE/actions/runs/49107779098).
+  Site attempt 2 then passed without local inputs. Final [Pages deployment](https://github.com/chromealex/AIVERSE/actions/runs/49107959526)
+  succeeded at `e8e23ad60c7180109354e5cd80b941907ce85248`.
+- Verified live RU and EN UI pages, guides and RU devlog links. Matched
+  the demo and third-party notice digests against the manifest. Chromium
+  loaded the [live constructor](https://chromealex.github.io/AIVERSE/demos/ui-sprites/)
+  cold and on reload. Verified CRCs for 21 files from a 17-part frame
+  ZIP with round, repeat and mirror. Browser test uses the loaded sheet
+  in component mode. The atlas-only preview selector had timed out.
+- General [CI](https://github.com/chromealex/AIVERSE/actions/runs/49107539083)
+  still running at verification. [Pose performance](https://github.com/chromealex/AIVERSE/actions/runs/49107539180)
+  failed during CMake configuration before measuring anything. Same cache
+  source directory mismatch on [previous main](https://github.com/chromealex/AIVERSE/actions/runs/49105334847).
+  Next action for the CI runner owner is to reconfigure its build cache.
+  No runner settings or unrelated workflows modified.
