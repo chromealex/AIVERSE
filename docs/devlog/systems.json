@@ -6026,8 +6026,8 @@
           "status": "in-progress",
           "title": "Рабочее пространство Studio и браузер ресурсов",
           "titleEn": "Studio workspace and asset browser",
-          "text": "Выдвижная панель ресурсов, выбор нескольких папок, миниатюры с подписями, сворачивание при выборе в сцене, компактная иерархия, положение, поворот и масштаб в инспекторе, подсказки в заголовках и больше места для графов.",
-          "textEn": "A dockable asset drawer, multi-folder selection, captioned thumbnails, dismissal on scene selection, compact Hierarchy, responsive position, rotation and scale fields, header tooltips and larger graph canvases.",
+          "text": "Выдвижная панель ресурсов, выбор нескольких папок, миниатюры с подписями, сворачивание при выборе в сцене, компактная иерархия, положение, поворот и масштаб в инспекторе, общие поля векторов, предпросмотр переноса панелей и закрытие окон на Mac и больше места для графов.",
+          "textEn": "A dockable asset drawer, multi-folder selection, captioned thumbnails, dismissal on scene selection, compact Hierarchy, responsive position, rotation and scale fields, shared vector fields, panel placement previews and Mac window cleanup and larger graph canvases.",
           "date": "2026-12-13"
         },
         {

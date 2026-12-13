@@ -108,6 +108,9 @@ export default function App() {
   const [workspace, setWorkspace] = useState<StudioWorkspace>(readActiveWorkspace);
   const [dock, setDock] = useState(() => FLOAT ? readFloatTree(FLOAT.key, FLOAT.panels) : readWorkspaceDock(readActiveWorkspace()));
   const shelf=useBottomShelf(dock,workspace);
+  // A move can only be reverted while its result is still the current layout.
+  // Never apply it to another workspace, or after a close, resize or float.
+  const [dockUndo,setDockUndo]=useState<{previous:typeof dock;next:typeof dock}|null>(null);
   const [assetHost,setAssetHost]=useState<HTMLDivElement|null>(null);
   const [floating, setFloating] = useState<FloatingWindow[]>(() => FLOAT ? [] : readFloating());
   const [palette, setPalette] = useState<string | null>(null); // null = closed, else initial query
@@ -808,14 +811,18 @@ export default function App() {
     <AssetShelf.Provider value={shelf.bottom?{mode:shelf.mode,setMode:shelf.setMode,
       inspector:shelf.enabled&&shelf.mode!=='closed'?assetHost:null,entityId:snapshot?.selectedId??null}:null}>
     <NestedDockWorkspace tree={dock} setTree={setDock} renderPanel={renderPanel}
-      onFloat={connected ? floatOut : undefined} onAdopt={adopt}/>
+      onFloat={connected ? floatOut : undefined} onAdopt={adopt}
+      onMoved={(previous,next)=>setDockUndo({previous,next})}/>
     </AssetShelf.Provider>
     {FLOAT ? <ProjectLoadingDialog state={loading} onClose={clearLoading}/> : <ProjectSplash state={loading} onClose={clearLoading} onHub={() => setHubOpen(true)}/>}
     {dockHover && <div className="dock-drop-hint" data-native-overlay role="status">Release to dock the window's tabs here</div>}
     {tourOpen && !FLOAT && <WelcomeTour onClose={() => setTourOpen(false)}/>}
     {hubOpen && !FLOAT && <StudioDialog className="hub-modal" label="Project hub" onDismiss={() => setHubOpen(false)}>
       <ProjectHub onOpened={(next, openAgent, warning) => { setHubOpen(false); setInspectorPin(null); setSnapshot(next); if (openAgent) showPanel('agent'); if (warning) setError(warning); }} openOther={() => { setHubOpen(false); void openProject(); }}/></StudioDialog>}
-    <StudioStatusBar onMaps={showMaps} mapsLabel={tr(locale,'Maps')} snapshot={snapshot} connected={connected} game={game} action={sceneAction || sceneLoadingText(loading)}
+    <StudioStatusBar undoMove={dockUndo?.next===dock?()=>{
+      setDock(current=>current===dockUndo.next?dockUndo.previous:current);
+      setDockUndo(null);
+    }:undefined} onMaps={showMaps} mapsLabel={tr(locale,'Maps')} snapshot={snapshot} connected={connected} game={game} action={sceneAction || sceneLoadingText(loading)}
       onOpenConsole={() => { showPanel('console');
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('studio:console-filter', { detail: 'error' })), 0); }}
       onOpenBuild={() => showPanel('build')}/>

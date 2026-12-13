@@ -120,3 +120,38 @@ test('native rejection and explicit cancel release DOM capture without recursive
     if(savedWindow===undefined)delete globalThis.window;else globalThis.window=savedWindow;
   }
 });
+
+test('widget capture forwards window coordinates once and cancels pending gestures on loss',async()=>{
+  const saved=globalThis.window;
+  globalThis.window=new EventTarget();
+  try{
+    const panel=new TestPanel(),requests=[];
+    const input=createPanelInput(async(_method,args)=>{requests.push(args);return {events:[]}},{
+      panel:'workspace',viewport:'dock-tabs',gestureOnly:true,onEvents:()=>{}
+    });
+    const mouse=(type,pointerId,buttons=1)=>Object.assign(new Event(type),{clientX:40,clientY:100,pointerId,buttons});
+    input.captureWidget(panel,Object.assign(mouse('pointerdown',1,0),{button:0}));
+    window.dispatchEvent(mouse('pointermove',2));
+    window.dispatchEvent(mouse('pointermove',1,0));
+    window.dispatchEvent(Object.assign(new Event('keydown'),{code:'Escape'}));
+    window.dispatchEvent(mouse('pointerup',1,0));await tick();
+    const samples=requests.flatMap(r=>r.samples);
+    assert.deepEqual(samples.map(s=>s.cancel?'reset':s.buttons),['reset',1,1,1,0]);
+    assert.deepEqual(samples[3].keys,['Escape']);
+    assert.equal(samples[2].x,40);assert.equal(samples[2].y,100);
+    assert.deepEqual(panel.released,[1]);
+    input.captureWidget(panel,mouse('pointerdown',2));
+    window.dispatchEvent(Object.assign(mouse('pointerup',2,0),{clientX:240}));await tick();
+    assert.deepEqual(requests.at(-1).samples.slice(-2).map(s=>[s.buttons,s.x]),[[1,240],[0,240]]);
+    input.captureWidget(panel,mouse('pointerdown',3));
+    window.dispatchEvent(new Event('blur'));await tick();
+    assert.deepEqual(requests.at(-1).samples,[{cancel:true}]);
+    assert.equal(panel.captured,null);
+    input.captureWidget(panel,mouse('pointerdown',4));
+    panel.pointer('lostpointercapture',4,0);await tick();
+    assert.deepEqual(requests.at(-1).samples,[{cancel:true}]);
+    const n=requests.length;
+    window.dispatchEvent(mouse('pointerup',4,0));await tick();
+    assert.equal(requests.length,n);
+  }finally{globalThis.window=saved}
+});

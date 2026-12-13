@@ -27,6 +27,9 @@ Read in order:
 - Shared CSS components: `apps/studio-web/src/ui/studio-ui.css` (`.au-*` classes).
 - Shared React component exports: `apps/studio-web/src/ui/index.ts` and `StudioUI.tsx`.
 - Compatibility styling for current toolbar/dock/Inspector/old windows: `src/ui/editor-shell.css`.
+- Use `propertyRows` and `PropertyVector` for component fields. Supply vector metadata for arbitrary
+  keys. Preserve field identity, editability and bounds. Dock previews use `dockPlacement.ts` with
+  the same nested tree operations as release. Keep normal tab strips above any edge hit area.
 - Panel registry and docking: `src/panels/StudioPanelRenderer.tsx` and `src/nestedDock.ts`.
 - Typed native operations: `src/bridge.ts`, `src/types.ts`, and `apps/studio-native/StudioSession.cpp`.
 - New panel generator: `tools/studio/new_panel.py`; outputs registered TSX+CSS using Studio UI.

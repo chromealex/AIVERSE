@@ -70,6 +70,9 @@
 .insp .insp-vector .property-row--axis:has([aria-invalid=true]){border-color:var(--au-danger)}
 .insp .property-row--axis .property-error{grid-column:1/-1;color:var(--au-danger);padding:var(--au-space-1)}
 .insp-vector:has(.property-error){grid-template-columns:minmax(0,1fr)}
+@container studio-page (max-width: 380px){
+  .insp .insp-row--vector:has(.property-row--axis:nth-child(4)){grid-template-columns:minmax(0,1fr)}
+}
 @container studio-page (max-width: 292px){
   .insp .insp-row--vector:has(.property-row--axis:nth-child(3)){
     grid-template-columns:minmax(0,1fr);row-gap:var(--au-space-1);padding-bottom:var(--au-space-1)

@@ -6,8 +6,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, ChevronDown, ChevronRight, Lightbulb, Lock, LockOpen, MoreVertical, Move3d, Puzzle, Search, Shield, User
 } from 'lucide-react';
-import type { StudioComponentCatalogItem, StudioInspectorComponent, StudioProperty } from '../types';
+import type { StudioComponentCatalogItem, StudioInspectorComponent } from '../types';
 import { invoke, onNativeEvent } from '../bridge';
+import PropertyVector from '../components/PropertyVector';
+import {propertyRows} from '../propertyLogic';
 import PropertyField from '../components/PropertyField';
 import GranularGridEditor from '../components/GranularGridEditor';
 import {useLocale,tr} from '../locale';
@@ -33,32 +35,12 @@ const readCollapsed = (): Record<string, boolean> => {
   catch { return {}; }
 };
 
-/** Unity-like Transform rows: Position, Rotation and Scale, each X Y Z. */
-const VECTOR_ROWS: Array<{ label: string; keys: Record<string, string> }> = [
-  { label: 'Position', keys: { x: 'X', y: 'Y', height: 'Y', z: 'Z' } },
-  { label: 'Rotation', keys: { rotationX: 'X', rotationY: 'Y', rotationZ: 'Z', yaw: 'Y', facing: 'Y' } },
-  { label: 'Scale', keys: { scaleX: 'X', scaleY: 'Y', scaleZ: 'Z', scale: 'XYZ' } },
-];
-function splitVectors(properties: StudioProperty[]) {
-  const used = new Set<StudioProperty>();
-  const rows = VECTOR_ROWS.map(row => {
-    const fields = properties.filter(p => p.type === 'number' && p.key in row.keys);
-    fields.forEach(field => used.add(field));
-    return { label: row.label, fields: fields.map(field => ({ field, axis: row.keys[field.key] })) };
-  }).filter(row => row.fields.length > 0);
-  // Only treat as vectors when this looks like a transform (has a position).
-  if (!rows.some(row => row.label === 'Position' && row.fields.length >= 2)) return { rows: [], rest: properties };
-  return { rows, rest: properties.filter(p => !used.has(p)) };
-}
-
 function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChange, onMenu, onCreateMaterial }: {
   component: StudioInspectorComponent; entityId: string; busy: boolean; collapsed: boolean;
   onToggle: () => void; onChange: (key: string, value: FieldValue) => void;
   onMenu: (x: number, y: number) => void; onCreateMaterial: (name: string) => void;
 }) {
   const Icon = ICONS[component.id] ?? Puzzle;
-  const { rows, rest } = component.id === 'SurfacePlacement'
-    ? { rows: [], rest: component.properties } : splitVectors(component.properties);
   const menuButton = useRef<HTMLButtonElement | null>(null);
   return <section className={'insp-comp' + (collapsed ? ' is-collapsed' : '')} aria-label={component.title}
     onContextMenu={event => { if ((event.target as HTMLElement).closest('.insp-comp__headrow')) { event.preventDefault(); onMenu(event.clientX, event.clientY); } }}>
@@ -84,18 +66,11 @@ function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChang
       {component.id === 'GranularField' && <GranularGridEditor
         properties={component.properties} disabled={busy}
         onCommit={serialized => onChange('grid', serialized)}/>}
-      {rows.map(row => <div key={row.label} className="insp-row insp-row--vector"
-        title={row.fields.map(({field}) => field.description).filter(Boolean).join('\n') || undefined}>
-        <span className="insp-row__label">{row.label}</span>
-        <div className="insp-vector" role="group" aria-label={row.label}>
-          {row.fields.map(({field, axis}) => <PropertyField key={entityId + component.id + field.key} variant="axis"
-            className={'insp-axis--' + axis}
-            property={{ ...field, label: axis, description: undefined }}
-            disabled={busy || field.editable === false} onChange={value => onChange(field.key, value)}/>)}
-        </div>
-      </div>)}
-      {rest.filter(property => component.id !== 'GranularField' ||
-        !['width','height','mass','solid'].includes(property.key)).map(property => {
+      {propertyRows(component.properties.filter(property => component.id !== 'GranularField' ||
+        !['width','height','mass','solid'].includes(property.key))).map(row => {
+        if(row.kind==='vector')return <PropertyVector key={entityId+component.id+row.label}
+          row={row} disabled={busy} onChange={onChange}/>;
+        const property=row.field;
         const missing = missingOption(property);
         const shown = missing ? { ...property, options: [...(property.options ?? []), { label: String(property.value) + ' (missing)', value: String(property.value) }] } : property;
         return <div key={entityId + component.id + property.key} className={missing ? 'insp-field is-missing' : 'insp-field'}>

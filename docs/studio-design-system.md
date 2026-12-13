@@ -12,10 +12,20 @@ the space reclaimed by compact tabs, wrapping tool groups and the collapsible do
 
 * Window lists common tools first and groups registered windows by task. Maps opens the Project map
   catalog. The status bar provides the same shortcut. Frame Capture remains a separate diagnostics tool.
+* Drag a tab to the insertion line in another tab strip or to reorder the same strip. Holding at the
+  end of an overflowing strip scrolls it. The center joins a group. A side previews a split within
+  that group. The four short outer handles dock against the entire workspace. The accent fill shows
+  the resulting area after removal of an empty source stack. Release outside a target to cancel,
+  or drag clear of the desktop window to float. The tab menu also offers named destinations.
+  Undo panel move in the status bar restores the previous layout until the next layout change.
 * In Hierarchy, the list-tree icon next to the search field selects scene order, grouping by type,
   owner then type, or a grouping defined by the project. Its tooltip names the current mode.
 * In Inspector, each transform axis has an integrated drag handle and a right-aligned numeric value.
   Narrow panels place the property name above the axes. Hover a number for its full draft value.
+  Every component uses the same property grouping. A numeric pair or set with distinct axes, such as
+  Size X/Y/Z or Minimum X/Z, keeps its keys, constraints and mixed values. Explicit descriptor metadata
+  `vector: {label: 'Offset', axis: 'X'}` also works with unrelated storage keys. Use `vector: false`
+  for a standalone field. A duplicate axis or single number keeps its full label.
   In the browser preview, Enabled belongs to the entity header. Transform contains Position,
   Rotation in degrees and Scale. Only display an object toggle when the inspector explicitly exposes
   entity enablement. Component-specific switches retain their own scope. Hover the component

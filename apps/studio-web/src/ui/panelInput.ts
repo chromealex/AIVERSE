@@ -41,6 +41,57 @@ export class PanelInput {
   private invoke:PanelInputInvoke;
   private options:PanelInputOptions;
   constructor(invoke:PanelInputInvoke,options:PanelInputOptions){this.invoke=invoke;this.options=options;}
+  /** Capture one widget gesture in window coordinates without taking over
+   * the widget's normal keyboard, wheel or context menu behavior while idle. */
+  captureWidget(element:HTMLElement,press:PointerEvent){
+    this.cancel();
+    const id=press.pointerId;
+    const controller=new AbortController();
+    const options={capture:true,signal:controller.signal};
+    const release=()=>{
+      controller.abort();
+      if(element.hasPointerCapture(id))element.releasePointerCapture(id);
+    };
+    this.releaseCapture=release;
+    this.pointerId=id;
+    let x=press.clientX,y=press.clientY;
+    const pointer=(e:PointerEvent)=>{
+      if(e.pointerId!==id)return;
+      // Some WKWebView mouse events report buttons=0 even on pointerdown.
+      // Reconstruct the DOM mask until the matching up or capture loss.
+      if(e.type==='pointerdown')this.buttons=(e.buttons&7)||([1,4,2][e.button]??0);
+      else if(e.type==='pointerup'){
+        // A coalesced final motion may arrive only on release. InputFlow needs
+        // the final held position before it resolves select versus dragEnd.
+        if(x!==e.clientX||y!==e.clientY)
+          this.push({cancel:false,buttons:this.buttons,x:e.clientX,y:e.clientY,keys:[...this.held]});
+        this.buttons=0;
+      }else this.buttons=(e.buttons&7)||this.buttons;
+      x=e.clientX;y=e.clientY;
+      if(e.type==='pointerup'){
+        this.pointerId=null;
+        this.releaseCapture=null;
+        release();
+      }
+      this.push({cancel:false,buttons:this.buttons,x:e.clientX,y:e.clientY,keys:[...this.held]});
+    };
+    const key=(e:KeyboardEvent)=>{
+      if(e.repeat)return;
+      if(e.type==='keydown')this.held.add(e.code);else this.held.delete(e.code);
+      if(this.held.size>32){this.cancel();return}
+      this.push({cancel:false,buttons:this.buttons,keys:[...this.held]});
+    };
+    const lost=(e:PointerEvent)=>{if(e.pointerId===this.pointerId)this.cancel()};
+    window.addEventListener('pointermove',pointer,options);
+    window.addEventListener('pointerup',pointer,options);
+    window.addEventListener('pointercancel',lost,options);
+    window.addEventListener('blur',()=>this.cancel(),options);
+    window.addEventListener('keydown',key,options);
+    window.addEventListener('keyup',key,options);
+    element.addEventListener('lostpointercapture',lost,options);
+    try{element.setPointerCapture(id)}catch{/* Window events still cover the page. */}
+    pointer(press);
+  }
   // Install capture listeners on one element; returns the detach function.
   attach(element:HTMLElement|SVGElement){
     if(element instanceof HTMLElement&&element.tabIndex<0)element.tabIndex=0;

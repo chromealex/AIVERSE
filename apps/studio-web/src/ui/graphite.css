@@ -16,7 +16,7 @@
 }
 @keyframes asset-reveal{from{clip-path:inset(100% 0 0)}to{clip-path:inset(0)}}
 .asset-inspector-slot:empty{display:none}
-.studio-page[data-panel=inspector]:has(.asset-inspection)>:not(.asset-inspector-slot,.nested-drop-zones){display:none}
+.studio-page[data-panel=inspector]:has(.asset-inspection)>:not(.asset-inspector-slot){display:none}
 .asset-inspector-slot:not(:empty),.asset-inspection{display:flex;flex:1;min-height:0;min-width:0}
 .asset-inspection .studio-asset-import-settings{width:100%;max-width:100%;border:0}
 .studio-page .studio-assets-toolbar{min-height:34px;padding:3px 6px;gap:4px;flex-wrap:wrap}
@@ -34,6 +34,9 @@
 .studio-assets-meta{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .asset-tile-size{width:clamp(48px,12%,120px);min-width:0;accent-color:var(--au-accent)}
 .studio-statusbar .studio-statusbar__problems{flex:none}
+.studio-statusbar .dock-undo{color:var(--au-accent)}
+.studio-statusbar .dock-undo:hover{text-decoration:underline}
+:root[data-theme=graphite] .compact-shell .nested-tab:not(.nested-active):hover{background:var(--au-hover);color:var(--au-text)}
 
 .au-graph-workspace.graph-focus{
   position:fixed;inset:0;z-index:60;margin:0;padding:0;border:0;

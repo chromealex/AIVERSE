@@ -3,6 +3,7 @@
   "id": "studio-graphite",
   "owner": "studio",
   "changed_paths": [
+    "apps/studio-native/mac/Main.mm",
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "tools/studio/test_reference_pin_zoom.py",
     "tools/studio/test_scene_tools.py",
@@ -20,8 +21,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "The Studio shell, responsive Inspector with header tooltips, compact Hierarchy, project browser and GraphCanvas compile in the production bundle.",
+      "status": "not_run",
+      "note": "Unify Inspector vector rows and add precise docking previews.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css"
@@ -57,16 +58,16 @@
       "evidence": []
     },
     "studio": {
-      "status": "pass",
-      "note": "Native macOS project verified. The temporary shelf closes after Metal selection, the pin survives restart, and Ctrl, Shift and Command combine folders without duplicates.",
+      "status": "not_run",
+      "note": "Verify tab ordering, target selection and cancellation in the desktop host.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "pass",
-      "note": "Native transform rows, component notes, read-only mesh, grouping, texture details, lock and reselection verified on the Triplanar stone copy. Browser preview covers demo entity enablement and edit history.",
+      "status": "not_run",
+      "note": "Verify shared grouping and standalone numeric fields.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
@@ -117,8 +118,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean commit report covers 463 web tests, 76 Studio Python checks and 9 focused CTests on macOS. Merged-tree and hosted CI checks remain separate.",
+      "status": "not_run",
+      "note": "Previous evidence covers the earlier stage. Refresh after the docking and field changes.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -167,7 +168,5 @@
       "studio.project"
     ]
   },
-  "test_reports": [
-    "docs/evidence/studio-graphite-1213.json"
-  ]
+  "test_reports": []
 }

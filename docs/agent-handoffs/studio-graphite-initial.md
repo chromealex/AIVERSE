@@ -85,3 +85,11 @@ Branch `feature/studio_graphite` at `c4c2038d37814accf87657355320b355a2606872`.
   Next verify those environments and record release captures before main integration.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Panel placement and shared fields
+
+Reproduced Project dropped onto Inspector becoming a full-width top strip. Offer a one-click status bar undo while the new layout is current. Use the existing dock
+tree to calculate the result before release. Cover tab ordering, shared target geometry, cancellation,
+and compact rows across all component descriptors including collider dimensions and bounds.
+
+The preview exited with signal 11 when a timer reached surfaceDrawable after main window closure. Keep the shell window alive through shutdown and invalidate timers before closing owned windows.

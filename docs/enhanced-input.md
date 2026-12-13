@@ -590,3 +590,12 @@ Every event carries `shift` when a Shift key is held. A blurred WebView or a `{c
 the gesture. `studio.panelInput.get` and `studio.panelInput.set {keys:[4 DOM codes]}` read and write the user
 profile `studio-panel-input.json` beside the preview profile; changes apply to open panels and cancel held
 gestures. Panels map events to their own document edits; they never interpret physical buttons or keys.
+
+### Studio tab gestures
+
+The desktop shell captures one tab gesture through `PanelInput.captureWidget` using the existing
+`studio.panelInput` endpoint with panel `workspace` and viewport `dock-tabs`. The transport sends
+window coordinates, resets between presses, restores an omitted WebKit button mask from the
+press and clears capture on release, blur or cancellation. InputFlow supplies selection, movement
+and the configured Cancel action. Dock placement consumes these events and owns only layout geometry.
+The browser preview uses the standard draggable widget and the same placement rules.

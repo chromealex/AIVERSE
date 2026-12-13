@@ -93,6 +93,9 @@ For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `aiv
   `widgetSelection: true` through `studio.panelInput`. Apply the returned `selection` intent in order
   (replace, toggle, range, extend). Ignore unfocused and obsolete replies. The native host cancels that owner
   after each activation. See `docs/enhanced-input.md` and the Assets folder list.
+- Desktop Studio tabs use `PanelInput.captureWidget` on the workspace/dock-tabs owner. Preserve
+  pointer cancellation and forward the host's resolved select, drag and cancel gestures. The
+  browser-only preview uses the platform drag-and-drop widget lifecycle.
 - 2D Studio Web panels and package panels (plans, schematics, site maps): `createPanelInput` from `studio-ui` forwards DOM samples to `studio.panelInput`; `apps/studio-native/StudioPanelInput.h` resolves select/drag/pan/zoom/hover/rotate/delete/cancel. See `docs/enhanced-input.md` § 2D Studio Web panels. Do not attach raw pointer handlers that decide actions.
 
 ## Implementation workflow
