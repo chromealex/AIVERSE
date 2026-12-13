@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "tests-clean-under-asan",
+  "owner": "build",
+  "changed_paths": [
+    "tests/services/DeviceTelemetry.cpp",
+    "tests/voice/voice_core_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "DeviceTelemetry.cpp defines __asan_default_options returning handle_segv=0 when built with ASan; voice_core_test.cpp also replaces the nothrow operator new/delete. Engine code is unchanged.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Test-only change inside the two test translation units; each is the only source of its test executable.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "No API signature changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "No engine code changes; the voice allocation budget counts the same allocations as before.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Windows MSVC Release: both tests pass. Linux ASan run and macOS not run yet. Results are recorded in the handoff; no in-repo test report.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No headless runner change.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "device_telemetry and voice_core pass on Windows MSVC Release; the Linux clang/gcc ASan run is pending. Results are recorded in the handoff; no in-repo test report.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The handoff records both causes; no user-facing documentation changes.",
+      "evidence": [
+        "docs/agent-handoffs/tests-clean-under-asan-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Test-only correction without a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
