@@ -176,3 +176,13 @@ PASS 497 of 497 Studio web tests, including all browser collaboration checks wit
 Site build generated both language variants, the Studio diary and system cards, roadmap item and devlog data. Both frames were byte-identical to their source captures. Remaining gate is the Mac quick suite and publication after the single main commit.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Roadmap correction and panel input API coverage
+
+Branch `codex/graphite-main-1213` at `9c11f73f5eeef07a13eb8ad396b91c969ecfe529`.
+
+The workspace entry belongs to Studio. Moved it out of Build and regenerated the site feed. On 2730b18d7faebebbece26c34e060b29d124e657a the unmodified registry has 160 roadmap errors. After the move the workspace passed strict per-manifest validation with Git evidence. The combined audit also identified three panel input API paths requiring their existing owner record.
+
+Built aiverse_enhanced_input_config_tests from tests/libraries. Ran it and aiverse_studio_panel_input_tests from the combined build plus the seven markupPanelInput tests. PASS modifiers through InputFlow, separate owners, profile round trip, focus loss and release at the final position after 500 moves with the host blocked. See docs/evidence/graphite-input-1213.json. No changes to profile storage or bindings. Next check both manifests and finish Mac CTest.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
