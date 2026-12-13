@@ -150,7 +150,17 @@ endif()
 # Release already omits it; web drops the wasm name/debug sections with -g0). Applied before any
 # target so engine, third-party and client objects are built the same way.
 set(AIVERSE_PROTECT_STRIP OFF CACHE BOOL "Protected build: hidden symbol visibility + strip the symbol table")
-if(AIVERSE_PROTECT_STRIP)
+# Shipped build size (docs/build-size.md). Set by aiversebuild for packaged Release clients unless
+# game.json "packaging.optimizeSize" is false; OFF leaves the build as before and Debug is never touched.
+# It reuses the protected-build strip above (hidden visibility + stripped symbol table: on Android the
+# visibility alone removes the exported symbol table of every engine function from libmain.so) and adds:
+#   - per-function / per-object sections and --gc-sections (ELF) or -dead_strip (Apple) so the linker drops
+#     code and constant data no entry point reaches; identical code folding where the linker is lld;
+#   - AIVERSE_STRIP_FOREIGN_SHADERS: shader text the platform's graphics backend can never compile is
+#     replaced by an empty literal (Metal source outside Apple, engine/gfx/MetalShaderSource.h).
+# Web already links with -Oz and LTO (AIVERSE_WEB_OPTIMIZE_SIZE above), so only the shader part applies there.
+set(AIVERSE_RELEASE_SIZE OFF CACHE BOOL "Packaged Release: drop unreached sections, strip symbols and foreign shader text")
+if(AIVERSE_PROTECT_STRIP OR AIVERSE_RELEASE_SIZE)
     add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-fvisibility=hidden>"
                         "$<$<NOT:$<CONFIG:Debug>>:-fvisibility-inlines-hidden>")
     if(EMSCRIPTEN)
@@ -160,7 +170,57 @@ if(AIVERSE_PROTECT_STRIP)
     elseif(NOT MSVC)
         add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-s>")
     endif()
-    message(STATUS "AIVERSE protected build: symbol stripping on")
+    if(AIVERSE_PROTECT_STRIP)
+        message(STATUS "AIVERSE protected build: symbol stripping on")
+    endif()
+endif()
+if(AIVERSE_RELEASE_SIZE)
+    add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:AIVERSE_STRIP_FOREIGN_SHADERS=1>")
+    if(MSVC)
+        # Release already implies them without /DEBUG; explicit so a /DEBUG (PDB) build keeps them.
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:/OPT:REF>" "$<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>")
+    elseif(NOT EMSCRIPTEN)
+        add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>" "$<$<NOT:$<CONFIG:Debug>>:-fdata-sections>")
+        if(APPLE)
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-dead_strip>")
+        else()
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:--gc-sections>")
+            if(ANDROID)
+                # The NDK links with lld: fold functions whose code is identical (address-significance safe).
+                add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:--icf=safe>")
+                add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-faddrsig>")
+            endif()
+        endif()
+    endif()
+    message(STATUS "AIVERSE release size: unreached sections dropped, symbols stripped, foreign shader text removed")
+endif()
+
+# Protected build, Stage 6 (docs/protected-build.md, "Native code obfuscation"). A per-build seed from
+# aiversebuild (hex, < 2^63):
+#  - AIVERSE_OBFUSCATE + AIVERSE_OBF_SEED for the engine's protection code (aiverse_pack) and the project's
+#    native modules (engine/game/native/Build.cmake): AIVERSE_OBF(...) literals and constants are hidden
+#    (engine/core/Obfuscate.h);
+#  - per-build code layout where the linker is lld (Android NDK; Linux when -fuse-ld=lld links): every function
+#    in its own section, shuffled with the seed, so byte signatures and offsets differ from build to build.
+set(AIVERSE_PROTECT_OBF_SEED "" CACHE STRING "Protected build: per-build obfuscation seed (hex), set by aiversebuild")
+if(AIVERSE_PROTECT_OBF_SEED AND NOT EMSCRIPTEN AND NOT APPLE AND NOT MSVC)
+    set(_aiverse_protect_lld OFF)
+    if(ANDROID)
+        set(_aiverse_protect_lld ON)
+    else()
+        include(CheckLinkerFlag)
+        check_linker_flag(CXX "-fuse-ld=lld" AIVERSE_HAVE_LLD)
+        if(AIVERSE_HAVE_LLD)
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:-fuse-ld=lld>")
+            set(_aiverse_protect_lld ON)
+        endif()
+    endif()
+    if(_aiverse_protect_lld)
+        math(EXPR _aiverse_shuffle_seed "${AIVERSE_PROTECT_OBF_SEED} & 2147483647")
+        add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>")
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:--shuffle-sections=.text.*=${_aiverse_shuffle_seed}>")
+        message(STATUS "AIVERSE protected build: per-build code layout on")
+    endif()
 endif()
 
 set(AIVERSE_DESKTOP OFF)
@@ -739,6 +799,7 @@ endif()
 # link aiverse_pack_writer, which carries the full zstd library (in host builds the decoder target
 # forwards to it, see below).
 # ---------------------------------------------------------------------------
+set(AIVERSE_WEB_PRE_JS "" CACHE FILEPATH "Web protected build with an online key: activation pre-js (set by aiversebuild)")
 set(AIVERSE_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead of loose content (set by aiversebuild)")
 # Host builds (tools or tests on) also compile the full zstd for pack writers; there aiverse_zstd_dec
 # forwards to it, so a binary that mixes runtime and tool libraries carries one zstd copy instead of two
@@ -794,6 +855,9 @@ set(AIVERSE_PROTECT_SHARE "" CACHE STRING "Protected build: 32-byte key layout s
 set(AIVERSE_PROTECT_PERM "" CACHE STRING "Protected build: 32-byte key layout byte order (byte list)")
 set(AIVERSE_PROTECT_CONTENT "" CACHE STRING "Protected build: BLAKE2b-256 TOC digest of the build's content pack (byte list)")
 set(AIVERSE_PROTECT_ANTIDEBUG "" CACHE STRING "Protected build: refuse to unlock content under a debugger (1/0)")
+if(AIVERSE_PROTECT_OBF_SEED)
+    target_compile_definitions(aiverse_pack PRIVATE AIVERSE_OBFUSCATE=1 "AIVERSE_OBF_SEED=${AIVERSE_PROTECT_OBF_SEED}ull")
+endif()
 if(AIVERSE_PROTECTED_KEY)
     if(NOT AIVERSE_PROTECT_SHARE OR NOT AIVERSE_PROTECT_PERM)
         message(FATAL_ERROR "AIVERSE_PROTECTED_KEY needs AIVERSE_PROTECT_SHARE and AIVERSE_PROTECT_PERM (set by aiversebuild)")
@@ -2594,12 +2658,16 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
         target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_WEBGL_CONTEXT_ACCEPTANCE=1)
     endif()
     # WebGPU backend (docs/webgpu.md, feature webgpu-web): compiled in with the emdawnwebgpu port; chosen at
-    # run time by game.json "graphics": "webgpu" or ?gfx=webgpu, WebGL2 otherwise and as the fallback.
+    # run time by ?gfx=, game.json "graphics" ({"web": "webgpu"|"webgl2"}), else WebGPU when the build ships
+    # a WGSL pack (AIVERSE_WEBGPU_PACK), WebGL2 otherwise and as the fallback.
     option(AIVERSE_WEBGPU "Web: compile the WebGPU backend next to WebGL2 (emdawnwebgpu port)" OFF)
     set(AIVERSE_WEBGPU_PACK "" CACHE FILEPATH "Web: WGSL pack (tools/webgpu/wgsl_pack.py) copied next to index.html of game builds")
     target_sources(aiverse_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)   # without the option: stubs only
     if(AIVERSE_WEBGPU)
         target_compile_definitions(aiverse_runtime PUBLIC AIVERSE_WITH_WEBGPU=1)
+        if(AIVERSE_WEBGPU_PACK)   # a build that ships the pack starts on WebGPU (GraphicsSettings.h wantWebGPU)
+            target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_WEBGPU_DEFAULT=1)
+        endif()
         target_compile_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
         target_link_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
     endif()
@@ -2787,6 +2855,11 @@ function(aiverse_package_app target)
                 "${AIVERSE_CONTENT_DIR}/*" "${AIVERSE_ENGINE_ASSETS}/*")
             set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${_aiverse_web_content})
         endif()
+        # Protected build, online key (docs/protected-build.md): aiversebuild generates the activation pre-js.
+        if(AIVERSE_WEB_PRE_JS)
+            target_link_options(${target} PRIVATE "--pre-js=${AIVERSE_WEB_PRE_JS}")
+            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${AIVERSE_WEB_PRE_JS}")
+        endif()
         target_link_options(${target} PRIVATE "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
     elseif(AIVERSE_PLATFORM STREQUAL "windows" OR AIVERSE_PLATFORM STREQUAL "linux")
@@ -2878,7 +2951,7 @@ if(AIVERSE_BUILD_CLIENT)
     # Mach-O keeps otherwise unused functions from directly linked client
     # objects unless dead stripping is requested explicitly. Static archives
     # above select translation units; this also removes unreachable sections.
-    if(AIVERSE_PLATFORM STREQUAL "macos")
+    if(AIVERSE_PLATFORM STREQUAL "macos" OR AIVERSE_PLATFORM STREQUAL "ios")
         target_link_options(aiverse_client PRIVATE "LINKER:-dead_strip")
     endif()
     # Native plugins (platforms agent): C++ / Objective-C++ sources compiled into the game itself,
@@ -5046,6 +5119,7 @@ if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
         libraries/modeling/Curves.cpp
         libraries/modeling/Edges.cpp
+        libraries/modeling/Joints.cpp
         libraries/modeling/TextureBake.cpp
         libraries/modeling/Generators.cpp
         libraries/modeling/Sculpt.cpp)
@@ -5167,6 +5241,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
         target_compile_definitions(aiverse_modeling_physics_tests PRIVATE AIVERSE_MODELING_TEST_BOX3D=1)
     endif()
     add_test(NAME modeling_physics COMMAND aiverse_modeling_physics_tests)
+    add_executable(aiverse_modeling_joints_tests tests/modeling/joints.cpp)
+    target_link_libraries(aiverse_modeling_joints_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    if(TARGET AIVERSE::physics)   # run the exported joint scene in a real Box3D World when the physics owner is built
+        target_link_libraries(aiverse_modeling_joints_tests PRIVATE AIVERSE::physics)
+        target_compile_definitions(aiverse_modeling_joints_tests PRIVATE AIVERSE_MODELING_TEST_BOX3D=1)
+    endif()
+    add_test(NAME modeling_joints COMMAND aiverse_modeling_joints_tests)
     add_test(NAME modeling_examples COMMAND aiverse_modeling_examples_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling/scripts)
     add_executable(aiverse_modeling_surface_tests tests/modeling/surface.cpp)
     target_link_libraries(aiverse_modeling_surface_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
