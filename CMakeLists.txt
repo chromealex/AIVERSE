@@ -952,7 +952,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp)
+add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_neural PUBLIC cxx_std_20)
 add_library(AIVERSE::neural ALIAS aiverse_neural)
@@ -960,6 +960,10 @@ add_library(AIVERSE::neural ALIAS aiverse_neural)
 add_library(aiverse_neural_policy STATIC engine/neural/NeuralPolicy.cpp)
 target_link_libraries(aiverse_neural_policy PUBLIC aiverse_neural aiverse_engine)
 add_library(AIVERSE::neural_policy ALIAS aiverse_neural_policy)
+# SYNAPSE N5: neural locomotion provider for Motion Director.
+add_library(aiverse_neural_motion STATIC engine/neural/NeuralMotion.cpp)
+target_link_libraries(aiverse_neural_motion PUBLIC aiverse_neural aiverse_motionweave_core)
+add_library(AIVERSE::neural_motion ALIAS aiverse_neural_motion)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_tests tests/neural/neural_tests.cpp)
     target_link_libraries(aiverse_neural_tests PRIVATE aiverse_neural)
@@ -967,6 +971,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_policy_test tests/neural/neural_policy_test.cpp)
     target_link_libraries(aiverse_neural_policy_test PRIVATE aiverse_neural_policy)
     add_test(NAME neural_policy_test COMMAND aiverse_neural_policy_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # trained policy in a headless match
+    add_executable(aiverse_neural_motion_test tests/neural/neural_motion_test.cpp)
+    target_link_libraries(aiverse_neural_motion_test PRIVATE aiverse_neural_motion aiverse_zstd_dec)
+    add_test(NAME neural_motion_test COMMAND aiverse_neural_motion_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # neural locomotion at an unseen speed
+    add_executable(aiverse_neural_image_test tests/neural/neural_image_test.cpp)
+    target_link_libraries(aiverse_neural_image_test PRIVATE aiverse_neural)
+    add_test(NAME neural_image_test COMMAND aiverse_neural_image_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # x2 upscaler vs bilinear on a held-out frame
 endif()
 
 # ---------------------------------------------------------------------------
@@ -1039,9 +1049,15 @@ target_link_libraries(aiverse_game_audio PUBLIC aiverse_game aiverse_audio)
 
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies; platform codec backends join in later stages.
-add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp)
+add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
+    engine/video/VideoPlayer.cpp)
 target_include_directories(aiverse_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_video PUBLIC cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(aiverse_video PUBLIC Threads::Threads)
+# REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
+add_library(aiverse_video_runtime STATIC engine/video/VideoSystem.cpp)
+target_link_libraries(aiverse_video_runtime PUBLIC aiverse_video aiverse_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
 add_library(aiverse_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp engine/fx/FxMeshes.cpp)
@@ -3281,6 +3297,8 @@ if(TARGET aiverse_editor_core)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_branding)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/UiOps.cpp)   # UI agent: game screens + ui_preview
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LocalizationOps.cpp)   # i18n_*: languages, agent translation, fonts, fit
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/VideoOps.cpp)   # video_*: REEL codecs, file info, picture at a time
+    target_link_libraries(aiverse_editor_core PRIVATE aiverse_video)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
         apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
@@ -5444,6 +5462,15 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_video_core_test PRIVATE aiverse_video)
     add_test(NAME video_core COMMAND aiverse_video_core_test)
     set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    add_executable(aiverse_video_player_test tests/video/video_player_test.cpp)
+    target_link_libraries(aiverse_video_player_test PRIVATE aiverse_video_runtime)
+    add_test(NAME video_player COMMAND aiverse_video_player_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(video_player PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    if(Python3_EXECUTABLE AND TARGET aiversemcp)
+        add_test(NAME video_ops COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ops.py
+            $<TARGET_FILE:aiversemcp> $<TARGET_FILE:aiverse_video_core_test>)
+        set_tests_properties(video_ops PROPERTIES LABELS "VIDEO;MCP" TIMEOUT 180)
+    endif()
     if(Python3_EXECUTABLE)
         add_test(NAME video_ffmpeg_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ffmpeg_interop.py $<TARGET_FILE:aiverse_video_core_test>)
         set_tests_properties(video_ffmpeg_interop PROPERTIES LABELS "VIDEO" TIMEOUT 300 SKIP_RETURN_CODE 77)
