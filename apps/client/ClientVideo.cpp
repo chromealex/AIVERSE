@@ -51,8 +51,8 @@ void GameClient::videoUpdate(float dt) {
 #if defined(__EMSCRIPTEN__)
     host.threaded = false;   // no worker threads in the web build
 #endif
-    // Capture runs step frames by a fixed 1/60 s but the audio device plays in real time: picture by game time and
-    // decoded in the frame, so frame N shows the same picture on every machine.
+    // Capture runs step frames by a fixed 1/60 s (desktop) but the audio device plays in real time: picture by game
+    // time and decoded in the frame, so frame N picks the same picture on every machine.
     if (std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) { host.audioClock = false; host.threaded = false; }
     const auto dtUs = int64_t(std::llround(double(std::max(0.0f, dt)) * 1e6));
     video_->update(world, dtUs, host);
