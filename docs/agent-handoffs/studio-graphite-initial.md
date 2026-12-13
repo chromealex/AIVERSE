@@ -222,3 +222,13 @@ Branch `codex/graphite-main-1213` at `3d558e67b24b99e75c658c073fb60069fd41a040`.
 Standalone aiverse_remote_tests reproduced both failures at lines 286 and 287 of tests/remote_tests.cpp with the original fixture on the designated external storage. The filesystem can defer work on an extended file until its last handle closes. A separate 2 GiB + 4096 byte probe took 0.21 seconds through resize, seek and last byte read but 37.76 seconds through final close. This exceeds the existing 30 second HTTP deadline before a request can reach the loopback server. Next verify the exact length and close the fixture before starting the timed request. Keep the 30 second bound and existing Range and completion requirements.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Combined verification with the large file prepared before download
+
+Branch `codex/graphite-main-1213` at `c893eb4ca676599882a0515206f120bf6cdfa2a4`.
+
+The HTTP test checks the fixture size and drops its last handle before the download starts. Neither the download implementation nor the timeout changed. The rebuilt aiverse_remote_tests passed standalone (112 checks including the new size assertion), in the evidence run and as test 194 of the full Mac suite. This target was rebuilt before that test ran. All other native source in this candidate matches the tree at the start of the second build, 3d558e67b24b99e75c658c073fb60069fd41a040.
+
+PASS 497 browser tests with native interop, 77 Python Studio tests, three scanner tests, strict skill audit, MCP registry and persistence, layer checks and site validation. 1,000 graph nodes p95 0.84 ms and 10,000 files p95 5.31 ms. See docs/evidence/graphite-verified-1213.json. Next finish CTest and recheck both readiness records and the exact diff against origin/main.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
