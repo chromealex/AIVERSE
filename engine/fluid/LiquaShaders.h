@@ -2,6 +2,7 @@
 // One GLSL ES 3.00 body per stage plus the matching MSL. Own render targets are read with texelFetch at the
 // fragment coordinate (same convention for writing and reading on every backend, no flip); view rays come from
 // the interpolated clip position, neighbour steps from its derivatives, so no screen-origin convention is assumed.
+// The composite writes the surface depth, so the caller's depth buffer hides liquid behind scene geometry.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 namespace aiverse::fluid::shaders {
@@ -146,6 +147,8 @@ void main(){
     vec3 col=mix(behind,body,look.a);
     col=mix(col,sky,fres*(1.0-look.a*0.7))+spec*vec3(1.0)*(1.0-0.6*look.a);
     col+=blackbody(hot)*heat.x*(hot*hot*hot*hot*0.12+hot*1.4*smoothstep(0.76,0.81,c.a));
+    vec4 clip=proj*vec4(p0,1.0);float z=clip.z/clip.w;
+    gl_FragDepth=cfg.y>0.5?z:z*0.5+0.5;
     frag=vec4(col,clamp(alpha+fres*0.5,0.0,1.0));
 })";
 
@@ -196,7 +199,7 @@ fragment float4 fs_smooth(ScreenOut in [[stage_in]],constant U0& u [[buffer(1)]]
 }
 static float3 viewAt(constant U0& u,float2 s,float d){return float3(s.x*u.cam.x*d,s.y*u.cam.y*d,-d);}
 static float3 blackbody(float t){return float3(1.0,clamp(t*1.4-0.35,0.0,1.0)*0.85,clamp(t*2.0-1.4,0.0,1.0)*0.6);}
-fragment float4 fs_composite(ScreenOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],
+fragment DepthOut fs_composite(ScreenOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],
                              texture2d<float> tex1 [[texture(1)]],texture2d<float> tex2 [[texture(2)]]){
     float2 ndc=in.ndc,dx=dfdx(ndc),dy=dfdy(ndc);
     int2 size=int2(tex0.get_width(),tex0.get_height()),p=int2(in.position.xy);
@@ -228,6 +231,7 @@ fragment float4 fs_composite(ScreenOut in [[stage_in]],constant U0& u [[buffer(1
     float3 col=mix(behind,body,look.a);
     col=mix(col,sky,fres*(1.0-look.a*0.7))+spec*float3(1.0)*(1.0-0.6*look.a);
     col+=blackbody(hot)*heat.x*(hot*hot*hot*hot*0.12+hot*1.4*smoothstep(0.76,0.81,c.a));
-    return float4(col,clamp(alpha+fres*0.5,0.0,1.0));
+    float4 clip=u.proj*float4(p0,1.0);float z=clip.z/clip.w;
+    DepthOut o;o.depth=u.cfg.y>0.5?z:z*0.5+0.5;o.color=float4(col,clamp(alpha+fres*0.5,0.0,1.0));return o;
 })");
 }

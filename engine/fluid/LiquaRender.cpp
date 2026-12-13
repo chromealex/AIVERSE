@@ -172,20 +172,20 @@ bool LiquaRenderer::prepare(const LiquaCamera& camera) {
     return true;
 }
 
-gfx::PipelineHandle LiquaRenderer::compositePipeline(gfx::PixelFormat format) {
-    for (auto& [f, p] : compositePipes_) if (f == format) return p;
+gfx::PipelineHandle LiquaRenderer::compositePipeline(gfx::PixelFormat format, bool depthTested) {
+    for (auto& c : compositePipes_) if (c.format == format && c.depth == depthTested) return c.pipe;
     gfx::PipelineDesc p; p.shader = compositeShader_;
     p.attrs[0] = {0, gfx::VertexFormat::Float2, 0}; p.attrCount = 1; p.stride = 8;
     p.indexType = gfx::IndexType::None; p.cull = gfx::CullMode::None; p.blend = gfx::BlendMode::Alpha;
-    p.depthTest = p.depthWrite = false; p.colorFormat = format; p.label = "liqua composite";
+    p.depthTest = depthTested; p.depthWrite = false; p.colorFormat = format; p.label = "liqua composite";
     auto pipe = device_->createPipeline(p);
-    if (pipe.valid()) compositePipes_.push_back({format, pipe});
+    if (pipe.valid()) compositePipes_.push_back({format, depthTested, pipe});
     return pipe;
 }
 
-void LiquaRenderer::composite(gfx::PixelFormat format, gfx::TextureHandle scene) {
+void LiquaRenderer::composite(gfx::PixelFormat format, gfx::TextureHandle scene, bool depthTested) {
     if (!device_ || !prepared_) return;
-    auto pipe = compositePipeline(format);
+    auto pipe = compositePipeline(format, depthTested);
     if (!pipe.valid()) { error_ = "liqua composite pipeline: " + device_->lastError(); return; }
     Uniforms u = u_; u.pass.z = scene.valid() ? 1.f : 0.f;
     auto& d = *device_;
@@ -199,7 +199,7 @@ void LiquaRenderer::shutdown() {
     auto& d = *device_;
     for (auto* s : {&depthShader_, &thicknessShader_, &smoothShader_, &compositeShader_}) if (s->valid()) d.destroyShader(*s);
     for (auto* p : {&depthPipe_, &thicknessPipe_, &smoothPipe_}) if (p->valid()) d.destroyPipeline(*p);
-    for (auto& [f, p] : compositePipes_) d.destroyPipeline(p);
+    for (auto& c : compositePipes_) d.destroyPipeline(c.pipe);
     for (auto* b : {&quadVb_, &quadIb_, &triangle_}) if (b->valid()) d.destroyBuffer(*b);
     for (auto& t : particleTex_) if (t.valid()) d.destroyTexture(t);
     for (auto* t : {&surface_[0], &surface_[1], &thickness_, &depth_, &dummy_}) if (t->valid()) d.destroyTexture(*t);

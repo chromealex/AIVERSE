@@ -73,8 +73,10 @@ public:
     bool upload(std::span<const LiquaRenderParticle> particles);
     // Encodes passes 1-3 into own targets (outside any pass). False when nothing will be composited.
     bool prepare(const LiquaCamera& camera);
-    // Inside the caller's pass of the same size; sceneColor (optional, same size) is refracted.
-    void composite(gfx::PixelFormat targetFormat = gfx::PixelFormat::RGBA8, gfx::TextureHandle sceneColor = {});
+    // Inside the caller's pass of the same size; sceneColor (optional, same size) is refracted. With depthTested the
+    // surface depth is tested against the pass's depth buffer (scene geometry in front hides the liquid).
+    void composite(gfx::PixelFormat targetFormat = gfx::PixelFormat::RGBA8, gfx::TextureHandle sceneColor = {},
+                   bool depthTested = true);
     void shutdown();
 
     size_t particles() const { return count_; }
@@ -90,13 +92,14 @@ private:
         render::float4 mats[16];
     };
     bool ensureTargets(int w, int h);
-    gfx::PipelineHandle compositePipeline(gfx::PixelFormat format);
+    gfx::PipelineHandle compositePipeline(gfx::PixelFormat format, bool depthTested);
     void fillUniforms(const LiquaCamera& camera);
 
     gfx::Device* device_ = nullptr;
     gfx::ShaderHandle depthShader_, thicknessShader_, smoothShader_, compositeShader_;
     gfx::PipelineHandle depthPipe_, thicknessPipe_, smoothPipe_;
-    std::vector<std::pair<gfx::PixelFormat, gfx::PipelineHandle>> compositePipes_;
+    struct CompositePipe { gfx::PixelFormat format; bool depth; gfx::PipelineHandle pipe; };
+    std::vector<CompositePipe> compositePipes_;
     gfx::BufferHandle quadVb_, quadIb_, triangle_;
     std::array<gfx::TextureHandle, 3> particleTex_{}; // Metal: up to three frames in flight
     std::array<int, 3> particleRows_{};

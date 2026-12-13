@@ -51,23 +51,27 @@ fragment float4 fs_main(VOut in [[stage_in]]){
 })");
 
 struct Background {
-    gfx::ShaderHandle shader; gfx::PipelineHandle pipe; gfx::BufferHandle vb, ib;
+    gfx::ShaderHandle shader; gfx::PipelineHandle pipe, occluderPipe; gfx::BufferHandle vb, ib;
     bool init(gfx::Device& d) {
         gfx::ShaderDesc s; s.glslVertex = kBgVertex; s.glslFragment = kBgFragment; s.msl = kBgMetal[0] ? kBgMetal : nullptr; s.label = "liqua test floor";
         shader = d.createShader(s);
-        // floor y=0 (x -1..2.5, z 0..2) and back wall z=0 (x -1..2.5, y 0..1.5)
+        // floor y=0 (x -1..2.5, z 0..2), back wall z=0 (x -1..2.5, y 0..1.5) and an occluder post in front of the
+        // liquid (plane z=0.9, x 0.15..0.35, y 0..0.6) that writes depth
         const float v[] = {-1, 0, 0.002f, 2.5f, 0, 0.002f, -1, 0, 2, 2.5f, 0, 2,
-                           -1, 0, 0, 2.5f, 0, 0, -1, 1.5f, 0, 2.5f, 1.5f, 0};
-        const uint16_t i[] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6};
+                           -1, 0, 0, 2.5f, 0, 0, -1, 1.5f, 0, 2.5f, 1.5f, 0,
+                           0.15f, 0, 0.9f, 0.35f, 0, 0.9f, 0.15f, 0.6f, 0.9f, 0.35f, 0.6f, 0.9f};
+        const uint16_t i[] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 8, 9, 10, 9, 11, 10};
         vb = d.createBuffer({gfx::BufferType::Vertex, gfx::Usage::Immutable, sizeof v, v, "floor"});
         ib = d.createBuffer({gfx::BufferType::Index, gfx::Usage::Immutable, sizeof i, i, "floor idx"});
         gfx::PipelineDesc p; p.shader = shader; p.attrs[0] = {0, gfx::VertexFormat::Float3, 0}; p.attrCount = 1;
         p.stride = 12; p.indexType = gfx::IndexType::UInt16; p.cull = gfx::CullMode::None; p.depthTest = p.depthWrite = false;
         pipe = d.createPipeline(p);
-        return shader.valid() && pipe.valid() && vb.valid() && ib.valid();
+        p.depthTest = p.depthWrite = true; occluderPipe = d.createPipeline(p);
+        return shader.valid() && pipe.valid() && occluderPipe.valid() && vb.valid() && ib.valid();
     }
-    void draw(gfx::Device& d, const render::mat4& vp) {
+    void draw(gfx::Device& d, const render::mat4& vp, bool occluder = false) {
         d.setPipeline(pipe); d.setVertexBuffer(vb); d.setIndexBuffer(ib); d.setUniforms(0, &vp, sizeof vp); d.drawIndexed(12);
+        if (occluder) { d.setPipeline(occluderPipe); d.setVertexBuffer(vb); d.setIndexBuffer(ib); d.setUniforms(0, &vp, sizeof vp); d.drawIndexed(6, 12); }
     }
 };
 
@@ -89,7 +93,7 @@ std::vector<LiquaRenderParticle> simulate(LiquaPreset preset, double temperature
 struct Frame { std::vector<uint8_t> rgba; };
 
 Frame renderFrame(gfx::Device& d, Background& bg, LiquaRenderer* liquid, gfx::TextureHandle sceneRt, gfx::TextureHandle sceneDepth,
-                  gfx::TextureHandle finalRt, const LiquaCamera& cam, bool refract) {
+                  gfx::TextureHandle finalRt, const LiquaCamera& cam, bool refract, bool occluder = false) {
     auto out = std::make_shared<std::vector<uint8_t>>();
     auto done = std::make_shared<bool>(false);
     d.beginFrame(W, H);
@@ -98,7 +102,7 @@ Frame renderFrame(gfx::Device& d, Background& bg, LiquaRenderer* liquid, gfx::Te
     d.beginPass(scene); d.setViewport({0, 0, W, H}); bg.draw(d, vp); d.endPass();
     const bool ready = liquid && liquid->prepare(cam);
     gfx::PassDesc final; final.colorTarget = finalRt; final.depthTarget = sceneDepth;
-    d.beginPass(final); d.setViewport({0, 0, W, H}); bg.draw(d, vp);
+    d.beginPass(final); d.setViewport({0, 0, W, H}); bg.draw(d, vp, occluder);
     if (ready) liquid->composite(gfx::PixelFormat::RGBA8, refract ? sceneRt : gfx::TextureHandle{});
     d.endPass();
     auto store = [out, done](int w, int h, std::vector<uint8_t> px) { if (w == W && h == H) *out = std::move(px); *done = true; };
@@ -185,6 +189,33 @@ inline int runLiquaRender(gfx::Device& d, const std::string& dir, const char* ba
         if (c.preset == LiquaPreset::Lava) CHECK(s.glow > 200, "lava does not glow: %d px", s.glow);
         writePng(dir, ("liqua_" + std::string(backend) + "_" + c.name + ".png").c_str(), f);
         frames.push_back(f);
+    }
+    // Occlusion: a post in front of the water hides it exactly (composite depth-tests its surface depth).
+    {
+        auto particles = simulate(LiquaPreset::Water, 20, 36);
+        liquid.setMaterial(0, liquaRenderPreset(LiquaPreset::Water));
+        liquid.upload(particles);
+        const Frame open = renderFrame(d, bg, &liquid, sceneRt, sceneDepth, finalRt, cam, true);
+        const Frame postOnly = renderFrame(d, bg, nullptr, sceneRt, sceneDepth, finalRt, cam, false, true);
+        const Frame hidden = renderFrame(d, bg, &liquid, sceneRt, sceneDepth, finalRt, cam, true, true);
+        size_t post = 0, waterBehindPost = 0, leaked = 0;
+        if (open.rgba.size() == base.rgba.size() && postOnly.rgba.size() == base.rgba.size() && hidden.rgba.size() == base.rgba.size())
+            for (size_t px = 0; px < base.rgba.size(); px += 4) {
+                int dPost = 0, dWater = 0, dLeak = 0;
+                for (int c = 0; c < 3; ++c) {
+                    dPost += std::abs(int(postOnly.rgba[px + c]) - int(base.rgba[px + c]));
+                    dWater += std::abs(int(open.rgba[px + c]) - int(base.rgba[px + c]));
+                    dLeak += std::abs(int(hidden.rgba[px + c]) - int(postOnly.rgba[px + c]));
+                }
+                if (dPost < 24) continue;
+                ++post;
+                if (dWater >= 24) ++waterBehindPost;
+                if (dLeak > 3) ++leaked;
+            }
+        std::printf("occlusion: post %zu px, water behind it %zu px, leaked through %zu px\n", post, waterBehindPost, leaked);
+        CHECK(post > 1000 && waterBehindPost > 500, "occlusion case does not overlap the water (%zu / %zu)", post, waterBehindPost);
+        CHECK(leaked * 100 < post, "liquid drawn over the occluder: %zu px", leaked);
+        writePng(dir, ("liqua_" + std::string(backend) + "_occluded.png").c_str(), hidden);
     }
     liquid.shutdown();
     d.destroyTexture(sceneRt); d.destroyTexture(sceneDepth); d.destroyTexture(finalRt);

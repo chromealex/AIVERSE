@@ -11,6 +11,9 @@
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
+#include "engine/fluid/LiquaData.h"
+#include "engine/fluid/LiquaInstall.h"
+#include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -85,6 +88,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     arsenal_->setup(sim, *this, rulesJson);
     traffic_ = std::make_unique<Traffic>();   // city traffic (rules "traffic"); nothing without the block
     traffic_->setup(sim, *this, rulesJson, mapIn);
+    setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
     // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
@@ -199,6 +203,25 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     for (const auto& d : script_->commands())
         if (!d.native.empty() && !native_.loaded(d.native))
             throw std::runtime_error("commands." + d.id + ".native: module '" + d.native + "' is not listed in rules nativeModules");
+}
+
+// Map "liqua" (docs/liqua.md): LIQUA volumes with their emitters, drains and NEREID hand-over. Installed only when
+// the map has volumes, so other maps keep their systems, saves and checksums.
+void GameCore::setupLiquids(Simulation& sim, const Json& map) {
+    std::vector<fluid::LiquaVolumeDesc> volumes;
+    std::string err;
+    if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
+    if (volumes.empty()) return;
+    fluid::install(sim);
+    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
+    if (nereid) {
+        const auto ids = sim.persistentEcs().componentIds();
+        if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
+        fluid::installNereidHandover(sim);
+    }
+    for (const auto& v : volumes)
+        if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
+            throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");
 }
 
 void GameCore::setupMap(Simulation& sim, const Json& map) {

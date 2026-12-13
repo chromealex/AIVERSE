@@ -118,3 +118,21 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   4500-particle water, mud and lava dam breaks rendered at 640x400 and read back; coverage, speckle, colour and
   glow checks. Vulkan and GLES frames differ by 0.0006/255 on average. Frames: `docs/evidence/liqua-f6-*.png`.
   `liqua_nereid`: 248 of 384 particles handed over in 60 ticks, volume balance, save/load continuity.
+
+### F7a (2026-12-13) scene data, MCP, skill, Studio panel, GameCore
+
+- `engine/fluid/LiquaData.h`: the map's `"liqua"` section (format in `docs/liqua.md`): `liquaParseSection` /
+  `liquaParseVolume` (errors name the field; ids unique; limits 32 volumes, 64 fills/emitters/drains),
+  `liquaVolumeJson` (stable round trip, only preset overrides written), `liquaBuildVolume`, `liquaSpawn` (volume +
+  emitter/drain/NEREID link entities), `liquaRun` (headless deterministic preview with stats and hash). Numbers
+  come from the JSON literal (`Json::fx`) in the deterministic mode.
+- GameCore loads a map's `liqua` section (`GameCore::setupLiquids`): installs LIQUA only when the map has
+  volumes, registers NEREID water persistence if no one did and installs the hand-over when a volume asks for it.
+- MCP (`apps/editor/core/LiquaOps.cpp`): `liqua_presets`, `liqua_list`, `liqua_get`, `liqua_set`, `liqua_delete`
+  (map history, undoable), `liqua_preview` (read-only). Registry baseline in `tools/mcp/audit_registry.py`.
+- Studio: tool panel `liqua` ("Liquids", World group and workspace) over the same ops (`toolPanels.ts`,
+  `StudioTools.h`). Skill `skills/world/aiverse-liqua/SKILL.md`; user guide `docs/liqua.md`.
+- Tests: `liqua_data`, `liqua_gamecore` (mushrooms template: 672 -> 737 particles in 40 ticks, 20 ticks identical
+  after load, invalid section rejected), `liqua_mcp` (built aiversemcp end to end: set/list/get, validation with no
+  change, preview hash stable and equal after save/reload, undo/redo, delete). Render tests gained an occlusion
+  case (the composite writes the surface depth; 0 px leaked through an occluder on Vulkan and GLES).
