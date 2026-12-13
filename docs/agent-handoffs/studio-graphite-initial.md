@@ -242,3 +242,13 @@ Integrated 6da5600909682b177d22fa337cddd82de60407a6 without conflicts. Web produ
 The second Mac gate reached a video_core timeout at 120 seconds. Unchanged binary passed in 116.73 seconds standalone. Using local Debug -Og on aiverse_video and aiverse_video_core_test with assertions enabled, this passed in 4.19 seconds. The Studio topology test assumes eight structures even for industrial-steel, which defines five. Studio lighting validation accepts shadowMode but LightOps drops this field. Next verify actual catalog entries against the shipped definitions, persist per-light mode through the shared authoring path and repeat the combined Mac gate.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Native lighting and building catalog verification
+
+Branch `codex/graphite-main-1213` at `c4d5ee0ba86bff45ec58ef86dcdea397cf9ee493`.
+
+Integrated 870ee64dc7e1aecc88e51615efd5d48a0835915e after 6352aa5b14d756d71206a006694b8a78048d1f99. The shared light authoring API stores validated shadowMode before committing an edit. Studio verifies every catalog structure ID and the minima of four roles for scifi, five for industrial-steel and eight for the other packs. Rebuilt native lighting persistence and topology tests passed, with 497 browser tests, 77 Python Studio tests, three parser tests, 112 network checks, MCP registry and persistence in docs/evidence/graphite-studio-gate-1213.json.
+
+The second suite ended with three failures out of 992 (video_core timeout and the two earlier Studio binaries). All three passed after rebuilding. Next integrate the upstream instant-click regression and verify with a fresh Mac quick run.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
