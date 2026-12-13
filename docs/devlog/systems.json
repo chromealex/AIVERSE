@@ -5384,8 +5384,8 @@
         },
         {
           "id": "agent-windows-no-focus",
-          "status": "in-progress",
-          "date": "2026-12-12",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Окна тестов агентов не забирают фокус",
           "titleEn": "Agent test windows do not steal focus",

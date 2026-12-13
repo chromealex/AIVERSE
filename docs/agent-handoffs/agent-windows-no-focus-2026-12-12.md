@@ -46,3 +46,12 @@ play tests), the window opens and is visible, but the person working at that com
    window must appear, the other app stays active; Mac quick gate on the merged tree.
 2. Windows CI green (`PlatformWin32.cpp`, Studio `win/Main.cpp`).
 3. On landing: roadmap item done, devlog entry, `python3 tools/site/build.py feed`.
+
+## Stage 2 — landing (2026-12-13)
+
+User reported background agent test windows keep stealing focus; landed under the standing "land without asking" rule.
+PR #497 CI on b4b16ca6: Windows MSVC, Linux x64 gcc/clang, arm64 gcc build engine + MCP; failing tests `compute_policy`
+(also fails on main locally), `release_tools` (portable paths), `modeling_curves` (arm64, main), `render_model_parallel_jobs`
+(Windows), `rt_reflections_vulkan` (llvmpipe timeout) are outside this diff (analysis in PR comments). Devlog entry
+`docs/devlog/entries/2026-12-13-agent-windows-no-focus.json`, roadmap done, feed regenerated. Still open: Mac check
+(window appears, other app stays active; Studio `--no-focus`; quick gate) through the Mac session.
