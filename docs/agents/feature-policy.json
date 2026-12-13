@@ -2162,7 +2162,8 @@
       },
       "api_paths": [
         "engine/xr/ArNativeBackend.h",
-        "engine/xr/ArNativeMapping.h"
+        "engine/xr/ArNativeMapping.h",
+        "engine/xr/ArProbe.h"
       ]
     },
     "xr-haptics": {
@@ -2668,6 +2669,14 @@
       "roadmap": {
         "system": "build",
         "id": "windows-output-runtime-only"
+      },
+      "api_paths": []
+    },
+    "release-packages-all-platforms": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "release-packages-all-platforms"
       },
       "api_paths": []
     },

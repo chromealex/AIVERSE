@@ -2,7 +2,7 @@
 //
 //   aiversebuild --project <project dir or .aiverse> --target <macos|ios|android|web|windows|linux|all>
 //            [--engine <engine dir>] [--out <dir>] [--config Debug|Release]
-//            [--generate-only] [--team <Apple team id>] [--jobs N]
+//            [--generate-only] [--team <Apple team id>] [--jobs N] [--portable-paths]
 //            [--no-pack] [--pack-level N] [--no-atlas] [--audio auto|off|desktop|mobile|web]
 //            [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]
 //
@@ -121,6 +121,9 @@ struct Options {
     // --markup-release or game.json "markup.release": MARKUP, LivePatch and the bridge client also in Release
     // (docs/markup.md "MARKUP in a Release build"). Never together with the protected build.
     bool markupRelease = false;
+    // --ar or game.json "xr.ar": the phone's AR backend (iOS ARKit; Android ARCore needs ARCORE_SDK_DIR, see
+    // docs/agents/xr.md); --ar-probe also logs AR tracking/planes/anchors to the device console (device check).
+    bool ar = false, arProbe = false;
     fs::path bridgeHome;    // --bridge-home: the bridge home of run_bridge.py --home (else $AIVERSE_BRIDGE_HOME)
     bool generateOnly = false;
     bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
@@ -141,6 +144,7 @@ struct Options {
     bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android and the MSVC compiler cap
     bool installMissing = false;   // --install-missing: install what the target needs, then build
     bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
+    bool portablePaths = false;    // --portable-paths (or AIVERSE_PORTABLE_PATHS=ON): no build-machine paths in binaries
     bool protect = false;          // --protect: protected build (game.json "protection" also turns it on)
     // Protected build key, generated once per invocation (lazy, see protectedKey()): the plaintext
     // key seals the resource pack; the scrambled form is compiled into the game binary.
@@ -1131,6 +1135,9 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DAIVERSE_GAME_EXECUTABLE=" + g.exe;
     s += " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF";
     s += engineModuleVars(o) + bridgeVars(o) + protectVar(o);
+    // Release packages built on a developer's machine (tools/release, release.yml) carry no source, build or
+    // home paths (platform/cmake/PortablePaths.cmake). Always explicit, so a reused CMake cache follows the flag.
+    s += std::string(" -DAIVERSE_PORTABLE_PATHS=") + (o.portablePaths ? "ON" : "OFF");
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
     return s;
@@ -1261,6 +1268,8 @@ void buildIOS(const Game& g, Options& o) {
     vars += " -DAIVERSE_PROJECT_NOTICES=" + quote(src / "project-notices.txt");
     vars += o.pack ? " -DAIVERSE_CONTENT_PACK=" + quote(src / "content" / "content.rpak") : std::string(" -DAIVERSE_CONTENT_PACK=");
     if (!o.team.empty()) vars += " -DAIVERSE_APPLE_TEAM_ID=" + o.team;
+    // Always explicit, so a reused CMake cache follows the flags.
+    vars += std::string(" -DAIVERSE_ARKIT=") + (o.ar ? "ON" : "OFF") + " -DAIVERSE_AR_PROBE=" + (o.arProbe ? "ON" : "OFF");
     mustRun("cmake -S " + quote(src) + " -B " + quote(xc) + " -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0" + vars);
     fs::path proj = xc / "AIVERSE.xcodeproj";
     std::string xcodeTarget = "-project " + quote(proj);
@@ -1597,10 +1606,12 @@ void usage() {
                  "                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)\n"
                  "                [--bridge-home DIR]  (the bridge home of run_bridge.py --home; default $AIVERSE_BRIDGE_HOME or ~/.aiverse/agent-bridge)\n"
                  "                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)\n"
+                 "                [--ar] [--ar-probe]  (iOS: ARKit phone AR, game.json xr.ar; --ar-probe logs AR tracking/planes to the console)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
                  "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"
+                 "                [--portable-paths]  (no source/build/home paths in binaries: release packages; env AIVERSE_PORTABLE_PATHS=ON)\n"
                  "                [--estimate]  (content pack + size-report.json per target only, for the editor)\n"
                  "                [--check-engine-modules]  (show selected optional client modules without building)\n"
                  "                [--install-missing]  (install missing toolchains into ~/.aiverse/toolchains first)\n"
@@ -1643,6 +1654,10 @@ int main(int argc, char** argv) {
     o.engine = aiverse::platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argc > 0 ? argv[0] : nullptr);
     std::string checkTarget, installWhat;
     bool json = false;
+    if (const char* e = std::getenv("AIVERSE_PORTABLE_PATHS")) {
+        const std::string v = e;
+        o.portablePaths = v == "1" || v == "ON" || v == "on" || v == "true" || v == "TRUE" || v == "YES" || v == "yes";
+    }
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { if (i + 1 >= argc) { usage(); std::exit(2); } return argv[++i]; };
@@ -1658,6 +1673,8 @@ int main(int argc, char** argv) {
         else if (a == "--bridge-ca") o.bridgeCa = next();
         else if (a == "--markup") o.markup = true;
         else if (a == "--markup-release") o.markupRelease = true;
+        else if (a == "--ar") o.ar = true;
+        else if (a == "--ar-probe") o.ar = o.arProbe = true;
         else if (a == "--bridge-home") o.bridgeHome = next();
         else if (a == "--team") o.team = next();
         else if (a == "--jobs") { o.jobs = unsigned(std::atoi(next().c_str())); o.jobsGiven = true; }
@@ -1678,6 +1695,7 @@ int main(int argc, char** argv) {
         else if (a == "--install-missing") o.installMissing = true;
         else if (a == "--precompile-metal") o.precompileMetal = true;
         else if (a == "--protect") o.protect = true;
+        else if (a == "--portable-paths") o.portablePaths = true;
         else if (a == "--check-toolchain") checkTarget = next();
         else if (a == "--install-toolchain") installWhat = next();
         else if (a == "--json") json = true;
@@ -1716,6 +1734,7 @@ int main(int argc, char** argv) {
     if (o.out.empty()) o.out = o.project / "Builds";   // inside the project (like Unity); never packed
     try {   // Studio's "MARKUP in Release" checkbox (game.json "markup.release"); read before the bridge checks
         if (Json::parseFile((o.project / "game.json").string())["markup"].getBool("release", false)) o.markupRelease = true;
+        if (Json::parseFile((o.project / "game.json").string())["xr"].getBool("ar", false)) o.ar = true;
     } catch (const std::exception&) {}   // game.json errors are reported below
     if (o.markupRelease && o.config == "Release") {
         std::cout << "\033[1;31m  ВНИМАНИЕ: MARKUP в Release-сборке. В игре есть MARKUP, LivePatch (живые правки идущей игры)"
