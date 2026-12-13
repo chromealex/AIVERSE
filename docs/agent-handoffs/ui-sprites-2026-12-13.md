@@ -255,3 +255,9 @@ devlog conflict is untouched.
 Check the native WKWebView and real GPU device output, measure host memory and
 latency, test non-Mac targets, sync the newer main and run merged-tree Mac quick
 before integration. CI, site publication and main squash NOT RUN.
+
+## Integration scope • 2026-12-13
+
+Sync main, apply the chosen recipe in the constructor skill, verify the runtime
+on Metal and the host workflows, prepare site documentation, release the feature
+through the merged-tree Mac quick gate and check the Site publication.

@@ -41,6 +41,52 @@ Use the numbered position in this review, independent of the illustrated design 
 python3 "$SKILL_DIR/scripts/compare.py" choose --out "$REVIEW" --number 3
 ```
 
-Verify `selection.json` contains the selected number, original recipe and matching PNG digest. Preserve the review. Return the selected kit and reuse the recipe for follow-up controls, sizes and colors. If a project export was requested, pass the recipe to `ui_sprites_preview`, confirm the result matches the selection and use `ui_sprites_create` with a fresh name. Do not overwrite any existing pack.
+Verify the number, recipe and PNG digest in `selection.json`. Preserve the review and return the selected kit.
+
+## 4. Apply the selection with MCP
+
+Start from the `recipe` object inside `selection.json`. Keep `number` and `sha256` local. Copy the selected `style`, `scale` and `accent`. Preserve `seed` for `auto` and `illustrated`, including zero, and `variant` for `illustrated`. Both fantasy and sci-fi reviews save `style` as `illustrated`. Use the candidate's seed, independent of the batch seed.
+
+- **Exact atlas** — pass the recipe unchanged to `ui_sprites_preview`, including `expanded: true` for the 50 resources. Compare the decoded PNG's SHA-256 with the saved digest when using the same build. Across architectures, floating-point tinting can differ slightly. If the digest differs, inspect the recipe and compare decoded pixels before claiming an exact match. Preserve the selected original for byte-identical delivery.
+- **Control** — remove `expanded` from a copy of the recipe and add one `component` object. Preview each requested control separately. Check its image, dimensions and `parts` metadata. The digest of the original atlas applies only to the atlas.
+
+For example, a frame preview for an illustrated selection could use this request. Substitute the actual selection and requested overrides.
+
+```json
+{
+  "style": "illustrated", "scale": 1, "accent": "#36dace", "seed": 42, "variant": 17,
+  "component": {
+    "kind": "frame", "width": 685, "height": 300, "border": "#c48157",
+    "horizontal": "round", "vertical": "repeat", "centerMode": "mirror"
+  }
+}
+```
+
+Only when project export was requested, call `ui_sprites_create` with the verified preview arguments plus a fresh top-level `name` matching `^[a-zA-Z0-9_-]{1,48}$`. Use a separate name per output. Return the resulting `stylesheet` reference. This operation creates a pack under `ui/sprites/` and leaves screen files unchanged.
+
+### Choose component settings
+
+For single controls, use integer `width` and `height` in logical pixels from 1 to 4096 at 1× or 2048 at 2×. Optional `state` is `normal`, `hover`, `pressed` or `disabled`. Recolor available materials with `#RRGGBB` values for `border`, `ornament`, `surface` or `mark`.
+
+| `component.kind` | Settings and output |
+|---|---|
+| `frame` | 17 parts covering four corners, four ornaments, eight edge strips and the center. Set `transparent: true` to omit the center fill. |
+| `button` | Nine parts covering four corners, four edges and the face. |
+| `checkbox`, `radio`, `switch` | Boolean `checked`, default true. |
+| `slider`, `progress` | Integer `value` from 0 to 100, default 65. Tall controls fill from below. |
+| `buttons` | Send `{"kind":"buttons"}` with optional colors only. The set supplies its own sizes and all four states for each of 16 roles. |
+
+The 64 button sprites cover primary, secondary, confirm, cancel, danger, buy, tab, compact, back, next, play, pause, plus, minus, menu and close. Use classes such as `.kit-primary` for automatic state styling. Keep labels separate for localization.
+
+### Resize frames and single buttons
+
+Set `horizontal` for top and bottom, `vertical` for left and right, and `centerMode` for both axes of the center. Choose each independently. Defaults are `mirror` for frames and `stretch` for single buttons.
+
+- `stretch` fits one copy to the available space.
+- `repeat` tiles at natural size and clips the last copy.
+- `round` adjusts the tile size to fit a whole number of copies.
+- `mirror` alternates direction across an odd number of copies to preserve both endpoints.
+
+Keep `patch.png` next to `sprites.rcss` and `sprites.png`. The generated `.kit-frame` and `.kit-button` classes use the patch source to resize at runtime. Use `.kit-frame-baked` or `.kit-button-baked` for the fixed preview. Inspect `sprites.json` for individual part filenames, source sizes and placements.
 
 The native API is in `tools/art2d/UiSprites.h`. See `docs/ui-scripting.md` for component recipes. No runtime library. This is a workflow over the existing host CLI and MCP tools.

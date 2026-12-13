@@ -234,6 +234,8 @@ The UI layer registers `patch` alongside RmlUi's original `ninepatch`. Set the
 element size as usual. For example, with the royal pack linked above, override
 its selector to change modes without rebaking.
 
+To reproduce [the comparison screen](../examples/ui-sprites/patches.rml), export two illustrated packs with seed 1 and variant 1, using component kinds `frame` and `button` and output folders `ui/frame` and `ui/button`. Copy the example to `ui/screens/patches.rml` and preview the `patches` screen. The example uses separate stylesheets and keeps the text outside the images.
+
 ```css
 .kit-frame {
   width: 70%;
