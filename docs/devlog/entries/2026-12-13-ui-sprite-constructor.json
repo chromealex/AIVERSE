@@ -40,6 +40,10 @@
   ],
   "links": [
     {
+      "title": "UI Sprite Constructor",
+      "href": "https://chromealex.github.io/AIVERSE/demos/ui-sprites/"
+    },
+    {
       "title": "UI sprites, RmlUi",
       "href": "docs/ui-scripting.md"
     },

@@ -19,6 +19,8 @@
     "apps/studio-web/src/panels/BrandingPanel.tsx",
     "apps/studio-web/src/panels/UiSprites.css",
     "apps/studio-web/src/panels/UiSprites.tsx",
+    "demos/ui-sprites/README.md",
+    "demos/ui-sprites/build.sh",
     "docs/agent-handoffs/ui-sprites-2026-12-13.md",
     "docs/agent-handoffs/ui-sprites-initial.md",
     "docs/agents/feature-policy.json",
@@ -79,6 +81,7 @@
     "examples/ui-sprites/relic/sprites.png",
     "examples/ui-sprites/relic/sprites.rcss",
     "site/docs.json",
+    "site/manifest.json",
     "skills/catalog.json",
     "skills/ui/aiverse-game-screens/SKILL.md",
     "skills/ui/aiverse-ui-constructor/SKILL.md",
@@ -103,6 +106,7 @@
     "tools/art2d/stations.png",
     "tools/art2d/ui_sprites_main.cpp",
     "tools/mcp/audit_registry.py",
+    "tools/site/render.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -164,8 +168,8 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Native Studio built. StudioSession passed including 64 Modern button states. Isolated React panel captured with CLI artwork. Native window QA pending.",
+      "status": "pass",
+      "note": "Native Mac Studio in background, WKWebView with temporary project. Previewed atlas and eight control kinds and exported five packs whose PNG CRC32 values matched preview. Real StudioSession dispatch reran after upstream sync.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
         "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -177,8 +181,8 @@
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Independent modes, tints, size and component options in the Branding panel. Isolated browser layout captured. Native window QA pending.",
+      "status": "pass",
+      "note": "Native WKWebView tested 320 and 992 px panel widths with no horizontal overflow. Mixed frame modes, transparent center disabling, hover button and slider value verified.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-illustrated.png",
@@ -254,8 +258,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean synchronized Mac rerun passed for Metal, runtime resize, PNGs, MCP export, StudioSession, both CLI architectures, skill review, site, layers and catalog checks.",
+      "status": "not_run",
+      "note": "Rerun the clean checks with the website demo.",
       "evidence": [
         "docs/evidence/ui-sprites-integration-mac-1213.json",
         "docs/evidence/ui-sprites-integration-mac-1213.log.txt",
@@ -317,7 +321,5 @@
       "studio.op"
     ]
   },
-  "test_reports": [
-    "docs/evidence/ui-sprites-integration-mac-1213.json"
-  ]
+  "test_reports": []
 }

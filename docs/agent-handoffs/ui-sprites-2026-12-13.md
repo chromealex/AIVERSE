@@ -303,3 +303,9 @@ registry and regenerated the shared site feed after the next sync.
   pending. CI NOT RUN. Windows, Linux and physical phones not exercised.
   Next prepare the verified offline builder as a browser demo and check
   the combined tree before squash. No save format changes.
+
+## Website demo scope • 2026-12-13
+
+Pin the reviewed standalone constructor to the website and link it on the
+UI system page and in the bilingual entry. Keep the executable bytes on the
+site branch only. Re-run the clean checks for this exact revision.
