@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "id": "splat-spz-empty-array-memcpy",
+  "owner": "render",
+  "changed_paths": [
+    "engine/render/splat/SplatSpz.cpp",
+    "tests/render/splat_import.cpp",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "readLegacy in engine/render/splat/SplatSpz.cpp skips empty arrays, so it no longer calls memcpy with the null data() of the empty SH array at SH degree 0.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One guard line in the existing reader; no new code paths.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Awaiting the native splat_import test and review of the copy loop.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Awaiting the native splat_import test and review of the copy loop.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Windows MSVC Debug: splat_import passes locally. Linux clang sanitize run is recorded in the handoff; macOS not run (Mac quick gate asked of the project owner). No in-repo test report.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Importer change; no headless runner change.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "splat_import already decodes legacy SPZ v2/v3 at SH degree 0, which is the sanitizer regression case; a comment now marks it. Local and CI results are recorded in the handoff; no in-repo test report.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The handoff records the cause and the fix; no user-facing documentation changes.",
+      "evidence": [
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
