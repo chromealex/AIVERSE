@@ -18,6 +18,7 @@
 #include "engine/core/ECS.h"
 #include "engine/sim/CommonComponents.h"
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -72,9 +73,13 @@ inline BasicLiquaBody<Real> liquaBodyFrom(const LiquaBodyLink& link, const World
     return b;
 }
 
+// Runs one solver substep of a volume somewhere else (the GPU twin, LiquaGpuStep.h) and returns true, or returns
+// false to let stepVolumes call solver.step(). Must give the same state as step() in the deterministic mode.
+using LiquaSubstep = std::function<bool(Entity volume, LiquaSolver& solver)>;
+
 // Advances every enabled volume by one tick: bodies from their transforms, then per substep emitters, solver step,
 // body impulses and drains. Iteration follows the component pools' dense order, which the registry saves.
-inline void stepVolumes(World& world) {
+inline void stepVolumes(World& world, const LiquaSubstep& substep = {}) {
     world.eachExisting<LiquaVolume>([&](Entity ve, LiquaVolume& vol) {
         if (!vol.enabled || !vol.solver.configured() || vol.substeps == 0) return;
         std::vector<BasicLiquaBody<Real>> bodies;
@@ -93,7 +98,7 @@ inline void stepVolumes(World& world) {
             world.eachExisting<LiquaEmitterLink>([&](Entity, LiquaEmitterLink& e) {
                 if (e.volume == ve) e.emitted += vol.solver.emit(e.emitter);
             });
-            vol.solver.step();
+            if (!substep || !substep(ve, vol.solver)) vol.solver.step();
             ++vol.steps;
             for (size_t b = 0; b < links.size(); ++b) {
                 links[b]->impulse += vol.solver.bodyImpulse(b);

@@ -97,6 +97,9 @@ Bodies: add `LiquaBodyLink` (sphere or box) to an entity with a `WorldTransform`
 
 - One container box per volume; liquid does not pass between volumes.
 - The surface renderer needs a GPU with float render targets (RGBA16F); spray and foam are not drawn yet.
+- In a game with a compute device (the standard client; `AIVERSE_COMPUTE=auto|cpu|gpu`) the solver steps run on
+  the GPU twin when the compute policy finds it faster, with identical results in the deterministic mode; otherwise
+  on the CPU.
 - Up to about 100 000 particles per volume on the GPU path; the CPU path is meant for small vessels and tests:
   in a game it handles a few thousand particles per tick (about 1 ms per 1000 particles per step in the float mode,
   several times that in the deterministic mode).

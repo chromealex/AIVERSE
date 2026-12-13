@@ -161,3 +161,19 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   (6 substeps of 1/120 s at 20 ticks/s, look recorded).
 - Not yet: GPU-resident stepping in the game (F8), terrain as a liquid boundary, drawn container walls, a web build
   of the demo (no Emscripten in the cloud container).
+
+### F8a (2026-12-13) GPU stepping of live volumes in games
+
+- `engine/fluid/LiquaGpuStep.h`: `LiquaGpuStepper::substep(device, profiler, key, solver)` - per-volume device
+  buffers (grow 1.5x, reused), state/lam/SDF+bodies upload, `GpuLiquaSolver::step`, synchronous readback of state and
+  body pushes, `BasicLiquaSolver::adoptSubstep` (new: takes x, v, T and push/moment sums; contacts read empty).
+  All buffers default usage (state and lam are written by the GPU and read back; no Dynamic rings).
+- `stepVolumes(world, LiquaSubstep)` and `install(sim, provider)`: a host-supplied substep runner per tick.
+  GameCore passes one that asks its compute policy per substep (`fluid.liqua_substep`, feedsSimulation), runs the
+  stepper on the GPU path (refusal: CPU and twin unavailable) and times the CPU path (`ComputeScope`). `setCompute`
+  drops the stepper with the device and reports availability (`setLiquaCompute`).
+- Tests: live stepper case in the LIQUA compute fixture (Vulkan lavapipe + GLES llvmpipe: 48 substeps, 367..564
+  particles with a jet and a drain, hash and body impulses bit-identical). AiverseGame on demos/liqua-pools with
+  `AIVERSE_COMPUTE=gpu` (lavapipe): stepper called from liqua.step (gdb backtrace), liquids move and render.
+- Not yet: batching substeps without emitters/drains into one GPU frame, GPU-resident render upload from the twin's
+  state buffer, Metal run.

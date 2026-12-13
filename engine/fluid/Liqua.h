@@ -17,6 +17,7 @@
 #include "engine/spatial/GpuNeighborGrid.h"
 #include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace aiverse::fluid {
@@ -330,6 +331,19 @@ public:
         for (uint32_t m : mat) if (m >= kLiquaMaxMaterials) return false;
         x_ = x; v_ = v; mat_ = mat; temp_ = temp;
         for (auto& k : x_) k = clampBox(k);
+        return true;
+    }
+    // Takes one substep computed elsewhere (the GPU twin, GpuLiquaSolver::step on this state and bodies): new
+    // positions, velocities and temperatures plus the per-body push and moment sums (BasicLiquaSolver::bodyPush /
+    // bodyTorquePush). Bit-identical to step() in the deterministic mode. Contacts of that substep are not known
+    // (contacts() reads empty). False (and no change) for mismatched sizes.
+    bool adoptSubstep(std::vector<V3> x, std::vector<V3> v, std::vector<S> temp, std::span<const V3> pushMoments) {
+        if (!configured_ || x.size() != x_.size() || v.size() != x_.size() || temp.size() != x_.size() ||
+            pushMoments.size() != bodies_.size() * 2) return false;
+        x_ = std::move(x); v_ = std::move(v); temp_ = std::move(temp);
+        bodyPush_.resize(bodies_.size()); bodyTorque_.resize(bodies_.size());
+        for (size_t b = 0; b < bodies_.size(); ++b) { bodyPush_[b] = pushMoments[b * 2]; bodyTorque_[b] = pushMoments[b * 2 + 1]; }
+        contact_.assign(x_.size(), {}); contactBody_.assign(x_.size(), 0);
         return true;
     }
     // Removes particle i (the last particle takes its index; deterministic). Returns false for a bad index.

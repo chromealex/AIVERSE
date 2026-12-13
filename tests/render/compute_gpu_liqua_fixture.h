@@ -1,6 +1,7 @@
 #pragma once
 #include "compute_gpu_common.h"
 #include "engine/fluid/GpuLiqua.h"
+#include "engine/fluid/LiquaGpuStep.h"
 #include <algorithm>
 
 // LIQUA solver twin: deterministic (Fixed) substeps bit for bit over a whole run; float substep within tolerance.
@@ -178,6 +179,40 @@ inline void runFloat(gfx::Device& d, GpuLiquaSolver& gpu) {
     std::cout << "  liqua float: " << n << " particles, one substep, max error x " << maxX << " v " << maxV << " T " << maxT
               << " (tolerance 1e-4 / 1e-2 / 0.05)\n";
 }
+// The live-volume path (LiquaGpuStep.h): a jet keeps adding particles and a drain removes them between substeps, so
+// the particle count changes every substep and the buffers regrow; bodies move. One solver steps on the CPU, its
+// copy through LiquaGpuStepper; the whole state must stay bit-identical.
+inline void runStepper(gfx::Device& d) {
+    auto cpu = damBreak<Fixed>(3, 5), gpu = cpu;
+    LiquaGpuStepper stepper;
+    BasicLiquaEmitter<Fixed> jet;
+    jet.position = {Fixed::fromRatio(70, 100), Fixed::fromRatio(60, 100), Fixed::fromRatio(20, 100)};
+    jet.velocity = {-Fixed::fromInt(3), Fixed{}, Fixed{}};
+    jet.radius = Fixed::fromRatio(6, 100);
+    auto jet2 = jet;
+    const BasicVec3<Fixed> lo{Fixed{}, Fixed{}, Fixed{}}, hi{Fixed::fromRatio(10, 100), Fixed::fromRatio(10, 100), Fixed::fromRatio(40, 100)};
+    size_t minN = cpu.size(), maxN = cpu.size(), emitted = 0, drained = 0;
+    for (int k = 0; k < 48; ++k) {
+        cpu.setBodies(movingBodies<Fixed>(k));
+        gpu.setBodies(movingBodies<Fixed>(k));
+        emitted += cpu.emit(jet);
+        gpu.emit(jet2);
+        cpu.step();
+        if (!stepper.substep(d, nullptr, 7, gpu)) require(false, "LIQUA stepper refused substep " + std::to_string(k), d);
+        drained += cpu.drainBox(lo, hi);
+        gpu.drainBox(lo, hi);
+        if (cpu.hash() != gpu.hash())
+            require(false, "LIQUA stepper diverged at substep " + std::to_string(k) + " (" + std::to_string(cpu.size()) + " particles)", d);
+        for (size_t b = 0; b < cpu.bodies().size(); ++b)
+            if (!(cpu.bodyImpulse(b) == gpu.bodyImpulse(b)) || !(cpu.bodyAngularImpulse(b) == gpu.bodyAngularImpulse(b)))
+                require(false, "LIQUA stepper body impulse differs at substep " + std::to_string(k), d);
+        minN = std::min(minN, cpu.size()); maxN = std::max(maxN, cpu.size());
+    }
+    if (!emitted || !drained) require(false, "LIQUA stepper: the jet or the drain did nothing", d);
+    stepper.shutdown();
+    std::cout << "  liqua stepper: 48 live substeps, " << minN << ".." << maxN << " particles (emitted " << emitted
+              << ", drained " << drained << "), state hash and body impulses bit-identical\n";
+}
 } // namespace liqua
 
 inline void runLiqua(gfx::Device& d) {
@@ -189,6 +224,7 @@ inline void runLiqua(gfx::Device& d) {
         liqua::runDeterministic(d, gpu, 40);
         gpu.shutdown(d);
     }
+    liqua::runStepper(d);
     {
         GpuLiquaSolver gpu;
         require(gpu.initialize(d, false), "compile LIQUA float kernels", d);

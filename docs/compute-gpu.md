@@ -149,6 +149,7 @@ match's `GameCore` (`GameCore::setCompute(ctx, device)`) and calls `runtime.fram
 | call site | twin | GPU path | evidence |
 |---|---|---|---|
 | `GameCore::moveAgents` (`engine/game/Avoidance.cpp`) ORCA solve | `nav.orca` (bit-exact) | neighbour lists recorded in the loop, one `nav::OrcaGpuBatch` (`engine/nav/OrcaGpuBatch.h`) solves all moving agents; static colliders go in as zero-velocity neighbours with full responsibility; if the device refuses, the same lines are solved on the CPU and the twin is marked unavailable | CTests `game_orca_gpu_vulkan`, `game_orca_gpu_gles`: per-tick checksums identical on CPU, GPU and alternating paths |
+| `liqua.step` of a map's `liqua` volumes (`GameCore::setupLiquids`, `engine/fluid/LiquaEcs.h`) | `fluid.liqua_substep` (bit-exact in the deterministic mode) | each substep chosen per volume: `fluid::LiquaGpuStepper` (`engine/fluid/LiquaGpuStep.h`) uploads the state, runs `GpuLiquaSolver::step`, reads state and body pushes back (`BasicLiquaSolver::adoptSubstep`); emitters and drains stay on the CPU between substeps; a refused device steps on the CPU and marks the twin unavailable | live case of the LIQUA fixture in `compute_gpu_vulkan` / `compute_gpu_gles`: 48 substeps with a jet and a drain changing the count every substep, state hash and body impulses identical |
 
 Every other catalogued twin still runs only in tests and the twin bench; each new call site adds a row here.
 
@@ -422,4 +423,8 @@ quantised points as the CPU's `gpuNeighborReference`.
 - Float mode (CPU double, GPU float): one substep within 1e-4 kernel units of position and 1e-2 kernel units/s of
   velocity (measured 8e-7 / 1e-4 on lavapipe and llvmpipe). Switch CPU/GPU only at a safe point in this mode.
 
-Tests: the LIQUA case of `compute_gpu_vulkan`, `compute_gpu_gles`, `compute_gpu_metal`.
+In games the substeps of live volumes run through `fluid::LiquaGpuStepper` (`engine/fluid/LiquaGpuStep.h`) when the
+host's compute policy picks the GPU (call-site table above).
+
+Tests: the LIQUA case of `compute_gpu_vulkan`, `compute_gpu_gles`, `compute_gpu_metal` (twin substeps plus the live
+stepper path).

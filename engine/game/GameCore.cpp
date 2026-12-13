@@ -13,6 +13,7 @@
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
+#include "engine/fluid/LiquaGpuStep.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
@@ -207,12 +208,33 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
 
 // Map "liqua" (docs/liqua.md): LIQUA volumes with their emitters, drains and NEREID hand-over. Installed only when
 // the map has volumes, so other maps keep their systems, saves and checksums.
+namespace { const int kLiquaTwin = compute::computeTwinIndex("fluid.liqua_substep"); }
+void GameCore::LiquaGpuDeleter::operator()(fluid::LiquaGpuStepper* p) const { delete p; }
+void GameCore::setLiquaCompute() {
+    if (compute_.policy)
+        compute_.policy->setGpuAvailable(kLiquaTwin, computeDevice_ && fluid::LiquaGpuStepper::supported(*computeDevice_));
+}
+
 void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     std::vector<fluid::LiquaVolumeDesc> volumes;
     std::string err;
     if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
     if (volumes.empty()) return;
-    fluid::install(sim);
+    // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
+    fluid::install(sim, [this]() -> fluid::LiquaSubstep {
+        if (!compute_.policy && !compute_.profiler) return {};
+        return [this](Entity volume, fluid::LiquaSolver& s) {
+            const auto path = compute_.choose(kLiquaTwin, {uint32_t(s.size()), false, true});
+            if (path == compute::ComputePath::Gpu && computeDevice_) {
+                if (!liquaGpu_) liquaGpu_.reset(new fluid::LiquaGpuStepper());
+                if (liquaGpu_->substep(*computeDevice_, compute_.profiler, volume.packed(), s)) return true;
+                if (compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);   // refused: CPU from now on
+            }
+            compute::ComputeScope scope(compute_.profiler, kLiquaTwin, compute::ComputePath::Cpu);
+            s.step();
+            return true;
+        };
+    });
     const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
     if (nereid) {
         const auto ids = sim.persistentEcs().componentIds();
