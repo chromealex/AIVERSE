@@ -7,7 +7,8 @@
     "engine/video/VideoSystem.cpp",
     "apps/client/ClientVideo.cpp",
     "tests/video/video_player_test.cpp",
-    "docs/video.md"
+    "docs/video.md",
+    "docs/agents/feature-policy.json"
   ],
   "traits": {
     "editable": false,
