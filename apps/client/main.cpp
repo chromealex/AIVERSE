@@ -8,6 +8,7 @@
 
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/WindowSettings.h"
+#include "ClientMods.h"
 #include "ClientSplash.h"
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
@@ -27,7 +28,7 @@ GameClient* g_client = nullptr;
 int actorClientMain(int argc, char** argv);   // apps/actor/client.cpp
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
-int voxelClientMain(int argc, char** argv);   // apps/voxel/client.cpp
+int voxelClientMain(int argc, char** argv);   // games/voxel-sandbox/apps/client.cpp
 #endif
 
 namespace {
@@ -166,6 +167,7 @@ int aiverseMain(int argc, char** argv) {
         ,[] { return g_client->livePatchLogicContext(); }
     });
     markup.setPauseAsync([] { return g_client && g_client->markupPauseAsync(); });   // network match: pause for everyone
+    markup.setPatchAccepted([] { if (g_client) g_client->markupPatchAccepted(); });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -254,6 +256,7 @@ int aiverseMain(int argc, char** argv) {
         } catch (const std::exception&) {}   // a broken game.json is reported by the game itself later
     };
     cb.init = [mode](gfx::Device& d) {
+        activatePlayerMods();   // game.json "mods": content overlay before any game content loads (docs/mods.md)
         boot.init(d, *g_client, mode, [] { if (autostartMap != size_t(-1)) g_client->autostart(autostartMap); });
     };
     return platform::run(cfg, cb);
