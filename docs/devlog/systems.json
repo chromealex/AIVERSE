@@ -5651,6 +5651,15 @@
       ],
       "roadmap": [
         {
+          "id": "site-system-catalog",
+          "status": "in-progress",
+          "target": null,
+          "title": "Каталог систем движка",
+          "titleEn": "Engine system directory",
+          "text": "С главной страницы можно перейти к системам по темам и найти их документацию, кадры и демо.",
+          "textEn": "Browse systems by topic on the home page and find their guides, screenshots and demos."
+        },
+        {
           "id": "release-packages-all-platforms",
           "status": "in-progress",
           "date": "2026-12-12",
