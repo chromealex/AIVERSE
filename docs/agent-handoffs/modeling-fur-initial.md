@@ -902,3 +902,46 @@ and low-angle views. Preserve ears, body and mobile export.
 - Check animated lip contact when the static bear is rigged. Interactive
   Studio and inspector, platform and performance checks, merged-tree Mac
   quick and publication remain open. No Android run or main integration.
+
+### 2026-12-14 · FUR integration check
+
+- Branch `feature/aiv20261213_fur_integrate`, source `633eabb12ae5f85bec5b47b84cfb65de55ec421a`.
+  Combined `feature/aiv20261213_fur` at `bace8138d7aa7c6097d59387762f47c34a220f76`
+  with `origin/main` at `85c96949eb39ae3bea110c7ba679cc570953d60e`.
+  The complete file list is in `docs/features/modeling-fur.json` under `changed_paths`.
+- Kept the Joints and FUR entries together in `libraries/modeling/Document.cpp`,
+  `apps/studio-web/src/panels/ModelingWorkbench.tsx` and `docs/agents/feature-policy.json`.
+  Kept the base branch's loop audit and tests. Regenerated the daily feed under
+  `docs/devlog/live/`. The integration preserves the v124 asset, save format and
+  existing MCP operations. Recorded the tolerance entry for `modeling.fur` in
+  `docs/features/compute-profiler.json`.
+- The first checkout path broke Makefile generation and web source discovery.
+  Recreated the same Git tree in a clean build location. Restored npm executable
+  symlinks after a copied TypeScript launcher failed. No source workarounds.
+- Built Debug targets `aiverse_modeling_texture_bake_tests`, `aiverse_modeling_fur_frame`,
+  `aiversemcp`, `aiverse_studio`, `aiverse_modelview` and `aiverse_modeling_mesh_ops_tests`.
+  CTest modeling_texture_bake, modeling_fur and compute_twin_catalog passed 3/3.
+  The repeat run added modeling_mesh_ops and modeling_fur_mcp to FUR and the catalog
+  and passed 4/4. The shadow control blocked 5 of 30 rays and both controls blocked zero.
+  The MCP registry audit found every declared modeling tool.
+- `docs/evidence/modeling-fur-integration-mac.json` and its log record the commands.
+  Set B to the configured build and L to a separate writable build log directory.
+  `npm run build` passed with a chunk-size warning. Web suite 504 passed, five
+  skipped. Studio Python suite 76 passed, one skipped. Layer, genre, catalog,
+  strict skill audit and site checks passed. Site check covered 254 entries.
+- Release remains blocked. The initial strict audit on the combined tree found
+  170 roadmap entries marked done with open checks, all present on the base.
+  The base also has two duplicate mappings and a missing or ambiguous link.
+  The required modeling-library manifest has 17 open dimensions. The new
+  test report replaces the source-only report for current Git verification.
+  Native Studio editing, inspector interaction, platform coverage, runtime
+  performance and publication remain pending. No new Android measurements.
+  No CI result or site deployment claimed.
+- Mac `./run-tests.sh --quick --build-dir "$B" --jobs 24 --ctest-jobs 4` on
+  633eabb12a built successfully. CTest had 994 passes, six skips
+  (museum_range_assets, material_technique_frame, model_triplanar_frame,
+  prisma_compositor_metal, quake3_bsp_frame, lens_metal_frame) and one failure.
+  Studio owner: studio_session timed out waiting for the local agent fixture.
+  `ctest --test-dir "$B" -C Debug -R '^studio_session$' --output-on-failure`
+  then passed 1/1 in isolation in 34.61 s. The combined gate is still red.
+  Next integrate 64788d8b69, regenerate the feed and rerun the gate.

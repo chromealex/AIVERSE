@@ -41,6 +41,8 @@
     "docs/evidence/modeling-fur-flank-mac.log.txt",
     "docs/evidence/modeling-fur-guard-mac.json",
     "docs/evidence/modeling-fur-guard-mac.log.txt",
+    "docs/evidence/modeling-fur-integration-mac.json",
+    "docs/evidence/modeling-fur-integration-mac.log.txt",
     "docs/evidence/modeling-fur-locks-mac.json",
     "docs/evidence/modeling-fur-locks-mac.log.txt",
     "docs/evidence/modeling-fur-lod-android.log.txt",
@@ -68,6 +70,7 @@
     "docs/evidence/modeling-fur-soft-mac.log.txt",
     "docs/evidence/modeling-fur-split-tips-mac.json",
     "docs/evidence/modeling-fur-split-tips-mac.log.txt",
+    "docs/features/compute-profiler.json",
     "docs/features/modeling-fur.json",
     "docs/handoff/studio-html5/modeling-fur-bear.md",
     "docs/handoff/studio-html5/modeling-fur.md",
@@ -147,11 +150,12 @@
       ]
     },
     "studio": {
-      "status": "fail",
-      "note": "Build passed. Two suites require a temporary import resolver, three existing scene source assertions fail. Native walkthrough pending.",
+      "status": "not_run",
+      "note": "Merged panel builds with Joints. Web tests passed with five skips and Studio Python checks passed with one skip. Native panel walkthrough pending.",
       "evidence": [
         "apps/studio-web/src/panels/ModelingWorkbench.tsx",
-        "docs/handoff/studio-html5/modeling-fur.md"
+        "docs/handoff/studio-html5/modeling-fur.md",
+        "docs/evidence/modeling-fur-integration-mac.json"
       ]
     },
     "inspector": {
@@ -227,14 +231,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Nose contact and nostril clearance, modeling_fur, Metal captures, shadow controls, repeatable PC GLB and byte-identical mobile GLB, site checks.",
+      "note": "Integration on 633eabb12a covers the FUR mesh, MCP transactions, mesh operations, shadow controls, twin catalog, Studio web tests and feed. See the earlier report for nose fit and export comparisons.",
       "evidence": [
+        "docs/evidence/modeling-fur-integration-mac.json",
         "docs/evidence/modeling-fur-nose-fit-mac.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "PC nose fit and portrait comparisons recorded with stage SHA and limitations.",
+      "note": "PC nose fit and integration with the daily feed and Joints recorded with source commits, commands and remaining acceptance checks.",
       "evidence": [
         "docs/agent-handoffs/modeling-fur-initial.md",
         "docs/handoff/studio-html5/modeling-fur.md",
@@ -280,6 +285,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/modeling-fur-nose-fit-mac.json"
+    "docs/evidence/modeling-fur-integration-mac.json"
   ]
 }

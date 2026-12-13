@@ -80,3 +80,17 @@ in the external mirror with a chunk size warning, 137 graph tests passed,
 and server rendering checked counts and visibility. MCP checked persisted
 state, undo, redo and exported counts. No live dock or native inspector
 acceptance. Next verify those interactions in the native host.
+
+### 2026-12-14 · Integration with Joints
+
+`feature/aiv20261213_fur_integrate` at `633eabb12ae5f85bec5b47b84cfb65de55ec421a`
+retains ModelingJointsPanel and ModelingFur in ModelingWorkbench.tsx.
+Both catalog entries survive in Document.cpp. The existing studio.op edit
+path and save format are unchanged. Mac Studio, TypeScript and Vite built.
+Web 504 passed and five skipped. Studio Python 76 passed and one skipped.
+The MCP FUR scenario passed creation, edit, undo, redo, reopening and export.
+See `docs/evidence/modeling-fur-integration-mac.json` and the integration
+section in `docs/agent-handoffs/modeling-fur-initial.md`.
+Next check the controls on a selected node in the native dock, including
+changing split tips, switching nodes, undo and reopening the document.
+Native interaction and visual acceptance remain unverified.
