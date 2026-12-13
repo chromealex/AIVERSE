@@ -50,7 +50,11 @@
     "apps/editor/core/MapCollabFiles.h",
     "apps/editor/core/MapCollabFiles.cpp",
     "apps/editor/core/MapCollabJournal.h",
-    "apps/editor/core/MapCollabJournal.cpp"
+    "apps/editor/core/MapCollabJournal.cpp",
+    "engine/collab/Relay.h",
+    "engine/collab/Relay.cpp",
+    "tools/collab/relay_main.cpp",
+    "tests/collab/collab_relay_tests.cpp"
   ],
   "traits": {
     "editable": true,
