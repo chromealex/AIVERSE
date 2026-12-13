@@ -1309,7 +1309,9 @@ struct Fixture {
                             expected[d.persistentId].emplace_back(p.firstIndex,p.indexCount);
                 });
                 const auto* cardModel=forest.billboardPrototype(profile.speciesId);
-                for(const auto& r:owner->roster().draws())if((r.animation&&r.animation->windRig)||r.vertex==cardModel->vb){
+                // Vulkan pools small models into one shared VB: the static fixed caster (214) can share the
+                // card's vertex buffer, so a card is a non-static roster draw on that buffer.
+                for(const auto& r:owner->roster().draws())if((r.animation&&r.animation->windRig)||(r.vertex==cardModel->vb&&!r.staticCaster)){
                     auto i=expected.find(r.instance);AIVERSE_TEST_CHECK(i!=expected.end());
                     auto range=std::find(i->second.begin(),i->second.end(),std::make_pair(r.firstIndex,r.indexCount));
                     AIVERSE_TEST_CHECK(range!=i->second.end());i->second.erase(range);
@@ -1670,6 +1672,8 @@ struct Fixture {
         windModel=modelFromParts("vsm-wind-receiver",{{"box",&box,mat,mat4{}}});
         AIVERSE_TEST_CHECK(windModel!=nullptr);
         auto& model=*windModel;model.batching.autoLod=false;
+        // The VSM wind certificate refuses shared geometry-pool pages (Vulkan pools small models; Metal did not).
+        model.batching.allowGeometryPool=false;
         for(auto& v:model.vertices)v.color=0xff000000u; // node 0, no flutter
         AIVERSE_TEST_CHECK(uploadModel(gpu,model,true));
         wind::WindMaskLibrary masks;wind::WindRig rig;rig.nodes.emplace_back();
