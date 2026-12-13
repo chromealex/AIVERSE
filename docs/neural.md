@@ -102,7 +102,29 @@ derived once from the float scale ratio (`quantizeMultiplier`), GLSL via `imulEx
 of integers) and refuses float math such as Gemm or Softmax with an error naming the node. Fixture `quant_policy`: CPU
 equals onnxruntime bit for bit; GPU equals CPU bit for bit on lavapipe and llvmpipe, also with split dispatch. Float models
 are quantized offline (onnxruntime static quantization, QOperator format, with a calibration set); the training/export
-script in `tools/neural/` (N4) wraps that step. Next: N4 ECS policies.
+script in `tools/neural/` (N4) wraps that step.
+N4 done on the branch: `engine/neural/NeuralPolicy.h` (CMake `aiverse_neural_policy`). Component `NeuralPolicy`
+(persistent `neural.policy` v1: model path, observation and action as `Real`, `choice`, `period` / `phase`, mode
+Infer / Teacher / Off, dataset fields), `installNeuralPolicy(sim, config)` adds the batched system `neural.policy`
+(entities grouped by model, entity index order, power-of-two batch sessions up to `maxBatch`, CPU by default, GPU
+backend optional) and, with a recorder, `neural.record`. The deterministic mode (default in a deterministic build)
+runs only quantized models. `NeuralDataset` writes SYNDS1 rows (tick, entity, episode, reward, observation, action),
+from live matches or from replays re-simulated with a recorder. `tools/neural/train_policy.py`: behaviour cloning MLP
+(numpy), float ONNX export and a calibrated integer export (QuantizeLinear, 1x1 QLinearConv layers with per-channel
+int8 weights, int32 bias and ReLU fused through the output range, DequantizeLinear). Test `neural_policy_test`: a
+genre-free seek world, teacher 128 targets in 300 ticks, quantized policy 111 (deterministic, two runs and save/load
+in the middle give the same checksum), float policy 119 with `deterministic = false`, float model refused in the
+deterministic mode.
+N5 done on the branch: (a) Motion Director provider `neural.locomotion` (`engine/neural/NeuralMotion.h`, CMake
+`aiverse_neural_motion`): phase-conditioned MLP (speed, sin/cos phase) -> joint rotations, hips translation and gait
+rate; sidecar `<model>.onnx.json` names the joints; `locomotionDataset()` samples in-place clips into SYNDS1;
+trained with `train_policy.py`. On the procedural humanoid, trained on 7 gaits, at the unseen 2.0 m/s the phase-aligned
+mean joint error to the authored gait is 0.027 rad (nearest trained gait 0.18 rad); root path following exact.
+(b) `NeuralImageFilter` (`engine/neural/NeuralImage.h`): tiled image-to-image networks (halo, clamped edges, any
+size, CPU or GPU backend); `tools/neural/train_upscaler.py` trains an x2 residual ESPCN-like upscaler in numpy. On a
+held-out foliage frame: 28.10 dB vs bilinear 27.49 dB (+0.6 dB; +2..3 dB on training batches of renders); tiled and
+single-tile outputs identical. Not yet: a render-graph pass that keeps the frame on the GPU (needs texture <->
+buffer copies in the render owner), learned denoiser model. Next: N6 MCP / Studio / skill.
 
 ### Accuracy against onnxruntime
 
