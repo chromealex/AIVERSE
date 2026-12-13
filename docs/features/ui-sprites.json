@@ -10,10 +10,16 @@
     "apps/studio-web/src/panels/BrandingPanel.tsx",
     "apps/studio-web/src/panels/UiSprites.css",
     "apps/studio-web/src/panels/UiSprites.tsx",
+    "docs/agent-handoffs/ui-sprites-2026-12-13.md",
     "docs/agent-handoffs/ui-sprites-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/ui-sprites-mac-1213.json",
+    "docs/evidence/ui-sprites-mac-1213.log.txt",
     "docs/features/ui-sprites.json",
+    "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
+    "docs/handoff/studio-html5/ui-sprites-240.png",
+    "docs/handoff/studio-html5/ui-sprites-780.png",
     "docs/ui-scripting.md",
     "examples/ui-sprites/candy/sprites.json",
     "examples/ui-sprites/candy/sprites.png",
@@ -84,17 +90,20 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Branding uses the project-scoped studio.op bridge. Typecheck and production web bundle passed. Native window QA pending.",
+      "note": "Production frontend build and native StudioSession preview, stale project guard and create flow passed. WKWebView QA pending.",
       "evidence": [
-        "apps/studio-web/src/panels/UiSprites.tsx",
-        "apps/studio-native/StudioTools.h"
+        "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/ui-sprites-mac-1213.json"
       ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "The inline editor shows the generated sheet with recipe controls. Native window inspection pending.",
+      "note": "Chrome layout checked at 240 and 780 px with fixture previews. Native host visual acceptance pending.",
       "evidence": [
-        "apps/studio-web/src/panels/UiSprites.tsx"
+        "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
+        "docs/handoff/studio-html5/ui-sprites-240.png",
+        "docs/handoff/studio-html5/ui-sprites-780.png"
       ]
     },
     "persistence": {
@@ -149,18 +158,22 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Focused native and MCP tests passed. Provenance to be recorded from clean implementation commit.",
+      "status": "pass",
+      "note": "Clean Mac run covered RmlUi draws for all eight variants, MCP and native StudioSession. See the recorded SHA and log.",
       "evidence": [
+        "docs/evidence/ui-sprites-mac-1213.json",
+        "docs/evidence/ui-sprites-mac-1213.log.txt",
         "tests/ui_sprites.cpp",
-        "tests/editor/ui_sprites_mcp.py"
+        "tests/editor/ui_sprites_mcp.py",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Initial plan recorded. Final stage handoff pending.",
+      "status": "pass",
+      "note": "Separate stage record includes code SHA, commands, results, limitations and next steps.",
       "evidence": [
-        "docs/agent-handoffs/ui-sprites-initial.md"
+        "docs/agent-handoffs/ui-sprites-2026-12-13.md",
+        "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
       ]
     },
     "documentation": {
@@ -193,5 +206,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ui-sprites-mac-1213.json"
+  ]
 }
