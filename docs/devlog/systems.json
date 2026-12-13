@@ -2687,7 +2687,8 @@
           "text": "Поиск по грубому уровню сферы с уточнением на мелком, обновление только изменённых кластеров, плавное движение по дугам большого круга с поворотами, всё с двойниками на GPU. Проверено на Linux, Vulkan и OpenGL ES; Metal и Android впереди.",
           "textEn": "Search on a coarse sphere level refined on the fine one, refresh of changed clusters only, smooth motion along great-circle arcs with turns, all with GPU twins. Verified on Linux, Vulkan and OpenGL ES; Metal and Android are still ahead."
         }
-      ]
+      ],
+      "group": "simulation"
     },
     {
       "id": "network",
@@ -2820,7 +2821,8 @@
         "Make a networked game without writing networking code.",
         "Run the server in Docker: it does not need the game content.",
         "Let the server decide the outcome even when everyone left."
-      ]
+      ],
+      "group": "network"
     },
     {
       "id": "physics",
@@ -3063,7 +3065,8 @@
         "caption": "XPBD-ткань: 256 флагов по 10 тысяч треугольников, расчёт на CPU",
         "captionEn": "XPBD cloth: 256 flags of 10,000 triangles each, simulated on the CPU",
         "approved": false
-      }
+      },
+      "group": "world"
     },
     {
       "id": "ecs",
@@ -3253,7 +3256,8 @@
           "text": "Расстояния до границ int64 в SpatialTree::region() считаются без знакового переполнения.",
           "textEn": "SpatialTree::region() (loose octree and quadtree) computed b.min - INT64_MIN and INT64_MAX - b.max in signed int64, which overflows for most coordinates (undefined behaviour; gcc UBSan stops spatium_trees_lists). The distances are now computed in uint64, the result is unchanged, and the test covers boxes at the int64 limits."
         }
-      ]
+      ],
+      "group": "simulation"
     },
     {
       "id": "shadergraph",
@@ -3521,7 +3525,8 @@
           "textEn": "Insert a saved graph into another graph and adjust the copy’s parameters. On Mac, Studio applied its maps to a model material for the session. BC and ASTC mipmap exports and Vulkan readback were verified.",
           "date": "2026-11-25"
         }
-      ]
+      ],
+      "group": "graphics"
     },
     {
       "id": "lightbake",
@@ -3582,7 +3587,8 @@
         "captionEn": "Baked light: bounces on the walls and the ground",
         "approved": false
       },
-      "roadmap": []
+      "roadmap": [],
+      "group": "graphics"
     },
     {
       "id": "world",
@@ -3993,7 +3999,8 @@
         "caption": "Город агента: сплайновые дороги, переходы, кварталы",
         "captionEn": "A city by an agent: spline roads, crossings, blocks",
         "approved": false
-      }
+      },
+      "group": "world"
     },
     {
       "id": "planets",
@@ -4105,7 +4112,8 @@
         "caption": "Берег планеты: море NEREID, деревья TerraWeave",
         "captionEn": "A planet coast: NEREID sea, TerraWeave trees",
         "approved": false
-      }
+      },
+      "group": "world"
     },
     {
       "id": "voxel",
@@ -4166,7 +4174,8 @@
         "Dig and build in a networked game.",
         "Save big mutable worlds by region."
       ],
-      "roadmap": []
+      "roadmap": [],
+      "group": "world"
     },
     {
       "id": "inputflow",
@@ -4265,7 +4274,8 @@
         "Support gamepads and touch without rewriting the game.",
         "Let the player rebind buttons.",
         "Play two on one screen."
-      ]
+      ],
+      "group": "interaction"
     },
     {
       "id": "ui",
@@ -4287,16 +4297,6 @@
           "text": "Рамки, кнопки, переключатели и значки ресурсов в едином стиле. Цвета деталей настраиваются отдельно.",
           "nameEn": "Sprite builder",
           "textEn": "Matching frames, buttons, switches and resource icons with independent colors for each part."
-        },
-        {
-          "id": "rmlui-document-destruction",
-          "status": "in-progress",
-          "date": "2026-12-09",
-          "target": null,
-          "title": "Закрытие документа интерфейса без неопределённого поведения",
-          "titleEn": "Closing a UI document without undefined behavior",
-          "text": "При уничтожении документа RmlUi деструктор Element вызывал ElementDocument::GetContext у уже разрушенного документа; UBSan сообщал об ошибке vptr в тестах viewport. Перенесено исправление из RmlUi (b744eb855b): документ отсоединяет потомков до выхода из своего деструктора.",
-          "textEn": "When an RmlUi document was destroyed, ~Element called ElementDocument::GetContext on the already destroyed document; UBSan reported a vptr error in the viewport tests. Backported the RmlUi fix (b744eb855b): the document detaches its descendants before its own destructor returns."
         },
         {
           "name": "HTML и CSS",
@@ -4376,8 +4376,19 @@
           "titleEn": "Game localization: 9 languages, agent translation, CJK and RTL, text fit check",
           "text": "Строки движка переведены на все 9 языков сайта. Агент переводит таблицы игры пакетами (i18n_pending / i18n_apply) с проверкой плейсхолдеров и форм множественного числа. Интерфейс берёт шрифты для китайского, японского, корейского и арабского из таблицы языка, соединяет арабские буквы и выводит строки справа налево. Клиент сообщает о тексте, который не влез в свой блок на экране телефона. Язык переключается на лету.",
           "textEn": "Engine strings are translated into all 9 site languages. An agent translates a game's tables in batches (i18n_pending / i18n_apply) with placeholder and plural-form checks. The UI takes fonts for Chinese, Japanese, Korean and Arabic from the language's table, joins Arabic letters and lays lines out right to left. The client reports text that does not fit its box on a phone screen. The language switches on the fly."
+        },
+        {
+          "id": "rmlui-document-destruction",
+          "status": "in-progress",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Закрытие документа интерфейса без неопределённого поведения",
+          "titleEn": "Closing a UI document without undefined behavior",
+          "text": "При уничтожении документа RmlUi деструктор Element вызывал ElementDocument::GetContext у уже разрушенного документа; UBSan сообщал об ошибке vptr в тестах viewport. Перенесено исправление из RmlUi (b744eb855b): документ отсоединяет потомков до выхода из своего деструктора.",
+          "textEn": "When an RmlUi document was destroyed, ~Element called ElementDocument::GetContext on the already destroyed document; UBSan reported a vptr error in the viewport tests. Backported the RmlUi fix (b744eb855b): the document detaches its descendants before its own destructor returns."
         }
-      ]
+      ],
+      "group": "interaction"
     },
     {
       "id": "audio",
@@ -4461,7 +4472,8 @@
           "textEn": "Effects, ambience and adaptive music from words in English or Russian: built-in providers run in any build without a network, external models plug in as providers and are baked into files. Headphone 3D sound with a per-ear delay and Doppler, sound edits in MARKUP on pause, a Sound Generator panel in Studio.",
           "date": "2026-12-13"
         }
-      ]
+      ],
+      "group": "interaction"
     },
     {
       "id": "studio",
@@ -5350,7 +5362,8 @@
         "Find a mesh or material from the Inspector and replace it by dragging a resource into the field.",
         "Work together with an agent on one project.",
         "Check layouts on the screens of different phones."
-      ]
+      ],
+      "group": "studio"
     },
     {
       "id": "agents",
@@ -5477,7 +5490,8 @@
           "text": "Когда агент запускает игру или Studio на Mac или ПК для тестов, скриншотов или проверки, окно открывается и видно, но фокус клавиатуры остаётся у человека за компьютером. AIVERSE_NO_FOCUS=1 (macOS без активации и значка в Dock, Windows SW_SHOWNOACTIVATE, Linux без фокуса при показе), Studio --no-focus передаёт режим запускаемым играм. Включено по умолчанию во всех тестах ctest, run-tests.sh и в Studio, которую запускает MCP-сервер.",
           "textEn": "When an agent starts a game or Studio on a Mac or PC for tests, screenshots or checks, the window opens and is visible, but keyboard focus stays with the person at the computer. AIVERSE_NO_FOCUS=1 (macOS: no activation and no Dock icon, Windows: SW_SHOWNOACTIVATE, Linux: no focus on map); Studio --no-focus passes the mode to the games it runs. On by default for every ctest test, run-tests.sh and the Studio the MCP server starts."
         }
-      ]
+      ],
+      "group": "studio"
     },
     {
       "id": "import",
@@ -5588,7 +5602,8 @@
         "Hand C# logic to an agent to port into Lua or C++.",
         "Import a Godot project with the same tool.",
         "Open a Warcraft III map with terrain, units and doodads in your project."
-      ]
+      ],
+      "group": "studio"
     },
     {
       "id": "build",
@@ -5652,12 +5667,13 @@
       "roadmap": [
         {
           "id": "site-system-catalog",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Каталог систем движка",
           "titleEn": "Engine system directory",
           "text": "С главной страницы можно перейти к системам по темам и найти их документацию, кадры и демо.",
-          "textEn": "Browse systems by topic on the home page and find their guides, screenshots and demos."
+          "textEn": "Browse systems by topic on the home page and find their guides, screenshots and demos.",
+          "date": "2026-12-13"
         },
         {
           "id": "release-packages-all-platforms",
@@ -6736,7 +6752,8 @@
           "text": "Воксельная песочница вынесена из движка в games/; одна копия хэшей, CRC-32/PNG/base64/SHA-256, сплайнов Catmull-Rom и пула потоков; ярусы папок движка и каталог флагов AIVERSE_* проверяются в CI; одна таблица имён клавиш для InputFlow.",
           "textEn": "The voxel sandbox moved out of the engine into games/; one copy of the hashes, CRC-32/PNG/base64/SHA-256, Catmull-Rom splines and the worker pool; engine folder tiers and the AIVERSE_* flag catalog are checked in CI; one key-name table for InputFlow."
         }
-      ]
+      ],
+      "group": "delivery"
     },
     {
       "id": "meta",
@@ -6791,7 +6808,8 @@
         "Run scheduled events without a client update.",
         "Connect your own backend to ready logic."
       ],
-      "roadmap": []
+      "roadmap": [],
+      "group": "network"
     },
     {
       "id": "render",
@@ -7262,7 +7280,51 @@
           "text": "Сейчас WebGPU рисует тем же уровнем рендера, что WebGL2. Отдельный уровень даст вебу compute-GI, тени и GPU-отсечение, а GPU-двойникам в игре асинхронный путь без блокирующих ожиданий.",
           "textEn": "Today WebGPU draws with the same render tier as WebGL2. A separate tier brings compute GI, shadows and GPU culling to the web, and gives in-game GPU twins an asynchronous path without blocking waits."
         }
-      ]
+      ],
+      "core": true,
+      "group": "graphics",
+      "article": "docs/models.md",
+      "tagline": "От модели до кадра",
+      "taglineEn": "From model to frame",
+      "essence": "Металл отражает окружение, камень сохраняет рисунок на срезе, а дальние объекты переходят на более простые материалы.",
+      "essenceEn": "Metal reflects the scene, stone keeps its pattern across cuts and distant objects switch to simpler materials.",
+      "includes": [
+        {
+          "name": "PBR",
+          "nameEn": "PBR",
+          "text": "Цвет, шероховатость и металличность определяют отклик на свет.",
+          "textEn": "Color, roughness and metallicity shape the response to light."
+        },
+        {
+          "name": "Трипланарная проекция",
+          "nameEn": "Triplanar mapping",
+          "text": "Текстура проецируется с трёх сторон даже на модель без UV.",
+          "textEn": "Textures project from three axes even without UVs."
+        },
+        {
+          "name": "Варианты материалов",
+          "nameEn": "Material techniques",
+          "text": "Выбор зависит от расстояния и возможностей устройства.",
+          "textEn": "Distance and device capabilities determine which technique runs."
+        }
+      ],
+      "enables": [
+        "Сравнить материалы при одном освещении.",
+        "Покрыть текстурой новый срез модели."
+      ],
+      "enablesEn": [
+        "Compare surfaces under identical lighting.",
+        "Texture a freshly cut surface."
+      ],
+      "cover": {
+        "src": "docs/images/readme/sponza.jpg",
+        "caption": "Sponza: PBR, тени, AO",
+        "captionEn": "Sponza: PBR, shadows, AO",
+        "approved": false
+      },
+      "webDemo": "material-effects",
+      "demoTitle": "Сравнить материалы",
+      "demoTitleEn": "Compare materials"
     },
     {
       "id": "gameplay",
@@ -7644,7 +7706,1620 @@
           "text": "Блоки encounters, topDown, arsenal, careers и commerce, которые не объект и не null, теперь дают ошибку загрузки правил.",
           "textEn": "The parsers of the rules blocks encounters, topDown, arsenal, careers and commerce treated a value that is not an object as no block, so a block that rules_set stored as a JSON string switched the whole module off without an error. game::loadRules now throws \"<block>: expected an object\" for such a value; null still means no block. rules_set rolls back and reports the error, and match start fails with the same message."
         }
+      ],
+      "group": "simulation"
+    },
+    {
+      "id": "liqua",
+      "name": "LIQUA",
+      "nameEn": "LIQUA",
+      "core": true,
+      "group": "world",
+      "doc": "docs/liqua.md",
+      "article": "docs/liqua.md",
+      "tagline": "Объёмные жидкости",
+      "taglineEn": "Volumetric liquids",
+      "essence": "Вода наполняет чашу, грязь сползает по склону, а остывающая лава покрывается коркой.",
+      "essenceEn": "Water fills a basin, mud slides downhill and cooling lava forms a crust.",
+      "includes": [
+        {
+          "name": "Материалы",
+          "nameEn": "Materials",
+          "text": "На вязкость влияют состав и температура жидкости.",
+          "textEn": "Composition and temperature affect viscosity."
+        },
+        {
+          "name": "Источники и стоки",
+          "nameEn": "Sources and drains",
+          "text": "Эмиттеры добавляют частицы, стоки убирают их из объёма.",
+          "textEn": "Emitters add particles and drains remove them."
+        },
+        {
+          "name": "Плавучесть",
+          "nameEn": "Buoyancy",
+          "text": "Частицы толкают подвижные сферы и коробки и удерживают их на плаву.",
+          "textEn": "Particles push movable spheres and boxes and keep them afloat."
+        }
+      ],
+      "enables": [
+        "Настроить фонтан в панели Liquids в Studio.",
+        "Отвести поток в реку NEREID."
+      ],
+      "enablesEn": [
+        "Set up a fountain in the Studio Liquids panel.",
+        "Feed a stream into a NEREID river."
+      ],
+      "relatedEntries": [
+        "2026-12-13-liqua-volumetric-liquids"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-liqua-volumetric-liquids/game-pools.jpg",
+        "caption": "Демо liqua-pools в игре: фонтан, грязевой оползень и лава, которая остывает коркой",
+        "captionEn": "The liqua-pools demo in the game: a fountain, a mud slide and lava cooling into a crust",
+        "approved": false
+      },
+      "webDemo": "liqua-pools",
+      "demoTitle": "Открыть бассейны",
+      "demoTitleEn": "Explore the pools"
+    },
+    {
+      "id": "archon",
+      "name": "ARCHON",
+      "nameEn": "ARCHON",
+      "core": true,
+      "group": "world",
+      "doc": "docs/building-style.md",
+      "article": "docs/building-style.md",
+      "tagline": "Здания и мосты",
+      "taglineEn": "Buildings and bridges",
+      "essence": "Один стиль задаёт фасады целого квартала. Внутри зданий комнаты соединяют двери, лестницы и лифты.",
+      "essenceEn": "One style shapes a whole block of façades. Doors, stairs and lifts connect the rooms inside.",
+      "includes": [
+        {
+          "name": "Фасады",
+          "nameEn": "Façades",
+          "text": "Пропорции проёмов и отделка задаются в файле стиля.",
+          "textEn": "A style file controls openings and finishes."
+        },
+        {
+          "name": "Маршруты",
+          "nameEn": "Routes",
+          "text": "Граф здания связывает помещения и переходы между этажами.",
+          "textEn": "The building graph connects rooms and floor transitions."
+        },
+        {
+          "name": "Мосты",
+          "nameEn": "Bridges",
+          "text": "Генератор строит пролёты и опоры по выбранной схеме.",
+          "textEn": "The generator builds spans and supports from a structural layout."
+        }
+      ],
+      "enables": [
+        "Сравнить варианты застройки с одной планировкой.",
+        "Проследить путь пассажира между этажами."
+      ],
+      "enablesEn": [
+        "Compare architectural styles on the same floor plan.",
+        "Follow a passenger between floors."
+      ],
+      "relatedEntries": [
+        "2026-11-29-world-archon-buildings-bridges",
+        "2026-12-03-world-lift-cabin",
+        "2026-11-22-world-building-styles"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-11-29-world-archon-buildings-bridges/hotel-renaissance.png",
+        "caption": "Отель: диагрид-остекление, криволинейные белые ленты и вечерняя подсветка окон",
+        "captionEn": "Hotel: diagrid glazing, curved white ribbons, and evening window lighting",
+        "approved": false
+      },
+      "webDemo": "lift-cabin",
+      "demoTitle": "Поехать на лифте",
+      "demoTitleEn": "Ride the lift"
+    },
+    {
+      "id": "caverns",
+      "name": "Caverns",
+      "nameEn": "Caverns",
+      "core": true,
+      "group": "world",
+      "doc": "examples/world/building-caverns-web/README.md",
+      "article": "examples/world/building-caverns-web/README.md",
+      "tagline": "Подземные полости TerraWeave",
+      "taglineEn": "Underground spaces in TerraWeave",
+      "essence": "Объёмные кисти вырезают ходы в толще породы и заделывают отдельные участки стен.",
+      "essenceEn": "Volume brushes carve passages through rock and fill sections of cave walls.",
+      "includes": [
+        {
+          "name": "Кисти",
+          "nameEn": "Brushes",
+          "text": "Carve убирает породу, Fill возвращает её в объём кисти.",
+          "textEn": "Carve removes rock and Fill adds it inside the brush."
+        },
+        {
+          "name": "Геометрия",
+          "nameEn": "Geometry",
+          "text": "Поверхность полости строится по полю расстояний отдельными участками.",
+          "textEn": "A distance field defines the cave surface, built one chunk at a time."
+        },
+        {
+          "name": "Навигация",
+          "nameEn": "Navigation",
+          "text": "Маршруты учитывают подземные проходы и выходы на поверхность.",
+          "textEn": "Routes account for underground passages and surface exits."
+        }
+      ],
+      "enables": [
+        "Проложить тоннель под холмом.",
+        "Изменить ширину прохода и проверить маршрут."
+      ],
+      "enablesEn": [
+        "Cut a tunnel under a hill.",
+        "Reshape a passage and check the route."
+      ],
+      "relatedEntries": [
+        "2026-11-25-world-building-caverns-web",
+        "2026-12-12-caverns-gpu-mobile"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-11-25-world-building-caverns-web/cave.png",
+        "caption": "Полость после заполнения части стенки сферическим штампом",
+        "captionEn": "The cavity after a spherical fill stamp reshapes its wall",
+        "approved": false
+      }
+    },
+    {
+      "id": "shatter",
+      "name": "SHATTER",
+      "nameEn": "SHATTER",
+      "core": true,
+      "group": "world",
+      "doc": "docs/modeling.md",
+      "article": "docs/modeling.md",
+      "tagline": "Разрушение конструкций",
+      "taglineEn": "Structural destruction",
+      "essence": "В разработке. Когда опора теряет прочность, нагрузка перераспределяется и связанные фрагменты могут отделиться вместе.",
+      "essenceEn": "In development. When a support weakens, loads shift and connected fragments can break away together.",
+      "includes": [
+        {
+          "name": "Фрагменты",
+          "nameEn": "Chunks",
+          "text": "Модель хранит части и связи между ними.",
+          "textEn": "The model stores pieces and the bonds between them."
+        },
+        {
+          "name": "Нагрузка",
+          "nameEn": "Load",
+          "text": "Связь разрывается, когда нагрузка превышает оставшуюся прочность.",
+          "textEn": "A bond breaks when its load exceeds its remaining strength."
+        },
+        {
+          "name": "Обломки",
+          "nameEn": "Debris",
+          "text": "Части с целыми связями падают одной группой.",
+          "textEn": "Pieces with intact bonds fall as a group."
+        }
+      ],
+      "enables": [
+        "Подготовить разрушаемую модель в библиотеке моделирования.",
+        "Ограничить число активных обломков."
+      ],
+      "enablesEn": [
+        "Prepare a destructible asset with the modeling library.",
+        "Cap the number of active debris bodies."
       ]
+    },
+    {
+      "id": "streaming",
+      "name": "Большие миры",
+      "nameEn": "Large worlds",
+      "core": true,
+      "group": "world",
+      "doc": "docs/large-worlds.md",
+      "article": "docs/large-worlds.md",
+      "tagline": "Потоковая загрузка регионов",
+      "taglineEn": "Region streaming",
+      "essence": "По мере движения камеры движок подгружает соседние участки мира и освобождает память за пределами видимости.",
+      "essenceEn": "As the camera moves, the engine loads nearby chunks and frees memory outside the view.",
+      "includes": [
+        {
+          "name": "Наблюдатели",
+          "nameEn": "Observers",
+          "text": "Положение наблюдателей определяет приоритет участков.",
+          "textEn": "Observer positions set chunk priorities."
+        },
+        {
+          "name": "Бюджет памяти",
+          "nameEn": "Memory budget",
+          "text": "Нужные участки можно закрепить в памяти при выгрузке остальных.",
+          "textEn": "Pin important chunks in memory while others are evicted."
+        },
+        {
+          "name": "Сущности",
+          "nameEn": "Entities",
+          "text": "Выгрузка графики сама по себе не удаляет персонажа из симуляции.",
+          "textEn": "Unloading visual assets leaves simulated characters intact."
+        }
+      ],
+      "enables": [
+        "Подгружать рельеф и коллизии по пути игрока.",
+        "Сохранить состояние региона в контрольной точке."
+      ],
+      "enablesEn": [
+        "Stream terrain and collision along a player’s route.",
+        "Save a region at a checkpoint."
+      ],
+      "relatedEntries": [
+        "2026-12-03-world-checkpoints"
+      ]
+    },
+    {
+      "id": "spatium",
+      "name": "SPATIUM",
+      "nameEn": "SPATIUM",
+      "core": true,
+      "group": "simulation",
+      "doc": "docs/spatium-migration.md",
+      "article": "docs/spatium-migration.md",
+      "tagline": "Пространственные запросы",
+      "taglineEn": "Spatial queries",
+      "essence": "Поиск соседей, пересечений и видимых объектов на плоскости, в объёме и на поверхности планеты.",
+      "essenceEn": "Find neighbors, intersections and visible objects on a plane, in 3D or on a planet.",
+      "includes": [
+        {
+          "name": "Индексы",
+          "nameEn": "Indexes",
+          "text": "Сетки и деревья отсекают далёкие объекты до точной проверки.",
+          "textEn": "Grids and trees discard distant objects before exact checks."
+        },
+        {
+          "name": "Движение",
+          "nameEn": "Motion",
+          "text": "Проверка вдоль траектории находит контакты между двумя положениями тела.",
+          "textEn": "Swept queries find contacts between two body positions."
+        },
+        {
+          "name": "Сфера",
+          "nameEn": "Sphere",
+          "text": "Запросы на кубосфере переходят через грани куба.",
+          "textEn": "Cube-sphere queries cross face boundaries."
+        }
+      ],
+      "enables": [
+        "Найти ближайшие объекты у края грани планеты.",
+        "Проверить, свободен ли путь движущегося тела."
+      ],
+      "enablesEn": [
+        "Find nearby objects at a planet face boundary.",
+        "Check clearance along a moving body’s path."
+      ],
+      "relatedEntries": [
+        "2026-12-12-ecs-spatium-sphere",
+        "2026-12-12-ecs-spatium-sphere-topology",
+        "2026-12-10-ecs-spatium-rtree-ccd",
+        "2026-12-10-ecs-spatium-gpu-twins",
+        "2026-12-10-ecs-spatium-algorithms"
+      ]
+    },
+    {
+      "id": "synapse",
+      "name": "SYNAPSE",
+      "nameEn": "SYNAPSE",
+      "core": true,
+      "group": "simulation",
+      "doc": "docs/neural.md",
+      "article": "docs/neural.md",
+      "tagline": "Нейросети на устройстве",
+      "taglineEn": "On-device inference",
+      "essence": "Движок запускает обученные модели ONNX для поведения персонажей, движения и обработки изображений.",
+      "essenceEn": "The engine runs trained ONNX models for character decisions, motion and image processing.",
+      "includes": [
+        {
+          "name": "Модели",
+          "nameEn": "Models",
+          "text": "Окно Neural Models показывает план вычислений и время выполнения.",
+          "textEn": "Neural Models displays the execution plan and timings."
+        },
+        {
+          "name": "Группы",
+          "nameEn": "Batching",
+          "text": "Персонажи с одной моделью обрабатываются вместе.",
+          "textEn": "Characters that share a model run in one batch."
+        },
+        {
+          "name": "CPU и GPU",
+          "nameEn": "CPU and GPU",
+          "text": "Эталонное вычисление на CPU позволяет сравнить результат с GPU.",
+          "textEn": "A CPU reference provides a comparison for GPU output."
+        }
+      ],
+      "enables": [
+        "Оценить варианты действий бота по состоянию мира.",
+        "Записать данные матча для обучения вне движка."
+      ],
+      "enablesEn": [
+        "Score bot actions from the current world state.",
+        "Record match data for external training."
+      ],
+      "relatedEntries": [
+        "2026-12-13-ecs-synapse-neural"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-ecs-synapse-neural/studio-neural-models.png",
+        "caption": "Окно Neural Models: целочисленная политика, её план, прогон, замер и датасет записанного матча",
+        "captionEn": "Neural Models window: an integer policy, its plan, a run, a benchmark and a recorded match dataset",
+        "approved": false
+      }
+    },
+    {
+      "id": "vehicles",
+      "name": "Транспорт",
+      "nameEn": "Vehicles",
+      "core": true,
+      "group": "simulation",
+      "doc": "docs/driving.md",
+      "article": "docs/driving.md",
+      "tagline": "Динамика и подвеска",
+      "taglineEn": "Vehicle dynamics and suspension",
+      "essence": "Колёса следуют профилю дороги. При торможении кузов наклоняется вперёд, на повороте кренится.",
+      "essenceEn": "Wheels follow the road. The body pitches under braking and rolls into turns.",
+      "includes": [
+        {
+          "name": "Подвеска",
+          "nameEn": "Suspension",
+          "text": "Положение каждого колеса зависит от поверхности под ним.",
+          "textEn": "Each wheel responds to the surface underneath it."
+        },
+        {
+          "name": "Водитель",
+          "nameEn": "Driver",
+          "text": "Персонаж садится в машину и получает управление.",
+          "textEn": "A character enters a vehicle and takes control."
+        },
+        {
+          "name": "Трафик",
+          "nameEn": "Traffic",
+          "text": "Машиной без игрока может управлять транспортная система города.",
+          "textEn": "City traffic can take over a vehicle without a player."
+        }
+      ],
+      "enables": [
+        "Настроить поведение машины на разных покрытиях.",
+        "Проверить, как кузов реагирует на бордюр."
+      ],
+      "enablesEn": [
+        "Tune handling for different surfaces.",
+        "Check how the body reacts to a curb."
+      ],
+      "relatedEntries": [
+        "2026-12-05-gameplay-vehicle-suspension-visuals"
+      ],
+      "cover": {
+        "src": "docs/evidence/v1-visuals/v1-visuals-quarter.png",
+        "caption": "Торможение: нос машины с подвеской опущен, переднее правое колесо на бордюре; рядом для сравнения стоит машина без нагрузки",
+        "captionEn": "Braking: the suspended car's nose is down and its front-right wheel is on the kerb; a parked car stands beside it for comparison",
+        "approved": false
+      }
+    },
+    {
+      "id": "ai",
+      "name": "ИИ персонажей",
+      "nameEn": "Character AI",
+      "core": true,
+      "group": "simulation",
+      "doc": "examples/native/universal_ai/README.md",
+      "article": "examples/native/universal_ai/README.md",
+      "tagline": "Планировщики поведения",
+      "taglineEn": "Behavior planners",
+      "essence": "Персонажи выбирают следующий шаг по своим целям. В одной сцене можно сравнить несколько способов принятия решений.",
+      "essenceEn": "Characters choose their next step from their goals. Compare several decision strategies in one scene.",
+      "includes": [
+        {
+          "name": "Цели",
+          "nameEn": "Goals",
+          "text": "Каждый агент получает свой маршрут и текущую точку назначения.",
+          "textEn": "Each agent has a route and a current destination."
+        },
+        {
+          "name": "Решения",
+          "nameEn": "Decisions",
+          "text": "Доступны поиск плана по стоимости (GOAP), разбиение задач (HTN) и деревья поведения.",
+          "textEn": "Choose cost-based planning (GOAP), task decomposition (HTN) or behavior trees."
+        }
+      ],
+      "enables": [
+        "Задать патруль по контрольным точкам.",
+        "Сравнить поведение агентов на одной карте."
+      ],
+      "enablesEn": [
+        "Set up a waypoint patrol.",
+        "Compare agents on the same map."
+      ],
+      "relatedEntries": [
+        "2026-12-05-gameplay-universal-ai-waypoint-lab"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-05-gameplay-universal-ai-waypoint-lab/01-start.jpg",
+        "caption": "Начало матча: четыре агента (красные) в левой части карты, наблюдатель (синий) в углу",
+        "captionEn": "Start of the match: four agents (red) in the left part of the map, the observer (blue) in the corner",
+        "approved": false
+      }
+    },
+    {
+      "id": "scripting",
+      "name": "Lua",
+      "nameEn": "Lua",
+      "core": true,
+      "group": "simulation",
+      "doc": "docs/scripting.md",
+      "article": "docs/scripting.md",
+      "tagline": "Сценарии игры",
+      "taglineEn": "Game scripting",
+      "essence": "Сценарии задают события матча и реакцию интерфейса на изменения в игре.",
+      "essenceEn": "Scripts define match events and how the interface responds to the game.",
+      "includes": [
+        {
+          "name": "Симуляция",
+          "nameEn": "Simulation",
+          "text": "Сценарий получает события и меняет ход матча через игровой API.",
+          "textEn": "Scripts receive events and use the game API to affect a match."
+        },
+        {
+          "name": "Представление",
+          "nameEn": "Presentation",
+          "text": "Отдельные сценарии отвечают за экран и визуальные эффекты.",
+          "textEn": "Separate scripts handle the screen and visual effects."
+        }
+      ],
+      "enables": [
+        "Запускать волну событий по таймеру.",
+        "Показывать подсказку при выполнении цели."
+      ],
+      "enablesEn": [
+        "Trigger a wave of events on a timer.",
+        "Display a hint when an objective is met."
+      ]
+    },
+    {
+      "id": "sky",
+      "name": "Физическое небо",
+      "nameEn": "Physical sky",
+      "core": true,
+      "group": "graphics",
+      "doc": "docs/physical-sky.md",
+      "article": "docs/physical-sky.md",
+      "tagline": "Атмосфера PRISMA",
+      "taglineEn": "PRISMA atmosphere",
+      "essence": "Положение солнца меняет цвет неба и длину световых лучей. Облака рассеивают свет и затеняют друг друга.",
+      "essenceEn": "The sun’s position changes the sky color and the reach of light shafts. Clouds scatter light and shade one another.",
+      "includes": [
+        {
+          "name": "Атмосфера",
+          "nameEn": "Atmosphere",
+          "text": "Рассеяние света в воздухе окрашивает горизонт.",
+          "textEn": "Atmospheric scattering colors the horizon."
+        },
+        {
+          "name": "Облака",
+          "nameEn": "Clouds",
+          "text": "Объёмный слой учитывает поглощение солнечного света.",
+          "textEn": "The cloud volume accounts for absorption of sunlight."
+        },
+        {
+          "name": "Ночь",
+          "nameEn": "Night",
+          "text": "После сумерек видны звёзды и фазы Луны.",
+          "textEn": "Stars and moon phases appear after twilight."
+        }
+      ],
+      "enables": [
+        "Поставить закат с лучами между облаками.",
+        "Сравнить ночное освещение при разных фазах Луны."
+      ],
+      "enablesEn": [
+        "Compose a sunset with rays between clouds.",
+        "Compare moon phases in a night scene."
+      ],
+      "relatedEntries": [
+        "2026-12-02-prisma-night-sky",
+        "2026-12-12-prisma-bright-sun",
+        "2026-12-12-sun-shafts-smooth"
+      ],
+      "cover": {
+        "src": "docs/evidence/night-sky/metal-night-crescent.jpg",
+        "caption": "Тонкий серп над горизонтом.",
+        "captionEn": "A young crescent above the horizon.",
+        "approved": false
+      },
+      "webDemo": "physical-sky-night",
+      "demoTitle": "Посмотреть ночное небо",
+      "demoTitleEn": "Explore the night sky"
+    },
+    {
+      "id": "splats",
+      "name": "Gaussian Splatting",
+      "nameEn": "Gaussian Splatting",
+      "core": true,
+      "group": "graphics",
+      "doc": "docs/splats.md",
+      "article": "docs/splats.md",
+      "tagline": "Сцены из сканов",
+      "taglineEn": "Scenes from scans",
+      "essence": "Экспериментальный рендерер показывает сканы из перекрывающихся полупрозрачных пятен. Подготовка скана выполняется вне движка.",
+      "essenceEn": "An experimental renderer draws scans as overlapping translucent splats. Prepare the scan outside the engine.",
+      "includes": [
+        {
+          "name": "Импорт",
+          "nameEn": "Import",
+          "text": "Загрузчик читает PLY, SPLAT и SPZ.",
+          "textEn": "Load PLY, SPLAT and SPZ files."
+        },
+        {
+          "name": "Проекция",
+          "nameEn": "Projection",
+          "text": "Размер и форма пятна на экране зависят от положения камеры.",
+          "textEn": "The camera determines the size and shape of each projected splat."
+        },
+        {
+          "name": "Сортировка",
+          "nameEn": "Sorting",
+          "text": "Порядок по глубине определяет смешивание прозрачных слоёв.",
+          "textEn": "Depth order controls how transparent layers blend."
+        }
+      ],
+      "enables": [
+        "Загрузить облако через C++ API.",
+        "Сравнить проекцию на CPU и GPU."
+      ],
+      "enablesEn": [
+        "Load a splat cloud through the C++ API.",
+        "Compare CPU and GPU projections."
+      ]
+    },
+    {
+      "id": "reel",
+      "name": "REEL",
+      "nameEn": "REEL",
+      "core": true,
+      "group": "graphics",
+      "doc": "docs/video.md",
+      "article": "docs/video.md",
+      "tagline": "Видео на экранах в мире",
+      "taglineEn": "In-world video screens",
+      "essence": "Видеокадры становятся текстурой на поверхности модели. Звук остаётся синхронным с изображением.",
+      "essenceEn": "Video frames become a texture on a model, with the soundtrack kept in sync.",
+      "includes": [
+        {
+          "name": "Воспроизведение",
+          "nameEn": "Playback",
+          "text": "У ролика есть позиция воспроизведения и пауза.",
+          "textEn": "Each clip has a playback position and pause control."
+        },
+        {
+          "name": "Экраны",
+          "nameEn": "Screens",
+          "text": "Экран можно разместить прямо внутри сцены.",
+          "textEn": "Place a screen directly in the scene."
+        },
+        {
+          "name": "Studio",
+          "nameEn": "Studio",
+          "text": "Окно Video показывает ролики проекта.",
+          "textEn": "The Video window lists project clips."
+        }
+      ],
+      "enables": [
+        "Встроить ролик в монитор на стене.",
+        "Показать видео на весь экран."
+      ],
+      "enablesEn": [
+        "Play a clip on a wall monitor.",
+        "Show a full-screen cutscene."
+      ],
+      "relatedEntries": [
+        "2026-12-13-reel-video-screens"
+      ],
+      "cover": {
+        "src": "docs/evidence/reel-video/game-screens-1s.png",
+        "caption": "Два экрана в игре, первая секунда",
+        "captionEn": "Two screens in the game, first second",
+        "approved": false
+      }
+    },
+    {
+      "id": "mimic",
+      "name": "MIMIC",
+      "nameEn": "MIMIC",
+      "core": true,
+      "group": "graphics",
+      "doc": "docs/video-mocap.md",
+      "article": "docs/video-mocap.md",
+      "tagline": "Захват движения по видео",
+      "taglineEn": "Video motion capture",
+      "essence": "Обычная съёмка с телефона превращается в анимацию скелета. В текущей сборке модуль включается отдельно.",
+      "essenceEn": "Turn phone footage into skeletal animation. The module currently requires an opt-in build.",
+      "includes": [
+        {
+          "name": "Суставы",
+          "nameEn": "Joints",
+          "text": "Ключевые точки можно получить из ONNX-модели или файла MediaPipe.",
+          "textEn": "Get landmarks from an ONNX model or a MediaPipe file."
+        },
+        {
+          "name": "Очистка",
+          "nameEn": "Cleanup",
+          "text": "Сглаживание уменьшает дрожание между кадрами.",
+          "textEn": "Smoothing reduces frame-to-frame jitter."
+        },
+        {
+          "name": "Перенос",
+          "nameEn": "Retargeting",
+          "text": "Движение переносится на скелет персонажа проекта.",
+          "textEn": "Apply motion to a project character’s skeleton."
+        }
+      ],
+      "enables": [
+        "Проверить надёжность распознавания поверх видео.",
+        "Получить клип походки без маркеров."
+      ],
+      "enablesEn": [
+        "Inspect tracking confidence over the footage.",
+        "Create a walk clip without markers."
+      ],
+      "relatedEntries": [
+        "2026-12-13-video-mocap"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-video-mocap/man-overlay.jpg",
+        "caption": "Скелет поверх кадра: мужчина идёт боком к камере, суставы раскрашены по надёжности",
+        "captionEn": "The skeleton over the frame: a man walking side-on, joints coloured by confidence",
+        "approved": false
+      }
+    },
+    {
+      "id": "motion-director",
+      "name": "Motion Director",
+      "nameEn": "Motion Director",
+      "core": true,
+      "group": "graphics",
+      "doc": "docs/motion-director.md",
+      "article": "docs/motion-director.md",
+      "tagline": "Анимация по траектории",
+      "taglineEn": "Path-driven animation",
+      "essence": "Нарисуйте путь, расставьте цели для рук и ног и задайте ключевые позы. Studio соберёт клип для выбранного скелета.",
+      "essenceEn": "Draw a path, set hand and foot targets and place key poses. Studio produces a clip for the selected skeleton.",
+      "includes": [
+        {
+          "name": "Путь",
+          "nameEn": "Path",
+          "text": "Сплайн задаёт направление, ключи времени задают скорость.",
+          "textEn": "A spline defines the route and timing keys set the pace."
+        },
+        {
+          "name": "Цели",
+          "nameEn": "Targets",
+          "text": "Руки, стопы и таз получают отдельные цели.",
+          "textEn": "Hands, feet and pelvis have independent targets."
+        },
+        {
+          "name": "Проверка",
+          "nameEn": "Review",
+          "text": "Studio измеряет отклонение от заданного движения.",
+          "textEn": "Studio measures how closely the motion follows the direction."
+        }
+      ],
+      "enables": [
+        "Поставить подход к двери с захватом ручки.",
+        "Изменить темп на одном участке пути."
+      ],
+      "enablesEn": [
+        "Stage a walk up to a door and a reach for the handle.",
+        "Change the pace along one part of the path."
+      ],
+      "relatedEntries": [
+        "2026-12-13-motion-director"
+      ],
+      "cover": {
+        "src": "docs/evidence/motion-director-g5-gizmos.png",
+        "caption": "Цель для правой руки перетащена в виде сверху и поднята в виде сбоку; на таймлайне путь, цели, ключевая поза, подсказка и событие.",
+        "captionEn": "The right-hand target dragged in the top view and raised in the side view; the timeline shows the path, targets, a key pose, a prompt and an event.",
+        "approved": false
+      }
+    },
+    {
+      "id": "spine",
+      "name": "Spine 2D",
+      "nameEn": "Spine 2D",
+      "core": true,
+      "group": "graphics",
+      "doc": "docs/spine.md",
+      "article": "docs/spine.md",
+      "tagline": "Скелетная анимация в 2D",
+      "taglineEn": "2D skeletal animation",
+      "essence": "Скелет управляет деталями рисунка и деформирует сетку персонажа при движении.",
+      "essenceEn": "A skeleton moves illustrated parts and deforms a character mesh as it moves.",
+      "includes": [
+        {
+          "name": "Атласы",
+          "nameEn": "Atlases",
+          "text": "Модуль читает скелеты Spine 4.x и текстурные атласы libGDX.",
+          "textEn": "Load Spine 4.x skeletons and libGDX texture atlases."
+        },
+        {
+          "name": "Скины",
+          "nameEn": "Skins",
+          "text": "Смена набора деталей меняет внешний вид персонажа.",
+          "textEn": "Switch sets of attachments to change a character’s appearance."
+        },
+        {
+          "name": "IK",
+          "nameEn": "IK",
+          "text": "Цепочки из одной или двух костей тянутся к цели.",
+          "textEn": "One- or two-bone chains reach for a target."
+        }
+      ],
+      "enables": [
+        "Сменить костюм на том же скелете.",
+        "Направить руку к движущейся точке."
+      ],
+      "enablesEn": [
+        "Swap outfits on the same skeleton.",
+        "Guide a hand to a moving target."
+      ]
+    },
+    {
+      "id": "xr",
+      "name": "XR",
+      "nameEn": "XR",
+      "core": true,
+      "group": "interaction",
+      "doc": "demos/xr-room/README.md",
+      "article": "demos/xr-room/README.md",
+      "tagline": "Контроллеры и руки в виртуальной сцене",
+      "taglineEn": "Controllers and hands in a virtual scene",
+      "essence": "В демонстрационной комнате WebXR можно поднять кубик и выбрать место телепорта. Без шлема воспроизводится движение контроллера.",
+      "essenceEn": "Pick up a cube and aim a teleport in the WebXR room. Without a headset the demo replays a controller path.",
+      "includes": [
+        {
+          "name": "InputFlow",
+          "nameEn": "InputFlow",
+          "text": "Положения рук и действия контроллеров поступают в сцену через XR-риг и InputFlow.",
+          "textEn": "An XR rig and InputFlow connect hand poses and controller actions to the scene."
+        },
+        {
+          "name": "Захват",
+          "nameEn": "Grab",
+          "text": "Взятый объект движется вслед за рукой.",
+          "textEn": "A held object follows the hand."
+        },
+        {
+          "name": "Телепорт",
+          "nameEn": "Teleport",
+          "text": "Дуга показывает точку приземления на полу.",
+          "textEn": "An arc marks the landing point on the floor."
+        }
+      ],
+      "enables": [
+        "Посмотреть демонстрацию в обычном браузере.",
+        "Выбрать кнопку на панели лучом контроллера."
+      ],
+      "enablesEn": [
+        "Watch the demonstration in a desktop browser.",
+        "Select a panel button with a controller ray."
+      ],
+      "relatedEntries": [
+        "2026-12-13-inputflow-xr-room",
+        "2026-12-13-inputflow-xr-panel"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg",
+        "caption": "Правый контроллер (синий) тянется к среднему кубику.",
+        "captionEn": "The right controller (blue) reaches for the middle cube.",
+        "approved": false
+      },
+      "webDemo": "xr-room",
+      "demoTitle": "Войти в XR-комнату",
+      "demoTitleEn": "Enter the XR room"
+    },
+    {
+      "id": "voce",
+      "name": "VOCE",
+      "nameEn": "VOCE",
+      "core": true,
+      "group": "interaction",
+      "doc": "docs/speech.md",
+      "article": "docs/speech.md",
+      "tagline": "Синтез речи и экранный диктор",
+      "taglineEn": "Speech synthesis and screen reader",
+      "essence": "Персонажи произносят текст без подключения к сети. Губы и субтитры следуют за речью.",
+      "essenceEn": "Characters speak written lines offline. Lips and subtitles follow the voice.",
+      "includes": [
+        {
+          "name": "Голоса",
+          "nameEn": "Voices",
+          "text": "Реплики ставятся в очередь для каждого говорящего.",
+          "textEn": "Lines queue separately for each speaker."
+        },
+        {
+          "name": "Артикуляция",
+          "nameEn": "Lip sync",
+          "text": "Фонемы задают формы рта для лиц VIVID.",
+          "textEn": "Phonemes drive mouth shapes on VIVID faces."
+        },
+        {
+          "name": "Диктор",
+          "nameEn": "Screen reader",
+          "text": "Диктор озвучивает элементы меню при переходе между ними.",
+          "textEn": "The screen reader announces menu items as focus moves."
+        }
+      ],
+      "enables": [
+        "Озвучить диалог до студийной записи.",
+        "Синхронизировать слова с субтитрами."
+      ],
+      "enablesEn": [
+        "Voice a dialogue before recording actors.",
+        "Time subtitle words to the spoken line."
+      ],
+      "relatedEntries": [
+        "2026-12-13-voce-speech",
+        "2026-12-13-voce-screen-reader"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-voce-speech/line-spectrogram-visemes.png",
+        "caption": "Одна строка VOCE: звук со словами, спектрограмма и формы рта, которые получает лицо.",
+        "captionEn": "One VOCE line: audio with words, spectrogram and the mouth shapes the face receives.",
+        "approved": false
+      }
+    },
+    {
+      "id": "localization",
+      "name": "Локализация",
+      "nameEn": "Localization",
+      "core": true,
+      "group": "interaction",
+      "doc": "docs/localization.md",
+      "article": "docs/localization.md",
+      "tagline": "Языки игры",
+      "taglineEn": "Game languages",
+      "essence": "Один ключ связывает надпись в меню с переводами. Для каждого языка можно задать свои формы множественного числа.",
+      "essenceEn": "One key links a menu label to its translations. Each language can use its own plural forms.",
+      "includes": [
+        {
+          "name": "Таблицы",
+          "nameEn": "Tables",
+          "text": "Тексты проекта хранятся отдельно от строк движка.",
+          "textEn": "Game text lives separately from engine strings."
+        },
+        {
+          "name": "Интерфейс",
+          "nameEn": "Interface",
+          "text": "RmlUi подставляет перевод по ключу.",
+          "textEn": "RmlUi resolves translations by key."
+        }
+      ],
+      "enables": [
+        "Перевести названия карт и целей.",
+        "Проверить длинные надписи на кнопках."
+      ],
+      "enablesEn": [
+        "Translate map names and objectives.",
+        "Check longer labels on buttons."
+      ],
+      "relatedEntries": [
+        "2026-12-12-game-localization"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-game-localization/menu-en-ja-ar.png",
+        "caption": "Меню движка на английском, японском и арабском",
+        "captionEn": "The engine menu in English, Japanese and Arabic",
+        "approved": false
+      }
+    },
+    {
+      "id": "devicelink",
+      "name": "DeviceLink",
+      "nameEn": "DeviceLink",
+      "core": true,
+      "group": "interaction",
+      "doc": "docs/devicelink.md",
+      "article": "docs/devicelink.md",
+      "tagline": "Данные беспроводных датчиков",
+      "taglineEn": "Wireless sensor data",
+      "essence": "Библиотека принимает сообщения от шлюза проекта и приводит показания разных устройств к общему формату.",
+      "essenceEn": "The library accepts messages from a project gateway and normalizes readings across devices.",
+      "includes": [
+        {
+          "name": "Профили",
+          "nameEn": "Profiles",
+          "text": "JSON описывает формат сообщения конкретного устройства.",
+          "textEn": "JSON describes a device message format."
+        },
+        {
+          "name": "Зоны",
+          "nameEn": "Zones",
+          "text": "По уровню сигнала можно определить зону с точностью до комнаты.",
+          "textEn": "Signal strength helps identify a room-level zone."
+        }
+      ],
+      "enables": [
+        "Связать показания датчика с помещением.",
+        "Добавить профиль для нового устройства."
+      ],
+      "enablesEn": [
+        "Associate sensor readings with a room.",
+        "Add a profile for a new device."
+      ]
+    },
+    {
+      "id": "voice",
+      "name": "VOICE",
+      "nameEn": "VOICE",
+      "core": true,
+      "group": "network",
+      "doc": "docs/voice-chat.md",
+      "article": "docs/voice-chat.md",
+      "tagline": "Голосовой чат",
+      "taglineEn": "Voice chat",
+      "essence": "Игроки слышат команду, всех участников или только тех, кто рядом. В пространственном режиме голос звучит со стороны персонажа.",
+      "essenceEn": "Players hear their team, everyone or just nearby players. Spatial audio places each voice at its character.",
+      "includes": [
+        {
+          "name": "Микрофон",
+          "nameEn": "Microphone",
+          "text": "Доступны активация по голосу и разговор по кнопке.",
+          "textEn": "Choose voice activation or push-to-talk."
+        },
+        {
+          "name": "Передача",
+          "nameEn": "Transport",
+          "text": "Кодек Opus сжимает голос, буфер сглаживает задержки пакетов.",
+          "textEn": "Opus compresses speech and a jitter buffer smooths packet delays."
+        },
+        {
+          "name": "Каналы",
+          "nameEn": "Channels",
+          "text": "Сервер направляет звук выбранной группе слушателей.",
+          "textEn": "The server routes speech to the selected listeners."
+        }
+      ],
+      "enables": [
+        "Переключаться между командой и общим каналом.",
+        "Ограничить разговор радиусом слышимости."
+      ],
+      "enablesEn": [
+        "Switch between team and global chat.",
+        "Limit conversations to hearing distance."
+      ],
+      "relatedEntries": [
+        "2026-12-13-voice-chat"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-voice-chat/voice-pipeline.png",
+        "caption": "Голос в шуме: микрофон, что уходит после шумоподавления и Opus, и что слышит союзник при 10% потерь. Справа видно, кто из игроков слышит говорящего.",
+        "captionEn": "Voice in noise: the microphone, what is sent after noise suppression and Opus, and what a teammate hears through 10% loss. On the right: which players hear the speaker.",
+        "approved": false
+      }
+    },
+    {
+      "id": "replica",
+      "name": "Replica",
+      "nameEn": "Replica",
+      "core": true,
+      "group": "network",
+      "doc": "docs/replica.md",
+      "article": "docs/replica.md",
+      "tagline": "Синхронизация состояния с сервером",
+      "taglineEn": "Server state replication",
+      "essence": "Сервер выбирает, какие изменения нужны каждому клиенту, и укладывает обновления в бюджет передачи.",
+      "essenceEn": "The server selects relevant changes for each client and fits updates into a bandwidth budget.",
+      "includes": [
+        {
+          "name": "Снимки",
+          "nameEn": "Snapshots",
+          "text": "Дельты передают изменения относительно предыдущего состояния.",
+          "textEn": "Deltas encode changes from a previous state."
+        },
+        {
+          "name": "Интерес",
+          "nameEn": "Interest",
+          "text": "Для каждого игрока можно отобрать видимые ему объекты.",
+          "textEn": "Select the objects relevant to each player."
+        },
+        {
+          "name": "Интерполяция",
+          "nameEn": "Interpolation",
+          "text": "Клиент сглаживает движение между снимками.",
+          "textEn": "The client smooths movement between snapshots."
+        }
+      ],
+      "enables": [
+        "Настроить частоту обновления удалённых объектов.",
+        "Сгладить движение между сетевыми обновлениями."
+      ],
+      "enablesEn": [
+        "Tune update rates for distant objects.",
+        "Smooth motion between network updates."
+      ]
+    },
+    {
+      "id": "markup",
+      "name": "MARKUP",
+      "nameEn": "MARKUP",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/markup.md",
+      "article": "docs/markup.md",
+      "tagline": "Заметки прямо на кадре",
+      "taglineEn": "Notes on a game frame",
+      "essence": "Поставьте игру на паузу и отметьте проблемное место. Вместе с комментарием сохраняется контекст сцены.",
+      "essenceEn": "Pause the game and mark the problem. The note travels with the scene context.",
+      "includes": [
+        {
+          "name": "Разметка",
+          "nameEn": "Annotations",
+          "text": "У каждой отметки свой текст.",
+          "textEn": "Each mark has its own note."
+        },
+        {
+          "name": "Камера",
+          "nameEn": "Camera",
+          "text": "Замороженную сцену можно осмотреть с другого ракурса.",
+          "textEn": "Inspect the paused scene from another angle."
+        },
+        {
+          "name": "Передача",
+          "nameEn": "Handoff",
+          "text": "Agent Bridge передаёт кадр и описание подключённому агенту.",
+          "textEn": "Agent Bridge sends the frame and description to a connected agent."
+        }
+      ],
+      "enables": [
+        "Указать объект, который нужно поправить.",
+        "Поставить сетевую игру на паузу для всех участников."
+      ],
+      "enablesEn": [
+        "Point out the object that needs a change.",
+        "Pause a multiplayer session for everyone."
+      ],
+      "relatedEntries": [
+        "2026-12-11-studio-markup-redesign",
+        "2026-12-12-markup-change-everything",
+        "2026-12-13-markup-auto-pair",
+        "2026-12-12-markup-multiplayer-pause",
+        "2026-12-12-markup-multiplayer-edits",
+        "2026-12-12-markup-in-release"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-11-studio-markup-redesign/notes-on-marks.png",
+        "caption": "Три отметки, у каждой своя заметка",
+        "captionEn": "Three marks, each with its own note",
+        "approved": false
+      }
+    },
+    {
+      "id": "livepatch",
+      "name": "LivePatch",
+      "nameEn": "LivePatch",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/livepatch.md",
+      "article": "docs/livepatch.md",
+      "tagline": "Правки в запущенной игре",
+      "taglineEn": "Edit a running game",
+      "essence": "Отладочная сборка принимает изменения на паузе. Результат можно оценить в том же месте и на том же игровом такте.",
+      "essenceEn": "A debug build accepts edits while paused. Review the result at the same place and simulation tick.",
+      "includes": [
+        {
+          "name": "Сеанс",
+          "nameEn": "Session",
+          "text": "Игра проверяет, что правка адресована текущей сборке и ревизии.",
+          "textEn": "The game checks that a patch targets the current build and revision."
+        },
+        {
+          "name": "Логика",
+          "nameEn": "Logic",
+          "text": "Lua-версии игровых модулей позволяют опробовать изменение поведения.",
+          "textEn": "Lua counterparts of game modules let you try behavior changes."
+        },
+        {
+          "name": "Ресурсы",
+          "nameEn": "Assets",
+          "text": "Замены моделей и звуков можно проверить в контексте сцены.",
+          "textEn": "Preview model and sound replacements in context."
+        }
+      ],
+      "enables": [
+        "Проверить правку на телефоне без перезапуска уровня.",
+        "Передать одобренные изменения в следующую сборку."
+      ],
+      "enablesEn": [
+        "Try a change on a phone without restarting the level.",
+        "Carry approved edits into the next build."
+      ],
+      "relatedEntries": [
+        "2026-12-12-livepatch-lua-twins",
+        "2026-12-13-livepatch-web-wasm"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-livepatch-lua-twins/markup-marked-frame.png",
+        "caption": "Кадр, отмеченный в MARKUP на паузе, уходит агенту вместе с владельцем lua:income",
+        "captionEn": "A frame marked in MARKUP on pause goes to the agent together with the lua:income owner",
+        "approved": false
+      }
+    },
+    {
+      "id": "collab",
+      "name": "COLLAB",
+      "nameEn": "COLLAB",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/collab.md",
+      "article": "docs/collab.md",
+      "tagline": "Совместная работа в Studio",
+      "taglineEn": "Collaborative editing in Studio",
+      "essence": "Несколько участников меняют одну сцену. Видно, кто что выделил и куда направлены камеры коллег.",
+      "essenceEn": "Several people edit a scene together. See each other’s selections and camera positions.",
+      "includes": [
+        {
+          "name": "Сессия",
+          "nameEn": "Session",
+          "text": "Хост приглашает участников в открытый проект.",
+          "textEn": "The host invites collaborators to an open project."
+        },
+        {
+          "name": "Изменения",
+          "nameEn": "Changes",
+          "text": "Правки объединяются по полям объектов и участкам рельефа.",
+          "textEn": "Edits merge by object field and terrain tile."
+        },
+        {
+          "name": "Отмена",
+          "nameEn": "Undo",
+          "text": "Каждый участник отменяет собственные действия.",
+          "textEn": "Each participant undoes their own actions."
+        }
+      ],
+      "enables": [
+        "Редактировать разные участки карты одновременно.",
+        "Показать коллегам выбранный объект."
+      ],
+      "enablesEn": [
+        "Edit different parts of a map in parallel.",
+        "Show teammates the selected object."
+      ],
+      "relatedEntries": [
+        "2026-12-13-studio-collab"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-studio-collab/two-studios-mac.jpg",
+        "caption": "Две Studio в одной сессии на Mac. Хост слева правит карту, гость справа выбрал ратушу и меняет владельца, правка сразу видна у обоих.",
+        "captionEn": "Two Studios in one session on a Mac. The host on the left edits the map; the guest on the right selected the town hall and changes its owner, and both see the edit at once.",
+        "approved": false
+      }
+    },
+    {
+      "id": "modeling",
+      "name": "Моделирование",
+      "nameEn": "Modeling",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/modeling.md",
+      "article": "docs/modeling.md",
+      "tagline": "Геометрия и генераторы Forma",
+      "taglineEn": "Geometry and Forma generators",
+      "essence": "Соберите форму из примитивов, измените профиль кривой и подготовьте модель для сцены.",
+      "essenceEn": "Combine primitives, adjust a curve profile and prepare a model for the scene.",
+      "includes": [
+        {
+          "name": "CSG",
+          "nameEn": "CSG",
+          "text": "Объединение и вычитание объёмов формирует силуэт и проёмы.",
+          "textEn": "Combine and subtract volumes to shape silhouettes and openings."
+        },
+        {
+          "name": "Кривые",
+          "nameEn": "Curves",
+          "text": "Контуры и профили задают форму деталей.",
+          "textEn": "Contours and profiles define part shapes."
+        },
+        {
+          "name": "Экспорт",
+          "nameEn": "Export",
+          "text": "Готовая модель попадает в проект в формате GLB.",
+          "textEn": "The finished model enters the project as a GLB file."
+        }
+      ],
+      "enables": [
+        "Получить несколько вариантов здания, изменив параметры.",
+        "Запечь текстуры для готовой модели."
+      ],
+      "enablesEn": [
+        "Vary parameters to produce different buildings.",
+        "Bake textures for the finished model."
+      ],
+      "relatedEntries": [
+        "2026-12-12-modeling-generators",
+        "2026-12-04-studio-forma",
+        "2026-12-13-modeling-edges",
+        "2026-12-13-modeling-sculpt",
+        "2026-12-12-modeling-curves",
+        "2026-12-13-modeling-joints",
+        "2026-12-12-modeling-texture-bake",
+        "2026-12-12-modeling-image-text",
+        "2026-12-12-modeling-library",
+        "2026-12-12-modeling-packages",
+        "2026-11-25-modeling-volume-csg"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-modeling-generators/buildings.png",
+        "caption": "Дома с плоской, двускатной, вальмовой и односкатной крышей и комнаты: один генератор, разные seed.",
+        "captionEn": "Houses with flat, gable, hip and shed roofs, and rooms: one generator, different seeds.",
+        "approved": false
+      }
+    },
+    {
+      "id": "time-travel",
+      "name": "Time Travel",
+      "nameEn": "Time Travel",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/time-travel.md",
+      "article": "docs/time-travel.md",
+      "tagline": "Отладка с перемоткой",
+      "taglineEn": "Time-travel debugging",
+      "essence": "Откройте запись матча на любом такте и сравните значения компонентов до и после события.",
+      "essenceEn": "Open a match replay at any tick and compare component values before and after an event.",
+      "includes": [
+        {
+          "name": "Перемотка",
+          "nameEn": "Seeking",
+          "text": "Панель Studio позволяет шагать в обе стороны по записи.",
+          "textEn": "Step forward and backward through a recording in Studio."
+        },
+        {
+          "name": "Сравнение",
+          "nameEn": "Comparison",
+          "text": "Сравнение двух повторов находит первый такт расхождения.",
+          "textEn": "Compare two replays to find the first divergent tick."
+        }
+      ],
+      "enables": [
+        "Проследить изменение конкретного компонента.",
+        "Найти, когда две симуляции стали различаться."
+      ],
+      "enablesEn": [
+        "Trace changes to a particular component.",
+        "Find when two simulations began to differ."
+      ],
+      "relatedEntries": [
+        "2026-12-12-time-travel-debugger"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-time-travel-debugger/state.jpg",
+        "caption": "Тик 1200 реплея: секции по юнитам и значения по компонентам",
+        "captionEn": "Tick 1200 of a replay: per-unit sections and values by component",
+        "approved": false
+      }
+    },
+    {
+      "id": "playtest",
+      "name": "Автотестирование игр",
+      "nameEn": "Automated playtesting",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/playtest.md",
+      "article": "docs/playtest.md",
+      "tagline": "Матчи с ботами",
+      "taglineEn": "Bot matches",
+      "essence": "Боты проходят карту и отмечают места, где игроки застряли или перестали продвигаться к цели.",
+      "essenceEn": "Bots play through a map and flag places where players got stuck or stopped making progress.",
+      "includes": [
+        {
+          "name": "Наблюдение",
+          "nameEn": "Detection",
+          "text": "Проверки находят бездействие, ошибки сценариев и матчи без победителя.",
+          "textEn": "Checks flag inactivity, script errors and matches without a winner."
+        },
+        {
+          "name": "Отчёт",
+          "nameEn": "Report",
+          "text": "Кадр сверху показывает место события, а повтор сохраняет ход матча.",
+          "textEn": "An overhead frame locates the event and a replay preserves the match."
+        }
+      ],
+      "enables": [
+        "Проверить проходимость карты.",
+        "Сопоставить результаты нескольких серий матчей."
+      ],
+      "enablesEn": [
+        "Check whether bots can get through a map.",
+        "Compare results across match series."
+      ],
+      "relatedEntries": [
+        "2026-12-12-agent-playtest"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-agent-playtest/findings.jpg",
+        "caption": "Находки в отчёте: рабочие Red застревают у базы на всех картах skirmish (красный круг — где, золотая линия — куда шли)",
+        "captionEn": "Findings in the report: Red workers get stuck at their base on every skirmish map (red ring: where, gold line: where they were going)",
+        "approved": false
+      }
+    },
+    {
+      "id": "compute",
+      "name": "Профайлер вычислений",
+      "nameEn": "Compute profiler",
+      "core": true,
+      "group": "studio",
+      "doc": "docs/compute-gpu.md",
+      "article": "docs/compute-gpu.md",
+      "tagline": "Выбор между CPU и GPU",
+      "taglineEn": "CPU and GPU selection",
+      "essence": "Профайлер сравнивает время выполнения одного алгоритма на двух устройствах и помогает выбрать быстрый вариант для текущей нагрузки.",
+      "essenceEn": "The profiler compares the same algorithm on two processors to select the faster path for a workload.",
+      "includes": [
+        {
+          "name": "Замеры",
+          "nameEn": "Timings",
+          "text": "Время отображается отдельно для каждого алгоритма.",
+          "textEn": "View timings by algorithm."
+        },
+        {
+          "name": "Политика",
+          "nameEn": "Policy",
+          "text": "Для доступных реализаций можно включить автоматический выбор.",
+          "textEn": "Enable automatic selection between available implementations."
+        }
+      ],
+      "enables": [
+        "Узнать, когда перенос работы на GPU окупается.",
+        "Проверить, какой вариант использует сцена."
+      ],
+      "enablesEn": [
+        "Find when GPU dispatch pays off.",
+        "Inspect which path a scene uses."
+      ],
+      "relatedEntries": [
+        "2026-12-12-compute-profiler"
+      ],
+      "cover": {
+        "src": "docs/evidence/compute-profiler/studio-live.png",
+        "caption": "Live: время CPU и GPU по алгоритмам",
+        "captionEn": "Live: CPU and GPU time per algorithm",
+        "approved": false
+      }
+    },
+    {
+      "id": "mods",
+      "name": "Моды игроков",
+      "nameEn": "Player mods",
+      "core": true,
+      "group": "delivery",
+      "doc": "docs/mods.md",
+      "article": "docs/mods.md",
+      "tagline": "Пользовательские дополнения",
+      "taglineEn": "Player-made content",
+      "essence": "Разработчик решает, могут ли игроки заменять модели, карты, звуки, интерфейс и правила.",
+      "essenceEn": "Developers choose whether players can replace models, maps, sounds, UI and rules.",
+      "includes": [
+        {
+          "name": "Разрешения",
+          "nameEn": "Permissions",
+          "text": "Проект перечисляет разрешённые виды изменений.",
+          "textEn": "The project lists permitted types of changes."
+        },
+        {
+          "name": "Доверие",
+          "nameEn": "Trust",
+          "text": "Подпись автора и настройки игры определяют доступ мода.",
+          "textEn": "Author signatures and game policy govern mod access."
+        }
+      ],
+      "enables": [
+        "Открыть для сообщества замену текстур.",
+        "Ограничить возможности неподписанных модов."
+      ],
+      "enablesEn": [
+        "Let the community replace textures.",
+        "Restrict what unsigned mods can do."
+      ],
+      "relatedEntries": [
+        "2026-12-12-player-mods"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-player-mods/01.jpg",
+        "caption": "Слева игра без модов, справа с неподписанным модом данных: деревни крупнее, свет оранжевый",
+        "captionEn": "Left: the game without mods; right: with an unsigned data mod, bigger villages with orange light",
+        "approved": false
+      }
+    },
+    {
+      "id": "cloud-build",
+      "name": "Облачная сборка",
+      "nameEn": "Cloud build",
+      "core": true,
+      "group": "delivery",
+      "doc": "docs/cloud-build.md",
+      "article": "docs/cloud-build.md",
+      "tagline": "GitHub Actions из Studio",
+      "taglineEn": "GitHub Actions from Studio",
+      "essence": "Панель Build запускает сборку в репозитории игры и показывает ход работы по каждой платформе.",
+      "essenceEn": "The Build panel starts jobs in the game repository and tracks progress by platform.",
+      "includes": [
+        {
+          "name": "Платформы",
+          "nameEn": "Platforms",
+          "text": "В одном окне выбираются мобильные, настольные и веб-сборки.",
+          "textEn": "Choose mobile, desktop and web builds in one window."
+        },
+        {
+          "name": "Результаты",
+          "nameEn": "Artifacts",
+          "text": "Studio скачивает готовые пакеты из запуска GitHub Actions.",
+          "textEn": "Studio downloads packages from the GitHub Actions run."
+        }
+      ],
+      "enables": [
+        "Запустить сборку для нескольких платформ с одного компьютера.",
+        "Скачать готовый пакет для тестирования."
+      ],
+      "enablesEn": [
+        "Start builds for several platforms from one computer.",
+        "Download a package for testing."
+      ],
+      "relatedEntries": [
+        "2026-12-12-cloud-build"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-cloud-build/studio-card.jpg",
+        "caption": "Карточка «Собрать в облаке» на панели Build: шаги настройки, платформы и состояние секретов подписи",
+        "captionEn": "The Build in the cloud card on the Build panel: setup steps, platforms and signing secrets state",
+        "approved": false
+      }
+    },
+    {
+      "id": "asset-packs",
+      "name": "Наборы ресурсов",
+      "nameEn": "Asset packs",
+      "core": true,
+      "group": "delivery",
+      "doc": "docs/asset-packs.md",
+      "article": "docs/asset-packs.md",
+      "tagline": "Готовые персонажи и сцены",
+      "taglineEn": "Ready-made characters and scenes",
+      "essence": "Каталог позволяет перенести в проект персонажа VIVID с гардеробом или сцену с окружением.",
+      "essenceEn": "Bring a VIVID character and wardrobe or an entire environment into your project from the catalog.",
+      "includes": [
+        {
+          "name": "Персонажи",
+          "nameEn": "Characters",
+          "text": "Наборы включают варианты внешности и готовых персонажей.",
+          "textEn": "Packs include appearance presets and built characters."
+        },
+        {
+          "name": "Сцены",
+          "nameEn": "Scenes",
+          "text": "Окружение можно установить вместе с префабами.",
+          "textEn": "Install an environment with its prefabs."
+        }
+      ],
+      "enables": [
+        "Подобрать актёров для сцены.",
+        "Начать работу с готового ландшафта."
+      ],
+      "enablesEn": [
+        "Choose actors for a scene.",
+        "Start from a prepared landscape."
+      ],
+      "relatedEntries": [
+        "2026-12-13-nature-scenes",
+        "2026-12-13-asset-packs"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-13-nature-scenes/nature-scenes-preview.jpg",
+        "caption": "Сосновый лес вечером: кадр клиента AIVERSE с моделями TerraWeave.",
+        "captionEn": "Pine forest at dusk: an AIVERSE client frame with TerraWeave models.",
+        "approved": false
+      }
+    },
+    {
+      "id": "plugins",
+      "name": "Плагины",
+      "nameEn": "Plugins",
+      "core": true,
+      "group": "delivery",
+      "doc": "docs/plugins.md",
+      "article": "docs/plugins.md",
+      "tagline": "Расширения Studio и платформ",
+      "taglineEn": "Studio and platform extensions",
+      "essence": "Менеджер Studio устанавливает расширения из каталога. Нативные плагины подключают сервисы платформ к игре.",
+      "essenceEn": "Studio installs extensions from the catalog. Native plugins connect games to platform services.",
+      "includes": [
+        {
+          "name": "Каталог",
+          "nameEn": "Catalog",
+          "text": "Менеджер показывает автора и зависимости пакета.",
+          "textEn": "The manager shows the publisher and package dependencies."
+        },
+        {
+          "name": "Расширения Studio",
+          "nameEn": "Studio extensions",
+          "text": "Плагин может добавить собственные инструменты в редактор.",
+          "textEn": "A plugin can add tools to the editor."
+        },
+        {
+          "name": "Сервисы",
+          "nameEn": "Services",
+          "text": "Нативные адаптеры подключают покупки, рекламу и аналитику.",
+          "textEn": "Native adapters connect purchases, ads and analytics."
+        }
+      ],
+      "enables": [
+        "Проверить зависимости до удаления пакета.",
+        "Подключить магазин для нужной платформы."
+      ],
+      "enablesEn": [
+        "Review dependencies before removing a package.",
+        "Connect a store for a target platform."
+      ],
+      "relatedEntries": [
+        "2026-12-12-studio-plugin-manager-runtime",
+        "2026-12-13-studio-plugin-dev-mode",
+        "2026-12-12-studio-plugin-signed-catalog",
+        "2026-12-12-studio-plugin-sandbox",
+        "2026-12-12-studio-plugin-slots"
+      ],
+      "cover": {
+        "src": "docs/devlog/media/2026-12-12-studio-plugin-manager-runtime/01.jpg",
+        "caption": "Страница Medical SDK: подтверждённый автор, удаление заблокировано, пока установлен Hospital SDK",
+        "captionEn": "Medical SDK page: verified author, removal blocked while Hospital SDK is installed",
+        "approved": false
+      }
+    },
+    {
+      "id": "telemetry",
+      "name": "Телеметрия",
+      "nameEn": "Device telemetry",
+      "core": true,
+      "group": "delivery",
+      "doc": "docs/device-telemetry.md",
+      "article": "docs/device-telemetry.md",
+      "tagline": "Производительность на устройствах",
+      "taglineEn": "Device performance",
+      "essence": "С согласия игрока игра может отправлять отчёты о темпе кадров, расходе памяти и перегреве.",
+      "essenceEn": "With player consent, games can report frame pacing, memory use and overheating.",
+      "includes": [
+        {
+          "name": "Кадры",
+          "nameEn": "Frames",
+          "text": "Отчёт помогает найти нестабильный темп кадров.",
+          "textEn": "Reports highlight uneven frame pacing."
+        },
+        {
+          "name": "Устройства",
+          "nameEn": "Devices",
+          "text": "Показания памяти и нагрева можно сравнивать по классам устройств.",
+          "textEn": "Compare memory and thermal readings by device class."
+        }
+      ],
+      "enables": [
+        "Найти устройства с просадками частоты кадров.",
+        "Проверить, совпадает ли замедление с перегревом."
+      ],
+      "enablesEn": [
+        "Identify devices with frame drops.",
+        "Check whether slowdowns coincide with heat."
+      ],
+      "relatedEntries": [
+        "2026-12-12-device-telemetry"
+      ],
+      "cover": {
+        "src": "docs/evidence/device-telemetry/studio-devices.png",
+        "caption": "Устройства: темп кадров, память, троттлинг",
+        "captionEn": "Devices: frame pacing, memory, throttling",
+        "approved": false
+      }
     }
   ]
 }
