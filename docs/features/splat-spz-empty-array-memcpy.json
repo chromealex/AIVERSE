@@ -29,9 +29,12 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Awaiting the native splat_import test and review of the copy loop.",
-      "evidence": []
+      "status": "pass",
+      "note": "The native importSplats regression covers SPZ versions 2 to 4, including legacy degree zero and malformed input. No public API change.",
+      "evidence": [
+        "tests/render/splat_import.cpp",
+        "docs/evidence/pr563-mac-41.log.txt"
+      ]
     },
     "skill": {
       "status": "not_applicable",
@@ -64,15 +67,20 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Awaiting the native splat_import test and review of the copy loop.",
-      "evidence": []
+      "status": "pass",
+      "note": "The reader checks emptiness once per packed array (six checks per file). It skips one empty copy at degree zero. Review confirms zero new allocations, unchanged nonempty byte counts and no GPU work.",
+      "evidence": [
+        "engine/render/splat/SplatSpz.cpp",
+        "tests/render/splat_import.cpp"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC Debug: splat_import passes locally. Linux clang sanitize run is recorded in the handoff; macOS not run (Mac quick gate asked of the project owner). No in-repo test report.",
+      "status": "pass",
+      "note": "macOS arm64 Debug: splat_import and modeling_edges passed. The import matrix covers 40 splats per case, SPZ v2, v3 and v4 at degrees 0, 2 and 3. No GPU backend or mobile build tested here.",
       "evidence": [
-        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md",
+        "docs/evidence/pr563-mac-41.json",
+        "docs/evidence/pr563-mac-41.log.txt"
       ]
     },
     "dependencies": {
@@ -93,10 +101,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "splat_import already decodes legacy SPZ v2/v3 at SH degree 0, which is the sanitizer regression case; a comment now marks it. Local and CI results are recorded in the handoff; no in-repo test report.",
+      "status": "pass",
+      "note": "macOS arm64 Debug: splat_import and modeling_edges passed. The import matrix covers 40 splats per case, SPZ v2, v3 and v4 at degrees 0, 2 and 3. No GPU backend or mobile build tested here.",
       "evidence": [
-        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md"
+        "docs/agent-handoffs/splat-spz-empty-array-memcpy-initial.md",
+        "docs/evidence/pr563-mac-41.json",
+        "docs/evidence/pr563-mac-41.log.txt"
       ]
     },
     "handoff": {
@@ -125,5 +135,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pr563-mac-41.json"
+  ]
 }

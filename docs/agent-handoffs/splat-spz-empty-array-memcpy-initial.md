@@ -32,3 +32,13 @@ Other copies checked in `engine/render/splat/`:
 ## Next step
 
 Review and squash into main.
+
+## Mac integration for 4.1.0, PR #563
+
+Branch `feature/aiv564_release41`, tested commit `538dcc150917ab91fc59c9a988051171746fe2f0`.
+Scope: engine/render/splat/SplatSpz.cpp, tests/render/splat_import.cpp, docs/agents/feature-policy.json. Regenerated `docs/devlog/live/site.json` from the combined roadmap.
+No public API or save format changes.
+
+Command: `bash -ec "$B/aiverse_splat_import_tests" && "$B/aiverse_modeling_edges_tests"`.
+macOS arm64 Debug: splat_import and modeling_edges passed. The import matrix covers 40 splats per case, SPZ v2, v3 and v4 at degrees 0, 2 and 3. No GPU backend or mobile build tested here.
+Evidence: `docs/evidence/pr563-mac-41.json`. Next: strict compliance and Mac quick on the final combined tree before publication.
