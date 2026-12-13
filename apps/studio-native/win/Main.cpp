@@ -1023,8 +1023,13 @@ private:
                         onController(controller);
                         return S_OK;
                     });
-                env->CreateCoreWebView2Controller(main_, controllerDone);
+                const HRESULT created = env->CreateCoreWebView2Controller(main_, controllerDone);
                 controllerDone->Release();
+                // A failed call may never run controllerDone, so Studio would stay an empty window.
+                if (FAILED(created) && !destroying_) {
+                    fatal("The WebView2 control could not be created");
+                    PostQuitMessage(1);
+                }
                 return S_OK;
             });
         const HRESULT hr = create(nullptr, userData.c_str(), nullptr, envDone);
