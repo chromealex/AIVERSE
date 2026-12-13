@@ -946,10 +946,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Native side of the browser participant interop test (apps/studio-web tests/collabWebInterop.test.mjs).
     add_executable(aiverse_collab_web_host tests/collab/collab_web_host.cpp)
     target_link_libraries(aiverse_collab_web_host PRIVATE aiverse_collab)
-    find_program(AIVERSE_NODE_EXECUTABLE node)
-    if(AIVERSE_NODE_EXECUTABLE)
+    find_program(AIVERSE_NODE_FOR_TESTS node)
+    if(AIVERSE_NODE_FOR_TESTS)
         add_test(NAME collab_web_interop
-            COMMAND ${AIVERSE_NODE_EXECUTABLE} --experimental-strip-types --test tests/collabWebInterop.test.mjs
+            COMMAND ${AIVERSE_NODE_FOR_TESTS} --experimental-strip-types --test tests/collabWebInterop.test.mjs
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/apps/studio-web)
         set_tests_properties(collab_web_interop PROPERTIES ENVIRONMENT "AIVERSE_COLLAB_WEB_HOST=$<TARGET_FILE:aiverse_collab_web_host>" TIMEOUT 120)
     endif()
