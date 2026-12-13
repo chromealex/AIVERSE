@@ -373,13 +373,13 @@ namespace {
 // reply in Module.aiverseGrant, or the reason in Module.aiverseGrantError. Both are read once and cleared.
 EM_JS_DEPS(aiverse_protect_grant, "$stringToNewUTF8,$UTF8ToString");
 EM_JS(char*, aiverse_take_grant, (int wantError), {
-    var key = wantError ? 'aiverseGrantError' : 'aiverseGrant';
-    var v = (typeof Module !== 'undefined' && typeof Module[key] === 'string') ? Module[key] : '';
+    var key = wantError ? "aiverseGrantError" : "aiverseGrant";
+    var v = (typeof Module !== "undefined" && typeof Module[key] === "string") ? Module[key] : "";
     if (Module) Module[key] = undefined;
     return stringToNewUTF8(v);
 });
 EM_JS(void, aiverse_forget_grant, (const char* build), {
-    try { localStorage.removeItem('aiverse-grant-' + UTF8ToString(build)); } catch (e) {}
+    try { localStorage.removeItem("aiverse-grant-" + UTF8ToString(build)); } catch (e) {}
 });
 std::string takeGrant(bool error) {
     char* s = aiverse_take_grant(error ? 1 : 0);
