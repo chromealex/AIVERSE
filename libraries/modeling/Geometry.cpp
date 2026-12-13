@@ -1,4 +1,6 @@
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Generators.h>
+#include <aiverselib/modeling/Outline.h>
 #include <aiverselib/modeling/SculptDocument.h>
 #include <algorithm>
 #include <cmath>
@@ -35,60 +37,6 @@ void quad(Mesh &m, float3 a, float3 b, float3 c, float3 d) {
     triangle(m, a, b, c, {0, 0}, {1, 0}, {1, 1});
     triangle(m, a, c, d, {0, 0}, {1, 1}, {0, 1});
 }
-std::vector<float2> profile(const Json &j) {
-    require(j.isArray() && j.size() >= 3 && j.size() <= 256, "profile needs 3..256 [x,y] points");
-    std::vector<float2> p;
-    for (auto &v : j.items()) {
-        require(v.isArray() && v.size() == 2, "profile point needs two coordinates");
-        p.push_back({number(v[0], 0, "profile"), number(v[1], 0, "profile")});
-    }
-    return p;
-}
-float cross2(float2 a, float2 b, float2 c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
-std::vector<std::array<int, 3>> triangulate(std::vector<float2> &p) {
-    float area = 0;
-    for (size_t i = 0; i < p.size(); ++i) {
-        auto a = p[i], b = p[(i + 1) % p.size()];
-        area += a.x * b.y - a.y * b.x;
-    }
-    require(std::abs(area) > 1e-7f, "profile has zero area");
-    if (area < 0)
-        std::reverse(p.begin(), p.end());
-    for (size_t i = 0; i < p.size(); ++i)
-        for (size_t j = i + 1; j < p.size(); ++j) {
-            size_t ni = (i + 1) % p.size(), nj = (j + 1) % p.size();
-            if (ni == j || nj == i)
-                continue;
-            require(!(cross2(p[i], p[ni], p[j]) * cross2(p[i], p[ni], p[nj]) < 0 &&
-                      cross2(p[j], p[nj], p[i]) * cross2(p[j], p[nj], p[ni]) < 0),
-                    "self-intersecting profile");
-        }
-    std::vector<int> ids(p.size());
-    std::iota(ids.begin(), ids.end(), 0);
-    std::vector<std::array<int, 3>> out;
-    while (ids.size() > 3) {
-        bool found = false;
-        for (size_t k = 0; k < ids.size(); ++k) {
-            int a = ids[(k + ids.size() - 1) % ids.size()], b = ids[k], c = ids[(k + 1) % ids.size()];
-            if (cross2(p[a], p[b], p[c]) <= 1e-7f)
-                continue;
-            bool inside = false;
-            for (int v : ids)
-                if (v != a && v != b && v != c && cross2(p[a], p[b], p[v]) >= 0 && cross2(p[b], p[c], p[v]) >= 0 &&
-                    cross2(p[c], p[a], p[v]) >= 0)
-                    inside = true;
-            if (inside)
-                continue;
-            out.push_back({a, b, c});
-            ids.erase(ids.begin() + ptrdiff_t(k));
-            found = true;
-            break;
-        }
-        require(found, "cannot triangulate profile (duplicate or collinear edges)");
-    }
-    out.push_back({ids[0], ids[1], ids[2]});
-    return out;
-}
 } // namespace
 Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
     require(s.isObject(), "geometry must be an object");
@@ -104,7 +52,8 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
     int seg = kind == "cable" ? 24 : count("segments", 24, 3, 128);
     float r = number(s["radius"], .5f, "radius"), h = number(s["height"], 1, "height");
     require(r > 0 && h > 0, "radius and height must be positive");
-    if (kind == "volumeCsg") {
+    if (generatorGeometry(s, m)) {   // boxes / skeleton / foliage (Generators.h)
+    } else if (kind == "volumeCsg") {
         m = volumeCsgGeometry(s, cancel);
     } else if (kind == "cable") {
         m = cableGeometry(s, cancel);
@@ -133,7 +82,7 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
                 for (int x = 0; x < steps; ++x)
                     quad(m, point(x, y), point(x + 1, y), point(x + 1, y + 1), point(x, y + 1));
         }
-    } else if (kind == "sphere" || kind == "cylinder" || kind == "cone" || kind == "lathe") {
+    } else if (kind == "sphere" || kind == "cylinder" || kind == "cone") {
         std::vector<float2> p;
         if (kind == "sphere") {
             int rings = count("rings", 12, 3, 128);
@@ -141,10 +90,6 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
                 float a = pi * float(j) / float(rings);
                 p.push_back({r * std::sin(a), -r * std::cos(a)});
             }
-        } else if (kind == "lathe") {
-            p = profile(s["profile"]);
-            for (auto q : p)
-                require(q.x >= 0, "lathe radius must be nonnegative");
         } else {
             float top = kind == "cone" ? 0 : number(s["topRadius"], r, "topRadius");
             require(top >= 0, "negative top radius");
@@ -159,44 +104,15 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
                 auto a = point(p[j], k), b = point(p[j], k + 1), c = point(p[j + 1], k + 1), d = point(p[j + 1], k);
                 quad(m, a, b, c, d);
             }
-    } else if (kind == "extrude" || kind == "sweep") {
-        auto p = profile(s["profile"]);
-        auto tris = triangulate(p);
-        std::vector<float3> path;
-        if (kind == "extrude")
-            path = {{0, 0, -h * .5f}, {0, 0, h * .5f}};
-        else {
-            require(s["path"].isArray() && s["path"].size() >= 2 && s["path"].size() <= 256,
-                    "sweep path needs 2..256 points");
-            for (auto &v : s["path"].items())
-                path.push_back(vector3(v, {}, "path"));
-        }
-        std::vector<std::vector<float3>> rings;
-        float3 previous{1, 0, 0};
-        for (size_t j = 0; j < path.size(); ++j) {
-            auto tangent = j + 1 < path.size() ? path[j + 1] - path[j] : path[j] - path[j - 1];
-            require(length(tangent) > 1e-6f, "duplicate path points");
-            tangent = normalize(tangent);
-            auto u = previous - tangent * dot(previous, tangent);
-            if (length(u) < 1e-4f)
-                u = cross(std::abs(tangent.y) < .9f ? float3{0, 1, 0} : float3{1, 0, 0}, tangent);
-            u = normalize(u);
-            auto v = cross(tangent, u);
-            previous = u;
-            std::vector<float3> ring;
-            for (auto q : p)
-                ring.push_back(path[j] + u * q.x + v * q.y);
-            rings.push_back(std::move(ring));
-        }
-        for (auto t : tris) {
-            triangle(m, rings.front()[t[2]], rings.front()[t[1]], rings.front()[t[0]]);
-            triangle(m, rings.back()[t[0]], rings.back()[t[1]], rings.back()[t[2]]);
-        }
-        for (size_t j = 0; j + 1 < rings.size(); ++j)
-            for (size_t k = 0; k < p.size(); ++k) {
-                size_t next = (k + 1) % p.size();
-                quad(m, rings[j][k], rings[j][next], rings[j + 1][next], rings[j + 1][k]);
-            }
+    } else if (kind == "lathe") {
+        m = latheGeometry(s);
+    } else if (kind == "loft") {
+        m = loftGeometry(s);
+    } else if (kind == "sweep") {
+        m = sweepGeometry(s);
+    } else if (kind == "extrude") {
+        const std::vector<float3> path{{0, 0, -h * .5f}, {0, 0, h * .5f}};
+        m = sweepGeometry(s, &path);
     } else if (kind == "mesh" && s.has("q16")) {
         // Indexed local coordinates in [-1,1]. Little-endian xyz then triangle indices.
         auto data=s["q16"].str();
@@ -238,6 +154,8 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
             m.indices.push_back(uint32_t(i));
         }
         modifier(m, Json::parse(R"({"kind":"normals"})"));
+    } else if (kind == "text" || kind == "svg" || kind == "outline") {
+        m = outlineGeometry(s, cancel); // 3D text and logos (Outline.cpp)
     } else
         throw std::runtime_error("unknown geometry kind '" + kind + "'");
     require(!m.indices.empty(), "geometry is empty");
@@ -254,6 +172,14 @@ void modifier(Mesh &m, const Json &op) {
     auto kind = op.getStr("kind");
     if (kind == "bevel") {
         bevelConvex(m, number(op["amount"], .05f, "bevel amount"));
+    } else if (kind == "bevelEdges" || kind == "fillet") {
+        Json o = op;
+        if (kind == "fillet" && !o.has("segments")) o.set("segments", Json::number(int64_t(4)));
+        bevelEdges(m, o);
+    } else if (kind == "symmetrize") {
+        symmetrize(m, op);
+    } else if (kind == "reflect") {
+        reflect(m, op);
     } else if (kind == "smoothSubdivision") {
         smoothSubdivision(m, int(op.getInt("levels", 1)));
     } else if (kind == "transform") {

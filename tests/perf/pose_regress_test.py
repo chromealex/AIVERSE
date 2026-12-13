@@ -29,9 +29,11 @@ def run(tmp: Path, *extra, **env):
     e = dict(os.environ, **{k: str(v) for k, v in env.items()})
     e.pop("GITHUB_STEP_SUMMARY", None)
     e.pop("GITHUB_ACTIONS", None)
-    cmd = [sys.executable, str(TOOL), "--renderbench", str(tmp / "fake.py"), "--out", str(tmp / "cur"),
-           "--baseline", str(tmp / "base"), "--scene", str(tmp / "scene" / "scene.json"), *extra]
-    p = subprocess.run(cmd, capture_output=True, text=True, env=e)
+    # Relative binary, output and baseline paths on purpose (as in perf-regress.yml): the tool must
+    # resolve them before renderbench runs in the recipe folder.
+    cmd = [sys.executable, str(TOOL), "--renderbench", "fake.py", "--out", "cur",
+           "--baseline", "base", "--scene", str(tmp / "scene" / "scene.json"), *extra]
+    p = subprocess.run(cmd, capture_output=True, text=True, env=e, cwd=tmp)
     return p.returncode, p.stdout + p.stderr
 
 
