@@ -140,4 +140,4 @@ did. The host path gives `select` for that input, so the press was lost in the D
   (`apps/studio-web/src/ui/panelInput.ts`); the host still resolves the action.
 - Regression case in `apps/studio-web/tests/markupPanelInput.test.mjs` (pointerdown and pointerup both with buttons 0
   -> samples buttons 1 then 0); fails on the old code, passes now. `npm run test:scene` 55/55, `tsc` PASS, see
-  `docs/evidence/modeling-sculpt-s5-web-<sha>.json`. NOT RUN: live WebView (Mac recheck requested).
+  `docs/evidence/modeling-sculpt-s5-web-e7ad58f1.json`. NOT RUN: live WebView (Mac recheck requested).
