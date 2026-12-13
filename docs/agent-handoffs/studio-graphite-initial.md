@@ -204,3 +204,13 @@ Both feature manifests validate individually with verified Git evidence. The two
 The first Mac quick run failed at aiverse_remote_tests (the 2 GiB partial download timed out) and skill_audit (the scanner misses the literal range-for registration for modeling_undo in apps/editor/core/ModelingOps.cpp). Neither path changed with the workspace. Next cover direct range-for registrations with positive and negative parser tests and rerun the full suite with sparse file support in temporary storage.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Studio integration and skill registration retest
+
+Branch `codex/graphite-main-1213` at `c220910c180395fbd66248b16de4f80ad25852ec`.
+
+First Mac quick run interrupted after 571 results. The command audit now recognizes literal range-for registrations only when add receives the loop variable. PASS three parser tests and strict skill audit on the full tree. On this commit, 497/497 browser tests with native collaboration, 77 Python Studio tests, live MCP registry and model/material persistence, layer checks, genre registry and 236 site entries passed. The 1,000-node and 10,000-asset workloads measured p95 0.97 ms and 5.02 ms respectively. Evidence in docs/evidence/graphite-combined-1213.json supersedes the earlier browser and MCP reports for the expanded scope.
+
+A temporary sparse image could not be attached. Use the existing external build storage and retest aiverse_remote_tests with no timeout changes. Next run the complete Mac quick suite and recheck main before squash.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.

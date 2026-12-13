@@ -784,3 +784,113 @@ Changed files
 - `tools/studio/graphite_mcp.py`
 - `tools/studio/test_reference_pin_zoom.py`
 - `tools/studio/test_scene_tools.py`
+
+## 2026-12-13 · Studio integration and skill registration retest
+
+Branch `codex/graphite-main-1213` at `c220910c180395fbd66248b16de4f80ad25852ec`.
+
+First Mac quick run interrupted after 571 results. The command audit now recognizes literal range-for registrations only when add receives the loop variable. PASS three parser tests and strict skill audit on the full tree. On this commit, 497/497 browser tests with native collaboration, 77 Python Studio tests, live MCP registry and model/material persistence, layer checks, genre registry and 236 site entries passed. The 1,000-node and 10,000-asset workloads measured p95 0.97 ms and 5.02 ms respectively. Evidence in docs/evidence/graphite-combined-1213.json supersedes the earlier browser and MCP reports for the expanded scope.
+
+A temporary sparse image could not be attached. Use the existing external build storage and retest aiverse_remote_tests with no timeout changes. Next run the complete Mac quick suite and recheck main before squash.
+
+Changed files
+
+- `apps/studio-native/StudioHost.cpp`
+- `apps/studio-native/StudioPanelInput.h`
+- `apps/studio-native/StudioPanelInputHost.h`
+- `apps/studio-native/StudioScene.cpp`
+- `apps/studio-native/StudioSession.cpp`
+- `apps/studio-native/mac/Main.mm`
+- `apps/studio-native/tests/StudioPanelInputTests.cpp`
+- `apps/studio-native/tests/StudioSessionTests.cpp`
+- `apps/studio-web/src/App.tsx`
+- `apps/studio-web/src/assetNavigation.ts`
+- `apps/studio-web/src/assetTree.ts`
+- `apps/studio-web/src/components/AssetReferencePicker.css`
+- `apps/studio-web/src/components/AssetReferencePicker.tsx`
+- `apps/studio-web/src/components/AssetShelf.ts`
+- `apps/studio-web/src/components/AssetThumb.tsx`
+- `apps/studio-web/src/components/AssetsPanel.css`
+- `apps/studio-web/src/components/AssetsPanel.tsx`
+- `apps/studio-web/src/components/EntityReferencePicker.tsx`
+- `apps/studio-web/src/components/NestedDockWorkspace.css`
+- `apps/studio-web/src/components/NestedDockWorkspace.tsx`
+- `apps/studio-web/src/components/ProjectDirectory.tsx`
+- `apps/studio-web/src/components/PropertyField.tsx`
+- `apps/studio-web/src/components/PropertyVector.tsx`
+- `apps/studio-web/src/components/ReferencePreview.tsx`
+- `apps/studio-web/src/components/ReferenceProvider.tsx`
+- `apps/studio-web/src/components/SceneToolbar.tsx`
+- `apps/studio-web/src/components/StudioStatusBar.tsx`
+- `apps/studio-web/src/components/thumbnailCache.ts`
+- `apps/studio-web/src/components/useDockDrag.tsx`
+- `apps/studio-web/src/dockPlacement.ts`
+- `apps/studio-web/src/graphs/GraphCanvas.tsx`
+- `apps/studio-web/src/graphs/graphGeometry.ts`
+- `apps/studio-web/src/locale.ts`
+- `apps/studio-web/src/main.tsx`
+- `apps/studio-web/src/mock.ts`
+- `apps/studio-web/src/mockCloudBuild.ts`
+- `apps/studio-web/src/nativeOverlay.ts`
+- `apps/studio-web/src/nestedDock.ts`
+- `apps/studio-web/src/panels/HierarchyPanel.css`
+- `apps/studio-web/src/panels/HierarchyPanel.tsx`
+- `apps/studio-web/src/panels/InspectorPanel.css`
+- `apps/studio-web/src/panels/InspectorPanel.tsx`
+- `apps/studio-web/src/panels/MaterialsPanel.tsx`
+- `apps/studio-web/src/panels/generated/ProjectPanel.tsx`
+- `apps/studio-web/src/panels/inspectorActions.ts`
+- `apps/studio-web/src/propertyLogic.ts`
+- `apps/studio-web/src/referenceLogic.ts`
+- `apps/studio-web/src/styles.css`
+- `apps/studio-web/src/theme/appearance.ts`
+- `apps/studio-web/src/theme/tokens.css`
+- `apps/studio-web/src/types.ts`
+- `apps/studio-web/src/ui/compact-shell.css`
+- `apps/studio-web/src/ui/first-concept.css`
+- `apps/studio-web/src/ui/graphite.css`
+- `apps/studio-web/src/ui/panelInput.ts`
+- `apps/studio-web/src/ui/useReferenceDrag.ts`
+- `apps/studio-web/src/ui/useSplitter.ts`
+- `apps/studio-web/tests/assetTree.test.mjs`
+- `apps/studio-web/tests/graphFramework.test.mjs`
+- `apps/studio-web/tests/graphiteProfile.mjs`
+- `apps/studio-web/tests/markupPanelInput.test.mjs`
+- `apps/studio-web/tests/mock.test.mjs`
+- `apps/studio-web/tests/nested-dock.mjs`
+- `apps/studio-web/tests/propertyLogic.test.mjs`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/agents/feature-policy.json`
+- `docs/devlog/entries/2026-12-13-studio-graphite.json`
+- `docs/devlog/live/entries.json`
+- `docs/devlog/live/site.json`
+- `docs/devlog/media/2026-12-13-studio-graphite/inspector.png`
+- `docs/devlog/media/2026-12-13-studio-graphite/scene.png`
+- `docs/devlog/systems.json`
+- `docs/enhanced-input-agent-handoff.md`
+- `docs/enhanced-input.md`
+- `docs/evidence/graphite-input-1213.json`
+- `docs/evidence/graphite-input-1213.log.txt`
+- `docs/evidence/graphite-integration-web-esm-1213.json`
+- `docs/evidence/graphite-integration-web-esm-1213.log.txt`
+- `docs/evidence/graphite-studio-native-1213.json`
+- `docs/evidence/graphite-studio-native-1213.log.txt`
+- `docs/evidence/studio-graphite-1213.json`
+- `docs/evidence/studio-graphite-1213.log.txt`
+- `docs/evidence/studio-graphite-dock-1213.json`
+- `docs/evidence/studio-graphite-dock-1213.log.txt`
+- `docs/evidence/studio-graphite-fields-1213.json`
+- `docs/evidence/studio-graphite-fields-1213.log.txt`
+- `docs/evidence/studio-graphite-thumbs-1213.json`
+- `docs/evidence/studio-graphite-thumbs-1213.log.txt`
+- `docs/features/studio-graphite.json`
+- `docs/features/studio-panel-input.json`
+- `docs/handoff/studio-html5/graphite-workspace.md`
+- `docs/studio-design-system.md`
+- `skills/editor/studio-ui/SKILL.md`
+- `skills/ui/aiverse-input/SKILL.md`
+- `tests/skills/audit_test.py`
+- `tools/skills/audit.py`
+- `tools/studio/graphite_mcp.py`
+- `tools/studio/test_reference_pin_zoom.py`
+- `tools/studio/test_scene_tools.py`
