@@ -88,7 +88,7 @@ relief, surface treatment and ornaments across the whole pack.
 Set an accent to keep it through subsequent variations. **Reset** lets the
 generator choose it again. Choose 1× or 2× and inspect the actual atlas.
 To recreate a pack, restore its **Style seed**, scale and any accent override.
-The fixed Candy, Pixel, Relic and Neon options remain available.
+Fixed styles include Modern, Flat, Candy, Pixel, Relic and Neon.
 
 For painted art choose **Illustrated · 100 designs**. **New design** changes
 the end ornaments, button, bars and palette. Each group of five uses one of
@@ -106,7 +106,7 @@ four 64 px rows, bringing the 1× atlas to 640 × 480. The 9 initial controls
 and 10 original icons keep their coordinates. At 2×, all measurements double.
 Native, CLI and MCP recipes default to basic for compatibility.
 
-**Create sprite pack** adds three files under `ui/sprites/<name>/`. Existing directories
+For an atlas, **Create sprite pack** adds three files under `ui/sprites/<name>/`. Existing directories
 are refused. This is a file export outside map Undo. Link one kit per document.
 Change the stylesheet link to restyle a screen without renaming its elements.
 
@@ -184,10 +184,93 @@ The [offline gallery](../examples/ui-sprites/index.html) ships all four 1× pack
 Open it locally to compare styles and download the three matching files.
 The host baker uses the theme color validator and existing BrandImage alpha resampling and
 PNG encoder. GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
-The largest RGBA result is 1280 × 960 (4,915,200 bytes), plus authoring assets,
+The largest expanded atlas is 1280 × 960 (4,915,200 bytes), plus authoring assets,
 temporary tile, resampling and encoding storage. GPU-TWIN: exempt — embedded
 image slicing, tinting and gallery assembly are bounded offline authoring work.
-Painted source components are decoded and cached on demand per host process. No simulation, runtime generator, renderer changes or model service.
+Painted source components are decoded and cached on demand per host process. No simulation or model service is required.
+
+### Resizable frames, buttons and controls
+
+For a style review use the [UI constructor skill](../skills/ui/aiverse-ui-constructor/SKILL.md).
+It asks for a style if missing, generates ten numbered previews and waits for a selection.
+Modern has soft lighting. Flat uses solid fills. Fixed styles vary the accent across a review.
+
+In Studio select **Output** under **UI sprites**. In the standalone generator use the
+constructor tab. The same recipe works with MCP `ui_sprites_preview`, `ui_sprites_create`
+(add a new `name`) and native `UiRecipe::component`. The CLI accepts the component as
+its last option.
+
+```sh
+"$BUILD_ROOT/aiverse_ui_sprites" illustrated "$BUILD_ROOT/royal" 1 - 1 1 --component '{"kind":"frame","width":685,"height":300,"border":"#c48157","horizontal":"round","vertical":"repeat","centerMode":"mirror"}'
+"$BUILD_ROOT/aiverse_ui_sprites" modern "$BUILD_ROOT/actions" --component '{"kind":"buttons"}'
+```
+
+| Component | Available settings |
+|---|---|
+| `frame` | 17 parts including fixed corners, four ornaments, eight rails and a center. Set `transparent:true` to skip the center. |
+| `button` | Nine parts with independent edge and face treatment. |
+| `checkbox`, `radio`, `switch` | Set `checked` to a boolean. Default on. |
+| `slider`, `progress` | Set integer `value` from 0 to 100. Default 65. Tall controls fill from the bottom. |
+| `buttons` | 16 roles with normal, hover, pressed and disabled artwork for each. Includes primary, secondary, confirm, cancel, danger, buy, tab, compact, back, next, play, pause, plus, minus, menu and close. |
+
+Single components accept integer `width` and `height` in logical pixels and optional
+`state` (`normal`, `hover`, `pressed`, `disabled`). The output limit per side is 4096
+physical pixels, or 2048 logical at 2×. The button set uses its own sizes and states.
+Use hex colors like `#36dace` for `border`, `ornament`, `surface` or `mark` where present.
+The check, value and state options describe the visual asset. Bind actual interactions
+through the existing UI widgets. Keep labels separate for localization.
+
+The standalone ZIP includes `sprites.rcss`, `sprites.json`, the preview `sprites.png`
+and a PNG per part. The manifest gives each part's index, file, source size, destination
+rectangle, scale and mapping mode. A frame or single button also includes `patch.png`.
+Keep it beside the stylesheet. The generated `.kit-frame` and `.kit-button` classes
+use this source at runtime. For a fixed size preview use `.kit-frame-baked` or
+`.kit-button-baked`. A button set uses `.kit-primary` etc. with hover, active and
+disabled selectors. Use distinct sprite and class names if combining overlapping packs.
+
+### Runtime patch decorator
+
+The UI layer registers `patch` alongside RmlUi's original `ninepatch`. Set the
+element size as usual. For example, with the royal pack linked above, override
+its selector to change modes without rebaking.
+
+```css
+.kit-frame {
+  width: 70%;
+  height: 240dp;
+  decorator: patch(kit-frame-outer, kit-frame-inner, round, mirror, hidden, kit-frame-crest, kit-frame-fill);
+}
+```
+
+The first two arguments are the full sprite and its inner rectangle on one
+spritesheet. `patch(outer, inner)` defaults to stretch. Subsequent arguments
+control the top and bottom (`horizontal`), left and right (`vertical`) and the
+interior (`centerMode`, both axes). Frame recipes default to mirror on all three.
+Single button recipes default to stretch. Use `hidden` only for the RCSS center.
+
+| Mode | Result |
+|---|---|
+| `stretch` | Fit one copy. Useful for smooth gradients. |
+| `repeat` | Repeat at natural size and crop the final copy. Use seamless patterns. |
+| `round` | Adjust the period to fit a whole number of copies. |
+| `mirror` | Alternate direction with an odd number of copies, preserving both endpoints. |
+
+Optionally supply a crest rectangle strictly inside the inner rectangle. Its X
+span protects the middle ornament on horizontal edges and its Y span protects
+the ornaments on vertical edges. The remaining rails use double the natural
+period. An optional seventh sprite supplies a separate center sample, useful
+for avoiding shadows near the edges. Use integer pixel rectangles from one
+sheet. Corners shrink uniformly on small elements. Both the baker and engine
+use `engine/ui/UiPatch.h` for placement and UV mapping. Texture filtering on a
+device can differ from offline resampling.
+
+GPU-TWIN: exempt — bounded UI layout runs on decorator creation and resize.
+The existing UI renderer draws one cached textured mesh per visible patch.
+Each band is limited to 64 copies per axis (63 for mirror). Beyond that,
+repeat fits 64 copies to bound geometry. The maximum is 4,616 quads with a
+protected crest. GPU-TWIN: exempt — offline component baking and PNG export
+are host authoring operations. A 4096² RGBA preview alone occupies 64 MiB
+before source, temporary, part and encoding buffers.
 
 ## MCP tools
 

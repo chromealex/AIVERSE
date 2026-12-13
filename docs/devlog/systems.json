@@ -4264,8 +4264,8 @@
           "target": null,
           "title": "Генератор спрайтов интерфейса",
           "titleEn": "UI sprite generator",
-          "text": "Процедурные стили и 100 рисованных вариантов интерфейса с выбором из 10 или 50 значков ресурсов. Стиль можно повторить по номеру.",
-          "textEn": "Generate procedural UI kits or choose from 100 illustrated designs with 10 or 50 resource icons and replay styles from a seed."
+          "text": "Процедурные стили и 100 рисованных вариантов интерфейса с выбором из 10 или 50 значков ресурсов. Стили Modern и Flat, составные рамки, кнопки и другие элементы управления с настройкой размеров и цветов. Навык конструктора предлагает 10 вариантов на выбор. В движке края и центр масштабируются независимо.",
+          "textEn": "Generate procedural UI kits or choose from 100 illustrated designs with 10 or 50 resource icons plus Modern and Flat styles, resizable and recolorable frames, buttons and controls. Compare ten designs with the constructor skill and resize edges and centers independently at runtime."
         },
         {
           "id": "rmlui-document-destruction",

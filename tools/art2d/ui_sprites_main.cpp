@@ -4,10 +4,15 @@
 #include <string_view>
 
 int main(int argc, char** argv) {
+    const char* component = nullptr;
+    if (argc>=5 && std::string_view(argv[argc-2])=="--component") {
+        component=argv[argc-1];
+        argc-=2;
+    }
     bool expanded = argc>1 && std::string_view(argv[argc-1])=="--expanded";
     if (expanded) --argc;
     if (argc < 3 || argc > 7) {
-        std::cerr << "Usage: aiverse_ui_sprites auto|illustrated|candy|pixel|relic|neon NEW_DIRECTORY [1|2] [#RRGGBB|-] [SEED] [VARIANT] [--expanded]\n";
+        std::cerr << "Usage: aiverse_ui_sprites auto|illustrated|modern|flat|candy|pixel|relic|neon NEW_DIRECTORY [1|2] [#RRGGBB|-] [SEED] [VARIANT] [--expanded] [--component JSON]\n";
         return 2;
     }
     try {
@@ -33,6 +38,10 @@ int main(int argc, char** argv) {
             auto [end,error] = std::from_chars(text.data(),text.data()+text.size(),recipe.variant);
             if (error != std::errc{} || end != text.data()+text.size() || recipe.variant<1 || recipe.variant>100)
                 throw std::invalid_argument("Variant must be 1..100");
+        }
+        if (component) {
+            recipe.component=aiverse::Json::parse(component);
+            if (!recipe.component.isObject()) throw std::invalid_argument("Expected a control object");
         }
         auto sheet = aiverse::art2d::bakeUiSprites(recipe);
         aiverse::art2d::exportUiSprites(sheet, argv[2]);

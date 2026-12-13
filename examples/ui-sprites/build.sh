@@ -11,9 +11,9 @@ for source in tools/art2d/EmbedArt.cmake tools/art2d/*.png; do
         break
     fi
 done
-em++ -std=c++20 -O3 -flto -DNDEBUG -ffile-prefix-map="$PWD"=. \
+em++ -fexceptions -std=c++20 -O3 -flto -DNDEBUG -ffile-prefix-map="$PWD"=. \
     -I. -Ilibraries/include -Ithird_party/stb_image_write -Ithird_party/stb \
-    examples/ui-sprites/generator.cpp tools/art2d/UiSprites.cpp tools/art2d/UiPaint.cpp tools/branding/BrandImage.cpp \
+    examples/ui-sprites/generator.cpp tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp tools/branding/BrandImage.cpp \
     "$out/UiArtData.cpp" engine/atlas/ImageDecode.cpp \
     engine/splash/SplashData.cpp engine/core/Fixed.cpp engine/data/Json.cpp \
     --no-entry -sENVIRONMENT=web -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 \

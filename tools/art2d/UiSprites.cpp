@@ -1,5 +1,6 @@
 #include "UiSprites.h"
 #include "UiPaint.h"
+#include "UiControls.h"
 #include <aiverselib/app/Theme.h>
 #include "engine/core/Random.h"
 #include <random>
@@ -20,11 +21,11 @@ Color rgb(unsigned c) {
     return {float(c >> 16) / 255, float((c >> 8) & 255) / 255, float(c & 255) / 255};
 }
 Color mix(Color a, Color b, float t) {
-    return {std::lerp(a.r,b.r,t), std::lerp(a.g,b.g,t), std::lerp(a.b,b.b,t)};
+    return {std::lerp(a.r,b.r,t), std::lerp(a.g,b.g,t), std::lerp(a.b,b.b,t),std::lerp(a.a,b.a,t)};
 }
 const Color white = rgb(0xffffff), ink = rgb(0x100e28);
 
-enum class Finish { Candy, Pixel, Relic, Neon, Generated };
+enum class Finish { Candy, Pixel, Relic, Neon, Generated, Modern, Flat };
 enum class Contour { Round, Bevel, Slant, Notch, Capsule };
 enum class Surface { Satin, Glass, Metal, Outline, Flat };
 enum class Ornament { None, Studs, Stars, Wings, Stripes, Inlay };
@@ -107,6 +108,8 @@ Json describe(const Palette& p) {
 }
 
 Palette palette(const std::string& style) {
+    if (style == "modern") return {Finish::Modern, rgb(0x7364f7), rgb(0x9dacce), rgb(0x202a40), rgb(0x080f22)};
+    if (style == "flat") return {Finish::Flat, rgb(0x12b69f), rgb(0xff805d), rgb(0x253651), rgb(0x132036)};
     if (style == "candy") return {Finish::Candy, rgb(0xff5974), rgb(0xffefbb), rgb(0x513792), rgb(0x31194e)};
     if (style == "pixel") return {Finish::Pixel, rgb(0x50d497), rgb(0xffda73), rgb(0x373666), rgb(0x16132f)};
     if (style == "relic") return {Finish::Relic, rgb(0x138578), rgb(0xe4ac52), rgb(0x34232c), rgb(0x210f19)};
@@ -126,6 +129,8 @@ struct Tile {
           image(branding::makeImage(w*samples, h*samples)) {}
 
     void paint(const Points& points, Color top, Color bottom) {
+        // Flat keeps the authored color regions but uses one solid pigment per path.
+        if (p.finish==Finish::Flat) top = bottom = mix(top,bottom,.5f);
         float lo = float(h), hi = 0;
         for (auto v : points) { lo = std::min(lo,v.second); hi = std::max(hi,v.second); }
         const int step = p.pixels() ? 2 : 1;
@@ -152,7 +157,7 @@ struct Tile {
                 for (int j = 0; j < step; ++j)
                     for (int x = left; x < right; ++x) {
                         auto* d = image.px(x,row+j);
-                        d[0] = uint8_t(c); d[1] = uint8_t(c>>8); d[2] = uint8_t(c>>16); d[3] = 255;
+                        d[0] = uint8_t(c); d[1] = uint8_t(c>>8); d[2] = uint8_t(c>>16); d[3] = uint8_t(c>>24);
                     }
             }
         }
@@ -170,7 +175,8 @@ struct Tile {
 
     void box(float x, float y, float r, float b, float radius, Color top, Color bottom) {
         float k = std::min({radius, (r-x)/2, (b-y)/2});
-        if (p.finish == Finish::Candy || (p.finish==Finish::Generated &&
+        if (p.finish==Finish::Candy || p.finish==Finish::Modern || p.finish==Finish::Flat ||
+            (p.finish==Finish::Generated &&
             (p.design.contour==Contour::Round || p.design.contour==Contour::Capsule))) {
             Points path;
             for (int i = 0; i < 4; ++i) {
@@ -290,6 +296,39 @@ struct Tile {
             box(d,d+offset,w-d,h-d-lift,k,a,b);
         };
         switch (p.finish) {
+        case Finish::Modern: {
+            const bool selected = name=="selected";
+            const float radius = name=="panel" ? 20 : h<64 ? 18 : 15;
+            offset = pressed ? 2 : 0;
+            // A narrow translucent penumbra stays inside the sprite padding.
+            if (!inset && !pressed && !disabled) {
+                Color penumbra = p.rim;
+                penumbra.a = .10f;
+                box(2,5,w-2,h-1,radius+2,penumbra,penumbra);
+                penumbra.a = .24f;
+                box(3,5,w-3,h-2,radius+1,penumbra,penumbra);
+            }
+            Color fill = selected ? mix(p.base,p.accent,.20f) : face;
+            Color line = selected ? p.accent : inset ? mix(p.base,p.trim,.33f) : mix(face,white,.28f);
+            float stroke = selected ? 2.5f : 1.f;
+            frame(4,radius,line,mix(line,p.rim,.28f));
+            frame(4+stroke,radius-stroke,mix(fill,white,inset ? .025f : .07f),mix(fill,p.rim,.045f));
+            break;
+        }
+        case Finish::Flat: {
+            offset = pressed ? 2 : 0;
+            const float radius = name=="panel" ? 8 : 5;
+            if (name=="selected") {
+                frame(3,radius,p.accent,p.accent);
+                frame(7,radius-4,p.base,p.base);
+            } else {
+                // Darken bright accents on hover, including pure white.
+                Color solid = hover && p.accent.r+p.accent.g+p.accent.b>2.4f ?
+                    mix(p.accent,p.base,.14f) : name=="track" ? p.rim : face;
+                frame(3,radius,solid,solid);
+            }
+            break;
+        }
         case Finish::Generated:
             generatedControl(face,trim,inset,pressed,hover);
             break;
@@ -376,6 +415,8 @@ static_assert(std::size(resources) % columns == 0);
 void icon(Tile& tile, std::string_view name, Color hue) {
     auto& p = tile.p;
     const bool generated = p.finish==Finish::Generated;
+    const bool modern = p.finish==Finish::Modern, solid = p.finish==Finish::Flat;
+    if (modern || solid) hue = mix(hue,p.accent,modern ? .12f : .06f);
     const bool neon = p.finish==Finish::Neon || (generated && p.design.surface==Surface::Outline);
     const bool relic = p.finish==Finish::Relic || (generated && p.design.surface==Surface::Metal);
     if (generated) {
@@ -383,8 +424,8 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         if (p.design.surface==Surface::Flat) hue = mix(hue,p.trim,.36f);
     }
     const Color edge = neon ? mix(hue,white,.5f) : relic ? p.trim : p.rim;
-    const Color light = mix(hue,white,relic ? .42f : .65f);
-    const Color dark = mix(hue,ink,neon ? .82f : .54f);
+    const Color light = mix(hue,white,solid ? .26f : modern ? .40f : relic ? .42f : .65f);
+    const Color dark = mix(hue,ink,solid ? .24f : modern ? .39f : neon ? .82f : .54f);
     const Color high = neon ? mix(hue,ink,.5f) : light;
     const Color low = neon ? p.rim : mix(hue,ink,relic ? .48f : .18f);
     auto body = [&](Points path) {
@@ -393,6 +434,15 @@ void icon(Tile& tile, std::string_view name, Color hue) {
             for (auto& [x,y] : shape) { x = 32+(x-32)*k; y = 32+(y-32)*k+dy; }
             tile.paint(shape,a,b);
         };
+        if (solid) {
+            layer(1.03f,0,hue,hue);
+            return;
+        }
+        if (modern) {
+            layer(1.10f,0,light,dark);
+            layer(1.02f,0,mix(hue,white,.23f),low);
+            return;
+        }
         if (generated) {
             layer(1.08f+p.design.stroke*.027f,p.design.lift*.25f,p.rim,p.rim);
             layer(1.06f+p.design.stroke*.022f,0,neon ? light : p.trim,relic ? p.trim : edge);
@@ -403,7 +453,12 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         layer(neon ? 1.16f : 1.12f,0,edge,neon ? hue : edge);
         layer(neon ? .98f : 1.f,0,high,low);
     };
-    if (name=="coin") {
+    if (name=="coin" && (modern || solid)) {
+        tile.oval(32,32,24,24,light,solid ? light : dark);
+        tile.oval(32,32,21,21,hue,solid ? hue : low);
+        tile.diamond(32,32,13,white,solid ? white : light);
+        tile.diamond(32,32,6,hue,hue);
+    } else if (name=="coin") {
         tile.oval(32,33,25,26,p.rim,p.rim);
         tile.oval(32,33,22,23,edge,dark);
         tile.oval(32,30,22,21,light,hue);
@@ -422,28 +477,30 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         tile.flat({{8,crown},{22,crown},{32,54}},dark);
         tile.flat({{22,crown},{42,crown},{32,54}},neon ? dark : hue);
         tile.flat({{42,crown},{56,crown},{32,54}},mix(hue,ink,.35f));
-        tile.flat({{19,12},{22,crown},{32,12}},white);
+        tile.flat({{19,12},{22,crown},{32,12}},solid ? light : white);
         tile.flat({{32,12},{42,crown},{45,12}},hue);
         tile.flat({{22,crown},{32,12},{42,crown}},light);
     } else if (name=="energy") {
         body({{31,9},{49,9},{37,26},{51,26},{20,56},{27,36},{13,36}});
-        tile.flat({{13,36},{34,14},{49,9},{31,9}},light);
+        if (!solid) tile.flat({{13,36},{34,14},{49,9},{31,9}},light);
         tile.flat({{20,56},{37,31},{51,26}},hue);
     } else if (name=="heart") {
         body({{32,54},{12,35},{9,28},{9,21},{14,14},{20,12},{26,13},{32,19},
               {38,13},{44,12},{50,14},{55,21},{55,28},{52,35}});
-        tile.paint({{12,35},{27,41},{40,37},{53,32},{32,54}},hue,dark);
-        tile.oval(20,21,5,3,white,light);
+        if (!solid) {
+            tile.paint({{12,35},{27,41},{40,37},{53,32},{32,54}},hue,dark);
+            if (!modern) tile.oval(20,21,5,3,white,light);
+        }
     } else if (name=="star") {
         Points star;
         const int count = 2 * p.design.rays;
         for (int i=0; i<count; ++i) {
             float a = i*std::numbers::pi_v<float>/p.design.rays;
-            float radius = i%2 ? 13 : (generated ? 23 : 25);
+            float radius = i%2 ? 13 : (generated || modern ? 23 : 25);
             star.emplace_back(32+radius*std::sin(a),33-radius*std::cos(a));
         }
         body(star);
-        for (int i=0; i<count; i+=2)
+        if (!solid) for (int i=0; i<count; i+=2)
             tile.paint({star[i],star[i+1],{32,33}},hue,dark);
     } else if (name=="wood") {
         body({{9,36},{32,11},{41,10},{52,18},{55,28},{31,53},{19,53},{11,47}});
@@ -466,8 +523,10 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         tile.paint({{16,35},{26,33},{40,36},{48,34},{49,42},{42,50},{24,50},{15,42}},hue,dark);
         tile.box(20,13,44,20,3,white,hue);
         tile.box(24,7,40,14,2,p.trim,rgb(0x995137));
-        tile.oval(24,39,3,4,white,light);
-        tile.oval(36,43,2,2,white,hue);
+        if (!solid) {
+            tile.oval(24,39,3,4,white,light);
+            tile.oval(36,43,2,2,white,hue);
+        }
     } else if (name=="shield") {
         body({{32,9},{53,17},{51,36},{45,46},{32,55},{19,46},{13,36},{11,17}});
         tile.paint({{32,15},{47,21},{45,36},{40,43},{32,49},{24,43},{19,36},{17,21}},dark,hue);
@@ -515,10 +574,12 @@ void icon(Tile& tile, std::string_view name, Color hue) {
     } else if (name=="oil" || name=="water") {
         body({{32,9},{44,24},{51,36},{49,45},{41,52},{30,55},{19,51},{13,44},{13,34},{21,23}});
         tile.oval(32,38,16,14,hue,dark);
-        tile.oval(24,33,5,7,white,light);
-        tile.oval(29,25,2,2,white,light);
+        if (!solid) {
+            tile.oval(24,33,5,7,white,light);
+            tile.oval(29,25,2,2,white,light);
+        }
         if (name=="oil") tile.flat({{20,43},{32,46},{46,37},{40,47},{30,50}},p.trim);
-        else tile.oval(39,44,6,3,light,hue);
+        else if (!solid) tile.oval(39,44,6,3,light,hue);
     } else if (name=="wheat") {
         body({{18,51},{26,40},{13,32},{11,20},{24,26},{24,15},{33,22},{42,10},{52,9},
               {51,23},{43,29},{53,33},{43,40},{35,40},{37,49},{24,46},{22,54}});
@@ -531,8 +592,10 @@ void icon(Tile& tile, std::string_view name, Color hue) {
     } else if (name=="apple") {
         body({{32,20},{43,16},{52,21},{55,33},{48,49},{40,54},{32,51},{23,54},{15,47},
               {10,32},{14,21},{23,16}});
-        tile.oval(24,33,11,14,light,hue);
-        tile.oval(21,27,5,4,white,light);
+        if (!solid) {
+            tile.oval(24,33,11,14,light,hue);
+            tile.oval(21,27,5,4,white,light);
+        }
         tile.flat({{30,24},{27,10},{32,9},{35,23}},rgb(0x713925));
         tile.paint({{32,18},{39,9},{51,9},{44,16}},rgb(0xc3fa4c),rgb(0x32822e));
     } else if (name=="carrot") {
@@ -547,7 +610,7 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         tile.paint({{32,25},{16,15},{14,9},{27,11},{33,18},{43,10},{51,12},{44,21}},rgb(0xacff67),rgb(0x397633));
         for (auto [x,y] : Points{{22,30},{42,30},{31,42}}) {
             tile.oval(x,y,11,11,hue,dark);
-            tile.oval(x-3,y-4,4,3,white,light);
+            if (!solid) tile.oval(x-3,y-4,4,3,white,light);
         }
     } else if (name=="mushroom") {
         body({{9,33},{12,22},{20,14},{32,10},{43,13},{52,22},{55,32},{42,37},{44,48},{36,54},
@@ -702,7 +765,7 @@ void icon(Tile& tile, std::string_view name, Color hue) {
             tile.flat({{x,18},{x+4,17},{32,42}},hue);
         tile.oval(32,42,19,6,low,dark);
         tile.oval(32,35,12,12,white,hue);
-        tile.oval(28,30,4,4,white,light);
+        if (!solid) tile.oval(28,30,4,4,white,light);
     } else if (name=="rune") {
         body({{10,32},{16,17},{32,10},{48,17},{54,33},{45,49},{29,54},{14,46}});
         tile.paint({{15,32},{23,18},{41,18},{49,32},{39,46},{24,46}},low,p.rim);
@@ -718,7 +781,7 @@ void icon(Tile& tile, std::string_view name, Color hue) {
         tile.oval(32,32,16,16,low,light);
         tile.oval(34,30,12,12,dark,hue);
         tile.diamond(31,32,9,light,white);
-        tile.oval(22,20,6,4,white,light);
+        if (!solid) tile.oval(22,20,6,4,white,light);
     }
     if (generated && !neon && !relic)
         tile.ornament(51,13,-1,p.trim,hue);
@@ -734,6 +797,28 @@ void icon(Tile& tile, std::string_view name, Color hue) {
     }
 }
 } // namespace
+
+Image controls::glyph(std::string_view name, Color c) {
+    auto p=palette("modern");
+    Tile t(p,64,64,2);
+    if (name=="tick") t.flat({{5,34},{13,26},{26,39},{51,12},{59,20},{26,54}},c);
+    else if (name=="close") {
+        t.flat({{12,18},{18,12},{52,46},{46,52}},c);
+        t.flat({{12,46},{46,12},{52,18},{18,52}},c);
+    } else if (name=="plus" || name=="minus") {
+        t.box(9,28,55,36,3,c,c);
+        if (name=="plus") t.box(28,9,36,55,3,c,c);
+    } else if (name=="back") t.flat({{39,8},{46,15},{29,32},{46,49},{39,56},{15,32}},c);
+    else if (name=="next") t.flat({{25,8},{18,15},{35,32},{18,49},{25,56},{49,32}},c);
+    else if (name=="play") t.flat({{16,8},{55,32},{16,56}},c);
+    else if (name=="pause") {
+        t.box(14,11,26,53,3,c,c);
+        t.box(38,11,50,53,3,c,c);
+    } else if (name=="menu") {
+        for (int y : {13,28,43}) t.box(9,y,55,y+8,3,c,c);
+    } else t.oval(32,32,28,28,c,c);
+    return t.finish(2);
+}
 
 // GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
 UiSheet bakeUiSprites(const UiRecipe& recipe) {
@@ -751,9 +836,32 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
     UiSheet sheet;
     const int count = recipe.expanded ? int(std::size(resources)) : columns;
     const int height = 160 + 64*(count/columns);
+    auto number = [](int v){ return Json::number(int64_t(v)); };
+    sheet.manifest = Json::object();
+    sheet.manifest.set("version",number(1));
+    sheet.manifest.set("style",Json::string(recipe.style));
+    if (automatic) {
+        sheet.manifest.set("seed",Json::number(int64_t(p.design.seed)));
+        if (painted) sheet.manifest.set("variant",number(variant));
+        else sheet.manifest.set("design",describe(p));
+    }
+    sheet.manifest.set("accent",Json::string(splash::colorHex(p.accent)));
+    sheet.manifest.set("scale",number(s));
+    sheet.manifest.set("image",Json::string("sprites.png"));
+    if (!recipe.component.isNull()) {
+        auto source = [&](const char* name,int w,int h) {
+            if (painted) return paint::sprite(name,-1,w,h,2,variant,p.accent);
+            Tile tile(p,w,h,2);
+            tile.control(name);
+            return tile.finish(2);
+        };
+        controls::Sources inputs{source("slot",128,128),source("button",160,64),
+                                 p.accent,p.base,p.trim,painted,p.finish==Finish::Flat};
+        controls::compose(sheet,inputs,recipe.component,s);
+        return sheet;
+    }
     sheet.image = branding::makeImage(640*s,height*s);
     Json sprites = Json::object();
-    auto number = [](int v){ return Json::number(int64_t(v)); };
     std::string rules;
     sheet.rcss = "@spritesheet kit {\n  src: sprites.png;\n  resolution: " + std::to_string(s) + "x;\n";
     auto add = [&](std::string name, int x, int y, int w, int h, int border, int resource=-1) {
@@ -801,18 +909,7 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
     for (int i=0; i<count; ++i)
         add(resources[i].name,(i%columns)*64,160+(i/columns)*64,64,64,0,i);
     sheet.rcss += "}\n\n" + rules;
-    sheet.manifest = Json::object();
-    sheet.manifest.set("version",number(1));
-    sheet.manifest.set("style",Json::string(recipe.style));
-    if (automatic) {
-        sheet.manifest.set("seed",Json::number(int64_t(p.design.seed)));
-        if (painted) sheet.manifest.set("variant",number(variant));
-        else sheet.manifest.set("design",describe(p));
-    }
     if (recipe.expanded) sheet.manifest.set("expanded",Json::fromBool(true));
-    sheet.manifest.set("accent",Json::string(splash::colorHex(p.accent)));
-    sheet.manifest.set("scale",number(s));
-    sheet.manifest.set("image",Json::string("sprites.png"));
     sheet.manifest.set("sprites",std::move(sprites));
     return sheet;
 }
@@ -830,21 +927,40 @@ void exportUiSprites(const UiSheet& sheet, const std::filesystem::path& director
     namespace fs = std::filesystem;
     const auto png = branding::encodePng(sheet.image);
     if (png.empty()) throw std::runtime_error("Cannot encode sprite sheet");
-    std::error_code ec;
-    if (!fs::create_directory(directory,ec))
-        throw std::runtime_error("Cannot create sprite pack. Choose a new name in a writable folder.");
     auto write = [&](const char* name, const std::string& data) {
         std::ofstream out(directory/name,std::ios::binary);
         out.write(data.data(),std::streamsize(data.size()));
         out.close();
         if (!out) throw std::runtime_error("Cannot write sprite pack");
     };
+    std::vector<std::string> names;
+    for (const auto& [key,entry] : sheet.manifest["parts"].members()) {
+        if (key.empty() || key.size()>64 || key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")!=std::string::npos ||
+            entry.getStr("file")!="part-"+key+".png")
+            throw std::invalid_argument("Invalid component filename");
+        names.push_back(entry.getStr("file"));
+    }
+    if (names.size()!=sheet.parts.size()) throw std::invalid_argument("Invalid part count");
+    std::error_code ec;
+    if (!fs::create_directory(directory,ec))
+        throw std::runtime_error("Cannot create sprite pack. Choose a new name in a writable folder.");
     try {
+        for (size_t i=0;i<names.size();++i) {
+            auto bytes=branding::encodePng(sheet.parts[i]);
+            if (bytes.empty()) throw std::runtime_error("Cannot encode component");
+            write(names[i].c_str(),bytes);
+        }
+        if (sheet.patch.width) {
+            auto source=branding::encodePng(sheet.patch);
+            if (source.empty()) throw std::runtime_error("Cannot encode runtime patch");
+            write("patch.png",source);
+        }
         write("sprites.png",png);
         write("sprites.rcss",sheet.rcss);
         write("sprites.json",sheet.manifest.dump(2)+"\n");
     } catch (...) {
-        for (auto name : {"sprites.png","sprites.rcss","sprites.json"}) fs::remove(directory/name,ec);
+        for (const auto& name : names) fs::remove(directory/name,ec);
+        for (auto name : {"sprites.png","sprites.rcss","sprites.json","patch.png"}) fs::remove(directory/name,ec);
         fs::remove(directory,ec);
         throw;
     }

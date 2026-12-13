@@ -1058,6 +1058,39 @@ void planetWorldProcessAuthoringWorkflow(){
     removeFixtureRoot(root);
 }
 
+void uiButtonSetWorkflow(aiverse::studio::StudioSession& session, const std::filesystem::path& project) {
+    using namespace aiverse;
+    namespace fs = std::filesystem;
+    const auto output = project/"ui/sprites/controls";
+    auto request = Json::parse(R"({"id":2,"method":"studio.op","params":{"op":"ui_sprites_preview","params":{"style":"modern","component":{"kind":"buttons"}}}})");
+    auto& params = request.member("params");
+    params.set("expectedProject", Json::string(session.workspace().project.dir));
+    const auto preview = session.dispatch(request);
+    AIVERSE_TEST_CHECK(!preview.has("error") && !preview["result"].getBool("changed",true));
+    AIVERSE_TEST_CHECK(!fs::exists(output));
+    const auto& data = preview["result"]["result"];
+    AIVERSE_TEST_CHECK(data.getStr("style")=="modern" && !data.getStr("png_base64").empty());
+    AIVERSE_TEST_CHECK(data["sprites"].size()==64 && data["parts"].size()==64);
+    AIVERSE_TEST_CHECK(data["parts"].has("primary-normal") && data["parts"].has("close-disabled"));
+
+    params.set("op", Json::string("ui_sprites_create"));
+    params.member("params").set("name",Json::string("controls"));
+    const auto saved = session.dispatch(request);
+    AIVERSE_TEST_CHECK(!saved.has("error") && saved["result"].getBool("changed"));
+    const auto metadata = Json::parseFile((output/"sprites.json").string());
+    AIVERSE_TEST_CHECK(metadata["parts"]==data["parts"] && metadata["sprites"]==data["sprites"]);
+    std::set<std::string> roles;
+    for (const auto& [key,part] : metadata["parts"].members()) {
+        const auto file = "part-"+key+".png";
+        AIVERSE_TEST_CHECK(part.getStr("file")==file && fs::file_size(output/file)>8);
+        roles.insert(key.substr(0,key.rfind('-')));
+    }
+    AIVERSE_TEST_CHECK(roles.size()==16);
+    for (const auto& role : roles)
+        for (const auto* state : {"normal","hover","pressed","disabled"})
+            AIVERSE_TEST_CHECK(metadata["parts"].has(role+"-"+state));
+}
+
 void uiSpritesWorkflow() {
     using namespace aiverse;
     namespace fs = std::filesystem;
@@ -1091,6 +1124,7 @@ void uiSpritesWorkflow() {
         const auto metadata = Json::parseFile((output/"sprites.json").string());
         AIVERSE_TEST_CHECK(metadata["sprites"] == data["sprites"] && metadata.getInt("seed")==data.getInt("seed") && metadata.getBool("expanded"));
         AIVERSE_TEST_CHECK(session.dispatch(request).has("error"));
+        uiButtonSetWorkflow(session, project);
     }
     removeFixtureRoot(root);
 }

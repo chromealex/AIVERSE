@@ -193,3 +193,15 @@ memory and preview latency on target hosts. Embedded PNGs increase host binary
 size. CI, hardware, non-Mac hosts, merged-tree Mac quick and publication NOT RUN.
 Main advanced during verification, including Studio work. Sync again and recheck
 integration before readiness, merged-tree checks and eventual squash.
+
+## Stage 4 scope • 2026-12-13
+
+Split illustrated frames and buttons into reusable parts. Resize and tint
+independently, support checkboxes, radio buttons, switches, sliders, progress
+and a project button set with 16 roles and four states. Keep plain recipes
+compatible. Verify component layout, part export, browser, Studio and MCP.
+Include Modern and Flat styles in the same control and atlas workflows.
+Add a UI constructor workflow that asks for a style and prepares ten numbered options before export.
+Extend the shared UI engine with runtime RCSS patch rendering. Share the
+tiling policy with the baker and test the actual geometry under resize.
+Keep existing ninepatch sheets working.

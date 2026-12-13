@@ -4,6 +4,15 @@
   "owner": "ui",
   "changed_paths": [
     "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "apps/editor/core/UiOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -26,11 +35,18 @@
     "docs/handoff/studio-html5/ui-sprites-780.png",
     "docs/handoff/studio-html5/ui-sprites-auto-240.png",
     "docs/handoff/studio-html5/ui-sprites-auto-780.png",
+    "docs/handoff/studio-html5/ui-sprites-buttons-mobile.png",
+    "docs/handoff/studio-html5/ui-sprites-constructor.png",
+    "docs/handoff/studio-html5/ui-sprites-controls.png",
     "docs/handoff/studio-html5/ui-sprites-gallery.png",
     "docs/handoff/studio-html5/ui-sprites-generator.png",
     "docs/handoff/studio-html5/ui-sprites-illustrated.png",
     "docs/handoff/studio-html5/ui-sprites-mobile.png",
+    "docs/handoff/studio-html5/ui-sprites-studio-controls.png",
     "docs/ui-scripting.md",
+    "engine/ui/UiLayer.cpp",
+    "engine/ui/UiPatch.cpp",
+    "engine/ui/UiPatch.h",
     "examples/ui-sprites/build.sh",
     "examples/ui-sprites/candy/sprites.json",
     "examples/ui-sprites/candy/sprites.png",
@@ -47,10 +63,17 @@
     "examples/ui-sprites/relic/sprites.json",
     "examples/ui-sprites/relic/sprites.png",
     "examples/ui-sprites/relic/sprites.rcss",
+    "skills/catalog.json",
     "skills/ui/aiverse-game-screens/SKILL.md",
+    "skills/ui/aiverse-ui-constructor/SKILL.md",
+    "skills/ui/aiverse-ui-constructor/scripts/compare.py",
     "tests/editor/ui_sprites_mcp.py",
+    "tests/ui_constructor.py",
+    "tests/ui_controls.inc",
     "tests/ui_sprites.cpp",
     "tools/art2d/EmbedArt.cmake",
+    "tools/art2d/UiControls.cpp",
+    "tools/art2d/UiControls.h",
     "tools/art2d/UiPaint.cpp",
     "tools/art2d/UiPaint.h",
     "tools/art2d/UiSprites.cpp",
@@ -63,51 +86,62 @@
     "tools/art2d/resources.png",
     "tools/art2d/stations.png",
     "tools/art2d/ui_sprites_main.cpp",
-    "tools/mcp/audit_registry.py"
+    "tools/mcp/audit_registry.py",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
     "simulation": false,
     "visible": true,
-    "runtime": false
+    "runtime": true
   },
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "100 illustrated button designs, 20 frame families, independent palette seeds and 50 resource icons. Procedural mode and fixed styles support both sizes.",
+      "note": "The shared layout composes frame and button sources, parts and RCSS. Real document resize and the component baker passed.",
       "evidence": [
         "tools/art2d/UiSprites.cpp",
         "tests/ui_sprites.cpp",
         "tools/art2d/UiPaint.cpp",
-        "tools/art2d/EmbedArt.cmake"
+        "tools/art2d/EmbedArt.cmake",
+        "engine/ui/UiPatch.cpp",
+        "tools/art2d/UiControls.cpp",
+        "tests/ui_controls.inc"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Offline host asset generation under art2d. No gameplay, simulation, raw input mapping or additional runtime dependency.",
+      "note": "Shared UI layer registers the new decorator with RmlUi. Offline and runtime layout share the same bounded axis and cut policy. No input, simulation or renderer backend fork.",
       "evidence": [
         "tools/art2d/UiSprites.cpp",
-        "CMakeLists.txt"
+        "CMakeLists.txt",
+        "engine/ui/UiPatch.h",
+        "engine/ui/UiLayer.cpp"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "UiRecipe adds variant and expanded. The illustrated gallery and CLI use the same draw path. Validated 100 exports with unique palettes and hashes.",
+      "note": "UiRecipe adds component options. UiSheet exposes patch and parts. The UI layer registers patch for all documents.",
       "evidence": [
         "tools/art2d/UiSprites.h",
-        "tools/art2d/ui_sprites_main.cpp"
+        "tools/art2d/ui_sprites_main.cpp",
+        "engine/ui/UiPatch.h",
+        "engine/ui/UiLayer.cpp"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "Game screens skill covers illustration variants and resource selection. Catalog and scoped strict audit passed.",
+      "note": "Constructor review and selection tested with the CLI. Both scoped audits and the generated catalog check passed.",
       "evidence": [
-        "skills/ui/aiverse-game-screens/SKILL.md"
+        "skills/ui/aiverse-game-screens/SKILL.md",
+        "skills/ui/aiverse-ui-constructor/SKILL.md",
+        "skills/ui/aiverse-ui-constructor/scripts/compare.py",
+        "tests/ui_constructor.py"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Live registry and stdio tests passed. Illustrated preview, export and invalid option rejection checked.",
+      "note": "Verified registry and live preview/create for mixed frame and button modes, invalid fields, component files and atlas compatibility.",
       "evidence": [
         "apps/editor/core/UiOps.cpp",
         "tests/editor/ui_sprites_mcp.py"
@@ -115,28 +149,31 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio build and variant 100 dispatch passed. Native window interaction pending.",
+      "note": "Native Studio built. StudioSession passed including 64 Modern button states. Isolated React panel captured with CLI artwork. Native window QA pending.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
         "apps/studio-native/tests/StudioSessionTests.cpp",
         "apps/studio-web/src/panels/UiSprites.tsx",
-        "docs/evidence/ui-sprites-art-mac-1213.json"
+        "docs/evidence/ui-sprites-art-mac-1213.json",
+        "docs/handoff/studio-html5/ui-sprites-studio-controls.png"
       ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "React inspector checked with a 59-sprite CLI fixture for variant 26. Native WKWebView check pending.",
+      "note": "Independent modes, tints, size and component options in the Branding panel. Isolated browser layout captured. Native window QA pending.",
       "evidence": [
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
-        "docs/handoff/studio-html5/ui-sprites-illustrated.png"
+        "docs/handoff/studio-html5/ui-sprites-illustrated.png",
+        "docs/handoff/studio-html5/ui-sprites-studio-controls.png"
       ]
     },
     "persistence": {
       "status": "pass",
-      "note": "Manifest includes resolved variant, seed, scale, expansion setting and accent. Small and expanded packs keep the original coordinates.",
+      "note": "CLI, native StudioSession and MCP write new packs only. Frame and button packs include patch.png, RCSS, JSON and named PNG parts.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "tools/art2d/UiSprites.cpp"
+        "tools/art2d/UiSprites.cpp",
+        "tools/art2d/UiControls.cpp"
       ]
     },
     "graphs": {
@@ -146,9 +183,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Embedded art decoded on demand, largest atlas 1280 by 960. Host memory, latency and startup budget not profiled.",
+      "note": "Headless checks verify a single cached draw and bounded geometry. Host GPU and device frame timings pending.",
       "evidence": [
-        "docs/ui-scripting.md"
+        "docs/ui-scripting.md",
+        "tests/ui_sprites.cpp"
       ]
     },
     "platforms": {
@@ -160,10 +198,11 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "The host-only target links BrandImage and the existing theme token validator. RmlUi is used for test coverage.",
+      "note": "Uses existing RmlUi for runtime patch decoration, BrandImage, the theme token validator and local artwork.",
       "evidence": [
         "CMakeLists.txt",
-        "tools/art2d/UiSprites.cpp"
+        "tools/art2d/UiSprites.cpp",
+        "engine/ui/UiPatch.cpp"
       ]
     },
     "headless": {
@@ -176,7 +215,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Single-file WebAssembly generator verified at 375 and 1180 px including 100 selectors and standalone icon download. Variant 26 exports match native files.",
+      "note": "Chrome ran the self-contained generator. Verified two downloaded ZIPs. Captured fixed and painted styles, four modes and mobile parts.",
       "evidence": [
         "examples/ui-sprites/index.html",
         "examples/ui-sprites/relic/sprites.png",
@@ -185,23 +224,28 @@
         "examples/ui-sprites/build.sh",
         "docs/handoff/studio-html5/ui-sprites-generator.png",
         "docs/handoff/studio-html5/ui-sprites-gallery.png",
-        "docs/handoff/studio-html5/ui-sprites-mobile.png"
+        "docs/handoff/studio-html5/ui-sprites-mobile.png",
+        "docs/handoff/studio-html5/ui-sprites-constructor.png",
+        "docs/handoff/studio-html5/ui-sprites-controls.png",
+        "docs/handoff/studio-html5/ui-sprites-buttons-mobile.png"
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean Mac rerun passed. 100 gallery designs, 59 RmlUi draws, exact seed replay, live MCP and StudioSession export.",
+      "status": "not_run",
+      "note": "Focused native, MCP, constructor and StudioSession checks passed locally. Clean commit evidence pending.",
       "evidence": [
         "docs/evidence/ui-sprites-art-mac-1213.json",
         "docs/evidence/ui-sprites-art-mac-1213.log.txt",
         "tests/ui_sprites.cpp",
         "tests/editor/ui_sprites_mcp.py",
-        "apps/studio-native/tests/StudioSessionTests.cpp"
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "tests/ui_controls.inc",
+        "tests/ui_constructor.py"
       ]
     },
     "handoff": {
-      "status": "pass",
-      "note": "Stage 3 records the implementation SHA, verification results, pending native window and release checks.",
+      "status": "not_run",
+      "note": "Stage 4. Verify Modern and Flat styles, modular controls, part export, dimensions, independent tints and button states.",
       "evidence": [
         "docs/agent-handoffs/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
@@ -209,7 +253,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Game screens guide includes resource keys, illustrated recipes, CLI and offline example. Original image prompts included.",
+      "note": "Documented CLI, component settings, RCSS patch parameters and runtime limits.",
       "evidence": [
         "docs/ui-scripting.md",
         "tools/art2d/artwork.md"
@@ -225,7 +269,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-game-screens"
+      "aiverse-game-screens",
+      "aiverse-ui-constructor"
     ],
     "mcp_tools": [
       "ui_sprites_preview",
@@ -238,7 +283,5 @@
       "studio.op"
     ]
   },
-  "test_reports": [
-    "docs/evidence/ui-sprites-art-mac-1213.json"
-  ]
+  "test_reports": []
 }

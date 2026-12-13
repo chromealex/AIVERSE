@@ -268,8 +268,23 @@ void registerUiOps(Workspace& ws) {
     const auto spriteSchema = Json::parse(R"({
         "type":"object","additionalProperties":false,
         "properties":{
-            "style":{"type":"string","enum":["auto","illustrated","candy","pixel","relic","neon"]},
+            "style":{"type":"string","enum":["auto","illustrated","modern","flat","candy","pixel","relic","neon"]},
             "variant":{"type":"integer","minimum":1,"maximum":100,"description":"Illustrated design. Omit to derive from seed."},
+            "component":{"type":"object","additionalProperties":false,"required":["kind"],"properties":{
+                "kind":{"enum":["frame","button","buttons","checkbox","radio","switch","slider","progress"]},
+                "width":{"type":"integer","minimum":1,"maximum":4096},
+                "height":{"type":"integer","minimum":1,"maximum":4096},
+                "state":{"enum":["normal","hover","pressed","disabled"]},
+                "value":{"type":"integer","minimum":0,"maximum":100},
+                "horizontal":{"type":"string","enum":["stretch","repeat","round","mirror"]},
+                "vertical":{"type":"string","enum":["stretch","repeat","round","mirror"]},
+                "centerMode":{"type":"string","enum":["stretch","repeat","round","mirror"]},
+                "checked":{"type":"boolean"},"transparent":{"type":"boolean"},
+                "border":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},
+                "ornament":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},
+                "surface":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},
+                "mark":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}
+            }},
             "expanded":{"type":"boolean","description":"Include all 50 resource icons. Default is 10."},
             "seed":{"type":"integer","minimum":0,"maximum":4294967295,"description":"Auto or illustrated. Omit for a new style."},
             "scale":{"type":"integer","enum":[1,2]},
@@ -281,6 +296,10 @@ void registerUiOps(Workspace& ws) {
         if (args.has("expanded") && args["expanded"].type()!=Json::Type::Bool)
             throw std::invalid_argument("expanded must be a boolean");
         recipe.expanded = args.getBool("expanded");
+        if (args.has("component")) {
+            if (!args["component"].isObject()) throw std::invalid_argument("Expected a control object");
+            recipe.component=args["component"];
+        }
         if (args.has("variant")) {
             double n = args["variant"].toDouble(-1);
             if (!(n>=1 && n<=100) || n!=int(n)) throw std::invalid_argument("Variant must be 1..100");
@@ -305,7 +324,7 @@ void registerUiOps(Workspace& ws) {
         return art2d::bakeUiSprites(recipe);
     };
     ws.registerOp({"ui_sprites_preview",
-        "Preview a UI atlas. Use auto for procedural shapes, illustrated for 100 painted variants. Reuse the seed and options for creation.",
+        "Preview a UI atlas. Optional component selects a modular widget or a 16-role button set. Reuse the seed and options for creation.",
         spriteSchema, [bake](const Json& args) {
             auto sheet = bake(args);
             Json reply = sheet.manifest;
@@ -316,7 +335,7 @@ void registerUiOps(Workspace& ws) {
     createSchema.member("properties").set("name",Json::parse(R"({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,48}$"})"));
     createSchema.member("required").push(str("name"));
     ws.registerOp({"ui_sprites_create",
-        "Create ui/sprites/<name>/sprites.png, sprites.rcss and sprites.json. Requires a new name. No screen edits.",
+        "Create ui/sprites/<name>/sprites.png, sprites.rcss, sprites.json and optional control parts. Requires a new name. No screen edits.",
         createSchema, [&ws,bake](const Json& args) {
             fs::path game;
             requireGame(ws,game);

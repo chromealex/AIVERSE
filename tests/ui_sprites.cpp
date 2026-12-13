@@ -1,3 +1,4 @@
+#include "engine/ui/UiPatch.h"
 #include "tools/art2d/UiSprites.h"
 #include "tools/aiversebuild/UiSpriteSheets.h"
 #include "tests/AlwaysCheck.h"
@@ -30,6 +31,86 @@ struct Sheets : Rml::RenderInterface {
     void EnableScissorRegion(bool) override {}
     void SetScissorRegion(Rml::Rectanglei) override {}
 };
+
+// Capture the mesh submitted by a real RmlUi document before and after resize.
+void testRuntimePatch(bool panel,bool transparent) {
+    art2d::UiRecipe recipe{"illustrated",{},1,7u,1};
+    const std::string kind=panel ? "frame" : "button";
+    recipe.component=Json::parse("{\"kind\":\""+kind+"\",\"horizontal\":\"repeat\",\"vertical\":\"mirror\",\"centerMode\":\"round\""+
+                                  (transparent ? ",\"transparent\":true}" : "}"));
+    auto sheet=art2d::bakeUiSprites(recipe);
+    auto paths=build::uiSpriteSheetImages(sheet.rcss,"ui/example/sprites.rcss");
+    AIVERSE_TEST_CHECK(paths.size()==2 && paths[1]=="ui/example/patch.png");
+    struct Renderer : Sheets {
+        Rml::Vector2i dimensions;
+        std::vector<Rml::Vertex> mesh;
+        int compiles=0;
+        Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> v,Rml::Span<const int> idx) override {
+            AIVERSE_TEST_CHECK(v.size()%4==0 && idx.size()==v.size()/4*6 && v.size()<=18500);
+            mesh.assign(v.begin(),v.end());
+            ++compiles;
+            return 1;
+        }
+        Rml::TextureHandle LoadTexture(Rml::Vector2i& size,const Rml::String& source) override {
+            AIVERSE_TEST_CHECK(source.ends_with("patch.png"));
+            size=dimensions;
+            return 1;
+        }
+    } renderer;
+    renderer.dimensions={sheet.patch.width,sheet.patch.height};
+    Rml::FontEngineInterface font;
+    Rml::SetFontEngineInterface(&font);
+    Rml::SetRenderInterface(&renderer);
+    AIVERSE_TEST_CHECK(Rml::Initialise());
+    ui::registerUiPatch();
+    auto* context=Rml::CreateContext("patch",{1200,900});
+    auto* doc=context->LoadDocumentFromMemory("<rml><head><style>"+sheet.rcss+
+        "div { display: block; height: 407px; }</style></head><body><div id='p' class='kit-"+kind+"'></div></body></rml>");
+    AIVERSE_TEST_CHECK(doc && doc->GetElementById("p"));
+    doc->Show();
+    for (int width : {713,945,21}) {
+        doc->GetElementById("p")->SetProperty("width",std::to_string(width)+"px");
+        context->Update();
+        int prev=renderer.draws;
+        context->Render();
+        AIVERSE_TEST_CHECK(renderer.draws==prev+1);
+        auto& mesh=renderer.mesh;
+        double area=0;
+        bool mirrored=false,partial=false;
+        for (size_t i=0;i<mesh.size();i+=4) {
+            auto a=mesh[i], b=mesh[i+3];
+            AIVERSE_TEST_CHECK(a.position.x>=0 && a.position.y>=0 && b.position.x<=width && b.position.y<=407);
+            for (auto uv : {a.tex_coord,b.tex_coord})
+                AIVERSE_TEST_CHECK(uv.x>=0 && uv.x<=1 && uv.y>=0 && uv.y<=1);
+            area+=(b.position.x-a.position.x)*(b.position.y-a.position.y);
+            mirrored|=b.tex_coord.y<a.tex_coord.y;
+            if (a.position.y==0 && a.position.x>0 && b.position.x<width) {
+                float texels=(b.tex_coord.x-a.tex_coord.x)*sheet.patch.width;
+                if (texels>0 && texels<(panel ? 18 : 78)-.01) partial=true;
+            }
+        }
+        const int cap=std::min(34,int(std::round(width*68./256)));
+        int expected=width*407-(transparent ? (width-2*cap)*(407-2*cap) : 0);
+        AIVERSE_TEST_CHECK(std::abs(area-expected)<1.);
+        if (width==713) AIVERSE_TEST_CHECK(mirrored && partial);
+        int compiled=renderer.compiles;
+        context->Render();
+        AIVERSE_TEST_CHECK(renderer.compiles==compiled && renderer.draws==prev+2);
+    }
+    if (panel && !transparent) {
+        context->SetDensityIndependentPixelRatio(2.f);
+        auto* target=doc->GetElementById("p");
+        target->SetProperty("width","600px");
+        target->SetProperty("decorator","patch(kit-frame-outer, kit-frame-inner)");
+        context->Update();
+        int before=renderer.draws;
+        context->Render();
+        AIVERSE_TEST_CHECK(renderer.draws==before+1 && renderer.mesh.size()==9*4);
+        AIVERSE_TEST_CHECK(renderer.mesh[0].position.x==68 && renderer.mesh[0].position.y==68);
+    }
+    Rml::Shutdown();
+    std::cout << kind << " transparent=" << transparent << " resize, UVs, coverage, one cached draw PASS\n";
+}
 
 void exercise(const art2d::UiSheet& sheet, int scale) {
     const auto& sprites = sheet.manifest["sprites"];
@@ -90,7 +171,23 @@ void exercise(const art2d::UiSheet& sheet, int scale) {
 }
 } // namespace
 
+#include "ui_controls.inc"
+
 int main() {
+    using namespace ui::patch;
+    // Whole copies, natural cropped tail, mirrored endpoints, bounded worst case.
+    Axis fitted(Mode::Round,23,8,1), repeated(Mode::Repeat,23,8,1), mirrored(Mode::Mirror,23,8,1);
+    AIVERSE_TEST_CHECK(fitted.count==3 && fitted.span(2).end==23 && fitted.span(2).uv1>.999f);
+    AIVERSE_TEST_CHECK(repeated.span(2).uv1==.875f && repeated.sample(22,8)==6);
+    AIVERSE_TEST_CHECK(mirrored.span(1).uv0==1 && mirrored.span(1).uv1<.001f);
+    for (Mode mode : {Mode::Repeat,Mode::Mirror,Mode::Round}) {
+        Axis axis(mode,100000,1,.5f);
+        AIVERSE_TEST_CHECK(axis.count<=64 && axis.span(axis.count-1).end==100000);
+    }
+    testRuntimePatch(true,false);
+    testRuntimePatch(true,true);
+    testRuntimePatch(false,false);
+    testControls();
     std::set<std::string> pngs;
     for (auto style : {"candy","pixel","relic","neon"}) {
         for (int scale : {1,2}) {
@@ -122,7 +219,7 @@ int main() {
     auto small = art2d::bakeUiSprites({"auto",{},1,uint32_t(fresh.manifest.getInt("seed"))});
     AIVERSE_TEST_CHECK(small.manifest["design"]==fresh.manifest["design"]);
     std::cout << "Auto: " << silhouettes.size() << " distinct alpha masks at one accent, exact seed replay and scale stability\n";
-    for (auto style : {"auto","candy","neon","relic","pixel","illustrated"}) {
+    for (auto style : {"auto","candy","neon","relic","pixel","modern","flat","illustrated"}) {
         art2d::UiRecipe recipe{style,{},1};
         if (recipe.style=="auto" || recipe.style=="illustrated") recipe.seed=7;
         auto basic=art2d::bakeUiSprites(recipe);
