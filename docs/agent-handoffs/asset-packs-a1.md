@@ -46,4 +46,6 @@ Mac catalog install of nature-scenes into a Wildfire template project: add (with
 vegetation-pbr), assets 3/18/3, environments/day onto maps/forest.json (no title* keys), verify exit 0 — PASS;
 copy scenes/rocky-lake FAILED: template rules.json starts with // comments. Fixed: asset_packs reads project JSON
 with comments (same rules as the engine), keeps the leading // lines on rewrite and reports in `note` when comments
-inside the JSON were lost; test_asset_packs covers it (Linux ok).
+inside the JSON were lost; test_asset_packs covers it. Mac re-check on 1de3363c: tests ok; copy rocky-lake into the
+commented Wildfire project ok (header kept, verify 0), scene_add_from_pack pine-forest ok, map_validate 0 errors in a
+new process; an inner comment produced the note as designed.
