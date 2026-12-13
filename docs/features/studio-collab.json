@@ -46,7 +46,9 @@
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/tests/collabLogic.test.mjs",
     "apps/studio-web/tests/nested-dock.mjs",
-    "apps/studio-web/package.json"
+    "apps/studio-web/package.json",
+    "apps/editor/core/MapCollabFiles.h",
+    "apps/editor/core/MapCollabFiles.cpp"
   ],
   "traits": {
     "editable": true,
