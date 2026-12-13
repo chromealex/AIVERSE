@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "twin-catalog-ui-touch-scroll",
+  "owner": "ecs/compute",
+  "changed_paths": [
+    "engine/compute/ComputeTwinCatalog.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "ComputeTwinCatalog.h gains the exempt row `ui.touch_scroll` for engine/ui/UiTouchScroll.h, which already carries a `GPU-TWIN: exempt` marker.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One catalog row added, following the existing exempt rows; no new code path.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "No API signature changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Catalog data only; no runtime work changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Catalog check is platform independent; MSVC build and run of the compute profile test recorded in the handoff. Linux and macOS not run locally; no in-repo test report.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Catalog data only; no headless runner change.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tools/compute/check_twin_catalog.py passes and tests/compute/compute_profile_test.cpp passes on MSVC. Results are recorded in the handoff; no in-repo test report.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The handoff records why the row was added; no user-facing documentation changes.",
+      "evidence": [
+        "docs/agent-handoffs/twin-catalog-ui-touch-scroll-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

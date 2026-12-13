@@ -32,6 +32,7 @@
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "pack-bcrypt-link"}, "api_paths": []},
     "liqua-heatpass-unused-pi": {"requires": [], "roadmap": {"system": "physics", "id": "liqua-heatpass-unused-pi"}, "api_paths": []},
+    "twin-catalog-ui-touch-scroll": {"requires": ["compute-profiler"], "roadmap": {"system": "ecs", "id": "twin-catalog-ui-touch-scroll"}, "api_paths": []},
     "protected-build": {
       "requires": [],
       "roadmap": {

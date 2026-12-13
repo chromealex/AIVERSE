@@ -3235,6 +3235,16 @@
           "textEn": "A Studio window shows where each compute algorithm ran, on the CPU or through its GPU twin, and what it cost in time, and compares both paths on the same data. In Auto mode the engine moves an algorithm between CPU and GPU by the device's current load."
         },
         {
+          "id": "twin-catalog-ui-touch-scroll",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": null,
+          "title": "Каталог GPU-двойников знает про прокрутку касанием",
+          "titleEn": "GPU twin catalog lists touch scrolling",
+          "text": "Прокрутка касанием с инерцией получила строку в каталоге GPU-двойников как исключение, и проверка каталога снова проходит на всех сборках.",
+          "textEn": "Touch scrolling with inertia had a GPU-TWIN exempt marker but no catalog row, so the compute_twin_catalog test failed on every build. The row is added as an exempt algorithm; behaviour is unchanged."
+        },
+        {
           "id": "neural-inference",
           "status": "in-progress",
           "target": "4.2.0",
