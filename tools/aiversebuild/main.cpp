@@ -82,6 +82,7 @@
 #include "ShellPath.h"
 #include "tools/aiversebuild/FileRules.h"
 #include "tools/aiversebuild/TextureCompress.h"
+#include "tools/aiversebuild/BuildSize.h"
 #include "tools/aiversebuild/Plugins.h"
 #include "tools/aiversebuild/Toolchains.h"
 #include "tools/aiversebuild/ToolchainUtil.h"
@@ -143,6 +144,7 @@ struct Options {
     unsigned jobs = std::max(2u, std::thread::hardware_concurrency());
     bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android and the MSVC compiler cap
     bool installMissing = false;   // --install-missing: install what the target needs, then build
+    bool install = false;          // --install (Android): adb install -r + start; with --markup it also pairs (no code to type)
     bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
     bool portablePaths = false;    // --portable-paths (or AIVERSE_PORTABLE_PATHS=ON): no build-machine paths in binaries
     bool protect = false;          // --protect: protected build (game.json "protection" also turns it on)
@@ -159,6 +161,8 @@ struct Options {
     aiverse::pack::GrantNonce grantNonce{};
     // Stage 5: the build's own layout for the key compiled into the binary (random share + byte order).
     aiverse::pack::KeyLayout keyLayout{};
+    // Stage 6: per-build obfuscation seed (hidden literals / constants, code layout), < 2^63.
+    uint64_t obfSeed = 0;
 };
 
 // Physical memory in GiB, 0 when unknown.
@@ -219,30 +223,41 @@ bool projectUsesRoads(const Options& o) {
     return false;
 }
 
-// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
-// the PBR libraries are catalog packages installed into the project (tools/pkg/aiverse_pkg.py add
-// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
-// project whose own data names an engine/materials/ path.
-bool projectUsesEngineMaterials(const Options& o) {
+// True when any project data file (JSON, Lua, RML/RCSS, glTF) contains one of `needles`; with `native`, the
+// project's native C++ sources count too. A project that cannot be scanned counts as using everything.
+bool projectTextContains(const Options& o, std::initializer_list<const char*> needles, bool native = false) {
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         const std::string name = it->path().filename().string();
         if (it->is_directory(ec)) {
             if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".aiverse" ||
-                name == "node_modules" || name == ".git" || name == "native" || name == "source")
+                name == "node_modules" || name == ".git" || (!native && name == "native") || name == "source")
                 it.disable_recursion_pending();
             continue;
         }
         const std::string ext = it->path().extension().string();
-        if (ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
+        const bool code = native && (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".cc" || ext == ".mm");
+        if (!code && ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
         if (it->file_size(ec) > 64ull * 1024 * 1024) continue;
         std::ifstream in(it->path(), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (text.find("engine/materials/") != std::string::npos) return true;
+        for (const char* n : needles) if (text.find(n) != std::string::npos) return true;
     }
     return !!ec;   // could not scan the project: keep everything
 }
+
+// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
+// the PBR libraries are catalog packages installed into the project (tools/pkg/aiverse_pkg.py add
+// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
+// project whose own data names an engine/materials/ path.
+bool projectUsesEngineMaterials(const Options& o) { return projectTextContains(o, {"engine/materials/"}); }
+
+// engine/assets/fx/physis: the fire, smoke and fireball flipbooks (1.6 MB of PNG) of the PHYSIS nature
+// presentation (engine/world/PhysisNatureCues.h, PhysisTornadoCues.h). The game client runs it only for maps
+// with a "physis" block (engine/physis/PhysisAutoInstall.cpp); generated maps and native project code are
+// kept conservatively, and so is any project file that names the flipbooks or PHYSIS at all.
+bool projectUsesPhysisFx(const Options& o) { return projectTextContains(o, {"physis", "\"generate\""}, true); }
 
 struct Game {
     std::string name = "Game", id = "com.example.game", version = "0.1.0", orientation = "landscape";
@@ -587,6 +602,10 @@ fs::path contentPack(Options& o) {
         engineRules.add("materials/");
         info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
     }
+    if (!projectUsesPhysisFx(o)) {
+        engineRules.add("fx/physis/");
+        info("engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак");
+    }
     if (w.addDirectory(game.string(), "", rules, &err) < 0 ||
         (!sceneClient(o) && w.addDirectory((o.engine / "engine" / "assets").string(), "engine", engineRules, &err) < 0))
         die(err);
@@ -733,6 +752,7 @@ void placeContent(Options& o, const fs::path& contentDir) {
             copyDir(o.engine / "engine" / "assets", contentDir / "engine");
             std::error_code ec;
             if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
+            if (!projectUsesPhysisFx(o)) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
         }
     }
 }
@@ -746,6 +766,7 @@ uint64_t treeSize(const fs::path& p) {
         if (it->is_regular_file(ec)) n += it->file_size(ec);
     return n;
 }
+bool releaseSizeOn(const Options& o);   // shipped build size, defined with the CMake variables below
 void reportSize(const Options& o, const std::string& target, const fs::path& artifact) {
     std::error_code ec;
     if (!fs::exists(artifact, ec)) return;
@@ -759,6 +780,7 @@ void reportSize(const Options& o, const std::string& target, const fs::path& art
         info("части для докачки: " + (o.out / target / "chunks").string());
     }
     std::string report = line + "\n";
+    if (!releaseSizeOn(o) && o.config == "Release") report += "оптимизация размера выключена (packaging.optimizeSize: false)\n";
     if (o.pack && fs::exists(packDir(o) / "size-report.txt", ec)) report += "\nконтент (content.rpak):\n" + readText(packDir(o) / "size-report.txt");
     if (const std::string p = audioProfile(o); p != "off" && fs::exists(tempDir(o) / "audio" / (p + "-report.txt"), ec))
         report += "\nзвук (профиль " + p + "):\n" + readText(tempDir(o) / "audio" / (p + "-report.txt"));
@@ -787,7 +809,7 @@ std::string packVar(Options& o) {
     std::string out = " -DAIVERSE_CONTENT_PACK=" + quote(pack), digest;
     if (protectionOn(o) && o.keyReady) {
         std::string err;
-        auto p = aiverse::pack::Pack::openFile(pack.string(), &err);
+        auto p = aiverse::pack::Pack::openFile(pack.string(), &o.protectKey, &err);   // the TOC is sealed too
         if (!p) die("защищённая сборка: не открыть ресурс-пак для привязки: " + err);
         if (!p->encrypted()) die("защищённая сборка: ресурс-пак не зашифрован");
         digest = byteList(p->tocDigest().data(), p->tocDigest().size());
@@ -830,6 +852,7 @@ std::string byteList(const uint8_t* data, size_t size) {
 //   AIVERSE_PROTECT_SERVER_URL / _BUILD_ID / _KCV / _CACHE   online key source (Stage 4)
 //   AIVERSE_PROTECT_SHARE / _PERM   the build's own key layout (Stage 5): KEY is wrapped with it
 //   AIVERSE_PROTECT_ANTIDEBUG      refuse to unlock the content under a debugger (game.json protection.antiDebug)
+//   AIVERSE_PROTECT_OBF_SEED       per-build obfuscation seed (game.json protection.obfuscateCode, default on)
 // AIVERSE_PROTECT_CONTENT (the pack's TOC digest) comes with packVar, since it is per target.
 // The key material is generated eagerly in main() before any configure, so this reads it const.
 std::string protectVar(const Options& o) {
@@ -857,6 +880,13 @@ std::string protectVar(const Options& o) {
     out += " -DAIVERSE_PROTECTED_KEY=" + key + " -DAIVERSE_PROTECT_SERVER_URL=" + url + " -DAIVERSE_PROTECT_BUILD_ID=" + build +
            " -DAIVERSE_PROTECT_KCV=" + kcv + " -DAIVERSE_PROTECT_CACHE=" + cache + " -DAIVERSE_PROTECT_SHARE=" + share +
            " -DAIVERSE_PROTECT_PERM=" + perm + " -DAIVERSE_PROTECT_ANTIDEBUG=" + antiDebug;
+    std::string seed;
+    if (protectionOn(o) && o.keyReady && o.gameJson["protection"].getBool("obfuscateCode", true)) {
+        char b[24];
+        std::snprintf(b, sizeof b, "0x%016llx", static_cast<unsigned long long>(o.obfSeed));
+        seed = b;
+    }
+    out += " -DAIVERSE_PROTECT_OBF_SEED=" + seed;
     return out;
 }
 // Online key: the grant for the developer's key server, written next to the builds — never inside a
@@ -1025,20 +1055,29 @@ std::string engineModuleVars(const Options& o) {
     const Json& perTarget = packaging["targets"][o.profile];
     const Json& modules = perTarget.has("engineModules") ? perTarget["engineModules"] : packaging["engineModules"];
     // A build folder reused after "module" changed must not keep the scene client.
-    if (modules.isNull()) {
+    // Since 4.1.0 (user decision 2026-12-12, docs/build-size.md) a project without packaging.engineModules is
+    // built as ["auto"]: only the optional modules its data needs. ["all"] keeps the earlier default, every
+    // optional module the CMake defaults link.
+    const bool everyModule = modules.isArray() && modules.size() == 1 && modules[size_t(0)].isString() && modules[size_t(0)].str() == "all";
+    if (everyModule) {
+        info("модули движка: все (packaging.engineModules: [\"all\"])");
         // A reused CMake cache must not retain an explicit previous module selection.
         std::string flags = " -DAIVERSE_SCENE_CLIENT=OFF";
         for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=ON";
         return flags;
     }
-    if (!modules.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
+    static const Json kAutoModules = Json::parse("[\"auto\"]");
+    if (modules.isNull()) info("модули движка: автоотбор (в game.json нет packaging.engineModules; [\"all\"] собирает все)");
+    const Json& list = modules.isNull() ? kAutoModules : modules;
+    if (!list.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
     bool strata = false, autolod = false, vulkan = false, spine = false, gamepad = false, fx = false, fbx = false, legacyModels = false, obj = false, blp = false, city = false;
     std::array<bool, kSimModuleCount> sim{};
     bool automatic = false;
-    for (const auto& item : modules.items()) {
+    for (const auto& item : list.items()) {
         if (!item.isString()) die("packaging.engineModules: каждое имя должно быть строкой");
         const std::string name = item.str();
         if (name == "auto") automatic = true;
+        else if (name == "all") die("packaging.engineModules: \"all\" пишется один, без других имён");
         else if (name == "strata") strata = true;
         else if (name == "runtime-autolod") autolod = true;
         else if (name == "vulkan") vulkan = true;
@@ -1066,7 +1105,10 @@ std::string engineModuleVars(const Options& o) {
         legacyModels |= found.legacyModels;
         obj |= found.obj;
         blp |= found.blp;
+        vulkan |= aiverse::build::projectRequestsVulkan(o.gameJson, o.profile);   // game.json "graphics"
     }
+    if (!vulkan && aiverse::build::projectRequestsVulkan(o.gameJson, o.profile))
+        info("предупреждение: game.json graphics просит Vulkan, но модуль vulkan не выбран — игра запустится на OpenGL; добавьте \"vulkan\" в packaging.engineModules");
     const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
     for (size_t i = 0; i < kSimModuleCount; ++i) {
         if (automatic) sim[i] = sim[i] || simUsed[i];
@@ -1111,6 +1153,16 @@ std::string engineModuleVars(const Options& o) {
            }();
 }
 
+// Shipped build size (docs/build-size.md, tools/aiversebuild/BuildSize.h).
+bool releaseSizeOn(const Options& o) {
+    try { return aiverse::build::releaseSizeOn(o.gameJson, o.profile, o.config); }
+    catch (const std::exception& e) { die(e.what()); }
+}
+std::string releaseSizeVar(const Options& o) { return std::string(" -DAIVERSE_RELEASE_SIZE=") + (releaseSizeOn(o) ? "ON" : "OFF"); }
+std::string androidAbiFilters(const Options& o) {
+    try { return aiverse::build::androidAbiFilters(o.gameJson, o.config); }
+    catch (const std::exception& e) { die(e.what()); }
+}
 bool markupReleaseOn(const Options& o) { return o.config == "Release" && o.markupRelease; }
 
 std::string bridgeVars(const Options& o) {
@@ -1134,7 +1186,7 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DAIVERSE_GAME_BUILD=" + std::to_string(g.build);
     s += " -DAIVERSE_GAME_EXECUTABLE=" + g.exe;
     s += " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o) + bridgeVars(o) + protectVar(o);
+    s += engineModuleVars(o) + bridgeVars(o) + protectVar(o) + releaseSizeVar(o);
     // Release packages built on a developer's machine (tools/release, release.yml) carry no source, build or
     // home paths (platform/cmake/PortablePaths.cmake). Always explicit, so a reused CMake cache follows the flag.
     s += std::string(" -DAIVERSE_PORTABLE_PATHS=") + (o.portablePaths ? "ON" : "OFF");
@@ -1346,7 +1398,7 @@ void buildAndroid(const Game& g, Options& o) {
     std::string orientation = g.orientation == "portrait" ? "sensorPortrait" : g.orientation == "any" ? "fullUser" : "sensorLandscape";
     aiverse::build::PluginSet plugins = pluginsFor(o, "android");
     const auto pluginText = aiverse::build::androidPlaceholders(plugins);
-    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o);
+    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o) + releaseSizeVar(o);
     std::string gradleModules;
     for (size_t start = 0; start < moduleArgs.size();) {
         while (start < moduleArgs.size() && moduleArgs[start] == ' ') ++start;
@@ -1356,6 +1408,8 @@ void buildAndroid(const Game& g, Options& o) {
         gradleModules += ", '" + moduleArgs.substr(start, end - start) + "'";
         start = end;
     }
+    const std::string abiFilters = androidAbiFilters(o);
+    info("Android ABI: " + replaceAll(abiFilters, "'", "") + (releaseSizeOn(o) ? "  (размер: неиспользуемый код вырезается, символы срезаются)" : ""));
     const unsigned androidJobs = androidCompileJobs(o);
     gradleModules += ", '-DCMAKE_JOB_POOLS=compile=" + std::to_string(androidJobs) + ";link=1'"
                      ", '-DCMAKE_JOB_POOL_COMPILE=compile', '-DCMAKE_JOB_POOL_LINK=link'";
@@ -1374,6 +1428,7 @@ void buildAndroid(const Game& g, Options& o) {
         t = replaceAll(t, "@NDK_VERSION_LINE@", ndkLine);
         t = replaceAll(t, "@CMAKE_VERSION_LINE@", cmakeLine);
         t = replaceAll(t, "@ENGINE_MODULE_ARGS@", gradleModules);
+        t = replaceAll(t, "@ABI_FILTERS@", abiFilters);
         for (auto& [key, value] : pluginText) t = replaceAll(t, key, value);
         writeText(proj / rel, t);
     }
@@ -1451,7 +1506,35 @@ void buildAndroid(const Game& g, Options& o) {
     if (fs::exists(apk)) {
         copyFile(apk, out / (g.exe + "-" + variant + ".apk"));
         info("APK: " + (out / (g.exe + "-" + variant + ".apk")).string());
-        info("Установка: adb install -r " + quote(out / (g.exe + "-" + variant + ".apk")));
+        const fs::path built = out / (g.exe + "-" + variant + ".apk");
+        fs::path adb = sdk / "platform-tools" / "adb";
+#if defined(_WIN32)
+        adb += ".exe";
+#endif
+        if (!fs::exists(adb)) adb = "adb";
+        if (o.install) {
+            step("Android: установка на подключённый телефон");
+            mustRun(quote(adb) + " install -r " + quote(built));
+            if (o.markup) {
+                // MARKUP pairs by itself (docs/agent-bridge.md "Pairing without typing a code"): a single-use
+                // code goes into the app's private files through adb run-as, then the app starts.
+#if defined(_WIN32)
+                const char* py = std::getenv("AIVERSE_PYTHON") ? std::getenv("AIVERSE_PYTHON") : "python";
+#else
+                const char* py = std::getenv("AIVERSE_PYTHON") ? std::getenv("AIVERSE_PYTHON") : "python3";
+#endif
+                std::string cmd = quote(py) + " " + quote(o.engine / "tools" / "agent_bridge" / "run_bridge.py");
+                if (!o.bridgeHome.empty()) cmd += " --home " + quote(o.bridgeHome);
+                // --usb: adb reverse of the bridge port, the app uses https://127.0.0.1 (works over USB and adb
+                // over Wi-Fi, also when the phone is not on the computer's LAN; falls back to the LAN address).
+                cmd += " pair --android " + g.id + " --usb --launch";
+                if (run(cmd) != 0) info("MARKUP: код сопряжения не передан (мост запущен? телефон подключён?); введите код вручную в MARKUP → Pair");
+            } else run(quote(adb) + " shell monkey -p " + g.id + " -c android.intent.category.LAUNCHER 1");
+        } else {
+            info("Установка: adb install -r " + quote(built));
+            if (o.markup)   // MARKUP pairs with the bridge by itself: a single-use code goes into the app's private files
+                info("MARKUP без ввода кода: aiversebuild ... --install, или python3 tools/agent_bridge/run_bridge.py pair --android " + g.id + " --launch");
+        }
         reportSize(o, "android", out / (g.exe + "-" + variant + ".apk"));
     }
 }
@@ -1464,8 +1547,28 @@ fs::path findEmcmake() {
     return {};
 }
 
+// Web + online key: platform/web/protect-activate.js with this build's config, linked with --pre-js. The page
+// activates with the key server before main() (the URL and build id are public anyway: the request shows them).
+std::string webProtectVar(const Game& g, const Options& o, const fs::path& bdir) {
+    if (!serverKeyOn(o) || !o.keyReady) return " -DAIVERSE_WEB_PRE_JS=";
+    Json cfg = Json::object();
+    cfg.set("url", Json::string(keyServerOf(o)));
+    cfg.set("build", Json::string(aiverse::pack::toHex(o.buildId.data(), o.buildId.size())));
+    cfg.set("game", Json::string(g.id));
+    cfg.set("cache", Json::fromBool(o.gameJson["protection"].getBool("offlineAfterActivation", true)));
+    std::string js = readText(o.engine / "platform" / "web" / "protect-activate.js");
+    const std::string marker = "/*AIVERSE_PROTECT_CONFIG*/null";
+    if (js.find(marker) == std::string::npos) die("platform/web/protect-activate.js: нет метки конфигурации");
+    js = replaceAll(js, marker, cfg.dump());
+    const fs::path out = bdir / "gen" / "protect-activate.js";
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    writeText(out, js);
+    info("Web: онлайн-ключ — страница активируется на " + keyServerOf(o) + " до старта игры (серверу нужен CORS для домена игры)");
+    return " -DAIVERSE_WEB_PRE_JS=" + quote(out);
+}
+
 void buildWeb(const Game& g, Options& o) {
-    if (serverKeyOn(o)) die("онлайн-ключ (keySource \"server\") пока не поддержан для web");
     // Resolve before touching generated output; always reset the cached mode.
     std::string exceptionVars;
     try { exceptionVars=aiverse::build::webExceptionCmakeVars(o.gameJson); }
@@ -1484,7 +1587,7 @@ void buildWeb(const Game& g, Options& o) {
     std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
     aiverse::build::PluginSet plugins = pluginsFor(o, "web");
     std::string pvar = " -DAIVERSE_PLUGINS_FILE=" + quote(aiverse::build::writePluginsCMake(plugins, bdir / "gen"));
-    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + warmupVars + packVar(o) + pvar);
+    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + warmupVars + packVar(o) + pvar + webProtectVar(g, o, bdir));
     step("Web: сборка");
     mustRun("cmake --build " + quote(bdir) + " --target aiverse_client -j " + std::to_string(o.jobs));
     fs::create_directories(out);
@@ -1614,6 +1717,7 @@ void usage() {
                  "                [--portable-paths]  (no source/build/home paths in binaries: release packages; env AIVERSE_PORTABLE_PATHS=ON)\n"
                  "                [--estimate]  (content pack + size-report.json per target only, for the editor)\n"
                  "                [--check-engine-modules]  (show selected optional client modules without building)\n"
+                 "                [--install]  (android: adb install -r on the connected phone and start it; with --markup it pairs with the Agent Bridge by itself)\n"
                  "                [--install-missing]  (install missing toolchains into ~/.aiverse/toolchains first)\n"
                  "                [--precompile-metal]  (macOS: offline Metal libraries + pipeline archive; Metal Toolchain, GUI)\n"
                  "       aiversebuild --check-toolchain <target> [--json]\n"
@@ -1693,6 +1797,7 @@ int main(int argc, char** argv) {
         else if (a == "--fill-base") o.fillBase = 1;
         else if (a == "--audio") o.audio = next();
         else if (a == "--install-missing") o.installMissing = true;
+        else if (a == "--install") o.install = true;
         else if (a == "--precompile-metal") o.precompileMetal = true;
         else if (a == "--protect") o.protect = true;
         else if (a == "--portable-paths") o.portablePaths = true;
@@ -1754,6 +1859,7 @@ int main(int argc, char** argv) {
 #else
         else if (const char* u = std::getenv("HOME")) home = fs::path(u) / ".aiverse" / "agent-bridge";
 #endif
+        o.bridgeHome = home;   // --install hands the pairing code over with the same bridge home
         Json prof;
         try { prof = Json::parseFile((home / "build.json").string()); }
         catch (const std::exception&) { die("--markup: no Agent Bridge profile in the bridge home; start the bridge first (tools/agent_bridge/run_bridge.py start --project <game>). A bridge started with run_bridge.py --home DIR: pass --bridge-home DIR or set AIVERSE_BRIDGE_HOME=DIR"); }
@@ -1824,12 +1930,16 @@ int main(int argc, char** argv) {
             if (o.precompileMetal) die("защищённая сборка: --precompile-metal собирает с распакованным контентом и несовместим с защитой");
             protectedKey(o);   // eager: fills o.protectKey / keyReady
             o.keyLayout = aiverse::pack::randomKeyLayout();
+            {
+                const aiverse::pack::Key r = aiverse::pack::randomKey();
+                std::memcpy(&o.obfSeed, r.data(), sizeof o.obfSeed);
+                o.obfSeed &= 0x7fffffffffffffffull;
+                if (!o.obfSeed) o.obfSeed = 1;
+            }
             if (ks == "server") {
                 const std::string url = keyServerOf(o);
                 if (!validKeyServer(url))
                     die("protection.keyServer: нужен адрес https://… сервера ключей (http допустим только для localhost / 127.0.0.1), получено \"" + url + "\"");
-                if (!o.estimate && (o.target == "web" || o.target == "all"))
-                    die("онлайн-ключ (keySource \"server\") пока не поддержан для web; соберите web с keySource \"derived\" или без защиты");
                 const aiverse::pack::Key a = aiverse::pack::randomKey(), b = aiverse::pack::randomKey();
                 o.buildSecret = aiverse::pack::randomKey();
                 std::memcpy(o.buildId.data(), a.data(), o.buildId.size());
