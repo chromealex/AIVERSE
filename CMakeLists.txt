@@ -1226,7 +1226,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_voice_net_tests tests/voice/voice_net_test.cpp)
     target_link_libraries(aiverse_voice_net_tests PRIVATE aiverse_net_server aiverse_voice_relay)
     add_test(NAME voice_net COMMAND aiverse_voice_net_tests)
-    add_executable(aiverse_voice_chat_tests tests/voice/voice_chat_test.cpp engine/platform/microphone/MicrophoneCommon.cpp engine/platform/microphone/MicrophoneNone.cpp)
+    add_executable(aiverse_voice_chat_tests tests/voice/voice_chat_test.cpp engine/platform/microphone/MicrophoneNone.cpp)
     target_link_libraries(aiverse_voice_chat_tests PRIVATE aiverse_voice_chat aiverse_net_server aiverse_voice_relay_server aiverse_lua)
     add_test(NAME voice_chat COMMAND aiverse_voice_chat_tests)
 endif()
@@ -3840,7 +3840,8 @@ endif()
 # services), input, match lifecycle and the Debug LivePatch / MARKUP hooks.
 set(AIVERSE_GAME_CLIENT_SOURCES apps/client/GameClient.cpp apps/client/GameClientInput.cpp
     apps/client/GameClientMatch.cpp apps/client/GameClientLivePatch.cpp
-    apps/client/ClientTelemetry.cpp)   # opt-in device telemetry host (docs/device-telemetry.md)
+    apps/client/ClientTelemetry.cpp    # opt-in device telemetry host (docs/device-telemetry.md)
+    apps/client/ClientVoice.cpp)       # voice chat in the client (docs/voice-chat.md)
 set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientMods.cpp
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
@@ -3879,6 +3880,17 @@ if(TARGET aiverse_editor OR AIVERSE_BUILD_STUDIO_HTML5 OR _aiverse_test_hosted_v
         aiverse_net_city aiverse_splash aiverse_net aiverse_game_audio aiverse_atlas
         aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow aiverse_mods)
 endif()
+# Voice chat in game clients (game.json "voice", docs/voice-chat.md). Packaging turns it off for games without voice.
+option(AIVERSE_CLIENT_WITH_VOICE "Include voice chat (Opus, microphone) in packaged clients" ON)
+foreach(t ${AIVERSE_GAME_CLIENT_TARGETS} aiverse_hosted_client)
+    if(TARGET ${t})
+        if(AIVERSE_CLIENT_WITH_VOICE)
+            target_link_libraries(${t} PRIVATE aiverse_voice_chat)
+        else()
+            target_compile_definitions(${t} PRIVATE AIVERSE_CLIENT_NO_VOICE=1)
+        endif()
+    endif()
+endforeach()
 if(TARGET aiverse_editor)
     target_sources(aiverse_editor PRIVATE apps/editor/EditorClientPlay.cpp)
     target_link_libraries(aiverse_editor PRIVATE aiverse_hosted_client)
@@ -5809,7 +5821,6 @@ if(TARGET aiverse_tests)
 endif()
 # Microphone permission for voice chat (engine/platform/Microphone.h): one backend per platform.
 if(TARGET aiverse_runtime)
-    target_sources(aiverse_runtime PRIVATE engine/platform/microphone/MicrophoneCommon.cpp)
     if(AIVERSE_PLATFORM STREQUAL "macos" OR AIVERSE_PLATFORM STREQUAL "ios")
         target_sources(aiverse_runtime PRIVATE engine/platform/microphone/MicrophoneApple.mm)
         set_source_files_properties(engine/platform/microphone/MicrophoneApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")

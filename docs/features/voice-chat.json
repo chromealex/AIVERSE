@@ -4,6 +4,12 @@
   "owner": "network",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/ClientScript.cpp",
+    "apps/client/ClientVoice.cpp",
+    "apps/client/ClientVoice.h",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientInput.cpp",
     "apps/voicerelay/main.cpp",
     "docs/enhanced-input-agent-handoff.md",
     "docs/game-format.md",
@@ -33,7 +39,6 @@
     "engine/platform/Microphone.h",
     "engine/platform/microphone/MicrophoneAndroid.cpp",
     "engine/platform/microphone/MicrophoneApple.mm",
-    "engine/platform/microphone/MicrophoneCommon.cpp",
     "engine/platform/microphone/MicrophoneNone.cpp",
     "engine/voice/GpuDenoise.h",
     "engine/voice/JitterBuffer.cpp",
@@ -67,7 +72,8 @@
     "third_party/notices.json",
     "third_party/opus/README.md",
     "tools/aiversebuild/Plugins.cpp",
-    "tools/aiversebuild/Plugins.h"
+    "tools/aiversebuild/Plugins.h",
+    "tools/aiversebuild/main.cpp"
   ],
   "traits": {
     "editable": true,
