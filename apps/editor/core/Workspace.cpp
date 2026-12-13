@@ -29,6 +29,7 @@ namespace aiverse::editor { void registerPlaytestOps(Workspace& ws); }    // age
 namespace aiverse::editor { void registerCampaignOps(Workspace& ws); }   // CampaignOps.cpp
 namespace aiverse::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
 namespace aiverse::editor { void registerUiOps(Workspace& ws); }
+#include "VideoOps.h"        // video_* (REEL: codecs, file info, picture at a time)
 #include "LocalizationOps.h"   // i18n_* (languages, agent translation, fonts, text fit)         // UiOps.cpp (screens, ui_preview)
 #include "SimTools.h"
 #include "TileOps.h"
@@ -448,7 +449,7 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
 #if AIVERSE_MOTION_DIRECTOR
     registerMotionDirectorOps(*this);   // 4.1.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
@@ -1106,6 +1107,22 @@ void Workspace::registerCoreOps() {
     };
     const auto requireStudioLink=[](const Json&)->Json{throw std::runtime_error("Requires an authenticated HTML5 Studio agent link");};
     addLinked("view_wind","Control forest and nature in the private PHYSIS viewport.",windShowcaseSchema,requireStudioLink);
+    // Collaborative editing (docs/collab.md): the agent works inside the linked Studio's session as that
+    // Studio's agent (own undo stack, its name on every change, its status shown to everyone).
+    addLinked("collab_status","Collaborative session of the linked Studio: link state, participants with cursors/selections/status, recent changes with authors, invite (host only).",
+        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_host","Start hosting the open map as a collaborative session; returns the invite others join with. address: what others dial (default: this machine's LAN address); port 0 = 47390 or a free one.",
+        R"({"type":"object","properties":{"address":{"type":"string"},"port":{"type":"integer","minimum":0,"maximum":65535},"loopbackOnly":{"type":"boolean"},"name":{"type":"string"}},"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_join","Join a collaborative session with an invite (aiverse-collab:1:...); the linked Studio's map is replaced by the session map.",
+        R"({"type":"object","properties":{"invite":{"type":"string"},"name":{"type":"string"}},"required":["invite"],"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_leave","Leave the collaborative session (the map keeps its current state).",
+        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_presence","Tell the other participants what the agent is doing: name, status line, world cursor {x,y,z}, selection and lease (ids it is working on).",
+        R"({"type":"object","properties":{"name":{"type":"string"},"status":{"type":"string"},"cursor":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}}},"selection":{"type":"array","items":{"type":"string"}},"lease":{"type":"array","items":{"type":"string"}}},"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_undo","Undo the agent's own last map edit in the session; paths someone else changed since are skipped and counted.",
+        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
+    addLinked("collab_redo","Redo the agent's own last undone map edit in the session.",
+        R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
     addLinked("physis_nature_preview","Inspect or control the PHYSIS nature preview in linked Studio.",
         physisNatureCommandSchema,requireStudioLink);
     for(const char* name:{"animation_runtime_status","rig_runtime_status"})
@@ -2146,15 +2163,21 @@ void Workspace::registerCoreOps() {
     // ---------------------------------------------------------------- build
     add("build_start", "Package the open game for a platform in the background: macos, ios, android, web, windows, linux, all. Poll build_status. "
         "A missing toolchain ends the build with exit code 3 and a log line AIVERSE_MISSING_TOOLCHAIN <target>: <ids> (toolchain_check / toolchain_install).",
-        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "markup": {"type": "boolean", "description": "Debug build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); refused for Release"}, "protect": {"type": "boolean", "description": "Release-only protected build (encrypted content, stripped symbols) even if game.json protection.encryptAssets is off; mode, key source and key server come from game.json protection, see set_manifest path protection and docs/protected-build.md; refused for Debug"}, "shaderWarmup": {"type": "string", "enum": ["all", "visible", "after-first-frame"], "description": "web only: which model shaders link before the first map frame in browsers without KHR_parallel_shader_compile (Android Chrome); overrides game.json packaging.targets.web.shaderWarmup, default all"}}, "required": ["target"]})",
+        R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "markup": {"type": "boolean", "description": "build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); Debug unless MARKUP in Release is on: markupRelease or game.json markup.release"}, "markupRelease": {"type": "boolean", "description": "Release build that still carries MARKUP, LivePatch and the Agent Bridge client, for testers only: never publish it; refused with protect or a protected project, game.json protection.encryptAssets; game.json markup.release, set in the Studio Build window, does the same, see docs/markup.md"}, "protect": {"type": "boolean", "description": "Release-only protected build (encrypted content, stripped symbols) even if game.json protection.encryptAssets is off; mode, key source and key server come from game.json protection, see set_manifest path protection and docs/protected-build.md; refused for Debug"}, "shaderWarmup": {"type": "string", "enum": ["all", "visible", "after-first-frame"], "description": "web only: which model shaders link before the first map frame in browsers without KHR_parallel_shader_compile (Android Chrome); overrides game.json packaging.targets.web.shaderWarmup, default all"}}, "required": ["target"]})",
         [this](const Json& p) {
             const bool markup = p.getBool("markup");
-            if (markup && ps(p, "config", "Debug") != "Debug") throw std::runtime_error("markup: MARKUP is Debug-only, never in Release");
+            const bool markupRelease = p.getBool("markupRelease") || project.manifest["markup"].getBool("release", false);
+            const std::string config = ps(p, "config", markup && !p.getBool("markupRelease") ? "Debug" : "Release");
+            if (markup && config != "Debug" && !markupRelease)
+                throw std::runtime_error("markup: MARKUP is Debug-only unless MARKUP in Release is on (markupRelease or game.json markup.release)");
             const bool protect = p.getBool("protect");
-            if (protect && (markup || ps(p, "config", "Release") != "Release"))
+            if (protect && (markup || config != "Release"))
                 throw std::runtime_error("protect: protected builds are Release-only (never with MARKUP / Debug)");
+            if (config == "Release" && markupRelease && (protect || project.manifest["protection"].getBool("encryptAssets", false)))
+                throw std::runtime_error("markupRelease: MARKUP in Release cannot be combined with the protected build; turn one of them off");
             std::string extra = p.getBool("installMissing") ? "--install-missing" : "";
             if (markup) extra += std::string(extra.empty() ? "" : " ") + "--markup";
+            if (p.getBool("markupRelease")) extra += std::string(extra.empty() ? "" : " ") + "--markup-release";
             if (protect) extra += std::string(extra.empty() ? "" : " ") + "--protect";
             if (p.has("shaderWarmup")) {
                 const std::string w = ps(p, "shaderWarmup");
@@ -2162,7 +2185,7 @@ void Workspace::registerCoreOps() {
                     throw std::runtime_error("shaderWarmup: expected all, visible or after-first-frame");
                 extra += std::string(extra.empty() ? "" : " ") + "--shader-warmup " + w;
             }
-            startBuild(ps(p, "target"), markup ? "Debug" : ps(p, "config", "Release"), extra);
+            startBuild(ps(p, "target"), config, extra);
             Json r = ok();
             r.set("summary", str("Сборка " + ps(p, "target") + " запущена"));
             return r;
