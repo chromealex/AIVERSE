@@ -5308,6 +5308,16 @@
           "titleEn": "Rules edits report the loader error instead of every later key as unread",
           "text": "Если полная загрузка останавливается на открытой карте, rules_set и rules_merge возвращают ошибку загрузчика, а не список «непрочитанных» ключей.",
           "textEn": "When the full load stopped early on the open map (for example, the map still places a unit type the rules no longer have), rules_set and rules_merge reported every block after that point as an unknown key the loader never reads. They now return loadError with the loader message and no unknownKeys; map_validate already lists the loader error itself."
+        },
+        {
+          "id": "modeling-edges-test-unused-pi",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "Моделирование: без неиспользуемой константы в тесте рёбер",
+          "titleEn": "Modeling: drop the unused pi constant in the edges test",
+          "text": "Из теста tests/modeling/edges.cpp убрана неиспользуемая константа pi, из-за которой сборка clang с -Werror падала.",
+          "textEn": "tests/modeling/edges.cpp kept an unused pi constant, so a full Linux clang build with -Werror failed on aiverse_modeling_edges_tests. The line is removed; engine behaviour is unchanged."
         }
       ],
       "enablesEn": [
