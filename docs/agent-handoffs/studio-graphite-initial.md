@@ -1,0 +1,142 @@
+# Studio Graphite
+Owner Studio, feature/studio_graphite from 06ba516f98.
+Implement the approved compact workspace via Studio UI, nested dock, panel input, project maps and native asset catalog.
+Scope in docs/features/studio-graphite.json. Preserve floating layouts, inspector pins, drag, real surfaces and project boundaries.
+Accept with native input, browser selection, dock persistence and graph checks. Baseline typecheck blocked by missing jsonc-parser, restored in the isolated external dependency tree.
+
+## 2026-12-13 · Shared workspace stage
+
+`feature/studio_graphite` implementation `86c8634357137fa63a3b99d11767df587bff15eb`.
+The [stage record](../handoff/studio-html5/graphite-workspace.md) lists changed paths, API compatibility,
+commands, evidence and next checks. Production web build, 461 web tests and the native InputFlow target passed.
+Three pre-existing Python failures persist. Next verify native webview focus, project metadata and renderer sizing.
+No main merge or CI publication.
+
+## 2026-12-13 · Inspector fields
+
+Follow-up on aa5d774426. Make transform values readable in a narrow Inspector, align scalar editors,
+preserve existing input and validation and remove legacy blue from Graphite scene placeholders.
+Check the actual Studio web build with Playwright, including numeric edits and resizing.
+Include hierarchy grouping in the search toolbar and preserve project modes and preview refresh.
+
+Implemented on `feature/studio_graphite` in `4accec832998045debd1cd727086e396f282d3a2`.
+See the [Inspector and Hierarchy stage](../handoff/studio-html5/graphite-workspace.md) for affected paths,
+browser measurements and remaining host checks. 461 web tests passed. Three prior Python failures remain.
+
+## 2026-12-13 · Browser Inspector model
+
+Follow-up on 5041040fa3. Separate demo entity enablement from Transform, show position, rotation
+and scale and remove the duplicate preview note. Cover inspector state across selection and undo.
+
+Implemented on `feature/studio_graphite` in `41fee9b4f19852310229bc994969f4733ffe57e8`.
+See the [Studio stage record](../handoff/studio-html5/graphite-workspace.md) for all affected files and checks.
+463 web tests passed. Three prior Python failures remain. Native acceptance pending.
+
+## 2026-12-13 · Native workspace verification
+
+Follow-up on dc7b4c200c. Exercise the portable macOS host with a copy of the bundled triplanar example,
+including asset selection and the inspector. Preserve native component notes on the entire header without an icon. Native scene picks in the normal Metal sibling bypass browser
+clicks. Use the existing native selection notification for temporary shelf dismissal. Reconcile the three
+outdated Studio verification checks with current project asset resolution, InputFlow and capture lifecycle.
+
+## 2026-12-13 · Metal selection and Inspector notes
+
+Branch `feature/studio_graphite` at `8526df3185cb84d69f8b41d294f446a059e1888a`.
+
+* PASS portable Release `aiverse_studio` on macOS, 9 matching web files, 131 app files checked for private paths.
+  The first non-portable build was interrupted to enable path stripping. Generic prefix literals in the executable
+  terminate immediately and contain no local path.
+* PASS `npm run build` (large bundle warning), `npm run test:web` (463), Studio Python discovery (76),
+  structural feature check and diff check.
+* Native UI on a disposable Triplanar stone copy with duplicate textures under Textures/Stone. Selected sculpt
+  shows Position 10/0/10, Rotation 0/0/0 and Scale 1/1/1. The Mesh Renderer header exposes its rule note
+  and read-only mesh. Type grouping and restore worked. Shift and Command combined three folders into
+  three distinct files. A Metal pick returned from texture settings to the same sculpt and closed the temporary
+  drawer. Pin retained the drawer. Lock retained texture details through another pick.
+* FAIL Ctrl-click did not change selection on macOS and thumbnails painted over captions in WebKit.
+  CTest passed 8/9. studio_session expects four example widgets but StudioLuaPanel now creates a fifth
+  preview3d widget. Next correct the example assertion, handle Mac context clicks once and contain thumbnails.
+  Hosted CI, other desktop hosts and merged-tree quick gate pending.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Native follow-up plan
+
+Check WebKit folder activation and thumbnail size, test persisted pin and verify all five Lua example widgets.
+
+## 2026-12-13 · Folder selection and thumbnail follow-up
+
+Branch `feature/studio_graphite` at `c4c2038d37814accf87657355320b355a2606872`.
+
+* PASS native Graphite Preview on macOS, 1440 × 900. On restart the Assets pin stayed on.
+  Ctrl-click added and removed the nested Stone folder without duplicates. Selecting materials and
+  Textures returned three files. Ctrl-click in WebKit now forwards the modified context event once
+  through the native list selection owner. The first CSS containment pass prevented overlap but left
+  small previews. The final pass fits square textures to the available height above both captions.
+  With sculpt selected, all five Inspector views fit on a single row in the default right dock.
+* PASS Release Studio with the latest web bundle, 9 dist files compared and 131 app files checked.
+  The application ran with a dedicated test identity on a local copy of demos/model-triplanar.
+  PASS npm build and 463 web tests. Vite still reports a large chunk. PASS 76 Studio Python checks
+  against that bundle and 9 focused CTests including studio_session. The Lua example test checks all
+  five widgets, including the independent 3D preview, and still checks both gizmos.
+* Reproducible command and results in `docs/evidence/studio-graphite-1213.json` and
+  `docs/evidence/studio-graphite-1213.log.txt`. Structural feature check passed.
+* NOT RUN hosted CI, Windows, Linux, large project timing and merged-tree Mac quick gate.
+  Next verify those environments and record release captures before main integration.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Panel placement and shared fields
+
+Reproduced Project dropped onto Inspector becoming a full-width top strip. Offer a one-click status bar undo while the new layout is current. Use the existing dock
+tree to calculate the result before release. Cover tab ordering, shared target geometry, cancellation,
+and compact rows across all component descriptors including collider dimensions and bounds.
+
+The preview exited with signal 11 when a timer reached surfaceDrawable after main window closure. Keep the shell window alive through shutdown and invalidate timers before closing owned windows.
+
+## 2026-12-13 · Tab placement and shared property rows
+
+Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`.
+
+* Reproduced Project dropped on Inspector opening a full-width top row. The former perimeter zone covered the tab strip. Hit-test tab insertion by midpoint, use the body for stacking or local splits, and reserve four explicit handles for workspace splits. Compute the preview from the resulting dock tree after empty stacks disappear. Guard invalid splits and support one-step layout undo only while the result is current. No scene history or layout format changes.
+* Route desktop tab drags via the existing panel InputFlow host. Preserve button state in WebKit, flush the last motion before release and discard stale replies on capture loss. The browser preview uses the same placement rules with native HTML drag and drop.
+* Standard Inspector components share propertyRows and PropertyVector. Numeric axes group by consistent labels, keys or explicit descriptors. Cover 2–4 axes, units, limits, mixed values, locks, ambiguous labels, independent numeric fields and menu fields. Custom editors retain their own layouts.
+* PASS macOS Release Studio build, web production build and staged assets. The prior close crash (signal 11 in the gamepad timer) no longer reproduced after retaining the main window and invalidating both timers on close. Exit 0, relaunched successfully.
+* PASS native macOS WebKit and Metal preview at 1440 × 900 on a disposable Triplanar stone sample. Project inserted before Inspector, empty strip insertion and both reorder directions worked. Split below Inspector and merged back via the center. Verified single-click undo after tab insertion, local split and full-height right split. Confirmed Hierarchy and the previous layout returned. Selected sculpt and checked Position (10, 0, 10), Rotation (0, 0, 0) and Scale (1, 1, 1). Additional component descriptors and cancellation covered by automated tests.
+* PASS clean commit report docs/evidence/studio-graphite-dock-1213.json with 473 web, 76 Python and 9 focused native tests. Existing chunk-size and WKProcessPool deprecation warnings remain.
+* NOT RUN hosted CI, Windows, Linux, large project timing and merged-tree Mac quick gate. Next check those targets, verify drag feedback and capture release frames before integration.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Divider capture, reference fields and object space
+
+Keep dock and folder splitters captured across rapid movement and commit the final location. Replace inherited read-only mesh and material values with validated per-object overrides through the existing Studio property owner. Retain the selected frame for loaded models before skipping proxy drawing. Check undo, invalid assignment, independent type defaults and local versus world movement.
+
+## 2026-12-13 · Fast resize, renderer references and local axes
+
+Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`.
+
+* Docked and floating layouts share the same divider. Preserve the grab offset, preview the ratio locally at display rate and persist the release. Folder width uses the same capture. A synthetic host stall with 500 moves kept press, final held position and release. Browser range and desktop loss paths have separate regression coverage.
+* The previous native OS drag trial left the material unchanged over the embedded scene. The panel host now resolves in-window reference drags. A model can still be placed through StudioHost::placeAsset. Folder drops still enter the move review. Mesh and material assignments use the existing setProperty owner. Inherited references create a per-entity override without writing rules. Type-owned procedural shapes need a mesh before accepting a material.
+* PASS macOS WebKit and Metal, 1440 × 900 on a disposable Triplanar copy. Dragged the left divider from 19% to 59%, the right from 74% to 35%, the bottom from 74% to 29%, and the folder divider from 170 to 511 px. All returned to their starting positions by dragging back. A rotated Y=45° model followed its local X from (10, 0, 10) to (11.4643, 0, 8.5357). World X then moved to (13.5345, 0, 8.5357). Rendering, hit testing and movement share the cached frame. Scale stays local.
+* PASS material chooser and paste, rejected invalid model path, valid catalog model paste, direct model and material drops across Metal, folder move review then Cancel, and model drop onto the ground creating a second entity. Saved and reopened the fixture with both references intact. The first object-to-slot trial exposed an empty named slot hiding the common material. Fixed precedence and verified a Hierarchy drop assigned copper to the second object's named slot. Edit menu Undo restored the default. Left the disposable review scene at Y=45° with Local active.
+* PASS production web build and portable Release desktop build. Updated two source contracts for typed references and reran the suites. Clean commit report docs/evidence/studio-graphite-fields-1213.json covers 479 web tests, 77 Python checks and 13 focused native tests. Existing chunk-size warning remains.
+* PASS standalone MCP registry audit for tools/list and mcp_registry. NOT RUN renderer mutation through MCP, cross-window resource transfer, hosted CI, Windows, Linux, large scenes or merged-tree Mac quick gate. Next check those workflows and release captures before integration.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Reference thumbnails and reveal
+
+Show the effective resource in shared asset fields. Reuse the thumbnail service and material library. Reveal exact files in Assets, retaining the object inspector and respecting shelf pinning. Check inherited values, missing files, catalog IDs, project models and repeat navigation.
+
+## 2026-12-13 · Reference previews and location
+
+Branch `feature/studio_graphite` at `c5c86e61c8f398b4ac27773a53146fa1a74677b3`.
+
+Shared asset fields now display native image and model thumbnails. The material swatch approximates color, roughness, metallic and an unambiguous sRGB texture, including repeated triplanar samples. It does not evaluate arbitrary shader graphs. Choosing a preview opens the typed picker. The folder button follows exact identifiers, inherited slot values and project model paths. Inline materials without a separate file route to Materials. No search action changes scene selection or edits project data.
+
+Mac desktop checks used disposable Triplanar copies. Verified model-copy.glb in a closed shelf, copper through an inherited slot, pinned navigation, changing the wildcard to brass, disabling location for the built-in sphere and locating models/sculpt.glb in Project files. The first cold project model retained its placeholder despite a cached PNG. Added bounded cache recovery and regression tests for early events, quiet frames, stale replies and failed renders. On a clean profile the final native capture showed the rendered sculpt in Mesh and the textured stone in both the field and the selected shelf tile. The same object remained in the inspector.
+
+The production web build and portable Mac Studio build succeeded. The feature commit report covers 487 web tests, 77 Studio tool tests and 13 focused native checks. Other desktop hosts, hosted CI, MCP parity and the merged-tree Mac quick gate remain open. Next verify detached windows and the integration gates before squash.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
