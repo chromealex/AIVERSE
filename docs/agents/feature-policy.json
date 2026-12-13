@@ -1514,6 +1514,11 @@
       "roadmap": {"system": "studio", "id": "modeling-library"},
       "api_paths": ["libraries/include/aiverselib/modeling/Modeling.h", "libraries/include/aiverselib/modeling/Inspector.h"]
     },
+    "modeling-sculpt": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-sculpt"},
+      "api_paths": ["libraries/include/aiverselib/modeling/Sculpt.h", "libraries/include/aiverselib/modeling/GpuSculpt.h", "libraries/include/aiverselib/modeling/SculptDocument.h"]
+    },
     "terrain-editor": {
       "requires": [],
       "roadmap": {"system": "terraweave", "id": "terrain-editor"},
@@ -2162,7 +2167,8 @@
       },
       "api_paths": [
         "engine/xr/ArNativeBackend.h",
-        "engine/xr/ArNativeMapping.h"
+        "engine/xr/ArNativeMapping.h",
+        "engine/xr/ArProbe.h"
       ]
     },
     "xr-haptics": {
@@ -2671,6 +2677,22 @@
       },
       "api_paths": []
     },
+    "release-packages-all-platforms": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "release-packages-all-platforms"
+      },
+      "api_paths": []
+    },
+    "export-sources-configure": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "export-sources-configure"
+      },
+      "api_paths": []
+    },
     "emscripten-6-ci-release": {
       "requires": [],
       "roadmap": {
@@ -2700,6 +2722,14 @@
       "roadmap": {
         "system": "build",
         "id": "windows-build-pdb-server-idle"
+      },
+      "api_paths": []
+    },
+    "engine-tiers-voice-fluid": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "ci-main-stable"
       },
       "api_paths": []
     },

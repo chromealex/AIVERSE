@@ -6,6 +6,7 @@
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/SculptDocument.h>
 #include <aiverselib/modeling/Inspector.h>
 #include <aiverselib/modeling/Outline.h>
 #include <filesystem>
@@ -15,6 +16,9 @@
 #include <set>
 #include <chrono>
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX // windows.h must not define min/max macros (std::min below)
+#endif
 #include <windows.h>
 #endif
 namespace aiverse::editor {
@@ -754,7 +758,7 @@ void registerModelingOps(Workspace &ws) {
                         Json images = Json::array();
                         for (auto image : target["images"].items()) {
                             const auto &im = built.model->images.at(size_t(image.getInt("image")));
-                            const int w = std::min(thumb, im.width), h = std::min(thumb, im.height);
+                            const int w = (std::min)(thumb, im.width), h = (std::min)(thumb, im.height);
                             std::vector<uint8_t> rgba(size_t(w) * size_t(h) * 4);
                             for (int y = 0; y < h; ++y)
                                 for (int x = 0; x < w; ++x) {
@@ -826,6 +830,35 @@ void registerModelingOps(Workspace &ws) {
                                            modeling::number(p["yaw"], .65f, "yaw"),
                                            modeling::number(p["pitch"], .4f, "pitch"), p["snap"]);
             return commit(file, state, doc);
+        });
+    // Sculpting (docs/modeling.md, "Sculpting"): one stroke per call = one revision, so modeling_undo removes it.
+    add("modeling_sculpt",
+        "Sculpt one brush stroke (push|pull|smooth|flatten|mask|unmask|maskInvert|maskClear) into a node and save the "
+        "next revision. Either points drawn on the preview ([x,y,pressure?] in 0..1, y down, yaw/pitch as "
+        "modeling_preview; node from the first hit or `node`; radiusView or radius) or `stroke` with node-local points "
+        "[x,y,z,nx,ny,nz,pressure] and `node`. strength 0..1, spacing, symmetry \"x\"|\"xz\".... Requires expectedRevision.",
+        [&ws](const Json &p) {
+            auto file = path(ws, p.getStr("name"));
+            Lock lock(file);
+            auto state = read(file);
+            revision(state, p);
+            std::string node = p.getStr("node");
+            Json stroke = p["stroke"];
+            Json info = Json::object();
+            if (!stroke.isObject()) {
+                info = modeling::sculptScreenStroke(state["document"], p);
+                require(info.getInt("used") > 0, "the stroke missed the model");
+                node = info.getStr("node");
+                stroke = info["stroke"];
+            } else
+                require(!node.empty(), "a node-local stroke needs `node`");
+            auto r = commit(file, state, modeling::sculptDocument(state["document"], node, stroke));
+            r.set("node", Json::string(node));
+            if (info.has("used")) {
+                r.set("used", info["used"]);
+                r.set("dropped", info["dropped"]);
+            }
+            return r;
         });
     add("modeling_export",
         "Export current model to models/<name>.glb with nodes, PBR, skins and clips; requires expectedRevision.",

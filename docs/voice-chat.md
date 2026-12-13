@@ -1,6 +1,6 @@
 # Voice chat in multiplayer (VOICE, 4.2.0)
 
-Status: **in progress — V1 (codec, DSP, jitter buffer), V2 (datagrams, relay, server), V3 (capture, playback, InputFlow), V4 (microphone permission, game.json), V5 (GPU twin, budget) and V6 (standalone relay, voice tokens, Lua) on the branch**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
+Status: **landed in 4.2.0 work — V1 (codec, DSP, jitter buffer), V2 (datagrams, relay, server), V3 (capture, playback, InputFlow), V4 (microphone permission, game.json), V5 (GPU twin, budget), V6 (standalone relay, voice tokens, Lua) in main; V7 (client, MCP, Studio, skill) in main**. Target release 4.2.0. Manifest `docs/features/voice-chat.json`,
 roadmap item `network/voice-chat`.
 
 Players talk to their team, to everyone or to whoever stands nearby. The voice of a nearby player comes from their
@@ -134,6 +134,22 @@ The online backend (`docs/features/online-backend.json`, 4.1.0) issues these tic
 `requestPermission`, `saveSettings`, `loadSettings`. The session is looked up on every call, so the table works across
 sessions starting and stopping.
 
+## In the game client, editor, MCP and Studio
+
+- **Game client** (`apps/client/ClientVoice.*`): game.json `"voice": true` (or `{"enabled": true, "mode": "ptt", "channel":
+  "team", "microphoneReason": "..."}`) creates a session whenever the client is online on a server with voice (lobby rooms
+  and matches) and drops it with the connection. Keys and pads go through the client's own InputFlow owner (context
+  `VoiceChat`), never while a text field has focus; on phones the microphone and voices stop in the background. The
+  microphone opens once the platform permission is granted. Player settings persist in `userDataDir()/voice.cfg`; until
+  then game.json `mode` / `channel` are the defaults. UI Lua gets `voice.*`. Packaging links Opus and adds the microphone
+  permission only for games with voice (`AIVERSE_CLIENT_WITH_VOICE`, set by aiversebuild).
+- **MCP** (`apps/editor/core/VoiceOps.cpp`): `voice_get`, `voice_set` (validated, one History step, `expectedVersion`),
+  `voice_simulate` (offline: synthetic talker in noise -> real DSP + Opus -> VoiceRelay with simulated peers -> lossy
+  network -> jitter buffers; routing, noise reduction, bitrate, FEC / concealment, optional WAVs). Test: CTest `voice_mcp`.
+- **Studio**: panel **Voice Chat** (Gameplay group, on demand) runs the same ops.
+- **Skill**: `skills/network/aiverse-voice-chat/SKILL.md`.
+- Devlog frame: `tests/voice/voice_capture.py` renders `voice_simulate` output (spectrograms of microphone, sent, heard).
+
 ## GPU twins
 
 | Algorithm | Twin | Check |
@@ -158,3 +174,16 @@ Budget (V5, `testBudget` in `voice_core`, Linux x86_64 Release): own chain HPF+d
 | V7 | Native API docs, skill `skills/net/aiverse-voice-chat`, MCP tools, Studio panel (mic meter, loopback, simulated peers), sample, captures, web demo, devlog | `check_feature.py --ready`, MCP audit, real captures |
 
 Landing in `main` happens by the user's decision, as a squash with a devlog entry and the roadmap item flipped to done.
+
+## Jitter buffer fix after the Mac gate (2026-12-13)
+
+The Mac quick gate failed `voice_core` at 10 % loss / 80 ms jitter (correlation 0.749, 127 late packets). Two causes:
+the test drew its network schedule and signals from `std::uniform_*_distribution` / `std::normal_distribution`, whose
+output differs between libstdc++ and libc++, so Mac ran a different schedule; and that schedule exposed a real buffer
+weakness: the playout delay was fixed when a talk spurt started, so a jitter estimate that grew later never moved it,
+and the RFC 3550 mean-deviation estimate underrates wide jitter. Now each late packet raises the target by one frame
+(decays one frame per 10 s without late packets), playout holds one concealed frame when the frame due is missing and
+less playout time than the target is queued, the over-queue drop compares playout time (gaps included) rather than the
+packet count, and FEC-recovered frames no longer count toward the silence timeout. The test uses its own portable
+generator and runs 8 network schedules per lossy case (checked locally on 40: min correlation 0.921 at 10 %, 0.886 at
+20 %, no late packets above 5 %).
