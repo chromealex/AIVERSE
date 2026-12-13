@@ -31,7 +31,8 @@ destroyed object. AddressSanitizer reports it as a heap-use-after-free in the `m
   `ctest -C Debug -R "^modeling_asset_pack$"` passes, `modeling asset pack: 139 checks passed`.
   The test calls `python` for `tools/pkg/publish_package.py`; on a host where `python` is only the Store alias it fails
   at `modeling_pack_publish` with "invalid Python response", which is unrelated to this change.
-
+- After the fix: fork CI run https://github.com/VirtualMaestro/AIVERSE/actions/runs/49137095041 (sanitize=address,
+  ASan+UBSan), Linux clang and gcc: `modeling_asset_pack` passes on both, no sanitizer report.
 - The use-after-free itself is detected only under AddressSanitizer; the red and green evidence comes from the
   Linux clang sanitize runs on fork CI.
 
@@ -41,4 +42,4 @@ destroyed object. AddressSanitizer reports it as a heap-use-after-free in the `m
 
 ## Next step
 
-Record the green Linux clang AddressSanitizer run, then open the PR.
+Review and squash into main.
