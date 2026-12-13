@@ -252,3 +252,11 @@ Integrated 870ee64dc7e1aecc88e51615efd5d48a0835915e after 6352aa5b14d756d71206a0
 The second suite ended with three failures out of 992 (video_core timeout and the two earlier Studio binaries). All three passed after rebuilding. Next integrate the upstream instant-click regression and verify with a fresh Mac quick run.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Native instant click integration
+
+Branch `codex/graphite-main-1213` at `bbf1a20d280f1d916825aec12fc72a3fc5402103`.
+
+Integrated native instant click handling and Android capture changes through d01e073436f1026a6ba018b18ec8109531f42cd4. All three previously failing CTest cases passed in the full rerun. PASS 497 web tests, native panel capture and modifier tests, profile round trip, seven browser input tests, topology, lighting persistence, 112 network checks, 77 Python Studio tests, skill audit and MCP persistence. See docs/evidence/graphite-studio-complete-1213.json. Next integrate the web half of the upstream click fix, rebuild web resources and repeat affected checks.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
