@@ -3,6 +3,7 @@
   "id": "studio-graphite",
   "owner": "studio",
   "changed_paths": [
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "tools/studio/test_reference_pin_zoom.py",
     "tools/studio/test_scene_tools.py",
     "apps/studio-web/src",
@@ -115,7 +116,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "463 web tests and 76 Studio Python checks passed with the built bundle. Native acceptance and clean commit test evidence pending.",
+      "note": "Native CTest passed 8/9 before the Lua preview example assertion update. Check Ctrl-click and thumbnail containment on macOS.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",

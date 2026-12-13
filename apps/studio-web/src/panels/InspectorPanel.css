@@ -117,8 +117,8 @@
 .insp-missing button{border:0;background:none;color:var(--au-accent);padding:0;cursor:pointer;font:inherit;text-decoration:underline}
 .insp-link{display:block;margin:2px 0 6px;padding:0;border:0;background:none;color:var(--au-accent);font-size:var(--au-font-xs);cursor:pointer;text-align:left}
 .insp-link:hover{text-decoration:underline}
-.insp__views{display:flex;gap:4px;padding:5px 8px;border-bottom:1px solid var(--au-line)}
-.insp__views button{background:transparent;border:1px solid transparent;border-radius:var(--au-radius-sm);color:var(--au-text-muted);padding:3px 10px;cursor:pointer}
+.insp__views{display:flex;flex-wrap:wrap;gap:2px;padding:3px 4px;border-bottom:1px solid var(--au-line)}
+.insp__views button{background:transparent;border:1px solid transparent;border-radius:var(--au-radius-sm);color:var(--au-text-muted);padding:3px 5px;flex:auto;cursor:pointer}
 .insp__views button[aria-pressed=true]{background:var(--au-active);border-color:var(--au-line-strong);color:var(--au-text)}
 .insp__views button:disabled{opacity:.55}
 .insp-map{overflow:auto;min-height:0;padding:var(--au-space-3);font-size:var(--au-font-sm)}
@@ -142,7 +142,6 @@
 
 .insp-map__size[hidden]{display:none}
 .insp-map[aria-label="Map players"] > label{margin-top:12px}
-.insp__views{flex-wrap:wrap}
 .insp-areas__picker{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin:12px 0}
 .insp-areas__map{padding:8px;border:1px solid var(--au-line);border-radius:var(--au-radius-sm);background:var(--au-field)}
 .insp-areas__map svg{display:block;width:100%;height:128px}

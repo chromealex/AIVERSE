@@ -329,11 +329,20 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
       clearAssetFilters();setSelected(null);setAddingFolder(false);
     }).catch(cause=>{if(generation===activation.current)setError(String(cause))});
   };
+  // WebKit can report a Control-click as a secondary contextmenu, or
+  // deliver both contextmenu and click. Forward one activation to InputFlow.
+  const contextFolder=useRef<string|null>(null);
   const folderEvents=(path:string)=>({
-    onClick:(e:React.MouseEvent)=>void chooseFolder(e,path),
+    onPointerDown:()=>{contextFolder.current=null},
+    onClick:(e:React.MouseEvent)=>{
+      if(e.detail!==0&&contextFolder.current===path){contextFolder.current=null;return}
+      chooseFolder(e,path);
+    },
     onContextMenu:(e:React.MouseEvent)=>{
-      if(e.ctrlKey&&e.button===0){e.preventDefault();e.stopPropagation();void chooseFolder(e,path)}
-      else openMenu(e,path,true);
+      if(!e.ctrlKey){openMenu(e,path,true);return}
+      e.preventDefault();e.stopPropagation();
+      contextFolder.current=path;
+      chooseFolder(e,path);
     }
   });
   const shownFiles=useMemo(()=>{

@@ -2347,7 +2347,11 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Fixture co
    {
        AIVERSE_TEST_CHECK(!call("studio.extensions")["result"].getBool("exists"));
        const auto made=call("studio.extensionCreate");
-       AIVERSE_TEST_CHECK(!made.has("error") && made["result"]["widgets"].size()==4 && made["result"]["gizmos"].size()==2);
+       const auto& widgets=made["result"]["widgets"];
+       AIVERSE_TEST_CHECK(!made.has("error") && widgets.size()==5 && made["result"]["gizmos"].size()==2);
+       AIVERSE_TEST_CHECK(widgets[0].getStr("kind")=="label" && widgets[1].getStr("id")=="focus");
+       AIVERSE_TEST_CHECK(widgets[2].getStr("id")=="radius" && widgets[3].getStr("id")=="inspector");
+       AIVERSE_TEST_CHECK(widgets[4].getStr("kind")=="preview3d" && widgets[4].getStr("id")=="preview");
        AIVERSE_TEST_CHECK(call("studio.extensionCreate").has("error"));
        AIVERSE_TEST_CHECK(call("studio.extensionAction",R"({"id":"inspector"})")["result"]["command"].getStr("id")=="inspector");
        AIVERSE_TEST_CHECK(call("studio.extensionAction",R"({"id":"radius","value":25})")["result"]["command"].getStr("command")=="status");

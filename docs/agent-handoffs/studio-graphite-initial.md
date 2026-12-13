@@ -59,3 +59,7 @@ Branch `feature/studio_graphite` at `8526df3185cb84d69f8b41d294f446a059e1888a`.
   Hosted CI, other desktop hosts and merged-tree quick gate pending.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Native follow-up plan
+
+Check WebKit folder activation and thumbnail size, test persisted pin and verify all five Lua example widgets.
