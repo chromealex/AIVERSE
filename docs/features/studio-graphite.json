@@ -70,6 +70,7 @@
     "docs/agents/feature-policy.json",
     "skills/editor/studio-ui/SKILL.md",
     "skills/ui/aiverse-input/SKILL.md",
+    "tests/remote_tests.cpp",
     "tests/skills/audit_test.py",
     "tools/skills/audit.py",
     "tools/studio/graphite_mcp.py",

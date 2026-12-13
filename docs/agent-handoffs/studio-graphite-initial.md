@@ -214,3 +214,11 @@ First Mac quick run interrupted after 571 results. The command audit now recogni
 A temporary sparse image could not be attached. Use the existing external build storage and retest aiverse_remote_tests with no timeout changes. Next run the complete Mac quick suite and recheck main before squash.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Large file fixture diagnosis
+
+Branch `codex/graphite-main-1213` at `3d558e67b24b99e75c658c073fb60069fd41a040`.
+
+Standalone aiverse_remote_tests reproduced both failures at lines 286 and 287 of tests/remote_tests.cpp with the original fixture on the designated external storage. The filesystem can defer work on an extended file until its last handle closes. A separate 2 GiB + 4096 byte probe took 0.21 seconds through resize, seek and last byte read but 37.76 seconds through final close. This exceeds the existing 30 second HTTP deadline before a request can reach the loopback server. Next verify the exact length and close the fixture before starting the timed request. Keep the 30 second bound and existing Range and completion requirements.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
