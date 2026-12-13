@@ -270,3 +270,15 @@ Integrated 66d390a30027b239f1ecb2e5aa3acbe90630cb09. The only overlap was two te
 PASS 498 web tests with native collaboration, eight focused panel input tests. Native panel input, profile round trip, building topology, lighting persistence, 112 network checks, 77 Python Studio tests, skill audit and real MCP persistence checks passed. Graph geometry p95 1.73 ms for 1,000 nodes, folder union p95 9.03 ms for 10,000 files. See docs/evidence/graphite-studio-accepted-1213.json. Next integrate the upstream site record and check the full suite.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Mac quick and upstream feed verification
+
+Branch `codex/graphite-main-1213` at `ede9a1955371f47b827f159b4aed4eb35644482b`.
+
+Mac quick passed configure, build and CTest with 986 passed, 6 skipped, 0 failed out of 992 in 850.14 seconds. Command ./run-tests.sh --quick --debug-info none --jobs 20 --ctest-jobs 8 --build-dir "$GATE". Debug assertions enabled. Used local -Og on aiverse_video and aiverse_video_core_test for the x86_64 toolchain. All timeouts unchanged. Skipped museum_range_assets, material_technique_frame, model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame and lens_metal_frame. Previous failures and verification are recorded above.
+
+Native source is byte identical to bbf1a20d280f1d916825aec12fc72a3fc5402103. Rebuilt and staged the two upstream web input changes at 0417be3333fb43ced9626f607b2c5075c51de77a, with 498/498 Studio web tests passing. Merged site-only update ec27ae693c92fdb95ee9634efb85edbf128e55fc and regenerated the feed. Site check passed 237 entries. Both feature manifests passed validation including Git evidence. The two --ready commands and strict compliance audit still return 160 existing roadmap errors, compared with 161 on the base, and introduce none. Windows and Linux native hosts were not tested.
+
+Next confirm the final combined checkout with the same Debug binaries and all 992 checks, squash into main and verify Site publication.
+
+See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
