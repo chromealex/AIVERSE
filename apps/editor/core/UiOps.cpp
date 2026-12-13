@@ -9,6 +9,7 @@
 //   ui_preview        renders one screen (or the game's start) in the real client on a device size -> PNG
 // Everything stays inside the open game's folder; engine files are only read.
 #include "UiOps.h"
+#include "tools/art2d/UiSprites.h"
 #include "ShellCommand.h"
 #include "BrandingOps.h"            // base64Encode
 #include "apps/editor/Devices.h"
@@ -262,6 +263,61 @@ void registerUiOps(Workspace& ws) {
             if (p.getBool("full")) r.set("doc", str(readText(fs::path(ws.engineDir) / "docs" / "ui-scripting.md")));
             r.set("summary", str("UI API: экраны ui/screens/*.rml + Lua (ui, profile, shop, game, store, ads)"));
             return r;
+        }});
+
+    const auto spriteSchema = Json::parse(R"({
+        "type":"object","additionalProperties":false,
+        "properties":{
+            "style":{"type":"string","enum":["candy","pixel","relic","neon"]},
+            "scale":{"type":"integer","enum":[1,2]},
+            "accent":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}
+        },"required":["style"]})");
+    auto bake = [](const Json& args) {
+        art2d::UiRecipe recipe;
+        recipe.style = args.getStr("style");
+        if (args.has("scale")) {
+            const auto& scale = args["scale"];
+            if (!scale.isNumber() || (scale.toDouble()!=1 && scale.toDouble()!=2))
+                throw std::invalid_argument("Scale must be 1 or 2");
+            recipe.scale = int(scale.toDouble());
+        }
+        if (args.has("accent")) {
+            recipe.accent = args.getStr("accent");
+            if (recipe.accent.empty()) throw std::invalid_argument("Accent must be #RRGGBB");
+        }
+        return art2d::bakeUiSprites(recipe);
+    };
+    ws.registerOp({"ui_sprites_preview",
+        "Preview a UI kit as a transparent PNG with sprite rectangles and nine-patch borders. No files change.",
+        spriteSchema, [bake](const Json& args) {
+            auto sheet = bake(args);
+            Json reply = sheet.manifest;
+            reply.set("png_base64",str(base64Encode(branding::encodePng(sheet.image))));
+            return reply;
+        }});
+    Json createSchema = spriteSchema;
+    createSchema.member("properties").set("name",Json::parse(R"({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,48}$"})"));
+    createSchema.member("required").push(str("name"));
+    ws.registerOp({"ui_sprites_create",
+        "Create ui/sprites/<name>/sprites.png, sprites.rcss and sprites.json. Requires a new name. No screen edits.",
+        createSchema, [&ws,bake](const Json& args) {
+            fs::path game;
+            requireGame(ws,game);
+            const auto name = args.getStr("name");
+            if (!screenName(name)) throw std::invalid_argument("Invalid sprite pack name");
+            auto sheet = bake(args);
+            auto dir = game;
+            for (auto part : {"ui","sprites"}) {
+                dir /= part;
+                std::error_code ec;
+                if (fs::is_symlink(fs::symlink_status(dir,ec)) ||
+                    (!fs::create_directory(dir,ec) && ec) || !fs::is_directory(fs::symlink_status(dir,ec)))
+                    throw std::runtime_error("Sprite export needs ordinary project directories");
+            }
+            art2d::exportUiSprites(sheet,dir/name);
+            Json reply = sheet.manifest;
+            reply.set("stylesheet",str("ui/sprites/"+name+"/sprites.rcss"));
+            return reply;
         }});
 
     ws.registerOp({"ui_screen_list",

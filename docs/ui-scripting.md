@@ -80,6 +80,63 @@ Game content is untrusted code (games are downloaded data): base (without `dofil
 `debug`, `os.execute` and friends. Every chunk is loaded as text: precompiled bytecode is refused.
 `game.json` reads only `ui/*.json`; `storage` names are `[A-Za-z0-9_-]`. Tests: `ui_lua_sandbox`, `ui_lua_meta_and_templates`.
 
+## Generated UI sprites
+
+Open **Branding → UI sprites** in Studio. Select Candy (gloss), Pixel (stepped),
+Relic (gilded) or Neon (cut corners). Choose 1× or 2×, optionally override the
+control accent, and enter a new folder name. The preview shows the actual atlas.
+**Create sprite pack** adds three files under `ui/sprites/<name>/`. Existing directories
+are refused. This is a file export outside map Undo. Link one kit per document.
+Change the stylesheet link to restyle a screen without renaming its elements.
+
+A screen in `ui/screens/` using a pack named `inventory` can include
+
+```html
+<rml>
+<head>
+  <link type="text/rcss" href="../sprites/inventory/sprites.rcss"/>
+  <style>
+    .currency { display: block; width: 40dp; height: 40dp; }
+    .play { display: block; width: 180dp; height: 64dp; background-color: transparent; }
+  </style>
+</head>
+<body>
+  <div class="kit-coin currency"></div>
+  <button class="kit-button play">@meta.play</button>
+</body>
+</rml>
+```
+
+The PNG uses straight alpha. The RCSS supplies nine-patch controls and aspect-preserving
+icons. Size each element in the screen. The default `kit-button` selector includes hover,
+active and disabled rules. The explicit `kit-hover`, `kit-pressed` and `kit-disabled`
+classes also work independently. Other controls are `kit-panel`, `kit-slot`,
+`kit-selected`, `kit-track` and `kit-fill`. Resource names use the same `kit-` prefix
+with `coin`, `gem`, `energy`, `heart`, `star`, `wood`, `stone`, `potion`, `shield` and `leaf`.
+The version 1 JSON stores the resolved style, accent and scale, the image filename,
+and top-left pixel rectangles with uniform border in source pixels (zero for icons).
+At 2×, multiply physical image dimensions by two and keep the same layout in dp.
+
+For MCP use `ui_sprites_preview` with `{"style":"relic","scale":2,"accent":"#168675"}`.
+Use `ui_sprites_create` with the same arguments plus `"name":"inventory"` and read the
+resulting stylesheet with `game_file_read`. Use a new name to keep previous versions.
+
+For a host tool link `aiverse_ui_art` and include `tools/art2d/UiSprites.h`.
+Call `aiverse::art2d::bakeUiSprites` before `exportUiSprites`. The latter requires an
+existing parent and a vacant destination. The CLI target is `aiverse_ui_sprites`.
+
+```sh
+cmake --build "$BUILD_ROOT" --target aiverse_ui_sprites
+"$BUILD_ROOT/aiverse_ui_sprites" neon "$BUILD_ROOT/hud" 2 '#5feacc'
+```
+
+The [offline gallery](../examples/ui-sprites/index.html) ships all four 1× packs.
+Open it locally to compare styles and download the three matching files.
+The host baker uses the theme color validator and existing BrandImage alpha resampling and
+PNG encoder. GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
+The largest RGBA result is 1280 × 448 (2,293,760 bytes), plus temporary tile, resampling
+and encoding storage. No simulation, runtime generator, renderer changes or model service.
+
 ## MCP tools
 
 | Tool | What |

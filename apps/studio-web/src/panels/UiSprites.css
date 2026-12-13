@@ -1,0 +1,4 @@
+.ui-sprites { max-width: 62rem; margin-inline: auto; overflow-wrap: anywhere; }
+.ui-sprites__options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--au-space-3); }
+.ui-sprites figure img { display: block; width: 100%; margin-block: var(--au-space-4); }
+.ui-sprites input[type=color] { width: 4rem; }

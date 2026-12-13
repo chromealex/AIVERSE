@@ -1058,6 +1058,41 @@ void planetWorldProcessAuthoringWorkflow(){
     removeFixtureRoot(root);
 }
 
+void uiSpritesWorkflow() {
+    using namespace aiverse;
+    namespace fs = std::filesystem;
+    const auto root = fs::canonical(fs::temp_directory_path()) /
+        ("studio-sprites-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto project = root/"fixture";
+    fs::create_directories(project);
+    fixtureFile(project/"game.json") << R"({"name":"Sprites","rules":"rules.json"})";
+    fixtureFile(project/"rules.json") << R"({"types":{"unit":{}}})";
+    {
+        studio::StudioSession session(root.string(),project.string());
+        const auto path = session.workspace().project.dir;
+        AIVERSE_TEST_CHECK(!path.empty());
+        auto request = Json::parse(R"({"id":1,"method":"studio.op","params":{"op":"ui_sprites_preview","params":{"style":"relic"}}})");
+        auto& params = request.member("params");
+        params.set("expectedProject", Json::string(path));
+        const auto preview = session.dispatch(request);
+        AIVERSE_TEST_CHECK(!preview.has("error") && !preview["result"].getBool("changed",true));
+        const auto& data = preview["result"]["result"];
+        AIVERSE_TEST_CHECK(data["sprites"].size()==19 && !data.getStr("png_base64").empty());
+        const auto output = project/"ui/sprites/inventory";
+        AIVERSE_TEST_CHECK(!fs::exists(output));
+        params.set("op", Json::string("ui_sprites_create"));
+        params.member("params").set("name",Json::string("inventory"));
+        params.set("expectedProject", Json::string(path+"-stale"));
+        AIVERSE_TEST_CHECK(session.dispatch(request).has("error") && !fs::exists(output));
+        params.set("expectedProject", Json::string(path));
+        const auto saved = session.dispatch(request);
+        AIVERSE_TEST_CHECK(!saved.has("error") && saved["result"].getBool("changed"));
+        AIVERSE_TEST_CHECK(Json::parseFile((output/"sprites.json").string())["sprites"] == data["sprites"]);
+        AIVERSE_TEST_CHECK(session.dispatch(request).has("error"));
+    }
+    removeFixtureRoot(root);
+}
+
 void worldPersistenceWorkflow() {
     using namespace aiverse;
     namespace fs=std::filesystem;
@@ -3193,6 +3228,7 @@ static int runStudioSessionTests() {
     authoredEntityWorkflow();
     entityWorkflow();
     regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();modelFolderHistoryContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
+    uiSpritesWorkflow();
     worldPersistenceWorkflow();
     caveGraphCaptureWorkflow();
     std::cout << "studio session contract PASS\n";
@@ -3223,6 +3259,11 @@ int main(int argc, char** argv) {
         if(argc==2 && std::string(argv[1])=="--planet-current"){
             planetCurrentAuthoringWorkflow();
             std::cout << "Studio planet current PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--ui-sprites"){
+            uiSpritesWorkflow();
+            std::cout << "Studio UI sprites PASS\n";
             return 0;
         }
         if(argc==2 && std::string(argv[1])=="--world-persistence"){

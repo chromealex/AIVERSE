@@ -4258,6 +4258,16 @@
       "essenceEn": "Menus, the HUD, the minimap and pause are RmlUi documents in markup and styles, not code.",
       "includes": [
         {
+          "id": "ui-sprites",
+          "status": "in-progress",
+          "date": "2026-12-13",
+          "target": null,
+          "title": "Генератор спрайтов интерфейса",
+          "titleEn": "UI sprite generator",
+          "text": "Кнопки, панели, шкалы и значки ресурсов в четырёх стилях с экспортом в PNG и RCSS.",
+          "textEn": "Buttons, panels, bars and resource icons in four styles with PNG and RCSS export."
+        },
+        {
           "id": "rmlui-document-destruction",
           "status": "in-progress",
           "date": "2026-12-09",

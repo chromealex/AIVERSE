@@ -14,3 +14,14 @@ description: Build the game's own AIVERSE screens (main menu, levels, shop, prof
 7. Screen list: `ui_screen_list`, `ui_screens_config`; remove with `ui_screen_delete`.
 
 Runtime library: none. Workflow over the engine MCP UI tools.
+
+## Reusable UI artwork
+
+Use `ui_sprites_preview` with `{"style":"neon","scale":2}` for buttons, slots, bars
+and resource icons. Choose `candy`, `pixel`, `relic` or `neon`, scale 1 or 2 and
+optionally an accent such as `#36dace`. Once the preview fits, call
+`ui_sprites_create` with the same recipe plus a new `name`. Link
+`../sprites/<name>/sprites.rcss` from the screen. Size the `kit-button` and
+`kit-coin` elements explicitly. Use one kit per document. Check the real screen
+with `ui_preview`. See `docs/ui-scripting.md` and `tools/art2d/UiSprites.h`
+(host target `aiverse_ui_art`). The generator never edits the screen or replaces a pack.

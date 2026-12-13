@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "id": "ui-sprites",
+  "owner": "ui",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/UiOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/panels/BrandingPanel.tsx",
+    "apps/studio-web/src/panels/UiSprites.css",
+    "apps/studio-web/src/panels/UiSprites.tsx",
+    "docs/agent-handoffs/ui-sprites-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/ui-sprites.json",
+    "docs/ui-scripting.md",
+    "examples/ui-sprites/candy/sprites.json",
+    "examples/ui-sprites/candy/sprites.png",
+    "examples/ui-sprites/candy/sprites.rcss",
+    "examples/ui-sprites/index.html",
+    "examples/ui-sprites/neon/sprites.json",
+    "examples/ui-sprites/neon/sprites.png",
+    "examples/ui-sprites/neon/sprites.rcss",
+    "examples/ui-sprites/pixel/sprites.json",
+    "examples/ui-sprites/pixel/sprites.png",
+    "examples/ui-sprites/pixel/sprites.rcss",
+    "examples/ui-sprites/relic/sprites.json",
+    "examples/ui-sprites/relic/sprites.png",
+    "examples/ui-sprites/relic/sprites.rcss",
+    "skills/ui/aiverse-game-screens/SKILL.md",
+    "tests/editor/ui_sprites_mcp.py",
+    "tests/ui_sprites.cpp",
+    "tools/art2d/UiSprites.cpp",
+    "tools/art2d/UiSprites.h",
+    "tools/art2d/ui_sprites_main.cpp",
+    "tools/mcp/audit_registry.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The shared baker produces 19 controls and resource sprites for four styles and two scales. Exercised each through RmlUi.",
+      "evidence": [
+        "tools/art2d/UiSprites.cpp",
+        "tests/ui_sprites.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Offline host asset generation under art2d. No gameplay, simulation, raw input mapping or additional runtime dependency.",
+      "evidence": [
+        "tools/art2d/UiSprites.cpp",
+        "CMakeLists.txt"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "UiRecipe, bakeUiSprites and create-only exportUiSprites are consumed by the CLI and editor.",
+      "evidence": [
+        "tools/art2d/UiSprites.h",
+        "tools/art2d/ui_sprites_main.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Catalog check and scoped strict audit passed. The full audit reports an unrelated modeling_undo reference.",
+      "evidence": [
+        "skills/ui/aiverse-game-screens/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Built stdio server registry, preview/PNG byte parity, duplicate refusal, bad inputs, symlink rejection and reopened stylesheet verified.",
+      "evidence": [
+        "apps/editor/core/UiOps.cpp",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Branding uses the project-scoped studio.op bridge. Typecheck and production web bundle passed. Native window QA pending.",
+      "evidence": [
+        "apps/studio-web/src/panels/UiSprites.tsx",
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "The inline editor shows the generated sheet with recipe controls. Native window inspection pending.",
+      "evidence": [
+        "apps/studio-web/src/panels/UiSprites.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Version 1 sprite manifest, PNG and RCSS persisted and read after restarting MCP. New directories only, outside map undo.",
+      "evidence": [
+        "tests/editor/ui_sprites_mcp.py",
+        "tools/art2d/UiSprites.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "A flat recipe creates static UI files. It has no graph nodes or connections.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "At most one 1280 by 448 RGBA result with tile-local scratch and offline encoding. Interactive latency budget has not been profiled.",
+      "evidence": [
+        "docs/ui-scripting.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Mac x86_64 host tested. Other architectures, Windows, Linux and device screens remain unverified.",
+      "evidence": [
+        "tests/ui_sprites.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The host-only target links BrandImage and the existing theme token validator. RmlUi is used for test coverage.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/art2d/UiSprites.cpp"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The CLI and MCP both bake without an editor or graphics context.",
+      "evidence": [
+        "tools/art2d/ui_sprites_main.cpp",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Real 1x exports and offline Chrome gallery exercised at narrow and desktop sizes.",
+      "evidence": [
+        "examples/ui-sprites/index.html",
+        "examples/ui-sprites/relic/sprites.png"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Focused native and MCP tests passed. Provenance to be recorded from clean implementation commit.",
+      "evidence": [
+        "tests/ui_sprites.cpp",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Initial plan recorded. Final stage handoff pending.",
+      "evidence": [
+        "docs/agent-handoffs/ui-sprites-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Recipe, classes, example, host API, output constraints, and no-clobber behavior documented.",
+      "evidence": [
+        "docs/ui-scripting.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Offline gallery verified. Native Studio captures and main site publication have not run.",
+      "evidence": [
+        "examples/ui-sprites/index.html"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-game-screens"
+    ],
+    "mcp_tools": [
+      "ui_sprites_preview",
+      "ui_sprites_create"
+    ],
+    "studio_panels": [
+      "branding"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

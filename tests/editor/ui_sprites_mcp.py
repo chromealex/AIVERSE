@@ -1,0 +1,55 @@
+"""Exercise UI sprites through the real stdio host, including no-clobber and traversal checks."""
+import base64
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def call(binary, engine, root, operations):
+    requests = [{"jsonrpc":"2.0", "id":0, "method":"initialize", "params":{}}]
+    for index, (name, args) in enumerate([("open_game", {"game":str(root)}), *operations], 1):
+        requests.append({"jsonrpc":"2.0", "id":index, "method":"tools/call",
+                         "params":{"name":name, "arguments":args}})
+    result = subprocess.run([binary, "--engine", engine, "--no-editor", "--port", "0"],
+                            input="".join(json.dumps(r)+"\n" for r in requests),
+                            text=True, capture_output=True, timeout=60, check=True)
+    replies = {r["id"]:r["result"] for r in map(json.loads, result.stdout.splitlines())}
+    assert not replies[1].get("isError")
+    return [replies[i] for i in range(2,len(requests))]
+
+
+def verify(binary, engine):
+    with tempfile.TemporaryDirectory() as temp:
+        game = Path(temp)
+        (game/"game.json").write_text('{"name":"Sprites","rules":"rules.json"}')
+        (game/"rules.json").write_text('{"types":{"unit":{}}}')
+        recipe = dict(style="pixel", accent="#288BBB", scale=2)
+        create = "ui_sprites_create"
+        result = call(binary, engine, game, [
+            ("ui_sprites_preview", recipe), (create, dict(recipe, name="demo")),
+            (create, dict(style="relic", name="demo")), (create, dict(recipe, name="../escape")),
+            (create, dict(recipe, name="bad", scale=1.5)), (create, dict(recipe, name="bad", accent="red")),
+            (create, dict(recipe, name="bad", style="missing"))])
+        assert all(r.get("isError") for r in result[2:])
+        png, meta = result[0]["content"]
+        pack = game/"ui/sprites/demo"
+        assert (pack/"sprites.png").read_bytes() == base64.b64decode(png["data"])
+        saved = json.loads((pack/"sprites.json").read_text())
+        assert saved == json.loads(meta["text"]) and len(saved["sprites"]) == 19
+        assert json.loads(result[1]["content"][0]["text"])["stylesheet"] == "ui/sprites/demo/sprites.rcss"
+        assert sorted(p.name for p in (game/"ui/sprites").iterdir()) == ["demo"]
+        assert not (game/"ui/escape").exists()
+        reopened = call(binary, engine, game, [("game_file_read", {"path":"ui/sprites/demo/sprites.rcss"})])
+        assert "ninepatch(kit-button" in reopened[0]["content"][0]["text"]
+        if sys.platform != "win32":
+            (game/"ui/sprites").rename(game/"saved")
+            (game/"ui/sprites").symlink_to(game/"saved", target_is_directory=True)
+            refused = call(binary, engine, game, [(create, dict(recipe, name="redirect"))])
+            assert refused[0]["isError"] and not (game/"saved/redirect").exists()
+        print("PASS sprite preview, saved bytes, reopen, duplicate and invalid input checks")
+
+
+if __name__ == "__main__":
+    verify(*sys.argv[1:])
