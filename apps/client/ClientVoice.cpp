@@ -35,6 +35,7 @@ namespace in = lib::gameplay::inputflow;
 
 struct ClientVoice::Impl {
     bool enabled = false;
+    voice::VoiceChatSettings defaults;   // game.json "voice" mode / channel, used until the player saves their own
     in::InputFlow flow;
     platform::InputFlowAdapter adapter{flow};
     voice::VoiceChatInput input;
@@ -69,6 +70,13 @@ ClientVoice::~ClientVoice() { impl_->drop(); }
 bool ClientVoice::configure(const Json& manifest) {
     const Json& v = manifest["voice"];
     impl_->enabled = v.isObject() ? v["enabled"].boolean(true) : v.boolean(false);
+    impl_->defaults = {};
+    if (v.isObject()) {
+        const std::string mode = v.getStr("mode", "ptt"), channel = v.getStr("channel", "team");
+        impl_->defaults.mode = mode == "open" ? voice::TalkMode::OpenMic : mode == "muted" ? voice::TalkMode::Muted : voice::TalkMode::PushToTalk;
+        impl_->defaults.channel = uint8_t(channel == "all" ? voice::VoiceChannel::All
+                                          : channel == "proximity" ? voice::VoiceChannel::Proximity : voice::VoiceChannel::Team);
+    }
     if (!impl_->enabled) impl_->drop();
     return impl_->enabled;
 }
@@ -81,7 +89,7 @@ void ClientVoice::sync(net::NetClient* client, audio::AudioEngine* audio) {
     if (!m.enabled || !client || !id) { m.drop(); return; }
     if (m.chat && (m.client != client || m.clientId != id)) m.drop();
     if (m.chat) return;
-    m.chat = std::make_unique<voice::VoiceChat>(audio, voice::voiceLinkFor(*client), voice::VoiceChatSettings{}, id);
+    m.chat = std::make_unique<voice::VoiceChat>(audio, voice::voiceLinkFor(*client), m.defaults, id);
     m.client = client;
     m.clientId = id;
     if (std::ifstream f(m.settingsPath()); f) {
