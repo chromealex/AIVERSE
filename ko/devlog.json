@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T01:05:12+00:00",
+ "generated": "2026-12-13T01:07:09+00:00",
  "lang": "ko",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -176,6 +176,42 @@
     {
      "title": "Экранный диктор",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/speech.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-modeling-edges",
+   "date": "2026-12-13",
+   "system": "studio",
+   "title": "Modeling: bevels, fillets, symmetry and snapping",
+   "summary": "Sharp edges of any closed model can now be chamfered or rounded, one half of a model mirrored onto the other, a part put on another part's surface, and a point snapped to a vertex, edge, face or grid.",
+   "body": [
+    "The bevelEdges modifier chamfers sharp edges and fillet rounds them along a circular arc. Convex and concave edges both work, and corners where three edges meet get their own patch. Edges are chosen by the angle between faces, by side (convex or concave) and by region.",
+    "The symmetrize modifier cuts a model with a plane and mirrors the remaining half with a smooth seam. The modeling_mirror operation and mirror() in Lua make a mirrored copy of a part. A curve pattern places copies at equal spacing along a curve, turned along its tangent. Curves gained an offset (a parallel curve).",
+    "Snapping: modeling_snap finds the nearest vertex, edge or face point, or rounds a point to a grid. Moves and turns in Studio can go in steps, and the panel has chamfer, round, symmetrize and mirrored copy buttons. modeling_place and place() in Lua put a part on another part's surface along a ray or at the nearest point and turn it to the normal. Lua scripts have rotation helpers euler, axisAngle, lookAt and qmul. Example: a writing desk, examples/modeling/scripts/desk.lua."
+   ],
+   "status": "done",
+   "verified": "Linux: 76 checks of edges, symmetry, snapping and placement (surfaces stay closed and consistently wound after chamfers and fillets, fillet arcs within 0.001, symmetry, a mirrored copy matches its source), MCP checks and all modeling examples; frames captured with the engine's CPU model renderer.",
+   "limits": "A selected edge with no selected neighbours tapers to nothing at its ends. A chamfer is limited to 45% of the narrowest neighbouring face. A mirrored copy does not copy child parts.",
+   "commit": null,
+   "media": [
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-modeling-edges/edges.png",
+     "caption": "Left to right: a plain cube, a chamfer, a fillet, a fillet of the concave and convex edges of an L, a symmetrized shape.",
+     "w": 860,
+     "h": 400
+    },
+    {
+     "src": "../media/docs/devlog/media/2026-12-13-modeling-edges/desk.png",
+     "caption": "The desk from desk.lua: rounded top, legs mirrored from one, a symmetrized drawer handle, studs patterned along the edge, the lamp put on the top with place().",
+     "w": 680,
+     "h": 730
+    }
+   ],
+   "links": [
+    {
+     "title": "Моделирование",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling.md"
     }
    ]
   },
