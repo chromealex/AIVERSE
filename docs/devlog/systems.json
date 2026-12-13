@@ -5285,6 +5285,14 @@
           "textEn": "Generators for buildings and rooms, stairs, fences, plants and rocks with seeded variants."
         },
         {
+          "id": "modeling-fur",
+          "status": "in-progress",
+          "title": "FUR — шерсть на поверхности модели",
+          "titleEn": "FUR — coats on model surfaces",
+          "text": "Соединяем нос медведя с переносицей и верхней губой в LOD0. Проверяем стык в профиль и снизу.",
+          "textEn": "Blend the PC bear nose into the bridge and upper lip. Check contact from the side and below."
+        },
+        {
           "id": "modeling-sculpt",
           "status": "done",
           "date": "2026-12-13",

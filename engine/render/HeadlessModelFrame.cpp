@@ -4,6 +4,7 @@
 #ifdef _WIN32
 #include "engine/gfx/d3d/Direct3D.h"
 #endif
+#include <algorithm>
 #include <filesystem>
 #include "engine/render/Model.h"
 #include <cstdio>
@@ -24,7 +25,7 @@ bool readModelBytes(const std::string& path, std::string& data) {
     data=bytes.str();
     return true;
 }
-bool capture(gfx::Device& device,const Model& model,int width,int height,float yaw,float pitch,std::vector<uint8_t>& pixels) {
+bool capture(gfx::Device& device,const Model& model,int width,int height,float yaw,float pitch,HeadlessModelLook look,std::vector<uint8_t>& pixels) {
     gfx::ShaderDesc shader;
     shader.cpu=gfx::CpuShader::ClipColorTexture;shader.textureSlots=1;
 #ifdef _WIN32
@@ -69,11 +70,12 @@ bool capture(gfx::Device& device,const Model& model,int width,int height,float y
     }
     const float aspect=float(width)/float(height);
     Camera camera;
+    if (look.fovY>0) camera.fovY=look.fovY;
     const float radius=std::max(.001f,length(model.boundsMax-model.boundsMin)*.5f);
     camera.target=(model.boundsMax+model.boundsMin)*.5f;
     camera.distance=radius/std::sin(std::atan(std::tan(camera.fovY*.5f)*std::min(aspect,1.f)))*1.05f;
     camera.zNear=std::max(radius*.001f,camera.distance-radius*1.1f);
-    camera.zFar=camera.distance+radius*1.1f;
+    camera.zFar=camera.distance+radius*1.1f+look.farPadding;
     camera.pitch=pitch;camera.yaw=yaw;
     const auto vp=camera.proj(aspect,device.info().clipDepthZeroToOne)*camera.view();
     auto ib=device.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,model.indices.size()*sizeof(uint32_t),model.indices.data()});
@@ -115,7 +117,8 @@ bool capture(gfx::Device& device,const Model& model,int width,int height,float y
                     color.z*=float((source.color>>16)&255)/255;
                 }
                 const auto normal=normalize(normalTransform.transformDir(source.nrm));
-                const float light=.32f+.68f*std::max(0.f,dot(normal,normalize({.3f,.8f,.5f})));
+                const float light=!look.vertexLight.empty() ? look.vertexLight[size_t(*low)+j]
+                    : .32f+.68f*std::max(0.f,dot(normal,normalize({.3f,.8f,.5f})));
                 color.x*=light;color.y*=light;color.z*=light;color.w=1;
                 const float u=source.uv.x*material.uvScale.x,v=source.uv.y*material.uvScale.y;
                 const float2 uv{cosAngle*u-sinAngle*v+material.uvOffset.x,
@@ -150,7 +153,14 @@ std::unique_ptr<Model> loadHeadlessModel(const std::string& path) {
     return loadModel(path,readModelBytes);
 }
 std::vector<uint8_t> renderHeadlessModelFrame(const Model& model,const std::string& backend,
-                                              int width,int height,float yaw,float pitch) {
+                                              int width,int height,float yaw,float pitch,HeadlessModelLook look) {
+    if (!std::isfinite(look.farPadding) || look.farPadding<0)
+        throw std::invalid_argument("invalid far plane padding");
+    if (!std::isfinite(look.fovY) || (look.fovY!=0 && (look.fovY<.01f || look.fovY>3.13f)))
+        throw std::invalid_argument("invalid vertical field of view");
+    if (!look.vertexLight.empty() && (look.vertexLight.size()!=model.vertices.size() ||
+        std::any_of(look.vertexLight.begin(),look.vertexLight.end(),[](float v){return !std::isfinite(v) || v<0;})))
+        throw std::invalid_argument("invalid per-vertex lighting");
     if (width<1 || height<1 || width>4096 || height>4096 || !std::isfinite(yaw) || !std::isfinite(pitch))
         throw std::invalid_argument("invalid frame dimensions (1..4096) or camera angle");
     std::unique_ptr<gfx::Device> device;
@@ -165,7 +175,7 @@ std::vector<uint8_t> renderHeadlessModelFrame(const Model& model,const std::stri
 #endif
     else throw std::invalid_argument("unavailable capture backend: "+backend);
     std::vector<uint8_t> pixels;
-    if(!capture(*device,model,width,height,yaw,pitch,pixels))
+    if(!capture(*device,model,width,height,yaw,pitch,look,pixels))
         throw std::runtime_error("model capture failed: "+device->lastError());
     return pixels;
 }
