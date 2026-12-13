@@ -4630,6 +4630,16 @@
           "date": "2026-12-12"
         },
         {
+          "id": "markup-auto-pair",
+          "status": "done",
+          "target": "4.1.0",
+          "title": "MARKUP сам подключается к агенту без ввода кода",
+          "titleEn": "MARKUP connects to the agent by itself, no code to type",
+          "text": "Код сопряжения передаёт тот, кто ставит или запускает Debug-сборку (run_bridge.py pair --android или launch); сессия сохраняется между запусками; ручной Pair остаётся запасным.",
+          "textEn": "Whoever installs or starts the Debug build hands over the pairing code (run_bridge.py pair --android or launch); the session survives relaunches; manual Pair stays as the fallback.",
+          "date": "2026-12-13"
+        },
+        {
           "id": "markup-multiplayer-edits",
           "status": "done",
           "target": "4.1.0",
@@ -5657,12 +5667,13 @@
         },
         {
           "id": "build-size",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Меньший размер собранных игр",
           "titleEn": "Smaller shipped games",
-          "text": "Для релиза 4.1.0 Release-сборки на всех платформах становятся меньше: линкер выбрасывает недостижимый код, таблица символов срезается, шейдеры Metal не попадают в сборки для Android, Windows и Linux, APK для Android содержит только arm64, а текстуры огня PHYSIS попадают в пак только проектам с блоком physis. Дальше: автоотбор модулей движка по умолчанию, сжатые копии для веба и шейдеры только нужного бэкенда.",
-          "textEn": "For release 4.1.0 Release builds get smaller on every platform: the linker drops unreached code, the symbol table is stripped, Metal shaders stay out of Android, Windows and Linux builds, the Android APK carries arm64 only, and the PHYSIS fire textures go into the pack only for projects with a physis block. Next: automatic engine module selection by default, compressed copies for the web and shaders of the active backend only."
+          "text": "Для релиза 4.1.0 Release-сборки на всех платформах становятся меньше: линкер выбрасывает недостижимый код, таблица символов срезается, шейдеры Metal не попадают в сборки для Android, Windows и Linux, APK для Android содержит только arm64, а текстуры огня PHYSIS попадают в пак только проектам с блоком physis. Сборщик сам отбирает модули движка, если проект их не перечислил (Vulkan только тем, кто его просит), а старый полный набор включается настройкой engineModules: [\"all\"]. Всё это настраивается в карточке «Размер» в Studio. Клиент демо для Linux стал меньше на 44 %.",
+          "textEn": "For release 4.1.0 Release builds get smaller on every platform: the linker drops unreached code, the symbol table is stripped, Metal shaders stay out of Android, Windows and Linux builds, the Android APK carries arm64 only, and the PHYSIS fire textures go into the pack only for projects with a physis block. The packager selects engine modules itself when a project lists none (Vulkan only for projects that ask for it), and engineModules: [\"all\"] restores the full set. All of it is set in the Studio Size card. The demo Linux client is 44 % smaller."
         },
         {
           "id": "gamecore-view-modules",
@@ -5686,13 +5697,13 @@
         },
         {
           "id": "protected-build",
-          "status": "in-progress",
+          "status": "done",
           "target": "4.1.0",
-          "date": "2026-12-11",
+          "date": "2026-12-13",
           "title": "Защищённая сборка",
           "titleEn": "Protected build",
-          "text": "Опциональный защищённый билд поднимает стоимость ИИ-распаковки и копирования игры. Готовы шифрованный пак, офлайн-ключ и удаление символов. Дальше: онлайн-ключ с сервера, шифрование оглавления пака, проверка целостности, настройки защиты в окне сборки Studio и обфускация нативных модулей. По умолчанию выключено.",
-          "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying of a game. Done: encrypted pack, offline key and symbol stripping. Next: an online server key, pack table encryption, integrity checks, protection settings in Studio's build window and native module obfuscation. Off by default."
+          "text": "Опциональный защищённый билд поднимает стоимость ИИ-распаковки и копирования игры: шифрованный пак с запечатанным оглавлением, офлайн-ключ или онлайн-ключ с сервера (и в вебе), привязка ключа к своему паку, удаление символов, обфускация строк и констант с новым зерном на каждую сборку, отказ работать под отладчиком. Все настройки и описание режимов в окне сборки Studio. По умолчанию выключено.",
+          "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying of a game: an encrypted pack with a sealed table of contents, an offline key or an online server key (web too), a key bound to its own pack, symbol stripping, string and constant obfuscation with a new seed per build, and a refusal to run under a debugger. All settings and mode descriptions live in Studio's build window. Off by default."
         },
         {
           "id": "protected-build-rpak",
@@ -5726,12 +5737,13 @@
         },
         {
           "id": "protected-build-online-key",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Защищённая сборка: онлайн-ключ и настройки в Studio",
           "titleEn": "Protected build: online key and Studio settings",
           "text": "Ключ выдаёт сервер при активации, поэтому голая копия игры не запустится; переключатели защиты и описание режимов в окне сборки Studio.",
-          "textEn": "A server hands out the key on activation, so a bare copy of the game does not run; protection toggles and mode descriptions in Studio's build window."
+          "textEn": "A server hands out the key on activation, so a bare copy of the game does not run; protection toggles and mode descriptions in Studio's build window.",
+          "date": "2026-12-13"
         },
         {
           "id": "client-markup-camera-release",
@@ -6234,7 +6246,8 @@
         },
         {
           "id": "studio-plugin-extensions",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Плагины, которые расширяют Studio",
           "titleEn": "Plugins that extend Studio",
