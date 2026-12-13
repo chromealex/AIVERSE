@@ -27,11 +27,13 @@ Local, after the change:
 - `python3 tools/layers/check_layers.py`: `layers: OK`.
 - `python3 tests/layers_subsystems_test.py`: `OK`.
 
+CI:
+- Upstream PR CI job "Layer dependencies" passed: https://github.com/chromealex/AIVERSE/actions/runs/49138984647.
+
 ## Not run
 
-- CI on the PR branch.
 - macOS and the Mac quick gate (no native code changed).
 
 ## Next step
 
-Check that "Layer dependencies" passes on the PR, then mark the PR ready for review.
+Review and squash into main (PR #564).

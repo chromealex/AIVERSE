@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tools/flags/runtime_flags.py, tools/layers/check_layers.py and tests/layers_subsystems_test.py pass locally. Results are recorded in the handoff; no in-repo test report.",
+      "note": "tools/flags/runtime_flags.py, tools/layers/check_layers.py and tests/layers_subsystems_test.py pass locally; the upstream PR CI job Layer dependencies passed. Results are recorded in the handoff; no in-repo test report.",
       "evidence": [
         "docs/agent-handoffs/runtime-flag-motion-provider-home-initial.md"
       ]
