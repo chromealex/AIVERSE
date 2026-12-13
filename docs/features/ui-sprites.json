@@ -37,6 +37,8 @@
     "docs/evidence/ui-sprites-art-mac-1213.log.txt",
     "docs/evidence/ui-sprites-auto-mac-1213.json",
     "docs/evidence/ui-sprites-auto-mac-1213.log.txt",
+    "docs/evidence/ui-sprites-catalog-mac-1213.json",
+    "docs/evidence/ui-sprites-catalog-mac-1213.log.txt",
     "docs/evidence/ui-sprites-controls-mac-1213.json",
     "docs/evidence/ui-sprites-controls-mac-1213.log.txt",
     "docs/evidence/ui-sprites-integration-mac-1213.json",
@@ -181,7 +183,8 @@
         "docs/handoff/studio-html5/ui-sprites-studio-controls.png",
         "docs/evidence/ui-sprites-controls-mac-1213.json",
         "docs/evidence/ui-sprites-integration-mac-1213.json",
-        "docs/evidence/ui-sprites-web-mac-1213.json"
+        "docs/evidence/ui-sprites-web-mac-1213.json",
+        "docs/evidence/ui-sprites-catalog-mac-1213.json"
       ]
     },
     "inspector": {
@@ -266,9 +269,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Repeat the Mac quick suite and catalog checks on the combined tree.",
+      "status": "pass",
+      "note": "Clean synchronized Mac rerun passed for Metal, runtime resize, PNGs, MCP export, StudioSession, both CLI architectures, skill review, site, layers and compute catalog checks.",
       "evidence": [
+        "docs/evidence/ui-sprites-catalog-mac-1213.json",
+        "docs/evidence/ui-sprites-catalog-mac-1213.log.txt",
         "docs/evidence/ui-sprites-web-mac-1213.json",
         "docs/evidence/ui-sprites-web-mac-1213.log.txt",
         "docs/evidence/ui-sprites-integration-mac-1213.json",
@@ -286,7 +291,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Integration log records the two synchronized implementation SHAs, verification results and deployment requirements.",
+      "note": "Integration log records synchronized implementation SHAs, catalog correction, audit exceptions and deployment requirements.",
       "evidence": [
         "docs/agent-handoffs/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
@@ -334,5 +339,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ui-sprites-catalog-mac-1213.json"
+  ]
 }

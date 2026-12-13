@@ -341,3 +341,31 @@ The initial unfiltered Mac quick run at 3b86150e8fa767615804a266ba20de120a770516
 reported a missing catalog record for the explicit UI layout exemption.
 Register the bounded setup work with the existing compute table and verify
 the profiler and policy consumers before repeating the entire gate.
+
+## Compute catalog and main integration • 2026-12-13
+
+- Initial unfiltered Mac quick at `3b86150e8fa767615804a266ba20de120a770516`
+  discovered the missing registration in `compute_twin_catalog`.
+  933 tests, 926 passed, six skipped and this one failure. UI owner fixed it
+  in `4d186f91c15cd8ddab34491e24a5de0ccd7c21ed`.
+- Reviewed the single new `ui.patch_layout` row in
+  `engine/compute/ComputeTwinCatalog.h` for `engine/ui/UiPatch.h`. It
+  records the existing exemption for bounded UI drawing setup. No signature,
+  check type, skill, MCP operation or Studio interface of the compute
+  profiler changed. Rebuilt and ran compute_profile, compute_policy and
+  compute_twin_catalog on Mac. All three passed.
+- `docs/evidence/ui-sprites-catalog-mac-1213.json` and matching log record
+  the clean rerun for UI, including both CLI architectures, StudioSession,
+  live MCP, skills, site checks and pixel-identical Metal capture.
+  `docs/features/ui-sprites.json` points to the new report.
+- Integration exception explicitly approved by the project owner subject
+  to successful UI checks and a clean full Mac quick rerun. Global
+  `--ready` reports the same 161 roadmap diagnostics as main
+  `e63980c15e`. Strict compliance also requests a compute-profiler
+  manifest change for this data row because it tracks the entire header.
+  Keep that unfinished feature's status and the policy intact. Neither
+  global check is green. The UI manifest is independently validated with
+  Git evidence. No blanket waiver for future changes.
+- Next run Mac quick on the exact combined tree. Record the tested tip,
+  counts and exception in the squash message. Verify the Site workflow
+  and first upload of the pinned demo after pushing main.
