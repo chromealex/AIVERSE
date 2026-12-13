@@ -17,6 +17,14 @@ int main(){
         AIVERSE_TEST_CHECK((kinds(e)==V{"select"}));
         AIVERSE_TEST_CHECK(e.back().x==11&&e.back().y==10);
     }
+    {   // Instant click (Mac recheck): the pointer jumps to the target and presses/releases in one frame. The jump
+        // arrives with the press and is not travel, so it still selects.
+        I in;
+        AIVERSE_TEST_CHECK(kinds(in.apply({at(90,90)})).size()<=1);
+        auto e=in.apply({at(160,120,1),at(160,120)});
+        AIVERSE_TEST_CHECK((kinds(e)==V{"select"}));
+        AIVERSE_TEST_CHECK(e[0].x==160&&e[0].y==120);
+    }
     {   // Travel beyond the threshold: dragStart at the press point, drags, dragEnd.
         I in;
         auto e=in.apply({at(10,10),at(10,10,1),at(13,10,1),at(20,10,1),at(30,15,1),at(30,15)});
@@ -90,6 +98,17 @@ int main(){
         auto request=[](const char* viewport,const char* samples){
             return aiverse::Json::parse(std::string(R"({"panel":"hospital-sdk","viewport":")")+viewport+R"(","samples":)"+samples+"}");
         };
+        const auto choose=[&](const char* json,bool focused=true){
+            auto p=request("folder-list",json);
+            p.set("widgetSelection",aiverse::Json::fromBool(true));
+            return host.handle(1,focused,p)["selection"].str();
+        };
+        AIVERSE_TEST_CHECK(choose(R"([{"cancel":false,"keys":["ControlLeft"]}])")=="toggle");
+        AIVERSE_TEST_CHECK(choose(R"([{"cancel":false,"keys":["MetaRight"]}])")=="toggle");
+        AIVERSE_TEST_CHECK(choose(R"([{"cancel":false,"keys":["ShiftLeft"]}])")=="range");
+        AIVERSE_TEST_CHECK(choose(R"([{"cancel":false,"keys":["ControlRight","ShiftLeft"]}])")=="extend");
+        AIVERSE_TEST_CHECK(choose(R"([{"cancel":false,"keys":["ShiftRight"]}])",false).empty());
+        AIVERSE_TEST_CHECK(choose(R"([{"cancel":false}])")=="replace");
         auto press=host.handle(1,true,request("plan",R"([{"cancel":false,"x":0,"y":0,"buttons":1},{"cancel":false,"x":12,"y":0,"buttons":1}])"));
         AIVERSE_TEST_CHECK(press["events"].size()==2&&press["events"][0].getStr("kind")=="dragStart");
         // Another viewport of the same panel is an independent owner.
