@@ -961,7 +961,7 @@ add_library(aiverse_neural_policy STATIC engine/neural/NeuralPolicy.cpp)
 target_link_libraries(aiverse_neural_policy PUBLIC aiverse_neural aiverse_engine)
 add_library(AIVERSE::neural_policy ALIAS aiverse_neural_policy)
 # SYNAPSE N5: neural locomotion provider for Motion Director.
-add_library(aiverse_neural_motion STATIC engine/neural/NeuralMotion.cpp)
+add_library(aiverse_neural_motion STATIC engine/animation/director/NeuralLocomotionProvider.cpp)
 target_link_libraries(aiverse_neural_motion PUBLIC aiverse_neural aiverse_motionweave_core)
 add_library(AIVERSE::neural_motion ALIAS aiverse_neural_motion)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)

@@ -15,7 +15,7 @@ before changing the runtime. Engine code: `engine/neural/` (namespace `aiverse::
 | Run any ONNX model (inference) | `NeuralSession` (`NeuralSession.h`), `loadOnnxFile` | `AIVERSE::neural` |
 | A trained policy decides for entities (bots, steering, timing) | `NeuralPolicy` component + `installNeuralPolicy(sim, config)` (`NeuralPolicy.h`) | `AIVERSE::neural_policy` |
 | Record training data from matches or replays | `NeuralPolicyConfig::recorder` (`NeuralDataset`, SYNDS1) | `AIVERSE::neural_policy` |
-| Gait from speed for any skeleton | Motion Director provider `neural.locomotion` (`NeuralMotion.h`) | `AIVERSE::neural_motion` |
+| Gait from speed for any skeleton | Motion Director provider `neural.locomotion` (`engine/animation/director/NeuralLocomotionProvider.h`) | `AIVERSE::neural_motion` |
 | Upscale / filter images of any size | `NeuralImageFilter` (`NeuralImage.h`), tiled | `AIVERSE::neural` |
 
 ## Rules

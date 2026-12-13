@@ -115,7 +115,7 @@ int8 weights, int32 bias and ReLU fused through the output range, DequantizeLine
 genre-free seek world, teacher 128 targets in 300 ticks, quantized policy 111 (deterministic, two runs and save/load
 in the middle give the same checksum), float policy 119 with `deterministic = false`, float model refused in the
 deterministic mode.
-N5 done on the branch: (a) Motion Director provider `neural.locomotion` (`engine/neural/NeuralMotion.h`, CMake
+N5 done on the branch: (a) Motion Director provider `neural.locomotion` (`engine/animation/director/NeuralLocomotionProvider.h`, CMake
 `aiverse_neural_motion`): phase-conditioned MLP (speed, sin/cos phase) -> joint rotations, hips translation and gait
 rate; sidecar `<model>.onnx.json` names the joints; `locomotionDataset()` samples in-place clips into SYNDS1;
 trained with `train_policy.py`. On the procedural humanoid, trained on 7 gaits, at the unseen 2.0 m/s the phase-aligned

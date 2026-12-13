@@ -24,3 +24,9 @@ Branch: claude/project-thread-xz5vd8. Tested SHA: dcc30831 (ops 9df67e1f + windo
 ## Next
 N7: Metal run (Mac thread via coordinator), Android, web (CPU path; WebGPU when available), profiler rows,
 roadmap done + devlog status done.
+
+## Layer fix (CI "Layer dependencies")
+The neural locomotion provider moved from engine/neural/NeuralMotion.{h,cpp} (simulation-core tier) to
+engine/animation/director/NeuralLocomotionProvider.{h,cpp} (presentation tier), so the animation code depends on
+engine/neural and not the other way round. `check_layers.py`: no SYNAPSE edges left; neural_motion_test PASS. The
+remaining new inversion engine/platform/web/WebXrHost.h -> engine/xr belongs to the XR work.
