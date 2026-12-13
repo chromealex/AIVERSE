@@ -23,6 +23,8 @@ the engine side.
 | environment | merged into the map given with `--map` (sky, light, fog, post, water keys) |
 | model, material | used in place, never copied |
 
+- Project files may contain `//` comments (templates do): a copy keeps a file's leading `//` lines and says in
+  `note` when comments inside the JSON were lost on rewrite.
 - `remove` refuses while project files still name `content/packs/<id>/`; `remove --force` removes anyway.
 
 ## Commands

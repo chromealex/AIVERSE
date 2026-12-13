@@ -42,3 +42,8 @@ onto maps/forest.json, map_validate 0 errors in a new process, client frames wit
 (docs/devlog/media/2026-12-13-nature-scenes/). Fix: copied environments/prefabs drop every title-*/description-* key
 (test_asset_packs ok on Linux). Known: map_validate in the same aiversemcp session after scene_add_from_pack does not
 reread rules.json (engine Workspace, not fixed here). Roadmap asset-packs → done.
+Mac catalog install of nature-scenes into a Wildfire template project: add (with terrain-pbr, terraweave-*,
+vegetation-pbr), assets 3/18/3, environments/day onto maps/forest.json (no title* keys), verify exit 0 — PASS;
+copy scenes/rocky-lake FAILED: template rules.json starts with // comments. Fixed: asset_packs reads project JSON
+with comments (same rules as the engine), keeps the leading // lines on rewrite and reports in `note` when comments
+inside the JSON were lost; test_asset_packs covers it (Linux ok).

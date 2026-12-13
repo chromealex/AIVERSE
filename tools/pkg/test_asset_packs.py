@@ -62,7 +62,8 @@ def main():
         (project / 'maps').mkdir(parents=True)
         (project / 'game.json').write_text(json.dumps({'name': 'G', 'rules': 'rules.json',
                                                         'maps': [{'file': 'maps/a.json', 'title': 'A'}]}))
-        (project / 'rules.json').write_text(json.dumps({'types': {'rock': {'name': 'Rock'}}}))
+        # like the official templates: a // header and a comment inside (the engine's reader allows both)
+        (project / 'rules.json').write_text('// Rules of G\n// second line\n{"types": {"rock": {"name": "Rock"}} // stone\n}\n')
         (project / 'maps' / 'a.json').write_text(json.dumps({'name': 'A', 'size': [4, 4], 'entities': []}))
 
         code, r, err = run('search', '--category', 'characters')
@@ -104,12 +105,16 @@ def main():
         # scene: map copy + game.json maps + the prefab its entities use; existing types are kept
         code, r, err = run('copy', 'demo-scenes/scenes/glade', '--project', str(project))
         assert code == 0 and r['result']['path'] == 'maps/glade.json' and r['result']['prefabs'] == ['oak'], (r, err)
+        assert 'rules.json' in r['result'].get('note', ''), r   # the inner comment could not be kept: said so
         game = json.loads((project / 'game.json').read_text())
         assert game['maps'][-1] == {'file': 'maps/glade.json', 'title': 'Glade'}
-        rules = json.loads((project / 'rules.json').read_text())
+        text = (project / 'rules.json').read_text()
+        assert text.startswith('// Rules of G\n// second line\n{'), text   # header kept
+        rules = json.loads(text.split('\n', 2)[2])
         assert set(rules['types']) == {'rock', 'oak'} and 'title' not in rules['types']['oak']
         code, r, err = run('copy', 'demo-scenes/scenes/glade', '--project', str(project))
         assert code == 0 and r['result']['name'] == 'glade_2' and r['result']['prefabs'] == []
+        assert 'note' not in r['result'] and (project / 'rules.json').read_text().startswith('// Rules of G'), r
         rules['types']['oak'] = {'name': 'Mine'}
         (project / 'rules.json').write_text(json.dumps(rules))
         code, r, err = run('copy', 'demo-scenes/prefabs/oak', '--project', str(project))
