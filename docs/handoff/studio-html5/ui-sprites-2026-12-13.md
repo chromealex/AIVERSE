@@ -15,3 +15,20 @@ See [full evidence](../../agent-handoffs/ui-sprites-2026-12-13.md).
 
 ![Branding sprite tab at 780 px](ui-sprites-780.png)
 ![Branding sprite tab in a 240 px dock](ui-sprites-240.png)
+
+## Generated styles • 2026-12-13
+
+Implementation `9cccaee2ba87fa1f7f2f82d0a1c160c55d753fdd` on `feature/aiv20261213_ui_sprites`.
+
+Generate a style opens with a new seed. New style refreshes the recipe. A manual
+accent stays until Reset. An invalid seed or a preview for another seed cannot
+be exported. The StudioSession test exercised the real host with seed 4294967295.
+These Chrome views of the React panel use a native CLI fixture for seed 7.
+Check the native WKWebView with a live project before release.
+
+![Seed 7 in the 780 px Studio panel](ui-sprites-auto-780.png)
+![Seed 7 in the narrow 240 px panel](ui-sprites-auto-240.png)
+
+The standalone WebAssembly example below runs the shared baker locally.
+
+![Standalone generator with seed 7 at double resolution](ui-sprites-generator.png)

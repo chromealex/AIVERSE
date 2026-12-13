@@ -67,3 +67,59 @@ CI, merged-tree quick, site publication and hardware rendering NOT RUN.
 Generate new coordinated designs in the existing baker from an optional seed.
 Verify variation beyond tint, exact preview replay, existing presets, safe export
 and use of the same native code in Studio, CLI, MCP and a local WebAssembly example.
+
+## Stage 2 results • 2026-12-13
+
+`feature/aiv20261213_ui_sprites` at `9cccaee2ba87fa1f7f2f82d0a1c160c55d753fdd`.
+Synced origin/main `ec27ae693c` into the feature branch at `a9f79aa357fef2689dfb2be4cf909df0d11f964c`.
+`docs/features/ui-sprites.json` lists the complete scope.
+
+- `tools/art2d/UiSprites.h`, `UiSprites.cpp`, `ui_sprites_main.cpp` and
+  `apps/editor/core/UiOps.cpp` now accept auto with an optional unsigned seed.
+  Reuse the seed, accent override and scale for a matching export. A fresh seed
+  drives palette, shape, surface, ornament and icon details. The 19 class names,
+  scale and layout are unchanged. Version 1 JSON adds seed and design for auto only.
+  No map, save, simulation, renderer or runtime changes. The default C++ recipe
+  remains Candy. This procedural tool has a fixed icon vocabulary.
+- `apps/studio-web/src/panels/UiSprites.tsx` and `UiSprites.css` start on auto.
+  Preview and create use the same recipe. CLI and MCP usage is in
+  `docs/ui-scripting.md` and `skills/ui/aiverse-game-screens/SKILL.md`.
+  `examples/ui-sprites/build.sh`, `generator.cpp` and `generator.html`
+  embed the same C++ baker in a portable offline example.
+- Updated `docs/devlog/systems.json` and the feature manifest before implementation.
+  Browser evidence lives in `docs/handoff/studio-html5/ui-sprites-2026-12-13.md`.
+
+### Verification on macOS x86_64
+
+- Built `aiverse_ui_sprites`, `aiverse_ui_sprite_tests`, `aiversemcp`,
+  `aiverse_studio_session_tests` and `aiverse_studio` with CMake.
+  `ctest --test-dir "$BUILD_ROOT" -R '^ui_sprites(_mcp)?$' --output-on-failure`
+  passed 2/2. `aiverse_studio_session_tests --ui-sprites` passed. Tests in
+  `tests/ui_sprites.cpp`, `tests/editor/ui_sprites_mcp.py` and
+  `apps/studio-native/tests/StudioSessionTests.cpp` exercise RmlUi draws,
+  transparent tile boundaries, shape diversity with one accent, replay across
+  processes, invalid seeds and project isolation. Clean rerun recorded in
+  `docs/evidence/ui-sprites-auto-mac-1213.json` and its log.
+- CLI auto without seed and with 4294967295 succeeded. 4294967296 rejected.
+  All four original 1× packs matched the committed examples byte for byte.
+  `bash examples/ui-sprites/build.sh "$BUILD_ROOT/ui-example"` with Emscripten
+  produced a single file. Chrome Playwright checked first load, reload, variations,
+  locked color, manual seed and 2× export. PNG, RCSS and JSON downloads at seed 7
+  matched native CLI files exactly. Narrow Apply button overflow and potential
+  icon edge clipping were corrected before rerunning viewport and atlas checks.
+- `npm run typecheck` and `npm run build` passed in the isolated Studio web copy.
+  Vite reported large chunks. The native build produced deprecation warnings.
+  Isolated React fixture checked mismatched preview, seed overflow and a successful
+  preview. Actual WKWebView interaction NOT RUN.
+- `python3 tools/mcp/audit_registry.py "$BUILD_ROOT/aiversemcp" --engine . --feature-manifest docs/features/ui-sprites.json`
+  found both operations. `python3 tools/skills/catalog.py check` passed 330 skills.
+  Scoped game screens strict audit passed. Full `python3 tools/skills/audit.py --strict`
+  still fails on the unrelated modeling skill's unknown `modeling_undo` tool.
+
+### Next
+
+Check New style and project export in a native Studio window. Capture that
+workflow and check preview latency, other hosts and device screens. CI,
+merged-tree Mac quick and publication NOT RUN on this local feature branch.
+A separate checkout already had an unresolved devlog merge and was left intact.
+Before main, sync again, complete readiness and merged-tree gates, then squash.
