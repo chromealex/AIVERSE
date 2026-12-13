@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T09:47:45+00:00",
+ "generated": "2026-12-13T10:04:25+00:00",
  "lang": "zh-CN",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -605,6 +605,28 @@
     {
      "title": "Скилл aiverse-neural",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/skills/ai/aiverse-neural/SKILL.md"
+    }
+   ]
+  },
+  {
+   "id": "2026-12-13-agent-windows-no-focus",
+   "date": "2026-12-13",
+   "system": "agents",
+   "title": "Agent test windows no longer steal focus",
+   "summary": "An agent in the background starts a game or Studio on a Mac or PC for tests: the window opens and is visible, but keyboard focus stays with the person. AIVERSE_NO_FOCUS=1 is on by default in ctest tests, run-tests.sh and the Studio the MCP server starts.",
+   "body": [
+    "The shared header engine/platform/WindowPresence.h reads AIVERSE_NO_FOCUS and AIVERSE_BACKGROUND. On macOS a no-focus window is shown in front with orderFrontRegardless while the app has no Dock icon and never activates itself; on Windows the window opens with SW_SHOWNOACTIVATE; on Linux the window manager gets _NET_WM_USER_TIME 0. Maximized and fullscreen modes are not applied at launch, and a click on the window activates it as usual. AIVERSE_BACKGROUND is stricter: the window never activates, not even on a click, and on macOS it stays off screen.",
+    "Studio on macOS, Windows and Linux accepts --no-focus and --background and passes the mode to the games it starts. Studio floating windows on Windows that an agent opens over MCP no longer take the foreground. The end of CMakeLists.txt adds AIVERSE_NO_FOCUS=1 to every registered test, run-tests.sh and renderbench set it by default, and aiversemcp starts the editor without focus (--focus restores a normal launch). The agent rule is written in the build and testing contract and the visual QA skill."
+   ],
+   "status": "done",
+   "verified": "Linux x64: CMake configure, every test gets AIVERSE_NO_FOCUS=1; PlatformLinux.cpp, tools/mcp/main.cpp and the window_presence_no_focus_and_background test build with -Wall -Wextra without warnings. PR #497 CI: Windows MSVC, Linux x64 gcc/clang and arm64 gcc build the engine and MCP; the failing tests (compute_policy, release_tools, rendering on llvmpipe) are unrelated to this work.",
+   "limits": "The macOS code (PlatformMac.mm, Studio mac/Main.mm) and Windows Studio were not compiled in the cloud; a Mac check with another app focused and the Mac quick gate follow after landing.",
+   "commit": "d5ae74f1",
+   "media": [],
+   "links": [
+    {
+     "title": "docs/game-format.md",
+     "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/game-format.md"
     }
    ]
   },
