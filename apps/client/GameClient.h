@@ -101,6 +101,7 @@ namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
 namespace aiverse::client { class ClientFx; class Minimap; }
+namespace aiverse::video { class VideoSystem; }
 namespace Rml { class ElementDocument; class Element; }
 typedef struct lua_State lua_State;
 
@@ -712,6 +713,10 @@ private:
     bool padAiming_ = false; float padOriginX_ = 0, padOriginY_ = 0;
     void drawGamepadCursor();             // social / push / links Lua tables (ClientServices.cpp)                   // Spine skeletons in UI documents (ClientSpine.cpp, agent-bw-client)
     Indirect<ClientFx> fx_;                   // particle effects (ClientFx.cpp)
+    Indirect<video::VideoSystem> video_;      // REEL: VideoSource entities, sound and in-world screens (ClientVideo.cpp)
+    void videoUpdate(float dt);               // once per frame after the view drew the scene objects
+    void videoShutdown();                     // voices and textures go before audio_ and the device
+    std::vector<uint64_t> videoScreens_;      // entities whose screen is bound in view_ (sorted)
     // fx_ through GameClient.cpp, so units that only start / stop / tune effects do not compile ClientFx.h
     int fxQuality() const;
     void setFxQuality(int quality);
@@ -793,6 +798,7 @@ private:
     ScreenReaderInput readerInput_;      // Ctrl+Alt+R / Ctrl+Alt+Space: screen reader on/off, read again (any screen)
     void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
     void setScreenReader(bool on, bool save);
+    int screenReader_ = 0, boundScreenReader_ = 0;   // pause menu "Screen reader" row (0 / 1)
     ClientInputRouting inputShortcuts_;  // presentation-only semantic Actions -> validated Commands
     std::vector<Entity> selection_;
     std::array<std::vector<Entity>, 10> groups_;
