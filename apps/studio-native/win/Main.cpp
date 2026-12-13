@@ -1019,17 +1019,14 @@ private:
                             if (controller) controller->Close();
                             return S_OK;
                         }
-                        if (FAILED(result) || !controller) { fatal("The WebView2 control could not be created"); PostQuitMessage(1); return S_OK; }
+                        if (FAILED(result) || !controller) { controllerFailed(); return S_OK; }
                         onController(controller);
                         return S_OK;
                     });
                 const HRESULT created = env->CreateCoreWebView2Controller(main_, controllerDone);
                 controllerDone->Release();
                 // A failed call may never run controllerDone, so Studio would stay an empty window.
-                if (FAILED(created) && !destroying_) {
-                    fatal("The WebView2 control could not be created");
-                    PostQuitMessage(1);
-                }
+                if (FAILED(created) && !destroying_) controllerFailed();
                 return S_OK;
             });
         const HRESULT hr = create(nullptr, userData.c_str(), nullptr, envDone);
@@ -1039,6 +1036,13 @@ private:
             return false;
         }
         return true;
+    }
+    // Reported once: the completed handler and a failed CreateCoreWebView2Controller call may both report it.
+    void controllerFailed() {
+        if (controllerFailed_) return;
+        controllerFailed_ = true;
+        fatal("The WebView2 control could not be created");
+        PostQuitMessage(1);
     }
     void onController(ICoreWebView2Controller* controller) {
         controller->AddRef();
@@ -1420,11 +1424,12 @@ private:
                 attachFloat(live, controller, url);
                 return S_OK;
             });
-        const HRESULT created = env_->CreateCoreWebView2Controller(raw->hwnd, done);
+        const HWND paneHwnd = raw->hwnd;   // raw may go away if the call runs done synchronously
+        const HRESULT created = env_->CreateCoreWebView2Controller(paneHwnd, done);
         done->Release();
         if (FAILED(created)) { // a failed call may never run done: close the empty window here
             logLine("[studio-web] floating window could not be created");
-            PostMessageW(raw->hwnd, WM_CLOSE, 0, 0);
+            if (IsWindow(paneHwnd)) PostMessageW(paneHwnd, WM_CLOSE, 0, 0);
             result.set("opened", Json::fromBool(false));
             return result;
         }
@@ -1700,6 +1705,7 @@ private:
     studio::GameDeviceOverlay gameChrome_;
     HWND main_ = nullptr;
     bool destroying_ = false; // set in WM_DESTROY; WebView2 callbacks can still run inside DestroyWindow
+    bool controllerFailed_ = false; // the main WebView2 controller failure is reported once
     HWND surfaces_[int(studio::StudioSurface::Count)] = {}; // Scene, Game, FX
     HWND focus_ = nullptr; // surface that had keyboard focus when the main window was deactivated
     Com<ICoreWebView2Controller> controller_;
