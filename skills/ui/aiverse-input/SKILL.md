@@ -159,3 +159,7 @@ call `unavailable()` / `canceled()` on microphone failure or abort. Read slots w
 Action triggers. Never build a separate voice dispatcher, never record audio in InputFlow, and confirm risky actions
 before sending Commands. JSON: `{"device":"voice","code":8}`. Test: `library_inputflow_voice`.
 
+For Studio splitters and object reference transfers, use the existing per-owner
+`PanelInput.captureWidget` transport. Only opt into `latestPosition` for gestures where the final
+position suffices. Preserve the final held sample and release. Cancel temporary visuals on capture
+loss, focus loss and unmount. Do not send raw motion to the scene when a divider owns capture.

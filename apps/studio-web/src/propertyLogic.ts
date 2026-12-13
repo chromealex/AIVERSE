@@ -19,6 +19,9 @@ export interface FieldDescriptor {
   assetKinds?: Array<'image' | 'model' | 'audio' | 'code' | 'document'>;
   /** Real map entity reference, resolved from native-supplied options (never runtime ECS index). */
   entityReference?: boolean;
+  reference?: 'mesh' | 'material';
+  inherited?: boolean;
+  fallbackLabel?: string;
   /** Multi-selection: values differ between the selected objects (shown as "—"). */
   mixed?: boolean;
 }

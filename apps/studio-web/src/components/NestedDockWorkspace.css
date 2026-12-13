@@ -66,3 +66,10 @@ html.native-composite .nested-stack:has(.viewport-native) .nested-stack-body{
 
 /* A tab whose window comes from a plugin (PluginTabMark). */
 .plugin-tab-mark{display:inline-flex;vertical-align:-1px;margin-left:4px;color:var(--studio-accent);opacity:.85}
+
+html[data-splitter=x],html[data-splitter=x] *{cursor:col-resize!important}
+html[data-splitter=y],html[data-splitter=y] *{cursor:row-resize!important}
+html[data-splitter] *{user-select:none!important;-webkit-user-select:none!important}
+.nested-split:has(> .nested-divider[data-resizing])>.nested-child:first-child{flex-grow:var(--split-ratio)!important}
+.nested-split:has(> .nested-divider[data-resizing])>.nested-child:last-child{flex-grow:calc(1 - var(--split-ratio))!important}
+.nested-split>.nested-divider[data-resizing],.studio-assets-splitter[data-resizing]::after{background:var(--au-accent)!important}

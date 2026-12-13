@@ -107,3 +107,7 @@ Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`.
 * NOT RUN hosted CI, Windows, Linux, large project timing and merged-tree Mac quick gate. Next check those targets, verify drag feedback and capture release frames before integration.
 
 See the [stage record](../handoff/studio-html5/graphite-workspace.md) for all changed paths.
+
+## 2026-12-13 · Divider capture, reference fields and object space
+
+Keep dock and folder splitters captured across rapid movement and commit the final location. Replace inherited read-only mesh and material values with validated per-object overrides through the existing Studio property owner. Retain the selected frame for loaded models before skipping proxy drawing. Check undo, invalid assignment, independent type defaults and local versus world movement.

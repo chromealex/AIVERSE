@@ -11,18 +11,21 @@
     "apps/studio-web/tests",
     "apps/studio-native/StudioPanelInput.h",
     "apps/studio-native/StudioPanelInputHost.h",
-    "apps/studio-native/tests/StudioPanelInputTests.cpp"
+    "apps/studio-native/tests/StudioPanelInputTests.cpp",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/StudioScene.cpp",
+    "apps/studio-native/StudioHost.cpp"
   ],
   "traits": {
-    "editable": false,
+    "editable": true,
     "simulation": false,
     "visible": true,
     "runtime": false
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Shared property rows, dock target preview and guarded layout undo built for the Mac preview.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": [
         "apps/studio-web/src/App.tsx",
         "apps/studio-web/src/ui/graphite.css",
@@ -40,8 +43,8 @@
       ]
     },
     "native_api": {
-      "status": "pass",
-      "note": "The existing InputFlow host resolves tab gestures and folder selection. Focused native tests and WebKit verification passed.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": [
         "apps/studio-native/StudioPanelInputHost.h",
         "apps/studio-native/tests/StudioPanelInputTests.cpp"
@@ -56,21 +59,21 @@
       ]
     },
     "mcp": {
-      "status": "not_applicable",
-      "note": "Local workspace presentation exposes no new project editing or engine operations.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": []
     },
     "studio": {
-      "status": "pass",
-      "note": "Verified tab ordering, stacking, local and perimeter splits and one-step undo in macOS Studio. Automated cancellation checks passed.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": [
         "apps/studio-web/src/components/NestedDockWorkspace.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "pass",
-      "note": "Verified Transform values in the desktop Inspector and tested component-independent vector rows, locks, mixed values and independent fields.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": [
         "apps/studio-web/src/components/AssetsPanel.tsx",
         "docs/handoff/studio-html5/graphite-workspace.md",
@@ -79,8 +82,8 @@
       ]
     },
     "persistence": {
-      "status": "pass",
-      "note": "Pin retained on browser reload and released after unpin. Uses a workspace preference.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": [
         "apps/studio-web/src/components/AssetShelf.ts"
       ]
@@ -123,8 +126,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean commit passed 473 web, 76 Python and 9 focused native tests.",
+      "status": "not_run",
+      "note": "Verify splitter capture, per-instance renderer references and object axes in the current Studio stage.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
@@ -173,10 +176,12 @@
       "studio.panelInput",
       "studio.assets",
       "studio.assetByGuid",
-      "studio.project"
+      "studio.project",
+      "studio.inspect",
+      "studio.setProperty",
+      "studio.materials",
+      "studio.viewportInput"
     ]
   },
-  "test_reports": [
-    "docs/evidence/studio-graphite-dock-1213.json"
-  ]
+  "test_reports": []
 }

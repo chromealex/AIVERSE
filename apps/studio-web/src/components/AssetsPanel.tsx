@@ -1,3 +1,5 @@
+import {useReferenceDrag} from '../ui/useReferenceDrag';
+import {useSplitter} from '../ui/useSplitter';
 import { MaterialRecipeFields, useMaterialRecipe } from './MaterialRecipeFields';
 import { revealProjectAsset } from '../assetNavigation';
 import { StudioDialog } from '../ui';
@@ -221,19 +223,19 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     try{const v=Number(window.localStorage.getItem('aiverse.studio.assets.treeWidth'));return Number.isFinite(v)&&v>=110&&v<=900?v:170;}catch{return 170;}
   });
   useEffect(()=>{try{window.localStorage.setItem('aiverse.studio.assets.treeWidth',String(Math.round(treeWidth)));}catch{/* optional */}},[treeWidth]);
-  const startTreeResize=(event:React.PointerEvent<HTMLDivElement>)=>{
-    if(event.button!==0)return;
-    event.preventDefault();
-    const handle=event.currentTarget;handle.setPointerCapture(event.pointerId);
-    const layout=handle.parentElement?.getBoundingClientRect();
-    const startX=event.clientX,start=treeWidth;
-    const move=(e:PointerEvent)=>{
-      const max=Math.max(160,(layout?.width??800)-160);
-      setTreeWidth(Math.min(max,Math.max(110,start+e.clientX-startX)));
+  const startTreeResize=useSplitter('asset-folders','x',handle=>{
+    const tree=handle.previousElementSibling as HTMLElement;
+    const start=tree.getBoundingClientRect().width;
+    const max=Math.min(900,Math.max(110,handle.parentElement!.clientWidth*.48));
+    const width=(delta:number)=>Math.min(max,Math.max(110,start+delta));
+    return {
+      preview:delta=>tree.style.setProperty('--folder-width',width(delta)+'px'),
+      finish:delta=>{
+        tree.style.removeProperty('--folder-width');
+        if(delta)setTreeWidth(width(delta));
+      }
     };
-    const up=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',up);handle.removeEventListener('pointercancel',up);};
-    handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',up);handle.addEventListener('pointercancel',up);
-  };
+  });
   const native=nativeConnected();
   const reload=useCallback(()=>setRefreshToken(t=>t+1),[]);
   useEffect(()=>onNativeEvent((event,payload)=>{
@@ -446,7 +448,32 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     }catch(e){setError(String(e instanceof Error?e.message:e))}
     finally{setBusy(false)}
   };
+  const referenceDrag=useReferenceDrag('assets',projectPath);
+  const startReference=(event:React.PointerEvent<HTMLElement>,path:string)=>{
+    referenceDrag(event,{
+      source:ASSET_DRAG_MIME,value:path,select:()=>setSelected(path),
+      start:()=>{if(shelf?.entityId&&!pinnedAssetGuid)setSelected(null)},
+      over:(element,x,y,end)=>{
+        if(!end)return;
+        const folder=element?.closest<HTMLElement>('[data-content-drop-target]');
+        if(folder){
+          const destination=folder.dataset.contentDropTarget!;
+          if(destination!==assetParent(path))void moveAssets([path],destination);
+          return;
+        }
+        const scene=element?.closest<HTMLElement>('[data-scene-input="true"].viewport');
+        if(!scene||assetKind(path)!=='model')return;
+        const rect=scene.getBoundingClientRect();
+        void invoke('studio.viewportInput',{kind:'placeAsset',asset:'content/'+path,projectPath,
+          x:x-rect.left,y:y-rect.top,width:rect.width,height:rect.height})
+          .then(result=>{if(!result.ok)setError('Could not place this model on the ground.')})
+          .catch(error=>setError(String(error)));
+      }
+    });
+  };
   const dragStart=(event:DragEvent<HTMLElement>,path:string)=>{
+    // Reveal the target object's fields during a drag from the asset drawer.
+    if(shelf?.entityId&&!pinnedAssetGuid)setSelected(null);
     event.dataTransfer.setData(ASSET_DRAG_MIME,path);
     // The native Scene view accepts plain text "aiverse-asset:<path>" (models → new entity).
     if(assetKind(path)==='model')event.dataTransfer.setData('text/plain','aiverse-asset:'+path);
@@ -618,7 +645,7 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
     {message&&<div className="studio-assets-status" role="status">{message}</div>}
     {error&&<div className="studio-assets-status studio-assets-error" role="alert">{error}</div>}
     <div className="studio-assets-layout">
-      <nav className="studio-assets-folders" aria-label="Project asset folders" style={{width:treeWidth,maxWidth:'none',minWidth:0}}>
+      <nav className="studio-assets-folders" aria-label="Project asset folders" style={{width:`var(--folder-width, ${treeWidth}px)`,maxWidth:'none',minWidth:0}}>
         <button type="button" className={'studio-assets-folder'+(folder===''?' active':'')}
           {...folderDropProps('')} onClick={()=>goTo('')}>
           <Library size={13}/><span>content</span>
@@ -669,7 +696,9 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
                 </button>)}
               {shownFiles.map((asset:StudioAsset)=>{
                 const kind=assetKind(asset.path);
-                return <button key={asset.path} type="button" role="listitem" draggable
+                const captured=native&&(kind==='material'||kind==='model');
+                return <button key={asset.path} type="button" role="listitem" draggable={!captured}
+                  onPointerDown={captured?event=>startReference(event,asset.path):undefined}
                   onDragStart={e=>dragStart(e,asset.path)}
                   className={'studio-assets-item'+(selected===asset.path?' active':'')}
                   data-kind={kind} aria-selected={selected===asset.path}
@@ -679,7 +708,7 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
                       event.preventDefault();event.stopPropagation();openMaterial(asset.path);
                     }
                   }}
-                  title={'content/'+asset.path} onClick={()=>setSelected(asset.path)}
+                  title={'content/'+asset.path} onClick={event=>{if(!captured||!event.detail)setSelected(asset.path)}}
                   onContextMenu={event=>openMenu(event,asset.path,false)}>
                   <span className="studio-assets-icon">{mode==='grid' && (kind==='model'||kind==='image')
                     ? <AssetThumb path={'content/'+asset.path} fallback={<AssetIcon kind={kind} size={24}/>}/>

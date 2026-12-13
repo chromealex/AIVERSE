@@ -599,3 +599,16 @@ window coordinates, resets between presses, restores an omitted WebKit button ma
 press and clears capture on release, blur or cancellation. InputFlow supplies selection, movement
 and the configured Cancel action. Dock placement consumes these events and owns only layout geometry.
 The browser preview uses the standard draggable widget and the same placement rules.
+
+### Studio dividers and reference transfers
+
+Desktop dividers and project reference sources use `PanelInput.captureWidget` with dedicated owners.
+The optional `latestPosition` transport coalesces queued consecutive moves with identical button state.
+It preserves the press, key boundaries and the final held position before release. Never enable it for
+drawing or travel-dependent tools that need every sample. Studio previews split ratios on the affected
+DOM container and commits once. A browser without a host uses only the range widget's coordinate updates.
+
+Reference drags use the host's resolved select, drag, dragEnd and cancellation events. Hit-test in
+window coordinates on release. Route a model dropped on the scene to `studio.viewportInput` with
+`kind=placeAsset`, project identity, content path, viewport-relative point and size. The host checks
+visibility, coordinates and project before using the same placement method as a native drop.

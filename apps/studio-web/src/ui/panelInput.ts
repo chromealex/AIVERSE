@@ -24,6 +24,8 @@ export type PanelInputOptions = {
   onError?:(error:unknown)=>void;
   onPending?:(pending:boolean)=>void;
   onCancel?:()=>void;
+  /** A slider/divider needs only the latest position between host replies. */
+  latestPosition?:boolean;
   gestureOnly?:boolean; // optional pointer-only drawing surface; omit idle hover/wheel samples
 };
 const MAX_BATCH=64;
@@ -43,8 +45,10 @@ export class PanelInput {
   constructor(invoke:PanelInputInvoke,options:PanelInputOptions){this.invoke=invoke;this.options=options;}
   /** Capture one widget gesture in window coordinates without taking over
    * the widget's normal keyboard, wheel or context menu behavior while idle. */
-  captureWidget(element:HTMLElement,press:PointerEvent){
-    this.cancel();
+  captureWidget(element:HTMLElement,press:PointerEvent,previewRange?:(e:PointerEvent)=>void){
+    // A standalone HTML range widget has no native host or action bindings.
+    if(previewRange)this.resetLocal();
+    else this.cancel();
     const id=press.pointerId;
     const controller=new AbortController();
     const options={capture:true,signal:controller.signal};
@@ -63,8 +67,8 @@ export class PanelInput {
       else if(e.type==='pointerup'){
         // A coalesced final motion may arrive only on release. InputFlow needs
         // the final held position before it resolves select versus dragEnd.
-        if(x!==e.clientX||y!==e.clientY)
-          this.push({cancel:false,buttons:this.buttons,x:e.clientX,y:e.clientY,keys:[...this.held]});
+        if(!previewRange&&(x!==e.clientX||y!==e.clientY))
+          this.push({cancel:false,buttons:this.buttons,x:e.clientX,y:e.clientY,keys:[...this.held]},true);
         this.buttons=0;
       }else this.buttons=(e.buttons&7)||this.buttons;
       x=e.clientX;y=e.clientY;
@@ -73,7 +77,8 @@ export class PanelInput {
         this.releaseCapture=null;
         release();
       }
-      this.push({cancel:false,buttons:this.buttons,x:e.clientX,y:e.clientY,keys:[...this.held]});
+      if(previewRange)previewRange(e);
+      else this.push({cancel:false,buttons:this.buttons,x,y,keys:[...this.held]},e.type==='pointermove');
     };
     const key=(e:KeyboardEvent)=>{
       if(e.repeat)return;
@@ -81,13 +86,16 @@ export class PanelInput {
       if(this.held.size>32){this.cancel();return}
       this.push({cancel:false,buttons:this.buttons,keys:[...this.held]});
     };
-    const lost=(e:PointerEvent)=>{if(e.pointerId===this.pointerId)this.cancel()};
+    const cancel=()=>previewRange?this.resetLocal():this.cancel();
+    const lost=(e:PointerEvent)=>{if(e.pointerId===this.pointerId)cancel()};
     window.addEventListener('pointermove',pointer,options);
     window.addEventListener('pointerup',pointer,options);
     window.addEventListener('pointercancel',lost,options);
-    window.addEventListener('blur',()=>this.cancel(),options);
-    window.addEventListener('keydown',key,options);
-    window.addEventListener('keyup',key,options);
+    window.addEventListener('blur',cancel,options);
+    if(!previewRange){
+      window.addEventListener('keydown',key,options);
+      window.addEventListener('keyup',key,options);
+    }
     element.addEventListener('lostpointercapture',lost,options);
     try{element.setPointerCapture(id)}catch{/* Window events still cover the page. */}
     pointer(press);
@@ -172,17 +180,27 @@ export class PanelInput {
     this.drain();
   }
   private resetLocal(){
-    ++this.generation;
+    ++this.generation;this.pendingMotion=undefined;
     this.held.clear();this.buttons=0;this.pointerId=null;this.last=0;
     // Clear ownership first: releasePointerCapture may deliver lostpointercapture.
     const release=this.releaseCapture;this.releaseCapture=null;
     try{release?.();}catch{/* pointer already released or element detached */}
     this.options.onCancel?.();
   }
-  private push(sample:PanelInputSample){
+  get capturing(){return this.pointerId!==null}
+  private pendingMotion?:PanelInputSample;
+  private push(sample:PanelInputSample,motion=false){
     const now=performance.now();
     sample.seconds=this.last?Math.min(1,Math.max(0,(now-this.last)/1000)):0;
     this.last=now;
+    // Never coalesce across a button, key or reset boundary. Keep the press
+    // and final held sample even when the host is several frames behind.
+    const previous=this.pendingMotion;
+    this.pendingMotion=motion&&this.options.latestPosition?sample:undefined;
+    if(previous&&this.pendingMotion&&this.queue.at(-1)===previous&&previous.buttons===sample.buttons){
+      sample.seconds=Math.min(1,(previous.seconds??0)+sample.seconds);
+      this.queue.pop();
+    }
     if(this.queue.length>=MAX_BATCH){this.cancel();return;}
     if(this.needsReset){this.queue.push({cancel:true});this.needsReset=false;}
     this.queue.push(sample);

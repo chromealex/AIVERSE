@@ -11,6 +11,19 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("TransformTool::Rotate", scene)
         self.assertIn("TransformTool::Scale", scene)
         self.assertEqual(scene.count("proxies_=studioDocumentProxies(doc"), 1, "single cached document-proxy rebuild path")
+    def test_loaded_models_keep_local_axes_for_drawing_picking_and_drag(self):
+        scene=read("apps/studio-native/StudioScene.cpp")
+        loop=scene[scene.index("for(auto& cached:proxyDraws_)"):]
+        skip=loop.index("if(cached.water || cached.hasModel)continue;")
+        self.assertIn("frame=cached.frame",loop[:skip])
+        self.assertIn("selectedAxesValid_=true",loop[:skip])
+        for method in ("transformGizmoHit", "beginTransformDrag", "drawTransformGizmo"):
+            body=scene.split("StudioScene::"+method+"(",1)[1].split("\n}",1)[0]
+            self.assertIn("handleAxes(axes)",body)
+        self.assertIn("drag_.moveOffset=drag_.dir*delta",scene)
+        bar=read("apps/studio-web/src/components/SceneToolbar.tsx")
+        self.assertIn("state.local||state.tool==='scale'",bar)
+
     def test_host_keys_and_commit(self):
         shell = read("apps/studio-native/mac/Main.mm")
         host = read("apps/studio-native/StudioHost.cpp")
@@ -193,7 +206,7 @@ class SceneToolsContract(unittest.TestCase):
 class WebRobustnessContract(unittest.TestCase):
     def test_property_field_hooks_before_early_returns(self):
         src = read("apps/studio-web/src/components/PropertyField.tsx")
-        self.assertLess(src.index("const scrub = useRef"), src.index("if (property.type === 'asset')"),
+        self.assertLess(src.index("const scrub = useRef"), src.index("if (property.type === 'asset' || property.reference)"),
                         "hooks after an early return crash React when a row changes type")
     def test_panels_have_error_boundary(self):
         self.assertIn("<PanelErrorBoundary", read("apps/studio-web/src/App.tsx"))

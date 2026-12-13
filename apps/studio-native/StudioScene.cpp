@@ -5003,16 +5003,16 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             selectedPivotValid_=true;selectedIsLight_=entity.light;
             selectedAxesValid_=false;
         }
-        if(cached.water || cached.hasModel)continue;
-        // Authored entities use their full Transform (3D rotation, per-axis scale).
-        mat4 world=cached.world;
-        const mat4& frame=cached.frame;
-        if(entity.id==selectedId && !entity.light) {
+        // The proxy and loaded mesh share the document frame. Resolve the
+        // handles before skipping proxies that already have a rendered model.
+        if(entity.id==selectedId && !entity.light && !cached.water) {
+            const mat4& frame=cached.frame;
             for(int a=0;a<3;++a){const float3 axis=frame.transformDir({a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f});
                 const float l=std::sqrt(dot(axis,axis));selectedAxes_[a]=l>1e-6f?axis*(1.0f/l):float3{a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f};}
             selectedAxesValid_=true;
         }
-        world=preview*world;
+        if(cached.water || cached.hasModel)continue;
+        mat4 world=preview*cached.world;
         if(entity.id==selectedId && !entity.light) captureSelectedBox(world,{-.5f,-.5f,-.5f},{.5f,.5f,.5f});
         // Mesh Renderer with a built-in primitive: sphere, or an assigned material,
         // draws a PBR primitive Model; plain default cubes keep the cheap proxy path.

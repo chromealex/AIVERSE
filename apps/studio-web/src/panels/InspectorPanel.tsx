@@ -41,6 +41,7 @@ function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChang
   onMenu: (x: number, y: number) => void; onCreateMaterial: (name: string) => void;
 }) {
   const Icon = ICONS[component.id] ?? Puzzle;
+  const allSlots=component.properties.find(p=>p.reference==='material'&&p.key==='material:*'&&!p.mixed)?.value;
   const menuButton = useRef<HTMLButtonElement | null>(null);
   return <section className={'insp-comp' + (collapsed ? ' is-collapsed' : '')} aria-label={component.title}
     onContextMenu={event => { if ((event.target as HTMLElement).closest('.insp-comp__headrow')) { event.preventDefault(); onMenu(event.clientX, event.clientY); } }}>
@@ -72,10 +73,14 @@ function ComponentCard({ component, entityId, busy, collapsed, onToggle, onChang
           row={row} disabled={busy} onChange={onChange}/>;
         const property=row.field;
         const missing = missingOption(property);
-        const shown = missing ? { ...property, options: [...(property.options ?? []), { label: String(property.value) + ' (missing)', value: String(property.value) }] } : property;
+        const shown = property.reference==='material'&&!property.value&&allSlots
+          ? {...property,fallbackLabel:String(allSlots)+' (all slots)'}
+          : missing&&!property.reference
+            ? {...property,options:[...(property.options??[]),{label:String(property.value)+' (missing)',value:String(property.value)}]}
+            : property;
         return <div key={entityId + component.id + property.key} className={missing ? 'insp-field is-missing' : 'insp-field'}>
           <PropertyField property={shown} disabled={busy || property.editable === false} onChange={value => onChange(property.key, value)}/>
-          {missing && component.id === 'MeshRenderer' && <div className="insp-missing" role="alert">Material missing from this project ·
+          {missing && !property.mixed && property.editable!==false && component.id === 'MeshRenderer' && <div className="insp-missing" role="alert">Material missing from this project ·
             <button type="button" disabled={busy} onClick={() => onCreateMaterial(String(property.value))}>Create “{String(property.value)}”</button>·
             <button type="button" disabled={busy} onClick={() => onChange(property.key, '')}>Use default</button></div>}
         </div>;

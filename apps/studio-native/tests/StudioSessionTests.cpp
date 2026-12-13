@@ -1400,6 +1400,29 @@ void authoredEntityWorkflow() {
        AIVERSE_TEST_CHECK(call("studio.componentRemove",R"({"entityId":"entity:@second","componentId":"Transform"})").has("error"));
        AIVERSE_TEST_CHECK(!call("studio.componentRemove",R"({"entityId":"entity:@second","componentId":"MeshRenderer"})").has("error"));
        AIVERSE_TEST_CHECK(!entity().extra["components"].has("StaticModel"));
+       // A type-owned model can receive a local material without replacing the mesh.
+       auto& rules=session.workspace().project.rulesJson;
+       const auto originalRules=rules;
+       rules.member("types").member("tree").set("view",Json::parse(R"({"model":"models/sculpt.glb","materials":{"*":"stone","trim":"stone"}})"));
+       const auto inherited=call("studio.inspect",R"({"entityId":"entity:@second"})");
+       bool editableMesh=false,editableMaterial=false;
+       for(const auto& c:inherited["result"]["components"].items())if(c.getStr("id")=="MeshRenderer")
+           for(const auto& f:c["properties"].items())if(f.getBool("editable",true)&&f.getBool("inherited")){
+               editableMesh|=f.getStr("reference")=="mesh" && f.getStr("value")=="models/sculpt.glb";
+               editableMaterial|=f.getStr("reference")=="material" && f.getStr("value")=="stone";
+           }
+       AIVERSE_TEST_CHECK(editableMesh && editableMaterial);
+       AIVERSE_TEST_CHECK(call("studio.setProperty",R"({"entityId":"entity:@second","componentId":"MeshRenderer","key":"material:*","value":"missing"})").has("error"));
+       AIVERSE_TEST_CHECK(!entity().extra["components"].has("StaticModel"));
+       AIVERSE_TEST_CHECK(!call("studio.setProperty",R"({"entityId":"entity:@second","componentId":"MeshRenderer","key":"material:*","value":"cliff"})").has("error"));
+       const auto local=entity().extra["components"]["StaticModel"];
+       AIVERSE_TEST_CHECK(!local.has("asset") && local["materials"].getStr("*")=="cliff" && local["materials"].getStr("trim")=="stone");
+       AIVERSE_TEST_CHECK(rules["types"]["tree"]["view"]["materials"].getStr("*")=="stone");
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && !entity().extra["components"].has("StaticModel"));
+       AIVERSE_TEST_CHECK(!call("studio.setProperty",R"({"entityId":"entity:@second","componentId":"MeshRenderer","key":"asset","value":"builtin:cube"})").has("error"));
+       AIVERSE_TEST_CHECK(entity().extra["components"]["StaticModel"].getStr("asset")=="builtin:cube");
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && !entity().extra["components"].has("StaticModel"));
+       rules=originalRules;
        AIVERSE_TEST_CHECK(!call("studio.componentAdd",R"({"entityId":"entity:@second","componentId":"MeshRenderer"})").has("error"));
        AIVERSE_TEST_CHECK(entity().extra["components"]["StaticModel"].isObject());
        AIVERSE_TEST_CHECK(call("studio.componentAdd",R"({"entityId":"entity:@second","componentId":"MeshRenderer"})").has("error"));

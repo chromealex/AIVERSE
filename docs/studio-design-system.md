@@ -115,3 +115,20 @@ When adding a new reusable primitive, add it to `src/ui/StudioUI.tsx`, style it 
 The new library is source-level and does not require a new npm dependency. The full React + Vite build and native WKWebView visual tests must run on Mac before declaring a design system migration complete. Legacy windows can continue using their CSS as the next agent migrates them incrementally.
 
 Use `StudioDialog` for blocking overlays such as the welcome tour and project hub. Supply an accessible label, a layout class, a dismissal callback and the dialog contents. It opens a modal HTML dialog, restores focus on close, accepts Escape and keeps editor keyboard shortcuts out of the dialog.
+
+## Resizing and references
+
+- Drag a splitter anywhere along its visible edge. The divider tracks the initial grab point,
+  including when crossing the scene. The preview updates at most once per display frame.
+  Releasing persists the last position. Capture or focus loss discards the preview.
+- In the standard Inspector, a reference row keeps the type icon, short name, browse arrow and reset in
+  a single control. The tooltip carries the full value. Paste a project reference, enter a valid
+  path and press Enter, browse with the arrow or drag an asset onto the field.
+- Mesh references accept catalog models in GLB, glTF and OBJ format or the built-in cube and sphere.
+  The reset button chooses the cube. Material slots accept library names and indexed material files.
+  Reset removes that slot's override. A procedural shape needs a mesh before a material can be assigned.
+  Changing a type-owned renderer creates an undoable instance override. Removing it restores the type view.
+- A Hierarchy row supplies its matching renderer reference or a stable ID for an entity field.
+  Ambiguous material slots and incompatible resources leave the existing value unchanged.
+- Rotate a model around Y and switch between Global and Local in Move or Rotate. Global keeps fixed
+  world axes. Local follows the object. Unrotated axes coincide. Scaling always follows the object axes.

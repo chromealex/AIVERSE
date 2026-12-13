@@ -1,3 +1,4 @@
+import {useSplitter} from '../ui/useSplitter';
 import { useEffect, useRef, useState } from 'react';
 import {useAssetShelf} from './AssetShelf';
 import {useLocale,tr} from '../locale';
@@ -176,24 +177,20 @@ function DockSplitNode({node,...shared}:BranchProperties & {node:DockSplit}){
   const {setTree}=shared;
   const horizontal=node.axis==='horizontal';
   const adjust=(ratio:number)=>setTree(t=>resizeDockSplit(t,node.id,ratio));
-  const resize=(event: ReactPointerEvent<HTMLDivElement>)=>{
-    event.preventDefault();
-    const element=event.currentTarget.parentElement;
-    if(!element)return;
-    const rect=element.getBoundingClientRect();
-    const move=(e: PointerEvent)=>{
-      const value=horizontal ? (e.clientX-rect.left)/rect.width : (e.clientY-rect.top)/rect.height;
-      adjust(value);
+  const resize=useSplitter(node.id,horizontal?'x':'y',handle=>{
+    const container=handle.parentElement!;
+    const span=horizontal?container.clientWidth-handle.offsetWidth:container.clientHeight-handle.offsetHeight;
+    if(span<=0)return null;
+    const ratio=(delta:number)=>Math.max(.12,Math.min(.88,node.ratio+delta/span));
+    container.style.setProperty('--split-ratio',String(node.ratio));
+    return {
+      preview:delta=>container.style.setProperty('--split-ratio',String(ratio(delta))),
+      finish:delta=>{
+        container.style.removeProperty('--split-ratio');
+        if(delta!==null&&ratio(delta)!==node.ratio)adjust(ratio(delta));
+      }
     };
-    const stop=()=>{
-      window.removeEventListener('pointermove',move);
-      window.removeEventListener('pointerup',stop);
-      window.removeEventListener('pointercancel',stop);
-    };
-    window.addEventListener('pointermove',move);
-    window.addEventListener('pointerup',stop);
-    window.addEventListener('pointercancel',stop);
-  };
+  });
   const resizeKey=(event: ReactKeyboardEvent<HTMLDivElement>)=>{
     const positive=horizontal?'ArrowRight':'ArrowDown';
     const negative=horizontal?'ArrowLeft':'ArrowUp';

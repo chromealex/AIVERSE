@@ -84,3 +84,44 @@ test('multi-folder results include descendants once, respect segments, scope sea
   assert.equal(list(['','c']).length,5);
   assert.deepEqual(list([]),[]);
 });
+
+import {compatibleMesh,projectFile,materialId,rendererReference} from '../src/referenceLogic.ts';
+test('property references resolve project paths or GUIDs and reject ambiguous short names',()=>{
+  const files=[{path:'a/rock.glb',guid:'first'},{path:'b/rock.glb',guid:'second'},{path:'b/arch.gltf'}];
+  assert.equal(projectFile(files,'content/a/rock.glb'),files[0]);
+  assert.equal(projectFile(files,'aiverse-asset:b/rock.glb'),files[1]);
+  assert.equal(projectFile(files,'second'),files[1]);
+  assert.equal(projectFile(files,'arch.gltf'),files[2]);
+  assert.equal(projectFile(files,'rock.glb'),undefined);
+  assert.equal(projectFile(files,'../a/rock.glb'),undefined);
+  assert.equal(compatibleMesh(files[0]),true);
+  assert.equal(compatibleMesh({path:'test.fbx'}),false);
+  assert.equal(compatibleMesh({path:'test.png'}),false);
+});
+test('material field uses the indexed identity even for a renamed file',()=>{
+  const data={library:{stone:{},sand:{}},files:{stone:'content/surfaces/stone~1.material.json'}};
+  assert.equal(materialId(data,'surfaces/stone~1.material.json',true),'stone');
+  assert.equal(materialId(data,'stone'),'stone');
+  assert.equal(materialId(data,'sand',true),undefined);
+  assert.equal(materialId(data,'surfaces/stone.material.json',true),undefined);
+  assert.equal(materialId(data,'constructor'),undefined);
+});
+test('a hierarchy drop copies a compatible slot without guessing between materials',()=>{
+  const properties=[{key:'asset',reference:'mesh',value:'content/a.glb'},
+    {key:'material:a',reference:'material',value:'sand'},{key:'material:b',reference:'material',value:'stone'}];
+  const components=[{id:'MeshRenderer',properties}];
+  assert.equal(rendererReference(components,'asset'),'content/a.glb');
+  assert.equal(rendererReference(components,'material:b'),'stone');
+  assert.equal(rendererReference(components,'material:*'),undefined);
+  properties.pop();
+  assert.equal(rendererReference(components,'material:*'),'sand');
+  assert.equal(rendererReference([],'asset'),undefined);
+});
+
+test('an empty named slot uses the common material, explicit assignments take precedence',()=>{
+  const slot={key:'material:stone',reference:'material',value:''};
+  const source=[{id:'MeshRenderer',properties:[slot,{key:'material:*',reference:'material',value:'copper'}]}];
+  assert.equal(rendererReference(source,slot.key),'copper');
+  slot.value='basalt';
+  assert.equal(rendererReference(source,slot.key),'basalt');
+});

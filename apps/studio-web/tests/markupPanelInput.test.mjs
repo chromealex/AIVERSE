@@ -155,3 +155,40 @@ test('widget capture forwards window coordinates once and cancels pending gestur
     assert.equal(requests.length,n);
   }finally{globalThis.window=saved}
 });
+
+test('a fast divider keeps capture under backpressure and commits the release coordinates',async()=>{
+  const saved=globalThis.window;
+  globalThis.window=new EventTarget();
+  try{
+    const panel=new TestPanel(),requests=[];
+    const input=createPanelInput((_method,args)=>new Promise(resolve=>requests.push({args,resolve})),{
+      panel:'workspace',viewport:'divider-root',latestPosition:true,onEvents:()=>{}
+    });
+    const mouse=(type,x,y)=>Object.assign(new Event(type),{clientX:x,clientY:y,pointerId:6,buttons:type==='pointerup'?0:1});
+    input.captureWidget(panel,mouse('pointerdown',275,450));
+    for(let i=0;i<500;i++)window.dispatchEvent(mouse('pointermove',300+i,420-i/2));
+    assert.equal(panel.captured,6);
+    window.dispatchEvent(mouse('pointerup',890,105));
+    assert.deepEqual(panel.released,[6]);
+    requests[0].resolve({events:[]});await tick();
+    assert.deepEqual(requests[1].args.samples.map(s=>[s.buttons,s.x,s.y]),[[1,275,450],[1,890,105],[0,890,105]]);
+    requests[1].resolve({events:[]});await tick();
+    assert.equal(requests.length,2);
+  }finally{globalThis.window=saved}
+});
+test('browser range release ends tracking and other pointers cannot steal it',()=>{
+  const saved=globalThis.window;
+  globalThis.window=new EventTarget();
+  try{
+    const panel=new TestPanel(),positions=[];
+    const input=createPanelInput(()=>assert.fail(),{panel:'workspace',viewport:'divider-root',onEvents:()=>{}});
+    const mouse=(type,id,y)=>Object.assign(new Event(type),{clientX:240,clientY:y,pointerId:id,buttons:1});
+    input.captureWidget(panel,mouse('pointerdown',4,600),e=>positions.push(e.clientY));
+    window.dispatchEvent(mouse('pointerup',5,570));
+    window.dispatchEvent(mouse('pointermove',4,470));
+    window.dispatchEvent(mouse('pointerup',4,183));
+    window.dispatchEvent(mouse('pointermove',4,810));
+    assert.deepEqual(positions,[600,470,183]);
+    assert.deepEqual(panel.released,[4]);
+  }finally{globalThis.window=saved}
+});

@@ -4977,7 +4977,7 @@ Json StudioHost::viewportInput(const Json& input) {
     // Pointer/keyboard navigation comes from HTML only in composite mode (the native view handles it
     // otherwise); toolbar commands work in both.
     const bool toolbarCommand = kind == "focus" || kind == "reset" || kind == "view" || kind == "projection" || kind == "tool" ||
-                                kind == "hover" || kind == "frameAll" || kind == "camera";
+                                kind == "hover" || kind == "frameAll" || kind == "camera" || kind == "placeAsset";
     if (!preview_ || (!htmlComposite_ && !toolbarCommand) ||
         (kind != "tool" && (!placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene))))
         throw std::runtime_error("Viewport input unavailable");
@@ -5209,11 +5209,22 @@ Json StudioHost::viewportInput(const Json& input) {
         zoom(wheel);
         return ok();
     }
-    if (kind == "pick") {
+    if (kind == "pick" || kind == "placeAsset") {
         const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
         if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
             !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000 || x < 0 || y < 0 || x > w || y > h)
             throw std::runtime_error("Invalid pick coordinates");
+        if (kind=="placeAsset") {
+            // A resolved in-window Assets drag uses the same scene placement
+            // and document validation as a native file drop on the GPU view.
+            const auto path=input.getStr("asset");
+            if(projectLoading_ || !session_ || session_->workspace().project.dir.empty() ||
+               input.getStr("projectPath")!=session_->workspace().project.dir ||
+               path.empty() || path.size()>1024 || path.rfind("content/",0)!=0)
+                throw std::runtime_error("Invalid project asset drop");
+            result.set("ok",Json::fromBool(placeAsset(path,x,y,w,h)));
+            return result;
+        }
         if (input.has("roadToken")) {
             if (pickingRoad_ && input.getStr("roadToken")==scenePickerToken_)
                 roadPick(x,y,w,h,input.getBool("chain"));

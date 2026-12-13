@@ -1,3 +1,4 @@
+import {useReferenceDrag} from '../ui/useReferenceDrag';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {useLocale, tr} from '../locale';
 import { shortcutKey } from '../keyboard';
@@ -150,6 +151,7 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
   const visible = useMemo(() => display.flatMap(row => 'node' in row && !row.node.preview ? [row] : []), [display]);
   const occurrenceKeys = useMemo(() => visible.map(r => r.occurrence ?? r.node.id), [visible]);
   const idsByOccurrence = useMemo(() => new Map(visible.map(r => [r.occurrence ?? r.node.id, r.node.id])), [visible]);
+  const dragReference=useReferenceDrag('hierarchy',project);
   const canReorder = grouping === 'scene' && !search && !busy;
   // Selection targets for row actions: the whole selection when the row is part of it.
   const toggleCollapsed=(key:string)=>setCollapsed(current=>{
@@ -400,7 +402,8 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
         const Icon = kindIcon(node);
         const selected = selectedSet.has(node.id);
         const hidden = node.visible === false;
-        const dragging = editable(node.id) && canReorder;
+        const dragging=editable(node.id)&&!busy;
+        const captured=connected&&dragging&&rename?.id!==node.id;
         const occurrence=row.occurrence ?? node.id;
         if(node.preview)return <HierarchyPreviewRow key={occurrence} occurrence={occurrence} onSelect={()=>void selectPreview(node.id)} selected={snapshot?.selectedPreviewIds?.includes(node.id)} node={node} depth={depth}
           childCount={row.children} collapsed={collapsed.has(node.id)} toggle={()=>toggleCollapsed(node.id)}/>;
@@ -409,12 +412,28 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
             (node.id === hoverId ? ' is-hover' : '') + (hidden ? ' is-hidden' : '') +
             (drop?.id === node.id ? ' is-drop-' + drop.placement : '')}
           style={{ paddingInlineStart: 6 + depth * 12 }}
-          draggable={dragging}
-          onDragStart={event => { event.dataTransfer.setData(DRAG_MIME, node.id); event.dataTransfer.effectAllowed = 'move'; }}
+          draggable={dragging&&!captured}
+          onPointerDown={captured?event=>{
+            if((event.target as Element).closest('button,input'))return;
+            dragReference(event,{
+              source:DRAG_MIME,value:node.id,select:()=>click(event,node.id,occurrence),
+              clear:()=>setDrop(null),
+              over:(element,_x,y,end)=>{
+                const row=element?.closest<HTMLElement>('.hier__row[data-id]');
+                const targetId=row?.dataset.id;
+                if(!canReorder||!row||!targetId||targetId===node.id||!editable(targetId)){setDrop(null);return}
+                const r=row.getBoundingClientRect();
+                const placement=y<r.top+r.height/2?'before':'after';
+                if(end)void mutate(()=>invoke('studio.entityMove',{entityId:node.id,targetId,placement}));
+                else setDrop(current=>current?.id===targetId&&current.placement===placement?current:{id:targetId,placement});
+              }
+            });
+          }:undefined}
+          onDragStart={event => { event.dataTransfer.setData(DRAG_MIME, node.id); event.dataTransfer.effectAllowed = 'copyMove'; }}
           onDragEnd={() => setDrop(null)}
           onDragOver={event => dragOver(event, node.id)}
           onDrop={event => onDrop(event, node.id)}
-          onClick={event => click(event, node.id, occurrence)}
+          onClick={event => {if(!captured||!event.detail)click(event, node.id, occurrence)}}
           onMouseEnter={() => hover(node.id)}
           onDoubleClick={() => void focus(node.id)}
           onContextMenu={event => { if (!selectedSet.has(node.id)) void select(node.id); void lua.open(event, 'hierarchy', node.name, () => currentItems.current(node.id), 'Entity actions'); }}>

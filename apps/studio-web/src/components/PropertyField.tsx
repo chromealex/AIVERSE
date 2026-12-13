@@ -72,12 +72,13 @@ export default function PropertyField({ property, disabled, onChange, variant = 
     onClick: (event: React.MouseEvent) => { event.preventDefault(); },
     title: 'Drag to change · Shift fine · Alt snap',
   } : {};
-  if (property.type === 'asset') {
+  if (property.type === 'asset' || property.reference) {
     return <div data-property-key={property.key} className="property-row">
-      <span>{property.label}</span>
-      <AssetReferencePicker label={property.label} value={String(property.value)}
+      <span title={property.label}>{property.label==='Material (all slots)'?'Material':property.label}</span>
+      <AssetReferencePicker reference={property.reference} inherited={property.inherited} mixed={property.mixed}
+        slot={property.key} fallbackLabel={property.fallbackLabel} label={property.label} value={String(property.value)}
         kinds={property.assetKinds} disabled={locked}
-        onChange={value => { if (value !== property.value) onChange(value); }}/>
+        onChange={value => { if (property.mixed || value !== property.value) onChange(value); }}/>
       {property.description && <small className="property-description">{property.description}</small>}
     </div>;
   }
