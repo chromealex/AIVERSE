@@ -57,17 +57,19 @@
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Browser smoke passed. Verify dismissal on native selection and project acceptance using the portable macOS build.",
+      "status": "pass",
+      "note": "Native macOS project verified. The temporary shelf closes after Metal selection, the pin survives restart, and Ctrl, Shift and Command combine folders without duplicates.",
       "evidence": [
-        "apps/studio-web/src/components/NestedDockWorkspace.tsx"
+        "apps/studio-web/src/components/NestedDockWorkspace.tsx",
+        "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Test catalog selection reached the settings portal. Chromium checks covered grouping, numeric input, dragging, focus and narrow dock widths. Checked demo Transform, entity enablement and edit history. Live metadata and locks remain pending.",
+      "status": "pass",
+      "note": "Native transform rows, component notes, read-only mesh, grouping, texture details, lock and reselection verified on the Triplanar stone copy. Browser preview covers demo entity enablement and edit history.",
       "evidence": [
-        "apps/studio-web/src/components/AssetsPanel.tsx"
+        "apps/studio-web/src/components/AssetsPanel.tsx",
+        "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "persistence": {
@@ -87,12 +89,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Port lookup indexed per node. Large project timings and native drawing pending.",
+      "note": "Port lookup indexed per node. Native drawing checked on a small scene. Large-project timing remains pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "macOS input target passed. Full desktop hosts are unverified.",
+      "note": "Portable Release verified on macOS with WKWebView and Metal. Windows and Linux remain unverified.",
       "evidence": []
     },
     "dependencies": {
@@ -115,12 +117,13 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Native CTest passed 8/9 before the Lua preview example assertion update. Check Ctrl-click and thumbnail containment on macOS.",
+      "status": "pass",
+      "note": "Clean commit report covers 463 web tests, 76 Studio Python checks and 9 focused CTests on macOS. Merged-tree and hosted CI checks remain separate.",
       "evidence": [
         "apps/studio-web/tests/assetTree.test.mjs",
         "apps/studio-web/tests/graphFramework.test.mjs",
-        "apps/studio-native/tests/StudioPanelInputTests.cpp"
+        "apps/studio-native/tests/StudioPanelInputTests.cpp",
+        "docs/handoff/studio-html5/graphite-workspace.md"
       ]
     },
     "handoff": {
@@ -164,5 +167,7 @@
       "studio.project"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/studio-graphite-1213.json"
+  ]
 }

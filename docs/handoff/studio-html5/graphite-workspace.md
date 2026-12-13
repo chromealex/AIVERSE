@@ -179,3 +179,33 @@ Changed files
 - `docs/studio-design-system.md`
 - `tools/studio/test_reference_pin_zoom.py`
 - `tools/studio/test_scene_tools.py`
+
+## 2026-12-13 · Folder selection and thumbnail follow-up
+
+Branch `feature/studio_graphite` at `c4c2038d37814accf87657355320b355a2606872`.
+
+* PASS native Graphite Preview on macOS, 1440 × 900. On restart the Assets pin stayed on.
+  Ctrl-click added and removed the nested Stone folder without duplicates. Selecting materials and
+  Textures returned three files. Ctrl-click in WebKit now forwards the modified context event once
+  through the native list selection owner. The first CSS containment pass prevented overlap but left
+  small previews. The final pass fits square textures to the available height above both captions.
+  With sculpt selected, all five Inspector views fit on a single row in the default right dock.
+* PASS Release Studio with the latest web bundle, 9 dist files compared and 131 app files checked.
+  The application ran with a dedicated test identity on a local copy of demos/model-triplanar.
+  PASS npm build and 463 web tests. Vite still reports a large chunk. PASS 76 Studio Python checks
+  against that bundle and 9 focused CTests including studio_session. The Lua example test checks all
+  five widgets, including the independent 3D preview, and still checks both gizmos.
+* Reproducible command and results in `docs/evidence/studio-graphite-1213.json` and
+  `docs/evidence/studio-graphite-1213.log.txt`. Structural feature check passed.
+* NOT RUN hosted CI, Windows, Linux, large project timing and merged-tree Mac quick gate.
+  Next verify those environments and record release captures before main integration.
+
+Changed files
+
+- `apps/studio-native/tests/StudioSessionTests.cpp`
+- `apps/studio-web/src/components/AssetsPanel.css`
+- `apps/studio-web/src/components/AssetsPanel.tsx`
+- `apps/studio-web/src/panels/InspectorPanel.css`
+- `docs/agent-handoffs/studio-graphite-initial.md`
+- `docs/devlog/systems.json`
+- `docs/features/studio-graphite.json`
