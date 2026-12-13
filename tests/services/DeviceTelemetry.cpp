@@ -17,21 +17,9 @@
 #include <vector>
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
-#if defined(__SANITIZE_ADDRESS__)
-#define AIVERSE_TEST_ASAN 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define AIVERSE_TEST_ASAN 1
-#endif
-#endif
-#if defined(AIVERSE_TEST_ASAN)
-// Under ASan the crash capture chains the child's SIGSEGV to ASan's own handler, which reports and exits instead of
-// letting the default action kill the child: keep ASan's handler out so the child dies from SIGSEGV as without ASan.
-// Visible and kept: the build uses -fvisibility=hidden and gcc's shared libasan looks the hook up dynamically.
-extern "C" __attribute__((used, visibility("default"))) const char* __asan_default_options() { return "handle_segv=0"; }
-#endif
 #endif
 
 using namespace aiverse;
@@ -252,6 +240,9 @@ void realCrashInChild() {
     const std::string file = (dir / telemetry::kCrashFileName).string();
     const pid_t pid = fork();
     if (pid == 0) {
+        // Sanitizers (ASan, TSan) install their own SIGSEGV handler, which the capture would chain to and which
+        // reports and exits: start from the default action, so the child dies from SIGSEGV with or without them.
+        std::signal(SIGSEGV, SIG_DFL);
         platform::installCrashCapture(file, "feedfacecafebeef");
         crashHere(reinterpret_cast<volatile int*>(std::getenv("AIVERSE_NEVER_SET_THIS")));
         _exit(0);
