@@ -189,6 +189,10 @@
     "docs/evidence/studio-collab-c6-core-linux.json",
     "docs/evidence/studio-collab-c6-link-linux.json",
     "docs/evidence/studio-collab-c6-studio-linux.json",
-    "docs/evidence/studio-collab-c6-mcp-linux.json"
+    "docs/evidence/studio-collab-c6-mcp-linux.json",
+    "docs/evidence/studio-collab-c5-studio-linux.json",
+    "docs/evidence/studio-collab-c5-core-linux.json",
+    "docs/evidence/studio-collab-c5-web-linux.json",
+    "docs/evidence/studio-collab-c5-typecheck-linux.json"
   ]
 }
