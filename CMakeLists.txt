@@ -109,6 +109,14 @@ message(STATUS "AIVERSE platform: ${AIVERSE_PLATFORM}")
 # any target so engine, third-party and client objects share the LTO format. OFF restores -O3 without LTO.
 if(EMSCRIPTEN)
     option(AIVERSE_WEB_OPTIMIZE_SIZE "Web Release: -Oz and LTO" ON)
+    # WebXR sessions (roadmap xr-ar X9b): opt-in so web games without XR keep their startup size. aiversebuild turns it
+    # on when game.json enables XR; the runtime then compiles engine/platform/web/WebXrHost.cpp and links
+    # engine/platform/web/webxr.js as --pre-js. Set before any target so every translation unit sees the same API.
+    option(AIVERSE_WEB_XR "Web: WebXR immersive-vr / immersive-ar session host" OFF)
+    if(AIVERSE_WEB_XR)
+        add_compile_definitions(AIVERSE_WEB_XR=1)
+        add_link_options("SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/web/webxr.js")
+    endif()
     option(AIVERSE_WEB_KEEP_SHADER_COMMENTS "Keep original audited Web shader source literals" OFF)
     if(AIVERSE_WEB_KEEP_SHADER_COMMENTS)
         add_compile_definitions(AIVERSE_WEB_KEEP_SHADER_COMMENTS=1)
@@ -944,14 +952,31 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp)
+add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_neural PUBLIC cxx_std_20)
 add_library(AIVERSE::neural ALIAS aiverse_neural)
+# SYNAPSE N4: NeuralPolicy ECS component + batched system, SYNDS1 dataset recorder.
+add_library(aiverse_neural_policy STATIC engine/neural/NeuralPolicy.cpp)
+target_link_libraries(aiverse_neural_policy PUBLIC aiverse_neural aiverse_engine)
+add_library(AIVERSE::neural_policy ALIAS aiverse_neural_policy)
+# SYNAPSE N5: neural locomotion provider for Motion Director.
+add_library(aiverse_neural_motion STATIC engine/neural/NeuralMotion.cpp)
+target_link_libraries(aiverse_neural_motion PUBLIC aiverse_neural aiverse_motionweave_core)
+add_library(AIVERSE::neural_motion ALIAS aiverse_neural_motion)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_tests tests/neural/neural_tests.cpp)
     target_link_libraries(aiverse_neural_tests PRIVATE aiverse_neural)
     add_test(NAME neural_tests COMMAND aiverse_neural_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # SYNAPSE CPU reference vs onnxruntime outputs
+    add_executable(aiverse_neural_policy_test tests/neural/neural_policy_test.cpp)
+    target_link_libraries(aiverse_neural_policy_test PRIVATE aiverse_neural_policy)
+    add_test(NAME neural_policy_test COMMAND aiverse_neural_policy_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # trained policy in a headless match
+    add_executable(aiverse_neural_motion_test tests/neural/neural_motion_test.cpp)
+    target_link_libraries(aiverse_neural_motion_test PRIVATE aiverse_neural_motion aiverse_zstd_dec)
+    add_test(NAME neural_motion_test COMMAND aiverse_neural_motion_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # neural locomotion at an unseen speed
+    add_executable(aiverse_neural_image_test tests/neural/neural_image_test.cpp)
+    target_link_libraries(aiverse_neural_image_test PRIVATE aiverse_neural)
+    add_test(NAME neural_image_test COMMAND aiverse_neural_image_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # x2 upscaler vs bilinear on a held-out frame
 endif()
 
 # ---------------------------------------------------------------------------
@@ -1027,9 +1052,15 @@ target_link_libraries(aiverse_game_audio PUBLIC aiverse_game aiverse_audio)
 
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies; platform codec backends join in later stages.
-add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp)
+add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
+    engine/video/VideoPlayer.cpp)
 target_include_directories(aiverse_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_video PUBLIC cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(aiverse_video PUBLIC Threads::Threads)
+# REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
+add_library(aiverse_video_runtime STATIC engine/video/VideoSystem.cpp)
+target_link_libraries(aiverse_video_runtime PUBLIC aiverse_video aiverse_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
 add_library(aiverse_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp engine/fx/FxMeshes.cpp)
@@ -1311,6 +1342,9 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_video_mocap_fingers_tests tests/animation/video_mocap_fingers.cpp)
     target_link_libraries(aiverse_video_mocap_fingers_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_video_mocap_fingers COMMAND aiverse_video_mocap_fingers_tests)
+    add_executable(aiverse_video_mocap_estimate_tests tests/animation/video_mocap_estimate.cpp)
+    target_link_libraries(aiverse_video_mocap_estimate_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec aiverse_neural aiverse_video)
+    add_test(NAME animation_video_mocap_estimate COMMAND aiverse_video_mocap_estimate_tests)
 endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_animation_montage_tests tests/animation/montage.cpp)
@@ -1936,6 +1970,9 @@ elseif(AIVERSE_PLATFORM STREQUAL "android")
     list(APPEND AIVERSE_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/gfx/gl/GfxGL.cpp)
 elseif(AIVERSE_PLATFORM STREQUAL "web")
     list(APPEND AIVERSE_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp engine/gfx/gl/GfxGL.cpp)
+    if(AIVERSE_WEB_XR)
+        list(APPEND AIVERSE_RUNTIME_SRC engine/platform/web/WebXrHost.cpp)
+    endif()
 elseif(AIVERSE_PLATFORM STREQUAL "windows")
     list(APPEND AIVERSE_RUNTIME_SRC engine/platform/windows/PlatformWin32.cpp engine/gfx/gl/GfxGL.cpp)
 else()
@@ -2582,7 +2619,7 @@ endif()
 if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and aiversemcp.
     add_library(aiverse_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/HapticsOps.cpp apps/editor/core/ShellCommand.cpp
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/HapticsOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_game aiverse_pack) # Studio history uses shared SHA-256
@@ -2604,6 +2641,13 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/SoundGenOps.cpp)       # audio_generate_* (engine/audio/gen)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_audio)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp)   # map as a COLLAB document (docs/collab.md)
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_collab)
+    if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+        add_executable(aiverse_collab_studio_tests tests/collab/collab_studio_map_tests.cpp)
+        target_link_libraries(aiverse_collab_studio_tests PRIVATE aiverse_editor_core)
+        add_test(NAME collab_studio_tests COMMAND aiverse_collab_studio_tests)
+    endif()
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/TimeTravelOps.cpp)     # timetravel_* (engine/net/lockstep/TimeTravel.h)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_net)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_models)
@@ -3256,6 +3300,8 @@ if(TARGET aiverse_editor_core)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_branding)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/UiOps.cpp)   # UI agent: game screens + ui_preview
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LocalizationOps.cpp)   # i18n_*: languages, agent translation, fonts, fit
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/VideoOps.cpp)   # video_*: REEL codecs, file info, picture at a time
+    target_link_libraries(aiverse_editor_core PRIVATE aiverse_video)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
         apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
@@ -3547,6 +3593,20 @@ if(AIVERSE_BUILD_TESTS AND NOT AIVERSE_PLATFORM STREQUAL "web")
     target_include_directories(aiverse_xr_ar_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(aiverse_xr_ar_session_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_session COMMAND aiverse_xr_ar_session_tests)
+    # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
+    add_executable(aiverse_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_webxr_protocol_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_webxr_protocol COMMAND aiverse_xr_webxr_protocol_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/fixtures/webxr_frames.json)
+    # XR stage X10b: tool helpers behind the xr_* MCP ops.
+    add_executable(aiverse_xr_tools_tests tests/xr/xr_tools_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_tools_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_tools_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_tools COMMAND aiverse_xr_tools_tests)
+    find_program(AIVERSE_XR_NODE node)
+    if(AIVERSE_XR_NODE)
+        add_test(NAME xr_webxr_pack COMMAND ${AIVERSE_XR_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/webxr_pack.mjs)
+    endif()
 endif()
 
 # The game client's core (GameClient: menus, script UI, view scripts, input, audio): AiverseGame's
@@ -4567,7 +4627,8 @@ if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
         libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
         libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
-        libraries/modeling/Curves.cpp)
+        libraries/modeling/Curves.cpp
+        libraries/modeling/TextureBake.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
     include(cmake/ModelingEmbedFonts.cmake)
     aiverse_modeling_embed_fonts(${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
@@ -4651,6 +4712,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     add_executable(aiverse_modeling_viewport_tests tests/modeling/viewport.cpp)
     target_link_libraries(aiverse_modeling_viewport_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_viewport COMMAND aiverse_modeling_viewport_tests)
+    add_executable(aiverse_modeling_texture_bake_tests tests/modeling/texture_bake.cpp)
+    target_link_libraries(aiverse_modeling_texture_bake_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    target_compile_definitions(aiverse_modeling_texture_bake_tests PRIVATE AIVERSE_MODELING_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling")
+    add_test(NAME modeling_texture_bake COMMAND aiverse_modeling_texture_bake_tests)
     add_executable(aiverse_modeling_image_text_tests tests/modeling/image_text.cpp)
     target_link_libraries(aiverse_modeling_image_text_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_image_text COMMAND aiverse_modeling_image_text_tests)
@@ -5401,6 +5466,15 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_video_core_test PRIVATE aiverse_video)
     add_test(NAME video_core COMMAND aiverse_video_core_test)
     set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    add_executable(aiverse_video_player_test tests/video/video_player_test.cpp)
+    target_link_libraries(aiverse_video_player_test PRIVATE aiverse_video_runtime)
+    add_test(NAME video_player COMMAND aiverse_video_player_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(video_player PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    if(Python3_EXECUTABLE AND TARGET aiversemcp)
+        add_test(NAME video_ops COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ops.py
+            $<TARGET_FILE:aiversemcp> $<TARGET_FILE:aiverse_video_core_test>)
+        set_tests_properties(video_ops PROPERTIES LABELS "VIDEO;MCP" TIMEOUT 180)
+    endif()
     if(Python3_EXECUTABLE)
         add_test(NAME video_ffmpeg_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ffmpeg_interop.py $<TARGET_FILE:aiverse_video_core_test>)
         set_tests_properties(video_ffmpeg_interop PROPERTIES LABELS "VIDEO" TIMEOUT 300 SKIP_RETURN_CODE 77)
@@ -7751,6 +7825,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_link_libraries(aiverse_compute_gpu_metal PRIVATE aiverse_neural)
             add_test(NAME compute_gpu_metal COMMAND aiverse_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
+            add_executable(aiverse_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            target_include_directories(aiverse_video_mocap_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+            target_compile_features(aiverse_video_mocap_gpu_metal PRIVATE cxx_std_20)
+            set_source_files_properties(tests/render/video_mocap_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+            target_link_libraries(aiverse_video_mocap_gpu_metal PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            add_test(NAME video_mocap_gpu_metal COMMAND aiverse_video_mocap_gpu_metal)
+            set_tests_properties(video_mocap_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(aiverse_bake_gpu_metal tests/bake/bake_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
             target_include_directories(aiverse_bake_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(aiverse_bake_gpu_metal PRIVATE cxx_std_20)
@@ -7782,6 +7863,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_compute_gpu_vulkan PRIVATE aiverse_neural)
         add_test(NAME compute_gpu_vulkan COMMAND aiverse_compute_gpu_vulkan)
         set_tests_properties(compute_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
+        # MIMIC video mocap GPU twins (engine/animation/capture/GpuCapture.h), tolerance against the CPU pipeline.
+        add_executable(aiverse_video_mocap_gpu_vulkan tests/render/video_mocap_gpu_vulkan.cpp)
+        target_include_directories(aiverse_video_mocap_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_features(aiverse_video_mocap_gpu_vulkan PRIVATE cxx_std_20)
+        target_link_libraries(aiverse_video_mocap_gpu_vulkan PRIVATE AIVERSE::animation_ecs aiverse_gfx_vulkan aiverse_zstd_dec)
+        add_test(NAME video_mocap_gpu_vulkan COMMAND aiverse_video_mocap_gpu_vulkan)
+        set_tests_properties(video_mocap_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # GPU lightmap baker vs the CPU path tracer (tolerance: PSNR / mean error, GPU-TWIN exempt baked output)
         add_executable(aiverse_bake_gpu_vulkan tests/bake/bake_gpu_vulkan.cpp)
         target_compile_features(aiverse_bake_gpu_vulkan PRIVATE cxx_std_20)
@@ -7841,6 +7929,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_features(aiverse_compute_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME compute_gpu_gles COMMAND aiverse_compute_gpu_gles)
         set_tests_properties(compute_gpu_gles PROPERTIES LABELS "GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+        add_executable(aiverse_video_mocap_gpu_gles tests/render/video_mocap_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        target_include_directories(aiverse_video_mocap_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_video_mocap_gpu_gles PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec EGL GLESv2)
+        target_compile_features(aiverse_video_mocap_gpu_gles PRIVATE cxx_std_20)
+        add_test(NAME video_mocap_gpu_gles COMMAND aiverse_video_mocap_gpu_gles)
+        set_tests_properties(video_mocap_gpu_gles PROPERTIES LABELS "GPU;GLES;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
         add_executable(aiverse_bake_gpu_gles tests/bake/bake_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
         target_include_directories(aiverse_bake_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(aiverse_bake_gpu_gles PRIVATE aiverse_bake aiverse_models aiverse_zstd_dec EGL GLESv2)

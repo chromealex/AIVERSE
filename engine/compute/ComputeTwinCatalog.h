@@ -102,6 +102,20 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
     X("animation.landmark_json", "animation", "engine/animation/capture/LandmarkJson.h", "", Exempt) \
     X("animation.face_json", "animation", "engine/animation/capture/FaceJson.h", "", Exempt) \
+    X("animation.capture_loess", "animation", "engine/animation/capture/TrackCleanup.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_bone_normalize", "animation", "engine/animation/capture/TrackCleanup.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_lift_scale", "animation", "engine/animation/capture/Lifting.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_pose_solve", "animation", "engine/animation/capture/PoseSolver.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_fingers", "animation", "engine/animation/capture/FingerSolver.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_face_channels", "animation", "engine/animation/capture/FaceCapture.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_face_smooth", "animation", "engine/animation/capture/FaceCapture.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_foot_lock", "animation", "engine/animation/capture/FootContacts.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
+    X("animation.capture_one_euro", "animation", "engine/animation/capture/TrackCleanup.h", "", Exempt) \
+    X("animation.capture_lift_search", "animation", "engine/animation/capture/Lifting.h", "", Exempt) \
+    X("animation.capture_contacts", "animation", "engine/animation/capture/FootContacts.h", "", Exempt) \
+    X("animation.capture_crop_tensor", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
+    X("animation.capture_heatmap_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
+    X("animation.capture_simcc_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
     X("vision.flat_line_of_sight", "vision", "engine/game/VisionLos.h", "engine/game/GpuVision.h", BitExact) \
     X("caverns.density", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("caverns.mesh", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
@@ -114,6 +128,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.mesh_smooth", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_displace", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
+    X("modeling.texture_bake_trace", "modeling", "libraries/include/aiverselib/modeling/TextureBake.h", "libraries/include/aiverselib/modeling/GpuTextureBake.h", Tolerance) \
+    X("modeling.texture_bake_wear", "modeling", "libraries/include/aiverselib/modeling/TextureBake.h", "libraries/include/aiverselib/modeling/GpuTextureBake.h", Tolerance) \
+    X("modeling.texture_bake_setup", "modeling", "libraries/modeling/TextureBake.cpp", "", Exempt) \
     X("modeling.view_raster", "modeling", "libraries/include/aiverselib/modeling/ImageMatch.h", "libraries/include/aiverselib/modeling/GpuImageMatch.h", Tolerance) \
     X("modeling.silhouette_match", "modeling", "libraries/include/aiverselib/modeling/ImageMatch.h", "libraries/include/aiverselib/modeling/GpuImageMatch.h", BitExact) \
     X("modeling.image_contour", "modeling", "libraries/modeling/ImageMatch.cpp", "", Exempt) \
@@ -163,6 +180,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.teleport", "xr", "engine/xr/XrTeleport.h", "", Exempt) \
     X("xr.world_ui", "xr", "engine/xr/XrWorldUi.h", "", Exempt) \
     X("xr.ar_session", "xr", "engine/xr/ArSession.h", "", Exempt) \
+    X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \
+    X("xr.tools", "xr", "engine/xr/XrTools.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
     X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
     X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt)
