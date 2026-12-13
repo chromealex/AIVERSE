@@ -1,4 +1,5 @@
 // SYNAPSE (engine/neural) for agents and Studio. All operations are read-only on the project:
+//   neural_model_list     .onnx models and .synds datasets in the game (project-relative paths)
 //   neural_model_info     graph inputs / outputs, operators, parameters, plan (steps, arena, cost), whether the
 //                         deterministic numeric mode accepts it, locomotion sidecar if present
 //   neural_run            one run on given (or zero) inputs, CPU reference; outputs (first 4096 values each)
@@ -83,6 +84,36 @@ void registerNeuralModelOps(Workspace& ws) {
     const char* shapeProps =
         R"J("batch":{"type":"integer","minimum":1,"description":"value for unknown dimensions, default 1"},)J"
         R"J("shapes":{"type":"object","description":"input name -> concrete shape, e.g. {\"image\":[1,3,64,64]}"})J";
+    add("neural_model_list",
+        "List the neural network models (.onnx) and training datasets (.synds) in the open game, project-relative, with "
+        "file sizes; hidden folders and build outputs are skipped. Read-only.",
+        R"({"properties":{},"additionalProperties":false})", [w](const Json&) {
+            if (w->project.dir.empty()) throw std::runtime_error("no game is open: call open_game first");
+            const fs::path root(w->project.dir);
+            Json models = Json::array(), datasets = Json::array();
+            std::error_code ec;
+            for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+                 it != fs::recursive_directory_iterator() && models.size() + datasets.size() < 500; it.increment(ec)) {
+                if (ec) break;
+                const std::string name = it->path().filename().string();
+                if (it->is_directory() && (name.empty() || name[0] == '.' || name == "build" || name == "node_modules")) {
+                    it.disable_recursion_pending();
+                    continue;
+                }
+                if (!it->is_regular_file()) continue;
+                const std::string ext = it->path().extension().string();
+                if (ext != ".onnx" && ext != ".synds") continue;
+                Json e = Json::object();
+                e.set("path", Json::string(fs::relative(it->path(), root).generic_string()));
+                e.set("bytes", Json::number(int64_t(it->file_size())));
+                (ext == ".onnx" ? models : datasets).push(std::move(e));
+            }
+            Json r = Json::object();
+            r.set("models", models);
+            r.set("datasets", datasets);
+            r.set("summary", Json::string(std::to_string(models.size()) + " model(s), " + std::to_string(datasets.size()) + " dataset(s)"));
+            return r;
+        });
     static const std::string infoSchema = std::string(R"({"properties":{"model":{"type":"string","description":"project-relative .onnx"},)") +
                                           shapeProps + R"(},"required":["model"],"additionalProperties":false})";
     add("neural_model_info",

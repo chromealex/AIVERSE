@@ -26,7 +26,7 @@ def run(project, requests):
                           input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
     replies = {r["id"]: r["result"] for r in map(json.loads, proc.stdout.splitlines()) if "id" in r}
     tools = {t["name"] for t in replies[1]["tools"]}
-    assert {"neural_model_info", "neural_run", "neural_benchmark", "neural_dataset_info"} <= tools, sorted(t for t in tools if "neural" in t)
+    assert {"neural_model_list", "neural_model_info", "neural_run", "neural_benchmark", "neural_dataset_info"} <= tools, sorted(t for t in tools if "neural" in t)
     return [replies[i] for i in range(2, len(requests))]
 
 
@@ -52,6 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for t, e, ep, rw, o, a in rows:
             f.write(struct.pack("<IIIf", t, e, ep, rw) + struct.pack("<2f", *o) + struct.pack("<2f", *a))
     replies = run(project, [
+        call("neural_model_list"),
         call("neural_model_info", model="models/seek_policy.onnx"),
         call("neural_model_info", model="models/seek_policy_q.onnx", batch=4),
         call("neural_model_info", model="models/upscale_x2.onnx", shapes={"image": [1, 3, 16, 16]}),
@@ -64,6 +65,10 @@ with tempfile.TemporaryDirectory() as tmp:
         call("neural_model_info", model="../outside.onnx"),
         call("neural_run", model="models/seek_policy.onnx", inputs={"observation": [1, 2, 3]}),
     ])
+    listing = payload(replies.pop(0))
+    assert sorted(m["path"] for m in listing["models"]) == ["models/humanoid_locomotion.onnx", "models/seek_policy.onnx",
+                                                            "models/seek_policy_q.onnx", "models/upscale_x2.onnx"], listing
+    assert [d["path"] for d in listing["datasets"]] == ["models/seek.synds"], listing
     f, q, up, loco, runq, runf, bench, ds = map(payload, replies[:8])
     assert f["supported"] and not f["deterministic"] and "MatMul" in f["operators"], f
     assert f["inputs"][0]["shape"] == ["batch", 2] and f["plan"]["steps"] > 0, f

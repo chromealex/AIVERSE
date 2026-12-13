@@ -124,7 +124,13 @@ mean joint error to the authored gait is 0.027 rad (nearest trained gait 0.18 ra
 size, CPU or GPU backend); `tools/neural/train_upscaler.py` trains an x2 residual ESPCN-like upscaler in numpy. On a
 held-out foliage frame: 28.10 dB vs bilinear 27.49 dB (+0.6 dB; +2..3 dB on training batches of renders); tiled and
 single-tile outputs identical. Not yet: a render-graph pass that keeps the frame on the GPU (needs texture <->
-buffer copies in the render owner), learned denoiser model. Next: N6 MCP / Studio / skill.
+buffer copies in the render owner), learned denoiser model.
+N6 done on the branch: MCP `neural_model_list`, `neural_model_info`, `neural_run`, `neural_benchmark`,
+`neural_dataset_info` (`apps/editor/core/NeuralModelOps.cpp`, read-only, project-relative paths; test
+`tests/neural_mcp.py`), Studio window "Neural Models" (`apps/studio-web/src/panels/NeuralModelsPanel.tsx`, Runtime
+group, on demand), skill `skills/ai/aiverse-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
+shell, neural ops from a real aiversemcp). Profiler integration (Compute Profiler rows per model) is not done.
+Next: N7 platforms.
 
 ### Accuracy against onnxruntime
 
