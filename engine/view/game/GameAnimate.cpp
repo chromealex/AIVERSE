@@ -3,6 +3,7 @@
 // and procedural envelopes, clip events, foot IK, animation LOD, corpses that outlive their
 // entity. Presentation only; reads the scene, never the simulation.
 #include "GameView.h"
+#include "engine/core/HashPrimitives.h"
 #include "engine/render/AnimationLod.h"
 #include "engine/view/View.h"
 #include "engine/view/AppearanceAuthoringService.h"
@@ -54,12 +55,7 @@ float wrap(float a) {
     return a;
 }
 float yawOf(float3 f) { return std::atan2(-f.z, f.x); }
-uint64_t mix64(uint64_t x) { // splitmix: stable per-object variety (variant, phase, clip pick)
-    x += 0x9e3779b97f4a7c15ull;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
-    return x ^ (x >> 31);
-}
+uint64_t mix64(uint64_t x) { return splitMix64(x); }   // stable per-object variety (variant, phase, clip pick)
 bool fresh(float age, float dt) { return age <= dt + 1e-4f; }
 } // namespace
 
@@ -644,7 +640,14 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
 namespace aiverse::game {
 // LivePatch entity look (Stage 40): GameView.h.
 bool GameView::setEntityLook(uint64_t entity, uint16_t entityType, const std::optional<EntityLook>& look) {
-    if (!look) { entityLooks_.erase(entity); return true; }
+    if (!look) { entityLooks_.erase(entity); entityMaterials_.erase(entity); return true; }
+    if (!look->materials.empty()) {
+        const auto names = materialLibraryNames();
+        for (const auto& [slot, name] : look->materials) {
+            (void)slot;
+            if (std::find(names.begin(), names.end(), name) == names.end()) return false;
+        }
+    }
     const int shown = look->type >= 0 ? look->type : int(entityType);
     if (!rules_ || shown < 0 || size_t(shown) >= rules_->types.size() || !typeLoaded(uint16_t(shown))) return false;
     if (size_t(shown) >= looks_.size()) return false;
@@ -652,6 +655,7 @@ bool GameView::setEntityLook(uint64_t entity, uint16_t entityType, const std::op
     for (float s : {look->scale.x, look->scale.y, look->scale.z}) if (!(s >= 0.05f && s <= 20.f)) return false;
     if (look->type >= 0 && rules_->types[size_t(shown)].structure != rules_->types[entityType].structure) return false;
     entityLooks_[entity] = *look;
+    entityMaterials_.erase(entity);   // rebuilt for the drawn choice on the next draw
     return true;
 }
 

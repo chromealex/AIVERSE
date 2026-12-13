@@ -1392,6 +1392,27 @@ TEST(window_settings_from_game_json) {
     CHECK(platform::windowSettingsProblems(Json::parse(R"({"mode": "huge", "width": -5, "minHeight": 900, "height": 720, "windows": 3})")).size() == 4);
 }
 
+// ---------------------------------------------------------------- window presence: agent / test runs without focus
+#include "engine/platform/WindowPresence.h"
+TEST(window_presence_no_focus_and_background) {
+    using platform::WindowPresence;
+    CHECK(platform::windowPresenceFrom(nullptr, nullptr) == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceFrom("", "0") == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceFrom("0", "1") == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceFrom(nullptr, "yes") == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceFrom("1", "1") == WindowPresence::Background);   // background wins
+    CHECK(platform::windowPresenceFrom("1", nullptr) == WindowPresence::Background);
+    CHECK(platform::windowTakesFocus(WindowPresence::Foreground));
+    CHECK(!platform::windowTakesFocus(WindowPresence::NoFocus) && !platform::windowTakesFocus(WindowPresence::Background));
+    CHECK(platform::windowPresenceArgument("--no-focus") == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceArgument("--background") == WindowPresence::Background);
+    CHECK(platform::windowPresenceArgument("--project") == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceArgument(nullptr) == WindowPresence::Foreground);
+    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::NoFocus)) == "AIVERSE_NO_FOCUS");
+    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::Background)) == "AIVERSE_BACKGROUND");
+    CHECK(platform::windowPresenceEnvName(WindowPresence::Foreground) == nullptr);
+}
+
 // ------------------------------------------------------------------ game wizard ("Сделать игру", docs/game-wizard.md)
 TEST(script_command_card_false_hides_the_button) {
     game::Rules rules = game::loadRules(Json::parseFile(kSkirmish + "/rules.json"));
@@ -1422,6 +1443,9 @@ TEST(game_wizard_plan_picks_a_template_by_the_idea) {
     const std::string safe = unmatched.getStr("template");
     CHECK(safe == "skirmish" || safe == "mushrooms" || safe == "ironfront" || safe == "starfall");
     CHECK(unmatched.getStr("reason") == "в идее нет слов ни одного шаблона: мастер выбрал сам");
+    CHECK(unmatched.getStr("fit") == "none" && unmatched.getStr("warning").find("каркас") != std::string::npos);   // #443
+    s.idea = "Zombie hordes attack the colony, survive the waves";
+    CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("warning").empty());
     s.idea = "  ";
     CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("reason") == "идея не задана: мастер выбрал сам");
     s.idea.clear();
@@ -1431,6 +1455,7 @@ TEST(game_wizard_plan_picks_a_template_by_the_idea) {
     s.genre = "laneclash";
     Json p = planGame(AIVERSE_SOURCE_DIR, s);
     CHECK(p.getStr("template") == "laneclash" && p.getStr("tutorialArchetype") == "autobuild");
+    CHECK(p.getStr("fit") == "chosen" && p.getStr("warning").empty());
     s.genre = "mushrooms";
     CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("tutorialArchetype") == "garrison");
     s.genre = "nope";
@@ -1836,4 +1861,15 @@ TEST(ktx2_astc6x6_and_packaging_writer) {
         CompressedImage ci;
         CHECK(parseKtx2(ktx2, ci, err) && ci.format == BlockFormat::ASTC_6x6 && ci.levels.size() == 5 && ci.srgb);
     }
+}
+
+// match_run / scenario event filters know the events after kEvFortified by their Lua names (#443: boss_*).
+TEST(editor_sim_event_names_cover_boss_events) {
+    using namespace aiverse::editor;
+    CHECK(simEventByName("boss_enraged") == int(game::kEvBossEnraged));
+    CHECK(simEventByName("telegraph_strike") == int(game::kEvTelegraphStrike));
+    CHECK(std::string(simEventName(game::kEvBossDefeated)) == "boss_defeated");
+    CHECK(simEventByName("spawned") == int(game::kEvSpawned));
+    CHECK(simEventByName("nope") < 0);
+    CHECK(simEventNames().find("boss_engaged") != std::string::npos);
 }

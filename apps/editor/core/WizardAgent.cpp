@@ -101,7 +101,7 @@ std::string findCli(const std::string& name) {
 }
 
 [[maybe_unused]] std::string clip(const std::string& s, size_t n) {
-    std::string o = s.substr(0, n);
+    std::string o = wiz::utf8Prefix(s, n); // whole UTF-8 characters: agent text is often Cyrillic
     for (char& c : o) if (c == '\n' || c == '\r') c = ' ';
     return s.size() > n ? o + "…" : o;
 }
@@ -131,6 +131,11 @@ std::string wizardAgentTask(const WizardSpec& s, const std::string& dir, const s
          "2. Составь список всего, что есть в описании, и сверь с проектом.\n"
          "3. Типы, ресурсы, фракции, техи, победа, экономика — rules_merge / rules_set / rules_delete. Прежде чем писать свой Lua "
          "для механики, вызови rules_schema без пути и проверь, есть ли готовый блок данных; если есть — настрой его вместо Lua. "
+         "Не знаешь, есть ли в движке готовая возможность, — вызови skill_intent словами из описания; если он пуст, вызови skill_list, "
+         "сам выбери по списку подходящие скиллы (или реши, что их нет) и прочитай их через skill_read. "
+         "Проверь, кем управляет блок: encounters (боссы с фазами и яростью) ведёт только юнитов игроков-монстров (\"monsters\": true) "
+         "и нейтральных крипов (владелец 255) — для босса-противника добавь такого игрока или крипа; фазы юнита, которого нанимает "
+         "сам игрок, делай в Lua. "
          "Механики, которых нет в блоках данных — Lua: script_write {register: true} + script_check (в симуляции только целые и "
          "fx(), без float).\n"
          "4. Карты — map_new / map_generate / entity_place / player_set / map_save {addToGame: true}; уровни мастера — "

@@ -1,7 +1,7 @@
 #pragma once
 // Standalone development-build adapter. The engine model is independent of
 // the game host; callers supply the existing local pause authority.
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/PausedFrame.h"
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -85,6 +85,11 @@ public:
         e2e_.on=std::getenv("AIVERSE_MARKUP_E2E")!=nullptr;
 #endif
     }
+    // Network match (docs/markup.md "Multiplayer"): the pause is asynchronous. The host asks the server, every
+    // client runs on to one stop tick, and only then does paused() turn true; MARKUP waits for it before capturing.
+    void setPauseAsync(std::function<bool()> async) {pauseAsync_=std::move(async);}
+    // Called after a LivePatch edit was accepted (a network match sends it to the other players).
+    void setPatchAccepted(std::function<void()> accepted) {patchAccepted_=std::move(accepted);}
     // Optional real renderer evidence, delivered on the UI/render owner.
     // Native opaque replay results remain explicitly limited to opaque depth.
     bool acceptPixelOwnership(markup::PixelOwnership map) {
@@ -155,9 +160,17 @@ public:
     bool frame(gfx::Device& dev, double dt) {
         pollGpuTimeline(dev);
         pollClip();
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        // Step 1 (enter + capture) has no draw yet, so e2eStep() cannot time it out: watch it here.
+        if(e2e_.on&&e2e_.step==1&&!texture_.valid()&&e2eAge()>30.) {
+            e2eFail(("no MARKUP frame within 30 s; last refusal: "+refusalOrNone()).c_str());
+        }
+#endif
         if (!gate_.blocksGameplayInput()) {
 #if defined(AIVERSE_BRIDGE_ORIGIN)
             bridge_.update({},{}); // drain terminal receipt retries after resume
+            // enter() refused or MARKUP closed again before its frame was captured: report, never hang.
+            if(e2e_.on&&e2e_.step==1)e2eFail(("MARKUP did not stay open; last refusal: "+refusalOrNone()).c_str());
             if(e2e_.on)e2eIdle();
 #endif
             if ((texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) && cleanupPending_) {
@@ -168,12 +181,15 @@ public:
                     if(liveTexture_.valid())dev.destroyTexture(liveTexture_);
                     texture_={};previewTexture_={};liveTexture_={};
                 }
-                else std::fputs("[markup] GPU retirement unavailable; retry after next activation\n",stderr);
+                else refuse("GPU retirement unavailable for the previous MARKUP textures; retry after next activation");
             }
             return false;
         }
+        if (pauseWaiting_) {pollPauseWait();if(pauseWaiting_||gate_.phase()!=markup::PauseGate::Phase::AwaitFrame)return false;}
         ContextScope scope;
         if (!authority_.controllable() || !authority_.paused()) {
+            refuse(!authority_.controllable()?"game no longer controllable (match ended, map loading or screen changed); leaving MARKUP"
+                                             :"game no longer paused by MARKUP; leaving");
             leave();
             // Fail closed rather than route a refused close into gameplay.
             if(gate_.blocksGameplayInput()) {gfx::PassDesc p;dev.beginPass(p);dev.endPass();return true;}
@@ -191,11 +207,24 @@ public:
                 }
                 if (done) {
                     shot_.reset();
-                    if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4 ||
-                        !gate_.frameReady(ready,true)) { leave(); return false; }
+                    if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4) {
+                        // A failed readback (backend refused or lost it) is retried a few frames before giving up.
+                        char why[160];
+                        std::snprintf(why,sizeof why,"frame capture failed (%ux%u, %zu bytes, serial %llu), attempt %d/%d",
+                                      ready.width,ready.height,pixels.size(),(unsigned long long)ready.serial,captureAttempts_,kCaptureAttempts);
+                        refuse(why);
+                        if(captureAttempts_<kCaptureAttempts)return false;   // wantsCapture() asks again next frame
+                        leave(); return false;
+                    }
+                    if (!gate_.frameReady(ready,true)) {
+                        char why[160];
+                        std::snprintf(why,sizeof why,"captured frame refused by the pause gate (epoch %llu vs %llu, serial %llu, phase %d)",
+                                      (unsigned long long)ready.epoch,(unsigned long long)epoch_,(unsigned long long)ready.serial,int(gate_.phase()));
+                        refuse(why); leave(); return false;
+                    }
                     // Recapture after camera mode: retire the previous frozen frame first.
                     if (texture_.valid()||previewTexture_.valid()) {
-                        if (!dev.waitForResourceIdle()) { leave(); return false; }
+                        if (!dev.waitForResourceIdle()) { refuse("GPU retirement unavailable before recapture"); leave(); return false; }
                         if (texture_.valid()) dev.destroyTexture(texture_);
                         if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
                         texture_={};previewTexture_={};previewKey_={};showPreview_=false;
@@ -206,8 +235,8 @@ public:
                     desc.width=int(ready.width);desc.height=int(ready.height);
                     desc.data=pixels.data();desc.label="MARKUP frozen frame";
                     texture_=dev.createTexture(desc);
-                    if (!texture_.valid()) { leave(); return false; }
-                    if (!ensureLayer(dev)) { leave(); return false; }
+                    if (!texture_.valid()) { refuse("frozen frame texture could not be created"); leave(); return false; }
+                    if (!ensureLayer(dev)) { refuse("MARKUP overlay (ImGui layer) failed to initialise"); leave(); return false; }
                     key_=ready;session_.beginFrame(key_);
                     if(sceneContext_ && !markup::validSceneContext(*sceneContext_,key_)) sceneContext_.reset();
                     if(uiCoverage_&&!uiCoverage_->matches(key_))uiCoverage_.reset();
@@ -215,8 +244,14 @@ public:
                     if(postExecution_&&!postExecution_->matches(key_))postExecution_.reset();
                     original_=std::move(pixels);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
+                    refuse("frame capture never completed within 5 s (backend did not deliver the readback)");
                     leave();return false;
                 }
+            } else if (std::chrono::steady_clock::now()-awaitStarted_>std::chrono::seconds(10)) {
+                // No capture could even be scheduled (game frame not reached, clip readback stuck).
+                refuse(clipShot_?"no frame capture scheduled in 10 s: clip readback still pending"
+                                :"no frame capture scheduled in 10 s: paused game frame never reached afterGameFrame");
+                clipShot_.reset();leave();return false;
             }
         }
         if (!gate_.canDraw(epoch_,authority_.paused()) || !texture_.valid()) {
@@ -231,10 +266,13 @@ public:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(clipIndex_<0){
             bridge_.update(key_,authority_.tick());
+            // "Next edit" pressed last frame: recapture before anything draws over the old frame.
+            if(std::exchange(nextEditRequested_,false)&&nextEdit())return false;
             processPatchAction();
             if(e2e_.on)e2eStep();
         }else bridge_.update({},{});
         if(refreshRequested_)return false;
+        if(!gate_.canDraw(epoch_,authority_.paused())||!key_.valid())return false;   // a new frame is being captured
 #endif
         pollRefresh(dev);
         if(clipSelect_){selectClipFrame(dev,*clipSelect_);clipSelect_.reset();}
@@ -286,7 +324,7 @@ public:
         postExecution_=authority_.takePostExecution?authority_.takePostExecution():std::nullopt;
         mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
         auto shot=std::make_shared<Shot>();shot_=shot;
-        requested_=std::chrono::steady_clock::now();
+        requested_=std::chrono::steady_clock::now();++captureAttempts_;
         const auto epoch=epoch_;
         dev.captureNextFrameTagged([shot,epoch](std::uint64_t serial,int w,int h,
                                              std::vector<std::uint8_t> rgba) {
@@ -295,6 +333,10 @@ public:
                 rgba.size()==std::size_t(w)*std::size_t(h)*4) {
                 shot->frame={epoch,serial,std::uint32_t(w),std::uint32_t(h)};
                 shot->pixels=std::move(rgba);
+            } else {
+                // What the backend actually delivered (the refusal below only sees an empty frame).
+                std::fprintf(stderr,"[markup] backend capture rejected: serial %llu, %dx%d, %zu bytes\n",
+                             (unsigned long long)serial,w,h,rgba.size());
             }
             shot->done=true;
         });
@@ -433,20 +475,79 @@ private:
         markup::FrameKey frame;
         std::vector<std::uint8_t> pixels;
     };
+    // Every refusal on the enter/capture path is printed (stderr reaches logcat on Android) and kept for E2E reports.
+    void refuse(const char* why) {
+        if(lastRefusal_!=why)std::fprintf(stderr,"[markup] %s\n",why);
+        lastRefusal_=why;
+    }
+    void armCapture() {captureAttempts_=0;awaitStarted_=std::chrono::steady_clock::now();}
+    std::string refusalOrNone() const {return lastRefusal_.empty()?std::string("none logged"):lastRefusal_;}
+    static constexpr int kCaptureAttempts=3;
+    int captureAttempts_=0;
+    std::chrono::steady_clock::time_point awaitStarted_{};
+    std::string lastRefusal_;
     void enter() {
+        lastRefusal_.clear();
         // Do not compete for the single readback slot with screenshot harnesses.
-        if (texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) {cleanupPending_=true;return;}
-        if (std::getenv("AIVERSE_SCREENSHOT") ||
-            std::getenv("AIVERSE_EXIT_AFTER_FRAMES") || !authority_.controllable ||
-            !authority_.controllable()) return;
+        if (texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) {
+            cleanupPending_=true;
+            refuse("previous MARKUP textures not retired yet; press again after the next frame");return;
+        }
+        if (std::getenv("AIVERSE_SCREENSHOT")) {refuse("disabled: AIVERSE_SCREENSHOT is set");return;}
+        if (std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) {refuse("disabled: AIVERSE_EXIT_AFTER_FRAMES is set");return;}
+        if (!authority_.controllable || !authority_.controllable()) {
+            refuse("game not controllable (loading, menu, replay, city or a network match without MARKUP pause)");return;
+        }
         ++epoch_;
         auto action=gate_.enter(epoch_,true,authority_.paused());
+        if (action==markup::PauseGate::Action::Rejected) {
+            char why[96];std::snprintf(why,sizeof why,"pause gate busy (phase %d)",int(gate_.phase()));
+            refuse(why);return;
+        }
+        armCapture();
+        std::fprintf(stderr,"[markup] entering: epoch %llu, %s\n",(unsigned long long)epoch_,
+                     action==markup::PauseGate::Action::Pause?"pausing the game":"game already paused");
         if (action==markup::PauseGate::Action::Pause) {
-            if (!authority_.setPaused(true)) {gate_.pauseRejected(epoch_);return;}
+            if (!authority_.setPaused(true)) {refuse("the game refused the pause (setPaused failed)");gate_.pauseRejected(epoch_);return;}
+            if (!authority_.paused()&&pauseAsync_&&pauseAsync_()) {
+                // Every player's match runs on to the server's stop tick; frame() finishes entering.
+                pauseWaitStarted_=std::chrono::steady_clock::now();pauseWaiting_=true;
+                authority_.clearInput();
+                return;
+            }
             if (gate_.pauseConfirmed(epoch_,authority_.paused())!=markup::PauseGate::Action::Capture) {
+                refuse("pause requested but the game did not report paused");
                 authority_.setPaused(false);gate_.runtimeReplaced();return;
             }
         }
+        armCapture();
+        finishEnter();
+    }
+    // Waiting for an asynchronous (network) pause: false while the game keeps rendering normally.
+    void pollPauseWait() {
+        if(!pauseWaiting_)return;
+        if(authority_.controllable()&&authority_.paused()) {
+            pauseWaiting_=false;
+            if(gate_.pauseConfirmed(epoch_,true)!=markup::PauseGate::Action::Capture){
+                refuse("network pause reached but the pause gate refused it");
+                authority_.setPaused(false);gate_.runtimeReplaced();return;
+            }
+            armCapture();
+            finishEnter();
+            return;
+        }
+        if(!authority_.controllable()){refuse("network pause cancelled: game no longer controllable");cancelPauseWait();}
+        else if(std::chrono::steady_clock::now()-pauseWaitStarted_>std::chrono::seconds(10)){
+            refuse("network pause cancelled: the server stop tick was not reached in 10 s");cancelPauseWait();
+        }
+    }
+    void cancelPauseWait() {
+        pauseWaiting_=false;
+        authority_.setPaused(false);
+        if(!gate_.pauseRejected(epoch_))gate_.runtimeReplaced();
+        if(authority_.restoreInput)authority_.restoreInput();
+    }
+    void finishEnter() {
         focused_=true;
         applyDrawing(drawing_.clear());
         authority_.clearInput();
@@ -459,14 +560,15 @@ private:
     }
     void leave() {
         if (!gate_.blocksGameplayInput()) return;
+        if (pauseWaiting_) {refuse("closed while waiting for the network pause");cancelPauseWait();return;}   // closed before every player reached the stop tick
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(!patchSession_.resumeAllowed()||patchAction_!=PatchAction::None) {
             status_="Resolve the LivePatch preview before resuming.";
-            return;
+            refuse(status_.c_str());return;
         }
         if(patchSessionOpen_) {
             if(patchSession_.close(patchBarrier())!=livepatch::Result::Ok) {
-                status_="LivePatch scope changed; recovery required.";return;
+                status_="LivePatch scope changed; recovery required.";refuse(status_.c_str());return;
             }
             patchSessionOpen_=false;patchUsed_=false;
         }
@@ -474,8 +576,10 @@ private:
         if((authority_.presentationFault&&authority_.presentationFault()) ||
            (authority_.resumeAllowed&&!authority_.resumeAllowed())) {
             status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
-            return;
+            refuse(status_.c_str());return;
         }
+        std::fprintf(stderr,"[markup] leaving: epoch %llu, phase %d%s%s\n",(unsigned long long)epoch_,int(gate_.phase()),
+                     lastRefusal_.empty()?"":", after: ",lastRefusal_.c_str());
         // The camera goes back to where it was before MARKUP, then the match resumes.
         if (cameraHome_) {(void)cameraHome_();cameraHome_={};}
         cameraBack_={};cameraMode_=false;cameraDrag_.reset();
@@ -506,7 +610,7 @@ private:
         if(localProposal_&&patchSession_.phase()==livepatch::Phase::Idle){
             (void)history_.outcome(localProposal_->envelope.patchId,markup::EditOutcome::Rejected);localProposal_.reset();
         }
-        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
+        editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;editsThisPause_=0;nextEditRequested_=false;
 #endif
     }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -716,6 +820,7 @@ private:
                 const bool local=localProposal(patchActionId_);
                 resolveProposal(patchActionId_,"accepted");
                 status_=local?"Edit accepted in running build (recorded in the replay at this tick).":"Patch accepted in running build.";
+                if(patchAccepted_)patchAccepted_();   // network match: the edit goes to every player (Stage 50)
             } else status_="Accept refused; preview retained.";
         } else if(action==PatchAction::Rollback) {
             if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
@@ -788,19 +893,22 @@ private:
             *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
             *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
             *text+="Ready-made textures: Kind Texture, same target and exact publication/version; LPIMG1 binary packet via tools/agent_bridge/pack_texture.py, outer payload_base64. Opaque PBR only; PNG (JPEG for color/emissive), equal square 8..1024, 8 MiB encoded and 4 Mi texels aggregate. See docs/livepatch.md.\n";
-            *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies, vertex outputs or custom shader source. See docs/livepatch.md.\n";
-            *text+="PRISMA correction: Kind PresentationSettings; target prisma:PUBLICATION from current primary-camera encoded effects. Exact JSON {publication,version,effect,values}; values is a nonempty partial map of absolute catalog numeric/RGB fields from that effect. No enable/disable, HDR mode, resource paths, history, shader graph or camera edits. Zero AO/SSR intensity not accepted in this stage. Exposure is colorGrade exposure in stops, not automatic metering. Preview requires that the edited pass encodes.\n";
+            *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies or vertex outputs. Custom code: node {\"op\":\"expression\",\"inputs\":[up to 4 node ids],\"expr\":\"...\"} with inputs a b c d, pi, time, + - * /, swizzles .x/.rgba, functions sin cos tan abs sign floor ceil fract sqrt exp exp2 log log2 normalize saturate length dot min max step pow mod atan2 mix clamp smoothstep vec4(); compiled for every backend. See docs/livepatch.md.\n";
+            *text+="PRISMA correction: Kind PresentationSettings; target prisma:PUBLICATION from current primary-camera encoded effects. Exact JSON {publication,version,effect,values}; values is a nonempty partial map of absolute catalog numeric/RGB fields from that effect. Enable/disable/add/remove go through prisma-stack, not here; no HDR mode, resource paths, history, shader graph or camera edits. Zero AO/SSR intensity not accepted in this stage. Exposure is colorGrade exposure in stops, not automatic metering. Preview requires that the edited pass encodes.\n";
+            *text+="PRISMA stack: Kind PresentationSettings, prisma-stack:PUBLICATION, exact JSON {publication,version,effects}. effects maps a catalog effect id to true (enable; add with defaults when absent), false (disable, stays in the stack), null (remove) or an object of values (add or replace, strict catalog parse). Only ids from 'PRISMA effects that can be added' may be added; the post graph, external upscaler and ray-traced reflections can only be disabled/removed. Order is the fixed physical pipeline order; for a custom order replace the frame compositor through prisma-graph. Preview verifies a rendered frame of this view with the new stack; per-effect encoded tells whether each pass actually ran.\n";
             *text+="PRISMA HDR output: Kind PresentationSettings, prisma-output:PUBLICATION, exact JSON {publication,version,values}. Partial values: toneMapping boolean (existing ACES-like operator), manualExposure boolean and manualEV [-12,12] stops only when manualAvailable=true. manualEV requires effective manual mode. Requires encoded HDR composite and exposure pass if edited.\n";
-            *text+="PRISMA post graph: Kind PresentationSettings, prisma-graph:PUBLICATION, exact JSON {publication,version,shaderGraph} or {publication,version,compositor}, at most 64 KiB. shaderGraph replaces the listed encoded postfx Shader Graph effect (domain postfx, <=64 nodes, <=4 already resident textures, color output); compositor replaces the listed fully encoded frame compositor (existing compositor schema, <=12 passes, only cameraInputs already listed). No adding/removing effects or compositor, new texture paths or camera dependencies. Candidate pipelines are built before publish; preview verifies the exact new graph or full compositor pass count encodes.\n";
+            *text+="PRISMA post graph: Kind PresentationSettings, prisma-graph:PUBLICATION, exact JSON {publication,version,shaderGraph} or {publication,version,compositor}, at most 64 KiB. shaderGraph replaces the listed encoded postfx Shader Graph effect (domain postfx, <=64 nodes, <=4 already resident textures, color output); compositor replaces the listed fully encoded frame compositor (existing compositor schema, <=12 passes, only cameraInputs already listed). No adding/removing the compositor (effects: prisma-stack), new texture paths or camera dependencies. Candidate pipelines are built before publish; preview verifies the exact new graph or full compositor pass count encodes.\n";
             *text+="PRISMA HDR format: Kind PresentationSettings, prisma-hdr:PUBLICATION, exact JSON {publication,version,mode}; mode on/off/auto. Only listed compatible fixed-resolution views, alternate color preflight and verified actual format/composite required. HDR-only exposure is omitted in SDR. Resize/quality changes or fallback do not verify; external HDR environment override, temporal/upscale/compositor and unsupported effects excluded.\n";
             *text+="SPECTRAFX correction: Kind Effect; target effect:ID from active CPU billboard list or gpu-effect:PUBLICATION from dedicated GPU/twin or shared GPU source list; JSON {publication,version,tint,size}, exact decimal-string identity, absolute RGBA multipliers [0,1] and size [0.25,4]. Whole eligible effect, render-only, not emission or simulation; shared plain GPU billboard sources supported; graph GPU/CPU-owned procedural, expanded and compatible custom-material sources are listed with sizeFixed=true (size must equal 1, exact particle count unknown). No crystals, trails, lights or meshes. Gas volumes and eligible coupled gas/particle pairs: target volume-effect:PUBLICATION from volume list; same payload, size must equal 1, one optical tint/opacity applied to both contributions of a coupled pair; no grid, particle or coupling changes. Independent volumetric particle graphs: volume-particle-effect:PUBLICATION, same payload, size=1, optical tint/opacity only. See docs/livepatch.md.\n";
             *text+="Emission: Kind Effect, emission-effect:PUBLICATION, exact JSON {publication,version,burstsPerSecond,particleLifetime,particleSpeed}. Absolute rate [0,120], lifetime [.01,60] seconds, speed [0,500]. Future births only; unchanged paused image, no graph/VM replacement or existing particle change.\n";
             *text+="Scheduler spawn: Kind Effect, spawn-effect:PUBLICATION, exact JSON {publication,version,particlesPerSecond,particlesPerMeter,particleLifetime,particleSpeed,spread}. Both rates [0,100000] particles (not bursts), lifetime (0,3600] seconds, speed [0,10000], spread [0,1]. Future births only, same paused-frame rule. Startup burst, seed, caps and current pose unchanged.\n";
             *text+="Program migration: Kind Effect, program-effect:PUBLICATION, exact JSON {publication,version,program}. Program is bounded validated particleProgram v1 Spawn/Update only; cannot introduce parameter lanes. Up to four retained private generations per eligible CPU/GPU-owned source, no raw shader or graph resource paths. ParticleProgram expressions support bounded {curve:[[t,value],...],t:expression} with 2..8 ordered normalized keys; default input ageNormalized. Curves can drive size, velocity components and tint, within GPU VM budgets. New births only; old particles retain old VM. One source appearance applies to all retained generations; each must draw or have a published empty stream before optical preview verification. Paused program-edit image unchanged; rollback before the next normal presentation frame.\n";
             *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
-            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form: make the same change in the module's C++, keep the twin equal (aiverse_headless --lua-twin-parity) and record both files in one project patch. On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
+            *text+="New types from scratch: Kind Logic, target types, exact JSON {\"add\":{\"<new id>\":{<rules type block with its view block: shape or model, scale, materials...>}},\"spawn\":[{\"type\",\"owner\",\"x\",\"z\"}]} (spawn optional, <=16 types, <=64 spawns, <=256 KiB). New ids only, appended after the listed ones; existing types are edited with look:/model:/rules. The match reopens at the same paused tick with the extended rules (state hash checked), then the spawns are recorded as object edits; rollback reopens the previous rules. A new type's model can be uploaded first with Kind Model or reference a project file. See docs/livepatch.md Stage 46.\n";
+            *text+="Entity effects: Kind Effect, target fx-entities, exact JSON {version,spectraFx}: version = the listed layer version (decimal string), spectraFx = a docs/spectrafx-entity-effects.md block {entities:{SELECTOR:{attach:[...],on:{...}}}} or null to clear. The layer is read after rules and map: a selector's attach list replaces the inherited one (attach:[] removes), on cues replace or switch off (null). Selectors: *, unit, structure, projectile, type:ID, player:N, weapon:ID, ability:ID. Effect names must resolve to fx/gpu/NAME.gpu.json or fx/NAME.json (upload new files first with Kind Asset). Presentation only; attachments restart quietly (no spawned cues); particles move after Resume.\n";
+            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form and owes a C++ port once accepted: make the same change in the module's C++, record one project patch with that C++ and native/[MODULE/]ID.twin.lua holding exactly the accepted bytes, build, and mark it carried_over with the passing aiverse_headless --lua-twin-parity report of that build (carry_over.py --parity-cmd; Stage 45). On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
             if(authority_.logicContext)*text+=authority_.logicContext();
-            *text+="Look correction: Kind Material, target look:TYPE_ID; payload {\"set\":{KEY:VALUE},\"remove\":[KEY]} over the type view authoring keys shape (built-in procedural shape), scale, color, materials ({\"*\":NAME} or {SLOT:NAME|{...}} with NAME from materials.json), assign (node glob -> material), variant, team, offset, yaw, height, forward, fit, center. Whole type, reloaded through the appearance hot-reload; a failed stage keeps the old look.\n";
+            *text+="Look correction: Kind Material, target look:TYPE_ID; payload {\"set\":{KEY:VALUE},\"remove\":[KEY]} over the type view authoring keys shape (built-in procedural shape), scale, color, materials ({\"*\":NAME} or {SLOT:NAME|{...}} with NAME from materials.json), assign (node glob -> material), variant, team, offset, yaw, height, forward, fit, center. Whole type, reloaded through the appearance hot-reload; a failed stage keeps the old look. One object only: target entity-look:INDEX:GEN, payload {type,variant,scale,materials:{SLOT|\"*\":NAME|null}} (NAME from materials.json; null clears).\n";
             *text+="Object correction: Kind Object, target entity:INDEX:GEN (or world for spawn); payload {\"ops\":[...]}, at most 16 ops, all or nothing: set {component,field,value} for listed fields (Unit.type, Owner.player, Transform.pos, Unit.hp, ...), remove (entity), spawn {type,owner,point} on world; any registered persistent ECS component: add-component {component[,value|hex]}, set-component {component, slots {INDEX:INT} | value [INT...] | hex}, remove-component {component}. Slots are the component's io(Archive) primitives in order (Fixed = raw integer, 8-byte slots signed); keep the slot shape, use hex to change container lengths. Values must re-encode identically and pass the persistent ECS validators.\n";
             *text+="UI correction: Kind Ui, target ui:NAME (':' separates folders: ui:hud.rml, ui:screens:shop.rml, ui:hud:score.rml); payload = the whole new UTF-8 text of that RML, RCSS or document-loaded Lua file, at most 256 KiB (not ui/main.lua). Documents reload in place; rollback restores the previous text. Running instance only: record the file change with livepatch_record_project_patch.\n";
         }
@@ -1120,8 +1228,16 @@ private:
         const auto& logic=state["logic"];
         if(logic.isObject()) {
             const auto label=historyLabel(logic.getStr("state"),{"pending","live_data","live_module","live_module_static",
-                "preview_only","hot_relaunch_required","relaunched","rejected","rolled_back","failed"});
+                "live_twin","live_twin_static","preview_only","hot_relaunch_required","relaunched","rejected","rolled_back","failed"});
             ImGui::TextWrapped("Logic: %s",label.c_str());
+            if(label=="live_twin") {
+                // The Lua twin runs now; the C++ stays the source and is owed the same edit.
+                const auto port=historyLabel(logic.getStr("cpp_port"),{"required","recorded","committed","in_build","refused"});
+                ImGui::TextWrapped("C++ port: %s",port.c_str());
+                const auto& tp=logic["twin_parity"];
+                if(tp.isObject()&&tp.getBool("ok")&&tp["ticks"].isNumber())
+                    ImGui::Text("Lua twin = C++ for %lld ticks",static_cast<long long>(tp.getInt("ticks")));
+            }
             if(label=="live_module"&&logic.getInt("version",0)>0)
                 ImGui::Text("Module version: %lld",static_cast<long long>(logic.getInt("version")));
             if(logic.getBool("previous_kept"))ImGui::TextUnformatted("Previous module retained.");
@@ -1214,6 +1330,10 @@ private:
             const bool ok=session_.beginStroke(key_,markup::Tool::Rectangle,{.04f,.08f})&&
                 session_.appendPoint(key_,{.96f,.92f})&&session_.finishStroke(key_);
             const char* comment=std::getenv("AIVERSE_MARKUP_E2E_COMMENT");   // optional task text for the agent
+            if(editsThisPause_>0) {   // AIVERSE_MARKUP_E2E_COMMENT_2, _3, ... for the next edits on the same pause
+                const std::string key="AIVERSE_MARKUP_E2E_COMMENT_"+std::to_string(editsThisPause_+1);
+                if(const char* c=std::getenv(key.c_str());c&&*c)comment=c;
+            }
             std::snprintf(comment_.data(),comment_.size(),"%s",comment&&*comment?comment:
                 "E2E check: the marked units look too dark. Make their material brighter.");
             if(!ok){e2eFail("mark refused");return;}
@@ -1246,13 +1366,37 @@ private:
         case 9:
             if(age<8)return;
             if(!patchSession_.staged()){e2eFail("preview lost");return;}
+            if(std::getenv("AIVERSE_MARKUP_E2E_ROLLBACK")) {   // optional: check the exact rollback instead
+                patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
+                e2eNext(20,"Rollback patch pressed");
+                return;
+            }
             patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
             e2eNext(10,"Accept patch pressed");
             return;
+        case 20:
+            if(patchSession_.phase()==livepatch::Phase::Idle&&!refreshRequested_&&!refreshShot_&&age>=8)
+                e2eNext(21,"rolled back; original frame refreshed","DONE");
+            return;
         case 10:
             if(patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.receiptPending()&&!bridge_.busy()&&
-               bridge_.status().find("recorded on the bridge")!=std::string::npos)
+               bridge_.status().find("recorded on the bridge")!=std::string::npos) {
+                // Optional AIVERSE_MARKUP_E2E_PATCHES=N: N agent edits one after another on the same pause.
+                int patches=1;
+                if(const char* n=std::getenv("AIVERSE_MARKUP_E2E_PATCHES"))patches=std::clamp(std::atoi(n),1,32);
+                if(editsThisPause_+1<patches) {
+                    if(age<4)return;
+                    if(!nextEdit()){e2eFail("next edit refused");return;}
+                    e2eNext(13,"accepted; next edit on the same pause",std::to_string(editsThisPause_+1)+"/"+std::to_string(patches));
+                    return;
+                }
                 e2eNext(11,"accepted; receipt recorded on the bridge","DONE");
+            }
+            return;
+        case 13:
+            if(key_.valid()&&texture_.valid()&&gate_.canDraw(epoch_,authority_.paused()))
+                e2eNext(3,"new frame captured on the same pause");
+            else if(age>30)e2eFail("next frame not captured");
             return;
         case 11:
             // Optional (AIVERSE_MARKUP_E2E_RESUME=1): leave MARKUP like the Resume button, so the accepted change
@@ -1350,7 +1494,7 @@ private:
                 }
                 if(patchSession_.phase()==livepatch::Phase::Preview&&patchSession_.staged()) {
                     ImGui::TextUnformatted("LivePatch preview active. Game remains paused.");
-                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:"))
+                    if(patchSession_.staged()->target.starts_with("emission-effect:")||patchSession_.staged()->target.starts_with("spawn-effect:")||patchSession_.staged()->target.starts_with("program-effect:")||patchSession_.staged()->target.starts_with("graph-effect:")||patchSession_.staged()->target=="fx-entities")
                         ImGui::TextWrapped("Future births only. Paused frame is unchanged; accept and resume to see emission changes.");
                     if(patchPreviewCaptured_&&!refreshRequested_&&!refreshShot_&&ImGui::Button("Accept patch")) {
                         patchAction_=PatchAction::Accept;patchActionId_=patchSession_.staged()->patchId;
@@ -1361,8 +1505,13 @@ private:
                 }
                 if(patchSession_.phase()==livepatch::Phase::RecoveryRequired)
                     ImGui::TextUnformatted("Recovery required; resume blocked.");
-                if(patchUsed_&&patchSession_.resumeAllowed())
-                    ImGui::TextUnformatted("Capture a new MARKUP frame for another patch.");
+                if(patchUsed_&&patchSession_.resumeAllowed()) {
+                    const bool can=nextEditAllowed();
+                    if(!can)ImGui::BeginDisabled();
+                    if(ImGui::Button("Next edit (stay paused)"))nextEditRequested_=true;
+                    if(!can)ImGui::EndDisabled();
+                    ImGui::TextWrapped("Edits on this pause: %d. The next one starts from the frame with them applied.",editsThisPause_+1);
+                }
                 if(bridge_.receiptPending())ImGui::TextUnformatted("Local result awaiting server receipt.");
                 if(patchSession_.phase()==livepatch::Phase::Idle&&!patchUsed_&&!bridge_.proposalReady()&&
                    !refreshShot_&&!refreshRequested_)
@@ -1492,13 +1641,22 @@ private:
         ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x+r,p.y+h*.5f),r,color);
         ImGui::Dummy(ImVec2(r*2.4f,h));ImGui::SameLine(0,ImGui::GetFontSize()*.3f);
     }
+    // Phone landscape (touch, wider than tall): the whole MARKUP UI is drawn smaller so the bars stay
+    // thin and leave the frame visible (user 2026-12-13: "нужно компактнее").
     void draw() {
+        const auto d=ImGui::GetIO().DisplaySize;
+        const bool phoneLandscape=platform::isTouchDevice()&&!(d.y>d.x*1.1f);
+        if(phoneLandscape)ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*.8f);
+        drawLayout();
+        if(phoneLandscape)ImGui::PopFont();
+    }
+    void drawLayout() {
         const auto display=ImGui::GetIO().DisplaySize;
         const bool touch=platform::isTouchDevice();
         const auto in=platform::safeAreaInsets();
         const float kb=platform::softKeyboardHeight();
-        const float em=ImGui::GetFontSize(),pad=em*.8f;
         const bool portrait=display.y>display.x*1.1f;
+        const float em=ImGui::GetFontSize(),pad=em*(touch&&!portrait?.45f:.8f);
         std::vector<markup::ViewRect> occluders;
         bool active=false;ImVec2 textMin{},textMax{};
         const auto trackText=[&]{if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}};
@@ -1506,17 +1664,22 @@ private:
         const bool narrow=display.x<em*34;
         const bool sideTools=touch&&!portrait;
         // Tool buttons shrink to fit one row on a narrow screen (8 buttons with spacing).
-        const float topH=ImGui::GetFrameHeight()*1.35f+em*1.2f+pad;
+        const float topH=ImGui::GetFrameHeight()*(sideTools?1.1f:1.35f)+em*(sideTools?.9f:1.2f)+pad;
         // Phone landscape: tools become a right rail spanning below the top bar to the bottom.
         const float toolSide=sideTools?
-            std::min(ImGui::GetFrameHeight()*1.35f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
+            std::min(ImGui::GetFrameHeight()*1.1f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
             std::min(ImGui::GetFrameHeight()*1.35f,(display.x-in.left-in.right-2*pad-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.x);
         const float bar=toolSide+em*1.2f;
         const bool shortScreen=display.y<em*22;
         const float composerH=narrow?ImGui::GetFrameHeight()*3.4f+em*1.4f:
+            sideTools?ImGui::GetFrameHeight()*1.25f+em*.9f:
             shortScreen?ImGui::GetFrameHeight()*1.6f+em:ImGui::GetFrameHeight()*(touch?2.2f:2.f)+em;
         // Portrait lists mark notes under the frame. A fixed reservation keeps the frame from
         // moving while the user draws (the list scrolls past three marks).
+        // Phone landscape (touch, tools on the right rail): short labels in the top bar so the status pill
+        // and the frame actions never meet, and the Agent panel starts closed (it opens over the frame).
+        const bool compact=narrow||sideTools;
+        if(!agentPanelChosen_)agentPanel_=!touch;
         const std::size_t noteRows=portrait?3:0;
         const float notesH=noteRows?float(noteRows)*(ImGui::GetFrameHeight()+ImGui::GetStyle().ItemSpacing.y)+em+pad:0;
         // 1) Canvas: frozen frame, accent border, redactions and marks.
@@ -1530,6 +1693,12 @@ private:
         if(portrait) {
             areaMin.y+=ImGui::GetFrameHeight()+pad*2.5f;
             areaMax.y-=bar+composerH+pad*3+kb+notesH;
+        } else if(sideTools) {
+            // Phone landscape: the frame sits between the top bar, the composer and the tool rail,
+            // so no panel covers the picture of the game.
+            areaMin.y+=topH;
+            areaMax.y-=composerH+pad*2+kb;
+            areaMax.x-=bar+pad;
         }
         const ImVec2 area(std::max(1.f,areaMax.x-areaMin.x),std::max(1.f,areaMax.y-areaMin.y));
         const float scale=std::max(0.001f,std::min(area.x/float(key_.width),area.y/float(key_.height)));
@@ -1650,7 +1819,7 @@ private:
         {
             Glass g("##markup-status",ImVec2(in.left+pad,in.top+pad),ImVec2(0,0),occluders);
             dot(Accent);
-            if(narrow)ImGui::TextUnformatted("MARKUP");
+            if(compact)ImGui::TextUnformatted("MARKUP");
             else if(tick_)ImGui::Text("MARKUP \xC2\xB7 paused \xC2\xB7 tick %llu",static_cast<unsigned long long>(*tick_));
             else ImGui::TextUnformatted("MARKUP \xC2\xB7 paused");
             const auto ev=evidence();
@@ -1658,7 +1827,7 @@ private:
             ImGui::SameLine(0,em);
             dot(ok?IM_COL32(111,220,154,255):IM_COL32(107,115,128,255));
             ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.67f,.71f,.76f,1));
-            char chip[48];std::snprintf(chip,sizeof chip,narrow?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
+            char chip[48];std::snprintf(chip,sizeof chip,compact?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
             ImGui::TextUnformatted(chip);
             ImGui::PopStyleColor();
             const bool hovered=ImGui::IsItemHovered();
@@ -1675,7 +1844,7 @@ private:
         {
             Glass g("##markup-frame",ImVec2(display.x-in.right-pad,in.top+pad),ImVec2(1,0),occluders);
             // Narrow screens: smaller actions so they clear the status pill.
-            const float h=ImGui::GetFrameHeight()*(narrow?1.1f:1.35f);
+            const float h=ImGui::GetFrameHeight()*(compact?1.1f:1.35f);
             if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",h)&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
@@ -1690,15 +1859,23 @@ private:
                 ImGui::SameLine();
             }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-            if(ImGui::Button(agentPanel_?"Agent \xE2\x96\xB4":"Agent \xE2\x96\xBE",ImVec2(0,h)))agentPanel_=!agentPanel_;
+            // The font has no arrow glyphs (a box with "?" on phones): draw the open/closed triangle.
+            if(ImGui::Button("Agent    ##agent",ImVec2(0,h))){agentPanel_=!agentPanel_;agentPanelChosen_=true;}
+            {
+                const auto mn=ImGui::GetItemRectMin(),mx=ImGui::GetItemRectMax();
+                const float t=em*.28f,cx=mx.x-ImGui::GetStyle().FramePadding.x-t,cy=(mn.y+mx.y)*.5f;
+                const ImU32 c=ImGui::GetColorU32(ImGuiCol_Text);
+                if(agentPanel_)ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy+t*.5f),ImVec2(cx+t,cy+t*.5f),ImVec2(cx,cy-t*.6f),c);
+                else ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy-t*.5f),ImVec2(cx+t,cy-t*.5f),ImVec2(cx,cy+t*.6f),c);
+            }
             ImGui::SameLine();
 #endif
             if(cameraAllowed()) {
-                if(narrow?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
-                if(!narrow&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
+                if(compact?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
+                if(!compact&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
                 ImGui::SameLine();
             }
-            close=ImGui::Button(narrow?"Resume":"Close & resume",ImVec2(0,h));
+            close=ImGui::Button(compact?"Resume":"Close & resume",ImVec2(0,h));
         }
         // 4) Clip scrubber (only when frames were recorded).
         const float composerBottom=display.y-in.bottom-pad-kb;
@@ -1745,7 +1922,7 @@ private:
                 std::min(display.x-in.left-in.right-2*pad,portrait?1e9f:std::max(em*28,display.x*.55f));
             Glass g("##markup-composer",sideTools?ImVec2(in.left+pad,composerBottom):ImVec2(display.x*.5f,composerBottom),
                     sideTools?ImVec2(0,1):ImVec2(.5f,1),occluders,ImVec2(w,composerH));
-            const float bh=ImGui::GetFrameHeight()*(shortScreen?1.15f:touch?1.6f:1.45f);
+            const float bh=ImGui::GetFrameHeight()*(sideTools?1.1f:shortScreen?1.15f:touch?1.6f:1.45f);
             const char* primary=
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                 bridge_.paired()&&clipIndex_<0?nullptr:
@@ -1816,10 +1993,11 @@ private:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         // 7) Agent panel: pairing, Send to Agent, proposals, developer edits and history.
         if(agentPanel_) {
-            const float top=in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
+            const float top=sideTools?in.top+topH:in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
             const ImVec2 sz=portrait?ImVec2(display.x-in.left-in.right-2*pad,std::max(em*8,toolbarBottom-bar-pad-top)):
                 ImVec2(std::min(em*24,display.x*.4f),std::max(em*8,(sideTools?composerBottom-composerH:toolbarBottom-bar)-pad-top));
-            Glass g("##markup-agent",ImVec2(display.x-in.right-pad,top),ImVec2(1,0),occluders,sz,.92f);
+            // Phone landscape: left of the tool rail, never over it.
+            Glass g("##markup-agent",ImVec2(display.x-in.right-pad-(sideTools?bar+pad:0.f),top),ImVec2(1,0),occluders,sz,.92f);
             if(clipIndex_<0)drawBridge(active,textMin,textMax);
             else ImGui::TextWrapped("Historical clip: local copy/save only; return to live frame for Agent Bridge and edits.");
         }
@@ -1876,8 +2054,13 @@ private:
     void captureCamera() {
         applyDrawing(drawing_.clear());
         if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable; camera kept.";return;}
+        armCapture();
         cameraMode_=false;cameraDrag_.reset();cameraBack_={};
-        // Frame-local state belongs to the old image; the comment and scrub words stay.
+        forgetFrameState();
+        status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
+    }
+    // Frame-local state belongs to the old image; the comment and scrub words stay.
+    void forgetFrameState() {
         session_.invalidate();key_={};
         redactions_.clear();redactStart_.reset();redactEnd_.reset();
         pixelOwnership_.reset();opaqueReadback_.reset();sceneContext_.reset();
@@ -1887,8 +2070,34 @@ private:
         bridge_.forgetFrame();
         editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
 #endif
-        status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
     }
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+    // Next edit on the same pause (4.1.0 "a whole new game in this mode"): after a patch was accepted, rolled
+    // back, rejected or failed, close that LivePatch session (as Resume does, without a tick), capture the current
+    // paused frame again (it shows the accepted edits) and start a new mark + comment + Send to Agent on it.
+    bool nextEditAllowed() const {
+        return patchUsed_&&patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.busy()&&!bridge_.receiptPending()&&
+            !refreshRequested_&&!refreshShot_&&patchAction_==PatchAction::None&&!localProposal_&&clipIndex_<0&&
+            !cameraMode_&&gate_.canDraw(epoch_,authority_.paused());
+    }
+    bool nextEdit() {
+        if(!nextEditAllowed())return false;
+        if(patchSessionOpen_) {
+            if(patchSession_.close(patchBarrier())!=livepatch::Result::Ok){status_="LivePatch scope changed; recovery required.";return false;}
+            patchSessionOpen_=false;
+        }
+        applyDrawing(drawing_.clear());
+        if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable.";return false;}
+        armCapture();
+        patchUsed_=false;patchPreviewCaptured_=false;showPreview_=false;
+        forgetFrameState();
+        comment_.fill(0);
+        ++editsThisPause_;
+        status_="Next edit: mark the new frame and send it to the agent (the game stays paused).";
+        toastAt_=std::chrono::steady_clock::now();
+        return true;
+    }
+#endif
     void applyCameraView() {
         auto v=drawing_.takeView();
         if(!v||!authority_.cameraNavigate)return;
@@ -1965,6 +2174,8 @@ private:
     agent_bridge::DeviceClient bridge_;
     livepatch::Session patchSession_;
     bool patchSessionOpen_=false,patchUsed_=false,patchPreviewCaptured_=false;
+    int editsThisPause_=0;
+    bool nextEditRequested_=false;
     PatchAction patchAction_=PatchAction::None;
     std::string patchActionId_;
     std::array<char,33> pairingCode_{};
@@ -2025,10 +2236,15 @@ private:
     bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true,showEvidence_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     bool agentPanel_=true;
+    bool agentPanelChosen_=false;   // until the user toggles it: open on desktop, closed on touch screens
 #endif
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
     std::vector<std::array<char,markup::MaxNoteBytes+1>> noteBuf_;
     std::string status_,toastText_;
+    std::function<bool()> pauseAsync_;
+    std::function<void()> patchAccepted_;
+    bool pauseWaiting_=false;
+    std::chrono::steady_clock::time_point pauseWaitStarted_{};
     std::chrono::steady_clock::time_point toastAt_{};
 };
 } // namespace aiverse::client

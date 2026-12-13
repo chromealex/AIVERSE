@@ -13,7 +13,11 @@ namespace aiverse {
 inline constexpr char kGpuInt64Functions[] = R"S(
 uvec2 L(int v){return uvec2(uint(v),v<0?0xffffffffu:0u);}
 uvec2 LU(uint v){return uvec2(v,0u);}
-uvec2 lMul(uvec2 a,uvec2 b){uvec2 q=mul32(a.x,b.x);return uvec2(q.x,q.y+a.x*b.y+a.y*b.x);}
+// Low 64 bits of a * b. The cross terms go through mul32 (16-bit partial products) instead of a native 32-bit
+// multiply: Adreno (Galaxy A05s, Vulkan) returned a wrong high word for q.y + a.x*b.y + a.y*b.x with a
+// negative operand (noise simplex scale, gen noise gradient3). A sign/magnitude form fixed those but broke
+// fractal noise on the same device, so this keeps the original branch-free shape.
+uvec2 lMul(uvec2 a,uvec2 b){uvec2 q=mul32(a.x,b.x);return uvec2(q.x,q.y+mul32(a.x,b.y).x+mul32(a.y,b.x).x);}
 uvec2 lXor(uvec2 a,uvec2 b){return uvec2(a.x^b.x,a.y^b.y);}
 bool lEq(uvec2 a,uvec2 b){return a.x==b.x&&a.y==b.y;}
 uvec2 lShr(uvec2 a,uint k){

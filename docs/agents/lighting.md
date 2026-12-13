@@ -257,6 +257,16 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   FPS is met and the exhausted ladder produces less than 5% overall gain for 70 seconds, restore one rung per
   notification and hold relative-only reductions until the mean changes by 15% or the minimum FPS is missed.
   A failed regular recovery is held at that rung until the lower-tier cost improves by at least 10%.
+  No single 2 s window decides: on a vsync-bound phone the window mean moves by about 5% and the slow share around
+  0.5 at unchanged tiers (OnePlus Nord 2, 90 Hz, web: 22/33 ms frames, 10 s means of 26-30 ms at the floor tiers),
+  and per-window checks restarted the wait at random or never let it start. The mean of the 70 s at the floor decides
+  (gain and minimum met), against a baseline that is the mean of the last (up to 3) slow windows before the first
+  step, never the slow run's first window (it can straddle the load's onset); the hold compares with the 70 s mean.
+  A clear 10% gain, a missed minimum or a 15% workload change counts only after 3 windows in a row
+  (`kSustainedWindows`, 6 s): it then restarts the wait or ends the hold, so a device that misses the minimum window
+  after window after a restore steps down again within 8 s (12 s right after a tier change, the 4 s cooldown); one
+  that meets it in every third window is not held to that bound. Pinned by the noisy 22.2 / 33.3 ms cases of
+  `lighting_quality_governor_no_gain_and_recovery_hysteresis`.
   `lastStepGainPct()` / `windowMeanMs()` remain diagnostics; frame time does not identify which pass is costly.
 - **Client**: `apps/client/GameClient.cpp` applies the material tier with `Renderer3D::setMaterialQuality` and syncs the
   pause menu; a manual material choice now locks the governor like a manual shadow choice; PRISMA follows the applied
@@ -456,3 +466,21 @@ baked presentation data that no simulation reads; the user declined a fixed-poin
 is checked against the CPU by tolerance (PSNR >= 40 dB, mean abs <= 0.5 % of peak, mask <= 1/255; tests
 `bake_gpu_*`). Details: docs/compute-gpu.md "Lightmap baker", docs/lightbake.md "GPU path".
 
+
+## Dynamic GI host: WebGL2 controls (2026-12-12, renderbench-gi-webgl2, 4.1.0)
+
+`engine/render/DynamicGiHost.h` recipe keys for CPU GI (WebGL2, no compute): `maxProbesPerFrame` (1..1024;
+default 4 raised to probes/240, at most 64; the `cpuBudgetMs` time budget still caps it), `indirectIntensity`
+(0..16, scales every published GI source; stored sources stay unscaled, so time-of-day and light dimmers keep
+working), `showWhileConverging` (present the partly traced CPU atlas). CPU progress is logged every 10 % and
+exposed as `progress()`. No GPU twin change: the CPU and GPU bridges are untouched; only the host publishes
+scaled copies. Docs: `docs/renderbench-walk-web.md` "Dynamic GI on WebGL2".
+
+### Renderbench light cache: whole-content geometry key (2026-12-12, issue #484, target 4.1.0)
+
+`autoLightCache` (apps/renderbench/Bench.h) keys `lightgrid-<key>.avgic` by the light recipe and a hash of the
+whole content of every scene geometry file (`apps/renderbench/GeometryInputs.h`), replacing the 64 KB head / tail
+sample that missed same-size vertex reorders. Hashes are memoised in `<cache>/geometry-inputs.json` by name, size
+and mtime. Each bake writes `<cache file>.inputs.json`; on a miss the newest earlier one is diffed and the changed
+files are logged (`light cache: stale geometry …`) and reported as `lightCacheChangedInputs`. Existing caches bake
+once more after this change (new key). File I/O and hashing only: `GPU-TWIN: exempt — I/O`. CTest `geometry_inputs`.

@@ -1,3 +1,4 @@
+#include "engine/compute/ComputeReport.h"
 #include "StudioMapBlocks.h"
 #include "apps/editor/core/StudioPlugin.h"
 #include "apps/editor/core/StudioInstalledPreviewPackage.h"
@@ -22,6 +23,7 @@
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
+#include "apps/studio-native/StudioProjectAssetPath.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
 #if defined(AIVERSE_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -2253,6 +2255,11 @@ void StudioHost::tick() {
         sendEvent("document.changed", "");
         sendEvent("agent.changed", "");
     }
+    if (pendingProject_.empty() && session_->pollCollab()) {
+        sendEvent("document.changed", "");
+        sendEvent("collab.changed", "");
+    }
+    if (pendingProject_.empty()) pumpCollabPresence();
     // AgentLink can change map/history without any new pointer sample.
     reconcileSceneCapture();
     pollSceneMarkup();
@@ -2681,6 +2688,79 @@ void StudioHost::focusLiveSelection() {
 void StudioHost::focusSelection() {
     if (projectLoading_ || !preview_) return;
     onScene([&] { preview_->focusSelected(session_->workspace().map, session_->workspace().map.data.worldSpace, session_->selectedObjectId()); });
+}
+void StudioHost::pumpCollabPresence() {
+    const auto& collab=session_->collab();
+    if(!collab.active()){
+        if(!collabPeersKey_.empty()){
+            collabPeersKey_.clear();collabFollowActor_=0;collabFollowCamera_.clear();collabFilesRevision_=0;
+            if(preview_)onScene([&]{preview_->setCollabMarks({});});
+            sendEvent("collab.changed","");
+        }
+        return;
+    }
+    // Project files others changed were written to disk: panels and asset caches reload them.
+    if(collab.filesRevision()!=collabFilesRevision_){
+        collabFilesRevision_=collab.filesRevision();
+        sendEvent("workspace.changed","");sendEvent("ui.assetsChanged","");sendEvent("collab.changed","");
+    }
+    const auto now=std::chrono::steady_clock::now();
+    if(now-lastCollabPresence_<std::chrono::milliseconds(120))return;
+    lastCollabPresence_=now;
+    if(preview_&&!projectLoading_){
+        float eye[3]={0,0,0},target[3]={0,0,0};
+        const bool camera=onScene([&]{
+            if(!preview_->hasSceneCamera())return false;
+            const auto e=preview_->cameraEye();const auto st=preview_->cameraState();
+            eye[0]=e.x;eye[1]=e.y;eye[2]=e.z;target[0]=st.target.x;target[1]=st.target.y;target[2]=st.target.z;
+            return true;
+        });
+        if(camera)session_->publishCollabView(eye,target);
+    }
+    const Json status=collab.status();
+    const std::string key=status["peers"].dump(-1);
+    if(key==collabPeersKey_)return;
+    collabPeersKey_=key.empty()?"[]":key;
+    auto marks=editor::collabPeerMarks(status);
+    if(collabFollowActor_){
+        const auto it=std::find_if(marks.begin(),marks.end(),[&](const auto& m){return m.actor==collabFollowActor_;});
+        if(it==marks.end())collabFollowActor_=0,collabFollowCamera_.clear();   // left: stop following
+        else if(it->hasCamera){
+            const std::string cam=std::to_string(it->eye[0])+","+std::to_string(it->eye[1])+","+std::to_string(it->eye[2])+"/"+
+                std::to_string(it->target[0])+","+std::to_string(it->target[1])+","+std::to_string(it->target[2]);
+            editor::CollabOrbit orbit;
+            if(cam!=collabFollowCamera_&&editor::collabOrbitFromEye(it->eye,it->target,orbit)&&preview_){
+                collabFollowCamera_=cam;
+                onScene([&]{preview_->lookFromCollab(orbit);});
+            }
+        }
+    }
+    if(preview_)onScene([&]{preview_->setCollabMarks(std::move(marks));});
+    sendEvent("collab.changed","");
+}
+
+// studio.collabFollow {actor, mode}: "once" moves the Scene camera to that participant's view, "follow" keeps
+// doing so while their camera moves, actor 0 (or mode "stop") stops following. Programmatic camera setter.
+Json StudioHost::collabFollow(const Json& params) {
+    const auto& collab=session_->collab();
+    if(!collab.active())throw std::runtime_error("Not in a collaborative session");
+    const int64_t actor=params.getInt("actor",0);
+    const std::string mode=params.getStr("mode","once");
+    if(mode!="once"&&mode!="follow"&&mode!="stop")throw std::invalid_argument("mode must be once, follow or stop");
+    Json out=Json::object();
+    if(mode=="stop"||actor==0){collabFollowActor_=0;collabFollowCamera_.clear();out.set("following",Json::number(int64_t(0)));return out;}
+    const auto marks=editor::collabPeerMarks(collab.status());
+    const auto it=std::find_if(marks.begin(),marks.end(),[&](const auto& m){return int64_t(m.actor)==actor;});
+    if(it==marks.end())throw std::runtime_error("That participant is not in the session");
+    editor::CollabOrbit orbit;
+    if(!it->hasCamera||!editor::collabOrbitFromEye(it->eye,it->target,orbit))
+        throw std::runtime_error(it->name+" has not shared a Scene camera yet");
+    if(projectLoading_||!preview_)throw std::runtime_error("Scene is not ready");
+    onScene([&]{preview_->lookFromCollab(orbit);});
+    collabFollowActor_=mode=="follow"?uint32_t(actor):0;
+    collabFollowCamera_.clear();
+    out.set("following",Json::number(int64_t(collabFollowActor_)));
+    return out;
 }
 void StudioHost::resetView() { if (preview_) onScene([&] { preview_->resetView(); }); }
 void StudioHost::frameAll() {
@@ -4492,11 +4572,14 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
 Json StudioHost::assetThumbnail(const std::string& path) {
     const auto& ws = session_->workspace();
     if (ws.project.dir.empty()) throw std::runtime_error("Open a project first");
-    static const std::regex valid(R"(^content/[^\\]{1,500}$)");
-    if (!std::regex_match(path, valid) || path.find("..") != std::string::npos) throw std::runtime_error("Invalid asset path");
-    const fs::path source = fs::path(ws.project.dir) / fs::path(path);
+    // Type meshes may live in the project's models directory outside the catalog.
+    const auto ext = lowerExt(fs::path(path));
+    const bool typeMesh = path.starts_with("models/") && (ext == ".glb" || ext == ".gltf" || ext == ".obj");
+    if ((!path.starts_with("content/") && !typeMesh) || path.find("..") != std::string::npos)
+        throw std::runtime_error("Invalid asset path");
+    const auto source = studioProjectAssetPath(ws.project.dir, path);
+    if (source.empty()) throw std::runtime_error("Asset not found");
     std::error_code ec;
-    if (fs::is_symlink(fs::symlink_status(source, ec)) || !fs::is_regular_file(source, ec)) throw std::runtime_error("Asset not found");
     const auto size = fs::file_size(source, ec);
     const auto stamp = fs::last_write_time(source, ec).time_since_epoch().count();
     uint64_t hash = 1469598103934665603ull;
@@ -4520,7 +4603,6 @@ Json StudioHost::assetThumbnail(const std::string& path) {
         return true;
     };
     if (fs::is_regular_file(file, ec) && dataUrl(file)) return out;
-    const std::string ext = lowerExt(source);
     static const std::set<std::string> images = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".psd", ".hdr"};
     static const std::set<std::string> models = {".glb", ".gltf", ".obj", ".fbx", ".dae", ".ply", ".stl"};
     if (images.count(ext)) {
@@ -4976,7 +5058,7 @@ Json StudioHost::viewportInput(const Json& input) {
     // Pointer/keyboard navigation comes from HTML only in composite mode (the native view handles it
     // otherwise); toolbar commands work in both.
     const bool toolbarCommand = kind == "focus" || kind == "reset" || kind == "view" || kind == "projection" || kind == "tool" ||
-                                kind == "hover" || kind == "frameAll" || kind == "camera";
+                                kind == "hover" || kind == "frameAll" || kind == "camera" || kind == "placeAsset";
     if (!preview_ || (!htmlComposite_ && !toolbarCommand) ||
         (kind != "tool" && (!placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene))))
         throw std::runtime_error("Viewport input unavailable");
@@ -5208,11 +5290,22 @@ Json StudioHost::viewportInput(const Json& input) {
         zoom(wheel);
         return ok();
     }
-    if (kind == "pick") {
+    if (kind == "pick" || kind == "placeAsset") {
         const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
         if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
             !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000 || x < 0 || y < 0 || x > w || y > h)
             throw std::runtime_error("Invalid pick coordinates");
+        if (kind=="placeAsset") {
+            // A resolved in-window Assets drag uses the same scene placement
+            // and document validation as a native file drop on the GPU view.
+            const auto path=input.getStr("asset");
+            if(projectLoading_ || !session_ || session_->workspace().project.dir.empty() ||
+               input.getStr("projectPath")!=session_->workspace().project.dir ||
+               path.empty() || path.size()>1024 || path.rfind("content/",0)!=0)
+                throw std::runtime_error("Invalid project asset drop");
+            result.set("ok",Json::fromBool(placeAsset(path,x,y,w,h)));
+            return result;
+        }
         if (input.has("roadToken")) {
             if (pickingRoad_ && input.getStr("roadToken")==scenePickerToken_)
                 roadPick(x,y,w,h,input.getBool("chain"));
@@ -5255,6 +5348,35 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
         if(action!="status")throw std::runtime_error("No local match is running");
         Json out=Json::object();out.set("available",Json::fromBool(false));
         out.set("epoch",Json::string("0"));out.set("reason",Json::string("No local match is running"));return out;
+    }
+    if (method == "studio.deviceTelemetry") {   // Device Telemetry window / studio_device_telemetry (docs/device-telemetry.md)
+        const auto& project=session_->workspace().project.dir;
+        if(project.empty()||params.getStr("expectedProject")!=project)
+            throw std::runtime_error("Device Telemetry project changed");
+        std::string gameJson;
+        {
+            std::ifstream in(std::filesystem::path(project)/"game.json",std::ios::binary);
+            if(in)gameJson.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+        }
+        return deviceTelemetry_.handle(params,gameJson);
+    }
+    if (method == "studio.computeProfile") {
+        const auto& project=session_->workspace().project.dir;
+        if(project.empty()||params.getStr("expectedProject")!=project)
+            throw std::runtime_error("Compute Profiler project changed");
+        const auto action=params.getStr("action");
+        if(action!="status"&&action!="mode"&&action!="capture"&&action!="stop")throw std::runtime_error("Invalid compute profiler action");
+        uint32_t frames=0;
+        if(action=="capture"){
+            const auto n=params["frames"].toDouble();
+            if(!params["frames"].isNumber()||!(n>=1&&n<=600)||double(int(n))!=n)throw std::runtime_error("Invalid compute capture size");
+            frames=uint32_t(n);
+        }
+        if(game_)return game_->computeProfile(action,params.getStr("twin"),params.getStr("mode"),frames);
+        if(action!="status")throw std::runtime_error("No local match is running");
+        Json out=compute::computeReportJson(nullptr);
+        out.set("epoch",Json::string("0"));out.set("controllable",Json::fromBool(false));
+        out.set("reason",Json::string("No local match is running"));return out;
     }
     if (method == "studio.gameRegions") {
         const auto& project=session_->workspace().project.dir;
@@ -5633,6 +5755,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         sendReply(reply);
         return true;
     };
+    if(method=="studio.collabFollow")return answer([&]{return collabFollow(params);});
     if(method=="studio.sceneInput.get")return answer([&]{
         auto result=navigationInputSettings(sceneNavigation_.keyboardBindings(),sceneNavigation_.deviceBindings());
         const auto& c=sceneInputGeneration_.counters();
@@ -6314,7 +6437,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         return viewportInput(params);
     });
     if (method == "studio.gameSelectEntity" || method == "studio.gameEntities" || method == "studio.gameInspect" || method == "studio.gameRegions" ||
-        method == "studio.gameProfile" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
+        method == "studio.gameProfile" || method == "studio.computeProfile" || method == "studio.deviceTelemetry" || method == "studio.gameEdit" || method == "studio.gameAiDataset" ||
         method == "studio.previewPlayChanges" || method == "studio.keepPlayChanges") {
         return answer([&] {
             auto result = localPlayOperation(method, params, playReview_);

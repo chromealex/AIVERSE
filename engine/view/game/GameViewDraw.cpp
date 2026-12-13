@@ -8,6 +8,7 @@
 #include "engine/view/View.h"
 
 #include <algorithm>
+#include "engine/video/VideoScreen.h"
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -208,7 +209,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     d.persistentId = o.persistentKey ? o.persistentKey :
         (o.entity.valid() ? o.entity.packed() : 0);
     d.model = show->model;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if(o.entity.valid()&&!tintOverride)d.markupEntity=o.entity.packed();
 #endif
     if (!tintOverride && o.modelType() < actorRevealTypes_.size() && actorRevealTypes_[o.modelType()]) d.flags |= kDrawActorReveal;
@@ -218,6 +219,11 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     d.geometry = appearance ? appearance->geometry : show->geometry;
     d.world = reusePlacement ? cached.world : base * st.objXf * show->fix;
     d.materials = appearance ? &appearance->materials : &show->materials;
+    // Stage 43: this object's own materials (MARKUP entity-look), same slots, so node assignments still hold.
+    if (!tintOverride && o.entity.valid() && !entityLooks_.empty())
+        if (const auto* own = entityMaterialsFor(o, t, d.model, *d.materials)) d.materials = own;
+    if (!tintOverride && o.entity.valid() && !entityScreens_.empty())
+        if (const auto* screen = entityScreenMaterials(o, d.model, *d.materials)) d.materials = screen;
     const auto* assigned=appearance ? &appearance->nodeMaterial : &show->nodeMaterial;
     d.nodeMaterial = assigned->empty() ? nullptr : assigned;
     d.variant = appearance ? appearance->variant : show->variant;
@@ -701,4 +707,53 @@ void GameView::drawPreview(Renderer3D& r, uint16_t type, uint8_t owner, double t
         });
 }
 
+
+const std::vector<render::Material>* GameView::entityMaterialsFor(const SceneObject& o, const UnitType& t,
+        const render::Model* model, const std::vector<render::Material>& base) {
+    const auto look = entityLooks_.find(o.entity.packed());
+    if (look == entityLooks_.end() || look->second.materials.empty() || !model || !dev_) return nullptr;
+    auto& cache = entityMaterials_[o.entity.packed()];
+    if (cache.model == model && cache.source == static_cast<const void*>(&base) && cache.materials.size() == base.size())
+        return &cache.materials;
+    cache.model = model;
+    cache.source = &base;
+    cache.materials = base;
+    const auto& wanted = look->second.materials;
+    const auto all = wanted.find("*");
+    // Textures of the library material attach to the shown model, like the type's own "materials" authoring.
+    auto& owner = const_cast<render::Model&>(*model);
+    for (auto& material : cache.materials) {
+        auto it = wanted.find(material.name);
+        if (it == wanted.end()) it = all;
+        if (it == wanted.end()) continue;
+        applyMaterial(*dev_, t, owner, material, Json::string(it->second));
+    }
+    return &cache.materials;
+}
+
+void GameView::setEntityScreen(uint64_t entity, int material, gfx::TextureHandle tex, int width, int height, float glow) {
+    auto& s = entityScreens_[entity];
+    if (s.material != material || s.glow != glow) s.model = nullptr;   // rebuild the per-entity materials
+    s.material = material; s.tex = tex; s.width = width; s.height = height; s.glow = glow;
+}
+
+const std::vector<render::Material>* GameView::entityScreenMaterials(const SceneObject& o, const render::Model* model,
+        const std::vector<render::Material>& base) {
+    const auto it = entityScreens_.find(o.entity.packed());
+    if (it == entityScreens_.end() || !model || !it->second.tex.valid()) return nullptr;
+    auto& s = it->second;
+    if (s.material < 0 || size_t(s.material) >= base.size()) return nullptr;
+    // One borrowed runtime image per entity on the shared model; only this entity's material copy points at it.
+    auto& owner = const_cast<render::Model&>(*model);
+    bool added = false;
+    const int image = video::videoScreenImage(owner, "#video/entity/" + std::to_string(o.entity.packed()), s.tex,
+                                              s.width, s.height, &added);
+    if (added) owner.markMaterialChanged();
+    if (s.model != model || s.source != static_cast<const void*>(&base) || s.materials.size() != base.size() || s.built != s.tex || s.image != image) {
+        s.model = model; s.source = &base; s.built = s.tex; s.image = image;
+        s.materials = base;
+        video::applyVideoScreen(s.materials[size_t(s.material)], image, s.glow);
+    }
+    return &s.materials;
+}
 } // namespace aiverse::game
