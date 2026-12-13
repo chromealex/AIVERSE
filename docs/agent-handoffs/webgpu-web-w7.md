@@ -23,7 +23,7 @@ names it). Owner: render + web platform; Studio/MCP surfaces. Details: docs/webg
 - apps/studio-web: `tsc --noEmit` clean; node tests buildWebGraphics + buildSize 4/4 pass. Card captured from the
   real component and theme (Vite + Chromium, no console errors): docs/evidence/webgpu-web/studio-web-graphics-*.png.
 - `c++ -fsyntax-only` on apps/studio-native/StudioSession.cpp: OK (Studio is not built on Linux).
-- aiversebuild web Release of a copy of demos/order-upgrade with webgpu/shaders.wgslpack: AIVERSEBUILD_RESULT
+- aiversebuild web Release of a copy of demos/order-upgrade with webgpu/shaders.wgslpack: exit 0, "Web graphics: WebGPU by default, WebGL2 fallback"; output has shaders.wgslpack; index.wasm 12.1 MB (WebGPU backend included); the page opened without ?gfx= reached the menu on WebGPU (menu footer "web · WebGPU google swiftshader"), 0 pack misses.
 - `python3 tools/skills/catalog.py check` + `tools/skills/audit.py`: 0 errors. `tools/site/build.py check`: 0 errors.
 - Not run: Studio on Mac/Windows (Mac gate after landing), Safari/Firefox/Android browsers (set in project files).
 
