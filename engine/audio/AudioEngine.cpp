@@ -628,6 +628,34 @@ bool AudioEngine::hasMusic(std::string_view name) const { return impl_->music.co
 
 // ------------------------------------------------------------------ playback
 
+VoiceId AudioEngine::playClip(std::shared_ptr<const Clip> clip, const PlayParams& p, Bus bus, const DistanceDef& distance) {
+    Impl& m = *impl_;
+    if (!clip || clip->frames() == 0 || !m.mixing()) return kNoVoice;
+    const VoiceId vid = m.nextId++;
+    if (m.nextId == kNoVoice) m.nextId = 1;
+    MixCmd c;
+    c.kind = MixCmd::Play;
+    c.id = vid;
+    c.sound = kNoSound;
+    c.clip = std::move(clip);
+    c.volume = p.volume;
+    c.soundVolume = 1.0f;
+    c.pan = p.pan;
+    c.startAt = std::max(0.0f, p.startAt);
+    c.pitch = p.pitch;
+    c.bus = bus;
+    c.loop = p.loop > 0;
+    c.spatial = p.positional;
+    c.x = p.x; c.y = p.y; c.z = p.z;
+    c.distance = distance;
+    c.pairDistance = distance;
+    c.steal = Steal::None;
+    c.priority = 100;   // never stolen by effects
+    const uint64_t seq = m.mixer.push(std::move(c));
+    m.pendingStarts[vid] = {seq, std::max(0.0f, p.startAt)};
+    return vid;
+}
+
 VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
     Impl& m = *impl_;
     const SoundDef* d = sound(id);
@@ -696,6 +724,29 @@ VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
     const bool pair = spatial && d->far != kNoSound && !own;
     pushVoice(id, pair ? MixCmd::Near : MixCmd::Single);
     if (pair) pushVoice(d->far, MixCmd::Far);
+    return vid;
+}
+
+VoiceId AudioEngine::playFeed(std::shared_ptr<PcmFeed> feed, Bus bus, const PlayParams& p, const DistanceDef* distance,
+                              int priority, float duckMusic) {
+    Impl& m = *impl_;
+    if (!feed || !m.mixing()) return kNoVoice;
+    const VoiceId vid = m.nextId++;
+    if (m.nextId == kNoVoice) m.nextId = 1;
+    MixCmd c;
+    c.kind = MixCmd::Play;
+    c.id = vid;
+    c.feed = std::move(feed);
+    c.volume = p.volume;
+    c.pan = p.pan;
+    c.bus = bus;
+    c.priority = priority;
+    c.spatial = p.positional;
+    c.x = p.x; c.y = p.y; c.z = p.z;
+    c.distance = distance ? *distance : m.env.defaults;
+    c.duck = duckMusic;
+    c.fade = 0.01f;
+    m.mixer.push(std::move(c));
     return vid;
 }
 

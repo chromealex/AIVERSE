@@ -7,8 +7,8 @@
 //
 // Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
-//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fx, vivid, animation, modeling,
-//          world, video, xr, audio, collab, neural, destruction).
+//   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fluid, fx, vivid, animation, modeling,
+//          world, video, xr, audio, collab, neural, destruction, net, voice).
 //   cpu    repository-relative header of the CPU reference.
 //   gpu    repository-relative header of the GPU twin; "" when exempt.
 //   check  how the twin is verified against the CPU:
@@ -98,6 +98,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
     X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
     X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \
+    X("collab.relay", "collab", "engine/collab/Relay.h", "", Exempt) \
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
     X("animation.landmark_json", "animation", "engine/animation/capture/LandmarkJson.h", "", Exempt) \
@@ -113,10 +114,14 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("animation.capture_one_euro", "animation", "engine/animation/capture/TrackCleanup.h", "", Exempt) \
     X("animation.capture_lift_search", "animation", "engine/animation/capture/Lifting.h", "", Exempt) \
     X("animation.capture_contacts", "animation", "engine/animation/capture/FootContacts.h", "", Exempt) \
+    X("animation.capture_crop_tensor", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
+    X("animation.capture_heatmap_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
+    X("animation.capture_simcc_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
     X("vision.flat_line_of_sight", "vision", "engine/game/VisionLos.h", "engine/game/GpuVision.h", BitExact) \
     X("caverns.density", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("caverns.mesh", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("cloth.solver", "cloth", "engine/cloth/Cloth.h", "engine/cloth/ClothGpu.h", Tolerance) \
+    X("fluid.liqua_substep", "fluid", "engine/fluid/Liqua.h", "engine/fluid/GpuLiqua.h", BitExact) \
     X("fx.particles", "fx", "engine/fx/ParticleSystem.h", "engine/fx/SpectraGpuParticles.h", Tolerance) \
     X("fx.particle_evolution", "fx", "engine/fx/SpectraFxEvolutionKernel.h", "engine/fx/SpectraFxGpuEvolution.h", Tolerance) \
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \
@@ -134,6 +139,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.outline_extrude", "modeling", "libraries/include/aiverselib/modeling/Outline.h", "libraries/include/aiverselib/modeling/GpuOutline.h", Tolerance) \
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
     X("modeling.curves", "modeling", "libraries/modeling/Curves.cpp", "", Exempt) \
+    X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
+    X("modeling.generator_layout", "modeling", "libraries/modeling/Generators.cpp", "", Exempt) \
+    X("modeling.generator_mesh", "modeling", "libraries/include/aiverselib/modeling/Generators.h", "libraries/include/aiverselib/modeling/GpuGenerators.h", Tolerance) \
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_scatter", "world", "engine/world/TerrainScatter.h", "", Exempt) \
@@ -157,6 +165,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
     X("ui.text_fit", "ui", "engine/ui/UiTextFit.cpp", "", Exempt) \
+    X("voice.denoise", "voice", "engine/voice/VoiceDsp.h", "engine/voice/GpuDenoise.h", Tolerance) \
+    X("voice.opus_codec", "voice", "engine/voice/VoiceCodec.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
     X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
@@ -176,7 +186,14 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.grab", "xr", "engine/xr/XrGrab.h", "", Exempt) \
     X("xr.teleport", "xr", "engine/xr/XrTeleport.h", "", Exempt) \
     X("xr.world_ui", "xr", "engine/xr/XrWorldUi.h", "", Exempt) \
+    X("xr.panel_view", "xr", "engine/xr/XrPanelView.h", "", Exempt) \
+    X("xr.haptics", "xr", "engine/xr/XrHaptics.h", "", Exempt) \
     X("xr.ar_session", "xr", "engine/xr/ArSession.h", "", Exempt) \
+    X("xr.ar_native_mapping", "xr", "engine/xr/ArNativeMapping.h", "", Exempt) \
+    X("xr.ar_native_backend", "xr", "engine/xr/ArNativeBackend.h", "", Exempt) \
+    X("xr.ar_native_none", "xr", "engine/xr/ArNativeNone.cpp", "", Exempt) \
+    X("xr.arcore_backend", "xr", "engine/xr/ArCoreBackend.cpp", "", Exempt) \
+    X("xr.arkit_backend", "xr", "engine/xr/ArKitBackend.mm", "", Exempt) \
     X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \
     X("xr.tools", "xr", "engine/xr/XrTools.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \

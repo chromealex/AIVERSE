@@ -117,6 +117,9 @@ struct Options {
     std::string bridgeOrigin,bridgeBuild,bridgeProject; // nonsecret opt-in Debug identity
     fs::path bridgeCa;      // --bridge-ca: local bridge CA (PEM) trusted by the Android Debug variant only
     bool markup = false;    // --markup: Debug + the bridge profile written by tools/agent_bridge/run_bridge.py
+    // --markup-release or game.json "markup.release": MARKUP, LivePatch and the bridge client also in Release
+    // (docs/markup.md "MARKUP in a Release build"). Never together with the protected build.
+    bool markupRelease = false;
     bool generateOnly = false;
     bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
     bool checkEngineModules = false;
@@ -996,6 +999,12 @@ std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
     return used;
 }
 
+// game.json "voice": true or {"enabled": true, ...} (same reading as Plugins.cpp and the client).
+static bool voiceEnabled(const Json& game) {
+    const Json& v = game["voice"];
+    return v.isObject() ? v["enabled"].boolean(true) : v.boolean(false);
+}
+
 // Explicit optional engine modules for packaged clients. Without a declaration
 // preserve the historical CMake defaults; an empty array selects none.
 std::string engineModuleVars(const Options& o) {
@@ -1003,7 +1012,7 @@ std::string engineModuleVars(const Options& o) {
         info("модули движка: клиент сцены (без игрового модуля)");
         std::string flags = " -DAIVERSE_SCENE_CLIENT=ON -DAIVERSE_BUILD_STRATA=OFF -DAIVERSE_RUNTIME_AUTOLOD=OFF -DAIVERSE_VULKAN=OFF"
                " -DAIVERSE_CLIENT_WITH_SPINE=OFF -DAIVERSE_CLIENT_WITH_GAMEPAD=OFF -DAIVERSE_CLIENT_WITH_FX=OFF -DAIVERSE_FBX=OFF"
-               " -DAIVERSE_LEGACY_MODELS=OFF -DAIVERSE_OBJ=OFF -DAIVERSE_BLP=OFF -DAIVERSE_CLIENT_WITH_CITY=OFF";
+               " -DAIVERSE_LEGACY_MODELS=OFF -DAIVERSE_OBJ=OFF -DAIVERSE_BLP=OFF -DAIVERSE_CLIENT_WITH_CITY=OFF -DAIVERSE_CLIENT_WITH_VOICE=OFF";
         for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=OFF";
         return flags;
     }
@@ -1088,16 +1097,21 @@ std::string engineModuleVars(const Options& o) {
            " -DAIVERSE_LEGACY_MODELS=" + (legacyModels ? "ON" : "OFF") +
            " -DAIVERSE_OBJ=" + (obj ? "ON" : "OFF") +
            " -DAIVERSE_BLP=" + (blp ? "ON" : "OFF") +
-           " -DAIVERSE_CLIENT_WITH_CITY=" + (city ? "ON" : "OFF") + [&] {
+           " -DAIVERSE_CLIENT_WITH_CITY=" + (city ? "ON" : "OFF") +
+           // Voice chat (Opus + microphone) only for games that declare game.json "voice" (docs/voice-chat.md).
+           " -DAIVERSE_CLIENT_WITH_VOICE=" + (voiceEnabled(o.gameJson) ? "ON" : "OFF") + [&] {
                std::string f;
                for (size_t i = 0; i < kSimModuleCount; ++i) f += std::string(" -D") + kSimModules[i].var + (sim[i] ? "=ON" : "=OFF");
                return f;
            }();
 }
 
+bool markupReleaseOn(const Options& o) { return o.config == "Release" && o.markupRelease; }
+
 std::string bridgeVars(const Options& o) {
     // Always clear previously cached development identities when not enabled.
-    return " -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
+    return std::string(" -DAIVERSE_MARKUP_RELEASE=") + (markupReleaseOn(o) ? "ON" : "OFF") +
+           " -DAIVERSE_BRIDGE_ORIGIN="+o.bridgeOrigin+
            " -DAIVERSE_BRIDGE_BUILD="+o.bridgeBuild+
            " -DAIVERSE_BRIDGE_PROJECT="+o.bridgeProject;
 }
@@ -1157,6 +1171,8 @@ aiverse::build::BrandingContext branding(const Game& g, const Options& o) {
 void exportSources(const Options& o, const fs::path& dst) {
     for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
     copyDir(o.engine / "apps" / "client", dst / "apps" / "client");
+    // Desktop actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt).
+    if (fs::exists(o.engine / "apps" / "actor")) copyDir(o.engine / "apps" / "actor", dst / "apps" / "actor");
     if(fs::exists(o.engine / "tools" / "metal")) copyDir(o.engine / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
     copyFile(o.engine / "CMakeLists.txt", dst / "CMakeLists.txt");
     copyFile(o.engine / "LICENSE", dst / "LICENSE");
@@ -1365,7 +1381,29 @@ void buildAndroid(const Game& g, Options& o) {
         std::string sdkPath = sdk.generic_string();
         writeText(proj / "local.properties", "sdk.dir=" + sdkPath + "\n");
     }
-    if (!o.bridgeCa.empty()) {
+    if (!o.bridgeCa.empty() && markupReleaseOn(o)) {
+        // MARKUP in Release: the release variant trusts the developer's local bridge CA as well (base-config,
+        // not debug-overrides: a release APK is not debuggable). This is the risk the Studio warning names.
+        const fs::path rel = proj / "app" / "src" / "release";
+        copyFile(o.bridgeCa, rel / "res" / "raw" / "aiverse_bridge_ca.pem");
+        writeText(rel / "res" / "xml" / "aiverse_bridge_network.xml",
+                  "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                  "<!-- Generated by aiversebuild: MARKUP in Release. Trusts the developer's local Agent Bridge CA. Do not publish this build. -->\n"
+                  "<network-security-config>\n"
+                  "    <base-config>\n"
+                  "        <trust-anchors>\n"
+                  "            <certificates src=\"@raw/aiverse_bridge_ca\" />\n"
+                  "            <certificates src=\"system\" />\n"
+                  "        </trust-anchors>\n"
+                  "    </base-config>\n"
+                  "</network-security-config>\n");
+        writeText(rel / "AndroidManifest.xml",
+                  "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                  "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                  "    <application android:networkSecurityConfig=\"@xml/aiverse_bridge_network\" />\n"
+                  "</manifest>\n");
+        info("MARKUP в Release: локальный CA моста доверен и в release APK (не публикуйте эту сборку)");
+    } else if (!o.bridgeCa.empty()) {
         // Agent Bridge on a LAN computer: trust its local CA in the Debug variant only (src/debug is not
         // part of release). debug-overrides apply only to debuggable builds; system CAs stay trusted.
         const fs::path dbg = proj / "app" / "src" / "debug";
@@ -1578,6 +1616,7 @@ void usage() {
                  "                [--engine <dir>] [--out <dir>] [--config Debug|Release] [--generate-only] [--team <AppleTeamID>] [--jobs N]\n"
                  "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH [--bridge-ca CA.pem]] (Debug only)\n"
                  "                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)\n"
+                 "                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
                  "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
@@ -1643,6 +1682,7 @@ int main(int argc, char** argv) {
         else if (a == "--bridge-project") o.bridgeProject = next();
         else if (a == "--bridge-ca") o.bridgeCa = next();
         else if (a == "--markup") o.markup = true;
+        else if (a == "--markup-release") o.markupRelease = true;
         else if (a == "--team") o.team = next();
         else if (a == "--jobs") { o.jobs = unsigned(std::atoi(next().c_str())); o.jobsGiven = true; }
         else if (a == "--generate-only") o.generateOnly = true;
@@ -1699,10 +1739,19 @@ int main(int argc, char** argv) {
     o.engine = fs::canonical(o.engine, ec);
     if (ec || !fs::exists(o.engine / "engine" / "core" / "Fixed.h")) die("папка движка не найдена: " + o.engine.string());
     if (o.out.empty()) o.out = o.project / "Builds";   // inside the project (like Unity); never packed
+    try {   // Studio's "MARKUP in Release" checkbox (game.json "markup.release"); read before the bridge checks
+        if (Json::parseFile((o.project / "game.json").string())["markup"].getBool("release", false)) o.markupRelease = true;
+    } catch (const std::exception&) {}   // game.json errors are reported below
+    if (o.markupRelease && o.config == "Release") {
+        std::cout << "\033[1;31m  ВНИМАНИЕ: MARKUP в Release-сборке. В игре есть MARKUP, LivePatch (живые правки идущей игры)"
+                     " и клиент Agent Bridge. Только для тестеров: не публикуйте эту сборку в магазинах и не"
+                     " совмещайте с защищённой сборкой.\033[0m" << std::endl;
+    }
     o.out = fs::absolute(o.out);
     if (o.markup) {
         // MARKUP is a Debug-only development tool: never compiled into Release.
-        if (o.config != "Debug") die("--markup builds Debug only (MARKUP and the Agent Bridge are never in Release): add --config Debug");
+        if (o.config != "Debug" && !o.markupRelease)
+            die("--markup builds Debug only (MARKUP and the Agent Bridge stay out of Release): add --config Debug, or turn on \"MARKUP in Release\" (--markup-release / game.json markup.release)");
         fs::path home;
         if (const char* h = std::getenv("AIVERSE_BRIDGE_HOME"); h && *h) home = h;
 #if defined(_WIN32)
@@ -1727,12 +1776,12 @@ int main(int argc, char** argv) {
             die("--bridge-ca: a PEM CA certificate (<=16 KiB) together with --bridge-origin is required");
     }
     if(!o.bridgeOrigin.empty()||!o.bridgeBuild.empty()||!o.bridgeProject.empty()) {
-        if(o.config!="Debug"||
+        if((o.config!="Debug"&&!o.markupRelease)||
            o.bridgeOrigin.size()>253||
            !std::regex_match(o.bridgeOrigin,std::regex("https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?"))||
            !std::regex_match(o.bridgeBuild,std::regex("[0-9a-f]{40}"))||
            !std::regex_match(o.bridgeProject,std::regex("[0-9a-f]{64}")))
-            die("Agent Bridge requires Debug, HTTPS origin, build SHA and project hash");
+            die("Agent Bridge requires Debug (or MARKUP in Release), HTTPS origin, build SHA and project hash");
     }
     if (o.config != "Debug" && o.config != "Release") die("--config должен быть Debug или Release");
     {   // intermediates moved to <out>/.temp: drop the old visible ones (caches written by earlier aiversebuild)
@@ -1771,6 +1820,8 @@ int main(int argc, char** argv) {
             o.protectSkip = true;
             info("защита из game.json не применяется: Debug-сборки не защищаются (только Release)");
         } else {
+            if (markupReleaseOn(o))
+                die("защищённая сборка несовместима с \"MARKUP в Release\": MARKUP, LivePatch и Agent Bridge открывают живые правки игры. Выключите одно из двух (game.json markup.release или protection.encryptAssets)");
             const std::string ks = keySourceOf(o);
             if (ks != "derived" && ks != "server") die("protection.keySource: ожидается \"derived\" (офлайн) или \"server\" (онлайн), получено \"" + ks + "\"");
             // A protected game reads only its own encrypted pack (no loose files), so it needs content.rpak.

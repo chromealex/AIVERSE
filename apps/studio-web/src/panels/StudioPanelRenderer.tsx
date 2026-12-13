@@ -52,6 +52,7 @@ import ProjectImportPanel from './ProjectImportPanel';
 import AgentPanel from './AgentPanel';
 import AnimationTimeline from './AnimationTimeline';
 import MotionDirectorPanel from './MotionDirectorPanel';
+import VideoMocapPanel from './VideoMocapPanel';
 import PostFxPanel from './PostFxPanel';
 import ProjectHub from '../components/ProjectHub';
 import ExtensionsPanel from './ExtensionsPanel';
@@ -73,7 +74,10 @@ import WorldExplorerPanel from './generated/WorldExplorerPanel';
 import SimulationProfilerPanel from './generated/SimulationProfilerPanel';
 import ComputeProfilerPanel from './generated/ComputeProfilerPanel';
 import SoundGeneratorPanel from './SoundGeneratorPanel';
+import NeuralModelsPanel from './NeuralModelsPanel';
+import VideoPanel from './VideoPanel';
 import DeviceTelemetryPanel from './generated/DeviceTelemetryPanel';
+import CollabPanel from './generated/CollabPanel';
 import LocalizationPanel from './generated/LocalizationPanel';
 import TimeTravelPanel from './generated/TimeTravelPanel';
 import TerraweaveGeneratorPanel from './generated/TerraweaveGeneratorPanel';
@@ -240,7 +244,7 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'overlays': return <OverlayPlacement selectionKey={JSON.stringify([snapshot?.selectedIds,snapshot?.scene.entities.filter(e=>e.visible===false).map(e=>e.id),snapshot?.project.historyVersion])} key={snapshot?.graphDocument?.epoch} scope={snapshot?.graphDocument} tools={<ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot}/>}/>;
       case 'terrain': case 'water': case 'tiles': case 'generate':
       case 'models':
-      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'lockstep': case 'playtest': case 'mods': case 'modeling':
+      case 'fields': case 'physis': case 'raid': case 'balance': case 'haptics': case 'voice_chat': case 'lockstep': case 'liqua': case 'playtest': case 'mods': case 'modeling':
       case 'model_anim':
         return <ToolPanel panel={panel} snapshot={snapshot} commitSnapshot={ctx.commitSnapshot} natureRoute={panel==='physis'?ctx.natureRoute:undefined} animationRoute={panel==='modeling'?ctx.animationRoute:undefined} openAttachments={()=>ctx.showPanel('attachments')}/>;
       case 'fx_functions': return <SpectraGpuFiles key={snapshot?.project.path} project={snapshot?.project.path??''}
@@ -303,12 +307,16 @@ function renderBuiltinPanel(panel: StudioPanel, ctx: StudioPanelContext): ReactN
       case 'simulation_profiler': return <SimulationProfilerPanel snapshot={snapshot}/>;
       case 'compute_profiler': return <ComputeProfilerPanel snapshot={snapshot}/>;
       case 'device_telemetry': return <DeviceTelemetryPanel snapshot={snapshot}/>;
+      case 'collab': return <CollabPanel snapshot={snapshot}/>;
+      case 'neural_models': return <NeuralModelsPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       case 'localization': return <LocalizationPanel snapshot={snapshot}/>;
       case 'time_travel': return <TimeTravelPanel snapshot={snapshot}/>;
       case 'world_persistence': return <WorldPersistencePanel projectPath={snapshot?.project.path ?? ''}/>;
       case 'project_data': return <ProjectDataPanel snapshot={snapshot}/>;
       case 'plugin_manager': return <PluginManagerPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       case 'motion_director': return <MotionDirectorPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''} showPanel={ctx.showPanel}/>;
+      case 'video_mocap': return <VideoMocapPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''} showPanel={ctx.showPanel}/>;
+      case 'video': return <VideoPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       case 'sound_generator': return <SoundGeneratorPanel key={snapshot?.project.path} projectPath={snapshot?.project.path ?? ''}/>;
       // AI_PANEL_CASES: add new panel renderers above this line.
       case 'game': return <GamePanel {...ctx}/>;

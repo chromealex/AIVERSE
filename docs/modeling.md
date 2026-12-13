@@ -126,7 +126,9 @@ A curve is a point list (polyline) or an object with `type`:
 | `circle` | `radius`, `samples` (default 32), `angle` (degrees; below 360 an open arc), `center` |
 | `rect` | `size:[w,h]`, `radius` (rounded corners), `samples` per corner, `center` |
 
-Every type takes `resample: N` (N points evenly spaced by arclength). Profiles are 2D, paths 3D (`circle` and
+Every type takes `resample: N` (N points evenly spaced by arclength) and `offset: d` (stage M10: a parallel curve at
+signed distance d with mitred corners, limit 4×; 2D curves in x/y, 3D curves in x/z with y kept; positive is to the
+right of travel, i.e. outward for a counter-clockwise closed curve). Profiles are 2D, paths 3D (`circle` and
 `rect` paths lie in the XZ plane). A closed profile is made counter-clockwise. At most 4,096 path samples and 512
 profile samples. `modeling_curve {curve, dimensions: 2|3}` returns the sampled points, `closed` and `length`.
 
@@ -139,7 +141,10 @@ profile samples. `modeling_curve {curve, dimensions: 2|3}` returns the sampled p
   the profile's +Z is its normal), `scale`. All profiles are resampled to `samples` points (default the largest
   count) starting nearest +X of their centre, so a square can loft into a circle. With three or more sections and
   `smooth` (default true) the surface passes through every section on Catmull-Rom curves with `steps` rings per span.
-- `lathe`: `angle` below 360 makes a partial revolution whose cut faces are capped (`caps`).
+- `lathe`: `angle` below 360 makes a partial revolution whose cut faces are capped (`caps`). A `catmullRom`
+  profile whose end lies on the axis meets it at a right angle (a dome instead of a point; `axisEnds: false` keeps
+  the plain end tangent).
+- Smooth surfaces share one vertex per grid point (indexed), flat ones keep a vertex per triangle corner.
 - UVs run along the profile (0–1) and along the path in metres. `smooth` normals default to on when the profile or
   path is a smooth curve type (`catmullRom`, `bezier`, `circle`, rounded `polyline`).
 
@@ -262,6 +267,8 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   `instance(id, part, parameters?, nodeKeys?)` places a part; `parameter(name, default)` reads a caller parameter (or
   the default) and records it under `parameters`, so `{param=name}` references keep working; `set(key, value)` sets a
   document key such as `lod`; `print(...)` lines come back in `log`; `parts` is the built-in part library (read only).
+  `curve(spec, dims?)` (stage M9) returns the sampled points of a curve and its length, the same sampling `sweep`,
+  `loft` and `lathe` use, so seams, rivets or cables can be placed exactly on a curve-driven surface.
   A script may also `return {...}` document keys. Lists are Lua sequences, objects are string-keyed tables (written
   in sorted key order, so the text is the same on every run).
 - Sandbox: base, string, table, math and utf8 only (no `load`, `dofile`, `require`, `os`, `io`, `string.dump`), 256 KiB
@@ -297,6 +304,39 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
 - Library API: `previewCamera`, `pickModel`, `pickJson`, `gizmoEdit` (`libraries/modeling/Viewport.cpp`); the Studio
   preview renderer uses the same `previewCamera`. Picking and gizmos are interactive control code (one ray, one node),
   so they have no GPU twin. Test: `aiverse_modeling_viewport_tests`.
+
+## Edges, symmetry and snapping (4.1.0, stage M10)
+
+- `bevelEdges` modifier `{amount, segments, angle, convex, concave, min, max}`: replaces every sharp edge (faces meet at
+  more than `angle` degrees, default 30) of any closed, consistently wound mesh with a strip: `segments: 1` (default) is
+  a flat chamfer, more segments a circular fillet (a rational Bezier arc, exact for equal offsets). `fillet` is the same
+  with 4 segments by default. Faces pull back by `amount` on both sides, corners where three or more sharp edges meet
+  get a patch, convex and concave edges both work (`convex:false` / `concave:false` filter them), `min`/`max` limit the
+  edges by their midpoint. `amount` is clamped to 45% of the narrowest triangle next to a beveled edge. A selected
+  edge whose end meets only unselected edges tapers to zero there. The older `bevel` (convex meshes only) is unchanged.
+- `symmetrize {axis, keep: positive|negative, at}` cuts the mesh at the plane and mirrors the kept half (seam vertices
+  snap to the plane; nearly in-plane seam normals are flattened so smooth surfaces join without a crease).
+  `reflect {axis}` mirrors in place with the winding flipped.
+- `mirrorNode` / MCP `modeling_mirror {name, expectedRevision, node, newId, axis}` / Lua `mirror(id, newId, axis)`:
+  a mirrored copy of a top-level node across its parent's plane (translation and rotation reflected, geometry gets a
+  `reflect` modifier); children are not copied.
+- Instance `pattern {kind: "curve", curve, count, align, up}`: copies at equal arclength along a 3D curve; with
+  `align` (default) a copy's +Z follows the tangent and +Y stays toward `up`.
+- Snapping: `snapPoint(model, point, {targets, radius, grid, node, exclude})` / MCP `modeling_snap` returns the nearest
+  vertex, edge point or face point within `radius` (targets in priority order, default vertex, edge, face, grid) or the
+  point rounded to `grid`. `modeling_gizmo` takes `snap {move: metres, angle: degrees, scale: step}`; the Studio
+  workbench has **Move step** and **Turn step** fields and **Chamfer edges**, **Round edges**, **Symmetrize X** and
+  **Mirrored copy** buttons for the picked node.
+- Placement: `placeOnSurface(document, node, onto, {origin, direction, offset, align, forward, spin})` / MCP
+  `modeling_place` / Lua `place(id, onto, options)` casts a ray from `origin` along `direction` (or takes the nearest
+  surface point) onto node `onto`, puts the node there (+ `offset` along the normal) and, with `align` (default), turns
+  its +Y to the normal and +Z toward `forward`, then `spin` degrees around the normal. Lua `place` builds the document
+  so far (node meshes cached between calls) and returns the new translation.
+- Lua rotation helpers (quaternions `{x, y, z, w}`, degrees): `euler(x, y, z)` (X, then Y, then Z), `axisAngle(axis,
+  deg)`, `qmul(a, b)` (a after b), `lookAt(dir, up?)` (+Z toward dir), `qrotate(q, v)`.
+- GPU twin: exempt (catalog `modeling.edges`): bevel, symmetrize and reflect are topology construction, linear in the
+  input and run once per build; snapping and placement are single interactive queries like picking.
+  Test: `aiverse_modeling_edges_tests` (`modeling_edges`).
 
 ## Models from a description (4.1.0, stage M7)
 
@@ -460,6 +500,58 @@ device can run the texels through `GpuTextureBake`.
 (GLB with LODs, previews, metadata, licence, editable sources); `modeling_pack_publish` opens the catalog pull
 request only after the user confirmed a summary. Studio: Modeling panel → Package catalog. Details:
 [modeling-packages.md](modeling-packages.md).
+
+## Generators and seeded variants (4.1.0)
+
+Parametric generators write ordinary model documents for objects that are tedious to place node by node:
+`building` (storeys, wall openings for windows and a door, floor bands, flat / gable / hip / shed roof, chimney),
+`room` (floor, walls with doors and windows, ceiling, skirting), `stairs` (straight, L, U, spiral; treads on stringers
+or solid blocks; railings), `fence` (picket, rail, panel or dry stone wall along a path), `tree` (broadleaf, conifer,
+low-poly, bare), `bush` (leafy or low-poly) and `rock` (boulder, slab, spire, cluster). They are generic world objects
+for any project; nothing in them is tied to a genre.
+
+- **Seed.** `seed` is an integer 0..2147483647. The same kind, parameters and seed always give the same document on
+  every machine (an integer SplitMix64 stream, no platform random). A parameter you leave out is drawn from its
+  variation range by the seed, so one description gives many different objects; `vary:false` keeps the defaults and
+  only lets the seed change the layout (which windows, branch angles, colours). Each parameter has its own draw, so
+  fixing one parameter does not reshuffle the others.
+- **Generator nodes.** A document node `{"id":"house","translation":[..],"generator":{"kind":"building","seed":7,
+  "parameters":{"floors":{"param":"storeys"}},"materials":{"roof":"slate"},"vary":true}}` expands at build time (before
+  parts and parameters) into `house.<name>` children with materials `house.<material>` unless `materials` maps them to
+  document materials. Generator parameters may reference document parameters, so a document slider drives them.
+  `fence` also takes `"path"`: `[[x,z],...]` (up to 256 points) or any 2D curve from "Curves" (`catmullRom`,
+  `bezier`, `circle`, rounded `rect` / `polyline`), resampled by arclength so posts keep their spacing. The spiral
+  staircase handrail is a `sweep` along a Catmull-Rom curve through the post tops. At most 64 generator nodes per document.
+- **Element geometry.** Generators emit a few nodes whose geometry is a list of elements, available to any document:
+  `boxes` (`[cx,cy,cz, sx,sy,sz, rx,ry,rz, taperX,taperZ, shiftX,shiftZ]`, 6/9/11/13 numbers; the top face is scaled by
+  the tapers and moved by the shifts: wedges, gable ends, hip roofs), `skeleton` (`sides` 3..16, `segments`
+  `[ax,ay,az, bx,by,bz, ra,rb]`: open tapered tubes for branches, posts and railings) and `foliage` (`cards`
+  `[cx,cy,cz, nx,ny,nz, size, angle]`: three crossed double-sided cards per cluster). Up to 20,000 elements each.
+  Conifer tiers and low-poly canopies are cone / sphere nodes with a `displace` modifier; rocks are `volumeCsg`
+  nodes (ellipsoid lumps, smooth planar facets, noise, a flat bottom). Everything rests on y = 0; buildings, rooms,
+  trees, bushes and rocks are centred on the origin, stairs start at it and climb along +Z, fences follow their path.
+- **MCP.** `modeling_generators` (kinds, styles, parameters with defaults, limits and variation ranges),
+  `modeling_generate {kind, parameters?, seed?, vary?, expanded?, path?, name?, expectedRevision?}` (returns the
+  document and a summary with size and triangles; with `name` it saves through `modeling_create` /
+  `modeling_edit replace`), `modeling_variants {kind, parameters?, seed?, count 1..64, summary?, expanded?}` (seeds,
+  drawn parameters and sizes; compact documents with `expanded:false`).
+- **Lua.** `generator{id=, kind=, seed=, parameters=, materials=, path=, vary=, translation=, ...}` adds a generator
+  node; `generate(kind, parameters?, seed?, options?)` returns a generated document as a table. Examples:
+  `examples/modeling/generators/` (a street of houses with trees, a fenced garden, a room with a spiral staircase),
+  run by the `modeling_generators` test.
+- **Studio.** The modeling workbench has a Generators section: pick a generator and seed, fill only the parameters you
+  care about (the placeholders show the variation range), list 8 variants with their sizes, add one to the open model
+  as a generator node or save it as a new model.
+- **GPU twin.** Meshing the element lists is bulk per-vertex work: `GpuGenerators.h` runs it on Vulkan, GLES 3.1 and
+  Metal from one kernel body (catalog `modeling.generator_mesh`, Tolerance: positions 1e-4 + 1e-4 |p| m, normals and
+  UVs 1e-3; CPU reference `genBoxVertex` / `genTubeVertex` / `genCardVertex` in `Generators.h`). The layout code that
+  decides where elements go is branching control over a few hundred elements and is exempt
+  (`modeling.generator_layout`, `GPU-TWIN: exempt` in `Generators.cpp`); rocks and displaced canopies reuse the
+  `modeling.sdf_field`, `modeling.volume_mesh` and `modeling.mesh_displace` twins.
+- **Library.** `<aiverselib/modeling/Generators.h>`: `generatorCatalog`, `generateDocument`, `generatorVariants`,
+  `expandGenerators`, `generatorGeometry`. Generators are authoring code: float geometry, no simulation state, so they
+  do not use `Real`. Test `modeling_generators` (element volumes and winding, every kind × style × three seeds builds and
+  rests on y = 0, determinism, variants, generator nodes with document parameters and material maps, Lua, examples).
 
 ## Rig and animation
 
@@ -697,3 +789,5 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |
 | M8 | Collision shapes for Box3D (`modeling_collision`) and pre-fractured pieces with bonds for FRACTURE (`modeling_fracture`). |
 | M9 | Curves: Catmull-Rom, Bezier, circles and rounded rectangles; sweep along a spline with twist, taper and closed paths, loft through sections, partial lathe (`modeling_curve`). |
+| M10 | Edges and symmetry: chamfers and round fillets of sharp edges (`bevelEdges`, `fillet`), `symmetrize`, `reflect`, mirrored nodes (`modeling_mirror`); snapping (`modeling_snap`, gizmo snap steps), placement on a surface (`modeling_place`, Lua `place`), curve patterns, curve offset, Lua rotation helpers. |
+| Generators | Buildings, rooms, stairs, fences, trees, bushes and rocks with seeded variants (`modeling_generate`, `modeling_variants`, Lua `generator{}`), element geometry with a GPU twin. |

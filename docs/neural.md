@@ -94,7 +94,9 @@ Shape-only operators (Shape, Constant, ConstantOfShape, Identity, Cast of consta
 N0 done (main 1a32f350). N1 done on the branch: ONNX reader, planner, CPU reference of the operator set, `neural_tests` against onnxruntime outputs.
 N2 done on the branch: `GpuNeural.h` twins of all 14 kernel kinds, `NeuralSession` GPU path (`SessionOptions::backend` Gpu / Auto
 with `device`; `run()` opens its own frame, `encodeGpu()` / `fetchGpu()` for a caller's frame). Check `|gpu - cpu| <= 1e-4 +
-1e-3 |cpu|`, measured max error 4.8e-7 on lavapipe (Vulkan) and llvmpipe (GLES 3.1); Metal NOT RUN (Mac).
+1e-3 |cpu|`, measured max error 4.8e-7 on lavapipe (Vulkan) and llvmpipe (GLES 3.1). Metal (Mac thread, main 2026-12-13): float
+kernels max error 9.5e-7 (dense, norms), conv 7.2e-7, pointwise 2.4e-7, recurrent 2.1e-7; integer model bit-exact
+(max err 0), also with split dispatch; neural_tests / neural_policy_test / neural_motion_test / neural_image_test PASS.
 N3 done on the branch: integer path in the standard ONNX QOperator form (QuantizeLinear, DequantizeLinear, QLinearMatMul,
 QLinearConv). int32 accumulation in a fixed order, requantization `(acc * M + 2^(n-1)) >> n` with `M` in [2^30, 2^31)
 derived once from the float scale ratio (`quantizeMultiplier`), GLSL via `imulExtended` / `uaddCarry`, MSL via `long`.
@@ -114,7 +116,23 @@ from live matches or from replays re-simulated with a recorder. `tools/neural/tr
 int8 weights, int32 bias and ReLU fused through the output range, DequantizeLinear). Test `neural_policy_test`: a
 genre-free seek world, teacher 128 targets in 300 ticks, quantized policy 111 (deterministic, two runs and save/load
 in the middle give the same checksum), float policy 119 with `deterministic = false`, float model refused in the
-deterministic mode. Next: N5 consumers.
+deterministic mode.
+N5 done on the branch: (a) Motion Director provider `neural.locomotion` (`engine/animation/director/NeuralLocomotionProvider.h`, CMake
+`aiverse_neural_motion`): phase-conditioned MLP (speed, sin/cos phase) -> joint rotations, hips translation and gait
+rate; sidecar `<model>.onnx.json` names the joints; `locomotionDataset()` samples in-place clips into SYNDS1;
+trained with `train_policy.py`. On the procedural humanoid, trained on 7 gaits, at the unseen 2.0 m/s the phase-aligned
+mean joint error to the authored gait is 0.027 rad (nearest trained gait 0.18 rad); root path following exact.
+(b) `NeuralImageFilter` (`engine/neural/NeuralImage.h`): tiled image-to-image networks (halo, clamped edges, any
+size, CPU or GPU backend); `tools/neural/train_upscaler.py` trains an x2 residual ESPCN-like upscaler in numpy. On a
+held-out foliage frame: 28.10 dB vs bilinear 27.49 dB (+0.6 dB; +2..3 dB on training batches of renders); tiled and
+single-tile outputs identical. Not yet: a render-graph pass that keeps the frame on the GPU (needs texture <->
+buffer copies in the render owner), learned denoiser model.
+N6 done on the branch: MCP `neural_model_list`, `neural_model_info`, `neural_run`, `neural_benchmark`,
+`neural_dataset_info` (`apps/editor/core/NeuralModelOps.cpp`, read-only, project-relative paths; test
+`tests/neural_mcp.py`), Studio window "Neural Models" (`apps/studio-web/src/panels/NeuralModelsPanel.tsx`, Runtime
+group, on demand), skill `skills/ai/aiverse-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
+shell, neural ops from a real aiversemcp). Profiler integration (Compute Profiler rows per model) is not done.
+N7: Metal done (above); Android and web runs pending. Next: Android (via the coordinator), web.
 
 ### Accuracy against onnxruntime
 

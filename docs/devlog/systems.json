@@ -2749,7 +2749,8 @@
         },
         {
           "id": "voice-chat",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.2.0",
           "title": "Голосовой чат в мультиплеере",
           "titleEn": "Voice chat in multiplayer",
@@ -2985,12 +2986,13 @@
         },
         {
           "id": "liqua-volumetric-liquids",
-          "status": "in-progress",
+          "status": "done",
           "target": "4.2.0",
           "title": "Объёмные жидкости: система LIQUA",
           "titleEn": "Volumetric liquids: the LIQUA system",
           "text": "Частичная жидкость, которая течёт по любой геометрии: вода в сосудах, струи и фонтаны, вязкая лава, которая остывает и застывает, грязь и мёд. Жидкость толкает физические тела, держит их на плаву и переходит в реки и океан NEREID. Работает во float и в детерминированном режиме для lockstep; у шага решателя есть GPU-двойник на Vulkan, GLES и Metal. Рендер поверхности, панель в Studio, MCP и навык агентов.",
-          "textEn": "Particle liquid that flows over any geometry: water in vessels, jets and fountains, viscous lava that cools and solidifies, mud and honey. The liquid pushes physics bodies, keeps them afloat and hands over to NEREID rivers and oceans. Works in float and in deterministic mode for lockstep; the solver step has a GPU twin on Vulkan, GLES and Metal. Surface rendering, a Studio panel, MCP and an agent skill."
+          "textEn": "Particle liquid that flows over any geometry: water in vessels, jets and fountains, viscous lava that cools and solidifies, mud and honey. The liquid pushes physics bodies, keeps them afloat and hands over to NEREID rivers and oceans. Works in float and in deterministic mode for lockstep; the solver step has a GPU twin on Vulkan, GLES and Metal. Surface rendering, a Studio panel, MCP and an agent skill.",
+          "date": "2026-12-13"
         }
       ],
       "name": "Физика и ткань",
@@ -4390,7 +4392,7 @@
         },
         {
           "id": "screen-reader",
-          "status": "planned",
+          "status": "in-progress",
           "target": "4.2.0",
           "title": "Озвучка интерфейса для незрячих игроков",
           "titleEn": "Screen reader for blind players",
@@ -4565,6 +4567,16 @@
           "titleEn": "MARKUP in multiplayer: everyone pauses (4.1.0)",
           "text": "Когда любой игрок открывает MARKUP, игра встаёт на паузу у всех, и на экране у остальных написано, кто поставил паузу. Снять паузу может только тот, кто открыл MARKUP.",
           "textEn": "When any player opens MARKUP, the game pauses for everyone and the others see on screen who paused it. Only the player who opened MARKUP can resume.",
+          "date": "2026-12-12"
+        },
+        {
+          "id": "markup-in-release",
+          "status": "done",
+          "target": "4.1.0",
+          "title": "MARKUP в Release-сборке для тестеров (галка с красным предупреждением)",
+          "titleEn": "MARKUP in a Release build for testers (checkbox with a red warning)",
+          "text": "Галка в окне сборки Studio включает MARKUP, LivePatch и Agent Bridge в Release-сборке; рядом красный знак и риски; вместе с защищённой сборкой запрещено.",
+          "textEn": "A Studio Build window checkbox puts MARKUP, LivePatch and the Agent Bridge into the Release build; a red sign and the risks next to it; refused together with the protected build.",
           "date": "2026-12-12"
         },
         {
@@ -5150,7 +5162,8 @@
         },
         {
           "id": "modeling-edges",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: фаски, скругления, симметрия и привязки",
           "titleEn": "Modeling: bevels, fillets, symmetry and snapping",
@@ -5178,7 +5191,8 @@
         },
         {
           "id": "modeling-generators",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-13",
           "target": "4.1.0",
           "title": "Моделирование: генераторы и варианты по seed",
           "titleEn": "Modeling: generators and seeded variants",
@@ -5546,6 +5560,16 @@
           "titleEn": "Performance and image regressions in CI",
           "text": "На каждый пуш в main собственный Mac снимает именованные позы прогулки из рецептов сцен и сравнивает время кадра и картинку с эталоном. Заметная просадка или изменение картинки валят проверку, эталон обновляется только явно.",
           "textEn": "On every push to main the own Mac captures the named walk poses of scene recipes and compares frame time and the image with a baseline. A noticeable slowdown or image change fails the check; the baseline changes only on request."
+        },
+        {
+          "id": "export-sources-configure",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.1.0",
+          "title": "Экспорт игры снова конфигурируется на всех платформах",
+          "titleEn": "Game exports configure again on every platform",
+          "text": "Сборка игры копирует только часть движка, а корневой CMakeLists.txt ссылался на инструменты и тесты вне неё, и экспорт не конфигурировался. Такие цели теперь подключаются, только если их файлы есть, клиент actor-проектов входит в экспорт, а тест export_configure проверяет конфигурацию экспорта в CI.",
+          "textEn": "A game build copies only part of the engine, and the root CMakeLists.txt referenced tools and tests outside it, so exports failed to configure. Such targets are now added only when their files exist, the actor client is part of the export, and the export_configure test checks the export configure in CI."
         },
         {
           "id": "ci-main-stable",
@@ -7084,6 +7108,16 @@
           "text": "Видео играет на любой поверхности, на экранах в мире и во весь экран, звук синхронизирован с кадром. Декодирует системный кодек платформы: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. Перевод цвета YUV в RGB идёт на GPU с проверкой по CPU.",
           "textEn": "Video plays on any surface, on in-world screens and full screen, with sound in sync with the picture. Each platform's system codec decodes it: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. YUV to RGB conversion runs on the GPU and is checked against the CPU.",
           "date": "2026-12-12"
+        },
+        {
+          "id": "webgpu-web",
+          "status": "in-progress",
+          "date": null,
+          "target": "4.1.0",
+          "title": "WebGPU в вебе с откатом на WebGL2",
+          "titleEn": "WebGPU on the web with a WebGL2 fallback",
+          "text": "Веб-сборка рисует через WebGPU, а где браузер его не даёт, остаётся на WebGL2. Шейдеры переводятся в WGSL при сборке из тех же GLSL-тел, поэтому GPU-двойники (compute), таймеры GPU по проходам, GI и тени через compute работают и в браузере.",
+          "textEn": "The web build renders through WebGPU and stays on WebGL2 where the browser lacks it. Shaders are translated to WGSL at build time from the same GLSL bodies, so GPU twins (compute), per-pass GPU timers, and compute GI and shadows also work in the browser."
         }
       ]
     },
