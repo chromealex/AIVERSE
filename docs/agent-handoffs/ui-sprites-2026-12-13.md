@@ -309,3 +309,28 @@ registry and regenerated the shared site feed after the next sync.
 Pin the reviewed standalone constructor to the website and link it on the
 UI system page and in the bilingual entry. Keep the executable bytes on the
 site branch only. Re-run the clean checks for this exact revision.
+
+## Website demo implementation • 2026-12-13
+
+Commit `79b006a14225425799164990d5a2f458514adfe1` on
+`feature/aiv20261213_ui_sprites`. Rerun recorded in
+`docs/evidence/ui-sprites-web-mac-1213.json` and the matching log.
+
+- `demos/ui-sprites/build.sh` packages the standalone generator and the
+  standard third-party notices. Rebuilt it with Emscripten. HTML and notices
+  matched the tested standalone build byte for byte. `site/manifest.json`
+  pins both files. `tools/site/render.py` uses the system's optional demo
+  slug and localized button label. The UI system page and news link to the
+  builder. No code change to the authoring or runtime API.
+- `python3 tools/site/build.py feed`, `check` and
+  `build --demo-root "$DEMO_ROOT" --out "$SITE_BUILD"` passed. Verified
+  English and Russian output links. In Chrome tested the staged versioned
+  page, cold load, reload and navigation from the Russian UI page. Downloaded
+  and CRC-checked 21 files from a mixed-mode frame and 67 from Modern buttons.
+  First deployment needs the verified files supplied via `--demo-root`.
+  Later builds load the pinned bytes from the published site.
+- Native Mac Studio validation is detailed in
+  `docs/handoff/studio-html5/ui-sprites-2026-12-13.md`. The updated Mac
+  Studio target also rebuilt after the second upstream window change.
+- Next run Mac quick on the exact combined tree. Record the test SHA and
+  count in the squash message. CI and live deployment pending the main push.

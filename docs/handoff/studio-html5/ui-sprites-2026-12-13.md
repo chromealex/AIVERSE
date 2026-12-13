@@ -82,3 +82,25 @@ client rendered the layouts from `examples/ui-sprites/patches.rml`.
 The frame and button packs use illustrated variant 1 with seed 1.
 
 ![Metal patch comparison](ui-sprites-metal.png)
+
+## Native host and site demo • 2026-12-13
+
+Website demo commit `79b006a14225425799164990d5a2f458514adfe1`.
+Native panel checked on the `5efb21fb56` sync build, with the same panel and
+native operation code. The built Mac Studio ran in background mode with an
+isolated project, using a local test script in a temporary app copy following
+the overlay-plan test pattern. The original host and user project were untouched.
+The first launch timed out at 80 seconds. Removing the temporary
+CFFIXED_USER_HOME override allowed the native WKWebView scenario to complete.
+
+- Previewed the 59-entry atlas and all eight component kinds in Branding.
+  Exported five packs from the UI. Each saved sprites.png matched its preview
+  by CRC32. Only the single frame and button included patch.png.
+- The illustrated 412 × 197 frame used a #3344ff border, round top and bottom,
+  repeat sides and a transparent center. Verified alpha zero in the middle,
+  disabled center mode and 17 parts. The Modern hover button used 240 × 80,
+  stretch, repeat and mirror with nine parts.
+- Also exported the 64-state button atlas, Flat checkbox and slider at 31%.
+  Radio, switch and progress previews rendered. The 320 and 992 px panel widths
+  had no horizontal overflow. No screen capture of the user's desktop.
+  No Windows or Linux desktop interaction is claimed.

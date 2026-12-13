@@ -43,6 +43,8 @@
     "docs/evidence/ui-sprites-integration-mac-1213.log.txt",
     "docs/evidence/ui-sprites-mac-1213.json",
     "docs/evidence/ui-sprites-mac-1213.log.txt",
+    "docs/evidence/ui-sprites-web-mac-1213.json",
+    "docs/evidence/ui-sprites-web-mac-1213.log.txt",
     "docs/features/ui-sprites.json",
     "docs/handoff/studio-html5/ui-sprites-2026-12-13.md",
     "docs/handoff/studio-html5/ui-sprites-240.png",
@@ -177,7 +179,8 @@
         "docs/evidence/ui-sprites-art-mac-1213.json",
         "docs/handoff/studio-html5/ui-sprites-studio-controls.png",
         "docs/evidence/ui-sprites-controls-mac-1213.json",
-        "docs/evidence/ui-sprites-integration-mac-1213.json"
+        "docs/evidence/ui-sprites-integration-mac-1213.json",
+        "docs/evidence/ui-sprites-web-mac-1213.json"
       ]
     },
     "inspector": {
@@ -258,9 +261,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Rerun the clean checks with the website demo.",
+      "status": "pass",
+      "note": "Clean synchronized Mac rerun passed for Metal, runtime resize, PNGs, MCP export, StudioSession, both CLI architectures, skill review, site, layers and catalog checks.",
       "evidence": [
+        "docs/evidence/ui-sprites-web-mac-1213.json",
+        "docs/evidence/ui-sprites-web-mac-1213.log.txt",
         "docs/evidence/ui-sprites-integration-mac-1213.json",
         "docs/evidence/ui-sprites-integration-mac-1213.log.txt",
         "docs/evidence/ui-sprites-controls-mac-1213.json",
@@ -276,7 +281,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Integration log records the synchronized implementation SHA, verification results and remaining release checks.",
+      "note": "Integration log records the two synchronized implementation SHAs, verification results and deployment requirements.",
       "evidence": [
         "docs/agent-handoffs/ui-sprites-2026-12-13.md",
         "docs/handoff/studio-html5/ui-sprites-2026-12-13.md"
@@ -295,13 +300,16 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "Ready for the post-push Site workflow. Four real frames, bilingual devlog, guides and completed roadmap. Feed check reported 239 entries, 0 errors. Generated 810 pages across nine languages. Live deployment is verified after main push.",
+      "note": "Verified deployable WebAssembly build and notices, matching digests, localized UI demo links, four frames, guides and regenerated feed. First publish needs the demo root. Live verification follows the main push.",
       "evidence": [
         "examples/ui-sprites/index.html",
         "docs/devlog/entries/2026-12-13-ui-sprite-constructor.json",
         "docs/devlog/media/2026-12-13-ui-sprite-constructor/metal.png",
         "docs/devlog/live/entries.json",
-        "docs/devlog/live/site.json"
+        "docs/devlog/live/site.json",
+        "demos/ui-sprites/build.sh",
+        "site/manifest.json",
+        "tools/site/render.py"
       ]
     }
   },
@@ -321,5 +329,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ui-sprites-web-mac-1213.json"
+  ]
 }
