@@ -5,7 +5,7 @@
 //   1. depth splat: instanced sphere impostors into an RGBA16F target (linear view depth, temperature, material)
 //      with a real depth buffer (front-most sphere wins);
 //   2. thickness: additive path length through every sphere (rgb = material colour * length, a = length);
-//   3. bilateral smoothing of the depth, horizontal then vertical, radius scaled by the projected particle size;
+//   3. bilateral smoothing of the depth, two rounds of horizontal then vertical, radius scaled by the projected particle size;
 //   4. composite into the caller's pass: normals from the smoothed depth, Fresnel sky reflection, specular,
 //      absorption by thickness, refraction of an optional scene colour texture, opaque materials (mud),
 //      blackbody glow and dark crust for hot materials (lava).
@@ -88,7 +88,7 @@ public:
 private:
     struct Uniforms {
         render::mat4 view, proj;
-        render::float4 cfg, cam, light, pass;
+        render::float4 cfg, cam, light, pass, ref;
         render::float4 mats[16];
     };
     bool ensureTargets(int w, int h);

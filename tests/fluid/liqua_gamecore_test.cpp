@@ -44,7 +44,18 @@ int main() {
         uint64_t steps = 0;
         size_t now = 0;
         wet->world().eachExistingConst<fluid::LiquaVolume>([&](Entity, const fluid::LiquaVolume& v) { steps = v.steps; now = v.solver.size(); });
-        check(steps == 80, "liqua.step runs every tick (2 substeps)");
+        // No authored substeps: 120/20 = 6 steps of 1/120 s per tick, so liquid time follows game time.
+        check(steps == 240, "liqua.step runs every tick (6 substeps at 20 ticks/s)");
+        bool timed = false, looked = false;
+        wet->world().eachExistingConst<fluid::LiquaVolume>([&](Entity, const fluid::LiquaVolume& v) {
+            timed = v.substeps == 6 && v.solver.params().dt == Real::fromRatio(1, 120);
+        });
+        wet->world().eachExistingConst<fluid::LiquaLook>([&](Entity, const fluid::LiquaLook& l) {
+            looked = l.presets[0] == uint8_t(fluid::LiquaPreset::Water) && l.presets[1] == uint8_t(fluid::LiquaPreset::Mud) &&
+                     l.presets[2] == fluid::kLiquaLookAuto && l.radiusMm == 0;
+        });
+        check(timed, "step length follows the tick rate");
+        check(looked, "look (presets per slot) recorded for the view");
         check(now > particles, "emitter added mud");
         const std::string save = wet->serialize();
         auto copy = make(base, true);

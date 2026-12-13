@@ -136,3 +136,28 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   after load, invalid section rejected), `liqua_mcp` (built aiversemcp end to end: set/list/get, validation with no
   change, preview hash stable and equal after save/reload, undo/redo, delete). Render tests gained an occlusion
   case (the composite writes the surface depth; 0 px leaked through an occluder on Vulkan and GLES).
+
+### F7b (2026-12-13) game view, demo project
+
+- `engine/view/game/GameLiquids.{h,cpp}` (in `aiverse_game_view`, links `aiverse_fluid_render`):
+  `liquidsFromWorld` (const world read: particles of every enabled volume, look per material slot, largest splat
+  radius, between-tick placement along the velocity) and `GameLiquidsView` (lazy `LiquaRenderer`, upload + prepare
+  during `GameView::draw`, composite registered with `Renderer3D::drawCustom`, RGBA8 pipeline, depth tested).
+  `GameScene::liquids` is filled by `sceneFromSim` before the planet early return; GameView draws it as layer
+  "liquids" (Effects phase).
+- `LiquaLook` (`liqua.look` v1, presentation only, integers): preset per material slot (255 = guess from the
+  solver material, `liquidLookGuess`) and splat radius in mm; written by `liquaSpawn`.
+- GameCore: liquid time follows the tick (`dt = 1/(tickRate * substeps)`; substeps default `round(120/tickRate)`).
+- Renderer: the targets store view depth minus a per-frame reference (nearest particle less two radii, `ref.x`
+  uniform), which removed centimetre depth bands at 10+ m in RGBA16F; two rounds of separable bilateral smoothing.
+- `fxSqrt` (engine/core/Fixed.cpp): `isqrt64` now starts from the double square root and corrects to the exact
+  floor, identical results (checked against the old bit loop on 25M inputs incl. all perfect squares +-3 up to
+  2^32 and the edges); it was 37% of the deterministic solver's time.
+- Float-mode build fix: `liquaRealJson` is a template (Json::number has no FloatReal overload).
+- Demo `demos/liqua-pools` (map data only). Frame: `docs/evidence/liqua-f7b-game-vulkan.png` (AiverseGame, Vulkan
+  lavapipe, 14 s of game time).
+- Tests: `liqua_game_view` (sceneFromSim frame: all 1968 particles, look water/lava/mud per slot, authored radius,
+  half-tick shift 2 cm, no frame without the section; guesses for all five presets), `liqua_gamecore` updated
+  (6 substeps of 1/120 s at 20 ticks/s, look recorded).
+- Not yet: GPU-resident stepping in the game (F8), terrain as a liquid boundary, drawn container walls, a web build
+  of the demo (no Emscripten in the cloud container).

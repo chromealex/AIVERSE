@@ -219,6 +219,15 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
         if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
         fluid::installNereidHandover(sim);
     }
+    // Liquid time follows game time: a tick runs `substeps` solver steps of 1/(tickRate * substeps) s. Without an
+    // authored "substeps" the count keeps the step near 1/120 s (6 at 20 ticks/s).
+    const uint32_t rate = std::max(sim.tickRate(), 1u);
+    const Json& authored = map["liqua"]["volumes"];
+    for (size_t i = 0; i < volumes.size(); ++i) {
+        auto& v = volumes[i];
+        if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
+        v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
+    }
     for (const auto& v : volumes)
         if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
             throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");

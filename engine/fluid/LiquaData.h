@@ -67,8 +67,9 @@ inline R liquaJsonReal(const Json& j, R def) {
     if constexpr (std::is_same_v<R, Fixed>) return j.fx(def);
     else return R::fromDouble(j.toDouble(def.toDouble()));
 }
-inline Json liquaRealJson(Real v) {
-    if constexpr (std::is_same_v<Real, Fixed>) return Json::number(v);
+template <class R = Real>
+inline Json liquaRealJson(R v) {
+    if constexpr (std::is_same_v<R, Fixed>) return Json::number(v);
     else return Json::number(v.toDouble(), 6);
 }
 
@@ -280,6 +281,13 @@ inline LiquaSpawned liquaSpawn(World& world, const LiquaVolumeDesc& d, bool nere
     if (!liquaBuildVolume(d, vol)) return s;
     s.volume = world.create();
     world.add<LiquaVolume>(s.volume, std::move(vol));
+    LiquaLook look;
+    for (uint32_t i = 0; i < d.materialCount && i < kLiquaMaxMaterials; ++i) {
+        LiquaPreset p;
+        if (liquaPresetFromName(d.presets[i], p)) look.presets[i] = uint8_t(p);
+    }
+    look.radiusMm = uint32_t(d.renderRadius * 1000.0 + 0.5);
+    world.add<LiquaLook>(s.volume, look);
     for (const auto& e : d.emitters) {
         Entity le = world.create();
         LiquaEmitterLink link; link.volume = s.volume; link.emitter = e;

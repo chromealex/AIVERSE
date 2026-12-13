@@ -11,11 +11,12 @@ namespace aiverse::fluid::shaders {
 // cam:   1/P00, 1/P11, width, height
 // light: view-space direction to the light, ambient
 // pass:  smoothing direction x, y, scene colour bound, refraction (pixels)
+// ref:   depth reference (m): the targets store view depth minus it, so half floats keep millimetres far away
 // mats:  per material two rows: (colour rgb, opacity), (emission, hot C, cold C, absorption per m)
 #define AIVERSE_LIQUA_GLSL_UNIFORMS \
-    "layout(std140) uniform U0 {mat4 view;mat4 proj;vec4 cfg;vec4 cam;vec4 light;vec4 pass;vec4 mats[16];};\n"
+    "layout(std140) uniform U0 {mat4 view;mat4 proj;vec4 cfg;vec4 cam;vec4 light;vec4 pass;vec4 ref;vec4 mats[16];};\n"
 #define AIVERSE_LIQUA_MSL_UNIFORMS \
-    "struct U0 {float4x4 view;float4x4 proj;float4 cfg;float4 cam;float4 light;float4 pass;float4 mats[16];};\n"
+    "struct U0 {float4x4 view;float4x4 proj;float4 cfg;float4 cam;float4 light;float4 pass;float4 ref;float4 mats[16];};\n"
 
 // Particle texel: xyz world position, w = material * 8192 + clamp(T, -1000, 7000) + 1000.
 inline constexpr const char* kSplatVertex = R"(
@@ -53,7 +54,7 @@ void main(){
     vec3 vp=centre+vec3(q*cfg.x,sqrt(1.0-r2)*cfg.x);
     vec4 clip=proj*vec4(vp,1.0);float z=clip.z/clip.w;
     gl_FragDepth=cfg.y>0.5?z:z*0.5+0.5;
-    frag=vec4(-vp.z,temperature,material,0.5+0.5*seed);
+    frag=vec4(-vp.z-ref.x,temperature,material,0.5+0.5*seed);
 })";
 
 inline constexpr const char* kThicknessFragment = R"(
@@ -88,7 +89,7 @@ void main(){
     ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(tex0,0);
     vec4 c=texelFetch(tex0,p,0);
     if(c.a==0.0){frag=c;return;}
-    float d=c.r,px=cfg.x/(d*cam.x)*cam.z*0.5;
+    float d=c.r,px=cfg.x/((d+ref.x)*cam.x)*cam.z*0.5;
     int radius=int(clamp(px*1.5,1.0,12.0));float sigma=max(float(radius)*0.5,0.5);
     ivec2 dir=ivec2(pass.xy);float sum=d,wsum=1.0,seed=c.a;
     for(int i=1;i<=12;++i){
@@ -113,7 +114,7 @@ uniform highp sampler2D tex1;
 uniform highp sampler2D tex2;
 in vec2 ndc;
 layout(location=0) out vec4 frag;
-vec3 viewAt(vec2 s,float d){return vec3(s.x*cam.x*d,s.y*cam.y*d,-d);}
+vec3 viewAt(vec2 s,float d){d+=ref.x;return vec3(s.x*cam.x*d,s.y*cam.y*d,-d);}
 vec3 blackbody(float t){return vec3(1.0,clamp(t*1.4-0.35,0.0,1.0)*0.85,clamp(t*2.0-1.4,0.0,1.0)*0.6);}
 void main(){
     vec2 dx=dFdx(ndc),dy=dFdy(ndc);
@@ -170,7 +171,7 @@ fragment DepthOut fs_depth(SplatOut in [[stage_in]],constant U0& u [[buffer(1)]]
     float r2=dot(in.q,in.q);if(r2>1.0)discard_fragment();
     float3 vp=in.centre+float3(in.q*u.cfg.x,sqrt(1.0-r2)*u.cfg.x);
     float4 clip=u.proj*float4(vp,1.0);float z=clip.z/clip.w;
-    DepthOut o;o.depth=u.cfg.y>0.5?z:z*0.5+0.5;o.color=float4(-vp.z,in.temperature,in.material,0.5+0.5*in.seed);return o;
+    DepthOut o;o.depth=u.cfg.y>0.5?z:z*0.5+0.5;o.color=float4(-vp.z-u.ref.x,in.temperature,in.material,0.5+0.5*in.seed);return o;
 }
 fragment float4 fs_thickness(SplatOut in [[stage_in]],constant U0& u [[buffer(1)]]){
     float r2=dot(in.q,in.q);if(r2>1.0)discard_fragment();
@@ -183,7 +184,7 @@ vertex ScreenOut vs_screen(ScreenIn in [[stage_in]]){ScreenOut o;o.ndc=in.pos;o.
 fragment float4 fs_smooth(ScreenOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]]){
     int2 size=int2(tex0.get_width(),tex0.get_height()),p=int2(in.position.xy);
     float4 c=tex0.read(uint2(p));if(c.a==0.0)return c;
-    float d=c.r,px=u.cfg.x/(d*u.cam.x)*u.cam.z*0.5;
+    float d=c.r,px=u.cfg.x/((d+u.ref.x)*u.cam.x)*u.cam.z*0.5;
     int radius=int(clamp(px*1.5,1.0,12.0));float sigma=max(float(radius)*0.5,0.5);
     int2 dir=int2(u.pass.xy);float sum=d,wsum=1.0,seed=c.a;
     for(int i=1;i<=12;++i){
@@ -197,7 +198,7 @@ fragment float4 fs_smooth(ScreenOut in [[stage_in]],constant U0& u [[buffer(1)]]
     }
     return float4(sum/wsum,c.g,c.b,seed/wsum);
 }
-static float3 viewAt(constant U0& u,float2 s,float d){return float3(s.x*u.cam.x*d,s.y*u.cam.y*d,-d);}
+static float3 viewAt(constant U0& u,float2 s,float d){d+=u.ref.x;return float3(s.x*u.cam.x*d,s.y*u.cam.y*d,-d);}
 static float3 blackbody(float t){return float3(1.0,clamp(t*1.4-0.35,0.0,1.0)*0.85,clamp(t*2.0-1.4,0.0,1.0)*0.6);}
 fragment DepthOut fs_composite(ScreenOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],
                              texture2d<float> tex1 [[texture(1)]],texture2d<float> tex2 [[texture(2)]]){

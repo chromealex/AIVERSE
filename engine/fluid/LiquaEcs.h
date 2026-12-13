@@ -9,12 +9,15 @@
 //   LiquaBodyLink     an entity with a WorldTransform that the liquid collides with; after each tick it holds the
 //                     impulse the liquid gave it. The body's owner (a physics engine bridge, a gameplay integrator)
 //                     applies that impulse; LIQUA never moves bodies itself.
+//   LiquaLook         how a volume looks (preset per material slot, splat radius). Presentation only: integers,
+//                     never read by the solver; saved so a loaded game draws the same.
 //
 // Install once during Simulation setup: aiverse::fluid::install(sim) (LiquaInstall.h).
 #include "Liqua.h"
 #include "engine/core/Archive.h"
 #include "engine/core/ECS.h"
 #include "engine/sim/CommonComponents.h"
+#include <array>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,13 @@ struct LiquaVolume {
     uint32_t substeps = 2;        // solver substeps per simulation tick (params.dt each)
     bool enabled = true;
     uint64_t steps = 0;           // substeps run so far
+};
+
+inline constexpr uint8_t kLiquaLookAuto = 255; // no preset recorded: the view guesses from the material
+struct LiquaLook {
+    std::array<uint8_t, kLiquaMaxMaterials> presets{kLiquaLookAuto, kLiquaLookAuto, kLiquaLookAuto, kLiquaLookAuto,
+                                                    kLiquaLookAuto, kLiquaLookAuto, kLiquaLookAuto, kLiquaLookAuto};
+    uint32_t radiusMm = 0; // splat radius in millimetres; 0 = 0.6 * spacing * h
 };
 
 struct LiquaEmitterLink {
@@ -139,6 +149,10 @@ inline void io(Archive& a, BasicLiquaEmitter<Real>& e) {
 }
 inline void io(Archive& a, LiquaEmitterLink& e) { a(e.volume, e.emitter, e.emitted); }
 inline void io(Archive& a, LiquaDrainLink& d) { a(d.volume, d.lo, d.hi, d.enabled, d.removed); }
+inline void io(Archive& a, LiquaLook& l) {
+    for (auto& p : l.presets) a(p);
+    a(l.radiusMm);
+}
 inline void io(Archive& a, LiquaBodyLink& b) { a(b.volume, b.shape, b.halfExtents, b.impulse, b.angularImpulse); }
 
 } // namespace aiverse::fluid

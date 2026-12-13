@@ -35,7 +35,7 @@ NEREID's; liquid that reaches a NEREID body joins it.
 | `id` | unique name, `A-Z a-z 0-9 _ -`, up to 48 characters |
 | `box` | container in world metres; particles never leave it |
 | `h` | kernel radius in metres (default 0.1); particles sit `spacing * h` apart (default 0.5 -> 5 cm) |
-| `substeps` | solver steps per simulation tick, 1..8 (default 2; a step is 1/120 s) |
+| `substeps` | solver steps per simulation tick, 1..8. In a game the steps always add up to one tick, so liquid keeps game time; without the field the count keeps a step near 1/120 s (6 at 20 ticks/s). The headless preview uses 2 steps of 1/120 s |
 | `iterations` | density constraint iterations per step (default 3) |
 | `materials` | up to 8; `preset` plus optional overrides `viscosity`, `viscosityCold`, `hotTemp`, `coldTemp`, `cohesion`, `coolRate`, `diffusion`, `solidTemp`, `yieldSpeed`, `solidifies` |
 | `fills` | boxes filled with liquid at rest spacing at start (`material`, `temperature`) |
@@ -46,6 +46,15 @@ NEREID's; liquid that reaches a NEREID body joins it.
 
 Up to 32 volumes per map and 64 fills, emitters and drains per volume. Invalid data is rejected with a message
 that names the field.
+
+## In the game
+
+The standard game view draws every volume (`engine/view/game/GameLiquids.h`): `sceneFromSim` copies the particles
+into `GameScene::liquids`, the view renders the surface inside the main pass and the scene depth hides liquid behind
+geometry. Each material slot keeps the look of its preset (water, oil, honey, mud, lava); a slot without a preset
+is drawn by its properties (solidifies: lava, yield speed: mud, cohesive and very viscous: honey, viscous: oil,
+otherwise water). Between ticks particles move along their velocity, so liquid does not stutter at 20 ticks/s.
+Example project: `demos/liqua-pools` (water fountain, mud dam, lava flow).
 
 ## Studio and agents (MCP)
 
@@ -88,4 +97,7 @@ Bodies: add `LiquaBodyLink` (sphere or box) to an entity with a `WorldTransform`
 
 - One container box per volume; liquid does not pass between volumes.
 - The surface renderer needs a GPU with float render targets (RGBA16F); spray and foam are not drawn yet.
-- Up to about 100 000 particles per volume on the GPU path; the CPU path is meant for small vessels and tests.
+- Up to about 100 000 particles per volume on the GPU path; the CPU path is meant for small vessels and tests:
+  in a game it handles a few thousand particles per tick (about 1 ms per 1000 particles per step in the float mode,
+  several times that in the deterministic mode).
+- One splat radius per frame in the game view: the largest `render.radius` of the visible volumes.

@@ -123,6 +123,15 @@ void LiquaRenderer::fillUniforms(const LiquaCamera& c) {
     u_.view = c.view; u_.proj = c.proj;
     u_.cfg = {radius_, c.depthZeroToOne ? 1.f : 0.f, 1.f, float(kColumns)};
     u_.cam = {1.f / c.proj.at(0, 0), 1.f / c.proj.at(1, 1), float(c.width), float(c.height)};
+    // Depth reference: the nearest particle's view depth less one radius (never negative), so the half-float
+    // targets store small values (sub-millimetre steps instead of centimetre bands at 10+ m).
+    float nearest = 1e30f;
+    for (size_t i = 0; i < count_; ++i) {
+        const auto& t = texels_[i];
+        const float z = c.view.at(2, 0) * t.x + c.view.at(2, 1) * t.y + c.view.at(2, 2) * t.z + c.view.at(2, 3);
+        nearest = std::min(nearest, -z);
+    }
+    u_.ref = {count_ ? std::max(0.f, nearest - 2.f * radius_) : 0.f, 0.f, 0.f, 0.f};
     const auto l = render::normalize(c.lightDir);
     const render::float3 v = render::normalize(render::float3{
         c.view.at(0, 0) * l.x + c.view.at(0, 1) * l.y + c.view.at(0, 2) * l.z,
@@ -160,7 +169,10 @@ bool LiquaRenderer::prepare(const LiquaCamera& camera) {
     d.drawIndexed(6, 0, 0, uint32_t(count_));
     d.endPass();
 
-    for (int axis = 0; axis < 2; ++axis) {
+    // Two rounds of horizontal + vertical bilateral smoothing (ping-pong; the result ends in surface_[0]): one
+    // separable round leaves the spheres' outlines visible as bumps once particles span only a few pixels.
+    for (int step = 0; step < 4; ++step) {
+        const int axis = step & 1;
         pass.colorTarget = surface_[axis ^ 1];
         d.beginPass(pass); d.setViewport(vp);
         Uniforms u = u_; u.pass = {axis == 0 ? 1.f : 0.f, axis == 0 ? 0.f : 1.f, 0, 0};
