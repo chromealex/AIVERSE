@@ -64,3 +64,17 @@ panels, the project-reopen path and the preview package window still called make
 Regular app. Fix: `apps/studio-native/mac/StudioWindowPresence.h` `studioPresentWindow` (orderFrontRegardless without
 focus until the person activates Studio) used at every makeKeyAndOrderFront in Main.mm and StudioPreviewPackageWindow.h.
 Not compiled in the cloud (no Apple toolchain); Mac rerun requested.
+
+## Stage 4 — Studio startup alert (2026-12-13)
+
+Mac rerun on d9430e52: 2/3 clean; in one run an untitled 260x204 window (NSAlert size) appeared before the main window
+and activated Studio; in two runs the main window did not open within 25 s. Studio did not set
+`NSTreatUnknownArgumentsAsOpen NO` (the game platform does), so AppKit could hand arguments to `openFiles`, whose
+"Could not open project" `runModal` alert activates the app and blocks launch. Fix in `apps/studio-native/mac/Main.mm`:
+register the default before `NSApplication`, and without focus log open failures to stderr instead of a modal alert.
+
+## Mac acceptance (2026-12-13)
+
+Mac session on main 9f22461b (CMake 3.27 configures): Studio `--no-focus` 3/3 runs, frontmost app polled every 0.25 s,
+focus never changed, the 260x204 alert is gone, the main window opens every time; AiverseGame with AIVERSE_NO_FOCUS=1
+passed earlier (UIElement, window on screen). Remaining: Windows Studio compile (not built by CI).
