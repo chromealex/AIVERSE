@@ -1420,8 +1420,14 @@ private:
                 attachFloat(live, controller, url);
                 return S_OK;
             });
-        env_->CreateCoreWebView2Controller(raw->hwnd, done);
+        const HRESULT created = env_->CreateCoreWebView2Controller(raw->hwnd, done);
         done->Release();
+        if (FAILED(created)) { // a failed call may never run done: close the empty window here
+            logLine("[studio-web] floating window could not be created");
+            PostMessageW(raw->hwnd, WM_CLOSE, 0, 0);
+            result.set("opened", Json::fromBool(false));
+            return result;
+        }
         result.set("opened", Json::fromBool(true));
         return result;
     }
