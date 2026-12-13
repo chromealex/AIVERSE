@@ -94,6 +94,7 @@ await test('related posts in the directory, diary and live filter', async () => 
     await p.locator('#sys-liqua').click();
     assert.equal(await p.textContent('.sp-title h1'), 'LIQUA');
     await p.locator('.sp-hero a[href="devblog-liqua.html"]').click();
+    await p.waitForSelector('li.blog-post');
     assert.equal(await p.locator('li.blog-post').count(), entries.length);
     await p.goto(url('ru', 'devlog.html', '#system=liqua'));
     await p.waitForSelector('#feed[data-live]');
