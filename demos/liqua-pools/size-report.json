@@ -1,0 +1,68 @@
+{
+  "target": "web",
+  "artifact": "web",
+  "artifactBytes": 16781493,
+  "pack": {
+    "rawBytes": 4308671,
+    "packBytes": 2071115,
+    "entries": 61,
+    "duplicates": 0,
+    "top": [
+      {"path": "_atlas/effects-0.rtex", "rawBytes": 2040216, "storedBytes": 552098},
+      {"path": "engine/fx/physis/flame_tall_16x4.png", "rawBytes": 531148, "storedBytes": 531148},
+      {"path": "engine/fx/physis/flame_16x4.png", "rawBytes": 527712, "storedBytes": 527712},
+      {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
+      {"path": "engine/branding/splash_engine.png", "rawBytes": 36361, "storedBytes": 36361},
+      {"path": "engine/branding/mark.png", "rawBytes": 23010, "storedBytes": 23010},
+      {"path": "engine/branding/splash_blade_right.png", "rawBytes": 10644, "storedBytes": 10644},
+      {"path": "engine/lang/ru.json", "rawBytes": 35880, "storedBytes": 10618},
+      {"path": "engine/branding/splash_blade_left.png", "rawBytes": 10334, "storedBytes": 10334},
+      {"path": "engine/lang/ja.json", "rawBytes": 32255, "storedBytes": 10093},
+      {"path": "engine/lang/ko.json", "rawBytes": 29584, "storedBytes": 9569},
+      {"path": "engine/lang/zh-CN.json", "rawBytes": 26500, "storedBytes": 9409},
+      {"path": "engine/lang/fr.json", "rawBytes": 29590, "storedBytes": 9337},
+      {"path": "engine/lang/de.json", "rawBytes": 28361, "storedBytes": 9226},
+      {"path": "engine/lang/es.json", "rawBytes": 28712, "storedBytes": 9176}
+    ]
+  },
+  "atlas": {
+    "enabled": true,
+    "profile": "web",
+    "maxPage": 2048,
+    "candidates": 4,
+    "atlased": 2,
+    "framedSheets": 0,
+    "duplicates": 0,
+    "pages": 1,
+    "occupancyPercent": 98.5,
+    "sourceBytes": 615412,
+    "atlasBytes": 2040554,
+    "storedBytes": 552316,
+    "bytesSaved": 63096,
+    "gpuBytesBefore": 2097152,
+    "gpuBytesAfter": 2040192,
+    "textureBindsBefore": 2,
+    "textureBindsAfter": 1,
+    "groups": [
+      {
+        "group": "effects",
+        "textures": 2,
+        "unique": 2,
+        "pages": 1,
+        "occupancyPercent": 98.5
+      }
+    ],
+    "excluded": [
+      {
+        "path": "engine/fx/physis/flame_16x4.png",
+        "reason": "too large (1024x512 > 512)",
+        "fixMaxSize": 512
+      },
+      {
+        "path": "engine/fx/physis/flame_tall_16x4.png",
+        "reason": "too large (1024x512 > 512)",
+        "fixMaxSize": 512
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T01:37:05+00:00",
+ "generated": "2026-12-13T01:54:12+00:00",
  "lang": "ru",
  "repo": "https://github.com/chromealex/AIVERSE",
  "systems": [
@@ -298,8 +298,8 @@
     "Поверхность рисуется в экранном пространстве: сферы частиц, сглаженная глубина, толщина, преломление и поглощение для воды, непрозрачная грязь, свечение и тёмная корка у лавы. Геометрия сцены перекрывает жидкость. Объёмы задаются секцией карты liqua; в Studio есть панель «Liquids», для агентов — MCP-операции liqua_* с безголовым предпросмотром и навык aiverse-liqua. Пример проекта: demos/liqua-pools."
    ],
    "status": "in-progress",
-   "verified": "Linux, Vulkan (lavapipe) и GLES (llvmpipe): двойник шага бит в бит на 40 подшагах с телами и чашей SDF, живые объёмы с эмиттером и стоком бит в бит на 48 подшагах, float-режим в допуске; тесты liqua_cpu, liqua_ecs, liqua_nereid, liqua_data, liqua_gamecore, liqua_game_view, liqua_mcp, liqua_render_vulkan и liqua_render_gles. Кадр — AiverseGame на демо-проекте, Vulkan.",
-   "limits": "Metal, Android и веб-сборка демо ещё не запускались. Стенки контейнера не рисуются, рельеф пока не служит границей. На CPU в детерминированном режиме игра тянет несколько тысяч частиц; больше — через GPU-двойник.",
+   "verified": "Linux, Vulkan (lavapipe) и GLES (llvmpipe): двойник шага бит в бит на 40 подшагах с телами и чашей SDF, живые объёмы с эмиттером и стоком бит в бит на 48 подшагах, float-режим в допуске; тесты liqua_cpu, liqua_ecs, liqua_nereid, liqua_data, liqua_gamecore, liqua_game_view, liqua_mcp, liqua_render_vulkan и liqua_render_gles. Кадр — AiverseGame на демо-проекте, Vulkan. Веб-сборка демо (Emscripten 6.0.13, WebGL2) проверена в Chromium: холодный и повторный заход, первый кадр карты за 2,7 и 1,3 с.",
+   "limits": "Metal и Android ещё не запускались; в браузере жидкость считается на CPU. Стенки контейнера не рисуются, рельеф пока не служит границей. На CPU в детерминированном режиме игра тянет несколько тысяч частиц; больше — через GPU-двойник.",
    "commit": "af18fd96",
    "media": [
     {
@@ -316,6 +316,10 @@
     }
    ],
    "links": [
+    {
+     "title": "Play Web",
+     "href": "https://chromealex.github.io/AIVERSE/demos/liqua-pools/?map=0"
+    },
     {
      "title": "LIQUA guide",
      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/liqua.md"
