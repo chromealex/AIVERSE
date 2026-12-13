@@ -2657,6 +2657,14 @@
       },
       "api_paths": []
     },
+    "rmlui-scroll-destruction": {
+      "requires": [],
+      "roadmap": {
+        "system": "ui",
+        "id": "rmlui-scroll-destruction"
+      },
+      "api_paths": []
+    },
     "http-dechunk-overflow": {
       "requires": [],
       "roadmap": {
