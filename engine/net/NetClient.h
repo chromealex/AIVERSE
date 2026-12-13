@@ -181,7 +181,6 @@ private:
     void applyLivePatch();
     void resendLivePatch();
     void refreshStop();
-    std::optional<MatchPauseMsg> pause_;
     std::deque<Bytes> voiceIn_;                     // Msg::VoiceRelayed (no datagram path)
     std::function<Bytes()> reporter_;
     uint64_t suspendedAt_ = 0;
