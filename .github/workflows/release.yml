@@ -222,7 +222,9 @@ jobs:
         run: |
           rm -rf dist/ios out && mkdir -p out
           build/release-host/aiversebuild --project "$GAME" --target ios --out dist --portable-paths
-          APP=$(find dist/.temp/build/ios-derived/Build/Products -maxdepth 2 -path '*-iphonesimulator/*.app' | head -1)
+          # CMake's Xcode project puts products under its own build tree (dist/ios/xcode/<config>-iphonesimulator),
+          # not under the derived data folder
+          APP=$(find dist/ios/xcode dist/.temp/build/ios-derived -path '*-iphonesimulator/*.app' -prune -print 2>/dev/null | head -1)
           [ -d "$APP" ] || { echo "::error::no simulator .app was built"; exit 1; }
           codesign --force --deep --sign - "$APP"
           if [ "$OWN_MAC" = true ]; then
