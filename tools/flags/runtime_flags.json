@@ -801,6 +801,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "AIVERSE_MOTION_PROVIDER_HOME": {
+   "area": "apps/editor",
+   "summary": "Motion Director external providers' folder (*.provider.json)"
+  },
   "AIVERSE_MULTI_DRAW_INDIRECT": {
    "area": "engine/render",
    "summary": ""
