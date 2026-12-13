@@ -128,4 +128,4 @@ focusing the window all work. Open: an instant click (pointer move, down and up 
 - Undo/redo as new revisions is by design: `modeling_undo`/`modeling_redo` swap documents and revisions always
   increase (expectedRevision locking).
 Checks: studio_panel_input built by hand (g++ test + Json.cpp + Fixed.cpp + EditorSpeech.cpp) PASS, see
-`docs/evidence/modeling-sculpt-s4-panel-input-<sha>.json`. NOT RUN: live WebView (Mac recheck requested).
+`docs/evidence/modeling-sculpt-s4-panel-input-52e8fd6e.json`. NOT RUN: live WebView (Mac recheck requested).
