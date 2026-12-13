@@ -6,10 +6,17 @@ stay on the existing WebGL2 (GLES3) backend. GPU twins (compute) run in the brow
 
 ## Design
 
-- **One wasm, two backends.** `platform/web/shell.html` probes `navigator.gpu.requestAdapter()` before
-  the engine starts, because a canvas can hold only one context type. Adapter found: `Backend::WebGPU`;
-  otherwise WebGL2 as today. Forced choice: `?gfx=webgl2|webgpu` and `game.json` `"graphics"`.
-  Device creation failure or `device.lost` before the first frame restarts on a fresh canvas with WebGL2.
+- **One wasm, two backends.** `engine/platform/web/PlatformWeb.cpp` decides at startup
+  (`wantWebGPU` in `engine/platform/GraphicsSettings.h`): `?gfx=webgpu|webgl2` wins, then `game.json`
+  `"graphics"`. Until W5 the default stays WebGL2. With WebGPU wanted, the platform calls
+  `requestWebGPUDevice("#canvas", ...)` (`engine/gfx/webgpu/WebGPU.h`) and starts the main loop only when
+  the async adapter/device request returns. No `navigator.gpu`, no adapter or no device: the same wasm
+  creates the WebGL2 context and runs on GLES3. A canvas can hold only one context type, so if WebGPU
+  already took `#canvas`, the fallback replaces it with a fresh clone. `device.lost` during play shuts the
+  game's GPU resources down and requests a new device (WebGL2 if that fails), like a WebGL context loss.
+- **Build switch.** CMake `AIVERSE_WEBGPU` (default OFF until W5) defines `AIVERSE_WITH_WEBGPU` and adds
+  `--use-port=emdawnwebgpu`. `GfxWebGPU.cpp` is always compiled on web; without the switch
+  `requestWebGPUDevice` returns false and the platform stays on WebGL2.
 - **Backend over emdawnwebgpu** (Emscripten port `--use-port=emdawnwebgpu`, C API `webgpu.h`), code in
   `engine/gfx/webgpu/`. Modelled on the Vulkan backend: immutable pipelines, explicit passes, per-draw
   uniforms in a ring buffer with dynamic offsets, GPU readback only through `mapAsync`
@@ -82,8 +89,33 @@ Headless Chromium exposes WebGPU on SwiftShader with `--headless=new --enable-un
 Adapter limits there: 10 storage buffers, 16 sampled textures, 4 storage textures per stage,
 `timestamp-query` and `subgroups` available.
 
+## W1 result (2026-12-13): backend skeleton and fallback
+
+`Backend::WebGPU` (appended to the enum; GPU profile name "WebGPU", telemetry "webgpu"). `GfxWebGPU`
+implements device/adapter limits and features (BC/ETC2/ASTC/timestamp flags), buffers (4-byte padded
+uploads, dynamic buffers grow by GPU copy), 2D textures with mips and compressed uploads, the screen pass
+(clear colour/depth, Depth24Plus screen depth), submission, and `captureNextFrame` (surface texture ->
+256-byte-row readback buffer -> `mapAsync`, BGRA swizzled to RGBA). Shaders, pipelines and offscreen
+passes return invalid handles with "stage W2" in `lastError()`.
+
+Smoke: `aiverse_webgpu_smoke` (`tests/webgpu/webgpu_smoke_app.cpp`, page `webgpu-smoke.html`) creates a
+buffer and a texture, clears the screen to (0, 0.5, 1) and captures frame 45.
+`node tools/webgpu/smoke.mjs --dir $WEB_BUILD` runs three cases in headless Chromium and checks backend,
+frame count, the device capture and the page screenshot:
+
+| Case | Backend | Capture | Screenshot |
+|---|---|---|---|
+| `?gfx=webgpu` | webgpu | 0,128,255 | 0,128,255 |
+| `?gfx=webgpu`, `navigator.gpu` hidden | webgl2 (fallback) | 0,128,255 | 0,128,255 |
+| `?gfx=webgl2` | webgl2 | 0,128,255 | 0,128,255 |
+
+Headless SwiftShader gotcha: with Chromium's default compositor, presenting a WebGPU canvas once makes
+every later `mapAsync` fail ("A valid external Instance reference no longer exists"), and screenshots of
+the canvas come out black. Plain JS pages show the same. `smoke.mjs` launches Chromium with
+`--use-gl=angle --use-angle=vulkan --disable-features=SkiaGraphite`, which fixes both.
+
 ## Stages
 
-W0 translator spike (done) · W1 skeleton + fallback · W2 drawing · W3 WGSL pack · W4 compute and twins in
+W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing · W3 WGSL pack · W4 compute and twins in
 the browser · W5 GPU timers, WebGPU by default, device checks · W6 compute GI / shadows / GPU culling ·
 W7 Studio, MCP, skill, devlog.
