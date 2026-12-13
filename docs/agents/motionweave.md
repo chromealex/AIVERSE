@@ -609,27 +609,54 @@ Rules:
   float, no simulation state, no fixed point. GPU twins are compared by stated tolerance.
 - The engine never includes `libraries/`: humanoid roles and retargeting come in through hooks (as
   `director::MotionRequest::suggestRoles`); editor ops and tests plug in `lib::animation` functions.
-- Pose estimation is a pluggable `PoseEstimator` (registry by id, like `MotionProvider`): `import` (keypoint JSON:
-  MediaPipe, RTMPose/RTMW, OpenPose, COCO), `sidecar` (external process), `neural` (on-device ONNX runtime from the
-  4.2 neural-runtime work). Only Apache-2.0-class models (RTMW3D, MediaPipe); no SMPL.
-- Video decoding and camera capture come from the 4.2 video work; until then frames reach the estimator through the
-  sidecar. Webcam live preview goes through the normal MotionWeave pose source; it is not an InputFlow action.
+- Pose estimation (C7): `PoseEstimator.h` is the in-engine backend interface and registry (`registerPoseEstimator`,
+  `createPoseEstimator`, string options as from MCP / Studio). Built-in backend `neural` (`NeuralPoseEstimator.h`,
+  needs AIVERSE::neural): top-down network through SYNAPSE with presets `rtmpose-coco17`, `rtmpose-halpe26`,
+  `rtmw-wholebody133` (face 68 + hands), `vitpose-coco17`; the ONNX file is the project's own (nothing downloaded or
+  shipped); the crop tracks the previous frame's keypoints (no detector). External estimators are not backends:
+  they write a keypoint file for `parseLandmarkJson` (MediaPipe, raw sets, OpenPose); the reference sidecar is
+  `tools/mocap/mediapipe_landmarks.py` (MediaPipe Tasks Pose Landmarker, world or image landmarks). Only
+  Apache-2.0-class models (RTMPose / RTMW, MediaPipe); no SMPL.
+- Video (C7): `CaptureVideo.h` `captureFromVideo` drives an estimator over REEL `video::VideoFrameReader` (needs
+  aiverse_video), honours the track's display rotation and returns an image-space track (+ face / hands for whole
+  body). Image side in `PoseImage.h` (crop tensor, heatmap / SimCC decoders) with GPU twins `GpuPoseImage.h`.
+  Webcam live preview goes through the normal MotionWeave pose source; it is not an InputFlow action.
 - Editor ops/MCP/Studio panel are hidden behind CMake flag `AIVERSE_VIDEO_MOCAP` (OFF until 4.2.0); OFF must not
   change behaviour.
 
 Stages: C0 plan/roadmap/manifest; C1 landmark sets, `LandmarkTrack`, JSON import, cleanup + One Euro, bone lengths;
 C2 rotation solver + canonical clip bake + retarget hook; C3 foot contacts, ground, root path, foot lock; C4 2D→3D
-lifting; C5 face (blendshapes → FacialControlRig, LipSync blend) and fingers; C6 GPU twins (Vulkan/GLES/Metal) +
+lifting; C5 face (52 channels in vivid::Channel order → VIVID FaceController Tracking layer / FacialControlRig parameters; LipSync stays on the FaceController Speech layer) and fingers (21-point hands → rig finger chains); C6 GPU twins (Vulkan/GLES/Metal) +
 twin catalog/profiler; C7 `PoseEstimator` backends; C8 `mocap_*` ops/MCP + Motion Director reference clip; C9 Studio
 panel (video overlay, confidence, contacts, webcam live); C10 docs, skill, examples, captures, devlog, web demo.
 
-| Step | GPU twin | Tolerance |
+GPU twins live in `engine/animation/capture/GpuCapture.h` (one body per kernel, Vulkan / GLES 3.1 / Metal), checked by
+`tests/render/video_mocap_gpu_fixture.h` (CTest `video_mocap_gpu_vulkan` / `_gles` / `_metal`, label ANIMATION).
+Measured on Vulkan lavapipe (stage C6): LOESS 1.1e-5 m on a 162k-frame clip (4.4e-3 px on an image track), bones
+7e-7 m, lift scale exact, body solve 3.6e-5°, fingers 4.4e-5°, hips exact, face channels exact, face smoothing 1.2e-7,
+foot lock 1.3e-6 m.
+
+| Step (catalog id) | GPU twin | Stated tolerance |
 |---|---|---|
-| Cleanup + One Euro | per joint/track, sequential in time | ≤ 1e-5 m |
-| 2D→3D lifting | per frame | ≤ 1e-4 m |
-| Rotation solver | per frame | ≤ 1e-4 rad |
-| Contacts + foot lock | per frame, hysteresis second pass | equal flags, ≤ 1e-4 m |
-| Face mapping | per frame | ≤ 1e-5 |
-| JSON import, sidecar protocol, ops | `GPU-TWIN: exempt — I/O and control` | — |
+| Offline LOESS smoothing (`animation.capture_loess`) | frame × joint; fit in tau / h so float matches the CPU's double | ≤ 1e-4 m / 2e-2 px |
+| Bone-length normalisation (`animation.capture_bone_normalize`) | per frame | ≤ 1e-4 m |
+| Lifting frame scale (`animation.capture_lift_scale`) | per frame | relative ≤ 1e-5 |
+| Rotation solver (`animation.capture_pose_solve`) | per frame: roles, limbs, FK, hips translation | ≤ 0.01°, ≤ 1e-4 m |
+| Fingers (`animation.capture_fingers`) | per frame × hand, after the body solve | ≤ 0.01° |
+| Face channels from 68 points (`animation.capture_face_channels`) | per frame | ≤ 1e-4 |
+| Face smoothing (`animation.capture_face_smooth`) | per frame × 4 channels | ≤ 1e-4 |
+| Foot lock + knee IK (`animation.capture_foot_lock`) | per frame × foot (targets from the CPU) | ≤ 1e-4 m |
+| Live One Euro, outlier medians, gap runs (`animation.capture_one_euro`) | `GPU-TWIN: exempt` — per-joint recurrence over time / selection | — |
+| Lifting near/far search, limb calibration (`animation.capture_lift_search`) | `GPU-TWIN: exempt` — each frame depends on the previous one, discrete choice; percentiles | — |
+| Pose crop → NCHW tensor (`animation.capture_crop_tensor`) | per tensor pixel, display rotation, RGB / BGR | ≤ 1e-4 |
+| Heatmap / SimCC decode (`animation.capture_heatmap_decode`, `animation.capture_simcc_decode`) | per keypoint, first maximum | ≤ 1e-4 px, equal scores |
+| Ground fit, contact hysteresis, root integration, lock targets (`animation.capture_contacts`) | `GPU-TWIN: exempt` — sequential in time, one point per frame | — |
+| JSON import (LandmarkJson.h, FaceJson.h), sidecar protocol, ops | `GPU-TWIN: exempt — I/O and control` (rows in ComputeTwinCatalog.h) | — |
+
+Rig and hand bind data are packed once per solve on the CPU (`gpuPackRig`, `gpuPackFingerRig`); rigs above 256 bones
+use the CPU path. Rotations are compared with the angle of `a * conj(b)` in double (a float `acos(dot)` bottoms out at
+0.04°). Container note: GLES runs in the cloud container after `apt-get install libegl1 libgles2 libegl-mesa0
+libgl1-mesa-dri libegl-dev libgles-dev` (Mesa surfaceless); Metal needs the Mac gate. Measured C7: pose image twins
+exact on Vulkan and GLES (36 crops, 4 rotations; decoders on 17 heatmaps and 133 SimCC keypoints).
 
 Plan document: https://claude.ai/artifact/7fuLCHDLoB74RPpXHTWDzq

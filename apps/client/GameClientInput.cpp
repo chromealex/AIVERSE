@@ -67,7 +67,7 @@ bool GameClient::groundAt(float sx, float sy, float3& out) const {
     return cam_.screenToGround(sx, sy, platform::windowWidth(), platform::windowHeight(), out);
 }
 
-#if !defined(NDEBUG)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
 bool GameClient::markupCameraAvailable() const {
     return !planet() && !directControlActive() && !campaignCamera_;
 }
@@ -226,6 +226,7 @@ void GameClient::event(const Event& incoming) {
     if (encounterPointer && e.type == EventType::MouseWheel) return;
     bool uiWants = !encounterPointer && ui_.handleEvent(e);
     if (e.type == EventType::FocusLost) {
+        telemetry_.flush();   // the OS may kill a backgrounded app: send / store what was measured
         std::fill_n(keys_,int(platform::Key::Count),false);
         mouseX_ = mouseY_ = -1;
         edgePointer_.reset();
