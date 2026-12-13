@@ -4461,6 +4461,15 @@
       ],
       "roadmap": [
         {
+          "id": "studio-graphite",
+          "status": "done",
+          "title": "Рабочее пространство Studio и браузер ресурсов",
+          "titleEn": "Studio workspace and asset browser",
+          "text": "Выдвижная панель ресурсов, выбор нескольких папок, миниатюры с подписями, сворачивание при выборе в сцене, компактная иерархия, положение, поворот и масштаб в инспекторе, общие поля векторов, перенос панелей и изменение их размеров, превью моделей и материалов с переходом к ресурсу, локальные оси объектов, закрытие окон на Mac и больше места для графов.",
+          "textEn": "A dockable asset drawer, multi-folder selection, captioned thumbnails, dismissal on scene selection, compact Hierarchy, responsive position, rotation and scale fields, shared vector fields, panel placement and resizing, model and material previews with resource location, local object axes, Mac window cleanup and larger graph canvases.",
+          "date": "2026-12-13"
+        },
+        {
           "id": "project-history-utf8-label",
           "status": "done",
           "date": "2026-12-12",
@@ -6234,15 +6243,6 @@
           "text": "Разделы плагинов в Inspector, Hierarchy, Assets, Scene и строке состояния; обёртка, замена и скрытие встроенных частей и окон.",
           "textEn": "Plugin sections in the Inspector, Hierarchy, Assets, Scene and status bar; wrap, replace and hide built-in parts and windows.",
           "date": "2026-12-12"
-        },
-        {
-          "id": "studio-graphite",
-          "status": "done",
-          "title": "Рабочее пространство Studio и браузер ресурсов",
-          "titleEn": "Studio workspace and asset browser",
-          "text": "Выдвижная панель ресурсов, выбор нескольких папок, миниатюры с подписями, сворачивание при выборе в сцене, компактная иерархия, положение, поворот и масштаб в инспекторе, общие поля векторов, перенос панелей и изменение их размеров, превью моделей и материалов с переходом к ресурсу, локальные оси объектов, закрытие окон на Mac и больше места для графов.",
-          "textEn": "A dockable asset drawer, multi-folder selection, captioned thumbnails, dismissal on scene selection, compact Hierarchy, responsive position, rotation and scale fields, shared vector fields, panel placement and resizing, model and material previews with resource location, local object axes, Mac window cleanup and larger graph canvases.",
-          "date": "2026-12-13"
         },
         {
           "id": "studio-plugin-signed-catalog",
