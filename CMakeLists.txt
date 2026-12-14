@@ -28,7 +28,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(AIVERSE VERSION 4.0.0 LANGUAGES C CXX)
+project(AIVERSE VERSION 4.1.0 LANGUAGES C CXX)
 include(platform/cmake/PortablePaths.cmake)
 include(platform/cmake/WebToolchain.cmake)
 include(platform/cmake/WebExceptions.cmake)
@@ -2458,10 +2458,12 @@ if(AIVERSE_VULKAN)
         set_tests_properties(rt_terrain_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT;Prisma")
         set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_quality_governor PROPERTIES LABELS "Render;RT;Prisma")
         # On lavapipe these frames take minutes of CPU each; run in parallel they starved each other until a frame
-        # fence passed its 120 s bound (rt_denoise / rt_hit_lighting aborted in main CI). One at a time, longer bound.
+        # fence passed its 120 s bound (rt_denoise / rt_hit_lighting aborted in main CI). Even with only the RT tests
+        # serialised, the rest of the -j4 suite starved rt_reflections_vulkan past 300 s, so they run alone
+        # (RUN_SERIAL) with a 900 s fence bound.
         set_tests_properties(rt_gbuffer_vulkan rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan
             rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_dynamic_geometry_vulkan rt_terrain_vulkan
-            PROPERTIES RESOURCE_LOCK lavapipe_rt ENVIRONMENT "AIVERSE_VK_GPU_WAIT_SECONDS=300")
+            PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "AIVERSE_VK_GPU_WAIT_SECONDS=900" TIMEOUT 3600)
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
@@ -4587,8 +4589,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         demos/order-upgrade/native/CourtyardRules.cpp demos/campaign-encounter/native/EncounterRules.cpp
         demos/selection-targeting/native/SelectionRules.cpp)
     target_link_libraries(aiverse_lua_port_parity_test PRIVATE aiverse_game)
-    add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR}
-        --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_port/baseline.txt)
+    # The baseline digests are bit-exact goldens: compared in the deterministic mode only; the float
+    # build still plays every project and seed to the end.
+    if(AIVERSE_NUMERIC_MODE STREQUAL "float")
+        add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR})
+    else()
+        add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR}
+            --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_port/baseline.txt)
+    endif()
     set_tests_properties(lua_port_parity PROPERTIES LABELS "Gameplay;ECS" TIMEOUT 600)
 
     add_executable(aiverse_unit_authored_pose_test tests/unit_authored_pose_test.cpp)
@@ -5183,6 +5191,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
         add_test(NAME studio_plugin_manager COMMAND ${Python3_EXECUTABLE} -B
             ${CMAKE_SOURCE_DIR}/tests/studio_plugin_manager.py)
+        # The Python files the packaged Studio stages (apps/studio-native AIVERSE_STUDIO_PKG_TOOLS) import and run alone.
+        add_test(NAME studio_bundle_tools COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_SOURCE_DIR}/tests/studio_plugins/bundle_tools.py)
         if(TARGET aiverse_medical_sdk AND EXISTS "${AIVERSE_MEDICAL_WEB_DIST}/panel.js")
             add_test(NAME medical_plugin_lifecycle COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
@@ -9834,6 +9845,20 @@ function(aiverse_tests_without_focus dir)
         aiverse_tests_without_focus("${_sub}")
     endforeach()
 endfunction()
+
+# Numeric mode (docs/numeric-mode.md): lockstep sessions, rollback over inputs and the lockstep match server refuse a
+# float build by design (engine/net/LockstepMode.h), so their suites (and the voice relay tests, which ride the lockstep
+# server) run only in the deterministic build. Every other
+# suite runs in both modes; bit-exact goldens inside them are checked only when kDeterministicSimulation.
+if(AIVERSE_NUMERIC_MODE STREQUAL "float" AND AIVERSE_BUILD_TESTS)
+    foreach(_aiverse_det_test IN ITEMS aiverse_net_tests aiverse_battle_tests ecs_cow_rollback_session_test
+            building_native_world_lockstep voice_net voice_chat aiverse_remote_tests)
+        if(TEST ${_aiverse_det_test})
+            set_tests_properties(${_aiverse_det_test} PROPERTIES DISABLED TRUE)
+        endif()
+    endforeach()
+endif()
+
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
     aiverse_tests_without_focus("${CMAKE_CURRENT_SOURCE_DIR}")
 else()
