@@ -1,6 +1,6 @@
 # The WGSL pack holds the programs of every quality tier, so a phone stays on WebGPU when the governor steps down
 
-Base: main at 0b01ff9f28. Branch `fix/webgpu-pack-quality-tiers`, code commit 09cbdf953a.
+Base: main at 0b01ff9f28. Branch `fix/webgpu-pack-quality-tiers`, code commits 09cbdf953a and d4e8b2b0c0 (the second makes the script print the `[quality]` lines of each run).
 
 ## Problem
 
@@ -25,6 +25,8 @@ A web build with `graphics.web = "webgpu"` and a pack recorded with `MOBILE=1 to
   - with `ladder_seconds` set to 80, 95 and 105 it fails 20, fails 2 and passes, so the test catches a run that is too short.
 - The full `aiverse_tests` suite passes (279886 checks, 0 failed).
 - Native `AiverseGame --map 0 --spectate --adaptive-fake-ms 40` (skirmish template, 75 s): the governor stepped from shadows 3 / lights 3 / materials 2 down to shadows 1 / lights 2 / materials 0 (5 rungs). The last rung did not fit inside the 75 s including loading; recording runs last 150 s.
+- `record_pack.sh` dry run (`MOBILE=1`, stub `node` / `python3` on PATH): 8 recorder calls in order desktop / mobile x normal / ladder x menu / match, ladder calls with `--seconds 150` and `&adaptive-fake-ms=40` appended to the query, then corpus and pack.
+- The client sets no minimum frame rate (`setMinFps` has no caller in `apps/`), so the 36.7 ms bound applies and 56.7 ms frames count as slow. Only `AIVERSE_ADAPTIVE_MIN_FPS` (testing) can change that.
 - `python3 tools/flags/runtime_flags.py --check` and `tools/skills/catalog.py check` pass.
 
 ## Not run
@@ -37,6 +39,8 @@ A web build with `graphics.web = "webgpu"` and a pack recorded with `MOBILE=1 to
 - The recorder walks down only from the tiers the headless page starts with (desktop, and phone emulation with `MOBILE=1`). A device whose GPU tier starts at a combination off that path, or a player who picks tiers in the pause menu, can still need programs the pack lacks. The page then reloads on WebGL2, as before.
 - The WebGL2 reload on a miss is kept. W3/W5 document it as intended because the game client cannot re-initialise in place. Alternatives for later: record a forced grid of every tier combination, or translate a missing program in the browser.
 - Ladder runs make a full recording longer: 150 s per run, query and device.
+- The governor counts frame time clamped to 250 ms. On a very slow adapter (SwiftShader) a 150 s run may end before the floor. The script prints each run's `[quality]` lines; the last one should read `shadows 1 lights 1 materials 0`.
+- The URL switch exists only in builds from this branch on. An older build ignores `?adaptive-fake-ms` silently, and its ladder runs record nothing new.
 
 ## Next step
 

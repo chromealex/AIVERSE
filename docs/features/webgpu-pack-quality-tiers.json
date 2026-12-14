@@ -69,11 +69,9 @@
       "evidence": []
     },
     "performance": {
-      "status": "pass",
-      "note": "No cost for players: the switch is read once from the command line and the governor ignores it unless passed. Recording takes longer: one 150 s ladder run per query and device.",
-      "evidence": [
-        "docs/agent-handoffs/webgpu-pack-quality-tiers-initial.md"
-      ]
+      "status": "not_run",
+      "note": "Not measured. Players pay nothing: the switch is read once from the command line, and the governor ignores it unless it is passed. Recording takes longer: one 150 s ladder run per query and device.",
+      "evidence": []
     },
     "platforms": {
       "status": "not_run",
