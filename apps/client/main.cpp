@@ -13,7 +13,7 @@
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "MarkupDebugHost.h"
 #endif
 
@@ -28,7 +28,7 @@ GameClient* g_client = nullptr;
 int actorClientMain(int argc, char** argv);   // apps/actor/client.cpp
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
-int voxelClientMain(int argc, char** argv);   // apps/voxel/client.cpp
+int voxelClientMain(int argc, char** argv);   // games/voxel-sandbox/apps/client.cpp
 #endif
 
 namespace {
@@ -96,7 +96,7 @@ int aiverseMain(int argc, char** argv) {
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Packaged Debug uses the same standalone entry point. No Studio bridge
     // or development machine connection is necessary.
     static MarkupDebugHost markup;
@@ -144,7 +144,7 @@ int aiverseMain(int argc, char** argv) {
                 if(target&&f.read&&f.read(*sim,entity,raw)&&raw.size()==aiverse::liveEditArity(f.kind)) {
                     std::array<double,3> value{};
                     for(std::size_t i=0;i<raw.size();++i)
-                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::Fixed::fromRaw(raw[i]).toDouble();
+                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::fromQ16(raw[i]).toDouble();
                     field.current=aiverse::markup::checkedFieldValue(field.kind,std::span<const double>(value.data(),raw.size()));
                 }
                 schema.fields.push_back(std::move(field));
@@ -167,6 +167,7 @@ int aiverseMain(int argc, char** argv) {
         ,[] { return g_client->livePatchLogicContext(); }
     });
     markup.setPauseAsync([] { return g_client && g_client->markupPauseAsync(); });   // network match: pause for everyone
+    markup.setPatchAccepted([] { if (g_client) g_client->markupPatchAccepted(); });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
 #if defined(AIVERSE_BRIDGE_ORIGIN)

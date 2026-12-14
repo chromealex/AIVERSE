@@ -1,7 +1,7 @@
 #pragma once
 // Standalone development-build adapter. The engine model is independent of
 // the game host; callers supply the existing local pause authority.
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/PausedFrame.h"
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -33,6 +33,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <ctime>
+#include <iterator>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -88,6 +90,8 @@ public:
     // Network match (docs/markup.md "Multiplayer"): the pause is asynchronous. The host asks the server, every
     // client runs on to one stop tick, and only then does paused() turn true; MARKUP waits for it before capturing.
     void setPauseAsync(std::function<bool()> async) {pauseAsync_=std::move(async);}
+    // Called after a LivePatch edit was accepted (a network match sends it to the other players).
+    void setPatchAccepted(std::function<void()> accepted) {patchAccepted_=std::move(accepted);}
     // Optional real renderer evidence, delivered on the UI/render owner.
     // Native opaque replay results remain explicitly limited to opaque depth.
     bool acceptPixelOwnership(markup::PixelOwnership map) {
@@ -158,9 +162,18 @@ public:
     bool frame(gfx::Device& dev, double dt) {
         pollGpuTimeline(dev);
         pollClip();
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        autoPair();
+        // Step 1 (enter + capture) has no draw yet, so e2eStep() cannot time it out: watch it here.
+        if(e2e_.on&&e2e_.step==1&&!texture_.valid()&&e2eAge()>30.) {
+            e2eFail(("no MARKUP frame within 30 s; last refusal: "+refusalOrNone()).c_str());
+        }
+#endif
         if (!gate_.blocksGameplayInput()) {
 #if defined(AIVERSE_BRIDGE_ORIGIN)
             bridge_.update({},{}); // drain terminal receipt retries after resume
+            // enter() refused or MARKUP closed again before its frame was captured: report, never hang.
+            if(e2e_.on&&e2e_.step==1)e2eFail(("MARKUP did not stay open; last refusal: "+refusalOrNone()).c_str());
             if(e2e_.on)e2eIdle();
 #endif
             if ((texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) && cleanupPending_) {
@@ -171,13 +184,15 @@ public:
                     if(liveTexture_.valid())dev.destroyTexture(liveTexture_);
                     texture_={};previewTexture_={};liveTexture_={};
                 }
-                else std::fputs("[markup] GPU retirement unavailable; retry after next activation\n",stderr);
+                else refuse("GPU retirement unavailable for the previous MARKUP textures; retry after next activation");
             }
             return false;
         }
         if (pauseWaiting_) {pollPauseWait();if(pauseWaiting_||gate_.phase()!=markup::PauseGate::Phase::AwaitFrame)return false;}
         ContextScope scope;
         if (!authority_.controllable() || !authority_.paused()) {
+            refuse(!authority_.controllable()?"game no longer controllable (match ended, map loading or screen changed); leaving MARKUP"
+                                             :"game no longer paused by MARKUP; leaving");
             leave();
             // Fail closed rather than route a refused close into gameplay.
             if(gate_.blocksGameplayInput()) {gfx::PassDesc p;dev.beginPass(p);dev.endPass();return true;}
@@ -195,11 +210,24 @@ public:
                 }
                 if (done) {
                     shot_.reset();
-                    if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4 ||
-                        !gate_.frameReady(ready,true)) { leave(); return false; }
+                    if (!ready.valid() || pixels.size()!=std::size_t(ready.width)*ready.height*4) {
+                        // A failed readback (backend refused or lost it) is retried a few frames before giving up.
+                        char why[160];
+                        std::snprintf(why,sizeof why,"frame capture failed (%ux%u, %zu bytes, serial %llu), attempt %d/%d",
+                                      ready.width,ready.height,pixels.size(),(unsigned long long)ready.serial,captureAttempts_,kCaptureAttempts);
+                        refuse(why);
+                        if(captureAttempts_<kCaptureAttempts)return false;   // wantsCapture() asks again next frame
+                        leave(); return false;
+                    }
+                    if (!gate_.frameReady(ready,true)) {
+                        char why[160];
+                        std::snprintf(why,sizeof why,"captured frame refused by the pause gate (epoch %llu vs %llu, serial %llu, phase %d)",
+                                      (unsigned long long)ready.epoch,(unsigned long long)epoch_,(unsigned long long)ready.serial,int(gate_.phase()));
+                        refuse(why); leave(); return false;
+                    }
                     // Recapture after camera mode: retire the previous frozen frame first.
                     if (texture_.valid()||previewTexture_.valid()) {
-                        if (!dev.waitForResourceIdle()) { leave(); return false; }
+                        if (!dev.waitForResourceIdle()) { refuse("GPU retirement unavailable before recapture"); leave(); return false; }
                         if (texture_.valid()) dev.destroyTexture(texture_);
                         if (previewTexture_.valid()) dev.destroyTexture(previewTexture_);
                         texture_={};previewTexture_={};previewKey_={};showPreview_=false;
@@ -210,8 +238,8 @@ public:
                     desc.width=int(ready.width);desc.height=int(ready.height);
                     desc.data=pixels.data();desc.label="MARKUP frozen frame";
                     texture_=dev.createTexture(desc);
-                    if (!texture_.valid()) { leave(); return false; }
-                    if (!ensureLayer(dev)) { leave(); return false; }
+                    if (!texture_.valid()) { refuse("frozen frame texture could not be created"); leave(); return false; }
+                    if (!ensureLayer(dev)) { refuse("MARKUP overlay (ImGui layer) failed to initialise"); leave(); return false; }
                     key_=ready;session_.beginFrame(key_);
                     if(sceneContext_ && !markup::validSceneContext(*sceneContext_,key_)) sceneContext_.reset();
                     if(uiCoverage_&&!uiCoverage_->matches(key_))uiCoverage_.reset();
@@ -219,8 +247,14 @@ public:
                     if(postExecution_&&!postExecution_->matches(key_))postExecution_.reset();
                     original_=std::move(pixels);
                 } else if (std::chrono::steady_clock::now()-requested_>std::chrono::seconds(5)) {
+                    refuse("frame capture never completed within 5 s (backend did not deliver the readback)");
                     leave();return false;
                 }
+            } else if (std::chrono::steady_clock::now()-awaitStarted_>std::chrono::seconds(10)) {
+                // No capture could even be scheduled (game frame not reached, clip readback stuck).
+                refuse(clipShot_?"no frame capture scheduled in 10 s: clip readback still pending"
+                                :"no frame capture scheduled in 10 s: paused game frame never reached afterGameFrame");
+                clipShot_.reset();leave();return false;
             }
         }
         if (!gate_.canDraw(epoch_,authority_.paused()) || !texture_.valid()) {
@@ -293,7 +327,7 @@ public:
         postExecution_=authority_.takePostExecution?authority_.takePostExecution():std::nullopt;
         mapIndex_=authority_.mapIndex ? authority_.mapIndex() : std::nullopt;
         auto shot=std::make_shared<Shot>();shot_=shot;
-        requested_=std::chrono::steady_clock::now();
+        requested_=std::chrono::steady_clock::now();++captureAttempts_;
         const auto epoch=epoch_;
         dev.captureNextFrameTagged([shot,epoch](std::uint64_t serial,int w,int h,
                                              std::vector<std::uint8_t> rgba) {
@@ -302,6 +336,10 @@ public:
                 rgba.size()==std::size_t(w)*std::size_t(h)*4) {
                 shot->frame={epoch,serial,std::uint32_t(w),std::uint32_t(h)};
                 shot->pixels=std::move(rgba);
+            } else {
+                // What the backend actually delivered (the refusal below only sees an empty frame).
+                std::fprintf(stderr,"[markup] backend capture rejected: serial %llu, %dx%d, %zu bytes\n",
+                             (unsigned long long)serial,w,h,rgba.size());
             }
             shot->done=true;
         });
@@ -440,16 +478,40 @@ private:
         markup::FrameKey frame;
         std::vector<std::uint8_t> pixels;
     };
+    // Every refusal on the enter/capture path is printed (stderr reaches logcat on Android) and kept for E2E reports.
+    void refuse(const char* why) {
+        if(lastRefusal_!=why)std::fprintf(stderr,"[markup] %s\n",why);
+        lastRefusal_=why;
+    }
+    void armCapture() {captureAttempts_=0;awaitStarted_=std::chrono::steady_clock::now();}
+    std::string refusalOrNone() const {return lastRefusal_.empty()?std::string("none logged"):lastRefusal_;}
+    static constexpr int kCaptureAttempts=3;
+    int captureAttempts_=0;
+    std::chrono::steady_clock::time_point awaitStarted_{};
+    std::string lastRefusal_;
     void enter() {
+        lastRefusal_.clear();
         // Do not compete for the single readback slot with screenshot harnesses.
-        if (texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) {cleanupPending_=true;return;}
-        if (std::getenv("AIVERSE_SCREENSHOT") ||
-            std::getenv("AIVERSE_EXIT_AFTER_FRAMES") || !authority_.controllable ||
-            !authority_.controllable()) return;
+        if (texture_.valid()||previewTexture_.valid()||liveTexture_.valid()) {
+            cleanupPending_=true;
+            refuse("previous MARKUP textures not retired yet; press again after the next frame");return;
+        }
+        if (std::getenv("AIVERSE_SCREENSHOT")) {refuse("disabled: AIVERSE_SCREENSHOT is set");return;}
+        if (std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) {refuse("disabled: AIVERSE_EXIT_AFTER_FRAMES is set");return;}
+        if (!authority_.controllable || !authority_.controllable()) {
+            refuse("game not controllable (loading, menu, replay, city or a network match without MARKUP pause)");return;
+        }
         ++epoch_;
         auto action=gate_.enter(epoch_,true,authority_.paused());
+        if (action==markup::PauseGate::Action::Rejected) {
+            char why[96];std::snprintf(why,sizeof why,"pause gate busy (phase %d)",int(gate_.phase()));
+            refuse(why);return;
+        }
+        armCapture();
+        std::fprintf(stderr,"[markup] entering: epoch %llu, %s\n",(unsigned long long)epoch_,
+                     action==markup::PauseGate::Action::Pause?"pausing the game":"game already paused");
         if (action==markup::PauseGate::Action::Pause) {
-            if (!authority_.setPaused(true)) {gate_.pauseRejected(epoch_);return;}
+            if (!authority_.setPaused(true)) {refuse("the game refused the pause (setPaused failed)");gate_.pauseRejected(epoch_);return;}
             if (!authority_.paused()&&pauseAsync_&&pauseAsync_()) {
                 // Every player's match runs on to the server's stop tick; frame() finishes entering.
                 pauseWaitStarted_=std::chrono::steady_clock::now();pauseWaiting_=true;
@@ -457,9 +519,11 @@ private:
                 return;
             }
             if (gate_.pauseConfirmed(epoch_,authority_.paused())!=markup::PauseGate::Action::Capture) {
+                refuse("pause requested but the game did not report paused");
                 authority_.setPaused(false);gate_.runtimeReplaced();return;
             }
         }
+        armCapture();
         finishEnter();
     }
     // Waiting for an asynchronous (network) pause: false while the game keeps rendering normally.
@@ -467,11 +531,18 @@ private:
         if(!pauseWaiting_)return;
         if(authority_.controllable()&&authority_.paused()) {
             pauseWaiting_=false;
-            if(gate_.pauseConfirmed(epoch_,true)!=markup::PauseGate::Action::Capture){authority_.setPaused(false);gate_.runtimeReplaced();return;}
+            if(gate_.pauseConfirmed(epoch_,true)!=markup::PauseGate::Action::Capture){
+                refuse("network pause reached but the pause gate refused it");
+                authority_.setPaused(false);gate_.runtimeReplaced();return;
+            }
+            armCapture();
             finishEnter();
             return;
         }
-        if(!authority_.controllable()||std::chrono::steady_clock::now()-pauseWaitStarted_>std::chrono::seconds(10)) cancelPauseWait();
+        if(!authority_.controllable()){refuse("network pause cancelled: game no longer controllable");cancelPauseWait();}
+        else if(std::chrono::steady_clock::now()-pauseWaitStarted_>std::chrono::seconds(10)){
+            refuse("network pause cancelled: the server stop tick was not reached in 10 s");cancelPauseWait();
+        }
     }
     void cancelPauseWait() {
         pauseWaiting_=false;
@@ -492,15 +563,15 @@ private:
     }
     void leave() {
         if (!gate_.blocksGameplayInput()) return;
-        if (pauseWaiting_) {cancelPauseWait();return;}   // closed before every player reached the stop tick
+        if (pauseWaiting_) {refuse("closed while waiting for the network pause");cancelPauseWait();return;}   // closed before every player reached the stop tick
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(!patchSession_.resumeAllowed()||patchAction_!=PatchAction::None) {
             status_="Resolve the LivePatch preview before resuming.";
-            return;
+            refuse(status_.c_str());return;
         }
         if(patchSessionOpen_) {
             if(patchSession_.close(patchBarrier())!=livepatch::Result::Ok) {
-                status_="LivePatch scope changed; recovery required.";return;
+                status_="LivePatch scope changed; recovery required.";refuse(status_.c_str());return;
             }
             patchSessionOpen_=false;patchUsed_=false;
         }
@@ -508,8 +579,10 @@ private:
         if((authority_.presentationFault&&authority_.presentationFault()) ||
            (authority_.resumeAllowed&&!authority_.resumeAllowed())) {
             status_="Resume blocked: complete recovery or resolve LivePatch transaction.";
-            return;
+            refuse(status_.c_str());return;
         }
+        std::fprintf(stderr,"[markup] leaving: epoch %llu, phase %d%s%s\n",(unsigned long long)epoch_,int(gate_.phase()),
+                     lastRefusal_.empty()?"":", after: ",lastRefusal_.c_str());
         // The camera goes back to where it was before MARKUP, then the match resumes.
         if (cameraHome_) {(void)cameraHome_();cameraHome_={};}
         cameraBack_={};cameraMode_=false;cameraDrag_.reset();
@@ -750,6 +823,7 @@ private:
                 const bool local=localProposal(patchActionId_);
                 resolveProposal(patchActionId_,"accepted");
                 status_=local?"Edit accepted in running build (recorded in the replay at this tick).":"Patch accepted in running build.";
+                if(patchAccepted_)patchAccepted_();   // network match: the edit goes to every player (Stage 50)
             } else status_="Accept refused; preview retained.";
         } else if(action==PatchAction::Rollback) {
             if(patchSession_.rollback(barrier,patchActionId_)==R::Ok) {
@@ -1210,6 +1284,101 @@ private:
     void e2eLog(const char* what,const std::string& detail={}) {
         std::fprintf(stderr,"[markup-e2e] step %d: %s%s%s\n",e2e_.step,what,detail.empty()?"":": ",detail.c_str());
     }
+    // Pairing without typing a code (docs/agent-bridge.md "Pairing without typing a code", user 2026-12-13).
+    // A launcher that installs or starts this Debug build hands over a single-use code: the environment
+    // variable AIVERSE_BRIDGE_PAIR_CODE (desktop) or <user data>/agent-bridge/pair-code (phones: written into
+    // the app's private storage by run_bridge.py pair --android; line 1 code, optional line 2 origin).
+    // The code is consumed at once. The device session is kept in <user data>/agent-bridge/device.json
+    // (private storage, Debug builds only) and restored on the next launch until it expires or the bridge
+    // answers 401; then it is forgotten. Manual Pair stays as the fallback. Nothing opens without a token.
+    static std::filesystem::path bridgeDir() {
+        const auto root=platform::userDataDir();
+        return root.empty()?std::filesystem::path{}:std::filesystem::path(root)/"agent-bridge";
+    }
+    static std::string trimLine(std::string v) {
+        while(!v.empty()&&(v.back()=='\r'||v.back()=='\n'||v.back()==' '))v.pop_back();
+        std::size_t i=0;while(i<v.size()&&v[i]==' ')++i;
+        return v.substr(i);
+    }
+    void autoPair() {
+        if(!autoPairChecked_) {
+            autoPairChecked_=true;
+            std::string code,origin;
+            if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o)origin=o;
+            if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
+                code=c;
+#if defined(_WIN32)
+                _putenv_s("AIVERSE_BRIDGE_PAIR_CODE","");
+#else
+                unsetenv("AIVERSE_BRIDGE_PAIR_CODE");
+#endif
+            }
+            const auto dir=bridgeDir();
+            if(!dir.empty()) {
+                std::error_code ec;
+                const auto file=dir/"pair-code";
+                if(std::filesystem::exists(file,ec)) {
+                    std::ifstream in(file);std::string line;
+                    if(std::getline(in,line)&&code.empty())code=trimLine(line);
+                    if(std::getline(in,line)&&!trimLine(line).empty())origin=trimLine(line);
+                    in.close();std::filesystem::remove(file,ec);   // single use, never kept
+                }
+            }
+            if(!origin.empty()&&!bridge_.setOrigin(origin))std::fputs("[markup] launch origin refused (https://host[:port] only)\n",stderr);
+            if(!code.empty()) {
+                autoPairing_=bridge_.pair(code);
+                std::fputs(autoPairing_?"[markup] pairing with the bridge using the launch code\n"
+                                       :"[markup] launch pairing code refused (format); pair manually\n",stderr);
+            } else restoreDevice();
+        }
+        if(bridge_.takeAuthRejected()) {
+            std::fputs("[markup] the bridge no longer knows this device; saved session forgotten, pair again\n",stderr);
+            forgetDevice();bridge_.disconnect();
+        }
+        if(bridge_.paired()&&bridge_.deviceToken()!=savedToken_)saveDevice();
+    }
+    void restoreDevice() {
+        const auto dir=bridgeDir();
+        if(dir.empty())return;
+        std::error_code ec;
+        if(!std::filesystem::exists(dir/"device.json",ec))return;
+        try {
+            std::ifstream in(dir/"device.json");
+            const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+            const Json j=Json::parse(text);
+            const auto expires=j.getInt("expires",0);
+            if(j.getStr("build")!=AIVERSE_BRIDGE_BUILD||j.getStr("project")!=AIVERSE_BRIDGE_PROJECT||
+               expires<=std::int64_t(std::time(nullptr))+60){forgetDevice();return;}
+            const auto origin=j.getStr("origin");
+            if((origin!=bridge_.origin()&&!bridge_.setOrigin(origin))||
+               !bridge_.restore(j.getStr("session"),j.getStr("token"),expires)){forgetDevice();return;}
+            savedToken_=bridge_.deviceToken();
+            std::fputs("[markup] bridge session restored from the last launch\n",stderr);
+        } catch(const std::exception&) {forgetDevice();}
+    }
+    void saveDevice() {
+        savedToken_=bridge_.deviceToken();
+        const auto dir=bridgeDir();
+        if(dir.empty())return;
+        std::error_code ec;
+        std::filesystem::create_directories(dir,ec);
+        Json j=Json::object();
+        j.set("origin",Json::string(bridge_.origin()));j.set("session",Json::string(bridge_.session()));
+        j.set("token",Json::string(bridge_.deviceToken()));j.set("expires",Json::number(std::int64_t(bridge_.expires())));
+        j.set("build",Json::string(AIVERSE_BRIDGE_BUILD));j.set("project",Json::string(AIVERSE_BRIDGE_PROJECT));
+        const auto file=dir/"device.json";
+        {std::ofstream out(file,std::ios::trunc);out<<j.dump(0);}
+        std::filesystem::permissions(file,std::filesystem::perms::owner_read|std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::replace,ec);
+    }
+    void forgetDevice() {
+        savedToken_.clear();
+        const auto dir=bridgeDir();
+        std::error_code ec;
+        if(!dir.empty())std::filesystem::remove(dir/"device.json",ec);
+    }
+    bool autoPairChecked_=false,autoPairing_=false;
+    std::string savedToken_;
     void e2eNext(int step,const char* what,const std::string& detail={}) {
         e2e_.step=step;e2e_.t=std::chrono::steady_clock::now();e2eLog(what,detail);
     }
@@ -1238,6 +1407,7 @@ private:
         case 1:
             if(!key_.valid()||!texture_.valid())return;
             if(bridge_.paired()){e2eNext(3,"captured; already paired");return;}
+            if(autoPairing_&&bridge_.busy()){e2eNext(2,"captured frame; launch-code pairing in flight");return;}
             // Acceptance over USB (adb reverse) when the phone is not on the computer's LAN: same TLS/CA.
             if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o&&!bridge_.setOrigin(o)){e2eFail("bad origin override");return;}
             if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
@@ -1446,7 +1616,7 @@ private:
                    !refreshShot_&&!refreshRequested_)
                     drawObjectEditor(active,textMin,textMax);
                 drawHistory();
-            if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_)bridge_.disconnect();
+            if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_){forgetDevice();bridge_.disconnect();}
         }
         ImGui::TextWrapped("%s",bridge_.status().c_str());
         if(!bridge_.hint().empty()) {
@@ -1570,13 +1740,22 @@ private:
         ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x+r,p.y+h*.5f),r,color);
         ImGui::Dummy(ImVec2(r*2.4f,h));ImGui::SameLine(0,ImGui::GetFontSize()*.3f);
     }
+    // Phone landscape (touch, wider than tall): the whole MARKUP UI is drawn smaller so the bars stay
+    // thin and leave the frame visible (user 2026-12-13: "нужно компактнее").
     void draw() {
+        const auto d=ImGui::GetIO().DisplaySize;
+        const bool phoneLandscape=platform::isTouchDevice()&&!(d.y>d.x*1.1f);
+        if(phoneLandscape)ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*.8f);
+        drawLayout();
+        if(phoneLandscape)ImGui::PopFont();
+    }
+    void drawLayout() {
         const auto display=ImGui::GetIO().DisplaySize;
         const bool touch=platform::isTouchDevice();
         const auto in=platform::safeAreaInsets();
         const float kb=platform::softKeyboardHeight();
-        const float em=ImGui::GetFontSize(),pad=em*.8f;
         const bool portrait=display.y>display.x*1.1f;
+        const float em=ImGui::GetFontSize(),pad=em*(touch&&!portrait?.45f:.8f);
         std::vector<markup::ViewRect> occluders;
         bool active=false;ImVec2 textMin{},textMax{};
         const auto trackText=[&]{if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}};
@@ -1584,17 +1763,24 @@ private:
         const bool narrow=display.x<em*34;
         const bool sideTools=touch&&!portrait;
         // Tool buttons shrink to fit one row on a narrow screen (8 buttons with spacing).
-        const float topH=ImGui::GetFrameHeight()*1.35f+em*1.2f+pad;
+        const float topH=ImGui::GetFrameHeight()*(sideTools?1.1f:1.35f)+em*(sideTools?.9f:1.2f)+pad;
         // Phone landscape: tools become a right rail spanning below the top bar to the bottom.
         const float toolSide=sideTools?
-            std::min(ImGui::GetFrameHeight()*1.35f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
+            std::min(ImGui::GetFrameHeight()*1.1f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
             std::min(ImGui::GetFrameHeight()*1.35f,(display.x-in.left-in.right-2*pad-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.x);
         const float bar=toolSide+em*1.2f;
         const bool shortScreen=display.y<em*22;
         const float composerH=narrow?ImGui::GetFrameHeight()*3.4f+em*1.4f:
+            sideTools?ImGui::GetFrameHeight()*1.25f+em*.9f:
             shortScreen?ImGui::GetFrameHeight()*1.6f+em:ImGui::GetFrameHeight()*(touch?2.2f:2.f)+em;
         // Portrait lists mark notes under the frame. A fixed reservation keeps the frame from
         // moving while the user draws (the list scrolls past three marks).
+        // Phone landscape (touch, tools on the right rail): short labels in the top bar so the status pill
+        // and the frame actions never meet, and the Agent panel starts closed (it opens over the frame).
+        const bool compact=narrow||sideTools;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(!agentPanelChosen_)agentPanel_=!touch;
+#endif
         const std::size_t noteRows=portrait?3:0;
         const float notesH=noteRows?float(noteRows)*(ImGui::GetFrameHeight()+ImGui::GetStyle().ItemSpacing.y)+em+pad:0;
         // 1) Canvas: frozen frame, accent border, redactions and marks.
@@ -1608,6 +1794,12 @@ private:
         if(portrait) {
             areaMin.y+=ImGui::GetFrameHeight()+pad*2.5f;
             areaMax.y-=bar+composerH+pad*3+kb+notesH;
+        } else if(sideTools) {
+            // Phone landscape: the frame sits between the top bar, the composer and the tool rail,
+            // so no panel covers the picture of the game.
+            areaMin.y+=topH;
+            areaMax.y-=composerH+pad*2+kb;
+            areaMax.x-=bar+pad;
         }
         const ImVec2 area(std::max(1.f,areaMax.x-areaMin.x),std::max(1.f,areaMax.y-areaMin.y));
         const float scale=std::max(0.001f,std::min(area.x/float(key_.width),area.y/float(key_.height)));
@@ -1728,7 +1920,7 @@ private:
         {
             Glass g("##markup-status",ImVec2(in.left+pad,in.top+pad),ImVec2(0,0),occluders);
             dot(Accent);
-            if(narrow)ImGui::TextUnformatted("MARKUP");
+            if(compact)ImGui::TextUnformatted("MARKUP");
             else if(tick_)ImGui::Text("MARKUP \xC2\xB7 paused \xC2\xB7 tick %llu",static_cast<unsigned long long>(*tick_));
             else ImGui::TextUnformatted("MARKUP \xC2\xB7 paused");
             const auto ev=evidence();
@@ -1736,7 +1928,7 @@ private:
             ImGui::SameLine(0,em);
             dot(ok?IM_COL32(111,220,154,255):IM_COL32(107,115,128,255));
             ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.67f,.71f,.76f,1));
-            char chip[48];std::snprintf(chip,sizeof chip,narrow?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
+            char chip[48];std::snprintf(chip,sizeof chip,compact?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
             ImGui::TextUnformatted(chip);
             ImGui::PopStyleColor();
             const bool hovered=ImGui::IsItemHovered();
@@ -1753,7 +1945,7 @@ private:
         {
             Glass g("##markup-frame",ImVec2(display.x-in.right-pad,in.top+pad),ImVec2(1,0),occluders);
             // Narrow screens: smaller actions so they clear the status pill.
-            const float h=ImGui::GetFrameHeight()*(narrow?1.1f:1.35f);
+            const float h=ImGui::GetFrameHeight()*(compact?1.1f:1.35f);
             if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",h)&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
@@ -1768,15 +1960,23 @@ private:
                 ImGui::SameLine();
             }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-            if(ImGui::Button(agentPanel_?"Agent \xE2\x96\xB4":"Agent \xE2\x96\xBE",ImVec2(0,h)))agentPanel_=!agentPanel_;
+            // The font has no arrow glyphs (a box with "?" on phones): draw the open/closed triangle.
+            if(ImGui::Button("Agent    ##agent",ImVec2(0,h))){agentPanel_=!agentPanel_;agentPanelChosen_=true;}
+            {
+                const auto mn=ImGui::GetItemRectMin(),mx=ImGui::GetItemRectMax();
+                const float t=em*.28f,cx=mx.x-ImGui::GetStyle().FramePadding.x-t,cy=(mn.y+mx.y)*.5f;
+                const ImU32 c=ImGui::GetColorU32(ImGuiCol_Text);
+                if(agentPanel_)ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy+t*.5f),ImVec2(cx+t,cy+t*.5f),ImVec2(cx,cy-t*.6f),c);
+                else ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy-t*.5f),ImVec2(cx+t,cy-t*.5f),ImVec2(cx,cy+t*.6f),c);
+            }
             ImGui::SameLine();
 #endif
             if(cameraAllowed()) {
-                if(narrow?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
-                if(!narrow&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
+                if(compact?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
+                if(!compact&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
                 ImGui::SameLine();
             }
-            close=ImGui::Button(narrow?"Resume":"Close & resume",ImVec2(0,h));
+            close=ImGui::Button(compact?"Resume":"Close & resume",ImVec2(0,h));
         }
         // 4) Clip scrubber (only when frames were recorded).
         const float composerBottom=display.y-in.bottom-pad-kb;
@@ -1823,7 +2023,7 @@ private:
                 std::min(display.x-in.left-in.right-2*pad,portrait?1e9f:std::max(em*28,display.x*.55f));
             Glass g("##markup-composer",sideTools?ImVec2(in.left+pad,composerBottom):ImVec2(display.x*.5f,composerBottom),
                     sideTools?ImVec2(0,1):ImVec2(.5f,1),occluders,ImVec2(w,composerH));
-            const float bh=ImGui::GetFrameHeight()*(shortScreen?1.15f:touch?1.6f:1.45f);
+            const float bh=ImGui::GetFrameHeight()*(sideTools?1.1f:shortScreen?1.15f:touch?1.6f:1.45f);
             const char* primary=
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                 bridge_.paired()&&clipIndex_<0?nullptr:
@@ -1894,10 +2094,11 @@ private:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         // 7) Agent panel: pairing, Send to Agent, proposals, developer edits and history.
         if(agentPanel_) {
-            const float top=in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
+            const float top=sideTools?in.top+topH:in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
             const ImVec2 sz=portrait?ImVec2(display.x-in.left-in.right-2*pad,std::max(em*8,toolbarBottom-bar-pad-top)):
                 ImVec2(std::min(em*24,display.x*.4f),std::max(em*8,(sideTools?composerBottom-composerH:toolbarBottom-bar)-pad-top));
-            Glass g("##markup-agent",ImVec2(display.x-in.right-pad,top),ImVec2(1,0),occluders,sz,.92f);
+            // Phone landscape: left of the tool rail, never over it.
+            Glass g("##markup-agent",ImVec2(display.x-in.right-pad-(sideTools?bar+pad:0.f),top),ImVec2(1,0),occluders,sz,.92f);
             if(clipIndex_<0)drawBridge(active,textMin,textMax);
             else ImGui::TextWrapped("Historical clip: local copy/save only; return to live frame for Agent Bridge and edits.");
         }
@@ -1954,6 +2155,7 @@ private:
     void captureCamera() {
         applyDrawing(drawing_.clear());
         if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable; camera kept.";return;}
+        armCapture();
         cameraMode_=false;cameraDrag_.reset();cameraBack_={};
         forgetFrameState();
         status_="Captured a new frame from the moved camera.";toastAt_=std::chrono::steady_clock::now();
@@ -1987,6 +2189,7 @@ private:
         }
         applyDrawing(drawing_.clear());
         if(!gate_.requestRefresh(key_,authority_.paused())){status_="New frame unavailable.";return false;}
+        armCapture();
         patchUsed_=false;patchPreviewCaptured_=false;showPreview_=false;
         forgetFrameState();
         comment_.fill(0);
@@ -2134,11 +2337,13 @@ private:
     bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true,showEvidence_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     bool agentPanel_=true;
+    bool agentPanelChosen_=false;   // until the user toggles it: open on desktop, closed on touch screens
 #endif
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
     std::vector<std::array<char,markup::MaxNoteBytes+1>> noteBuf_;
     std::string status_,toastText_;
     std::function<bool()> pauseAsync_;
+    std::function<void()> patchAccepted_;
     bool pauseWaiting_=false;
     std::chrono::steady_clock::time_point pauseWaitStarted_{};
     std::chrono::steady_clock::time_point toastAt_{};

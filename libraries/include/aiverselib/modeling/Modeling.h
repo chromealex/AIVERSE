@@ -88,6 +88,12 @@ Json physicsBodies(const Json &collision, const std::string &prefix, const std::
 // Stage M8. Split a node into 2..32 editable Voronoi pieces (boolean intersect of the node and a cell each) and report
 // bonds between pieces whose cells share a face (for FRACTURE members/bonds). Returns {document, pieces, bonds}.
 Json fractureDocument(const Json &document, const std::string &node, int pieces, uint64_t seed);
+// Texture baking (4.1.0, TextureBake.cpp): build() bakes every visible node with a "bake" key from its source node
+// (default itself) into its UVs and, with "lods":true, into each LOD level: normal, occlusion, curvature masks and
+// procedural wear (edge wear, dirt, chips) as textures of a material copy. Returns per-node reports ("textureBakes").
+Json applyTextureBakes(Model &model, const Json &document, const std::map<std::string, Mesh> &built,
+                       const std::atomic<bool> *cancel = nullptr);
+Json textureBakeCatalog();
 // SHATTER D2. Turn a fractureDocument result into a destruction asset (engine/destruction/Asset.h, format
 // "aiverse.destruction" v1): one chunk per piece with world bounds, an intact level-0 chunk (options.intact, default
 // true), health from volume (healthPerCubicMeter, default 1000), bond strength from shared area
@@ -96,6 +102,25 @@ Json fractureDocument(const Json &document, const std::string &node, int pieces,
 Json destructionAsset(const Json &fractured, const std::string &node, const Json &options = Json());
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch);
+// Stage M10: gizmo with snapping {"move": metres, "angle": degrees, "scale": step} (0 or missing = free).
+Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
+               float pitch, const Json &snap);
+// Stage M10 (Edges.cpp). Modifiers: bevelEdges {amount, segments, angle, convex, concave, min, max} chamfers (segments
+// 1) or rounds sharp edges of any manifold mesh; symmetrize {axis, keep, at} cuts at a plane and mirrors the kept
+// half; reflect {axis} mirrors in place.
+void bevelEdges(Mesh &mesh, const Json &operation);
+void symmetrize(Mesh &mesh, const Json &operation);
+void reflect(Mesh &mesh, const Json &operation);
+// Snap a world point to the built model: options {targets: [vertex, edge, face, grid] in priority order, radius,
+// grid, node (only), exclude}. Returns {kind, position, normal?, node?, distance}.
+Json snapPoint(const Model &model, render::float3 point, const Json &options = Json());
+// Place a node on another node's surface: options {origin, direction (ray; default nearest point), offset, align
+// (default true: local +Y along the normal), forward, spin (degrees)}. Returns the edited document.
+Json placeOnSurface(const Json &document, const std::string &node, const std::string &onto, const Json &options,
+                    GeometryCache *cache = nullptr);
+// Mirror a top-level node into a new node across a parent-space plane (axis x/y/z through the parent origin).
+Json mirrorNode(const Json &document, const std::string &node, const std::string &newId, const std::string &axis);
+render::quat basisRotation(render::float3 up, render::float3 forward);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "ClientFx.h"
 #include "engine/livepatch/NativeParity.h"
 #include "engine/livepatch/UiPatch.h"
@@ -38,7 +38,7 @@ using i18n::Args;
 
 namespace aiverse::client {
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 
 void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t serial,
                                       float width,float height) {
@@ -850,6 +850,10 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(cons
     if(!hostCanDebug()||!hostPaused()||pendingHostSteps_||!canRenderPausedPresentation()||runtimeTextureTask_||
        livePatchAppearanceActive_)return fail("not at the paused barrier");
     Json next;
+    if(netMatch_){   // Stage 50: a types patch reopens the match, which a lockstep session cannot do on one client
+        if(why)*why="new types reopen the match: not in a network match yet (edit objects, rules and modules instead)";
+        return {};
+    }
     if(!appendTypes(rulesJson_,c,next,why))return {};
     try{
         const Rules check=loadRules(next);
@@ -882,7 +886,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(cons
             }
             for(const auto& s:c.spawn) {
                 LiveEdit e;e.op=LiveEditOp::Spawn;e.component=s.type;e.value={int64_t(s.owner)};
-                e.point=Vec3{Fixed::fromRatio(int64_t(std::llround(s.x*256.0)),256),Fixed{},Fixed::fromRatio(int64_t(std::llround(s.z*256.0)),256)};
+                e.point=Vec3{Real::fromRatio(int64_t(std::llround(s.x*256.0)),256),Real{},Real::fromRatio(int64_t(std::llround(s.z*256.0)),256)};
                 Entity made=kNullEntity;
                 const auto r=sim_->applyLiveEdit(e,&made);
                 if(made==kNullEntity)std::fprintf(stderr,"[livepatch] types: spawn of %s refused (%d)\n",s.type.c_str(),int(r));
@@ -1405,7 +1409,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 }
 #endif
 
-#if !defined(NDEBUG)   // declared with the other MARKUP hooks (GameClient.h)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared with the other MARKUP hooks (GameClient.h)
 std::string GameClient::livePatchLogicContext() const {
     if(!sim_)return {};
     auto* core=dynamic_cast<game::GameCore*>(&sim_->module());

@@ -102,11 +102,11 @@ public:
     // `source` the hazard entity. The module applies its own health / armour / invulnerability rules and
     // ignores entities it does not damage. Called inside a simulation system, in stable entity order; it
     // must be deterministic. Default: the game takes no environmental damage.
-    virtual void environmentDamage(Simulation&, Entity /*target*/, Fixed /*amount*/, Entity /*source*/) {}
+    virtual void environmentDamage(Simulation&, Entity /*target*/, Real /*amount*/, Entity /*source*/) {}
     // Open surface water (lakes, rivers, sea; metres of depth, 0 = dry land) at world point (x, z), for shared
     // engine systems that know no game (PHYSIS tornadoes weaken over water, waterspouts form on it). Must be a
     // deterministic function of simulation state. Default: no water known to the module.
-    virtual Fixed environmentWaterDepth(Simulation&, Fixed /*x*/, Fixed /*z*/) { return Fixed{}; }
+    virtual Real environmentWaterDepth(Simulation&, Real /*x*/, Real /*z*/) { return Real{}; }
 };
 
 // Everything that changes while the simulation runs (rollback netcode saves one per tick).
@@ -183,6 +183,24 @@ public:
     using CommandSink = std::function<uint32_t(Command&&)>;
     void setCommandSink(CommandSink sink) { sink_ = std::move(sink); }
     bool hasCommandSink() const { return bool(sink_); }
+    // Lockstep LivePatch (docs/livepatch.md Stage 50): the session lets live edits through its command sink while the
+    // whole match is paused for MARKUP at one stop tick; the server relays them so every client applies them there.
+    // setNetworkLiveEdits: the session runs agreed live commands (relayed or in the confirmed input).
+    // setLiveEditHold: this client holds the match pause at the stop tick and may author live edits now.
+    void setNetworkLiveEdits(bool on) { networkLiveEdits_ = on; }
+    bool networkLiveEdits() const { return networkLiveEdits_; }
+    void setLiveEditHold(bool on) { liveEditHold_ = on; }
+    // Live edits may be authored here: no network sink, or this client holds the agreed match pause.
+    bool liveEditsAllowed() const { return !sink_ || (networkLiveEdits_ && liveEditHold_); }
+    // Agreed live commands run here: no network sink, or a session that agrees on them.
+    bool agreedLiveEdits() const { return !sink_ || networkLiveEdits_; }
+    // Another client's live edits of this tick, relayed by the server: player-0 live commands (kLiveEditCommand,
+    // edits and live data chunks) applied NOW at the tick boundary exactly as the step would run them at the start of
+    // the tick, and recorded. When the tick is stepped later, the same commands in the confirmed input are not run
+    // again. Refused (nothing applied) unless agreedLiveEdits(), at an empty boundary, for non-live commands.
+    LiveEditResult applyAgreedLiveCommands(const std::vector<Command>& cmds);
+    // Player-0 live commands recorded at the current tick (applied at this boundary, not yet stepped).
+    std::vector<Command> boundaryLiveCommands() const;
     // Queue a command exactly as given (tick and seq kept), bypassing the sink.
     void inject(Command cmd);
 
@@ -330,7 +348,7 @@ public:
     uint32_t tick() const { return tick_; }
     // Local presentation/cache discontinuity; excluded from snapshots and checksum.
     uint64_t stateRestoreSerial() const { return stateRestoreSerial_; }
-    Fixed dt() const { return dt_; }
+    Real dt() const { return dt_; }
     uint32_t tickRate() const { return tickRate_; }
     const SimConfig& config() const { return cfg_; }
     std::vector<PlayerInfo>& players() { return players_; }
@@ -355,7 +373,7 @@ private:
     uint32_t tick_ = 0;
     uint64_t stateRestoreSerial_ = 0;
     uint32_t tickRate_ = 20;
-    Fixed dt_;
+    Real dt_;
     double accumulator_ = 0.0; // real-time only, never affects the simulation
     std::vector<System> systems_;
     std::vector<SystemFn> stateRestoredHooks_;
@@ -393,6 +411,7 @@ private:
     std::vector<PlayerInfo> players_;
     std::map<uint8_t, uint32_t> seqByPlayer_;
     CommandSink sink_;
+    bool networkLiveEdits_ = false, liveEditHold_ = false;
 };
 
 } // namespace aiverse

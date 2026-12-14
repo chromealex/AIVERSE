@@ -62,9 +62,16 @@ JSON допускает комментарии `//`. **Числа — обычн
 | `macos`, `windows`, `linux` | объекты с любыми из ключей выше, переопределяющие их на этой платформе |
 
 Запуски с `AIVERSE_EXIT_AFTER_FRAMES` (скриншоты, CI) и `--size WxH` остаются оконными с запрошенным размером.
-На macOS `AIVERSE_BACKGROUND=1` убирает такой запуск с глаз: без значка в Dock, без активации и фокуса, окно стоит за
-пределами всех экранов (рисует и снимает кадры как обычно), режимы окна не применяются; ввода у него нет.
-Код: `engine/platform/WindowSettings.h` (парсер, проверки), поля окна в `AppConfig`, `AppCallbacks::configure`.
+`AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux) открывает окно, не забирая фокус клавиатуры у человека за компьютером:
+окно видно, но приложение само не активируется (macOS: без значка в Dock, `orderFrontRegardless`; Windows:
+`SW_SHOWNOACTIVATE`; Linux: `_NET_WM_USER_TIME` 0), режимы окна не применяются; щелчок по окну активирует его как
+обычно. Запуски агентов и тестов включают его по умолчанию (ctest, `run-tests.sh`, Studio, запущенная `aiversemcp`;
+Studio `--no-focus`; любой запуск из оболочки агента или CI, их узнают по `CLAUDECODE`, `CODEX_SANDBOX`, `CI`,
+`GITHUB_ACTIONS` или `AIVERSE_AGENT`, если не задано `AIVERSE_NO_FOCUS=0`; macOS `open` не передаёт окружение,
+запускайте исполняемый файл внутри бандла или `open -g --env AIVERSE_NO_FOCUS=1`). `AIVERSE_BACKGROUND=1` строже: окно не активируется даже по щелчку, а на macOS стоит за пределами
+всех экранов без значка в Dock (рисует и снимает кадры как обычно); ввода у него нет.
+Код: `engine/platform/WindowSettings.h` (парсер, проверки), `engine/platform/WindowPresence.h` (режимы фокуса),
+поля окна в `AppConfig`, `AppCallbacks::configure`.
 
 Необязательный блок `"ui"`: как смешивается внутриигровой UI (документы RmlUi).
 `"ui": {"blend": "linear"}` заставляет полупрозрачный UI смешиваться в линейном свете, как в проекте Unity с линейным цветовым пространством
@@ -2970,7 +2977,7 @@ LUT, виньетка, tilt-shift, солнечные лучи, FXAA, зерно
   (source / aim), `offset`, `windup`, `active`, `recovery`, `interval`, `cooldown`, `damage`, `damageMin`, `falloff`,
   `damageType`, `statuses` (id статусов из правил или `{"status", "duration"}`), `statusDuration`, `oncePerTarget`,
   `trackAim`, `sweep`, `cancelOnDeath`, `friendlyFire`, `minRange`, `maxRange`, `ability` (её запускает способность юнита).
-- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `phases[]` (`hpBelow`, `after`,
+- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `weaponDamage`, `phases[]` (`hpBelow`, `after`,
   `damage`, `speed`, `cooldown`, `globalCooldown`, `transition`, `mode` byRange / sequence / weighted, `pattern[]`
   (`attack`, `alternate`, `minRange`, `maxRange`, `weight`), `adds[]` (`unit`, `count`, `every`, `maxAlive`,
   `minRadius`, `maxRadius`)), `enrage` (`after`, `hpBelow`, `damage`, `speed`, `cooldown`).

@@ -15,7 +15,7 @@
 
 #include "engine/gfx/Gfx.h"
 #include "engine/platform/Platform.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiCoverage.h"
 #endif
 
@@ -24,6 +24,8 @@ namespace Rml { class Context; class ElementDocument; }
 typedef struct lua_State lua_State;
 
 namespace aiverse::ui {
+
+class ScreenReader;
 
 class UiLayer {
 public:
@@ -47,7 +49,7 @@ public:
     bool pointerHasAttribute(const char* name) const;   // the hovered element or an ancestor carries the attribute
     void update();   // layout + data bindings; call once per frame before render()
     void render();   // inside an active render pass, after the scene
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Draw once through the existing renderer and collect same-frame bounds.
     std::optional<markup::UiCoverage> renderMarkupCoverage(markup::FrameKey frame);
 #endif
@@ -118,11 +120,19 @@ public:
 
     float dpRatio() const;              // framebuffer pixels per dp
     bool textInputFocused() const;
+    // Touch scrolling (engine/ui/UiTouchScroll.h): a finger dragged past 8 dp over an overflow: auto / scroll box
+    // pans it and cancels the press under the finger; on release the box glides on and slows down. True while a
+    // box is being panned or is gliding.
+    bool touchScrolling() const;
     void toggleDebugger();              // RmlUi visual debugger (F8 in the client)
+    // Screen reader (engine/ui/UiScreenReader.h): off by default; the host sets its narrator and settings.
+    ScreenReader& screenReader();
 
     struct Impl;
 private:
     bool processEvent(const platform::Event& e);
+    bool moveTouchScroll(float dx, float dy);
+    void stepTouchScroll();
     // Opens/closes the on-screen keyboard to follow the focused text field (platform::startTextInput).
     void syncTextInput();
     std::unique_ptr<Impl> impl_;

@@ -29,8 +29,13 @@ namespace aiverse::game {
 using namespace render;
 
 namespace {
+// GLES and WebGPU (web) share the sampler-limited tiers: per-stage limits (often 16) sit below the full
+// terrain tier's count, and dynamic GI takes the compact variant.
+bool webTier(const gfx::Device& dev) {
+    return dev.info().backend == gfx::Backend::GLES3 || dev.info().backend == gfx::Backend::WebGPU;
+}
 int capTerrainTier(const gfx::Device* dev, int tier, bool detail) {
-    return dev && dev->info().backend == gfx::Backend::GLES3
+    return dev && webTier(*dev)
         ? terrainGlesSamplerTier(tier, dev->hardwareFragmentSamplerLimit(), detail)
         : tier;
 }
@@ -1454,7 +1459,7 @@ void TerrainRenderer::updateDynamic(gfx::Device& dev, const MapGrid& g, bool all
         for (int x = 0; x < W; ++x) {
             size_t i = size_t(y * W + x);
             uint8_t px[4] = {0, 0, 0, 255};
-            if (g.fieldRes[i] >= 0 && g.fieldAmt[i].raw > 0) {
+            if (g.fieldRes[i] >= 0 && g.fieldAmt[i] > Real{}) {
                 float k = std::min(1.0f, float(g.fieldAmt[i].toDouble()) / 60.0f) * (0.55f + noiseOf(x, y) * 0.25f);
                 px[0] = uint8_t(std::clamp(k * 255.0f + 0.5f, 1.0f, 255.0f));
                 px[1] = uint8_t((g.fieldRes[i] % 3) * 127);
@@ -1508,8 +1513,7 @@ int TerrainRenderer::tierFor(const Renderer3D& r) const {
 }
 
 gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, bool dynamicGi, bool compactGi) {
-    if(compactGi && (!dynamicGi || variant!=0 ||
-         dev.info().backend!=gfx::Backend::GLES3))return {};
+    if(compactGi && (!dynamicGi || variant!=0 || !webTier(dev)))return {};
     const int dbase = variant >= 3 ? 3 : 0;
     for (int tier = capTerrainTier(&dev, variant - dbase, dbase != 0); tier >= 0; --tier) {
         const int slot = compactGi ? 12 : (dynamicGi ? 6 : 0) + dbase + tier;
@@ -1658,7 +1662,7 @@ std::shared_ptr<TerrainRenderer::PreparedFrame> TerrainRenderer::prepareFrame(
         for(int x=0;x<W;++x) {
             const size_t i=size_t(y)*size_t(W)+size_t(x);
             uint8_t px[4]={0,0,0,255};
-            if(g.fieldRes[i]>=0 && g.fieldAmt[i].raw>0) {
+            if(g.fieldRes[i]>=0 && g.fieldAmt[i] > Real{}) {
                 const float k=std::min(1.0f,float(g.fieldAmt[i].toDouble())/60.0f)*
                     (0.55f+noiseOf(x,y)*0.25f);
                 px[0]=uint8_t(std::clamp(k*255.0f+0.5f,1.0f,255.0f));
@@ -1755,7 +1759,7 @@ TerrainRenderer::prepareFrameVisible(
     // Shader and pipeline handles are unpublished and owned by this candidate
     // until commitFrame transfers them. A lower quality tier is attempted on
     // backend compile failures, preserving the existing fallback policy.
-    const bool compactGi=camera.dynamicGiOverlayEnabled() && dev_->info().backend==gfx::Backend::GLES3 &&
+    const bool compactGi=camera.dynamicGiOverlayEnabled() && webTier(*dev_) &&
         !detailOn_ && !camera.bakedActive() && !camera.traceActive();
     const bool dynamicGi=compactGi || (camera.dynamicGiOverlayEnabled() &&
         (dev_->info().backend==gfx::Backend::Metal || dev_->info().backend==gfx::Backend::Vulkan));
@@ -2426,7 +2430,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     }
     const int tier = tierFor(r);
     const bool mobileGi = r.dynamicGiOverlayEnabled() &&
-        dev.info().backend==gfx::Backend::GLES3 &&
+        webTier(dev) &&
         !detailOn_ && !r.bakedActive() && !r.traceActive();
     const bool fullGi = r.dynamicGiOverlayEnabled() &&
         (dev.info().backend==gfx::Backend::Metal ||

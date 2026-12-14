@@ -1,6 +1,6 @@
 ---
 name: aiverse-modeling
-description: Author AIVERSE models and animations without external DCC tools - modeling documents (primitives, lathe, mesh edits, LOD, export to GLB), rigs with auto weights, generated animations - through MCP and the «Моделирование / Создание анимации» windows.
+description: Author AIVERSE models and animations without external DCC tools - modeling documents (primitives, lathe, mesh edits, LOD, export to GLB), parametric generators with seeded variants (buildings, rooms, stairs, fences, trees, bushes, rocks), rigs with auto weights, generated animations - through MCP and the «Моделирование / Создание анимации» windows.
 ---
 
 # Model and animation authoring
@@ -18,9 +18,23 @@ Authority: `docs/modeling.md`. Library: `AIVERSE::lib_modeling` (`libraries/mode
    a ready `extrude` selection) and `modeling_gizmo` (move/rotate/scale a node by a drag); checks `modeling_describe`; CPU renders and picture comparison `modeling_view`, picture silhouettes
    `modeling_reference`, text/SVG checks `modeling_outline`;
    physics `modeling_collision` (Box3D bodies) and `modeling_fracture` (Voronoi pieces + bonds for FRACTURE) and `destruction_bake` (a SHATTER destruction asset), checked with `destruction_inspect` and `destruction_preview` (headless SHATTER run: shots, chunk states, split pieces, debris).
+   Texture baking: give a visible, unwrapped node `"bake":{"source":"<detailed node>","maps":["normal","occlusion"],
+   "lods":true,"wear":"paintedMetal"}` (or call `modeling_texture_bake` with node + bake, thumbnails, save) to bake
+   normals, occlusion, curvature and wear (edges, dirt, chips) from a detailed construction node onto a simple node
+   and its LODs; check `hitRatio` (raise `distance` if low). Example `examples/modeling/texture-bake.json`.
    Curves (M9): profiles/paths may be `{type: catmullRom|bezier|circle|rect|polyline, ...}`; `sweep` (twist, scale,
    up, closed paths), `loft` (sections at/rotate/scale), partial `lathe` (angle, caps); `modeling_curve` samples one.
    Examples: examples/modeling/scripts/vase.lua, bottle.lua, hook.lua.
+   Edges (M10): modifiers `bevelEdges {amount, segments}` / `fillet` (round sharp edges of any closed mesh),
+   `symmetrize {axis, keep}`, `reflect`; `modeling_mirror` (mirrored node), `modeling_snap` (vertex/edge/face/grid),
+   `modeling_place` (drop a node onto another's surface), gizmo `snap {move, angle, scale}`; instance pattern
+   `{kind: "curve", curve, count}`; curve `offset`; Lua `place`, `mirror`, `euler`, `axisAngle`, `lookAt`, `qmul`.
+   Joints (4.1.0): node key `joint {type: hinge|slider|ball|fixed, axis, pivot, limits, value, physics}` (hinge degrees,
+   slider metres; value may be a parameter); `modeling_joints`, `modeling_joint_set` (pivotWorld from a pick),
+   `modeling_joint_pose`, `modeling_joint_clip` (clip channels `path: "joint"`), `modeling_joint_sweep` (where a lid or
+   door hits the rest of the model), `modeling_joint_physics` (Box3D World bodies + joints). See "Moving parts and joints".
+   Sculpt `modeling_sculpt` (push/pull/smooth/flatten/mask strokes with symmetry, one revision per stroke; see
+   "Sculpting" in the doc). Remesh low-poly nodes before sculpting; undo is `modeling_undo`.
 2. Rigs and motion: `rig_edit`, `rig_auto_weights`, `animation_generate`, `animation_edit`, `animation_sample`,
    `animation_bake`; graphs `animation_graph_set` / `animation_graph_validate`.
 3. Standalone: `aiverse_modeling <project-dir> [engine-dir]` reads JSON lines.
@@ -45,6 +59,12 @@ parameters, `material`, `pattern` linear/radial). Reuse meshes with geometry `re
 `operands`, and shape faces with `extrude` + `select` (normal cone or box; scale < 1 with distance 0 insets).
 Finish surfaces with `unwrap` (seam-aware UV atlas), material `preset`s (listed by `modeling_catalog`), part material
 slots via instance `materials`, and a document `lod` chain (`levels` with decreasing `maxPixels`).
+Generators (4.1.0): for buildings, rooms, stairs, fences, trees, bushes and rocks call `modeling_generators` for
+kinds, styles and parameter ranges, `modeling_variants {kind, parameters, seed, count}` to compare seeds by size, then
+`modeling_generate {kind, parameters, seed, name}` to save one, or place several in one document with generator nodes
+(`{"id":..,"generator":{"kind":..,"seed":..,"parameters":{..}}}`; Lua `generator{}`). Leave parameters out to let the
+seed vary them; give the ones the description fixes (height, floors, style). Same seed = same object. Examples:
+`examples/modeling/generators/*.lua`. Check the result with `modeling_describe`.
 ## Capture an imported model
 
 Run `aiverse_modelview --headless-capture cpu model.obj preview.png` to render a 512 × 512 bind-pose thumbnail with base color, vertex colors and the base texture. Windows builds also accept `d3d9`, `d3d11` and `d3d11-warp`. The command writes the PNG at the supplied path. See `docs/cpu-renderer.md` and `docs/direct3d.md` for backend limits.

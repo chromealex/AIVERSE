@@ -29,9 +29,37 @@ Environment knobs: `AIVERSE_CONTENT` (content root), `AIVERSE_GFX=vulkan|gl` (RH
 (null: real audio thread without hardware), `AIVERSE_AUDIO_CAPTURE=mix.wav` (record what was played),
 `AIVERSE_SCREENSHOT`, `AIVERSE_EXIT_AFTER_FRAMES`, `AIVERSE_SPLASH=off|full` (loading screen; default: full splash, only the loading time with `--map`), `AIVERSE_FAST_FORWARD=seconds`
 (bots play that long before the first frame), `AIVERSE_SCRIPT_LOG=1` (client: script log lines `[script] t=<tick> ...` on stdout, as
-`aiverse_headless` prints them), `AIVERSE_BACKGROUND=1` (macOS: the client runs without a Dock icon, never activates or
-takes focus, and its window renders off every screen; `AIVERSE_SCREENSHOT` works, there is no mouse / keyboard input;
-use it for agent and CI runs on a Mac someone is working at).
+`aiverse_headless` prints them), `AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux: the client / Studio window opens and
+stays visible but never activates itself, so the person at the computer keeps keyboard focus; a click on it activates
+it as usual; window modes maximized / fullscreen are not applied), `AIVERSE_BACKGROUND=1` (stricter: never activates,
+not even on a click; macOS: no Dock icon and the window renders off every screen; `AIVERSE_SCREENSHOT` works, there is
+no mouse / keyboard input).
+
+**Agent runs never take focus (owner rule 2026-12-12, 4.1.0).** Every game, client, tool or Studio window an agent
+starts on a Mac or a Windows PC (tests, smoke runs, screenshots, MARKUP, play tests) runs with `AIVERSE_NO_FOCUS=1` or
+`AIVERSE_BACKGROUND=1`. CTest registrations (the end of `CMakeLists.txt`), `run-tests.sh`, `tools/renderbench/run.py`
+and the Studio that `aiversemcp` starts set it by default; Studio `--no-focus` / `--background` set it for Studio and
+every game it runs. Games and Studio started from an agent or CI shell (`CLAUDECODE`, `CODEX_SANDBOX`, `CI`,
+`GITHUB_ACTIONS` or `AIVERSE_AGENT` set) default to no focus even without the variable; `AIVERSE_NO_FOCUS=0` restores
+focus. macOS `open` starts apps with a fresh environment, so neither the variable nor that detection reaches the app:
+start the executable inside the bundle (`<App>.app/Contents/MacOS/<App>`), or use
+`open -g --env AIVERSE_NO_FOCUS=1 <App>.app --args --no-focus`; never plain `open` / `open -a`. Web builds: test in
+headless Playwright (`tools/web/smoke.mjs`), and when a real Safari is needed use `open -g -a Safari <url>`, never
+`open -a Safari` (it activates Safari). A new launcher sets the variable as well. Code:
+`engine/platform/WindowPresence.h`; docs: [game format](../../game-format.md#gamejson).
+
+**Studio UI checks run in the background (owner rule 2026-12-14, 4.2.0).** An agent checking Studio's interface never
+brings Studio to the front: no open_application from computer-use, no `open -a`, no activating clicks. Drive the UI through MCP first:
+`editor_windows` lists panels, `editor_window {id, open}` opens one, `editor_ui {panel, view, model, choose:[{label,
+value}]}` activates a dock tab, presses a view toggle (Modeling `Graph` / `Workbench`), picks the model and any dropdown
+option, then poll `editor_ui_state` until `done` (it reports `ok`/`error` and the panel's dropdowns with their options
+and views with their state) and take `view_screenshot`. Native `<select>` popups never open for a background click:
+always use `editor_ui choose`/`model` for them. Where a check needs a real click (buttons, list rows, scrolling, dock
+tabs, splitters, workbench drags), use computer-use's background click on the no-focus Studio window: on macOS every
+Studio WebView accepts the first mouse, and a gesture that starts in an inactive window stays owned by its WebView
+until shortly after release (`apps/studio-native/StudioBackgroundPointer.h`), so InputFlow resolves tab selection and
+drags without activating Studio. Keyboard input needs focus and is out of scope for background checks. Code:
+`apps/studio-web/src/uiAutomation.ts`, `editor_ui` in `apps/studio-native/StudioHost.cpp`.
 
 A change is done when: it builds without warnings on gcc/clang (`-Wall -Wextra`), tests pass, the
 headless matches still finish, visual changes were checked on a screenshot, Metal code paths that
@@ -39,7 +67,7 @@ couldn't be compiled are listed in the commit message as unverified.
 
 ### Targeted local builds and reuse (all agents)
 
-- Before building, identify the changed CMake targets and the tests or consumer that actually exercise them. Build those targets and their test executables first with `cmake --build <build-dir> --target <targets> --parallel <N>`, then run the corresponding CTest selection. For a Studio change, build the Studio target and verify the relevant UI; for a headless simulation change, build the affected test targets and headless runner. Include every affected integration, not just the smallest library.
+- Before building, identify the changed CMake targets and the tests or consumer that actually exercise them. Build those targets and their test executables first with `cmake --build <build-dir> --target <targets> --parallel <N>`, then run the corresponding CTest selection. For a Studio change, build the Studio target and verify the relevant UI; for a headless simulation change, build the affected test targets and headless runner. Include every affected integration, not just the smallest library. The `aiverse_studio` target rebuilds the HTML5 bundle (`apps/studio-web` → `AIVERSE_STUDIO_WEB_DIST`, target `aiverse_studio_web_bundle`, npm required) whenever a web source changes; `-DAIVERSE_STUDIO_WEB_BUILD=OFF` stages a prebuilt bundle unchanged, so then run `npm run build` yourself.
 - Keep one external build tree per source worktree, generator, configuration, architecture and toolchain. Reuse it for subsequent local edits: CMake retains object files and static libraries and rebuilds changed dependencies. Do not share a CMake cache between worktrees, switch architecture/configuration in place, delete a useful tree merely to start a new stage, or treat a stale binary as evidence for changed source. Record the exact source SHA, command and result.
 - On Apple Silicon, a separate `arm64`-only development tree can avoid the two-architecture compilation of the `macos` preset (`arm64;x86_64`). Use the required architecture matrix for platform acceptance and release checks; an `arm64` build alone does not prove `x86_64` works.
 - A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on the designated external drive and verify it is actually used. It supplements the retained CMake objects; never rely on cache hits as test evidence.
@@ -213,8 +241,13 @@ Ambient fill stays separate. Keep zero-default compatibility, HDR depth clipping
   сборке, а вызовы только из скриптов, динамические пути, `city-client`,
   `strata` и `runtime-autolod` требуют явного имени. Не утверждайте, что
   автоматический анализ доказывает полное отсутствие использования модуля.
+- С 4.1.0 проект без `packaging.engineModules` собирается как `["auto"]`
+  (решение пользователя 2026-12-12, `docs/build-size.md`), `["all"]` — все
+  модули. Поэтому новый необязательный модуль обязан распознаваться `auto`
+  консервативно (данные, которые его требуют, включают его), иначе проекты
+  без списка потеряют его молча.
 - Для нового необязательного модуля оставляйте историческое поведение по
-  умолчанию, проводите выбор через `tools/aiversebuild/main.cpp` на все
+  умолчанию в CMake, проводите выбор через `tools/aiversebuild/main.cpp` на все
   целевые платформы, включая Android, удаляйте из сборки его исходники и
   зависимости, и обеспечивайте понятную ошибку или безопасный fallback при
   попытке использовать отключённую возможность. Не ломайте hosted client

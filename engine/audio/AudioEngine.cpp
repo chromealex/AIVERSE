@@ -1,5 +1,6 @@
 // Main-thread side: bank loading, cooldowns, volumes, the audio device.
 #include "MiniaudioConfig.h"
+#include "engine/core/HashPrimitives.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -21,9 +22,7 @@ constexpr int kSynthRate = 44100;
 float num(const Json& j, float def) { return j.isNumber() ? float(j.fx().toDouble()) : def; }
 
 uint32_t nameSeed(const std::string& s) {
-    uint32_t h = 2166136261u;
-    for (unsigned char c : s) { h ^= c; h *= 16777619u; }
-    return h;
+    return fnv1a32(s);
 }
 
 bool writeWav(const std::string& path, const std::vector<float>& stereo, int rate) {
@@ -381,9 +380,9 @@ bool AudioEngine::loadBank(const Json& bank, const FileReader& read, std::string
     }
 
     // GameAudio reads the gameplay mapping sections; anything else is most likely a typo
-    static const std::set<std::string> kTopKeys = {"volume", "spatial", "groups", "sounds", "music", "events", "types", "weapons", "abilities", "build", "scripted"};
+    static const std::set<std::string> kTopKeys = {"volume", "spatial", "groups", "sounds", "music", "events", "types", "weapons", "abilities", "build", "scripted", "speech"};
     for (auto& [k, unused] : bank.members())
-        if (!kTopKeys.count(k)) warnings.push_back("unknown section '" + k + "' (volume, spatial, groups, sounds, music, events, types, weapons, abilities, build, scripted)");
+        if (!kTopKeys.count(k)) warnings.push_back("unknown section '" + k + "' (volume, spatial, groups, sounds, music, events, types, weapons, abilities, build, scripted, speech)");
     const bool scripted = bank.getBool("scripted");
 
     Environment env;
@@ -555,6 +554,21 @@ bool AudioEngine::loadBank(const Json& bank, const FileReader& read, std::string
         else d.far = it->second;
     }
 
+    // built-in "speech": the voice-bus sound generated speech lines play through (engine/audio/SpeechPlayer.h) when the
+    // bank has a "speech" section and defines no sound of that name itself
+    if (bank.has("speech") && !byName.count("speech")) {
+        SoundDef d;
+        d.name = "speech";
+        d.bus = Bus::Voice;
+        d.maxInstances = 8;
+        d.steal = Steal::Oldest;
+        d.priority = 5;
+        d.duckMusic = 0.4f;
+        d.distance = env.defaults;
+        byName[d.name] = SoundId(sounds.size());
+        sounds.push_back(std::move(d));
+    }
+
     for (auto& [name, j] : bank["music"].members()) {
         std::shared_ptr<Playlist> pl;
         std::string why;
@@ -614,10 +628,39 @@ bool AudioEngine::hasMusic(std::string_view name) const { return impl_->music.co
 
 // ------------------------------------------------------------------ playback
 
+VoiceId AudioEngine::playClip(std::shared_ptr<const Clip> clip, const PlayParams& p, Bus bus, const DistanceDef& distance) {
+    Impl& m = *impl_;
+    if (!clip || clip->frames() == 0 || !m.mixing()) return kNoVoice;
+    const VoiceId vid = m.nextId++;
+    if (m.nextId == kNoVoice) m.nextId = 1;
+    MixCmd c;
+    c.kind = MixCmd::Play;
+    c.id = vid;
+    c.sound = kNoSound;
+    c.clip = std::move(clip);
+    c.volume = p.volume;
+    c.soundVolume = 1.0f;
+    c.pan = p.pan;
+    c.startAt = std::max(0.0f, p.startAt);
+    c.pitch = p.pitch;
+    c.bus = bus;
+    c.loop = p.loop > 0;
+    c.spatial = p.positional;
+    c.x = p.x; c.y = p.y; c.z = p.z;
+    c.distance = distance;
+    c.pairDistance = distance;
+    c.steal = Steal::None;
+    c.priority = 100;   // never stolen by effects
+    const uint64_t seq = m.mixer.push(std::move(c));
+    m.pendingStarts[vid] = {seq, std::max(0.0f, p.startAt)};
+    return vid;
+}
+
 VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
     Impl& m = *impl_;
     const SoundDef* d = sound(id);
-    if (!d || d->clips.empty() || !m.mixing()) return kNoVoice;
+    const bool own = p.clip && !p.clip->pcm.empty() && p.clip->channels >= 1 && p.clip->channels <= 2 && p.clip->sampleRate > 0;
+    if (!d || (d->clips.empty() && !own) || !m.mixing()) return kNoVoice;
     double& last = m.lastPlay[size_t(id)];
     if (m.time - last < double(d->cooldown)) return kNoVoice;
     for (int g : d->groups) if (m.time - m.lastGroupPlay[size_t(g)] < double(m.groups[size_t(g)].cooldown)) return kNoVoice;
@@ -638,9 +681,12 @@ VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
 
     auto pushVoice = [&](SoundId sid, MixCmd::Role role) {
         const SoundDef& s = *sound(sid);
-        if (s.clips.empty()) return;
+        const bool generated = own && sid == id;
+        if (s.clips.empty() && !generated) return;
         int variant = 0;
-        if (p.variant >= 0 && sid == id) variant = std::min(p.variant, int(s.clips.size()) - 1);
+        if (generated) {
+            // the generated clip replaces the variations
+        } else if (p.variant >= 0 && sid == id) variant = std::min(p.variant, int(s.clips.size()) - 1);
         else if (s.clips.size() > 1) { // random, but never the same variation twice in a row
             int& prev = m.lastVariant[size_t(sid)];
             variant = int(m.frand() * float(s.clips.size())) % int(s.clips.size());
@@ -651,7 +697,7 @@ VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
         c.kind = MixCmd::Play;
         c.id = vid;   // both halves of a near/far pair answer to the same voice id
         c.sound = sid;
-        c.clip = s.clips[size_t(variant)];
+        c.clip = generated ? p.clip : s.clips[size_t(variant)];
         c.volume = s.volume * p.volume;
         c.soundVolume = s.volume;
         c.pan = p.pan;
@@ -675,9 +721,32 @@ VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
         const uint64_t seq = m.mixer.push(std::move(c));
         if (role != MixCmd::Far) m.pendingStarts[vid] = {seq, std::max(0.0f, p.startAt)};
     };
-    const bool pair = spatial && d->far != kNoSound;
+    const bool pair = spatial && d->far != kNoSound && !own;
     pushVoice(id, pair ? MixCmd::Near : MixCmd::Single);
     if (pair) pushVoice(d->far, MixCmd::Far);
+    return vid;
+}
+
+VoiceId AudioEngine::playFeed(std::shared_ptr<PcmFeed> feed, Bus bus, const PlayParams& p, const DistanceDef* distance,
+                              int priority, float duckMusic) {
+    Impl& m = *impl_;
+    if (!feed || !m.mixing()) return kNoVoice;
+    const VoiceId vid = m.nextId++;
+    if (m.nextId == kNoVoice) m.nextId = 1;
+    MixCmd c;
+    c.kind = MixCmd::Play;
+    c.id = vid;
+    c.feed = std::move(feed);
+    c.volume = p.volume;
+    c.pan = p.pan;
+    c.bus = bus;
+    c.priority = priority;
+    c.spatial = p.positional;
+    c.x = p.x; c.y = p.y; c.z = p.z;
+    c.distance = distance ? *distance : m.env.defaults;
+    c.duck = duckMusic;
+    c.fade = 0.01f;
+    m.mixer.push(std::move(c));
     return vid;
 }
 

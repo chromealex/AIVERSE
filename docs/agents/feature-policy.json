@@ -1,20 +1,31 @@
 {
   "schema": 1,
   "features": {
+    "site-system-catalog": {"requires": [], "roadmap": {"system": "build", "id": "site-system-catalog"}, "api_paths": []},
+    "ui-touch-scroll": {"requires": [], "roadmap": {"system": "ui", "id": "ui-touch-scroll"}, "api_paths": ["engine/ui/UiTouchScroll.h"]},
+    "ui-sprites": {"requires": [], "roadmap": {"system": "ui", "id": "ui-sprites"}, "api_paths": ["tools/art2d/UiSprites.h", "engine/ui/UiPatch.h"]},
+    "agent-windows-no-focus": {"requires": [], "roadmap": {"system": "agents", "id": "agent-windows-no-focus"}, "api_paths": ["engine/platform/WindowPresence.h"]},
+    "studio-background-ui-checks": {"requires": [], "roadmap": {"system": "agents", "id": "studio-background-ui-checks"}, "api_paths": ["apps/studio-web/src/uiAutomation.ts", "apps/studio-native/StudioBackgroundPointer.h"]},
+    "webgpu-web": {"requires": [], "roadmap": {"system": "render", "id": "webgpu-web"}, "api_paths": []},
     "shatter-destruction": {"requires": [], "roadmap": {"system": "physics", "id": "shatter-destruction"}, "api_paths": ["engine/destruction/Destruction.h"]},
     "speech-synthesis": {"requires": [], "roadmap": {"system": "audio", "id": "speech-synthesis"}, "api_paths": ["engine/audio/speech/Speech.h"]},
     "gaussian-splat-scenes": {"requires": [], "roadmap": {"system": "render", "id": "gaussian-splat-scenes"}, "api_paths": ["engine/render/splat/SplatCloud.h", "engine/render/splat/SplatImport.h"]},
+    "splat-spz-empty-array-memcpy": {"requires": [], "roadmap": {"system": "render", "id": "splat-spz-empty-array-memcpy"}, "api_paths": []},
     "player-mods": {"requires": [], "roadmap": {"system": "gameplay", "id": "player-mods"}, "api_paths": ["engine/mods/Mods.h", "engine/mods/Ed25519.h"]},
     "voice-chat": {"requires": [], "roadmap": {"system": "network", "id": "voice-chat"}, "api_paths": []},
     "neural-inference": {"requires": [], "roadmap": {"system": "ecs", "id": "neural-inference"}, "api_paths": []},
+    "liqua-fluids": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-volumetric-liquids"}, "api_paths": ["engine/fluid/Liqua.h", "engine/fluid/LiquaEcs.h", "engine/fluid/GpuLiqua.h"]},
+    "studio-graphite": {"requires": [], "roadmap": {"system": "studio", "id": "studio-graphite"}, "api_paths": []},
     "quality-governor-noisy-no-gain": {"requires": ["quality-governor-absolute-materials"], "roadmap": {"system": "render", "id": "quality-governor-noisy-no-gain"}, "api_paths": []},
+    "spatial-tree-loose-region-overflow": {"requires": [], "roadmap": {"system": "ecs", "id": "spatial-tree-loose-region-overflow"}, "api_paths": []},
+    "rules-module-block-not-object": {"requires": [], "roadmap": {"system": "gameplay", "id": "rules-module-block-not-object"}, "api_paths": []},
     "project-history-utf8-label": {"requires": [], "roadmap": {"system": "studio", "id": "project-history-utf8-label"}, "api_paths": []},
     "vivid-layers-facade": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-layers-facade"}, "api_paths": ["apps/studio-web/src/humanCreatorApi.ts", "apps/studio-native/StudioHumanCreator.h"]},
     "human-creator-plugin": {"requires": ["vivid-layers-facade", "studio-plugin-extensions"], "roadmap": {"system": "vivid", "id": "human-creator-plugin"}, "api_paths": ["apps/studio-web/src/pluginHost.ts"]},
     "reel-video": {"requires": [], "roadmap": {"system": "render", "id": "reel-video-playback"}, "api_paths": ["engine/video/Mp4.h", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", "engine/video/VideoCodec.h", "engine/video/VideoClock.h"]},
     "sound-generation": {"requires": [], "roadmap": {"system": "audio", "id": "sound-generation"}, "api_paths": ["engine/audio/gen/SoundProvider.h", "engine/audio/gen/ProceduralSound.h", "engine/audio/gen/NoteRender.h", "engine/audio/gen/MusicCompose.h", "engine/audio/gen/SoundDescribe.h", "engine/livepatch/SoundGenPatch.h"]},
     "motion-director": {"requires": [], "roadmap": {"system": "motionweave", "id": "motion-director"}, "api_paths": ["engine/animation/director/MotionSequence.h", "engine/animation/director/MotionPath.h", "engine/animation/director/MotionProvider.h", "engine/animation/director/StubMotionProvider.h", "engine/core/CurveKernels.h"]},
-    "video-mocap": {"requires": ["motion-director"], "roadmap": {"system": "motionweave", "id": "video-mocap"}, "api_paths": ["engine/animation/capture/CaptureSkeleton.h", "engine/animation/capture/LandmarkSets.h", "engine/animation/capture/LandmarkJson.h", "engine/animation/capture/TrackCleanup.h", "engine/animation/capture/PoseSolver.h", "engine/animation/capture/FootContacts.h", "engine/animation/capture/Lifting.h"]},
+    "video-mocap": {"requires": ["motion-director"], "roadmap": {"system": "motionweave", "id": "video-mocap"}, "api_paths": ["engine/animation/capture/CaptureSkeleton.h", "engine/animation/capture/LandmarkSets.h", "engine/animation/capture/LandmarkJson.h", "engine/animation/capture/TrackCleanup.h", "engine/animation/capture/PoseSolver.h", "engine/animation/capture/FootContacts.h", "engine/animation/capture/Lifting.h", "engine/animation/capture/FaceCapture.h", "engine/animation/capture/FaceJson.h", "engine/animation/capture/FingerSolver.h", "engine/animation/capture/GpuCapture.h", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", "engine/animation/capture/PoseEstimator.h", "engine/animation/capture/NeuralPoseEstimator.h", "engine/animation/capture/CaptureVideo.h"]},
     "lockstep-module": {"requires": ["numeric-mode"], "roadmap": {"system": "network", "id": "lockstep-module"}, "api_paths": ["engine/net/Rollback.h", "engine/sim/Replay.h"]},
     "time-travel-debugger": {"requires": ["lockstep-module"], "roadmap": {"system": "network", "id": "time-travel-debugger"}, "api_paths": ["engine/net/lockstep/TimeTravel.h"]},
     "numeric-mode": {"requires": [], "roadmap": {"system": "ecs", "id": "fixed-point-optional"}, "api_paths": ["engine/core/Fixed.h", "engine/core/NumericMode.h", "engine/core/FixedMath.h"]},
@@ -23,6 +34,7 @@
     "game-localization": {"requires": [], "roadmap": {"system": "ui", "id": "game-localization"}, "api_paths": ["engine/i18n/Translation.h", "engine/i18n/ProjectLocalization.h", "engine/i18n/TextDirection.h", "engine/i18n/FontSet.h", "engine/ui/UiLanguage.h"]},
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "pack-bcrypt-link"}, "api_paths": []},
+    "liqua-heatpass-unused-pi": {"requires": [], "roadmap": {"system": "physics", "id": "liqua-heatpass-unused-pi"}, "api_paths": []},
     "protected-build": {
       "requires": [],
       "roadmap": {
@@ -770,6 +782,14 @@
       },
       "api_paths": []
     },
+    "build-size": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "build-size"
+      },
+      "api_paths": []
+    },
     "aiversebuild-android-job-limit": {
       "requires": [],
       "roadmap": {
@@ -990,6 +1010,19 @@
         "id": "engine-layer-ownership"
       },
       "api_paths": []
+    },
+    "engine-refactor-4-1": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "engine-refactor-4-1"
+      },
+      "api_paths": [
+        "engine/core/HashPrimitives.h",
+        "engine/core/WorkerPool.h",
+        "engine/data/Checksums.h",
+        "engine/platform/KeyNames.h"
+      ]
     },
     "motionweave-walk-cycle-loop": {
       "requires": [],
@@ -1489,10 +1522,25 @@
         "engine/render/Model.h"
       ]
     },
+    "modeling-texture-bake": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-bake"},
+      "api_paths": ["libraries/include/aiverselib/modeling/TextureBake.h", "libraries/include/aiverselib/modeling/GpuTextureBake.h"]
+    },
     "modeling-library": {
       "requires": [],
       "roadmap": {"system": "studio", "id": "modeling-library"},
       "api_paths": ["libraries/include/aiverselib/modeling/Modeling.h", "libraries/include/aiverselib/modeling/Inspector.h"]
+    },
+    "modeling-joints": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-joints"},
+      "api_paths": ["libraries/include/aiverselib/modeling/Joints.h", "libraries/include/aiverselib/modeling/JointSweep.h", "libraries/include/aiverselib/modeling/GpuJointSweep.h", "engine/physics/JointJson.h"]
+    },
+    "modeling-sculpt": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-sculpt"},
+      "api_paths": ["libraries/include/aiverselib/modeling/Sculpt.h", "libraries/include/aiverselib/modeling/GpuSculpt.h", "libraries/include/aiverselib/modeling/SculptDocument.h"]
     },
     "terrain-editor": {
       "requires": [],
@@ -2082,6 +2130,134 @@
         "engine/xr/XrTeleport.h"
       ]
     },
+    "xr-world-ui": {
+      "requires": [
+        "inputflow-xr"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrWorldUi.h"
+      ]
+    },
+    "xr-ar-session": {
+      "requires": [],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/ArSession.h"
+      ]
+    },
+    "xr-webxr-protocol": {
+      "requires": [
+        "inputflow-xr",
+        "xr-ar-session"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/WebXrProtocol.h",
+        "engine/platform/web/webxr.js"
+      ]
+    },
+    "xr-webxr-host": {
+      "requires": [
+        "xr-webxr-protocol"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/WebXrHost.h",
+        "engine/xr/WebXrHost.cpp",
+        "engine/gfx/gl/GlExternalBlit.h"
+      ]
+    },
+    "xr-native-ar": {
+      "requires": [
+        "xr-ar-session"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/ArNativeBackend.h",
+        "engine/xr/ArNativeMapping.h",
+        "engine/xr/ArProbe.h"
+      ]
+    },
+    "xr-haptics": {
+      "requires": [
+        "xr-openxr-input"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrHaptics.h"
+      ]
+    },
+    "xr-inspectors": {
+      "requires": [
+        "xr-tools"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrTools.h",
+        "apps/editor/core/XrOps.cpp"
+      ]
+    },
+    "xr-panel-view": {
+      "requires": [
+        "xr-world-ui"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrPanelView.h"
+      ]
+    },
+    "xr-room": {
+      "requires": [
+        "xr-webxr-host",
+        "xr-grab",
+        "xr-teleport"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "demos/xr-room/main.cpp"
+      ]
+    },
+    "xr-tools": {
+      "requires": [
+        "xr-ar-session"
+      ],
+      "roadmap": {
+        "system": "inputflow",
+        "id": "xr-ar"
+      },
+      "api_paths": [
+        "engine/xr/XrTools.h",
+        "apps/editor/core/XrOps.cpp"
+      ]
+    },
     "macro-slab-shader-scope": {
       "requires": [],
       "roadmap": {
@@ -2524,6 +2700,22 @@
       },
       "api_paths": []
     },
+    "release-packages-all-platforms": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "release-packages-all-platforms"
+      },
+      "api_paths": []
+    },
+    "export-sources-configure": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "export-sources-configure"
+      },
+      "api_paths": []
+    },
     "emscripten-6-ci-release": {
       "requires": [],
       "roadmap": {
@@ -2553,6 +2745,14 @@
       "roadmap": {
         "system": "build",
         "id": "windows-build-pdb-server-idle"
+      },
+      "api_paths": []
+    },
+    "engine-tiers-voice-fluid": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "ci-main-stable"
       },
       "api_paths": []
     },
@@ -2664,6 +2864,7 @@
       },
       "api_paths": []
     },
+    "rules-edit-load-error": {"requires": [], "roadmap": {"system": "studio", "id": "rules-edit-load-error"}, "api_paths": []},
     "engine-release-400": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-400"}, "api_paths": []},
     "web-shader-warmup-settings-test": {
       "requires": [],

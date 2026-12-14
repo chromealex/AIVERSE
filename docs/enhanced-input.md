@@ -570,8 +570,12 @@ xr.focusLost();                     // headset off / XR focus lost: Canceled for
 - Teleport (stage X5, `engine/xr/XrTeleport.h`): `XrTeleportDriver` reads TeleportAim, draws a ballistic arc
   checked for slope, range and an optional navigation snap, fades out and emits an `XrTeleportCommand` that
   `applyXrTeleportCommands()` validates in the tick (range, cooldown, server check).
+- In-world UI (stage X6, `engine/xr/XrWorldUi.h`): `XrWorldPanel` entities; `XrWorldUiDriver` points with the aim
+  ray (UiSelectLeft/UiSelectRight in the XR.UI context, active only while pointing at a panel) or pokes with the
+  fingertip, and emits ordinary pointer events for the panel's `UiLayer`.
 - Not yet (next stages, see the 4.2.0 roadmap item `xr-ar` and `docs/agents/xr.md`): Android OpenXR host, WebXR
-  input sources, in-world UI and AR.
+  input sources, drawing in-world panels and native AR backends (the AR core with recorded sessions is in
+  `engine/xr/ArSession.h`, stage X7).
 
 ## Canonical InputFlow native API
 
@@ -615,6 +619,13 @@ existing test target names remain unchanged for test-runner compatibility.
 
 ## 2D Studio Web panels (`studio.panelInput`)
 
+List widgets may send an isolated activation to `studio.panelInput` with `widgetSelection: true`, a
+dedicated viewport for that widget and one sample carrying the currently held modifier codes. The host resolves
+`Command` and `Shift` in InputFlow and returns `selection` as `replace`, `toggle`, `range` or `extend`.
+It cancels the widget owner immediately afterwards. An unfocused sender receives `focused: false` and no
+selection intent. Keep the range anchor, ordering and selected records in the widget. Cancel pending replies
+when focus or project changes. See the Assets folder list in `components/AssetsPanel.tsx`.
+
 Plans, schematics and site maps drawn in HTML or SVG by Studio or by an installed package use one shared
 native owner, `apps/studio-native/StudioPanelInput.h`. The browser side, `createPanelInput` from the Studio UI
 library (`apps/studio-web/src/ui/panelInput.ts`, imported as `studio-ui`), only captures pointer, wheel and key
@@ -637,3 +648,48 @@ Every event carries `shift` when a Shift key is held. A blurred WebView or a `{c
 the gesture. `studio.panelInput.get` and `studio.panelInput.set {keys:[4 DOM codes]}` read and write the user
 profile `studio-panel-input.json` beside the preview profile; changes apply to open panels and cancel held
 gestures. Panels map events to their own document edits; they never interpret physical buttons or keys.
+
+### Studio tab gestures
+
+The desktop shell captures one tab gesture through `PanelInput.captureWidget` using the existing
+`studio.panelInput` endpoint with panel `workspace` and viewport `dock-tabs`. The transport sends
+window coordinates, resets between presses, restores an omitted WebKit button mask from the
+press and clears capture on release, blur or cancellation. InputFlow supplies selection, movement
+and the configured Cancel action. Dock placement consumes these events and owns only layout geometry.
+The browser preview uses the standard draggable widget and the same placement rules.
+
+### Studio dividers and reference transfers
+
+Desktop dividers and project reference sources use `PanelInput.captureWidget` with dedicated owners.
+The optional `latestPosition` transport coalesces queued consecutive moves with identical button state.
+It preserves the press, key boundaries and the final held position before release. Never enable it for
+drawing or travel-dependent tools that need every sample. Studio previews split ratios on the affected
+DOM container and commits once. A browser without a host uses only the range widget's coordinate updates.
+
+Reference drags use the host's resolved select, drag, dragEnd and cancellation events. Hit-test in
+window coordinates on release. Route a model dropped on the scene to `studio.viewportInput` with
+`kind=placeAsset`, project identity, content path, viewport-relative point and size. The host checks
+visibility, coordinates and project before using the same placement method as a native drop.
+
+## Touch scrolling in game UI (RmlUi)
+
+`UiLayer` scrolls every `overflow: auto | scroll` box with a finger, as native lists do on iOS and Android. The
+primary touch that lands on the UI is forwarded to a private InputFlow owned by the layer (context
+`UI.TouchScroll`: `UiScrollContact` = Touch code 0, `UiScrollPan` = Touch codes 1/2 as Axis2D, mapping IDs 1-3,
+non-consuming). The gesture (`engine/ui/UiTouchScroll.h`, `aiverse::ui::TouchScroll`) reads only those action
+values:
+
+- A finger that moves less than 8 dp is a tap: the press goes to the widget under it as before.
+- Past 8 dp it becomes a pan of the nearest ancestor that scrolls along the finger's main axis (the other axis if
+  only that one scrolls). The press is cancelled, so a swipe over a button never clicks it. Content follows the
+  finger 1:1 with sub-pixel offsets.
+- On release the velocity of the last 100 ms becomes a fling with exponential friction (frame-rate independent:
+  the distance is v / 2.6). It stops at the box's edge, on a mouse wheel, or when a finger touches the gliding
+  box; that catching touch is not a tap. A finger that rested 80 ms before lifting does not fling.
+- Scrollbars, sliders, text fields, `select` and elements with `drag` keep the finger: they are never panned.
+- A box that cannot scroll leaves the gesture to its widgets (a sloppy tap on a plain button still clicks).
+
+`UiLayer::touchScrolling()` is true while a box is panned or gliding. Engine menus (`#menu`, `#lobby`, `#modal`)
+have a `max-height` and `overflow-y: auto`, so they scroll on landscape phones instead of running off the screen.
+Tests: `aiverse_ui_viewport_tests` (touch scroll section). There is no rubber-band overscroll yet: the content
+stops at its edges.

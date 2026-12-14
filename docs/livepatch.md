@@ -360,6 +360,27 @@ Relaunch on Web and other same-package rebuilds: when the owner chooses "Rebuild
 
 A rebuilt Debug build served from the same origin, or installed over the same package, restores it at start (Stage 36 restore path) without an adb copy. A bundle written by the same build SHA (the old build restarted before the rebuild) is left in place for the rebuilt build and is not consumed. The bridge upload remains the agent's copy, and `relaunch.py android-deploy` still covers clean installs.
 
+## Stage 37 measured — side modules in a Web Debug build (2026-12-13)
+
+Measured with `tools/agent_bridge/web_side_module_probe.sh` (replaces the Mac job named above) on Linux, emsdk 6.0.13, the skirmish template, Debug, main 17e42d61 with the MARKUP fix 36a50039, repeated by the script on main ffce6e20 with the same sizes. Two builds of the same checkout: the normal Web Debug build, and a dynamic one where every object is compiled with `-fPIC` and the client is linked with `-sMAIN_MODULE=1`.
+
+- **dlopen works with the engine's own loader.** `tests/livepatch/native_hot.cpp` (the desktop `livepatch_hot` test) linked against the dynamic engine libraries, with the Emscripten platform gate of `engine/game/NativeHotReload.cpp` opened, loads the v2 pulse module built with `-sSIDE_MODULE=1` and passes in node: ABI, layout and toolchain checks, module id check, `offerCode`, the `code:pulse` swap at the tick boundary with NativeState kept, checksum, rollback to the static code, replay and save-state refusal without the version. The side module resolves engine C++ symbols (GameCore, Simulation, Json, libc++) from the main module, so `MAIN_MODULE=2` export lists are not needed. Toolchain identity is the emscripten clang + libc++ version string, which matches whenever the module and the game come from the same emsdk.
+- **The dynamic client plays.** `platform/web/smoke.mjs` with `AIVERSE_SMOKE_REQUIRE_MATCH=1` passes for both builds in headless Chromium (spectated bot match, first map frame, map assets ready in 750 vs 818 ms).
+- **Cost, Debug only** (Release is not affected; it keeps `-Oz` and LTO):
+
+| | static Debug | dynamic Debug | change |
+|---|---|---|---|
+| index.wasm with debug info | 641.6 MB | 689.5 MB | +7 % |
+| index.wasm stripped (`llvm-strip --strip-all`) | 60.2 MB | 81.0 MB | +35 % |
+| same, gzip -6 | 15.1 MB | 19.1 MB | +26 % |
+| index.js | 0.40 MB | 1.15 MB | +0.75 MB |
+| `WebAssembly.compile` of the stripped module (node 24, 3 runs) | 220-235 ms | 350-385 ms | +60 % |
+| pulse side module (Debug, `-g`) | | 0.62 MB | |
+
+- **Link gotcha.** `-sMAIN_MODULE=1` links every archive whole, so an archive CMake repeats on the link line for ordering (`libaiverse_render2d.a`) defines its symbols twice and the link fails. The probe links once more with repeated archives removed; a real build flavour must link each archive once (for example as object libraries or with a deduplicated link line).
+
+Conclusion: loading updated module code in a Web Debug build is technically sound and the cost is moderate for a Debug-only, opt-in flavour. Today a Web Debug build changes logic on pause through the module's Lua twin (`lua:<id>`, Stage 39) and moves the C++ change through the relaunch path above. What would make `code:<id>` work in the browser: the opt-in dynamic flavour in CMake (`AIVERSE_NATIVE_HOT_RELOAD` on Emscripten: `-fPIC`, `-sMAIN_MODULE=1`, archives linked once), the loader gate opened under it and `.wasm` accepted by `offerNativeCodeFolder`, the side module fetched by its hash from the Agent Bridge into the in-memory `livepatch-modules` folder before the swap (packets keep naming a hash only), and the agent tools building the module with the same emsdk.
+
 ## Stage 38 — UI documents and UI Lua (Kind Ui); MARKUP end-to-end check of every live kind
 
 Before this stage `Kind::Ui` existed in the enum, the bridge and the authenticated envelope, but the game client had no adapter: a UI proposal was refused as unsupported.
@@ -463,6 +484,10 @@ Owner rule (docs/markup.md "4.1.0 scope"): new types, meshes and components are 
 
 Tests: `tests/livepatch/types_patch.cpp` (`livepatch_types`): payload refusals (empty, bad id, non-object, id mismatch, unknown key, spawn shape, owner range, size), append order and existing/unknown ids, the mushrooms template saved at tick 200 loads into rules with an appended type at the same tick and state hash, padded per-type arrays, the new type spawns as a live edit and runs 300 ticks. E2E (Linux, Vulkan, MARKUP + bridge + MCP agent): `types` with `beacon` (tower model, gold) and `runner` (soldier shape, crimson, speed 5) and five spawns; the match reopened at the paused tick, preview verified, accepted, the new objects visible and the match continued after Resume; a second run rolled back and the original frame came back. Not run: Mac, phones, web, network matches (refused: local match only).
 
+## Stage 50 — LivePatch edits in a network match
+
+Owner rule (docs/markup.md "4.1.0 scope"): an edit in a multiplayer match reaches every client at one tick and applies identically, within lockstep and checksums. The pausing client authors edits at the stop tick (`Simulation::setLiveEditHold`, only while it holds the pause and every client is there; `setNetworkLiveEdits` is set for every network session). Accept records player-0 live commands at the stop tick as before; `GameClient::commitNetLivePatch` sends the new ones (`Msg::LivePatchCommit`). The server accepts them only from the pauser at the stop tick before anything of that tick is confirmed, idempotently by index (a resend after a reconnect must match what it holds), acknowledges them to the sender, relays them (`Msg::LivePatchApply`) and prepends them to the stop tick's confirmed input. Receivers hold the session at the stop tick until `Simulation::applyAgreedLiveCommands` ran them there; the step then skips live commands already run at that boundary (`sameLiveCommand`), and a rollback re-simulation runs them from the input. Resume waits for the acknowledgement. `code:` and `types` stay refused in a network match; presentation kinds stay local to the pauser. Evidence: docs/markup.md "Edits in a network match".
+
 ## Stage 49 — add and remove effects on objects (fx-entities)
 
 Owner rule (docs/markup.md "4.1.0 scope"): everything changes on a pause, effects included. The per-effect targets (`effect:`, `gpu-effect:`, `emission-effect:`, `spawn-effect:`, `program-effect:`, `graph-effect:`) edit an effect that is already playing; they cannot give an object an effect it does not carry or take one away. `fx-entities` does that.
@@ -488,7 +513,7 @@ E2E (Linux, Vulkan/lavapipe, MARKUP + bridge + MCP agent), "new game from an emp
 
 ## Stage 47 — MARKUP pause in a network match
 
-Owner rule (docs/markup.md "4.1.0 scope"): when any client enters MARKUP, every client pauses and is told who paused; only that client resumes. Protocol `Msg::MarkupPause` (client) and `Msg::MatchPause` (server), appended so older peers ignore them; the server picks the stop tick at its horizon, confirms input up to it and freezes the match clock; `RollbackSession::setStopTick` holds every simulation at that tick. An orphaned pause (the pauser dropped) can be taken over by another player's MARKUP. `MarkupDebugHost` waits for the asynchronous pause before capturing, and the client keeps its network session alive while MARKUP holds the frame. LivePatch edits stay refused in a network match (command sink): marking up and sending to the agent work. Details and evidence: docs/markup.md "Multiplayer", docs/lockstep.md "MARKUP pause".
+Owner rule (docs/markup.md "4.1.0 scope"): when any client enters MARKUP, every client pauses and is told who paused; only that client resumes. Protocol `Msg::MarkupPause` (client) and `Msg::MatchPause` (server), appended so older peers ignore them; the server picks the stop tick at its horizon, confirms input up to it and freezes the match clock; `RollbackSession::setStopTick` holds every simulation at that tick. An orphaned pause (the pauser dropped) can be taken over by another player's MARKUP. `MarkupDebugHost` waits for the asynchronous pause before capturing, and the client keeps its network session alive while MARKUP holds the frame. LivePatch edits in a network match came with Stage 50. Details and evidence: docs/markup.md "Multiplayer", docs/lockstep.md "MARKUP pause".
 
 ## Stage 36b — MARKUP read model: field values, local patches, carry-over and Logic state
 

@@ -100,12 +100,14 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Time Travel panel (runtime group, on demand) over studio.op with the ops allowlisted and read-only. tsc and Studio web dock/shell tests pass; captures taken in the Studio web shell driven by real aiversemcp replies (900 and 380 px). NOT RUN: native Studio on macOS (WKWebView) capture.",
+      "status": "pass",
+      "note": "Time Travel panel (runtime group, on demand) over studio.op with the ops allowlisted and read-only. tsc and Studio web dock/shell tests pass; captures in the Studio web shell driven by real aiversemcp replies (900 and 380 px). Native Studio on macOS (Metal, main d43e1377, 2026-12-13): two showcase replays (seed 7 and 8, 11171 ticks) open and compare (recording matches, compared replay differs), steps +-100 and Go to tick 5000 (250.00 s, checksum 8c098b5e0edcf06c, 51 keyframes), Find first divergence reports different match seeds. Not run natively: same-seed divergence between builds, Restore check (both covered by timetravel_mcp on Linux).",
       "evidence": [
         "apps/studio-web/src/panels/generated/TimeTravelPanel.tsx",
         "docs/evidence/time-travel-studio-web-2026-12-12.json",
-        "docs/devlog/media/2026-12-12-time-travel-debugger/divergence.jpg"
+        "docs/devlog/media/2026-12-12-time-travel-debugger/divergence.jpg",
+        "docs/devlog/media/2026-12-12-time-travel-debugger/mac-native-tick5000.jpg",
+        "docs/devlog/media/2026-12-12-time-travel-debugger/mac-native-divergence.jpg"
       ]
     },
     "inspector": {
@@ -139,8 +141,8 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux x64 GCC Release deterministic: pass. NOT RUN: macOS (Mac quick gate through the coordinator), Windows, Android, iOS, web; float build.",
+      "status": "pass",
+      "note": "Linux x64 GCC Release deterministic: pass. macOS merged-tree Mac quick gate r419 on main b0bf2013 (contains f83977e6): aiverse_net_tests (137 s), timetravel_mcp, lockstep_mcp, building_native_world_lockstep and aiverse_tests pass; later gates r420-r424 quick set green. Native Studio on macOS Metal checked (see studio). Not run: Windows, Android, iOS, web, float build (debugger is a desktop Studio/MCP tool over deterministic replays).",
       "evidence": [
         "docs/evidence/time-travel-aiverse-tests-2026-12-12.json"
       ]

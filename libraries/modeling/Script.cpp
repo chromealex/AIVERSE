@@ -8,6 +8,8 @@
 // livePatchModelPacket wraps an exported GLB in the LivePatch LPMDL1 frame (engine/livepatch/AssetPatch.h), so
 // an agent can show a changed model on a paused game through livepatch_propose without rebuilding the game.
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Generators.h>
+#include <cstdio>
 #include "engine/livepatch/AssetPatch.h"
 #include <algorithm>
 #include <cmath>
@@ -36,6 +38,7 @@ struct State {
     Json parameters;
     Json log = Json::array();
     int autoId = 0;
+    GeometryCache cache; // place() builds the document so far; node meshes are reused between calls
 };
 State *state(lua_State *L) {
     return static_cast<State *>(static_cast<LuaCtx *>(*static_cast<LuaCtx **>(lua_getextraspace(L)))->user);
@@ -156,6 +159,62 @@ void pushJson(lua_State *L, const Json &j, int depth = 0) {
     }
 }
 
+// Rotation helpers (stage M10), quaternions {x, y, z, w} like node rotations; angles in degrees.
+// euler(x, y, z): X first, then Y, then Z (same order as the transform modifier); axisAngle(axis, deg);
+// qmul(a, b): a after b; lookAt(dir, up?): +Z toward dir, +Y toward up; qrotate(q, v).
+const char *kRotationPrelude = R"LUA(
+local rad = math.pi / 180
+function axisAngle(a, deg)
+  local l = math.sqrt(a[1] * a[1] + a[2] * a[2] + a[3] * a[3])
+  if l < 1e-12 then return {0, 0, 0, 1} end
+  local h = deg * rad * 0.5
+  local s = math.sin(h) / l
+  return {a[1] * s, a[2] * s, a[3] * s, math.cos(h)}
+end
+function qmul(a, b)
+  return {a[4] * b[1] + a[1] * b[4] + a[2] * b[3] - a[3] * b[2],
+          a[4] * b[2] - a[1] * b[3] + a[2] * b[4] + a[3] * b[1],
+          a[4] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[4],
+          a[4] * b[4] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3]}
+end
+function euler(x, y, z)
+  return qmul(axisAngle({0, 0, 1}, z or 0), qmul(axisAngle({0, 1, 0}, y or 0), axisAngle({1, 0, 0}, x or 0)))
+end
+function qrotate(q, v)
+  local u = {q[1], q[2], q[3]}
+  local function cross(a, b) return {a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1]} end
+  local t = cross(u, v)
+  t = {2 * t[1], 2 * t[2], 2 * t[3]}
+  local c = cross(u, t)
+  return {v[1] + q[4] * t[1] + c[1], v[2] + q[4] * t[2] + c[2], v[3] + q[4] * t[3] + c[3]}
+end
+function lookAt(dir, up)
+  up = up or {0, 1, 0}
+  local function norm(a) local l = math.sqrt(a[1] * a[1] + a[2] * a[2] + a[3] * a[3]); return {a[1] / l, a[2] / l, a[3] / l}, l end
+  local function cross(a, b) return {a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1]} end
+  local z = norm(dir)
+  local x, l = norm(cross(up, z))
+  if l < 1e-6 then x = norm(cross(math.abs(z[2]) < 0.9 and {0, 1, 0} or {1, 0, 0}, z)) end
+  local y = cross(z, x)
+  local tr = x[1] + y[2] + z[3]
+  local q
+  if tr > 0 then
+    local s = math.sqrt(tr + 1) * 2
+    q = {(y[3] - z[2]) / s, (z[1] - x[3]) / s, (x[2] - y[1]) / s, s / 4}
+  elseif x[1] > y[2] and x[1] > z[3] then
+    local s = math.sqrt(1 + x[1] - y[2] - z[3]) * 2
+    q = {s / 4, (y[1] + x[2]) / s, (z[1] + x[3]) / s, (y[3] - z[2]) / s}
+  elseif y[2] > z[3] then
+    local s = math.sqrt(1 + y[2] - x[1] - z[3]) * 2
+    q = {(y[1] + x[2]) / s, s / 4, (z[2] + y[3]) / s, (z[1] - x[3]) / s}
+  else
+    local s = math.sqrt(1 + z[3] - x[1] - y[2]) * 2
+    q = {(z[1] + x[3]) / s, (z[2] + y[3]) / s, s / 4, (x[2] - y[1]) / s}
+  end
+  return q
+end
+)LUA";
+
 // ---- prelude functions
 // node{...} / material{...} / part{...} / clip{...} / skin{...}: append one entry to a collection, return its id.
 int append(lua_State *L, const char *collection, const char *prefix) {
@@ -195,6 +254,41 @@ int luaInstance(lua_State *L) {
     pushJson(L, node);
     return luaNode(L);
 }
+// generator{id=, kind=, seed=, parameters=, materials=, path=, vary=, ...node keys} -> a node that expands into the
+// generator's nodes at build time (Generators.h). generate(kind, parameters?, seed?, options?) -> the generated
+// document as a table (inspect it, or copy nodes out of it).
+int luaGenerator(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    Json spec = toJson(L, 1, 0);
+    auto node = Json::object();
+    auto g = Json::object();
+    for (auto &[k, v] : spec.members()) {
+        if (k == "kind" || k == "seed" || k == "parameters" || k == "materials" || k == "path" || k == "vary") g.set(k, v);
+        else node.set(k, v);
+    }
+    if (!g["kind"].isString()) luaL_error(L, "generator needs kind");
+    node.set("generator", g);
+    lua_settop(L, 0);
+    pushJson(L, node);
+    return luaNode(L);
+}
+int luaGenerate(lua_State *L) {
+    const std::string kind = luaL_checkstring(L, 1);
+    Json params = lua_istable(L, 2) ? toJson(L, 2, 0) : Json::object();
+    const lua_Integer seed = luaL_optinteger(L, 3, 1);
+    Json options = lua_istable(L, 4) ? toJson(L, 4, 0) : Json();
+    Json doc;
+    std::string error;
+    try {
+        if (seed < 0 || seed > 2147483647) throw std::runtime_error("generator seed must be 0..2147483647");
+        doc = generateDocument(kind, params.isObject() ? params : Json::object(), uint64_t(seed), options);
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    if (!error.empty()) luaL_error(L, "%s", error.c_str());
+    pushJson(L, doc);
+    return 1;
+}
 // parameter(name, default) -> value from the caller's parameters, else default; recorded in document.parameters
 // so the document stays parametric ({"param":name} references keep working after the script ran).
 int luaParameter(lua_State *L) {
@@ -213,6 +307,77 @@ int luaSet(lua_State *L) {
         if (key == k) luaL_error(L, "use node/material/part/clip/skin to add to '%s'", k);
     state(L)->document.set(key, toJson(L, 2, 0));
     return 0;
+}
+// curve(spec, dims) -> list of points ({x, y} or {x, y, z}) and the curve length: the same sampling sweep, loft
+// and lathe use (sampleCurve), so details can be placed exactly on a curve-driven surface.
+int luaCurve(lua_State *L) {
+    const Json spec = toJson(L, 1, 0);
+    const lua_Integer dims = luaL_optinteger(L, 2, 3);
+    std::string error;
+    Json points = Json::array();
+    double total = 0;
+    try {
+        require(dims == 2 || dims == 3, "curve dimensions must be 2 or 3");
+        const auto c = sampleCurve(spec, int(dims), lua_toboolean(L, 3) != 0);
+        for (auto q : c.points) {
+            Json p = Json::array();
+            p.push(Json::number(double(q.x), 6));
+            p.push(Json::number(double(q.y), 6));
+            if (dims == 3) p.push(Json::number(double(q.z), 6));
+            points.push(p);
+        }
+        total = c.length.back();
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    if (!error.empty()) {
+        char message[256];   // luaL_error does not return: release the C++ objects first
+        std::snprintf(message, sizeof message, "curve: %s", error.c_str());
+        points = Json();
+        error.clear();
+        error.shrink_to_fit();
+        return luaL_error(L, "%s", message);
+    }
+    pushJson(L, points);
+    lua_pushnumber(L, total);
+    return 2;
+}
+// Run a document edit; on failure release the C++ objects before luaL_error (which does not return).
+template <class F> int editDocument(lua_State *L, const char *what, F &&f) {
+    std::string error;
+    try {
+        auto *s = state(L);
+        s->document = f(s->document, s);
+    } catch (const std::exception &e) {
+        error = e.what();
+    }
+    if (!error.empty()) {
+        char message[256];
+        std::snprintf(message, sizeof message, "%s: %s", what, error.c_str());
+        error.clear();
+        error.shrink_to_fit();
+        return luaL_error(L, "%s", message);
+    }
+    return 0;
+}
+// mirror(id, newId, axis) (stage M10): reflected copy of a node across its parent's plane (mirrorNode).
+int luaMirror(lua_State *L) {
+    const std::string id = luaL_checkstring(L, 1), newId = luaL_checkstring(L, 2), axis = luaL_optstring(L, 3, "x");
+    editDocument(L, "mirror", [&](const Json &doc, State *) { return mirrorNode(doc, id, newId, axis); });
+    lua_pushstring(L, newId.c_str());
+    return 1;
+}
+// place(id, onto, {origin, direction, offset, align, spin, forward}) (stage M10): put a node on another node's
+// surface (placeOnSurface); returns the position and the surface normal.
+int luaPlace(lua_State *L) {
+    const std::string id = luaL_checkstring(L, 1), onto = luaL_checkstring(L, 2);
+    const Json options = lua_istable(L, 3) ? toJson(L, 3, 0) : Json::object();
+    editDocument(L, "place", [&](const Json &doc, State *s) { return placeOnSurface(doc, id, onto, options, &s->cache); });
+    Json translation;
+    for (auto &n : state(L)->document["nodes"].items())
+        if (n.getStr("id") == id) translation = n["translation"];
+    pushJson(L, translation);
+    return 1;
 }
 int luaPrint(lua_State *L) {
     auto *s = state(L);
@@ -256,7 +421,9 @@ Json runModelingScript(const std::string &source, const Json &parameters, Json *
         lua_pop(L, 1);
         const luaL_Reg functions[] = {{"node", luaNode},       {"material", luaMaterial}, {"part", luaPart},
                                       {"clip", luaClip},       {"skin", luaSkin},         {"instance", luaInstance},
-                                      {"parameter", luaParameter}, {"set", luaSet},       {"print", luaPrint}};
+                                      {"parameter", luaParameter}, {"set", luaSet},       {"print", luaPrint},
+                                      {"generator", luaGenerator}, {"generate", luaGenerate},
+                                      {"curve", luaCurve},     {"mirror", luaMirror},     {"place", luaPlace}};
         for (const auto &f : functions) {
             lua_pushcfunction(L, f.func);
             lua_setglobal(L, f.name);
@@ -265,7 +432,9 @@ Json runModelingScript(const std::string &source, const Json &parameters, Json *
         pushJson(L, builtinParts());
         lua_setglobal(L, "parts");
         lua_sethook(L, hook, LUA_MASKCOUNT, kHookStep);
-        int rc = luaL_loadbufferx(L, source.data(), source.size(), "=model", "t");
+        int rc = luaL_loadbufferx(L, kRotationPrelude, std::strlen(kRotationPrelude), "=prelude", "t");
+        if (rc == LUA_OK) rc = lua_pcall(L, 0, 0, 0);
+        if (rc == LUA_OK) rc = luaL_loadbufferx(L, source.data(), source.size(), "=model", "t");
         if (rc == LUA_OK) rc = lua_pcall(L, 0, 1, 0);
         if (rc != LUA_OK) {
             error = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "model script failed";

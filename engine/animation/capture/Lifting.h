@@ -17,7 +17,10 @@
 // lengths, 8-12 cm with template lengths and 1.5 px noise. 3D estimators (RTMW3D, MediaPipe world) stay the
 // preferred input; lifting is the fallback for 2D-only formats.
 // Output: a World track in camera space (X right, Y up, Z toward the camera; the subject is at negative Z).
-// Per frame the lift is independent apart from the continuity term (sequential), the layout of the GPU twin (C6).
+// GPU twin: frameScale (GpuCapture.h, tolerance).
+// GPU-TWIN: exempt — liftFrame near/far search: each frame depends on the previous one (continuity) and the result is
+// a discrete choice per group (at most 8 candidates, 11 groups per frame); calibrateLimbLengths and the scale median are
+// percentile selections (catalog animation.capture_lift_search).
 #include "CaptureSkeleton.h"
 #include <algorithm>
 #include <array>
@@ -102,8 +105,11 @@ inline CaptureFrame liftFrame(const CaptureFrame& img, float scale, float focal,
     // Near (toward the camera) or far point of joint j's ray at distance L[j] from its parent.
     auto candidate = [&](const std::array<float3, kCaptureJointCount>& PP, size_t j, bool nearSide) {
         const float3 r = ray(j), q = PP[size_t(captureJointParent(j))];
-        const float a = render::dot(r, r), bq = render::dot(r, q), cq = render::dot(q, q) - L[j] * L[j];
-        const float disc = bq * bq - a * cq;
+        // disc = bq^2 - a (|q|^2 - L^2) written as a L^2 - |r x q|^2 (Lagrange identity): the direct form cancels two
+        // ~|q|^2 terms, so its rounding (and FMA contraction on arm64) moved near-tangent bones by centimetres.
+        const float a = render::dot(r, r), bq = render::dot(r, q);
+        const float3 rq = render::cross(r, q);
+        const float disc = a * L[j] * L[j] - render::dot(rq, rq);
         const float root = disc > 0 ? std::sqrt(disc) : 0.f;
         const float t = (bq + (nearSide ? -root : root)) / a;
         return r * std::max(t, 1e-3f);
