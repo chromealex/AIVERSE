@@ -134,6 +134,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/entity-collider-shape-2026-12-14.json"
+    "docs/evidence/entity-collider-shape-2026-12-14.json",
+    "docs/evidence/entity-collider-shape-camera-sweep-2026-12-14.json"
   ]
 }
