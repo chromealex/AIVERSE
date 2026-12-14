@@ -310,7 +310,7 @@ void main() {
         vec4 w = texture(tex4, v_wpos.xz / t_lod.zw);
 #endif
         w /= max(w.r + w.g + w.b + w.a, 0.0001);
-        vec2 p = v_wpos.xz;
+)" R"(        vec2 p = v_wpos.xz;
         vec2 pdx = dFdx(p), pdy = dFdy(p);   // continuous gradients for stochastic layers
         vec3 s = vec3(0.0);
 #if TERRAIN_DETAIL
