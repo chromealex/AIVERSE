@@ -1,5 +1,5 @@
 {
-  "sha": "c1ce81681a8b737164369d49ed65f12c502d4667",
+  "sha": "6fc801515fe0ab3de588f9914260dac699130cac",
   "argv": [
     "py",
     "-3",
@@ -7,6 +7,6 @@
     "build/windows-msvc/Release/aiversebuild.exe"
   ],
   "exit_code": 0,
-  "log": "docs/evidence/content-pack-skip-wgslpack-tests.log.txt",
+  "log": "docs/evidence/content-pack-skip-wgslpack-tests-main2.log.txt",
   "sha256": "7b8aa3189f402c6a8032395a235180719d1f94a0039b29e85091bbff3023f72f"
 }
