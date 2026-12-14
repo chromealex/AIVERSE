@@ -276,6 +276,60 @@ template <class T> inline void elemConvTranspose(const StepParams& p, const Step
     m.st(p.slot[7], idx, pwApply(PwOp(p.i[17]), acc, T(0), T(0), T(p.f[2]), T(p.f[3])));
 }
 
+// CPU fast path of Conv / ConvTranspose: one output row (n, m, oh) at a time, every element accumulating the same
+// terms in the same (c, kh, kw) order as elemConv / elemConvTranspose, so the results are bit-identical to them; only
+// the loop nest differs (the inner loop runs along the row). `acc` holds OW values.
+template <class T> inline void convRow(const StepParams& p, const StepMemory<T>& m, uint32_t row, T* acc, bool transposed) {
+    const int C = p.i[1], H = p.i[2], Wd = p.i[3], M = p.i[4], OH = p.i[5], OW = p.i[6], kH = p.i[7], kW = p.i[8];
+    const int oh = int(row % uint32_t(OH)), mo = int((row / uint32_t(OH)) % uint32_t(M)), n = int(row / uint32_t(OH * M));
+    const int G = p.i[15], Cg = C / G, Mg = M / G, g = mo / Mg, mg = mo - g * Mg;
+    const int sH = p.i[9], sW = p.i[10], dH = p.i[13], dW = p.i[14], pt = p.i[11], pl = p.i[12];
+    for (int ow = 0; ow < OW; ++ow) acc[ow] = T(0);
+    for (int c = 0; c < Cg; ++c) {
+        const int ci = g * Cg + c;
+        for (int kh = 0; kh < kH; ++kh) {
+            int ih;
+            if (!transposed) {
+                ih = oh * sH - pt + kh * dH;
+                if (ih < 0 || ih >= H) continue;
+            } else {
+                const int th = oh + pt - kh * dH;
+                if (th < 0 || th % sH != 0) continue;
+                ih = th / sH;
+                if (ih >= H) continue;
+            }
+            const uint32_t xrow = uint32_t(((n * C + ci) * H + ih) * Wd);
+            for (int kw = 0; kw < kW; ++kw) {
+                const T w = transposed ? m.ld(p.slot[1], uint32_t(((ci * Mg + mg) * kH + kh) * kW + kw))
+                                       : m.ld(p.slot[1], uint32_t(((mo * Cg + c) * kH + kh) * kW + kw));
+                if (!transposed) {
+                    // iw = ow * sW - pl + kw * dW in [0, Wd)
+                    const int off = kw * dW - pl;
+                    int lo = off < 0 ? (-off + sW - 1) / sW : 0;
+                    int hi = (Wd - 1 - off) >= 0 ? (Wd - 1 - off) / sW + 1 : 0;
+                    hi = std::min(hi, OW);
+                    for (int ow = lo; ow < hi; ++ow) acc[ow] += m.ld(p.slot[0], xrow + uint32_t(ow * sW + off)) * w;
+                } else {
+                    // ow = iw * sW - pl + kw * dW in [0, OW)
+                    const int off = kw * dW - pl;
+                    for (int iw = 0; iw < Wd; ++iw) {
+                        const int ow = iw * sW + off;
+                        if (ow < 0) continue;
+                        if (ow >= OW) break;
+                        acc[ow] += m.ld(p.slot[0], xrow + uint32_t(iw)) * w;
+                    }
+                }
+            }
+        }
+    }
+    const uint32_t base = row * uint32_t(OW);
+    for (int ow = 0; ow < OW; ++ow) {
+        T v = acc[ow];
+        if (p.i[16]) v += m.ld(p.slot[2], uint32_t(mo));
+        m.st(p.slot[7], base + uint32_t(ow), pwApply(PwOp(p.i[17]), v, T(0), T(0), T(p.f[2]), T(p.f[3])));
+    }
+}
+
 // Pool: i[0] N*C, i[2] H, i[3] W, i[5] OH, i[6] OW, i[7] kH, i[8] kW, i[9] sH, i[10] sW, i[11] pad top, i[12] pad left,
 // i[13] dH, i[14] dW, i[15] mode (0 max, 1 average without pads, 2 average with pads, 3 Lp with p = f[0]),
 // i[16] pad bottom, i[17] pad right. Slots: 0 X, 7 out.

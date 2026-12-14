@@ -4,6 +4,7 @@
 #include "NeuralSession.h"
 #include "GpuNeural.h"
 #include "engine/compute/ComputeProfile.h"
+#include "engine/core/WorkerPool.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,6 +29,30 @@ struct NeedsData : PlanError {
 };
 
 [[noreturn]] void fail(const std::string& s) { throw PlanError(s); }
+
+// CPU execution of one step: convolutions one output row at a time (bit-identical to the per-element reference),
+// large steps split over the host's worker pool (elements are independent).
+void runStepCpu(const StepParams& p, const StepMemory<float>& m, WorkerPool* pool) {
+    const Kernel k = Kernel(p.kernel);
+    const bool parallel = pool && pool->lanes() > 1;
+    if (k == Kernel::Conv || k == Kernel::ConvTranspose) {
+        const uint32_t ow = uint32_t(std::max(1, p.i[6])), rows = p.count / ow;
+        auto body = [&](size_t b, size_t e) {
+            std::vector<float> acc(ow);
+            for (size_t r = b; r < e; ++r) convRow(p, m, uint32_t(r), acc.data(), k == Kernel::ConvTranspose);
+        };
+        if (parallel && p.count >= 4096 && rows > 1) pool->parallelForRanges(rows, std::max<size_t>(1, rows / (pool->lanes() * 4)), body);
+        else body(0, rows);
+        return;
+    }
+    if (parallel && p.count >= 16384) {
+        pool->parallelForRanges(p.count, std::max<size_t>(1024, p.count / (pool->lanes() * 4)), [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) runElement(p, m, uint32_t(i));
+        });
+        return;
+    }
+    runStep(p, m);
+}
 
 int64_t normAxis(int64_t a, size_t rank) {
     const int64_t r = int64_t(rank);
@@ -211,28 +236,34 @@ private:
         if (v.buffer < 0) fail("internal: run-time value without storage");
         const int b = v.buffer;
         const uint32_t count = uint32_t(v.count()), off = v.bufferOffset;
+        if (off) fail("internal: guarded value inside a buffer");
         // Guarded buffers live to the end, next to the outputs (the GPU reads them back with the outputs prefix).
         bufs_[size_t(b)].pinnedEnd = true;
-        const std::vector<Buffer> saved = bufs_;
-        const uint32_t savedArena = plan_.arenaSize;
-        allocate();
-        std::vector<float> a(plan_.arenaSize, 0.f);
-        for (size_t i = 0; i < inputs_.size() && i < probe_->size(); ++i) {
-            const Buffer& ib = bufs_[size_t(inputBuffers_[i])];
-            const auto& src = (*probe_)[i];
-            std::copy_n(src.begin(), std::min<size_t>(src.size(), ib.size), a.begin() + ib.offset);
+        // Probe arena: every buffer gets its own place (no reuse), so each probe only runs the steps planned since
+        // the previous one.
+        for (size_t id = probeOff_.size(); id < bufs_.size(); ++id) {
+            probeOff_.push_back(uint32_t(probeA_.size()));
+            probeA_.resize(probeA_.size() + ((bufs_[id].size + 3u) & ~3u), 0.f);
         }
-        const StepMemory<float> mem{plan_.weights.data(), a.data()};
-        for (size_t st = 0; st < plan_.steps.size(); ++st) {
-            StepParams p = plan_.steps[st];
-            for (int k = 0; k < 8; ++k) p.slot[size_t(k)] = resolve(refs_[st][size_t(k)]);
-            runStep(p, mem);
+        if (!probeLoaded_) {
+            for (size_t i = 0; i < inputs_.size() && i < probe_->size(); ++i) {
+                const auto& src = (*probe_)[i];
+                const size_t ib = size_t(inputBuffers_[i]);
+                std::copy_n(src.begin(), std::min<size_t>(src.size(), bufs_[ib].size), probeA_.begin() + probeOff_[ib]);
+            }
+            probeLoaded_ = true;
         }
-        const uint32_t at = bufs_[size_t(b)].offset + off;
-        std::vector<float> got(a.begin() + at, a.begin() + at + count);
-        bufs_ = saved;
-        plan_.arenaSize = savedArena;
-        if (off) fail("internal: guarded value inside a buffer");
+        const StepMemory<float> mem{plan_.weights.data(), probeA_.data()};
+        for (; probeDone_ < plan_.steps.size(); ++probeDone_) {
+            StepParams p = plan_.steps[probeDone_];
+            for (int k = 0; k < 8; ++k) {
+                const SlotRef& r = refs_[probeDone_][size_t(k)];
+                p.slot[size_t(k)] = r.kind == SlotRef::Buffer ? probeOff_[r.id] + r.offset : resolve(r);
+            }
+            runStepCpu(p, mem, opt_.workers);
+        }
+        const uint32_t at = probeOff_[size_t(b)];
+        std::vector<float> got(probeA_.begin() + at, probeA_.begin() + at + count);
         guards_.push_back({uint32_t(plan_.steps.size()), b, got});
         std::vector<double> data(got.begin(), got.end());
         v.isConst = true;
@@ -242,6 +273,10 @@ private:
         return data;
     }
     uint32_t probes_ = 0;
+    std::vector<float> probeA_;
+    std::vector<uint32_t> probeOff_;
+    size_t probeDone_ = 0;
+    bool probeLoaded_ = false;
 
     const NeuralModel& m_;
     const SessionOptions& opt_;
@@ -607,8 +642,12 @@ private:
     std::vector<int64_t> constInts(const std::string& name) {
         const Value& v = val(name);
         if (!v.isConst) runtimeValues(name);
+        if (v.init && v.init->isInt()) return v.init->ints;
         std::vector<int64_t> out(size_t(v.count()));
-        for (size_t i = 0; i < out.size(); ++i) out[i] = int64_t(std::llround(v.at(i)));
+        for (size_t i = 0; i < out.size(); ++i) {   // folded values are doubles: INT64_MAX ("to the end") rounds above range
+            const double d = v.at(i);
+            out[i] = d >= 9.2e18 ? INT64_MAX : d <= -9.2e18 ? INT64_MIN : int64_t(std::llround(d));
+        }
         return out;
     }
     std::vector<double> constValues(const std::string& name) {
@@ -1984,7 +2023,7 @@ bool NeuralSession::create(const NeuralModel& model, const SessionOptions& optio
 
 // CPU run of the current plan with its guards. 1 done, 0 a guard did not hold.
 static int runPlanCpu(const NeuralPlan& plan, std::vector<float>& arena, const std::vector<NeuralSession::StepGroup>& groups,
-                      compute::ComputeProfiler* profiler) {
+                      compute::ComputeProfiler* profiler, WorkerPool* pool) {
     const StepMemory<float> mem{plan.weights.data(), arena.data()};
     size_t g = 0;
     auto guardsHold = [&](uint32_t step) {
@@ -1994,7 +2033,7 @@ static int runPlanCpu(const NeuralPlan& plan, std::vector<float>& arena, const s
     };
     const bool profiled = profiler && profiler->active();
     if (plan.guards.empty() && !profiled) {
-        for (const StepParams& p : plan.steps) runStep(p, mem);
+        for (const StepParams& p : plan.steps) runStepCpu(p, mem, pool);
         return 1;
     }
     for (const NeuralSession::StepGroup& grp : groups) {
@@ -2002,7 +2041,7 @@ static int runPlanCpu(const NeuralPlan& plan, std::vector<float>& arena, const s
         if (profiled && grp.twin >= 0) scope.emplace(profiler, grp.twin, compute::ComputePath::Cpu);
         for (uint32_t i = grp.first; i < grp.end; ++i) {
             if (!guardsHold(i)) return 0;
-            runStep(plan.steps[i], mem);
+            runStepCpu(plan.steps[i], mem, pool);
         }
     }
     return guardsHold(uint32_t(plan.steps.size())) ? 1 : 0;
@@ -2019,7 +2058,7 @@ bool NeuralSession::runCpu() {
         if (!gpu_) gpu_ = std::move(keep);
         return ok;
     }
-    return runPlanCpu(plan_, arena_, groups_, profiler_) == 1;
+    return runPlanCpu(plan_, arena_, groups_, profiler_, options_.workers) == 1;
 }
 
 bool NeuralSession::encodeGpu() {
@@ -2060,7 +2099,7 @@ bool NeuralSession::fetchGpu() {
 // Current plan on the chosen backend, checking its guards. GPU: one frame per stretch between guard steps, the guards
 // are read back with the outputs prefix (guarded buffers are placed there).
 int NeuralSession::execute() {
-    if (!gpu_ || options_.backend == Backend::Cpu) return runPlanCpu(plan_, arena_, groups_, profiler_);
+    if (!gpu_ || options_.backend == Backend::Cpu) return runPlanCpu(plan_, arena_, groups_, profiler_, options_.workers);
     std::vector<uint32_t> cuts;
     for (const PlanGuard& g : plan_.guards)
         if (cuts.empty() || cuts.back() != g.step) cuts.push_back(g.step);
@@ -2103,7 +2142,7 @@ bool NeuralSession::runDynamic() {
     };
     const bool cpu = options_.backend == Backend::Cpu;
     auto attempt = [&]() -> int {
-        if (cpu) return runPlanCpu(plan_, arena_, groups_, profiler_);
+        if (cpu) return runPlanCpu(plan_, arena_, groups_, profiler_, options_.workers);
         return execute();
     };
     if (plansMade_ > 0) {
@@ -2132,7 +2171,7 @@ bool NeuralSession::runDynamic() {
     load();
     const int r = attempt();
     if (r == 1) return true;
-    if (r == 0 && !cpu && runPlanCpu(plan_, arena_, groups_, profiler_) == 1) return true;   // GPU rounding moved a guarded value
+    if (r == 0 && !cpu && runPlanCpu(plan_, arena_, groups_, profiler_, options_.workers) == 1) return true;   // GPU rounding moved a guarded value
     if (r == 0) lastError_ = "SYNAPSE: a data-dependent value changed between planning and running";
     return false;
 }

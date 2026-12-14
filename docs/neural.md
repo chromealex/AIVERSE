@@ -68,8 +68,9 @@ operators and reads back only the outputs.
 | `neural.gemm` | Gemm, MatMul (batched) | `engine/neural/NeuralOps.h` | `engine/neural/GpuNeural.h` | Tolerance |
 | `neural.conv` | Conv 1D/2D (groups, dilation, pads, strides), ConvTranspose 1D/2D | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
 | `neural.pointwise` | Add, Sub, Mul, Div, Pow, Max, Min (broadcast), Relu, LeakyRelu, PRelu, Sigmoid, HardSwish, Tanh, Gelu, Silu, Elu, HardSigmoid, Clip, Sqrt, Exp, Neg, Abs | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.reduce` | Softmax, LogSoftmax, LayerNormalization, BatchNormalization, MaxPool, AveragePool, GlobalAveragePool, ReduceMean/Sum/Max, ArgMax | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.layout` | Reshape, Flatten, Squeeze, Unsqueeze, Transpose, Concat, Split, Slice, Gather, Resize (nearest / linear), DepthToSpace, Pad | `NeuralOps.h` | `GpuNeural.h` | Tolerance (exact for pure data movement) |
+| `neural.reduce` | Softmax, LogSoftmax, LayerNormalization, BatchNormalization, MaxPool, AveragePool, GlobalAveragePool, ReduceMean/Sum/Max, ArgMax, CumSum | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
+| `neural.layout` | Reshape, Flatten, Squeeze, Unsqueeze, Transpose, Concat, Split, Slice, Gather, GatherElements, GatherND, ScatterND, NonZero, Resize (nearest / linear), DepthToSpace, Pad | `NeuralOps.h` | `GpuNeural.h` | Tolerance (exact for pure data movement) |
+| `neural.pointwise` (random) | RandomNormal(Like), RandomUniform(Like): counter-based (integer hash of seed and element, bit-identical; Box-Muller in float) | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
 | `neural.recurrent` | LSTM, GRU (one thread per hidden unit per step; steps are sequential) | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
 | `neural.int_gemm` | QLinearMatMul, QLinearConv (int8/uint8 x int8/uint8 -> int32, fixed-point requantize, per-tensor or per-channel) | `engine/neural/NeuralQuant.h` | `engine/neural/GpuNeural.h` | BitExact |
 | `neural.quantize` | QuantizeLinear, DequantizeLinear (round half to even, saturate) | `engine/neural/NeuralQuant.h` | `engine/neural/GpuNeural.h` | BitExact |
@@ -88,6 +89,7 @@ Shape-only operators (Shape, Constant, ConstantOfShape, Identity, Cast of consta
 | N5 | Consumers: neural locomotion pose source for MotionWeave, image upscaler / denoiser pass, API notes for mocap and speech threads | example scenes, captures |
 | N6 | MCP (`neural_model_info`, `neural_run`, `neural_benchmark`, `neural_dataset_*`), Studio panel "Neural models" (inspect graph, run on sample input, CPU vs GPU profile), skill `aiverse-neural` | MCP audit, Studio capture |
 | N7 | Platforms and publishing: Android/Mac runs via the coordinator, web (CPU path on WebGL2, GPU on WebGPU when available), devlog entry, roadmap done | real device evidence |
+| N8 | Speech voices (VITS / Piper, asked by the speech thread): index and scan operators, data-dependent shapes, CPU speed | a real voice against onnxruntime |
 
 ## Status
 
@@ -146,6 +148,23 @@ exceptions off by default, so `aiverse_neural` compiles with `-fexceptions` and 
 `AIVERSE_WEB_EXCEPTIONS=wasm` builds nothing is added). GPU on the web: the `neural` family of
 `tests/webgpu/compute_gpu_web.cpp` passes on WebGPU (see `docs/webgpu.md`, W4); inside a game the twins stay on the CPU
 until the web game build can wait for GPU results (W6). Android run pending (via the coordinator).
+
+N8 (speech voices): operators CumSum, GatherElements, GatherND, ScatterND, NonZero and the Random family with GPU twins
+(N8a). Data-dependent shapes (N8b): when a shape depends on values (NonZero counts, Range / Reshape / Expand /
+ConstantOfShape / Slice / Pad with run-time inputs, e.g. the speech length from predicted durations), `create()` keeps
+the model and the session plans at `run()` for the actual inputs: the planner runs the steps planned so far on the CPU
+(probe arena, each step once), reads the value, records a `PlanGuard` (step, slot, exact values) and treats the value as
+a constant from there. A run checks every guard before the next step (GPU: one frame per stretch between guards, the
+guarded values are read back with the outputs prefix); a mismatch tries the other cached plans (`maxPlans`, default 4)
+and then plans again. `planModel` reports such models with `dataDependent`; `planModelFor` plans for given inputs.
+CPU speed (N8c): convolutions run one output row at a time (same terms, same order, bit-identical to the per-element
+reference) and steps split over `SessionOptions::workers` (host `WorkerPool`; any lane count gives identical bits).
+Real voices (not in the repository, GPL data; `tools/neural/compare_with_onnxruntime.py` +
+`aiverse_neural_tests --compare`): Piper ru irinia medium (2755 nodes, 63 MB), 64 phonemes, noise off -> 34048 samples,
+max error 5.3e-6, SNR 100.9 dB against onnxruntime; 13 guards; 0.86 s on 4 lanes of the cloud container (1.5 s of audio,
+faster than real time; onnxruntime single thread 0.135 s), planning for a new length about 0.35 s. Piper en-us lessac low:
+SNR 88.2 dB. With noise on, both runtimes draw different random numbers (outputs differ by design). Not yet: weights
+shared between cached plans (each plan copies W), GPU run of a real voice, the faster vendor-tuned matmul / conv.
 
 ### Accuracy against onnxruntime
 

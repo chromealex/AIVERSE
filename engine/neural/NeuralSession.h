@@ -26,6 +26,7 @@
 
 namespace aiverse::gfx { class Device; }
 namespace aiverse::compute { class ComputeProfiler; }
+namespace aiverse { class WorkerPool; }
 
 namespace aiverse::neural {
 
@@ -52,6 +53,9 @@ struct SessionOptions {
     // guards every data-dependent value it planned with; a run whose values differ is planned again. Up to `maxPlans`
     // plans are kept and tried before planning again.
     uint32_t maxPlans = 4;
+    // Host worker pool for the CPU path (null = the calling thread only). Elements of one step are independent, so the
+    // results are identical for any number of lanes.
+    WorkerPool* workers = nullptr;
     // GPU device for Backend::Gpu / Auto (a compute device, e.g. compute::ComputeRuntime::device()). The session opens
     // its own frame on it in run(); use encodeGpu() to record into a frame the caller already opened.
     gfx::Device* device = nullptr;

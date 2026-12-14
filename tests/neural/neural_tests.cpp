@@ -3,7 +3,9 @@
 #include "engine/neural/NeuralSession.h"
 #include "engine/neural/OnnxReader.h"
 #include "engine/compute/ComputeProfile.h"
+#include "engine/core/WorkerPool.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -265,6 +267,34 @@ void dynamicTest(const std::string& dir) {
     check(s.plansMade() == 2, "the third run reuses the first plan, plans made " + std::to_string(s.plansMade()));
 }
 
+// CPU fast path (convolution rows, worker pool) against the per-element reference loop: bit-identical outputs.
+void fastPathTest(const std::string& dir) {
+    aiverse::WorkerPool pool(aiverse::WorkerPool::recommendedWorkers(3));   // none on WebAssembly
+    for (const char* name : {"cnn_pose", "conv1d_vocoder", "image_ops"}) {
+        NeuralModel m;
+        std::string error;
+        check(loadOnnx(readFile(dir + "/" + name + ".onnx"), m, error), name + error);
+        const auto ref = readRef(dir + "/" + std::string(name) + ".ref");
+        SessionOptions o;
+        o.workers = &pool;
+        for (const RefTensor& t : ref)
+            if (t.kind == 0) o.inputShapes.push_back({t.name, t.shape});
+        NeuralSession s;
+        check(s.create(m, o, error), name + error);
+        for (const RefTensor& t : ref)
+            if (t.kind == 0) std::copy(t.data.begin(), t.data.end(), s.input(t.name).begin());
+        std::vector<float> a(s.arena().begin(), s.arena().end());
+        s.run();
+        const StepMemory<float> mem{s.plan().weights.data(), a.data()};
+        for (const StepParams& p : s.plan().steps) runStep(p, mem);
+        for (const PlanIo& io : s.plan().outputs)
+            if (!(io.slot & kSlotConst))
+                check(std::memcmp(a.data() + io.slot, s.output(io.name).data(), io.count() * 4) == 0,
+                      std::string(name) + ": fast path differs from the reference on " + io.name);
+    }
+    std::printf("  fast CPU path       conv rows + %zu lanes bit-identical to the per-element reference\n", pool.lanes());
+}
+
 // RandomNormalLike / RandomUniformLike: counter-based, same numbers on every run for one seed, other numbers for
 // another seed, right moments.
 void randomTest() {
@@ -350,7 +380,52 @@ void profilerTest(const std::string& dir) {
 
 }  // namespace
 
+// --compare <model.onnx> <reference.ref>: one model against onnxruntime outputs written by
+// tools/neural/compare_with_onnxruntime.py (any model, also ones that are not in the repository, e.g. a speech voice).
+int compareMain(const std::string& modelPath, const std::string& refPath) {
+    NeuralModel m;
+    std::string error;
+    if (!loadOnnxFile(modelPath, m, error)) { std::cout << error << "\n"; return 1; }
+    const auto ref = readRef(refPath);
+    aiverse::WorkerPool pool(aiverse::WorkerPool::recommendedWorkers());
+    SessionOptions o;
+    o.workers = &pool;
+    for (const RefTensor& t : ref)
+        if (t.kind == 0) o.inputShapes.push_back({t.name, t.shape});
+    NeuralSession s;
+    if (!s.create(m, o, error)) { std::cout << error << "\n"; return 1; }
+    for (const RefTensor& t : ref)
+        if (t.kind == 0) std::copy(t.data.begin(), t.data.end(), s.input(t.name).begin());
+    for (int k = 0; k < 2; ++k) {
+        const auto a = std::chrono::steady_clock::now();
+        if (!s.run()) { std::cout << s.lastError() << "\n"; return 1; }
+        std::printf("run %d: %.3f s (%zu lanes, %s, plans made %u)\n", k,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(), pool.lanes(),
+                    s.dataDependent() ? "data-dependent shapes" : "static shapes", s.plansMade());
+    }
+    int bad = 0;
+    for (const RefTensor& t : ref) {
+        if (t.kind != 1) continue;
+        const Shape* shape = s.outputShape(t.name);
+        const auto out = s.output(t.name);
+        if (!shape || *shape != t.shape || out.size() != t.data.size()) { std::printf("%s: shape differs\n", t.name.c_str()); ++bad; continue; }
+        double worst = 0, sig = 0, noise = 0;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const double d = double(out[i]) - double(t.data[i]);
+            worst = std::max(worst, std::fabs(d));
+            sig += double(t.data[i]) * t.data[i];
+            noise += d * d;
+        }
+        const double snr = noise > 0 ? 10.0 * std::log10(sig / noise) : 999.0;
+        std::printf("%s: %zu values, max err %.3e, SNR %.1f dB\n", t.name.c_str(), out.size(), worst, snr);
+        if (snr < 60.0) ++bad;
+    }
+    std::printf("%s\n", bad ? "COMPARE FAIL" : "COMPARE PASS");
+    return bad ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 3 && std::string(argv[1]) == "--compare") return compareMain(argv[2], argv[3]);
     const std::string dir = argc > 1 ? argv[1] : "tests/neural/fixtures";
     readerTests();
     arenaReuseTest();
@@ -360,6 +435,7 @@ int main(int argc, char** argv) {
     profilerTest(dir);
     randomTest();
     dynamicTest(dir);
+    fastPathTest(dir);
     quantRoundTrip(dir);
     // quantized model: one 8-bit step against onnxruntime (float requantization); the argmax may flip where two
     // logits are one step apart, at most one sample of the batch.
