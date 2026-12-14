@@ -9,12 +9,12 @@ records e68d748e44; test evidence recorded on e68d748e44 (same code).
 `RequestAdapter`, on purpose (see `Pending`). When the page then gives up on WebGPU, it falls back to WebGL2:
 no adapter (`navigator.gpu` present, adapter null), an adapter declined by the device policy filter, or a failed
 device request. The download was `emscripten_async_wget_data`, which cannot be cancelled, so it kept running
-(757 KB raw on the skirmish build), competed with WebGL2 startup for bandwidth, and `packArrived` still copied it
+(757 KB raw on the skirmish build) and `packArrived` still copied it
 into the wasm heap before the request state was dropped.
 
-On a Galaxy J5 (navigator.gpu present, adapter null), interleaved runs of the unfixed build showed the stretch
-from index.wasm loaded to content pack mounted about 110 ms longer than on a WebGL2-only build in all 5 pairs; the
-first map frame difference was within noise.
+The gain is bytes and heap only. Interleaved runs (5 ABBA pairs) of the unfixed and fixed builds on a Galaxy J5
+(Mali-T830 MP1) and a Lenovo Tab M10 (PowerVR GE8320), both with a null adapter, show the same time from
+index.wasm loaded to content pack mounted and the same first map frame within run-to-run spread.
 
 ## Change
 

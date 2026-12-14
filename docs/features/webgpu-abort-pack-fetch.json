@@ -70,7 +70,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Pages that fall back to WebGL2 after asking for WebGPU no longer finish the pack download (757 KB raw on the skirmish build) or copy it into the wasm heap. Time: about 110 ms earlier content mount on a Galaxy J5 in our measurements of the unfixed path; first map frame within noise. No stronger time claim.",
+      "note": "Pages that fall back to WebGL2 after asking for WebGPU no longer finish the pack download (757 KB raw on the skirmish build) or copy it into the wasm heap. No time gain: interleaved runs on a Galaxy J5 and a Lenovo Tab M10 (null adapter) show the same content mount time and first map frame within noise.",
       "evidence": [
         "docs/agent-handoffs/webgpu-abort-pack-fetch-initial.md"
       ]
