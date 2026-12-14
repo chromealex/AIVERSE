@@ -165,6 +165,7 @@ WORKFLOWS=[
  ('aiverse-mobile-perf','Phone budgets: frame and tick, post effects, LOD, lighting, Lua and simulation cost','docs/lua-coverage.md'),
  ('aiverse-online-battles','Online PvP and PvE: rollback, tick rate, simulated mobile links, reconnect','docs/battle-net.md'),
  ('aiverse-lockstep','Lockstep multiplayer module: deterministic numeric mode, rollback session, replays, desync reports and diff','docs/lockstep.md'),
+ ('aiverse-online-backend','Ready online backend: accounts, cloud saves with the numeric-mode mark, leaderboards, matchmaking with battle tickets, parties with voice rooms; reference server, engine and Lua client','docs/online-backend.md'),
  ('aiverse-voice-chat','Voice chat in multiplayer: team / all / proximity voice, push-to-talk, mute and block, noise suppression, party relay, Lua voice.*','docs/voice-chat.md'),
  ('aiverse-mods','Player mods: game.json policy, signed (trusted) and sandboxed mods, author tool, load order, conflicts, protected builds','docs/mods.md'),
  ('aiverse-time-travel','Time-travel debugger: rewind a replay to any tick, ECS state with component values, first divergent tick and component, restore checks','docs/time-travel.md'),
@@ -258,6 +259,7 @@ WORKFLOW_ALIASES={
  'aiverse-mods':'mods modding mod игроков игрокам модов player mods modpack workshop user generated content ugc signature trusted sandbox load order conflict overlay моды мод моддинг игроки подпись песочница порядок конфликт',
  'aiverse-voice-chat':'voice chat microphone push-to-talk ptt opus mute block proximity positional team party relay noise suppression голосовой чат голос микрофон рация пати шумоподавление',
  'aiverse-lockstep':'lockstep multiplayer deterministic replay checksum desync rollback numeric mode fixed point детерминизм реплей рассинхрон чексумма мультиплеер',
+ 'aiverse-online-backend':'online backend party parties group friends squad invite code party voice server accounts login guest password cloud save saves leaderboard leaderboards matchmaking queue ticket rating elo backend аккаунт вход логин гость облачн сохранен сейв лидерборд таблица рекордов матчмейкинг очередь билет рейтинг бэкенд сервер группа пати друзья отряд код приглашения',
  'aiverse-time-travel':'time travel debugger rewind replay seek tick scrub state inspect divergence desync first tick component trace restore snapshot перемотка отладчик реплей тик состояние рассинхрон расхождение',
  'aiverse-determinism-triage':'determinism desync checksum mismatch детерминизм рассинхрон контрольн сумм',
  'aiverse-playtest':'playtest autoplay bots play test crash stuck dead end softlock freeze qa report frames replay balance плейтест автоплейтест боты падени застрева тупик зависан отчёт кадр баланс',
@@ -346,6 +348,7 @@ def skill_path(skill):
 SHARED_RECIPES = [
     ('aiverse-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/Spatial.h','tools',[],[]),
     ('aiverse-neural','SYNAPSE on-device neural networks: ONNX inference CPU + GPU twins, NeuralPolicy ECS, deterministic int8 path, neural locomotion, image upscale, training scripts','engine/neural/NeuralSession.h','tools',[],["neural","network","onnx","inference","policy","machine learning","imitation","train","quantize","upscale","locomotion","нейросеть","нейросети","обучение","политика"]),
+    ('aiverse-fog-of-war','Fog of war per project: mode, optional memory (ghosts of last seen objects, orders on them), six look presets and every look value via rules, Studio and MCP','engine/game/FogMemory.cpp','tools',[],["fog","fog of war","vision","memory","ghost","explored","preset","туман","туман войны","память","призрак"]),
     ('aiverse-nav','NAV pathfinding: best-first search, graphs, navmesh funnel, grid A*/HPA*/JPS/Theta*, LPA*/D* Lite, flow fields, ORCA, GPU twins','engine/nav/BestFirstSearch.h','tools',[],[]),
     ("aiverse-building-alien-civilization", "Alien Civilization setting: neutral building massing, architectural grammar, decorations, PBR material maps", "engine/assets/building-styles/alien-civilization.json", "presentation", ["aiverse-building-style"], ["building","architecture","alien-civilization","texture","PBR","facade","style","здание","сеттинг"]),
     ("aiverse-building-ancient-civilizations", "Ancient Civilizations portable building grammar, authored material PBR texture patterns and facade decorations", "engine/assets/building-styles/ancient-civilizations.json", "presentation", ["aiverse-building-style"], ["building","ancient-civilizations","architecture","facade","materials","PBR","surface","texture","сеттинг","здание"]),
