@@ -66,7 +66,7 @@ void ClientCutscene::configure(const Json& manifest) {
     m.intro = manifest["intro"];
     if (const char* p = std::getenv("AIVERSE_INTRO"); p && *p) {
         m.intro = Json::object();
-        m.intro.set("video", Json::string(p));
+        if (std::string(p) != "off") m.intro.set("video", Json::string(p));
     }
 }
 

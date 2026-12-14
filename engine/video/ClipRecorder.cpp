@@ -379,7 +379,8 @@ struct ClipRecorder::Impl {
             if (!clipW) return fail("picture too small to record");
             VideoEncoderConfig vc;
             vc.width = clipW; vc.height = clipH; vc.fpsNum = std::max(1, cfg.fps); vc.fpsDen = 1;
-            vc.bitrateKbps = cfg.bitrateKbps; vc.keyframeInterval = std::max(1, cfg.fps) * (replay ? 1 : 2);   // replay cuts at sync pictures vc.quality = cfg.quality;
+            vc.bitrateKbps = cfg.bitrateKbps; vc.keyframeInterval = std::max(1, cfg.fps) * (replay ? 1 : 2);   // replay cuts at sync pictures
+            vc.quality = cfg.quality;
             if (!venc->begin(vc) && !fallBackToBuiltin(vc)) return fail(std::string("video encoder ") + std::string(venc->backend()) + " refused " +
                                               std::to_string(clipW) + "x" + std::to_string(clipH));
             videoBegun = true;
@@ -610,6 +611,10 @@ bool ClipRecorder::pushFrame(VideoFrame frame) {
         const bool late = m.cfg.maxSeconds > 0 && double(frame.ptsUs) > m.cfg.maxSeconds * 1e6;
         const bool early = m.lastTakenUs != INT64_MIN && frame.ptsUs + period / 8 < m.lastTakenUs + period;
         if (early) return false;
+        if (!late && m.lastTakenUs != INT64_MIN) {
+            const int64_t slots = (frame.ptsUs - m.lastTakenUs + period / 2) / period;
+            if (slots > 1) m.status.missed += uint64_t(slots - 1);
+        }
         if (late || m.queuedPictures >= std::max<size_t>(1, m.cfg.maxQueuedFrames) || !m.status.ok) {
             ++m.status.dropped;
             if (!late) { m.droppedEndUs = std::max(m.droppedEndUs, frame.ptsUs + period); m.lastTakenUs = frame.ptsUs; }

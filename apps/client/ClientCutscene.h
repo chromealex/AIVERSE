@@ -7,7 +7,7 @@
 //   - videos the client starts outside a match (game.json "intro": {"video", "skippable", "fit"} before the menu,
 //     UI scripts' game.playVideo(path, {skippable, fit})) live in a small presentation World of this class.
 // The newest unfinished one is drawn last in the frame (VideoOverlay.h). When one ends or is skipped the UI hears
-// game.on("video_ended", {path, skipped}). AIVERSE_INTRO=<content path> plays that video as the intro (tools).
+// game.on("video_ended", {path, skipped}). AIVERSE_INTRO=<content path> plays that video as the intro (tools), AIVERSE_INTRO=off none.
 #pragma once
 #include "engine/core/ECS.h"
 #include "engine/video/VideoComponents.h"

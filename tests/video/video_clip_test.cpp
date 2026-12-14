@@ -212,7 +212,7 @@ void testRecord(const fs::path& dir) {
     cfg.maxQueuedFrames = 1000;   // no drops: compare threaded and unthreaded byte for byte
     const auto a = record((dir / "threaded.mp4").string(), 2.0, 320, 180, cfg);
     checkClip(a, 320, 180, 2.0, true);
-    CHECK(a.status.frames == 60 && a.status.dropped == 0);
+    CHECK(a.status.frames == 60 && a.status.dropped == 0 && a.status.missed == 0);
     CHECK(a.status.videoBackend == "builtin" && a.status.videoCodec == Codec::Mjpeg && a.status.audioCodec == Codec::PcmS16LE);
     checkSync(a, 1.0);
 
@@ -258,6 +258,25 @@ void testFitAndTrim(const fs::path& dir) {
     cap.maxSeconds = 0.5;
     const auto c = record((dir / "cap").string(), 1.0, 64, 36, cap);
     CHECK(c.status.frames <= 16 && c.status.frames >= 15);
+}
+
+void testSlowGame(const fs::path& dir) {
+    // The game draws 6 frames a second into a 30 fps clip (a throttled background window): nothing is dropped, the
+    // 24 slots a second without a game frame are counted in `missed`, and the clip still lasts its real length.
+    ClipConfig cfg = builtinConfig();
+    cfg.fps = 30;
+    cfg.sound = false;
+    cfg.maxQueuedFrames = 1000;
+    cfg.path = (dir / "slow").string();
+    ClipRecorder r;
+    CHECK(r.start(cfg));
+    const auto px = picture(320, 180, 0, 30);
+    for (int i = 0; i < 12; ++i) CHECK(r.pushFrame(320, 180, px, int64_t(i) * 166667));
+    ClipStatus s;
+    CHECK(r.stop(&s));
+    std::printf("  slow game: %llu pictures, %llu dropped, %llu slots without a game frame\n", (unsigned long long)s.frames,
+                (unsigned long long)s.dropped, (unsigned long long)s.missed);
+    CHECK(s.frames == 12 && s.dropped == 0 && s.missed == 44);
 }
 
 void testDrops(const fs::path& dir) {
@@ -497,6 +516,7 @@ int main(int argc, char** argv) {
     testRecord(dir);
     testFitAndTrim(dir);
     testDrops(dir);
+    testSlowGame(dir);
     testPlatform(dir);
     testReplay(dir);
     testErrors(dir);

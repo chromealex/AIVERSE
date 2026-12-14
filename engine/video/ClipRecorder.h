@@ -72,6 +72,9 @@ struct ClipStatus {
     int width = 0, height = 0;           // clip size (0 until the first picture)
     uint64_t frames = 0;                 // pictures written (replay: pictures held in memory)
     uint64_t dropped = 0;                // pictures dropped (worker behind, or after maxSeconds)
+    uint64_t missed = 0;                 // fps slots no picture arrived for: the game drew fewer frames than the
+                                         // clip's fps (slow or throttled window) or a read-back was still on its way;
+                                         // the previous picture stays on screen longer, the clip keeps real time
     int64_t durationUs = 0;              // picture track length so far (replay: length held in memory)
     uint64_t bytes = 0;                  // file size so far (replay: bytes held in memory)
     std::string error;

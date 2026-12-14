@@ -13,8 +13,38 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 namespace aiverse::client {
+
+namespace {
+// Web: a saved clip lives in the page's file system, out of the player's reach; hand it to the browser as a download.
+void offerDownload([[maybe_unused]] const std::string& path) {
+#ifdef __EMSCRIPTEN__
+    std::ifstream f(path, std::ios::binary);
+    const std::vector<char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (bytes.empty()) return;
+    const std::string name = std::filesystem::path(path).filename().string();
+    const char* type = path.ends_with(".mp4") ? "video/mp4" : "video/quicktime";
+    EM_ASM({
+        const blob = new Blob([HEAPU8.slice($0, $0 + $1)], {type: UTF8ToString($3)});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = UTF8ToString($2);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }, bytes.data(), int(bytes.size()), name.c_str(), type);
+#endif
+}
+}  // namespace
 
 namespace in = lib::gameplay::inputflow;
 
@@ -104,6 +134,7 @@ struct ClientClip::Impl {
             std::fprintf(stderr, "[clip] replay saved %s: %llu pictures, %.2f s, %llu bytes\n", name.c_str(), (unsigned long long)r.frames,
                          double(r.durationUs) / 1e6, (unsigned long long)r.bytes);
             if (notice) notice("replay", name);
+            offerDownload(r.path);
         } else {
             std::fprintf(stderr, "[clip] replay failed: %s\n", r.error.c_str());
             if (notice) notice("failed", r.error);
@@ -116,10 +147,12 @@ struct ClientClip::Impl {
         capture.stop(&last);
         const std::string name = std::filesystem::path(last.path).filename().string();
         if (last.ok) {
-            std::fprintf(stderr, "[clip] saved %s: %dx%d, %llu pictures (%llu dropped), %.2f s, %llu bytes\n", name.c_str(), last.width,
-                         last.height, (unsigned long long)last.frames, (unsigned long long)last.dropped, double(last.durationUs) / 1e6,
+            std::fprintf(stderr, "[clip] saved %s: %dx%d, %llu pictures (%llu dropped, %llu slots without a game frame), %.2f s, %llu bytes\n",
+                         name.c_str(), last.width, last.height, (unsigned long long)last.frames, (unsigned long long)last.dropped,
+                         (unsigned long long)last.missed, double(last.durationUs) / 1e6,
                          (unsigned long long)last.bytes);
             if (notice) notice("saved", name);
+            offerDownload(last.path);
         } else {
             std::fprintf(stderr, "[clip] failed: %s\n", last.error.c_str());
             if (notice) notice("failed", last.error);
@@ -226,6 +259,10 @@ bool ClientClip::recording() const { return impl_->capture.recording(); }
 bool ClientClip::saveReplay(const Notice&) {
     Impl& m = *impl_;
     if (!m.enabled || !m.replay.recording() || m.replayAsked) return false;
+    const video::ClipStatus held = m.replay.status();
+    std::fprintf(stderr, "[clip] saving replay: %llu pictures held (%.2f s, %s), %llu dropped, %llu slots without a game frame\n",
+                 (unsigned long long)held.frames, double(held.durationUs) / 1e6, held.videoBackend.c_str(),
+                 (unsigned long long)held.dropped, (unsigned long long)held.missed);
     m.replayAsked = m.replay.saveReplay(Impl::defaultPath("replay"));
     return m.replayAsked;   // "replay" notice once the file is written (frame)
 }
