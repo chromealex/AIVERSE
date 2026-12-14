@@ -7,6 +7,8 @@ import { buildErrors, buildPhase, buildSteps, buildTitle, formatBytes, missingTo
 import { useBuildTranscript } from './useBuildTranscript';
 import BuildGameWindow from './BuildGameWindow';
 import BuildProtection from './BuildProtection';
+import BuildSize from './BuildSize';
+import BuildWebGraphics from './BuildWebGraphics';
 import BuildCloud from './BuildCloud';
 import BuildMarkup from './BuildMarkup';
 import './BuildPanel.css';
@@ -103,6 +105,9 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
     return window.__aiverseLinux || /Linux/i.test(navigator.platform) ? 'linux' : 'macos';
   });
   const [config, setConfig] = useState<'Release' | 'Debug'>('Release');
+  // Debug MARKUP (Send to Agent) and "install and run on the phone": together the phone pairs with the agent itself.
+  const [markupDebug, setMarkupDebug] = useState(false);
+  const [installPhone, setInstallPhone] = useState(false);
   const [compressionDraft, setCompressionDraft] = useState<number | null>(null);
   useEffect(() => setCompressionDraft(null), [projectPath, info?.compression]);
   const [ruleScope,setRuleScope] = useState<'project'|'target'>('project');
@@ -182,11 +187,13 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
     setError('');
     try {
       follow.current = true;
-      await invoke('studio.buildStart', { target: buildTarget, config, audio, installMissing: withInstall, estimate: kind === 'estimate' });
+      await invoke('studio.buildStart', { target: buildTarget, config, audio, installMissing: withInstall, estimate: kind === 'estimate',
+        markup: kind === 'build' && config === 'Debug' && markupDebug,
+        install: kind === 'build' && buildTarget === 'android' && installPhone });
       setStartedAt(Date.now()); setNow(Date.now());
       reloadTranscript(kind === 'estimate' ? 'estimate' : 'build-'+buildTarget);
     } catch (e) { setError(message(e)); }
-  },[target,config,audio,installMissing,reloadTranscript]);
+  },[target,config,audio,installMissing,markupDebug,installPhone,reloadTranscript]);
   useEffect(()=>{
     if (!autoEstimate || pendingEstimate?.project!==projectPath || !info?.toolFound ||
         info.project!==projectPath || info.dirty || state.running || savingAtlas) return;
@@ -313,6 +320,11 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
           <option value="mobile">Mobile</option><option value="web">Web</option><option value="off">Off</option>
         </StudioSelect>
       </StudioField>
+      {config === 'Debug' && <StudioCheckbox label="MARKUP: Send to Agent (needs the running Agent Bridge)" checked={markupDebug}
+        disabled={state.running} onChange={e => setMarkupDebug(e.currentTarget.checked)}/>}
+      {target === 'android' && <StudioCheckbox label={markupDebug && config === 'Debug' ?
+          'Install and run on the connected phone (pairs with the agent by itself)' : 'Install and run on the connected phone'}
+        checked={installPhone} disabled={state.running} onChange={e => setInstallPhone(e.currentTarget.checked)}/>}
       <StudioCheckbox label="Estimate size after changes" checked={autoEstimate}
         onChange={e=>{setAutoEstimate(e.currentTarget.checked);setPendingEstimate(null);}}/>
       <StudioCheckbox label="Install missing tools first" checked={installMissing} disabled={state.running}
@@ -391,6 +403,10 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
         {info?.project===projectPath&&<BuildGameWindow info={info} project={projectPath} target={target} disabled={state.running}
           failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();}}/>}
         {info?.project===projectPath&&<BuildProtection info={info} project={projectPath} target={target} config={config}
+          disabled={state.running} failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();queueEstimate();}}/>}
+        {info?.project===projectPath&&<BuildSize info={info} project={projectPath} target={target}
+          disabled={state.running} failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();queueEstimate();}}/>}
+        {info?.project===projectPath&&target==='web'&&<BuildWebGraphics info={info} project={projectPath}
           disabled={state.running} failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();queueEstimate();}}/>}
         {info?.project===projectPath&&<BuildCloud project={projectPath} config={config}
           protect={config==='Release'&&!!info.protection?.encryptAssets} disabled={state.running} failed={setError}/>}

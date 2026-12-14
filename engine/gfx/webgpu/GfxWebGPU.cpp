@@ -116,6 +116,9 @@ constexpr size_t kUniformRange = 4096;                 // per slot, as the Vulka
 constexpr size_t kUniformChunk = 1u << 20;             // ring chunk; kUniformRange slack past the last offset
 constexpr int kTextureSlots = vk::kMaxTextureSlots;
 constexpr const char* kWgslPackPath = "/shaders.wgslpack";
+// Screen depth: 24-bit is enough for the GL-range depth the engine writes and is cheaper to keep in tile
+// memory on mobile GPUs than Depth32Float (render-target depth formats are unchanged).
+constexpr wgpu::TextureFormat kScreenDepth = wgpu::TextureFormat::Depth24Plus;
 constexpr double kBlockingWaitMs = 600000.0;   // readBuffer / waitForSubmittedGpuWork (ASYNCIFY tools and tests only)
 
 const char* kBlitWgsl = R"WGSL(
@@ -191,13 +194,23 @@ bool isDepthFormat(wgpu::TextureFormat f) {
            f == wgpu::TextureFormat::Depth16Unorm || f == wgpu::TextureFormat::Depth24PlusStencil8;
 }
 
+class WebGPUDevice;
+WebGPUDevice* g_live = nullptr;  // for the loss callback; one device per page
+
 class WebGPUDevice final : public Device {
 public:
+    ~WebGPUDevice() override { if (g_live == this) g_live = nullptr; }
     WebGPUDevice(wgpu::Instance instance, wgpu::Adapter adapter, wgpu::Device device, std::string canvas,
                  const std::string& pack, bool record)
         : instance_(std::move(instance)), adapter_(std::move(adapter)), device_(std::move(device)),
           canvas_(std::move(canvas)) {
         record_ = record;
+        computeOptIn_ = EM_ASM_INT({ return new URLSearchParams(location.search).get("webgpucompute") === "1" ? 1 : 0; }) != 0;
+        statsOn_ = EM_ASM_INT({ return new URLSearchParams(location.search).get("webgpustats") === "1" ? 1 : 0; }) != 0;
+        // A/B switches for device measurements: ?webgpublit=1 restores the back buffer + present blit,
+        // ?webgpudepthstore=1 always stores the screen depth.
+        blitPresent_ = EM_ASM_INT({ return new URLSearchParams(location.search).get("webgpublit") === "1" ? 1 : 0; }) != 0;
+        keepScreenDepth_ = EM_ASM_INT({ return new URLSearchParams(location.search).get("webgpudepthstore") === "1" ? 1 : 0; }) != 0;
         queue_ = device_.GetQueue();
         info_.backend = Backend::WebGPU;
         info_.clipDepthZeroToOne = false;   // GL depth range: translateGlsl remaps clip z, as on Vulkan
@@ -220,12 +233,19 @@ public:
         wgpu::SurfaceCapabilities caps;
         surface_.GetCapabilities(adapter_, &caps);
         surfaceFormat_ = caps.formatCount ? caps.formats[0] : wgpu::TextureFormat::BGRA8Unorm;
+        // Screen passes draw straight into the canvas texture in GL row order (vertex stage negates clip y);
+        // the compositor shows the canvas flipped (CSS scaleY(-1)), so no full-screen present blit is needed
+        // (one screen-sized read + write less per frame: a large share of a tiled mobile GPU's bandwidth).
+        // Pointer coordinates use the element's box (getBoundingClientRect), which the transform keeps.
+        if (!blitPresent_)
+            EM_ASM({ var c = document.querySelector(UTF8ToString($0)); if (c) c.style.transform = "scaleY(-1)"; }, canvas_.c_str());
         float32Filterable_ = device_.HasFeature(wgpu::FeatureName::Float32Filterable);
         loadPack(pack);
-        createBlit();
-        std::fprintf(stderr, "[gfx] %s (surface %s, bc=%d etc2=%d astc=%d timestamps=%d)\n", info_.name.c_str(),
+        if (blitPresent_) createBlit();
+        if (statsOn_) enableGpuPassTimeline(true);
+        std::fprintf(stderr, "[gfx] %s (surface %s, bc=%d etc2=%d astc=%d timestamps=%d, present %s)\n", info_.name.c_str(),
                      surfaceFormat_ == wgpu::TextureFormat::BGRA8Unorm ? "bgra8unorm" : "rgba8unorm",
-                     int(bc_), int(etc_), int(astc_), int(timestamps_));
+                     int(bc_), int(etc_), int(astc_), int(timestamps_), blitPresent_ ? "blit" : "direct");
     }
 
     void markLost() { lost_ = true; }
@@ -411,7 +431,7 @@ public:
     // the CPU reference, so a stale pack never breaks a GPU twin's result.
     // Twins read results back synchronously; without ASYNCIFY (the game build) the page cannot block, so
     // compute is reported unsupported there and every twin keeps its CPU reference.
-    bool supportsCompute() const override { return !lost_ && emscripten_has_asyncify(); }
+    bool supportsCompute() const override { return !lost_ && (emscripten_has_asyncify() || computeOptIn_); }
     bool supportsStorageUniformCompute(uint32_t slots) const override {
         return supportsCompute() && slots >= 9 && slots - 1 <= limits_.maxStorageBuffersPerShaderStage;
     }
@@ -600,7 +620,9 @@ public:
             }
             if (b.group < 4) entries[b.group].push_back(e);
         }
-        wgpu::ComputePassEncoder cp = encoder_.BeginComputePass();
+        wgpu::ComputePassDescriptor cpd;
+        cpd.timestampWrites = timelineSlot();
+        wgpu::ComputePassEncoder cp = encoder_.BeginComputePass(&cpd);
         cp.SetPipeline(v->pipeline);
         for (uint32_t g = 0; g < v->groups; ++g) {
             wgpu::BindGroupDescriptor bd;
@@ -785,9 +807,32 @@ public:
         nextChunk_ = 0;
         for (auto& c : chunks_) c.used = 0;
         if (lost_ || w <= 0 || h <= 0) return;
-        if (w != configuredW_ || h != configuredH_) configure(w, h);
+        if (w != configuredW_ || h != configuredH_ || (!blitPresent_ && bool(pendingCapture_) != surfaceCopy_)) configure(w, h);
         encoder_ = device_.CreateCommandEncoder();
         ++frameSerial_;
+        frameTried_ = false; frameTex_ = nullptr; frameView_ = nullptr;
+        if (statsOn_) {
+            for (const GpuPassFrame& f : takeGpuPassTimeline()) {
+                ++st_.gpuFrames; st_.gpuMs += f.frameMs;
+                for (const GpuPassTime& t : f.passes) {
+                    const std::string l = t.label;
+                    st_.gpu[l == "screen" ? 0 : l == "target" ? 1 : l == "depth" ? 2 : l == "blit" ? 3 : 4] += t.ms;
+                }
+            }
+        }
+        if (statsOn_ && ++st_.frames == 120) {
+            if (st_.gpuFrames) {
+                const double g = double(st_.gpuFrames);
+                std::printf("[gfx] WebGPU GPU ms/frame: %.2f (screen %.2f target %.2f depth %.2f blit %.2f other %.2f; %d frames)\n",
+                            st_.gpuMs / g, st_.gpu[0] / g, st_.gpu[1] / g, st_.gpu[2] / g, st_.gpu[3] / g, st_.gpu[4] / g, int(st_.gpuFrames));
+            }
+            const double f = 120.0;
+            std::printf("[gfx] WebGPU stats/frame: passes %.1f (screen %.1f) colorLoad %.1f depthLoad %.1f depthStore %.1f screenDepthLoad %.2f "
+                        "draws %.0f pipelines %.0f vb %.0f ib %.0f groups %.0f newGroups %.1f Mpx %.2f\n",
+                        st_.passes / f, st_.screenPasses / f, st_.colorLoads / f, st_.depthLoads / f, st_.depthStores / f, st_.screenDepthLoads / f,
+                        st_.draws / f, st_.pipelines / f, st_.vbs / f, st_.ibs / f, st_.groups / f, st_.groupsNew / f, st_.pixels / f / 1e6);
+            st_ = {};
+        }
     }
     bool supportsRenderTargetPasses() const override { return true; }
     void beginPass(const PassDesc& d) override {
@@ -804,11 +849,15 @@ public:
             if (z && isDepthFormat(z->format)) { depthView = z->view; passDepth_ = z->format; if (!w) { w = z->desc.width; h = z->desc.height; } }
             if (!colorView && !depthView) { passSkipped_ = true; return; }
         } else {
-            colorView = backView_; depthView = depthView_;
-            passColors_[0] = wgpu::TextureFormat::RGBA8Unorm; passColorCount_ = 1;
-            passDepth_ = wgpu::TextureFormat::Depth32Float;
+            if (blitPresent_) { colorView = backView_; passColors_[0] = wgpu::TextureFormat::RGBA8Unorm; }
+            else if (acquireFrame()) { colorView = frameView_; passColors_[0] = surfaceFormat_; }
+            else { passSkipped_ = true; return; }
+            depthView = depthView_;
+            passColorCount_ = 1;
+            passDepth_ = kScreenDepth;
             w = configuredW_; h = configuredH_;
         }
+        const bool screen = !(d.colorTarget.valid() || d.depthTarget.valid());
         wgpu::RenderPassColorAttachment color;
         color.view = colorView;
         color.loadOp = d.clearColorEnabled ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
@@ -817,14 +866,30 @@ public:
         wgpu::RenderPassDepthStencilAttachment depth;
         depth.view = depthView;
         depth.depthLoadOp = d.clearDepthEnabled ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
-        depth.depthStoreOp = wgpu::StoreOp::Store;
+        // Screen depth is never sampled or copied: it is written back to memory only once some screen pass
+        // has loaded it (a tiled GPU then skips a screen-sized depth write per pass). The first such pass
+        // switches the device to storing for good (that one frame may see a cleared depth).
+        if (screen && !d.clearDepthEnabled && !keepScreenDepth_) {
+            keepScreenDepth_ = true;
+            std::fprintf(stderr, "[gfx] WebGPU: a screen pass loads depth; screen depth is stored from now on\n");
+        }
+        depth.depthStoreOp = screen && !keepScreenDepth_ ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
         depth.depthClearValue = d.clearDepth;
+        if (statsOn_) timelineLabel_ = screen ? "screen" : colorView ? "target" : "depth";
         wgpu::RenderPassDescriptor rp;
         rp.colorAttachmentCount = colorView ? 1 : 0;
         rp.colorAttachments = colorView ? &color : nullptr;
         rp.depthStencilAttachment = depthView ? &depth : nullptr;
+        rp.timestampWrites = timelineSlot();
         pass_ = encoder_.BeginRenderPass(&rp);
         passW_ = w; passH_ = h;
+        if (statsOn_) {
+            ++st_.passes; st_.screenPasses += screen;
+            st_.colorLoads += colorView && color.loadOp == wgpu::LoadOp::Load;
+            st_.depthLoads += depthView && depth.depthLoadOp == wgpu::LoadOp::Load;
+            st_.screenDepthLoads += !(d.colorTarget.valid() || d.depthTarget.valid()) && depth.depthLoadOp == wgpu::LoadOp::Load;
+            st_.depthStores += depthView && depth.depthStoreOp == wgpu::StoreOp::Store; st_.pixels += uint64_t(w) * uint64_t(h);
+        }
         setViewport({0, 0, w, h});
         setScissor({});
     }
@@ -884,10 +949,18 @@ public:
         rp.colorAttachmentCount = size_t(desc.colorCount);
         rp.colorAttachments = desc.colorCount ? colors.data() : nullptr;
         rp.depthStencilAttachment = depthView ? &depth : nullptr;
+        if (statsOn_) timelineLabel_ = desc.colorCount ? "target" : "depth";
+        rp.timestampWrites = timelineSlot();
         pass_ = encoder_.BeginRenderPass(&rp);
         passSamples_ = std::max(1, samples);
         hdrPass_ = allHdr;
         passW_ = w; passH_ = h;
+        if (statsOn_) {
+            ++st_.passes;
+            for (int i = 0; i < desc.colorCount; ++i) st_.colorLoads += colors[size_t(i)].loadOp == wgpu::LoadOp::Load;
+            st_.depthLoads += depthView && depth.depthLoadOp == wgpu::LoadOp::Load;
+            st_.depthStores += bool(depthView); st_.pixels += uint64_t(w) * uint64_t(h);
+        }
         setViewport({0, 0, w, h});
         setScissor({});
         return true;
@@ -902,43 +975,44 @@ public:
         if (pass_) endPass();
         if (!encoder_) return;
         flushUniforms();
-        // Present: the back buffer (GL row order) is drawn flipped onto the canvas texture.
-        wgpu::SurfaceTexture st;
-        surface_.GetCurrentTexture(&st);
-        const bool acquired = st.status == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal ||
-                              st.status == wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal;
-        if (acquired) {
+        // Present. Direct (default): screen passes already drew into the canvas texture, the browser presents
+        // it after this frame. ?webgpublit=1: the back buffer (GL row order) is drawn flipped onto the canvas.
+        if (blitPresent_ && acquireFrame()) {
             wgpu::RenderPassColorAttachment color;
-            color.view = st.texture.CreateView();
+            color.view = frameView_;
             color.loadOp = wgpu::LoadOp::Clear;
             color.storeOp = wgpu::StoreOp::Store;
             wgpu::RenderPassDescriptor rp;
             rp.colorAttachmentCount = 1;
             rp.colorAttachments = &color;
+            if (statsOn_) timelineLabel_ = "blit";
+            rp.timestampWrites = timelineSlot();
             wgpu::RenderPassEncoder blit = encoder_.BeginRenderPass(&rp);
             blit.SetPipeline(blitPipeline_);
             blit.SetBindGroup(0, blitGroup_);
             blit.Draw(3);
             blit.End();
-        } else {
-            configuredW_ = 0;   // reconfigure next frame
         }
         wgpu::Buffer readback;
         uint32_t rowBytes = 0;
         CaptureFn capture;
         const int cw = configuredW_, ch = configuredH_;
-        if (pendingCapture_ && back_ && cw > 0 && ch > 0) {
+        const wgpu::Texture& shown = blitPresent_ ? back_ : (surfaceCopy_ ? frameTex_ : wgpu::Texture());
+        const bool bgra = !blitPresent_ && surfaceFormat_ == wgpu::TextureFormat::BGRA8Unorm;
+        if (pendingCapture_ && shown && cw > 0 && ch > 0) {
             capture = std::move(pendingCapture_);
             pendingCapture_ = nullptr;
             rowBytes = (uint32_t(cw) * 4 + 255) & ~255u;
-            readback = copyToReadback(back_, uint32_t(cw), uint32_t(ch), rowBytes);
+            readback = copyToReadback(shown, uint32_t(cw), uint32_t(ch), rowBytes);
         }
+        resolveTimeline();
         wgpu::CommandBuffer cmd = encoder_.Finish();
         queue_.Submit(1, &cmd);
         encoder_ = nullptr;
         completed_ = frameSerial_;
         startMaps();
-        if (readback) mapCapture(readback, rowBytes, cw, ch, true, std::move(capture));
+        frameTex_ = nullptr; frameView_ = nullptr;
+        if (readback) mapCapture(readback, rowBytes, cw, ch, true, std::move(capture), bgra);
     }
     // Screen readback of the next frame (screenshots, MARKUP, smoke tests): the back buffer is copied
     // after the frame and mapped asynchronously; the callback gets top-down RGBA8.
@@ -947,15 +1021,20 @@ public:
     uint64_t completedFrameSerial() const override { return completed_; }
     bool gpuHealthy() const override { return !lost_; }
 
+    // Rects come in top-left window coordinates (as on GL). Targets are stored in GL row order (vertex stage
+    // negates clip y), so a WebGPU row equals a GL row counted from the bottom: flip y exactly like GfxGL's
+    // glViewport / glScissor (passH - (y + h)).
     void setViewport(const Rect& r) override {
-        if (pass_ && r.w > 0 && r.h > 0) pass_.SetViewport(float(r.x), float(r.y), float(r.w), float(r.h), 0.f, 1.f);
+        if (pass_ && r.w > 0 && r.h > 0)
+            pass_.SetViewport(float(r.x), float(passH_ - (r.y + r.h)), float(r.w), float(r.h), 0.f, 1.f);
     }
     void setScissor(const Rect& r) override {
         if (!pass_) return;
         const int w = std::max(passW_, 1), h = std::max(passH_, 1);
-        if (r.w <= 0) { pass_.SetScissorRect(0, 0, uint32_t(w), uint32_t(h)); return; }
-        const int x0 = std::clamp(r.x, 0, w), y0 = std::clamp(r.y, 0, h);
-        const int x1 = std::clamp(r.x + r.w, x0, w), y1 = std::clamp(r.y + r.h, y0, h);
+        if (r.w <= 0 || r.h <= 0) { pass_.SetScissorRect(0, 0, uint32_t(w), uint32_t(h)); return; }
+        const int gy = h - (r.y + r.h);
+        const int x0 = std::clamp(r.x, 0, w), y0 = std::clamp(gy, 0, h);
+        const int x1 = std::clamp(r.x + r.w, x0, w), y1 = std::clamp(gy + r.h, y0, h);
         pass_.SetScissorRect(uint32_t(x0), uint32_t(y0), uint32_t(x1 - x0), uint32_t(y1 - y0));
     }
 
@@ -1093,9 +1172,9 @@ private:
         return readback;
     }
     // bottomUp: rows are in GL order (back buffer, render targets); the callback always gets top-down RGBA.
-    void mapCapture(wgpu::Buffer buffer, uint32_t rowBytes, int w, int h, bool bottomUp, CaptureFn fn) {
+    void mapCapture(wgpu::Buffer buffer, uint32_t rowBytes, int w, int h, bool bottomUp, CaptureFn fn, bool bgra = false) {
         buffer.MapAsync(wgpu::MapMode::Read, 0, buffer.GetSize(), wgpu::CallbackMode::AllowSpontaneous,
-            [buffer, rowBytes, w, h, bottomUp, fn = std::move(fn)](wgpu::MapAsyncStatus status, wgpu::StringView msg) mutable {
+            [buffer, rowBytes, w, h, bottomUp, bgra, fn = std::move(fn)](wgpu::MapAsyncStatus status, wgpu::StringView msg) mutable {
                 std::vector<uint8_t> rgba;
                 if (status != wgpu::MapAsyncStatus::Success)
                     std::fprintf(stderr, "[gfx] WebGPU frame capture failed (%d): %s\n", int(status), viewString(msg).c_str());
@@ -1104,6 +1183,7 @@ private:
                     rgba.resize(size_t(w) * h * 4);
                     for (int y = 0; y < h; ++y)
                         std::memcpy(rgba.data() + size_t(y) * w * 4, src + size_t(bottomUp ? h - 1 - y : y) * rowBytes, size_t(w) * 4);
+                    if (bgra) for (size_t i = 0; i < rgba.size(); i += 4) std::swap(rgba[i], rgba[i + 2]);
                     buffer.Unmap();
                 }
                 buffer.Destroy();
@@ -1114,7 +1194,9 @@ private:
         wgpu::SurfaceConfiguration cfg;
         cfg.device = device_;
         cfg.format = surfaceFormat_;
-        cfg.usage = wgpu::TextureUsage::RenderAttachment;
+        // CopySrc only while a capture waits (captureNextFrame): plain frames keep the leanest canvas texture.
+        surfaceCopy_ = pendingCapture_ && !blitPresent_;
+        cfg.usage = wgpu::TextureUsage::RenderAttachment | (surfaceCopy_ ? wgpu::TextureUsage::CopySrc : wgpu::TextureUsage::None);
         cfg.width = uint32_t(w);
         cfg.height = uint32_t(h);
         cfg.alphaMode = wgpu::CompositeAlphaMode::Opaque;
@@ -1122,13 +1204,15 @@ private:
         surface_.Configure(&cfg);
         wgpu::TextureDescriptor td;
         td.size = {uint32_t(w), uint32_t(h), 1};
-        td.format = wgpu::TextureFormat::Depth32Float;
+        td.format = kScreenDepth;
         td.usage = wgpu::TextureUsage::RenderAttachment;
         td.label = "aiverse screen depth";
         if (depth_) depth_.Destroy();
         depth_ = device_.CreateTexture(&td);
         depthView_ = depth_.CreateView();
-        // Back buffer: screen passes draw here in GL row order (as the Vulkan backend's back buffer).
+        configuredW_ = w; configuredH_ = h;
+        if (!blitPresent_) return;
+        // ?webgpublit=1 back buffer: screen passes draw here in GL row order (as the Vulkan backend's back buffer).
         td.format = wgpu::TextureFormat::RGBA8Unorm;
         td.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopySrc;
         td.label = "aiverse back buffer";
@@ -1143,7 +1227,6 @@ private:
         bg.entryCount = 1;
         bg.entries = &e;
         blitGroup_ = device_.CreateBindGroup(&bg);
-        configuredW_ = w; configuredH_ = h;
     }
     void createBlit() {
         wgpu::ShaderSourceWGSL src;
@@ -1167,6 +1250,94 @@ private:
         blitPipeline_ = device_.CreateRenderPipeline(&pd);
     }
 
+    // ---- Opt-in GPU pass timeline (Device::enableGpuPassTimeline) with timestamp queries: every render /
+    // compute pass of a frame writes begin/end timestamps into one query set, resolved at endFrame and mapped
+    // asynchronously; results arrive a few frames late, never a CPU stall. Browsers quantise timestamps
+    // (Chrome: 100 us unless chrome://flags "WebGPU Developer Features"), so short passes may read 0.
+    static constexpr uint32_t kTimelinePasses = 192;
+    bool timeline_ = false;
+    const char* timelineLabel_ = "frame";
+    wgpu::QuerySet timelineQueries_;
+    std::vector<const char*> timelinePasses_;
+    uint32_t timelineDropped_ = 0, timelineInFlight_ = 0;
+    std::shared_ptr<std::vector<GpuPassFrame>> timelineOut_ = std::make_shared<std::vector<GpuPassFrame>>();
+    wgpu::PassTimestampWrites timelineWrites_;
+public:
+    bool enableGpuPassTimeline(bool enabled) override {
+        timeline_ = false;
+        if (!enabled) return true;
+        if (!timestamps_ || lost_) return false;
+        if (!timelineQueries_) {
+            wgpu::QuerySetDescriptor qd;
+            qd.type = wgpu::QueryType::Timestamp;
+            qd.count = kTimelinePasses * 2;
+            timelineQueries_ = device_.CreateQuerySet(&qd);
+        }
+        timeline_ = bool(timelineQueries_);
+        return timeline_;
+    }
+    void setGpuPassLabel(const char* label) override { timelineLabel_ = label && *label ? label : "frame"; }
+    std::vector<GpuPassFrame> takeGpuPassTimeline() override {
+        deliverReadbacks();
+        std::vector<GpuPassFrame> out;
+        out.swap(*timelineOut_);
+        return out;
+    }
+private:
+    // Timestamp writes for the next pass of this frame, or null (timeline off, frame full, no frame).
+    const wgpu::PassTimestampWrites* timelineSlot() {
+        if (!timeline_ || !encoder_ || timelineInFlight_ >= 4) return nullptr;
+        if (timelinePasses_.size() >= kTimelinePasses) { ++timelineDropped_; return nullptr; }
+        const uint32_t base = uint32_t(timelinePasses_.size()) * 2;
+        timelinePasses_.push_back(timelineLabel_);
+        timelineWrites_ = {};
+        timelineWrites_.querySet = timelineQueries_;
+        timelineWrites_.beginningOfPassWriteIndex = base;
+        timelineWrites_.endOfPassWriteIndex = base + 1;
+        return &timelineWrites_;
+    }
+    // Called at endFrame before Finish: resolve this frame's queries and map them.
+    void resolveTimeline() {
+        if (timelinePasses_.empty()) { timelineDropped_ = 0; timelineLabel_ = "frame"; return; }
+        const uint32_t n = uint32_t(timelinePasses_.size()) * 2;
+        wgpu::BufferDescriptor rd;
+        rd.size = uint64_t(n) * 8;
+        rd.usage = wgpu::BufferUsage::QueryResolve | wgpu::BufferUsage::CopySrc;
+        wgpu::Buffer resolve = device_.CreateBuffer(&rd);
+        wgpu::BufferDescriptor md;
+        md.size = rd.size;
+        md.usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst;
+        wgpu::Buffer staging = device_.CreateBuffer(&md);
+        encoder_.ResolveQuerySet(timelineQueries_, 0, n, resolve, 0);
+        encoder_.CopyBufferToBuffer(resolve, 0, staging, 0, rd.size);
+        ++timelineInFlight_;
+        std::vector<const char*> labels;
+        labels.swap(timelinePasses_);
+        const uint32_t dropped = timelineDropped_;
+        timelineDropped_ = 0;
+        timelineLabel_ = "frame";
+        queueMap(staging, [this, labels = std::move(labels), dropped, frame = frameSerial_, out = timelineOut_](const uint8_t* data) {
+            if (timelineInFlight_) --timelineInFlight_;
+            if (!data || out->size() >= 64) return;
+            GpuPassFrame f;
+            f.frame = frame;
+            f.dropped = dropped;
+            f.encoders = uint32_t(labels.size());
+            std::vector<uint64_t> ts(labels.size() * 2);
+            std::memcpy(ts.data(), data, ts.size() * 8);
+            uint64_t first = UINT64_MAX, last = 0;
+            for (size_t i = 0; i < labels.size(); ++i)
+                if (ts[i * 2 + 1] >= ts[i * 2] && ts[i * 2]) { first = std::min(first, ts[i * 2]); last = std::max(last, ts[i * 2 + 1]); }
+            if (first == UINT64_MAX) return;
+            f.frameMs = double(last - first) * 1e-6;
+            for (size_t i = 0; i < labels.size(); ++i) {
+                const uint64_t a = ts[i * 2], b = ts[i * 2 + 1];
+                if (!a || b < a) continue;
+                f.passes.push_back({labels[i], double(b - a) * 1e-6, double(a - first) * 1e-6});
+            }
+            out->push_back(std::move(f));
+        });
+    }
     // ---- readback plumbing ----
     using MapDone = std::function<void(const uint8_t*)>;   // null data on failure
     struct PendingMap { wgpu::Buffer buffer; MapDone done; };
@@ -1629,7 +1800,8 @@ private:
         WVariant* v = variant_;
         if (!v || !texturesFit(*v)) v = variantFor(p);
         if (!v) return false;
-        if (v != variant_) { pass_.SetPipeline(v->pipeline); variant_ = v; }
+        if (v != variant_) { pass_.SetPipeline(v->pipeline); variant_ = v; st_.pipelines += statsOn_; }
+        if (statsOn_) { ++st_.draws; st_.vbs += p.desc.attrCount > 0; st_.ibs += indexed; st_.groups += 2; }
         if (p.desc.attrCount > 0) {
             auto it = buffers_.find(vb_);
             if (it == buffers_.end()) return false;
@@ -1707,6 +1879,7 @@ private:
         auto it = bindGroups_.find(key);
         if (it != bindGroups_.end()) return it->second;
         if (bindGroups_.size() > 4096) bindGroups_.clear();
+        st_.groupsNew += statsOn_;
         wgpu::BindGroupDescriptor bd;
         bd.layout = layout;
         bd.entryCount = entries.size();
@@ -1756,7 +1929,30 @@ private:
     int passColorCount_ = 0, passSamples_ = 1, passW_ = 0, passH_ = 0;
     wgpu::TextureFormat passDepth_ = wgpu::TextureFormat::Undefined;
     bool hdrPass_ = false, passSkipped_ = false;
-    bool record_ = false, packMissed_ = false;
+    bool record_ = false, packMissed_ = false, computeOptIn_ = false, statsOn_ = false;
+    // ?webgpustats=1: per-frame command counts, printed every 120 frames (Adreno cost hunt).
+    struct Stats { uint64_t frames = 0, passes = 0, screenPasses = 0, colorLoads = 0, depthLoads = 0, depthStores = 0, screenDepthLoads = 0, gpuFrames = 0,
+                   draws = 0, pipelines = 0, vbs = 0, ibs = 0, groups = 0, groupsNew = 0, pixels = 0;
+                   double gpuMs = 0, gpu[5] = {}; } st_;
+    bool blitPresent_ = false, keepScreenDepth_ = false, surfaceCopy_ = false, frameTried_ = false;
+    wgpu::Texture frameTex_;
+    wgpu::TextureView frameView_;
+    // The canvas texture of this frame, acquired by the first screen pass (or null when the surface is lost).
+    bool acquireFrame() {
+        if (!frameTried_) {
+            frameTried_ = true;
+            wgpu::SurfaceTexture st;
+            surface_.GetCurrentTexture(&st);
+            if (st.status == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal ||
+                st.status == wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal) {
+                frameTex_ = st.texture;
+                frameView_ = frameTex_.CreateView();
+            } else {
+                configuredW_ = 0;   // reconfigure next frame
+            }
+        }
+        return bool(frameView_);
+    }
     int configuredW_ = 0, configuredH_ = 0;
     uint64_t frameSerial_ = 0, completed_ = 0;
     bool bc_ = false, etc_ = false, astc_ = false, timestamps_ = false, lost_ = false, float32Filterable_ = false;
@@ -1773,8 +1969,6 @@ struct Pending {
     std::string pack;
     wgpu::Device wdevice;
 };
-WebGPUDevice* g_live = nullptr;  // for the loss callback; one device per page
-
 void finish(const std::shared_ptr<Pending>& p) {
     if (!p->packDone || !p->deviceDone || !p->ready) return;
     auto ready = std::move(p->ready);
@@ -1839,9 +2033,11 @@ void requestDevice(std::shared_ptr<Pending> p) {
     dd.requiredFeatures = features.data();
     dd.SetDeviceLostCallback(wgpu::CallbackMode::AllowSpontaneous,
         [](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView msg) {
-            if (reason == wgpu::DeviceLostReason::Destroyed) return;
+            // Destroyed counts too: the engine never destroys a live device itself (it only drops it, and
+            // g_live is cleared first), so a destroy came from outside (browser, extension, test).
+            if (!g_live || reason == wgpu::DeviceLostReason::CallbackCancelled) return;
             std::fprintf(stderr, "[gfx] WebGPU device lost: %s\n", viewString(msg).c_str());
-            if (g_live) g_live->markLost();
+            g_live->markLost();
         });
     dd.SetUncapturedErrorCallback([](const wgpu::Device&, wgpu::ErrorType type, wgpu::StringView msg) {
         std::fprintf(stderr, "[gfx] WebGPU error %d: %s\n", int(type), viewString(msg).c_str());
@@ -1860,7 +2056,7 @@ void requestDevice(std::shared_ptr<Pending> p) {
 
 } // namespace
 
-bool requestWebGPUDevice(const char* canvasSelector, WebGPUDeviceReady ready) {
+bool requestWebGPUDevice(const char* canvasSelector, WebGPUDeviceReady ready, WebGPUAdapterFilter adapterFilter) {
     if (!EM_ASM_INT({ return (typeof navigator !== "undefined" && navigator.gpu) ? 1 : 0; })) return false;
     auto p = std::make_shared<Pending>();
     wgpu::InstanceDescriptor id;
@@ -1876,10 +2072,23 @@ bool requestWebGPUDevice(const char* canvasSelector, WebGPUDeviceReady ready) {
     wgpu::RequestAdapterOptions opts;
     opts.powerPreference = wgpu::PowerPreference::HighPerformance;
     p->instance.RequestAdapter(&opts, wgpu::CallbackMode::AllowSpontaneous,
-        [p](wgpu::RequestAdapterStatus status, wgpu::Adapter adapter, wgpu::StringView msg) {
+        [p, filter = std::move(adapterFilter)](wgpu::RequestAdapterStatus status, wgpu::Adapter adapter, wgpu::StringView msg) {
             if (status != wgpu::RequestAdapterStatus::Success || !adapter) {
                 if (auto ready = std::move(p->ready)) { p->ready = nullptr; ready(nullptr, "no WebGPU adapter: " + viewString(msg)); }
                 return;
+            }
+            if (filter) {
+                wgpu::AdapterInfo ai;
+                adapter.GetInfo(&ai);
+                const std::string vendor = viewString(ai.vendor), arch = viewString(ai.architecture), desc = viewString(ai.description);
+                if (std::string reason = filter(vendor, arch, desc); !reason.empty()) {
+                    if (auto ready = std::move(p->ready)) {
+                        p->ready = nullptr;
+                        ready(nullptr, "WebGPU adapter " + vendor + " " + arch + (desc.empty() ? "" : " (" + desc + ")") + " declined: " +
+                                       reason + " (force WebGPU with ?gfx=webgpu or game.json graphics.web \"webgpu\")");
+                    }
+                    return;
+                }
             }
             p->adapter = std::move(adapter);
             requestDevice(p);
@@ -1902,7 +2111,7 @@ bool webGPUWantsWebGL2(const Device& device) {
 #else  // !AIVERSE_WITH_WEBGPU
 
 namespace aiverse::gfx {
-bool requestWebGPUDevice(const char*, WebGPUDeviceReady) { return false; }
+bool requestWebGPUDevice(const char*, WebGPUDeviceReady, WebGPUAdapterFilter) { return false; }
 bool webGPUDeviceLost(const Device&) { return false; }
 bool webGPUWantsWebGL2(const Device&) { return false; }
 } // namespace aiverse::gfx

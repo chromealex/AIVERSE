@@ -1,12 +1,16 @@
 import { useLuaMenu } from './panels/useLuaMenu';
 import { extensionWindowFor } from './panels/agentLogic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {AssetShelf,useBottomShelf} from './components/AssetShelf';
+import {windowPanelGroups} from './windowGroups';
+import { ReferenceProvider } from './components/ReferenceProvider';
 import { revealProjectAsset } from './assetNavigation';
 import { menuShortcut, shortcutKey } from './keyboard';
 import { ChevronDown, Search, Settings2 } from 'lucide-react';
 import { invoke, nativeConnected, nativeWindowAction, nativeWindowResize, onNativeEvent } from './bridge';
+import { parseUiAutomation, runUiAutomation } from './uiAutomation';
 import {
-  STUDIO_PANELS, STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, availableStudioPanels, gatedPanels, setPanelAvailable, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
+  STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, availableStudioPanels, gatedPanels, setPanelAvailable, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
 } from './nestedDock';
 import {
   WORKSPACES, WORKSPACE_INFO, readActiveWorkspace, readWorkspaceDock, saveActiveWorkspace,
@@ -105,6 +109,11 @@ export default function App() {
   }), []);
   const [workspace, setWorkspace] = useState<StudioWorkspace>(readActiveWorkspace);
   const [dock, setDock] = useState(() => FLOAT ? readFloatTree(FLOAT.key, FLOAT.panels) : readWorkspaceDock(readActiveWorkspace()));
+  const shelf=useBottomShelf(dock,workspace);
+  // A move can only be reverted while its result is still the current layout.
+  // Never apply it to another workspace, or after a close, resize or float.
+  const [dockUndo,setDockUndo]=useState<{previous:typeof dock;next:typeof dock}|null>(null);
+  const [assetHost,setAssetHost]=useState<HTMLDivElement|null>(null);
   const [floating, setFloating] = useState<FloatingWindow[]>(() => FLOAT ? [] : readFloating());
   const [palette, setPalette] = useState<string | null>(null); // null = closed, else initial query
   const [paletteAssets, setPaletteAssets] = useState<StudioAsset[]>([]);
@@ -484,7 +493,7 @@ export default function App() {
     consumeScriptLocation: () => setScriptLocation(null),
     liveSelection: game?.epoch && game.selectedLiveRef ? {epoch:game.epoch,ref:game.selectedLiveRef,refs:game.selectedLiveRefs,names:game.selectedLiveNames} : null,
     onLiveSelection: setGame, scriptErrors: game?.scriptErrors, playing: !!game?.active
-  })}</PanelErrorBoundary>;
+  })}{panel==='inspector'&&!FLOAT&&!inspectorPin&&!game?.active&&<div className="asset-inspector-slot" ref={setAssetHost}/>}</PanelErrorBoundary>;
 
   const project = connected && !!snapshot?.project.path;
   const selectedEntity = snapshot?.selectedId ?? null;
@@ -568,12 +577,18 @@ export default function App() {
       setDock(t => closeTab(t, panel));
     }).catch(e => setError(e instanceof Error ? e.message : String(e)));
   };
+  const showMaps=()=>{
+    showPanel('project');
+    // New panels open on Maps. Existing panels retain the unsaved draft guard.
+    window.dispatchEvent(new Event('studio:project-maps'));
+  };
   const showPanel = (panel: StudioPanel) => {
     if (FLOAT) {
       if (panelStack(dock, panel) !== null) setDock(t => reopenTab(t, panel));
       else broadcast('ui.showPanel', { panel }); // the main window owns everything else
       return;
     }
+    if(panel==='assets'&&shelf.bottom&&shelf.mode==='closed')shelf.setMode('temporary');
     const owner = floatOwner(floating, panel);
     if (owner) { // bring its window forward instead of docking a copy
       void invoke('studio.windowOpen', { window: owner }).catch(console.warn);
@@ -587,6 +602,36 @@ export default function App() {
     window.addEventListener('studio:show-panel', run);
     return () => window.removeEventListener('studio:show-panel', run);
   });
+  // MCP editor_ui: the window that holds the panel opens it, applies view/dropdown choices and reports back.
+  const uiOwner = useRef({ dock, floating, showPanel });
+  uiOwner.current = { dock, floating, showPanel };
+  useEffect(() => onNativeEvent((event, payload) => {
+    if (event !== 'ui.automation') return;
+    const req = parseUiAutomation(payload);
+    if (!req) return;
+    const showOwned = (panel: string): boolean => {
+      const { dock: tree, floating: floats, showPanel: show } = uiOwner.current;
+      if (!knownPanel(panel)) return !FLOAT; // the main window reports an unknown panel
+      if (FLOAT) {
+        if (panelStack(tree, panel) === null) return false;
+        setDock(t => reopenTab(t, panel));
+        return true;
+      }
+      if (floatOwner(floats, panel)) { broadcast('ui.activatePanel', { panel }); return false; }
+      setTourOpen(false);
+      show(panel);
+      return true;
+    };
+    if (!req.panel && FLOAT) return;
+    if (req.panel && !knownPanel(req.panel) && !FLOAT) {
+      void invoke('studio.uiAutomation', { request: req.request, ok: false, error: 'Unknown panel ' + req.panel + ' (see editor_windows)',
+        window: WINDOW_KEY, panel: req.panel, applied: [], controls: [] }).catch(console.warn);
+      return;
+    }
+    void runUiAutomation(req, { window: WINDOW_KEY, showPanel: showOwned }).then(report => {
+      if (report) return invoke('studio.uiAutomation', report);
+    }).catch(console.warn);
+  }), []);
   useEffect(() => onNativeEvent((event, payload) => {
     if (event === 'ui.closePanel' && FLOAT) {
       const panel = field(payload, 'panel');
@@ -610,7 +655,7 @@ export default function App() {
     { id: 'file', label: 'File', items: () => [
       { id: 'hub', label: 'Project Hub…', disabled: !connected || busy, onSelect: () => setHubOpen(true) },
       { id: 'open', label: 'Open Project…', shortcut: menuShortcut('O'), disabled: !connected || busy, onSelect: () => void openProject() },
-      { id: 'maps', label: 'New / Open Map…', separator: true, disabled: !project, onSelect: () => showPanel('project') },
+      { id: 'maps', label: 'New / Open Map…', separator: true, disabled: !project, onSelect: showMaps },
       { id: 'save', label: 'Save', shortcut: menuShortcut('S'), disabled: !project || busy || !snapshot?.project.dirty,
         onSelect: () => void historyAction('studio.save') },
       { id: 'saveas', label: 'Save As…', shortcut: menuShortcut('S', true), disabled: !project || busy,
@@ -640,10 +685,15 @@ export default function App() {
     ] },
     { id: 'window', label: 'Window', items: () => {
       const isOpen = (panel: StudioPanel) => panelStack(dock, panel) !== null || !!floatOwner(floating, panel);
-      const byTitle = (a: StudioPanel, b: StudioPanel) => STUDIO_PANEL_TITLES[a].localeCompare(STUDIO_PANEL_TITLES[b]);
-      const openPanels = STUDIO_PANELS.filter(isOpen).sort(byTitle);
+      const available=new Set(availableStudioPanels());
+      const entry=(panel:StudioPanel)=>({id:'panel-'+panel,label:STUDIO_PANEL_TITLES[panel],
+        checked:isOpen(panel)&&!(panel==='assets'&&shelf.enabled&&shelf.mode==='closed'),onSelect:()=>showPanel(panel)});
       return [
       { id: 'find-window', label: 'Find Window…', onSelect: () => setPalette('/ ') },
+      ...(['hierarchy','inspector','assets','console','agent'] as const).map(entry),
+      { id:'maps', label:'Maps', onSelect:showMaps },
+      ...windowPanelGroups().map(group=>({id:'group-'+group.id,label:group.title,separator:group.id==='scene',
+        onSelect:()=>{},children:group.panels.filter(id=>available.has(id)).map(entry)})).filter(item=>item.children.length),
       { id: 'panel-plugin_manager', label: STUDIO_PANEL_TITLES.plugin_manager, onSelect: () => showPanel('plugin_manager') },
       // Every window of every installed plugin, open or not: installing a plugin is how it reaches this menu.
       ...(pluginPanels().length ? [{ id: 'plugins-caption', label: 'Plugins', caption: true, separator: true, onSelect: () => {} },
@@ -652,10 +702,8 @@ export default function App() {
           return { id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel], checked: isOpen(panel),
             disabled: !!info && !info.ready, onSelect: () => showPanel(panel) };
         })] : []),
-      ...openPanels.filter(panel => panel !== 'plugin_manager').map((panel, i) => ({ id: 'panel-' + panel, label: STUDIO_PANEL_TITLES[panel],
-        separator: i === 0 && pluginPanels().length > 0, onSelect: () => showPanel(panel) })),
       { id: 'appearance', label: 'Appearance', onSelect: () => {}, children: [
-        ...modes.map(mode => ({id: mode, label: mode === 'light' ? 'Light theme' : 'Dark theme',
+        ...modes.map(mode => ({id: mode, label: mode === 'graphite' ? 'Graphite' : mode === 'light' ? 'Light theme' : 'Dark theme',
           checked: appearance.mode === mode, onSelect: () => changeAppearance({mode})})),
         ...accents.map((accent, i) => ({id: accent, label: accent[0].toUpperCase() + accent.slice(1) + ' accent',
           separator: i === 0, checked: appearance.accent === accent, onSelect: () => changeAppearance({accent})})),
@@ -792,14 +840,23 @@ export default function App() {
     {projectMenuFeedback}
     {error && <div role="alert" className="error-banner">{error}
       <button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
+    <ReferenceProvider project={projectPath}>
+    <AssetShelf.Provider value={shelf.bottom?{mode:shelf.mode,setMode:shelf.setMode,
+      inspector:shelf.enabled&&shelf.mode!=='closed'?assetHost:null,entityId:snapshot?.selectedId??null}:null}>
     <NestedDockWorkspace tree={dock} setTree={setDock} renderPanel={renderPanel}
-      onFloat={connected ? floatOut : undefined} onAdopt={adopt}/>
+      onFloat={connected ? floatOut : undefined} onAdopt={adopt}
+      onMoved={(previous,next)=>setDockUndo({previous,next})}/>
+    </AssetShelf.Provider>
+    </ReferenceProvider>
     {FLOAT ? <ProjectLoadingDialog state={loading} onClose={clearLoading}/> : <ProjectSplash state={loading} onClose={clearLoading} onHub={() => setHubOpen(true)}/>}
     {dockHover && <div className="dock-drop-hint" data-native-overlay role="status">Release to dock the window's tabs here</div>}
     {tourOpen && !FLOAT && <WelcomeTour onClose={() => setTourOpen(false)}/>}
     {hubOpen && !FLOAT && <StudioDialog className="hub-modal" label="Project hub" onDismiss={() => setHubOpen(false)}>
       <ProjectHub onOpened={(next, openAgent, warning) => { setHubOpen(false); setInspectorPin(null); setSnapshot(next); if (openAgent) showPanel('agent'); if (warning) setError(warning); }} openOther={() => { setHubOpen(false); void openProject(); }}/></StudioDialog>}
-    <StudioStatusBar snapshot={snapshot} connected={connected} game={game} action={sceneAction || sceneLoadingText(loading)}
+    <StudioStatusBar undoMove={dockUndo?.next===dock?()=>{
+      setDock(current=>current===dockUndo.next?dockUndo.previous:current);
+      setDockUndo(null);
+    }:undefined} onMaps={showMaps} mapsLabel={tr(locale,'Maps')} snapshot={snapshot} connected={connected} game={game} action={sceneAction || sceneLoadingText(loading)}
       onOpenConsole={() => { showPanel('console');
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('studio:console-filter', { detail: 'error' })), 0); }}
       onOpenBuild={() => showPanel('build')}/>

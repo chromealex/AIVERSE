@@ -139,7 +139,7 @@
   function upcoming(d) {
     var latest = d.latest, ups = d.upcoming || [];
     var names = {}, pages = {};
-    d.systems.forEach(function (s) { names[s.id] = loc(s, 'name'); if (s.flagship) pages[s.id] = 1; });
+    d.systems.forEach(function (s) { names[s.id] = loc(s, 'name'); if (s.flagship || s.core) pages[s.id] = 1; });
     function tag(sid) {
       var label = esc(names[sid] || sid);
       return pages[sid] ? '<a class="rm-sys" href="system-' + esc(sid) + '.html">' + label + '</a>' : '<span class="rm-sys">' + label + '</span>';
@@ -220,8 +220,24 @@
   }
   function swap(el, html) { if (el && html != null) { el.innerHTML = html; el.setAttribute('data-live', '1'); } }
 
-  window.AIV_LIVE_ENTRIES = function (baked) {
-    return load('entries.json').then(function (d) { return d && localEntries(d.entries, baked); });
+  // The devlog index of main ({entries, chunks}) when it changed since the publish, else null.
+  window.AIV_LIVE_INDEX = function () {
+    return load('site.json').then(function (d) {
+      if (!d) return null;
+      var systems = d.systems.map(function (s) {
+        return { id: s.id, name: loc(s, 'name'), relatedEntries: s.relatedEntries || [] };
+      });
+      return { systems: systems, chunks: d.chunks || {}, entries: d.entries.map(function (e) {
+        return { id: e.id, date: e.date, system: e.system, status: e.status, title: loc(e, 'title') };
+      }) };
+    });
+  };
+  // Full entries of one day from main, localized; baked = the published entries of that day.
+  window.AIV_LIVE_CHUNK = function (day, baked) {
+    return fetch(C.base + 'entries/' + day + '.json', { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(function (d) { return localEntries(d.entries, baked); });
   };
 
   var rmSec = document.getElementById('roadmap');
