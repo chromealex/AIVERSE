@@ -128,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/topdown-module-actions-2026-12-14.json"
+  ]
 }

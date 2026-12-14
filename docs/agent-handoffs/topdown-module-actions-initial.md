@@ -14,3 +14,13 @@ swat / interact / journal.
 Mac quick gate: NOT RUN.
 Risks: none for games without the block.
 Next: HUD override in the consumer project (engine HUD is project-overridable already).
+
+## Test evidence (6750cb9d)
+- Linux release host build, `$BUILD_ROOT/aiverse_tests direct_control_module_actions`: 3 checks, 0 failed
+  (docs/evidence/topdown-module-actions-2026-12-14.json). Built on the parent d7c23a09 plus this diff; the
+  fast-forward to 071639ae (terrain-season-cover) touches none of these files.
+- `aiverse_tests direct_control`: all pass except `direct_control_arena_template_bots_finish`, which needs the fetched
+  templates package (absent on this host; unrelated to this change).
+- Web (Emscripten 6.0.13) with AIVERSE-Demo-Bear: headless Chrome pressed E, F, J; taiga_core received swat,
+  interact, journal. Smoke test passed.
+- Mac quick gate: NOT RUN.
