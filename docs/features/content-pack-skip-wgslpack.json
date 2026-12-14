@@ -6,7 +6,8 @@
     "tools/aiversebuild/main.cpp",
     "tests/build/content_pack_wgslpack_test.py",
     "CMakeLists.txt",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/webgpu.md"
   ],
   "traits": {
     "editable": false,
@@ -107,8 +108,9 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "The code comments at the change state the rule; docs/webgpu.md already says the pack is a file next to index.html, not inside index.data.",
+      "note": "docs/webgpu.md (W7, project setting) states that aiversebuild leaves the pack out of content.rpak and the --no-pack content folder.",
       "evidence": [
+        "docs/webgpu.md",
         "docs/agent-handoffs/content-pack-skip-wgslpack-initial.md"
       ]
     },
