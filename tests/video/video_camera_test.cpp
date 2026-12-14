@@ -103,7 +103,8 @@ std::string writeClip(const std::filesystem::path& path, int frames, int fps) {
 
 void testFileCamera() {
     const auto dir = std::filesystem::temp_directory_path() / ("reel_camera_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::filesystem::create_directories(dir);
+    std::error_code mk;
+    std::filesystem::create_directories(dir, mk);
     const auto clip = dir / "cam.mov";
     const std::string err = writeClip(clip, 6, 20);   // 0.3 s at 20 fps
     CHECK(err.empty());
@@ -130,7 +131,9 @@ void testFileCamera() {
     CHECK(once.latest(f) && f.ptsUs == 250000);   // last picture, no loop
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     CHECK(!once.latest(f));
-    std::filesystem::remove_all(dir);
+    once.close();   // Windows cannot delete a file that is still open
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 
 void testRouting() {

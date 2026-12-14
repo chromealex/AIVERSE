@@ -74,9 +74,14 @@ public:
         cs_.range = YuvRange::Full;   // Camera2 YUV_420_888 is JFIF (full-range BT.601) on most devices
         cs_.matrix = YuvMatrix::Bt601;
         if (AImageReader_new(w_, h_, AIMAGE_FORMAT_YUV_420_888, 3, &reader_) != AMEDIA_OK) return fail("AImageReader_new failed");
-        listener_ = {this, &AndroidCamera::onImage};
+        listener_ = {};
+        listener_.context = this;
+        listener_.onImageAvailable = &AndroidCamera::onImage;
         AImageReader_setImageListener(reader_, &listener_);
-        deviceCb_ = {this, &AndroidCamera::onDisconnected, &AndroidCamera::onError};
+        deviceCb_ = {};   // newer NDKs add fields: set by name
+        deviceCb_.context = this;
+        deviceCb_.onDisconnected = &AndroidCamera::onDisconnected;
+        deviceCb_.onError = &AndroidCamera::onError;
         const camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCb_, &device_);
         if (st == ACAMERA_ERROR_PERMISSION_DENIED) return fail("camera permission not granted (engine/platform/CameraPermission.h)");
         if (st != ACAMERA_OK) return fail("ACameraManager_openCamera failed (" + std::to_string(int(st)) + ")");
@@ -92,7 +97,11 @@ public:
             const int32_t range[2] = {std::min(cfg.fps, 15), cfg.fps};
             ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, range);
         }
-        sessionCb_ = {this, &AndroidCamera::onSession, &AndroidCamera::onSession, &AndroidCamera::onSession};
+        sessionCb_ = {};
+        sessionCb_.context = this;
+        sessionCb_.onClosed = &AndroidCamera::onSession;
+        sessionCb_.onReady = &AndroidCamera::onSession;
+        sessionCb_.onActive = &AndroidCamera::onSession;
         if (ACameraDevice_createCaptureSession(device_, outputs_, &sessionCb_, &session_) != ACAMERA_OK) return fail("createCaptureSession failed");
         if (ACameraCaptureSession_setRepeatingRequest(session_, nullptr, 1, &request_, nullptr) != ACAMERA_OK) return fail("setRepeatingRequest failed");
         return true;
