@@ -3,8 +3,10 @@
 // model; the kernels it schedules are in NeuralOps.h with their GPU twins in GpuNeural.h.
 #include "NeuralSession.h"
 #include "GpuNeural.h"
+#include "engine/compute/ComputeProfile.h"
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <map>
@@ -1616,8 +1618,16 @@ bool NeuralSession::create(const NeuralModel& model, const SessionOptions& optio
     valid_ = false;
     gpu_.reset();
     device_ = nullptr;
+    groups_.clear();
+    profiler_ = options.profiler;
     if (!planModel(model, options, plan_, error)) return false;
     arena_.assign(plan_.arenaSize, 0.f);
+    for (uint32_t i = 0; i < plan_.steps.size(); ++i) {
+        const char* id = kernelTwinId(Kernel(plan_.steps[i].kernel));
+        const int twin = *id ? compute::computeTwinIndex(id) : -1;
+        if (groups_.empty() || groups_.back().twin != twin) groups_.push_back({i, i + 1, twin});
+        else groups_.back().end = i + 1;
+    }
     if (options.backend != Backend::Cpu) {
         if (options.device && GpuNeuralKernels::supported(*options.device)) {
             auto runner = std::make_unique<GpuNeuralRunner>();
@@ -1639,20 +1649,59 @@ bool NeuralSession::create(const NeuralModel& model, const SessionOptions& optio
 bool NeuralSession::runCpu() {
     if (!valid_) return false;
     const StepMemory<float> mem{plan_.weights.data(), arena_.data()};
-    for (const StepParams& p : plan_.steps) runStep(p, mem);
+    if (!profiler_ || !profiler_->active()) {
+        for (const StepParams& p : plan_.steps) runStep(p, mem);
+        return true;
+    }
+    for (const StepGroup& g : groups_) {
+        if (g.twin < 0) {
+            for (uint32_t i = g.first; i < g.end; ++i) runStep(plan_.steps[i], mem);
+            continue;
+        }
+        compute::ComputeScope scope(profiler_, g.twin, compute::ComputePath::Cpu);
+        for (uint32_t i = g.first; i < g.end; ++i) runStep(plan_.steps[i], mem);
+    }
     return true;
 }
+
+namespace {
+uint64_t ioBytes(const std::vector<PlanIo>& ios) {
+    uint64_t bytes = 0;
+    for (const PlanIo& io : ios)
+        if (!(io.slot & kSlotConst)) bytes += uint64_t(io.count()) * sizeof(float);
+    return bytes;
+}
+}  // namespace
 
 bool NeuralSession::encodeGpu() {
     if (!valid_ || !gpu_ || !device_) return false;
     for (const PlanIo& io : plan_.inputs) gpu_->writeInput(*device_, io.slot, arena_.data() + io.slot, io.count());
-    if (!gpu_->encode(*device_, plan_)) { lastError_ = "SYNAPSE: GPU encode failed: " + device_->lastError(); return false; }
+    bool ok = true;
+    if (!profiler_ || !profiler_->active()) {
+        ok = gpu_->encode(*device_, plan_);
+    } else {
+        // One host + GPU timestamp scope per kernel family run; the input upload is counted on the first one.
+        bool first = true;
+        for (const StepGroup& g : groups_) {
+            if (g.twin < 0) { ok = gpu_->encode(*device_, plan_, g.first, g.end); }
+            else {
+                compute::GpuComputeScope<gfx::Device> scope(profiler_, g.twin, *device_);
+                if (first) scope.transfer(ioBytes(plan_.inputs), 0);
+                first = false;
+                ok = gpu_->encode(*device_, plan_, g.first, g.end);
+            }
+            if (!ok) break;
+        }
+    }
+    if (!ok) { lastError_ = "SYNAPSE: GPU encode failed: " + device_->lastError(); return false; }
     return true;
 }
 
 bool NeuralSession::fetchGpu() {
     if (!valid_ || !gpu_ || !device_) return false;
     if (!gpu_->readOutputs(*device_, readback_)) { lastError_ = "SYNAPSE: GPU read-back failed: " + device_->lastError(); return false; }
+    if (profiler_ && profiler_->active() && !groups_.empty() && groups_.back().twin >= 0)
+        profiler_->addTransfer(groups_.back().twin, 0, uint64_t(readback_.size()) * sizeof(float));
     for (const PlanIo& io : plan_.outputs)
         if (!(io.slot & kSlotConst)) std::copy_n(readback_.data() + io.slot, io.count(), arena_.data() + io.slot);
     return true;
@@ -1664,8 +1713,15 @@ bool NeuralSession::run() {
     device_->beginFrame(8, 8);
     const bool encoded = encodeGpu();
     device_->endFrame();
+    // A synchronous run blocks the caller while it waits and reads back: count that on the last family's row.
+    const bool timed = profiler_ && profiler_->active() && !groups_.empty() && groups_.back().twin >= 0;
+    const auto start = std::chrono::steady_clock::now();
     if (!device_->waitForSubmittedGpuWork() || !device_->gpuHealthy()) { lastError_ = "SYNAPSE: GPU work failed: " + device_->lastError(); return false; }
-    return encoded && fetchGpu();
+    const bool fetched = encoded && fetchGpu();
+    if (timed)
+        profiler_->addHostTime(groups_.back().twin, compute::ComputePath::Gpu,
+                               uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()));
+    return fetched;
 }
 
 std::span<float> NeuralSession::input(std::string_view name) {

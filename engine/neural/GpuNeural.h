@@ -622,10 +622,12 @@ public:
         d.updateBuffer(arena_, data, size_t(count) * sizeof(float), size_t(slot) * sizeof(float));
     }
     // Encodes every step inside the caller's open frame. False = do not use the results.
-    bool encode(gfx::Device& d, const NeuralPlan& plan) {
-        if (device_ != &d) return false;
-        for (const StepParams& s : plan.steps)
-            if (!kernels_.encode(d, s, weights_, arena_)) return false;
+    bool encode(gfx::Device& d, const NeuralPlan& plan) { return encode(d, plan, 0, uint32_t(plan.steps.size())); }
+    // Steps [first, end) only (the session encodes one kernel family at a time while profiling).
+    bool encode(gfx::Device& d, const NeuralPlan& plan, uint32_t first, uint32_t end) {
+        if (device_ != &d || end > plan.steps.size()) return false;
+        for (uint32_t i = first; i < end; ++i)
+            if (!kernels_.encode(d, plan.steps[i], weights_, arena_)) return false;
         return true;
     }
     // After GPU completion: the arena prefix that holds every output.

@@ -25,6 +25,7 @@
 #include <vector>
 
 namespace aiverse::gfx { class Device; }
+namespace aiverse::compute { class ComputeProfiler; }
 
 namespace aiverse::neural {
 
@@ -46,6 +47,10 @@ struct SessionOptions {
     // GPU device for Backend::Gpu / Auto (a compute device, e.g. compute::ComputeRuntime::device()). The session opens
     // its own frame on it in run(); use encodeGpu() to record into a frame the caller already opened.
     gfx::Device* device = nullptr;
+    // Compute Profiler of the host (null = off): every run of consecutive steps of one kernel family is counted as one
+    // call of its catalog row (neural.gemm, neural.conv, ...) on the path that ran it, with input upload / output
+    // read-back bytes. GPU runs add timestamp scopes while the profiler captures. Can be changed with setProfiler().
+    compute::ComputeProfiler* profiler = nullptr;
 };
 
 struct PlanIo {
@@ -98,6 +103,15 @@ public:
 
     const NeuralPlan& plan() const { return plan_; }
     std::span<float> arena() { return arena_; }
+    void setProfiler(compute::ComputeProfiler* profiler) { profiler_ = profiler; }
+    compute::ComputeProfiler* profiler() const { return profiler_; }
+
+    // Consecutive steps of one kernel family: [first, end) and its Compute Profiler catalog row.
+    struct StepGroup {
+        uint32_t first = 0, end = 0;
+        int twin = -1;
+    };
+    const std::vector<StepGroup>& stepGroups() const { return groups_; }
 
 private:
     NeuralPlan plan_;
@@ -107,6 +121,8 @@ private:
     std::unique_ptr<GpuNeuralRunner> gpu_;
     std::vector<float> readback_;
     std::string lastError_;
+    compute::ComputeProfiler* profiler_ = nullptr;
+    std::vector<StepGroup> groups_;
 };
 
 }  // namespace aiverse::neural

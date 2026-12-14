@@ -131,7 +131,13 @@ N6 done on the branch: MCP `neural_model_list`, `neural_model_info`, `neural_run
 `neural_dataset_info` (`apps/editor/core/NeuralModelOps.cpp`, read-only, project-relative paths; test
 `tests/neural_mcp.py`), Studio window "Neural Models" (`apps/studio-web/src/panels/NeuralModelsPanel.tsx`, Runtime
 group, on demand), skill `skills/ai/aiverse-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
-shell, neural ops from a real aiversemcp). Profiler integration (Compute Profiler rows per model) is not done.
+shell, neural ops from a real aiversemcp).
+Compute Profiler (N7b): `SessionOptions::profiler` (or `NeuralSession::setProfiler`, `NeuralPolicyConfig::profiler`)
+counts every run of consecutive steps of one kernel family as one call of its catalog row (`neural.gemm`, `neural.conv`,
+`neural.pointwise`, `neural.reduce`, `neural.layout`, `neural.recurrent`, `neural.int_gemm`, `neural.quantize`) on the
+path that ran it: CPU time, GPU host time plus a GPU timestamp scope per family run, input upload and output read-back
+bytes. An idle profiler costs one pointer test per run; results are bit-identical with and without it (tests:
+`neural_tests` CPU, `compute_gpu_*` "neural profiler"). MCP `neural_benchmark` adds `profile`: time and share per row.
 N7: Metal done (above). Web (N7a): the CPU path builds for WebAssembly and the four SYNAPSE tests pass under node
 (`emcmake cmake -DAIVERSE_BUILD_TESTS=ON`, then `ctest -R '^neural_'`; the test links add `-sNODERAWFS=1`): same
 accuracy as native, the quantized policy match ends with the same checksum on wasm32 and x86-64 (0x427dbcd702e3685a).

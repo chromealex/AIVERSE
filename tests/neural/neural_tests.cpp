@@ -2,6 +2,7 @@
 // recorded in tests/neural/fixtures (tools/neural/make_fixtures.py), plus reader / planner unit checks.
 #include "engine/neural/NeuralSession.h"
 #include "engine/neural/OnnxReader.h"
+#include "engine/compute/ComputeProfile.h"
 
 #include <cmath>
 #include <cstdio>
@@ -187,6 +188,45 @@ void arenaReuseTest() {
     check(std::fabs(s.input("x")[0] - 0.5f) < 1e-9f, "input not overwritten");
 }
 
+// Compute Profiler rows on the CPU path: one call per run of consecutive steps of one kernel family, same results.
+void profilerTest(const std::string& dir) {
+    NeuralModel m;
+    std::string error;
+    check(loadOnnx(readFile(dir + "/attention_block.onnx"), m, error), "attention_block: " + error);
+    aiverse::compute::ComputeProfiler profiler;
+    SessionOptions o;
+    NeuralSession plain, profiled;
+    check(plain.create(m, o, error), "plan: " + error);
+    o.profiler = &profiler;
+    check(profiled.create(m, o, error), "plan: " + error);
+    for (const PlanIo& io : plain.plan().inputs) {
+        auto a = plain.input(io.name), b = profiled.input(io.name);
+        for (size_t i = 0; i < a.size(); ++i) a[i] = b[i] = float(int(i % 13) - 6) / 6.f;
+    }
+    profiled.run();   // idle profiler: nothing is counted
+    check(profiler.start(2), "profiler start");
+    for (uint64_t f = 1; f <= 2; ++f) {
+        plain.run();
+        profiled.run();
+        profiler.endFrame(f);
+    }
+    for (const PlanIo& io : plain.plan().outputs)
+        check(std::memcmp(plain.output(io.name).data(), profiled.output(io.name).data(), plain.output(io.name).size() * 4) == 0,
+              "profiled run changed " + io.name);
+    std::map<int, uint32_t> expected;
+    for (const auto& g : profiled.stepGroups())
+        if (g.twin >= 0) ++expected[g.twin];
+    check(expected.size() >= 2, "attention_block uses several kernel families");
+    check(profiler.frames().size() == 2, "two captured frames");
+    for (const auto& fr : profiler.frames())
+        for (const auto& [twin, calls] : expected)
+            check(fr.twins[size_t(twin)].cpuCalls == calls && fr.twins[size_t(twin)].gpuCalls == 0,
+                  std::string("profiler row ") + std::string(aiverse::compute::computeTwins()[size_t(twin)].id) + " calls " +
+                      std::to_string(fr.twins[size_t(twin)].cpuCalls) + ", expected " + std::to_string(calls));
+    std::cout << "  profiler           " << profiled.stepGroups().size() << " family runs, " << expected.size()
+              << " catalog rows counted on the CPU path\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -196,6 +236,7 @@ int main(int argc, char** argv) {
     for (const char* f : {"mlp_policy", "cnn_pose", "conv1d_vocoder", "attention_block", "image_ops", "reduce_pointwise", "recurrent", "legacy_fp16"})
         runFixture(dir, f);
     runFixture(dir, "cnn_pose", false);
+    profilerTest(dir);
     // quantized model: one 8-bit step against onnxruntime (float requantization); the argmax may flip where two
     // logits are one step apart, at most one sample of the batch.
     gAtol = {{"yq", 1.0}, {"c", 1.0}, {"logits", 0.2 + 1e-6}, {"sig", 0.03}, {"act", 4.0}};
