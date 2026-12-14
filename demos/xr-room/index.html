@@ -43,13 +43,13 @@ function poll(){
   const vr=Module._xr_room_supported(0), ar=Module._xr_room_supported(1);
   byId("vr").disabled=!vr; byId("ar").disabled=!ar;
   statusLine.textContent=(vr||ar)?t("Headset ready","Шлем готов"):t("No headset: replay","Без шлема: повтор");
-  statusLine.dataset.frame=Module._xr_room_frame(); statusLine.dataset.held=Module._xr_room_held(); statusLine.dataset.clicks=Module._xr_room_clicks();
+  statusLine.dataset.frame=Module._xr_room_frame(); statusLine.dataset.held=Module._xr_room_held(); statusLine.dataset.clicks=Module._xr_room_clicks(); statusLine.dataset.pings=Module._xr_room_pings();
   setTimeout(poll,250);
 }
 byId("vr").onclick=()=>Module._xr_room_enter(0);
 byId("ar").onclick=()=>Module._xr_room_enter(1);
-var Module={locateFile:function(p){return p+"?v=ee02570a14bf"},canvas:canvas,onRuntimeInitialized:()=>poll(),onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+var Module={locateFile:function(p){return p+"?v=b96609d20c8a"},canvas:canvas,onRuntimeInitialized:()=>poll(),onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
 window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
 </script>
-<script src="index.js?v=ee02570a14bf"></script>
+<script src="index.js?v=b96609d20c8a"></script>
 </html>
