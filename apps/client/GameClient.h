@@ -561,6 +561,8 @@ private:
     void commerceTop(std::vector<UiItem>& top);
     bool comMenu_ = false;
     float tdClock_ = 0;                                  // seconds of top-down frames (aim-assist taps, lock marker)
+    bool tdCameraBoomed_ = false;                         // kHookCamera shortened cam_.distance last frame ...
+    float tdCameraDistance_ = 0;                         // ... from this (restored before the follow update)
     std::vector<game::DirectControl::AimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)

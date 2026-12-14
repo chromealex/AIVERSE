@@ -2598,6 +2598,10 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             const float fl = std::sqrt(f.x * f.x + f.z * f.z);
             if (fl > 1e-4f) so.facing = {f.x / fl, 0, f.z / fl};
             so.moving = b.moving && fl > 1e-4f;
+            if (b.posed) {   // like AuthoredPose
+                so.posed = true; so.poseHasY = b.hasY; so.poseY = so.pos.y;
+                so.poseRotX = b.rotX; so.poseRotZ = b.rotZ; so.poseScale = {b.scale[0], b.scale[1], b.scale[2]};
+            }
             if (viewer != 0) {
                 int x = int(b.pos.x.floorInt()), y = int(b.pos.z.floorInt());
                 so.visible = gs.grid.inside(x, y) && gs.vision[viewer][size_t(gs.grid.index(x, y))] == 2;

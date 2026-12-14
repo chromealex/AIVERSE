@@ -370,7 +370,22 @@ void GameClient::directControlCamera(double dt) {
     // the stick is pedals + steering there, not a direction: only the velocity look-ahead applies
     directControl_.setStickLookAhead(!car.valid());
     directControl_.setHeading(haveHeading, hx, hz);   // camera heading "behind"
+    if (tdCameraBoomed_) { cam_.distance = tdCameraDistance_; tdCameraBoomed_ = false; }   // the player's own zoom
     directControl_.updateCamera(cam_, pos, have, float(dt), float(g.w), float(g.h));
+    // native modules may pull the eye in front of their obstacles (kHookCamera)
+    if (mod().native().has(game::kHookCamera)) {
+        game::NativeModule::CameraView v;
+        const float cp = std::cos(cam_.pitch);
+        const float3 eye{cam_.target.x + cam_.distance * cp * std::sin(cam_.yaw), cam_.target.y + cam_.distance * std::sin(cam_.pitch),
+                         cam_.target.z + cam_.distance * cp * std::cos(cam_.yaw)};
+        v.target[0] = cam_.target.x; v.target[1] = cam_.target.y; v.target[2] = cam_.target.z;
+        v.eye[0] = eye.x; v.eye[1] = eye.y; v.eye[2] = eye.z; v.distance = cam_.distance;
+        mod().native().camera(mod(), *sim_, v);
+        if (std::isfinite(v.distance) && v.distance > 0 && float(v.distance) < cam_.distance) {
+            tdCameraDistance_ = cam_.distance; tdCameraBoomed_ = true;
+            cam_.distance = float(v.distance);
+        }
+    }
 }
 
 void GameClient::directControlDraw() {
