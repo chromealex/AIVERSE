@@ -28,7 +28,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(AIVERSE VERSION 4.0.0 LANGUAGES C CXX)
+project(AIVERSE VERSION 4.1.0 LANGUAGES C CXX)
 include(platform/cmake/PortablePaths.cmake)
 include(platform/cmake/WebToolchain.cmake)
 include(platform/cmake/WebExceptions.cmake)
@@ -277,9 +277,15 @@ option(AIVERSE_BUILD_EDITOR "Build the legacy ImGui map editor for migration che
 # Motion Director guided animation (sequencer, target points, root paths, motion providers). Ships in 4.1.0; OFF keeps
 # the editor operations and the Studio panel out of the build, so 4.0.0 behaviour is unchanged.
 option(AIVERSE_MOTION_DIRECTOR "Motion Director guided-animation editor surfaces (on by default since 4.1.0; OFF builds drop motion_* ops and the Studio panel)" ON)
-# MIMIC mocap from ordinary video (mocap_* editor operations, Studio panel). Ships in 4.2.0; OFF keeps the editor
-# surfaces out of the build, the engine/animation/capture headers and their tests are always built.
-option(AIVERSE_VIDEO_MOCAP "Enable the MIMIC video mocap editor surfaces (4.2.0 preview)" OFF)
+# MIMIC mocap from ordinary video (mocap_* editor operations, Studio panel). Ships in 4.2.0: the default turns ON by
+# itself once the integrator bumps project(AIVERSE VERSION) to 4.2.0, so 4.1.x builds stay unchanged. OFF keeps the
+# editor surfaces out of the build; the engine/animation/capture headers and their tests are always built.
+if(PROJECT_VERSION VERSION_GREATER_EQUAL 4.2.0)
+    set(AIVERSE_VIDEO_MOCAP_DEFAULT ON)
+else()
+    set(AIVERSE_VIDEO_MOCAP_DEFAULT OFF)
+endif()
+option(AIVERSE_VIDEO_MOCAP "MIMIC video mocap editor surfaces (on by default from 4.2.0; OFF builds drop mocap_* ops and the Studio panel)" ${AIVERSE_VIDEO_MOCAP_DEFAULT})
 if(APPLE AND AIVERSE_BUILD_STUDIO_HTML5)
     enable_language(OBJCXX)
 endif()
@@ -585,6 +591,7 @@ add_library(aiverse_game STATIC
     engine/game/Combat.cpp
     engine/game/World.cpp
     engine/game/Vision.cpp
+    engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
     engine/game/Dungeon.cpp
     engine/game/Settlers.cpp
@@ -3663,6 +3670,7 @@ if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/RaidOps.cpp)   # extraction raids (agent-extraction)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/RouteOps.cpp)   # Bunker Wars routes / screen
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/RoadOps.cpp)    # spline roads (docs/roads.md)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/FogOps.cpp)     # fog presets / memory (docs/fog-of-war.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/WaterOps.cpp)   # water from splines (docs/water.md)
 endif()
 
