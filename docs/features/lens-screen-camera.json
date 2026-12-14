@@ -141,5 +141,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/lens-screen-camera-2026-12-14.json"
+  ]
 }
