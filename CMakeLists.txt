@@ -9855,6 +9855,13 @@ if(AIVERSE_BUILD_TOOLS AND AIVERSE_DESKTOP AND TARGET aiverse_modeling AND TARGE
         add_test(NAME destruction_demo COMMAND aiverse_shatter_gate_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-demo 60 0 0)
         set_tests_properties(destruction_demo PROPERTIES LABELS "DESTRUCTION")
     endif()
+    # First-person shooting at a generated eight-storey building with a car below (examples/destruction/building_demo.cpp).
+    add_executable(aiverse_shatter_building_demo examples/destruction/building_demo.cpp)
+    target_link_libraries(aiverse_shatter_building_demo PRIVATE aiverse_engine aiverse_headless_model_frame aiverse_modeling aiverse_zstd_dec)
+    if(AIVERSE_BUILD_TESTS)
+        add_test(NAME destruction_building_demo COMMAND aiverse_shatter_building_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-building 330 0 0)
+        set_tests_properties(destruction_building_demo PROPERTIES LABELS "DESTRUCTION")
+    endif()
 endif()
 
 # Agent and test runs must not take keyboard focus from the person at the computer: every registered test starts its

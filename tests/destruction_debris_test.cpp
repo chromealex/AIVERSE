@@ -272,10 +272,66 @@ static void contacts() {
     AIVERSE_TEST_CHECK(pair[1].pos[0] - pair[0].pos[0] >= 254 && pair[0].vel[0] == 0 && pair[1].vel[0] == 0);
 }
 
+// Collapse settings: brittle islands (one body per chunk), scatter at spawn, toppling onto the broadest face.
+static void collapse() {
+    auto sim = make();
+    auto& h = static_cast<DebrisHost&>(sim->module());
+    auto& w = sim->world();
+    auto& settings = w.get<ds::DebrisSettings>(ds::root(w));
+    settings.brittle = true;
+    settings.scatter = Real::fromInt(2);
+    settings.tumble = 1024;
+    settings.topple = 1024;
+    sim->step();
+    const auto* pm = w.tryGetConst<ds::DebrisPiece>(h.mid);
+    const auto* pt = w.tryGetConst<ds::DebrisPiece>(h.top);
+    AIVERSE_TEST_CHECK(pm && pt && pm->body != pt->body && ds::stats(w).debrisBodies == 3);
+    const auto* bm = w.tryGetConst<ds::DebrisBody>(pm->body);
+    const std::int32_t range = 2 * 65536 / 20;  // 2 m/s at 20 ticks per second
+    AIVERSE_TEST_CHECK(std::abs(bm->state.vel[0]) <= range && std::abs(bm->state.vel[2]) <= range && (bm->state.vel[0] | bm->state.vel[2]) != 0);
+    // A save keeps the settings; the restored copy continues bit for bit.
+    auto copy = make();
+    std::string why;
+    AIVERSE_TEST_CHECK(copy->deserialize(sim->serialize(), &why));
+    const auto& cs = copy->world().get<ds::DebrisSettings>(ds::root(copy->world()));
+    AIVERSE_TEST_CHECK(cs.brittle && cs.scatter == Real::fromInt(2) && cs.tumble == 1024 && cs.topple == 1024);
+    for (int t = 0; t < 200; ++t) {
+        sim->step();
+        copy->step();
+    }
+    AIVERSE_TEST_CHECK(sim->checksum() == copy->checksum() && ds::stats(w).restingBodies == 3);
+
+    // Toppling in the integrator: a 2 x 2 x 0.25 m plate standing on its edge falls over and rests lying flat.
+    ds::DebrisState plate;
+    plate.pos = {0, 300, 0, 0};
+    plate.half = {256, 256, 32, 0};  // thinnest along local z: standing upright
+    ds::DebrisSpin r;
+    auto p = params(65536 * 98 / 10 / 3600, 0, 32, 200, 1500, 100000, 1);
+    p.shape = {1024, 0, 0, 0};
+    AIVERSE_TEST_CHECK(ds::validDebrisParams(p));
+    std::vector<ds::DebrisState> one{plate};
+    std::vector<ds::DebrisSpin> spin{r};
+    int t = 0;
+    for (; t < 400 && !(one[0].pos[3] & ds::kDebrisResting); ++t) ds::debrisTickReference(one, spin, {}, p);
+    const auto m = ds::debrisMatrix(spin[0].rot);
+    AIVERSE_TEST_CHECK(t < 400 && std::abs(m[5]) >= 16220);  // local z (column 2) now vertical
+    AIVERSE_TEST_CHECK(one[0].pos[1] - ds::debrisExtent(spin[0].rot, one[0].half)[1] == 0);  // lying on the ground
+    // Without toppling the same plate rests on its edge.
+    p.shape = {};
+    std::vector<ds::DebrisState> two{plate};
+    std::vector<ds::DebrisSpin> spin2{r};
+    for (int k = 0; k < 400 && !(two[0].pos[3] & ds::kDebrisResting); ++k) ds::debrisTickReference(two, spin2, {}, p);
+    AIVERSE_TEST_CHECK(spin2[0].rot == (std::array<std::int32_t, 4>{0, 0, 0, 16384}) && two[0].pos[1] == 256);
+    // Out-of-range settings are refused.
+    p.shape = {ds::kMaxDebrisSpin + 1, 0, 0, 0};
+    AIVERSE_TEST_CHECK(!ds::validDebrisParams(p));
+}
+
 int main() {
     reference();
     contacts();
     ticks();
-    std::cout << "PASS SHATTER D4: debris integrator, islands, rest on ground, save mid-fall, lifetime, budget, external mode; rotation, contacts\n";
+    collapse();
+    std::cout << "PASS SHATTER D4: debris integrator, islands, rest on ground, save mid-fall, lifetime, budget, external mode; rotation, contacts; brittle, scatter, topple\n";
     return 0;
 }

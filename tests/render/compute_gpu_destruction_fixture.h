@@ -163,6 +163,7 @@ inline void runDestructionDebris(gfx::Device& d, destruction::GpuDestructionDebr
     DebrisParams p;
     p.motion = {int(65536 * 98 / 10 / 3600), int(next() % 2000) - 1000, int(next() % 256), int(next() % 257)};
     p.limits = {1500, int(30 + next() % 200), int(n), int(boxes)};
+    p.shape = {n > 1 ? int(256 + next() % 1500) : 0, 0, 0, 0};  // topple on every run but the single body
     destructionRequire(validDebrisParams(p), "valid debris params", d);
     for (std::size_t i = 0; i < n; ++i)
         destructionRequire(validDebrisState(bodies[i]) && validDebrisSpin(spins[i]), "valid debris state", d);
@@ -177,6 +178,16 @@ inline void runDestructionDebris(gfx::Device& d, destruction::GpuDestructionDebr
     }
     destructionRequire(n < 64 || touched > 0, "debris run covers contacts", d);
     for (std::uint32_t t = 0; t < ticks; ++t) debrisTickReference(expected, expectedSpins, statics, p);
+    if (p.shape[0] && n >= 64 && ticks >= 8) {  // coverage: toppling changed the outcome
+        auto b1 = bodies;
+        auto r1 = spins;
+        auto off = p;
+        off.shape = {};
+        for (std::uint32_t t = 0; t < ticks; ++t) debrisTickReference(b1, r1, statics, off);
+        bool differs = false;
+        for (std::size_t i = 0; i < n && !differs; ++i) differs = std::memcmp(&r1[i], &expectedSpins[i], sizeof(DebrisSpin)) != 0;
+        destructionRequire(differs, "debris run covers toppling", d);
+    }
     d.beginFrame(8, 8);
     const auto buf = destructionBuffer(d, bodies.size() * sizeof(DebrisState), bodies.data());
     const auto spinBuf = destructionBuffer(d, spins.size() * sizeof(DebrisSpin), spins.data());
@@ -291,6 +302,6 @@ inline void runDestruction(gfx::Device& d) {
     runDestructionSplit(d, split, 32, 32, {1, 256, 7}, 12345, false);
     runDestructionSplit(d, split, 16, 5, {256, 256, 256}, 7, true);
     split.shutdown(d);
-    std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths, debris tick with rotation and contacts, runtime split: bit-exact)\n";
+    std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths, debris tick with rotation, contacts and toppling, runtime split: bit-exact)\n";
 }
 }  // namespace aiverse::computegpu::test

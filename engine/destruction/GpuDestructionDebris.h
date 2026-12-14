@@ -28,6 +28,20 @@ int dRow(int a,int b,int c,ivec4 h){
     a=abs(a);b=abs(b);c=abs(c);
     return a*(h.x>>14)+((a*(h.x&16383))>>14)+b*(h.y>>14)+((b*(h.y&16383))>>14)+c*(h.z>>14)+((c*(h.z&16383))>>14);
 }
+ivec4 dTopple(ivec4 q,ivec4 h,ivec4 spin,int rate){
+    if(rate<=0)return ivec4(spin.xyz,1);
+    int a=0;
+    if(h.y<h[a])a=1;
+    if(h.z<h[a])a=2;
+    int xx=(q.x*q.x)>>14,yy=(q.y*q.y)>>14,zz=(q.z*q.z)>>14,xy=(q.x*q.y)>>14,xz=(q.x*q.z)>>14;
+    int yz=(q.y*q.z)>>14,xw=(q.x*q.w)>>14,yw=(q.y*q.w)>>14,zw=(q.z*q.w)>>14;
+    ivec3 r0=ivec3(16384-2*(yy+zz),2*(xy-zw),2*(xz+yw)),r1=ivec3(2*(xy+zw),16384-2*(xx+zz),2*(yz-xw));
+    ivec3 r2=ivec3(2*(xz-yw),2*(yz+xw),16384-2*(xx+yy));
+    int ux=r0[a],uy=r1[a],uz=r2[a];
+    if(abs(uy)>=16220)return ivec4(spin.xyz,1);
+    int s=uy>=0?1:-1;
+    return ivec4((-s*uz*rate)/16384,0,(s*ux*rate)/16384,0);
+}
 ivec4 dExtent(ivec4 q,ivec4 h){
     int xx=(q.x*q.x)>>14,yy=(q.y*q.y)>>14,zz=(q.z*q.z)>>14,xy=(q.x*q.y)>>14,xz=(q.x*q.z)>>14;
     int yz=(q.y*q.z)>>14,xw=(q.x*q.w)>>14,yw=(q.y*q.w)>>14,zw=(q.z*q.w)>>14;
@@ -63,7 +77,9 @@ inline constexpr char kIntegrate[] = R"S(
             vel.x=(vel.x*p.motion.w)/256;
             vel.z=(vel.z*p.motion.w)/256;
             spin.xyz=(spin.xyz*p.motion.w)/512;
-            if(abs(vel.x)+abs(vel.y)+abs(vel.z)<p.limits.x){vel.xyz=ivec3(0);sub.xyz=ivec3(0);spin.xyz=ivec3(0);flags|=1;}
+            ivec4 tp=dTopple(rot,half_,spin,p.shape.x);
+            spin=ivec4(tp.xyz,0);
+            if(tp.w!=0&&abs(vel.x)+abs(vel.y)+abs(vel.z)<p.limits.x){vel.xyz=ivec3(0);sub.xyz=ivec3(0);spin.xyz=ivec3(0);flags|=1;}
         }
         int lim=1073741824;
         if(pos.x<-lim+ext.x||pos.x>lim-ext.x||pos.y<-lim+ext.y||pos.y>lim-ext.y||
@@ -139,7 +155,13 @@ inline constexpr char kApply[] = R"S(
     if((c.w&1)==0||(pos.w&1)!=0)return;
     ivec4 vel=contacts[i*3u+1u],spin=contacts[i*3u+2u],sub=bodies[i*4u+1u];
     pos.xyz+=c.xyz;
-    if((c.w&2)!=0&&abs(vel.x)+abs(vel.y)+abs(vel.z)<p.limits.x){
+    bool lying=true;
+    if((c.w&2)!=0){
+        ivec4 tp=dTopple(spins[i*3u],bodies[i*4u+3u],spin,p.shape.x);
+        spin=ivec4(tp.xyz,0);
+        lying=tp.w!=0;
+    }
+    if((c.w&2)!=0&&lying&&abs(vel.x)+abs(vel.y)+abs(vel.z)<p.limits.x){
         vel=ivec4(0);sub=ivec4(0,0,0,sub.w);spin=ivec4(0);pos.w|=1;
     }
     bodies[i*4u]=pos;
@@ -157,7 +179,7 @@ inline std::string source(Phase phase, bool metal) {
 using namespace metal;
 #define ivec4 int4
 #define ivec3 int3
-struct Params { int4 motion; int4 limits; };
+struct Params { int4 motion; int4 limits; int4 shape; };
 )S");
         s += kFuncs;
         s += "kernel void cs_main(device int4* bodies [[buffer(0)]],device int4* spins [[buffer(1)]],";
@@ -167,7 +189,7 @@ struct Params { int4 motion; int4 limits; };
     } else {
         s = R"S(#version 450
 layout(local_size_x=64) in;
-struct Params { ivec4 motion; ivec4 limits; };
+struct Params { ivec4 motion; ivec4 limits; ivec4 shape; };
 layout(std140,binding=8) uniform DebrisUniforms { Params p; };
 layout(std430,binding=0) buffer B{ivec4 bodies[];};
 layout(std430,binding=1) buffer R{ivec4 spins[];};

@@ -174,6 +174,10 @@ struct DebrisSettings {
     std::uint32_t tickRate = 60;
     bool external = false;                   // float mode only: a physics bridge moves the bodies
     std::uint32_t dropped = 0;               // islands not spawned because the budget was full
+    bool brittle = false;                    // every detached chunk falls as its own body (masonry, concrete panels)
+    Real scatter{};                          // m/s: random horizontal speed at spawn, seeded by the body key (0 = none)
+    std::int32_t tumble = 256;               // Q8 scale of the seeded spawn spin (256 = 1x, up to 8x)
+    std::int32_t topple = 0;                 // Q14 rad per tick: supported bodies turn to lie on their broadest face (0 = off)
 };
 struct DebrisBody {
     Entity owner = kNullEntity;              // the destructible
@@ -192,9 +196,11 @@ struct DebrisPiece {
 };
 
 inline void io(Archive& a, DebrisSettings& v) {
-    a(v.gravity, v.groundY, v.bounce, v.friction, v.restSpeed, v.lifetime, v.maxBodies, v.tickRate, v.external, v.dropped);
+    a(v.gravity, v.groundY, v.bounce, v.friction, v.restSpeed, v.lifetime, v.maxBodies, v.tickRate, v.external, v.dropped, v.brittle, v.scatter, v.tumble, v.topple);
     if (!a.writing() && (v.bounce < 0 || v.bounce > 255 || v.friction < 0 || v.friction > 256 || v.maxBodies == 0 ||
-                         v.maxBodies > kMaxDebrisBodies || v.tickRate < 10 || v.tickRate > 240))
+                         v.maxBodies > kMaxDebrisBodies || v.tickRate < 10 || v.tickRate > 240 || v.scatter < Real{} ||
+                         v.scatter > Real::fromInt(64) || v.tumble < 0 || v.tumble > 2048 || v.topple < 0 ||
+                         v.topple > kMaxDebrisSpin))
         a.fail();
 }
 inline void io(Archive& a, DebrisBody& v) {
@@ -735,7 +741,7 @@ inline void publishStage(World& world, std::uint32_t tick) {
 
 // ---- debris (D4) ----
 // Chunks that lose support in one tick form islands (connected through their still intact bonds); each island of a
-// Gameplay destructible becomes one DebrisBody entity. Cosmetic destructibles get no bodies: presentation spawns
+// Gameplay destructible becomes one DebrisBody entity (DebrisSettings::brittle: one body per chunk). Cosmetic destructibles get no bodies: presentation spawns
 // its own shards from the Detached events. In the deterministic numeric mode the body moves with the integer
 // integrator of Debris.h (GPU twin GpuDestructionDebris.h); in the float mode a physics bridge may own the motion
 // (DebrisSettings::external, see engine/physics/DestructionDebris.h). Chunk boxes stay as authored; the current
@@ -767,6 +773,7 @@ inline bool debrisParams(const DebrisSettings& s, std::uint32_t count, DebrisPar
     p.motion = {static_cast<std::int32_t>(g), ground, s.bounce, s.friction};
     p.limits = {static_cast<std::int32_t>(rest), s.lifetime ? static_cast<std::int32_t>(std::min<std::uint32_t>(s.lifetime, 1u << 30)) : (1 << 30),
                 static_cast<std::int32_t>(count), 0};
+    p.shape = {s.topple, 0, 0, 0};
     if (!validDebrisParams(p)) return false;
     out = p;
     return true;
@@ -822,9 +829,9 @@ inline world::Bounds chunkBox(const World& world, Entity chunk) {
     return {centre - e, centre + e};
 }
 // Spin of a new body: seeded by its event key, slower for larger bodies (Q14 rad per tick).
-inline std::array<std::int32_t, 4> debrisSpawnSpin(std::uint64_t key, const std::array<std::int32_t, 4>& half) {
+inline std::array<std::int32_t, 4> debrisSpawnSpin(std::uint64_t key, const std::array<std::int32_t, 4>& half, std::int32_t tumble = 256) {
     const std::int32_t size = std::max({half[0], half[1], half[2], 256});
-    const std::int32_t range = std::max(1, 900 * 256 / size);
+    const std::int32_t range = std::clamp<std::int32_t>(900 * 256 / size * std::clamp(tumble, 0, 2048) / 256, 1, kMaxDebrisSpin);
     std::array<std::int32_t, 4> w{};
     for (int a = 0; a < 3; ++a) {
         Hasher h;
@@ -833,6 +840,21 @@ inline std::array<std::int32_t, 4> debrisSpawnSpin(std::uint64_t key, const std:
         w[std::size_t(a)] = std::int32_t(h.value() % std::uint64_t(2 * range + 1)) - range;
     }
     return w;
+}
+
+// Horizontal spawn velocity (1/65536 m per tick) within +-scatter m/s per axis, from the body key.
+inline std::array<std::int32_t, 4> debrisSpawnScatter(std::uint64_t key, const DebrisSettings& s) {
+    std::array<std::int32_t, 4> v{};
+    if (s.scatter <= Real{} || s.scatter > Real::fromInt(64) || s.tickRate < 10) return v;
+    const std::int64_t range = (s.scatter * Real::fromInt(65536) / Real::fromInt(std::int64_t(s.tickRate))).floorInt();
+    if (range < 1) return v;
+    for (int a : {0, 2}) {
+        Hasher h;
+        h.u64(key);
+        h.u32(0x53434154u + std::uint32_t(a));  // "SCAT"
+        v[std::size_t(a)] = static_cast<std::int32_t>(std::int64_t(h.value() % std::uint64_t(2 * range + 1)) - range);
+    }
+    return v;
 }
 
 // System stage 4, after publish: spawn bodies for this tick's islands, then advance the integrator.
@@ -864,7 +886,7 @@ inline void debrisStage(World& world, std::uint32_t tick) {
             return x;
         };
         read.eachExistingConst<fracture::Bond>([&](Entity e, const fracture::Bond& b) {
-            if (!read.alive(e) || !fracture::validBond(b)) return;
+            if (settings.brittle || !read.alive(e) || !fracture::validBond(b)) return;
             const auto x = index.find(b.first.packed()), y = index.find(b.second.packed());
             if (x == index.end() || y == index.end()) return;
             const std::size_t a = find(x->second), z = find(y->second);
@@ -907,7 +929,10 @@ inline void debrisStage(World& world, std::uint32_t tick) {
             b.origin = {st.pos[0], st.pos[1], st.pos[2]};
             b.state = st;
             b.external = settings.external && externalDebrisAllowed();
-            if (!b.external) b.spin = debrisSpawnSpin(b.key, st.half);
+            if (!b.external) {
+                b.spin = debrisSpawnSpin(b.key, st.half, settings.tumble);
+                b.state.vel = debrisSpawnScatter(b.key, settings);
+            }
             world.add<DebrisBody>(body, b);
             for (const Entity e : chunks) world.add<DebrisPiece>(e, DebrisPiece{body, false});
             ++bodies;

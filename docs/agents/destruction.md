@@ -117,4 +117,28 @@ cosmetic debris never enters the hash.
   at one pillar foot, runtime shards, collapse with tumbling debris; frames in
   `docs/devlog/media/2026-12-14-shatter-destruction/`. Tuning notes: lintel joints 60 per m², pillar joints 250 per m²,
   mass 40 per m³; the D3 tree load model is sensitive to where shards appear (blasting the other pillar does nothing).
+- **Runtime fracture at the hit point (2026-12-14, user feedback: the intact object showed seams; "оно же в рантайме
+  должно считаться")**: nothing needs to be pre-cut. When an area blast breaks a chunk, `applyStage` passes the first
+  blast that reaches it to `runtimeSplit` (`SplitImpact`); half the Voronoi sites crowd around the impact (focus in
+  site units, grid x 32 per box), the focus is saved in `SplitRecord` and `Shards.h` rebuilds the same cells. Direct hits
+  stay uniform. Presentation draws an intact chunk as its authored solid geometry (no shrink, no tint); only runtime
+  pieces show cracks.
+- **Collapse debris settings (2026-12-14)**: `DebrisSettings::brittle` (every detached chunk is its own body, no
+  islands), `scatter` (m/s, horizontal spawn speed seeded by the body key), `tumble` (Q8 scale of the seeded spawn
+  spin) and `topple` (Q14 rad per tick; `DebrisParams::shape[0]`). Toppling: a body supported by the ground or a
+  standing chunk that is not lying on its broadest face turns about a horizontal axis until its thinnest local axis is
+  vertical, and only then may rest (`debrisTopple`, same expressions in the GPU twin `dTopple`; bit for bit on Vulkan
+  and GLES). It stands in for the missing torque so slabs and panels do not end standing on edge. All default off;
+  saved (old saves with debris settings fail to load). `renderHeadlessModelFrame` gained an explicit-camera overload
+  (first-person and cinematic captures).
+- **Building demo (2026-12-14)**: `examples/destruction/building_demo.cpp` (target `aiverse_shatter_building_demo`,
+  ctest `destruction_building_demo`, 330 ticks, fails without a collapse and a broken car). Eight-storey house from
+  `generateDocument("building")` plus floor slabs, cut into 521 structural regions (two rows of wall panels per floor,
+  8 x 6 columns, 3 x 3 slab pieces per floor, a plinth); generator boxes are clipped to the regions, so the intact
+  house is the generator's own geometry. Bond strength = 900 per m² of contact + 1.7 x the load the bond carries in
+  the intact building (load paths solved once at authoring time). A car of 9 chunks at the foot. First-person camera,
+  shots are camera rays (area damage 230, r 0.75 m) at the car and the ground floor; debris settings brittle, scatter
+  3 m/s, tumble 3x, topple 1024. Demo rule (not engine): a body falling faster than 4 m/s onto a standing chunk applies
+  area damage of mass x speed / 4, which crushes the car and makes falling floors break the ones below. Candidates for
+  the engine: impact damage from debris, and splitting a flying body on impact.
 

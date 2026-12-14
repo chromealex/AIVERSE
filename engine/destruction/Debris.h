@@ -60,6 +60,7 @@ static_assert(sizeof(DebrisState) == 64);
 struct alignas(16) DebrisParams {
     std::array<std::int32_t, 4> motion{};  // gravity, groundY (Q8), bounce (Q8, 0..255), friction (Q8, 0..256)
     std::array<std::int32_t, 4> limits{};  // restSpeed, lifetime (ticks), body count, static box count
+    std::array<std::int32_t, 4> shape{};   // topple rate (Q14 rad per tick, 0 = off), 0, 0, 0
 };
 inline constexpr std::int32_t kMaxDebrisSpin = 2048;  // Q14 rad per tick per axis (0.125)
 inline constexpr std::int32_t kMaxDebrisStatics = 1 << 16;
@@ -80,14 +81,15 @@ struct alignas(16) DebrisContact {
     std::array<std::int32_t, 4> spin{};  // spin after the contacts
 };
 static_assert(sizeof(DebrisContact) == 48);
-static_assert(sizeof(DebrisParams) == 32);
+static_assert(sizeof(DebrisParams) == 48);
 
 inline bool validDebrisParams(const DebrisParams& p) {
     return p.motion[0] >= 0 && p.motion[0] <= kMaxDebrisSpeed && p.motion[1] >= -kMaxDebrisGround &&
            p.motion[1] <= kMaxDebrisGround && p.motion[2] >= 0 && p.motion[2] <= 255 && p.motion[3] >= 0 &&
            p.motion[3] <= 256 && p.limits[0] >= 0 && p.limits[0] <= kMaxDebrisSpeed && p.limits[1] >= 1 &&
            p.limits[2] >= 0 && p.limits[2] <= static_cast<std::int32_t>(kMaxDebrisBodies) && p.limits[3] >= 0 &&
-           p.limits[3] <= kMaxDebrisStatics;
+           p.limits[3] <= kMaxDebrisStatics && p.shape[0] >= 0 && p.shape[0] <= kMaxDebrisSpin && p.shape[1] == 0 &&
+           p.shape[2] == 0 && p.shape[3] == 0;
 }
 inline bool validDebrisState(const DebrisState& s) {
     constexpr std::int32_t lim = 1 << 30;
@@ -167,6 +169,23 @@ inline void debrisRotate(std::array<std::int32_t, 4>& q, const std::array<std::i
     q = {(x * 16384) / l, (y * 16384) / l, (z * 16384) / l, (s * 16384) / l};
 }
 
+// Topple: a body that touches its support and is not lying on its broadest face turns about a horizontal axis
+// until its thinnest local axis is vertical (no torque model; this stands in for the moment of its weight about the
+// contact edge, so slabs and panels end up lying, not standing on edge). Returns the spin to use in x, y, z and 1 in w
+// when the body already lies flat (its thinnest axis within ~8 degrees of vertical) or toppling is off.
+inline std::array<std::int32_t, 4> debrisTopple(const std::array<std::int32_t, 4>& rot, const std::array<std::int32_t, 4>& half,
+                                                const std::array<std::int32_t, 4>& spin, std::int32_t rate) {
+    if (rate <= 0) return {spin[0], spin[1], spin[2], 1};
+    int a = 0;
+    if (half[1] < half[std::size_t(a)]) a = 1;
+    if (half[2] < half[std::size_t(a)]) a = 2;
+    const auto m = debrisMatrix(rot);
+    const std::int32_t ux = m[std::size_t(a)], uy = m[std::size_t(3 + a)], uz = m[std::size_t(6 + a)];
+    if (std::abs(uy) >= 16220) return {spin[0], spin[1], spin[2], 1};
+    const std::int32_t s = uy >= 0 ? 1 : -1;
+    return {(-s * uz * rate) / 16384, 0, (s * ux * rate) / 16384, 0};
+}
+
 // Phase 1 of one body. Inputs validated by validDebrisParams / validDebrisState / validDebrisSpin.
 inline void debrisIntegrate(DebrisState& s, DebrisSpin& r, const DebrisParams& p) {
     std::int32_t flags = s.pos[3];
@@ -197,7 +216,9 @@ inline void debrisIntegrate(DebrisState& s, DebrisSpin& r, const DebrisParams& p
         s.vel[0] = (s.vel[0] * p.motion[3]) / 256;
         s.vel[2] = (s.vel[2] * p.motion[3]) / 256;
         for (int a = 0; a < 3; ++a) r.spin[a] = (r.spin[a] * p.motion[3]) / 512;
-        if (std::abs(s.vel[0]) + std::abs(s.vel[1]) + std::abs(s.vel[2]) < p.limits[0]) {
+        const auto t = debrisTopple(r.rot, s.half, r.spin, p.shape[0]);
+        r.spin = {t[0], t[1], t[2], 0};
+        if (t[3] && std::abs(s.vel[0]) + std::abs(s.vel[1]) + std::abs(s.vel[2]) < p.limits[0]) {
             s.vel = {0, 0, 0, 0};
             s.sub = {0, 0, 0, s.sub[3]};
             r.spin = {0, 0, 0, 0};
@@ -290,7 +311,13 @@ inline void debrisApply(DebrisState& s, DebrisSpin& r, const DebrisContact& c, c
     for (int a = 0; a < 3; ++a) s.pos[a] += c.push[a];
     s.vel = c.vel;
     r.spin = c.spin;
-    if ((c.push[3] & 2) && std::abs(s.vel[0]) + std::abs(s.vel[1]) + std::abs(s.vel[2]) < p.limits[0]) {
+    bool flat = true;
+    if (c.push[3] & 2) {
+        const auto t = debrisTopple(r.rot, s.half, r.spin, p.shape[0]);
+        r.spin = {t[0], t[1], t[2], 0};
+        flat = t[3] != 0;
+    }
+    if ((c.push[3] & 2) && flat && std::abs(s.vel[0]) + std::abs(s.vel[1]) + std::abs(s.vel[2]) < p.limits[0]) {
         s.vel = {0, 0, 0, 0};
         s.sub = {0, 0, 0, s.sub[3]};
         r.spin = {0, 0, 0, 0};
