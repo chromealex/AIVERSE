@@ -1,8 +1,8 @@
 # neural-inference — N8 handoff (speech voices: operators, data-dependent shapes, CPU speed)
 
 Branch: claude/project-thread-xz5vd8 (main frozen until v4.1.0). Asked by the speech thread (VOCE S6: Piper VITS
-voices on the device). Stage commits: N8a 996e0cc0 (operators), N8b 5b1336de (data-dependent shapes), N8c in the
-commit after this handoff's parent (CPU speed, compare tool). Tested SHA: the N8c commit.
+voices on the device). Stage commits: N8a 996e0cc0 (operators), N8b 5b1336de (data-dependent shapes), N8c 3c8aad84
+(CPU speed, compare tool). Tested SHA: 3c8aad84.
 
 ## What changed
 - N8a operators, CPU reference in `engine/neural/NeuralOps.h`, GPU twins in `engine/neural/GpuNeural.h`, planner in
