@@ -7,6 +7,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioAlert,StudioButton,StudioField,StudioInput,StudioSection,StudioSelect,StudioTabs,StudioTextarea,createPanelInput,type PanelInputEvent} from '../ui';
 import ModelingReferencePanel from './ModelingReferencePanel';
+import ModelingDestructionPanel from './ModelingDestructionPanel';
 import './ModelingWorkbench.css';
 
 type Json=Record<string,unknown>;
@@ -182,6 +183,7 @@ export default function ModelingWorkbench({projectPath,onChanged}:{projectPath:s
         {log.length>0&&<pre className="modeling-workbench__log">{log.join('\n')}</pre>}
       </StudioSection>
       <ModelingReferencePanel name={name} revision={revision} busy={busy} nodeIds={nodes.map(n=>String(n.id))} edit={edit}/>
+      <ModelingDestructionPanel name={name} revision={revision} busy={busy} nodeIds={nodes.map(n=>String(n.id))} run={run}/>
     </>}
   </div>;
 }

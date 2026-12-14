@@ -40,6 +40,7 @@ cosmetic debris never enters the hash.
 | Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
 | Adapters: PHYSIS outbox delivery, StructureDestruction/BuildingDestruction import, breakables (`Adapters.h`, `aiverselib/mechanics/BreakablesShatter.h`) | D7 | exempt: I/O and control glue, once per event / import | — |
 | Headless asset preview (`Preview.h`), MCP `destruction_inspect` / `destruction_preview` | D8 | exempt: tool glue around the twinned tick | — |
+| Network: damage commands, server view/diff (`Net.h`) | D8b | exempt: I/O packing | — |
 | Box3D debris bridge, float mode (`engine/physics/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
 | Runtime Voronoi split (`Split.h` `splitReference`: sample labelling + cell stats) | D5 | `GpuDestructionSplit.h`, catalog `destruction.runtime_split` | bit for bit in both modes (int32 distances, integer atomics) |
 | Split pieces from cells, inherited bonds (`Destruction.h` `runtimeSplit`) | D5 | exempt: bookkeeping, part of `destruction.core`, once per break | — |
@@ -87,3 +88,8 @@ cosmetic debris never enters the hash.
   `engine/destruction/Preview.h` (`inspectAsset`, `previewAsset`: throwaway Simulation, same install + tick as a game)
   behind MCP ops `destruction_inspect` and `destruction_preview` in `apps/editor/core/ModelingOps.cpp` (shared by MCP,
   CLI and Studio). Studio window and network replication are D8b.
+- **D8b (2026-12-14)**: Studio and network. Modeling workbench section "Destruction (SHATTER)"
+  (`apps/studio-web/src/panels/ModelingDestructionPanel.tsx`, logic `src/destructionPreview.ts`): bake, inspect,
+  preview with a chunk hit or a blast, optional runtime split; ordinary widgets, no pointer actions. `Net.h`: lockstep
+  damage commands (`damageCommand`, `areaDamageCommand`, `registerDamageCommands` on a reserved command type; keys from
+  `allocateDamageKey` in command order) and the authoritative-server view (`makeView`, `diffView`, Archive io).
