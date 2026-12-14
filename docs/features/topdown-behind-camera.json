@@ -131,5 +131,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/topdown-behind-camera-2026-12-14.json"
+  ]
 }
