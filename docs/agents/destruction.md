@@ -142,3 +142,20 @@ cosmetic debris never enters the hash.
   area damage of mass x speed / 4, which crushes the car and makes falling floors break the ones below. Candidates for
   the engine: impact damage from debris, and splitting a flying body on impact.
 
+- **Photoreal collapse in the engine renderer (2026-12-14, user: "весь дом из кубов ... полный фотореализм"; "дом
+  архитектурно строился на колоннах иногда")**: offline pipeline, no engine change.
+  `tools/renderbench/shatter_street.py <dir> --shatter [--frame]` builds the street (procedural PBR textures, shops,
+  neighbours) and writes the hero building's boxes (`hero_solids.json`), `layout.json` and `materials.json`;
+  `tools/renderbench/fetch_street_car.py` fetches the Khronos CarConcept (CC-BY 4.0, logos blanked).
+  `aiverse_shatter_building_demo --layout <dir>/layout.json --export <dir>/export.json <out> 330 0 0` runs SHATTER on
+  that building and car (`--layout` places them; `"frame"` builds a column frame: perimeter and interior columns per
+  floor, health 420, slabs between the column lines, non-bearing infill panels, open front ground floor; `"debris"`
+  overrides scatter/tumble/topple/brittle) and exports every drawn chunk's cell planes and parent and per tick the view,
+  the shot and the moving poses. `tools/renderbench/shatter_collapse.py <dir>` cuts the real geometry into those cells
+  (boxes split on the region grid; parts outside every region ride on the nearest one and follow the split hierarchy;
+  new faces are broken concrete with bent rebar stubs on non-axis faces, glass breaks into its own shards; the car's
+  triangles are clipped to its cells) and writes animated glTF (one node per chunk, TRS per tick, scale 0 while not
+  drawn), `tour.json` and `scene_collapse.json`. Frame building with scatter 0.5 m/s, tumble 128 pancakes floor by
+  floor after the front ground-floor columns are shot (collapse tick 104). renderbench on lavapipe: ~20 min per
+  960x540 still with `--freeze-time`; the video (`--video DIR --tour tour.json --video-fps 30`) needs a GPU (Mac).
+  GPU-TWIN: exempt for both tools (offline content; the replayed simulation runs the twinned kernels).
