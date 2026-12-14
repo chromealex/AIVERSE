@@ -60,7 +60,7 @@ extracted.
   write `>=4.0.0 <5.0.0` (one major line). The manager checks only the range syntax today; the loader will
   refuse an out-of-range plugin from P2, so never publish an upper bound below `5.0.0` for 4.x.
 - `trust`: `sandboxed` or `trusted`. A native module needs `trusted`. Trusted plugins install only from the
-  AIVERSE-PACKAGES catalog (Dev mode comes in P5); Plugin Manager asks for confirmation before installing one.
+  AIVERSE-PACKAGES catalog (or a folder in Dev mode, P5b); Plugin Manager asks for confirmation before installing one.
 - `permissions`: recorded at installation in `state.json`, shown in Plugin Manager. Enforced by the sandboxed runtime (P3).
 - `requires`: `{id: range}`; ranges are `>=`, `>`, `<=`, `<`, `=` joined by spaces. Legacy
   `[{"id": ..., "baseline": "1.5.3"}]` means `>=1.5.3`.
@@ -272,6 +272,12 @@ Tests: `tools/pkg/test_aiverse_signing.py` (RFC 8032 vectors), `tests/studio_plu
 enforced; unsigned and foreign-key builds refused for full access; per-plugin signatures survive index regeneration;
 stale signatures not applied; hidden permissions refused; key file permissions).
 
+Since 2026-12-13 Studio ships the chromealex author key (`25o7Y+je…QE8=`) in `verified-authors.json`, so signing is
+enforced: every full-access install from the catalog needs a valid author signature. All catalog builds are signed
+(`plugins/*/signatures.json`, AIVERSE-PACKAGES 914d683); the bundled `catalog.json` carries the signatures of its builds
+(`sign.py apply`). A new release must be signed (`sign.py builds index.json chromealex --into plugins`) before it can
+install with full access.
+
 ## JS operations of UI plugins (P5a)
 
 A UI plugin (trusted or sandboxed) may declare operations it implements in JS; agents call them as MCP tools while
@@ -312,3 +318,34 @@ Tests: loader test (declared ops in the runtime, prefix rule, lookup by name), `
 (CTest `studio_plugin_op_calls`: tickets, single claim, replies, expiry, dropped clients), `tests/pluginOps.test.mjs`
 (declared names, timeout, claim/answer flow), `tests/pluginSandbox.test.mjs` (frame-run operations), manager test
 (invalid declarations).
+
+## Dev mode, SDK helper and example (P5b)
+
+Dev mode is the second source of full-access plugins next to the catalog. It is per user (`devMode` in the plugin
+folder's `state.json`) and only the user turns it on, in Plugin Manager (toolbar **Dev mode**, after a warning that
+folder plugins skip the catalog, signatures and review). Agents cannot switch it.
+
+- **Install from folder** takes the full path of a folder with an `aiverse-studio-plugin-1` `plugin.json`. The
+  manager (`install_local`) copies `plugin.json` and exactly the files it lists into a stage, checks every digest,
+  requires already-installed dependencies, and places the package like a catalog install (sandboxed or trusted).
+  The folder is remembered in `state.json` `local` {id: folder}; the plugin shows a **Local** badge and
+  **Reload from folder** (`reload_local`). Catalog updates are not offered for a folder install.
+- `studio_plugin_runtime` / `studio.pluginRuntime` give each plugin a `revision` (digests of its UI module and
+  style); a page restarts a running plugin when it changes, so Reload from folder runs the new code even when the
+  version stayed the same.
+- Digests are over exact bytes: `.gitattributes` keeps `examples/studio-plugins/**` LF on checkout, and a mismatch on
+  a file with CRLF line endings says so.
+- Turning Dev mode off disables every folder plugin and the plugins that require one; they stay installed, and
+  enabling them needs Dev mode on again. Removing a plugin drops its folder record.
+- `tools/studio-plugins/sdk.py`: `digest FOLDER` fills `files` with the sha256 of the listed and entry files (run it
+  after each edit, then reload), `check FOLDER` validates the folder exactly as Dev mode does, `pack FOLDER OUT.zip`
+  writes the catalog archive `<id>/plugin.json + files` and prints size and sha256 for the catalog listing.
+- MCP `studio_plugin_dev` {action: install, path | action: reload, id}: the same loop for an agent writing a plugin,
+  refused while Dev mode is off. Studio pages pick the change up through `runtime.sync()` after the Plugin Manager
+  action; after an MCP install, reopen Plugin Manager or the plugin's window.
+- Example: `examples/studio-plugins/hello-studio` (sandboxed, `project.read`): a Window menu item, a status bar slot
+  and the op `hello_studio_count`.
+
+Tests: manager test (Dev mode off refuses, relative/missing folder, install of the example and of a trusted folder
+plugin, stale digest message, reload after `sdk.py digest`, missing dependency, `pack` layout, Dev mode off disables,
+removal prunes), `sdk.py check examples/studio-plugins/hello-studio`, studio-web `tsc` and `test:dock`.

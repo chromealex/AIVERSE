@@ -33,6 +33,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <ctime>
+#include <iterator>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -161,6 +163,7 @@ public:
         pollGpuTimeline(dev);
         pollClip();
 #if defined(AIVERSE_BRIDGE_ORIGIN)
+        autoPair();
         // Step 1 (enter + capture) has no draw yet, so e2eStep() cannot time it out: watch it here.
         if(e2e_.on&&e2e_.step==1&&!texture_.valid()&&e2eAge()>30.) {
             e2eFail(("no MARKUP frame within 30 s; last refusal: "+refusalOrNone()).c_str());
@@ -333,6 +336,10 @@ public:
                 rgba.size()==std::size_t(w)*std::size_t(h)*4) {
                 shot->frame={epoch,serial,std::uint32_t(w),std::uint32_t(h)};
                 shot->pixels=std::move(rgba);
+            } else {
+                // What the backend actually delivered (the refusal below only sees an empty frame).
+                std::fprintf(stderr,"[markup] backend capture rejected: serial %llu, %dx%d, %zu bytes\n",
+                             (unsigned long long)serial,w,h,rgba.size());
             }
             shot->done=true;
         });
@@ -1277,6 +1284,101 @@ private:
     void e2eLog(const char* what,const std::string& detail={}) {
         std::fprintf(stderr,"[markup-e2e] step %d: %s%s%s\n",e2e_.step,what,detail.empty()?"":": ",detail.c_str());
     }
+    // Pairing without typing a code (docs/agent-bridge.md "Pairing without typing a code", user 2026-12-13).
+    // A launcher that installs or starts this Debug build hands over a single-use code: the environment
+    // variable AIVERSE_BRIDGE_PAIR_CODE (desktop) or <user data>/agent-bridge/pair-code (phones: written into
+    // the app's private storage by run_bridge.py pair --android; line 1 code, optional line 2 origin).
+    // The code is consumed at once. The device session is kept in <user data>/agent-bridge/device.json
+    // (private storage, Debug builds only) and restored on the next launch until it expires or the bridge
+    // answers 401; then it is forgotten. Manual Pair stays as the fallback. Nothing opens without a token.
+    static std::filesystem::path bridgeDir() {
+        const auto root=platform::userDataDir();
+        return root.empty()?std::filesystem::path{}:std::filesystem::path(root)/"agent-bridge";
+    }
+    static std::string trimLine(std::string v) {
+        while(!v.empty()&&(v.back()=='\r'||v.back()=='\n'||v.back()==' '))v.pop_back();
+        std::size_t i=0;while(i<v.size()&&v[i]==' ')++i;
+        return v.substr(i);
+    }
+    void autoPair() {
+        if(!autoPairChecked_) {
+            autoPairChecked_=true;
+            std::string code,origin;
+            if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o)origin=o;
+            if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
+                code=c;
+#if defined(_WIN32)
+                _putenv_s("AIVERSE_BRIDGE_PAIR_CODE","");
+#else
+                unsetenv("AIVERSE_BRIDGE_PAIR_CODE");
+#endif
+            }
+            const auto dir=bridgeDir();
+            if(!dir.empty()) {
+                std::error_code ec;
+                const auto file=dir/"pair-code";
+                if(std::filesystem::exists(file,ec)) {
+                    std::ifstream in(file);std::string line;
+                    if(std::getline(in,line)&&code.empty())code=trimLine(line);
+                    if(std::getline(in,line)&&!trimLine(line).empty())origin=trimLine(line);
+                    in.close();std::filesystem::remove(file,ec);   // single use, never kept
+                }
+            }
+            if(!origin.empty()&&!bridge_.setOrigin(origin))std::fputs("[markup] launch origin refused (https://host[:port] only)\n",stderr);
+            if(!code.empty()) {
+                autoPairing_=bridge_.pair(code);
+                std::fputs(autoPairing_?"[markup] pairing with the bridge using the launch code\n"
+                                       :"[markup] launch pairing code refused (format); pair manually\n",stderr);
+            } else restoreDevice();
+        }
+        if(bridge_.takeAuthRejected()) {
+            std::fputs("[markup] the bridge no longer knows this device; saved session forgotten, pair again\n",stderr);
+            forgetDevice();bridge_.disconnect();
+        }
+        if(bridge_.paired()&&bridge_.deviceToken()!=savedToken_)saveDevice();
+    }
+    void restoreDevice() {
+        const auto dir=bridgeDir();
+        if(dir.empty())return;
+        std::error_code ec;
+        if(!std::filesystem::exists(dir/"device.json",ec))return;
+        try {
+            std::ifstream in(dir/"device.json");
+            const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+            const Json j=Json::parse(text);
+            const auto expires=j.getInt("expires",0);
+            if(j.getStr("build")!=AIVERSE_BRIDGE_BUILD||j.getStr("project")!=AIVERSE_BRIDGE_PROJECT||
+               expires<=std::int64_t(std::time(nullptr))+60){forgetDevice();return;}
+            const auto origin=j.getStr("origin");
+            if((origin!=bridge_.origin()&&!bridge_.setOrigin(origin))||
+               !bridge_.restore(j.getStr("session"),j.getStr("token"),expires)){forgetDevice();return;}
+            savedToken_=bridge_.deviceToken();
+            std::fputs("[markup] bridge session restored from the last launch\n",stderr);
+        } catch(const std::exception&) {forgetDevice();}
+    }
+    void saveDevice() {
+        savedToken_=bridge_.deviceToken();
+        const auto dir=bridgeDir();
+        if(dir.empty())return;
+        std::error_code ec;
+        std::filesystem::create_directories(dir,ec);
+        Json j=Json::object();
+        j.set("origin",Json::string(bridge_.origin()));j.set("session",Json::string(bridge_.session()));
+        j.set("token",Json::string(bridge_.deviceToken()));j.set("expires",Json::number(std::int64_t(bridge_.expires())));
+        j.set("build",Json::string(AIVERSE_BRIDGE_BUILD));j.set("project",Json::string(AIVERSE_BRIDGE_PROJECT));
+        const auto file=dir/"device.json";
+        {std::ofstream out(file,std::ios::trunc);out<<j.dump(0);}
+        std::filesystem::permissions(file,std::filesystem::perms::owner_read|std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::replace,ec);
+    }
+    void forgetDevice() {
+        savedToken_.clear();
+        const auto dir=bridgeDir();
+        std::error_code ec;
+        if(!dir.empty())std::filesystem::remove(dir/"device.json",ec);
+    }
+    bool autoPairChecked_=false,autoPairing_=false;
+    std::string savedToken_;
     void e2eNext(int step,const char* what,const std::string& detail={}) {
         e2e_.step=step;e2e_.t=std::chrono::steady_clock::now();e2eLog(what,detail);
     }
@@ -1305,6 +1407,7 @@ private:
         case 1:
             if(!key_.valid()||!texture_.valid())return;
             if(bridge_.paired()){e2eNext(3,"captured; already paired");return;}
+            if(autoPairing_&&bridge_.busy()){e2eNext(2,"captured frame; launch-code pairing in flight");return;}
             // Acceptance over USB (adb reverse) when the phone is not on the computer's LAN: same TLS/CA.
             if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o&&!bridge_.setOrigin(o)){e2eFail("bad origin override");return;}
             if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
@@ -1513,7 +1616,7 @@ private:
                    !refreshShot_&&!refreshRequested_)
                     drawObjectEditor(active,textMin,textMax);
                 drawHistory();
-            if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_)bridge_.disconnect();
+            if(ImGui::Button("Disconnect")&&!bridge_.busy()&&!bridge_.receiptPending()&&!patchSessionOpen_){forgetDevice();bridge_.disconnect();}
         }
         ImGui::TextWrapped("%s",bridge_.status().c_str());
         if(!bridge_.hint().empty()) {
@@ -1637,13 +1740,22 @@ private:
         ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x+r,p.y+h*.5f),r,color);
         ImGui::Dummy(ImVec2(r*2.4f,h));ImGui::SameLine(0,ImGui::GetFontSize()*.3f);
     }
+    // Phone landscape (touch, wider than tall): the whole MARKUP UI is drawn smaller so the bars stay
+    // thin and leave the frame visible (user 2026-12-13: "нужно компактнее").
     void draw() {
+        const auto d=ImGui::GetIO().DisplaySize;
+        const bool phoneLandscape=platform::isTouchDevice()&&!(d.y>d.x*1.1f);
+        if(phoneLandscape)ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*.8f);
+        drawLayout();
+        if(phoneLandscape)ImGui::PopFont();
+    }
+    void drawLayout() {
         const auto display=ImGui::GetIO().DisplaySize;
         const bool touch=platform::isTouchDevice();
         const auto in=platform::safeAreaInsets();
         const float kb=platform::softKeyboardHeight();
-        const float em=ImGui::GetFontSize(),pad=em*.8f;
         const bool portrait=display.y>display.x*1.1f;
+        const float em=ImGui::GetFontSize(),pad=em*(touch&&!portrait?.45f:.8f);
         std::vector<markup::ViewRect> occluders;
         bool active=false;ImVec2 textMin{},textMax{};
         const auto trackText=[&]{if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}};
@@ -1651,17 +1763,24 @@ private:
         const bool narrow=display.x<em*34;
         const bool sideTools=touch&&!portrait;
         // Tool buttons shrink to fit one row on a narrow screen (8 buttons with spacing).
-        const float topH=ImGui::GetFrameHeight()*1.35f+em*1.2f+pad;
+        const float topH=ImGui::GetFrameHeight()*(sideTools?1.1f:1.35f)+em*(sideTools?.9f:1.2f)+pad;
         // Phone landscape: tools become a right rail spanning below the top bar to the bottom.
         const float toolSide=sideTools?
-            std::min(ImGui::GetFrameHeight()*1.35f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
+            std::min(ImGui::GetFrameHeight()*1.1f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
             std::min(ImGui::GetFrameHeight()*1.35f,(display.x-in.left-in.right-2*pad-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.x);
         const float bar=toolSide+em*1.2f;
         const bool shortScreen=display.y<em*22;
         const float composerH=narrow?ImGui::GetFrameHeight()*3.4f+em*1.4f:
+            sideTools?ImGui::GetFrameHeight()*1.25f+em*.9f:
             shortScreen?ImGui::GetFrameHeight()*1.6f+em:ImGui::GetFrameHeight()*(touch?2.2f:2.f)+em;
         // Portrait lists mark notes under the frame. A fixed reservation keeps the frame from
         // moving while the user draws (the list scrolls past three marks).
+        // Phone landscape (touch, tools on the right rail): short labels in the top bar so the status pill
+        // and the frame actions never meet, and the Agent panel starts closed (it opens over the frame).
+        const bool compact=narrow||sideTools;
+#if defined(AIVERSE_BRIDGE_ORIGIN)
+        if(!agentPanelChosen_)agentPanel_=!touch;
+#endif
         const std::size_t noteRows=portrait?3:0;
         const float notesH=noteRows?float(noteRows)*(ImGui::GetFrameHeight()+ImGui::GetStyle().ItemSpacing.y)+em+pad:0;
         // 1) Canvas: frozen frame, accent border, redactions and marks.
@@ -1675,6 +1794,12 @@ private:
         if(portrait) {
             areaMin.y+=ImGui::GetFrameHeight()+pad*2.5f;
             areaMax.y-=bar+composerH+pad*3+kb+notesH;
+        } else if(sideTools) {
+            // Phone landscape: the frame sits between the top bar, the composer and the tool rail,
+            // so no panel covers the picture of the game.
+            areaMin.y+=topH;
+            areaMax.y-=composerH+pad*2+kb;
+            areaMax.x-=bar+pad;
         }
         const ImVec2 area(std::max(1.f,areaMax.x-areaMin.x),std::max(1.f,areaMax.y-areaMin.y));
         const float scale=std::max(0.001f,std::min(area.x/float(key_.width),area.y/float(key_.height)));
@@ -1795,7 +1920,7 @@ private:
         {
             Glass g("##markup-status",ImVec2(in.left+pad,in.top+pad),ImVec2(0,0),occluders);
             dot(Accent);
-            if(narrow)ImGui::TextUnformatted("MARKUP");
+            if(compact)ImGui::TextUnformatted("MARKUP");
             else if(tick_)ImGui::Text("MARKUP \xC2\xB7 paused \xC2\xB7 tick %llu",static_cast<unsigned long long>(*tick_));
             else ImGui::TextUnformatted("MARKUP \xC2\xB7 paused");
             const auto ev=evidence();
@@ -1803,7 +1928,7 @@ private:
             ImGui::SameLine(0,em);
             dot(ok?IM_COL32(111,220,154,255):IM_COL32(107,115,128,255));
             ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(.67f,.71f,.76f,1));
-            char chip[48];std::snprintf(chip,sizeof chip,narrow?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
+            char chip[48];std::snprintf(chip,sizeof chip,compact?"%d/%zu":"%d/%zu evidence",int(ok),ev.size());
             ImGui::TextUnformatted(chip);
             ImGui::PopStyleColor();
             const bool hovered=ImGui::IsItemHovered();
@@ -1820,7 +1945,7 @@ private:
         {
             Glass g("##markup-frame",ImVec2(display.x-in.right-pad,in.top+pad),ImVec2(1,0),occluders);
             // Narrow screens: smaller actions so they clear the status pill.
-            const float h=ImGui::GetFrameHeight()*(narrow?1.1f:1.35f);
+            const float h=ImGui::GetFrameHeight()*(compact?1.1f:1.35f);
             if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",h)&&!refreshShot_&&!session_.activeStroke()
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
@@ -1835,15 +1960,23 @@ private:
                 ImGui::SameLine();
             }
 #if defined(AIVERSE_BRIDGE_ORIGIN)
-            if(ImGui::Button(agentPanel_?"Agent \xE2\x96\xB4":"Agent \xE2\x96\xBE",ImVec2(0,h)))agentPanel_=!agentPanel_;
+            // The font has no arrow glyphs (a box with "?" on phones): draw the open/closed triangle.
+            if(ImGui::Button("Agent    ##agent",ImVec2(0,h))){agentPanel_=!agentPanel_;agentPanelChosen_=true;}
+            {
+                const auto mn=ImGui::GetItemRectMin(),mx=ImGui::GetItemRectMax();
+                const float t=em*.28f,cx=mx.x-ImGui::GetStyle().FramePadding.x-t,cy=(mn.y+mx.y)*.5f;
+                const ImU32 c=ImGui::GetColorU32(ImGuiCol_Text);
+                if(agentPanel_)ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy+t*.5f),ImVec2(cx+t,cy+t*.5f),ImVec2(cx,cy-t*.6f),c);
+                else ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy-t*.5f),ImVec2(cx+t,cy-t*.5f),ImVec2(cx,cy+t*.6f),c);
+            }
             ImGui::SameLine();
 #endif
             if(cameraAllowed()) {
-                if(narrow?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
-                if(!narrow&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
+                if(compact?iconButton("##camera",Icon::Camera,false,"Move the map camera",h):ImGui::Button("Camera",ImVec2(0,h)))startCamera();
+                if(!compact&&ImGui::IsItemHovered())ImGui::SetTooltip("Move the map camera (match stays paused), then capture a new frame. Resume puts the camera back.");
                 ImGui::SameLine();
             }
-            close=ImGui::Button(narrow?"Resume":"Close & resume",ImVec2(0,h));
+            close=ImGui::Button(compact?"Resume":"Close & resume",ImVec2(0,h));
         }
         // 4) Clip scrubber (only when frames were recorded).
         const float composerBottom=display.y-in.bottom-pad-kb;
@@ -1890,7 +2023,7 @@ private:
                 std::min(display.x-in.left-in.right-2*pad,portrait?1e9f:std::max(em*28,display.x*.55f));
             Glass g("##markup-composer",sideTools?ImVec2(in.left+pad,composerBottom):ImVec2(display.x*.5f,composerBottom),
                     sideTools?ImVec2(0,1):ImVec2(.5f,1),occluders,ImVec2(w,composerH));
-            const float bh=ImGui::GetFrameHeight()*(shortScreen?1.15f:touch?1.6f:1.45f);
+            const float bh=ImGui::GetFrameHeight()*(sideTools?1.1f:shortScreen?1.15f:touch?1.6f:1.45f);
             const char* primary=
 #if defined(AIVERSE_BRIDGE_ORIGIN)
                 bridge_.paired()&&clipIndex_<0?nullptr:
@@ -1961,10 +2094,11 @@ private:
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         // 7) Agent panel: pairing, Send to Agent, proposals, developer edits and history.
         if(agentPanel_) {
-            const float top=in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
+            const float top=sideTools?in.top+topH:in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
             const ImVec2 sz=portrait?ImVec2(display.x-in.left-in.right-2*pad,std::max(em*8,toolbarBottom-bar-pad-top)):
                 ImVec2(std::min(em*24,display.x*.4f),std::max(em*8,(sideTools?composerBottom-composerH:toolbarBottom-bar)-pad-top));
-            Glass g("##markup-agent",ImVec2(display.x-in.right-pad,top),ImVec2(1,0),occluders,sz,.92f);
+            // Phone landscape: left of the tool rail, never over it.
+            Glass g("##markup-agent",ImVec2(display.x-in.right-pad-(sideTools?bar+pad:0.f),top),ImVec2(1,0),occluders,sz,.92f);
             if(clipIndex_<0)drawBridge(active,textMin,textMax);
             else ImGui::TextWrapped("Historical clip: local copy/save only; return to live frame for Agent Bridge and edits.");
         }
@@ -2203,6 +2337,7 @@ private:
     bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true,showEvidence_=false;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
     bool agentPanel_=true;
+    bool agentPanelChosen_=false;   // until the user toggles it: open on desktop, closed on touch screens
 #endif
     std::array<char,markup::Session::MaxCommentBytes+1> comment_{};
     std::vector<std::array<char,markup::MaxNoteBytes+1>> noteBuf_;
