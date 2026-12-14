@@ -63,14 +63,13 @@ online client unit checks: ok
 
 No compiler warning in the changed files.
 
-Linux CI: pending.
+Linux CI on the fork (gcc): ctest `online_backend` (the client against the reference server with the battle,
+server, meta and voice relay binaries; valid replies read as before) passed.
 
 ## Not run
 
-- ctest `online_backend` (the client against the reference server with battle, server, meta and voice relay
-  binaries): those targets were not built locally; it covers that valid replies still read the same.
 - macOS, iOS, Android, web; the Mac quick gate.
 
 ## Next step
 
-Linux CI and `online_backend`; review; squash into main.
+Review; squash into main.
