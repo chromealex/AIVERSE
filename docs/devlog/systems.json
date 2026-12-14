@@ -5783,6 +5783,16 @@
       ],
       "roadmap": [
         {
+          "id": "android-bench-python",
+          "status": "in-progress",
+          "date": "2026-12-14",
+          "target": null,
+          "title": "Android-бенчмарк находит рабочий Python на Windows",
+          "titleEn": "The Android bench finds a working Python on Windows",
+          "text": "android-bench.sh брал python3, который на Windows часто отсутствует или оказывается заглушкой Microsoft Store, и загрузка шаблона skirmish не выполнялась. Теперь берётся первый работающий интерпретатор из $PYTHON, python3, python и py -3, а если ни один не запускается, скрипт останавливается с понятным сообщением.",
+          "textEn": "android-bench.sh used python3, which on Windows is often missing or the Microsoft Store stub, so the skirmish template was never fetched. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
+        },
+        {
           "id": "site-system-catalog",
           "status": "done",
           "target": null,
