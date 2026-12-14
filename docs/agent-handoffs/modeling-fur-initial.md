@@ -1046,3 +1046,33 @@ Branch `feature/aiv20261213_fur_integrate`, implementation
   and log at `docs/evidence/modeling-fur-mac-ci-parity.json`.
   Next verify the GitHub rerun and full Mac quick. Feature readiness
   remains blocked by unverified runtime and release checks.
+
+### 2026-12-14 · Native Mac gate after main sync
+
+- Branch `feature/aiv20261213_fur_integrate`, implementation
+  `a3a91500ef80aaa507a6ee1049f8d38b619af54a` with
+  `cd5347f513ba836ddbc76329e6fc328c47b5922c`. Incoming changes included
+  `engine/game/Vision.cpp`, `engine/actor/ActorBuildings.cpp`,
+  `tests/render/model_parallel_jobs.cpp` and the navigation GPU fixture.
+  No overlap with the FUR scope in `docs/features/modeling-fur.json`.
+- Both Mac runs passed. Configured a new Debug build with
+  `-DCMAKE_OSX_ARCHITECTURES=arm64` because the default CMake produced
+  translated x86_64 executables. Ran `./run-tests.sh --quick --build-dir "$A"
+  --jobs 20 --ctest-jobs 4` on 38b435b805, then repeated with 14 build jobs
+  on a3a91500ef. Each had 1000 passes, zero failures, six skips.
+  The second run completed studio_session in 42.71 s and the longest
+  navigation group in 92.96 s. The exact skipped names and test summary
+  are in `docs/evidence/modeling-fur-mac-quick-arm64.log.txt`.
+  The report extracts the completed runner log after checking its commit.
+- On e8f4a22772 the PR passed [terrain](https://github.com/chromealex/AIVERSE/actions/runs/49234097188),
+  [site](https://github.com/chromealex/AIVERSE/actions/runs/49234097034) and
+  [Web model](https://github.com/chromealex/AIVERSE/actions/runs/49234097104).
+  [Linux arm64](https://github.com/chromealex/AIVERSE/actions/runs/49234097161/job/151464840394)
+  and [Linux x64](https://github.com/chromealex/AIVERSE/actions/runs/49234097161/job/151464840498)
+  each passed 948 tests including FUR, MCP and the large sparse fixture.
+  The Android and browser jobs passed without dedicated FUR runtime checks.
+- [PR 575](https://github.com/chromealex/AIVERSE/pull/575) remains draft.
+  No publication or merge. Runtime frame cost and overdraw, Android engine,
+  Vulkan and browser FUR checks, and publication remain pending. The strict
+  audit also reports pending modeling and compute dependencies and pre-existing
+  roadmap conflicts. Keep these separate from the green Mac gate.

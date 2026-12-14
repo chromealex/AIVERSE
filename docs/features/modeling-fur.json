@@ -53,6 +53,8 @@
     "docs/evidence/modeling-fur-mac-ci-parity.log.txt",
     "docs/evidence/modeling-fur-mac-nav-studio.json",
     "docs/evidence/modeling-fur-mac-nav-studio.log.txt",
+    "docs/evidence/modeling-fur-mac-quick-arm64.json",
+    "docs/evidence/modeling-fur-mac-quick-arm64.log.txt",
     "docs/evidence/modeling-fur-mac.json",
     "docs/evidence/modeling-fur-mac.log.txt",
     "docs/evidence/modeling-fur-muzzle-locks-mac.json",
@@ -201,9 +203,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac CPU, Metal and separate Android GLES asset test. Android runtime, Vulkan and web runtime pending.",
+      "note": "Mac CPU and Metal, Linux x64 and arm64 FUR and MCP tests, plus a separate Android GLES asset check. Dedicated Android engine, Vulkan and web runtime FUR tests remain pending.",
       "evidence": [
-        "tests/render/compute_gpu_modeling_bake_fixture.h"
+        "tests/render/compute_gpu_modeling_bake_fixture.h",
+        "docs/agent-handoffs/modeling-fur-initial.md"
       ]
     },
     "dependencies": {
@@ -244,8 +247,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused 6/6 and five sparse navigation fixtures passed. Native Studio and shader shadow controls verified. Full gate tracked separately in the handoff.",
+      "note": "Mac arm64 quick passed twice with 1000 passes, six skips and zero failures per run. See the dedicated report for the six focused tests and WebView controls.",
       "evidence": [
+        "docs/evidence/modeling-fur-mac-quick-arm64.json",
         "docs/evidence/modeling-fur-mac-ci-parity.json",
         "docs/evidence/modeling-fur-mac-nav-studio.json",
         "docs/evidence/modeling-fur-numeric-mac.json",
@@ -302,6 +306,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/modeling-fur-mac-ci-parity.json"
+    "docs/evidence/modeling-fur-mac-ci-parity.json",
+    "docs/evidence/modeling-fur-mac-quick-arm64.json"
   ]
 }
