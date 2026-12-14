@@ -1552,6 +1552,13 @@ TEST(lighting_quality_governor) {
     clamped.reset(2, 2);
     feed(clamped, 250, 40);
     CHECK(clamped.shadows() == 1 && clamped.lights() == 1);
+    // seconds per frame (software GL under a heavy scene), clamped to 250 ms: steps start within a few dozen frames,
+    // not after minutes of warmup and 2 s windows counted at 250 ms a frame
+    QualityGovernor crawl;
+    crawl.reset(3, 3);
+    int crawlFrames = 0, crawlChanges = 0;
+    for (; crawlFrames < 40; ++crawlFrames) crawlChanges += crawl.update(0.25) ? 1 : 0;
+    CHECK(crawlChanges >= 3 && crawl.shadows() < 3);
     // one long frame (loading) changes nothing
     QualityGovernor hitch;
     hitch.reset(3, 3);
