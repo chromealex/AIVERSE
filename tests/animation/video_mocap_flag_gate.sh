@@ -1,5 +1,6 @@
 #!/bin/bash
 # Version gate check: run the CMakeLists flag snippet under several project versions.
+# Run from the repository root: bash tests/animation/video_mocap_flag_gate.sh
 set -e
 d=$(mktemp -d)
 for v in 4.0.0 4.1.0 4.2.0 4.3.1; do

@@ -12,7 +12,7 @@
 
 ## Evidence
 
-Version gate checked with the exact snippet in a scratch CMake project: 4.0.0 OFF, 4.1.0 OFF, 4.2.0 ON, 4.3.1 ON.
+Version gate checked by `tests/animation/video_mocap_flag_gate.sh` (the exact snippet in a scratch CMake project): 4.0.0 OFF, 4.1.0 OFF, 4.2.0 ON, 4.3.1 ON.
 `animation_video_mocap_ops` (flag ON build tree) passes on this tree.
 
 ## For the 4.2.0 release (integrator)
