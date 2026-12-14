@@ -1262,7 +1262,14 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
         if (!computeRuntime_->frames())
             std::printf("[compute] runtime CPU/GPU selection: compute device %s\n", device ? device->info().name.c_str() : "none (CPU only)");
         core->setCompute(computeRuntime_->context(), device);
+        // Asynchronous twins on the window's own device (rules movement.avoidanceTiming "pipelined"; WebGPU in the web
+        // game has no blocking reads, so its twins can only run this way). Opt-in with AIVERSE_ASYNC_COMPUTE=1 until
+        // the ORCA kernel is checked on real browser GPUs: on SwiftShader it hangs the GPU process (docs/webgpu.md W6d).
+        const char* async = std::getenv("AIVERSE_ASYNC_COMPUTE");
+        const bool asyncOn = async && std::string(async) == "1";
+        core->setAsyncCompute(asyncOn && dev.supportsResidentCompute() ? &dev : nullptr);   // the policy still picks the path
     }
+    core->submitAsyncCompute(dev);   // inside the frame; no-op without a pipelined batch waiting
     computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs(), telemetry_.thermalThrottled());
 }
 

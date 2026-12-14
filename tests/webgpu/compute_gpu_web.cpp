@@ -4,6 +4,7 @@
 // Every family is reported on its own line ("TWIN <name> PASS|FAIL <why>"), then "TWINS <passed>/<total>".
 // tools/webgpu/record_misses.mjs --page compute-gpu-web.html serves it, records missing kernels and prints the lines.
 #include "../render/compute_gpu_fixture.h"
+#include "../render/nav_gpu_orca_fixture.h"   // game ORCA twin (W6d: pipelined avoidance on WebGPU)
 #include "engine/gfx/webgpu/WebGPU.h"
 #include <emscripten/emscripten.h>
 #include <cstdio>
@@ -36,7 +37,7 @@ int main() {
         {"terrain-brush", t::runTerrainBrush}, {"modeling-image", t::runModelingImage},
         {"fx-evolution", t::runFxEvolution}, {"video-color", t::runVideoColor}, {"speech", t::runSpeech},
         {"audio-notes", t::runAudioNotes}, {"neural", t::runNeural}, {"destruction", t::runDestruction},
-        {"voice-denoise", t::runVoiceDenoise}, {"liqua", t::runLiqua}, {"gi", t::runGi},
+        {"voice-denoise", t::runVoiceDenoise}, {"liqua", t::runLiqua}, {"gi", t::runGi}, {"orca", aiverse::nav::test::runOrca},
     };
     // A family that finds its twin unsupported prints "... SKIP" and returns: captured per family so a
     // skip is never counted as a pass.

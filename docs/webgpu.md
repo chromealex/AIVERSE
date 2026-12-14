@@ -336,6 +336,27 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 - **Not yet:** Hi-Z occlusion and GPU LOD on WebGPU (the two-pass Hi-Z path needs depth pyramid kernels in the
   pack), Strata virtualized geometry culling (Vulkan multi-draw), VSM shadows; real-GPU browsers.
 
+## W6d result (2026-12-14): asynchronous GPU twins in the game (pipelined ORCA)
+
+- **Rule.** `movement.avoidanceTiming: "pipelined"` (default `"sync"`, docs/game-format.md): the ORCA batch recorded
+  on tick N is applied on tick N + 1 (`Mobile::plan`, save version 16 only with the rule), so it can be solved
+  between ticks. Without the rule nothing changes (same checksums as before).
+- **Engine.** `GameCore::setAsyncCompute(device)` + `submitAsyncCompute(device)` (once per frame, inside the frame,
+  outside passes; `GameClient::computeFrame` does it with `AIVERSE_ASYNC_COMPUTE=1`). `OrcaGpuBatch::submit` records
+  the batch into the open frame and reads the velocities back with `readBufferAsync`; `GpuOrca::residentSupported`
+  / `gpuKernelSupported(d, n, resident)` admit devices that only offer resident compute. A batch whose result has not
+  arrived by the next tick (or that was never submitted) is solved on the CPU from the same packet; saves and
+  snapshots (`prepareSnapshot`, `serializeState`) land a batch in flight first; a load or restore drops it.
+- **Checked** (Linux, lavapipe, `aiverse_game_orca_gpu_vulkan`, 96 walkers, 240 ticks): pipelined CPU run vs async
+  run (237 of 238 batches from the GPU), run with every fifth frame missing (189 GPU / 48 CPU), and async run with
+  save and load halfway: every tick's checksum identical. Default `"sync"` runs unchanged (CPU, GPU, alternating).
+  Full `aiverse_tests`: 279864 checks, 0 failed.
+- **Browser: not yet.** `webgpu-orca.html` (`aiverse_webgpu_orca`) runs the same match on the page's WebGPU device,
+  and `compute-gpu-web.html?only=orca` now has the ORCA twin family. On headless Chromium + SwiftShader the ORCA
+  kernel hangs the GPU process (no progress for minutes, then "GPU process exited unexpectedly", device lost), even
+  with 4 walkers; other families pass. Until the kernel is checked on real GPUs (Chrome on Mac / Android), the async
+  path stays opt-in (`AIVERSE_ASYNC_COMPUTE=1`) and the web game keeps the CPU solve.
+
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
 - **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
