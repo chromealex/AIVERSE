@@ -132,7 +132,14 @@ N6 done on the branch: MCP `neural_model_list`, `neural_model_info`, `neural_run
 `tests/neural_mcp.py`), Studio window "Neural Models" (`apps/studio-web/src/panels/NeuralModelsPanel.tsx`, Runtime
 group, on demand), skill `skills/ai/aiverse-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
 shell, neural ops from a real aiversemcp). Profiler integration (Compute Profiler rows per model) is not done.
-N7: Metal done (above); Android and web runs pending. Next: Android (via the coordinator), web.
+N7: Metal done (above). Web (N7a): the CPU path builds for WebAssembly and the four SYNAPSE tests pass under node
+(`emcmake cmake -DAIVERSE_BUILD_TESTS=ON`, then `ctest -R '^neural_'`; the test links add `-sNODERAWFS=1`): same
+accuracy as native, the quantized policy match ends with the same checksum on wasm32 and x86-64 (0x427dbcd702e3685a).
+Bad or unsupported models are reported by exceptions caught inside `loadOnnx` / `planModel`; web builds turn
+exceptions off by default, so `aiverse_neural` compiles with `-fexceptions` and asks the final link for it (in
+`AIVERSE_WEB_EXCEPTIONS=wasm` builds nothing is added). GPU on the web: the `neural` family of
+`tests/webgpu/compute_gpu_web.cpp` passes on WebGPU (see `docs/webgpu.md`, W4); inside a game the twins stay on the CPU
+until the web game build can wait for GPU results (W6). Android run pending (via the coordinator).
 
 ### Accuracy against onnxruntime
 
