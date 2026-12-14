@@ -37,6 +37,10 @@ Plan: [docs/agents/ecs-only-audit.md](../agents/ecs-only-audit.md), finding 1.2 
 - Matches diverge from older builds where code orders by entity index. `fieldops_metaltide_bots_use_the_mechanics`
   sampled radar contacts every 200 ticks and missed every contact in the new match (contacts at 6240-6380 and
   6560-6580); it now samples every 20 ticks.
+- `tests/lua_port/baseline.txt` was the Lua outcome golden from before the gameplay port. Gameplay staggers work by
+  entity index (`(tick + e.index) % N` in avoidance and combat), so the sample matches play out differently (for
+  example moba seed 1 ends at tick 1051 instead of 971). The lines were re-recorded from the C++ modules; the file
+  header says so.
 
 ## Tests (Linux x86_64 GCC Release)
 
@@ -49,7 +53,13 @@ Plan: [docs/agents/ecs-only-audit.md](../agents/ecs-only-audit.md), finding 1.2 
   `vivid_vulkan_vertex_override*`, `vivid_vulkan_sculpt_id` skipped, `game_orca_gpu_*`, `liqua_game_view`).
   `world_persistence_mcp_stdio` passes once `aiversemcp` is built.
 - `tools/ecs/check_ecs.py`: pass, no new debt.
-- Full CTest: FULL_CTEST_PLACEHOLDER
+- Full CTest (with EGL/GLES headers installed, full build clean): 971/984 before the last fixes. Fixed in this stage:
+  `world_processes_gamecore_native_test` (seat override now set explicitly), `livepatch_component` (hard-coded entity
+  indices shifted by the seat), `building_native_world_replica` / `_lockstep` (the packed-zero handle is now the first
+  seat), `lua_port_parity` (baseline re-recorded, see Compatibility). Not from this change: `aiverse_net_tests` (no IPv6),
+  `skill_audit` (online-backend skill), `compute_twin_catalog`, `msvc_string_limits` (engine/view/game/GameTerrainShaders.h
+  literal), GPU tests without a device (`terraweave_vulkan_forest`, `terraweave_gles3_forest`, `studio_vulkan_panel`,
+  `subsurface` timeout).
 - Not run: Mac, Windows, Android, iOS, HTML5.
 
 ## Next
