@@ -105,3 +105,44 @@ Changes (`mac/Main.mm`, `mac/StudioWindowPresence.h`):
   to stderr, so a new report can tell a click from a programmatic activation.
 
 Not compiled here (Mac only). Next on the Mac: same checks as before plus watch stderr for `[focus]` lines.
+
+## Stage 4 — synthetic input timestamps (Mac, 32903588)
+
+Mac: Studio no longer took focus at launch and the front app stayed Claude, but each computer-use action logged two
+`[focus] ... last mouse press ~36000 s ago` lines (≈ machine uptime), once 5.58 s. Graph → Workbench worked on the
+second try (click count fix); dock tab, splitter and Workbench drag still failed.
+
+Reading: computer-use activates Studio for an instant to deliver input, and its synthetic events carry timestamp 0.
+The monitor stored that 0 as the press time, so `StudioBackgroundPointer::owns` saw a 10-hour-old gesture and
+refused it; the brief activation also made some presses look like foreground ones.
+
+Changes (`mac/Main.mm`): press/release times come from `NSProcessInfo.systemUptime`, never the event; events with
+timestamp ≤ 0 (left down/up/dragged/moved) are rebuilt with the current time; presses are recorded both by the app
+monitor and by the WebView's mouseDown/mouseUp; without focus every press is treated as a background press; the
+`[focus]` log says "no mouse press seen yet" when none was recorded and prints the raw event time.
+
+## Stage 5 — Workbench drag (Mac, 1a00a24a)
+
+Mac: front app never changed; dock tabs, Graph → Workbench and the splitter work. The Workbench preview drag still
+acted as a click. Cause: `PanelInput.attach` (preview surfaces) took `buttons` from each pointermove, and WebKit
+reports the hardware button state, which is 0 for synthetic input; the host saw a release and resolved Select.
+`captureWidget` (splitters, tabs) already kept the mask from the press, which is why those worked.
+Fix: `apps/studio-web/src/ui/panelInput.ts` keeps the pressed mask for the captured pointer until its release.
+Test: `tests/markupPanelInput.test.mjs` "a held press keeps its button..." (fails before, passes after); test:scene 58/58.
+
+## Stage 6 — second Studio from aiversemcp took focus (Mac, 4c7db7c4)
+
+Mac: Studio was started from the bundle with `--no-focus` (no `--listen`), so it did not listen on 47321;
+`aiversemcp` (CLAUDECODE=1) did not find it, started a second `AiverseStudioHTML5 --listen 47321` (ppid 1), and
+that one came to the front.
+
+Changes:
+- `tools/mcp/main.cpp`: the Studio it starts also gets `--no-focus` as an argument (unless `--focus` or
+  `AIVERSE_NO_FOCUS=0`), not only through the environment.
+- `apps/studio-native/{mac,linux,win}/Main.*`: a no-focus Studio without `--listen` listens on the default agent port
+  47321 when it is free (token-authenticated localhost link, as with `--listen`), so aiversemcp attaches to it; a busy
+  port is logged as `[agent-link] port 47321 is busy ...`.
+- `docs/agents/contracts/build-testing.md`: how to start Studio so MCP reaches it.
+
+Checks here: `tools/mcp/main.cpp` passes `g++ -fsyntax-only -Wall -Wextra`. Shells not compiled (Mac/Windows only;
+Linux needs WebKitGTK headers absent in the container).
