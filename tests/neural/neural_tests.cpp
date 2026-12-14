@@ -188,6 +188,41 @@ void arenaReuseTest() {
     check(std::fabs(s.input("x")[0] - 0.5f) < 1e-9f, "input not overwritten");
 }
 
+// saveOnnx keeps integer element types: a quantized model written back is about as small as the original, its
+// initializers have the same types and values, and it runs to the same bits.
+void quantRoundTrip(const std::string& dir) {
+    const auto orig = readFile(dir + "/quant_policy.onnx");
+    NeuralModel a, b;
+    std::string error;
+    check(loadOnnx(orig, a, error), "quant_policy: " + error);
+    const auto saved = saveOnnx(a);
+    check(loadOnnx(saved, b, error), "quant_policy saved: " + error);
+    check(a.initializers.size() == b.initializers.size(), "initializer count");
+    size_t int8s = 0;
+    for (size_t i = 0; i < a.initializers.size() && i < b.initializers.size(); ++i) {
+        const TensorData &x = a.initializers[i], &y = b.initializers[i];
+        check(x.type == y.type && x.shape == y.shape && x.ints == y.ints && x.floats == y.floats, "initializer " + x.name + " changed");
+        int8s += (x.type == DType::Int8 || x.type == DType::UInt8) ? size_t(x.count()) : 0;
+    }
+    check(int8s > 0, "quant_policy has 8-bit weights");
+    check(saved.size() < orig.size() + orig.size() / 4, "saved quantized model " + std::to_string(saved.size()) + " bytes, original " +
+                                                            std::to_string(orig.size()));
+    SessionOptions o;
+    o.deterministic = true;
+    NeuralSession sa, sb;
+    check(sa.create(a, o, error) && sb.create(b, o, error), "plan: " + error);
+    for (const PlanIo& io : sa.plan().inputs) {
+        auto x = sa.input(io.name), y = sb.input(io.name);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = y[i] = float(int(i % 11) - 5) / 5.f;
+    }
+    sa.run();
+    sb.run();
+    for (const PlanIo& io : sa.plan().outputs)
+        check(std::memcmp(sa.output(io.name).data(), sb.output(io.name).data(), sa.output(io.name).size() * 4) == 0,
+              "saved model output " + io.name);
+    std::cout << "  saveOnnx int types " << int8s << " 8-bit weights kept, " << saved.size() << " bytes (original " << orig.size() << ")\n";
+}
+
 // Compute Profiler rows on the CPU path: one call per run of consecutive steps of one kernel family, same results.
 void profilerTest(const std::string& dir) {
     NeuralModel m;
@@ -237,6 +272,7 @@ int main(int argc, char** argv) {
         runFixture(dir, f);
     runFixture(dir, "cnn_pose", false);
     profilerTest(dir);
+    quantRoundTrip(dir);
     // quantized model: one 8-bit step against onnxruntime (float requantization); the argmax may flip where two
     // logits are one step apart, at most one sample of the batch.
     gAtol = {{"yq", 1.0}, {"c", 1.0}, {"logits", 0.2 + 1e-6}, {"sig", 0.03}, {"act", 4.0}};
