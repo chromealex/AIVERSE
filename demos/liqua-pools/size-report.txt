@@ -1,12 +1,12 @@
-web: web — 16.2 MB
+web: web — 16.4 MB
 
 контент (content.rpak):
-файлов: 61, исходный размер 4.1 MB -> пак 2.0 MB (48.1%)
+файлов: 62, исходный размер 4.1 MB -> пак 2.0 MB (48.0%)
 по папкам (в паке):
   1.4 MB	engine/  (исходно 2.2 MB)
   539.4 KB	_atlas/  (исходно 1.9 MB)
-  805 B	(корень)  (исходно 1.2 KB)
-  578 B	maps/  (исходно 3.5 KB)
+  1.2 KB	maps/  (исходно 7.7 KB)
+  948 B	(корень)  (исходно 1.6 KB)
 самые большие файлы (в паке):
   539.2 KB	_atlas/effects-0.rtex
   518.7 KB	engine/fx/physis/flame_tall_16x4.png  [без сжатия]
@@ -14,14 +14,14 @@ web: web — 16.2 MB
   215.4 KB	engine/fonts/ui.ttf
   35.5 KB	engine/branding/splash_engine.png  [без сжатия]
   22.5 KB	engine/branding/mark.png  [без сжатия]
-  10.4 KB	engine/branding/splash_blade_right.png  [без сжатия]
   10.4 KB	engine/lang/ru.json
+  10.4 KB	engine/branding/splash_blade_right.png  [без сжатия]
   10.1 KB	engine/branding/splash_blade_left.png  [без сжатия]
   9.9 KB	engine/lang/ja.json
-  9.3 KB	engine/lang/ko.json
+  9.4 KB	engine/lang/ko.json
   9.2 KB	engine/lang/zh-CN.json
-  9.1 KB	engine/lang/fr.json
-  9.0 KB	engine/lang/de.json
+  9.2 KB	engine/lang/fr.json
+  9.1 KB	engine/lang/de.json
   9.0 KB	engine/lang/es.json
 атласы текстур (профиль web, страница до 2048):
   2 текстур -> 1 стр., заполнение 98.5%, дубликатов 0

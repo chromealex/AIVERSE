@@ -1,0 +1,29 @@
+web: web — 11.7 MB
+
+контент (content.rpak):
+файлов: 58, исходный размер 1.8 MB -> пак 961.6 KB (50.9%)
+по папкам (в паке):
+  512.0 KB	videos/  (исходно 703.6 KB)
+  445.2 KB	engine/  (исходно 1.1 MB)
+  1.0 KB	(корень)  (исходно 1.7 KB)
+  861 B	models/  (исходно 3.9 KB)
+  339 B	maps/  (исходно 1.4 KB)
+самые большие файлы (в паке):
+  512.0 KB	videos/reel-demo.mov
+  215.4 KB	engine/fonts/ui.ttf
+  35.5 KB	engine/branding/splash_engine.png  [без сжатия]
+  22.5 KB	engine/branding/mark.png  [без сжатия]
+  10.4 KB	engine/lang/ru.json
+  10.4 KB	engine/branding/splash_blade_right.png  [без сжатия]
+  10.1 KB	engine/branding/splash_blade_left.png  [без сжатия]
+  9.9 KB	engine/lang/ja.json
+  9.4 KB	engine/lang/ko.json
+  9.2 KB	engine/lang/zh-CN.json
+  9.2 KB	engine/lang/fr.json
+  9.1 KB	engine/lang/de.json
+  9.0 KB	engine/lang/es.json
+  9.0 KB	engine/lang/pt-BR.json
+  8.1 KB	engine/lang/en.json
+атласы текстур: нет подходящих 2D-изображений
+
+звук (профиль web):

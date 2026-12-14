@@ -1,11 +1,11 @@
 {
   "target": "web",
   "artifact": "web",
-  "artifactBytes": 17005548,
+  "artifactBytes": 17240809,
   "pack": {
-    "rawBytes": 4308676,
-    "packBytes": 2071132,
-    "entries": 61,
+    "rawBytes": 4315029,
+    "packBytes": 2072401,
+    "entries": 62,
     "duplicates": 0,
     "top": [
       {"path": "_atlas/effects-0.rtex", "rawBytes": 2040216, "storedBytes": 552098},
@@ -14,15 +14,15 @@
       {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
       {"path": "engine/branding/splash_engine.png", "rawBytes": 36361, "storedBytes": 36361},
       {"path": "engine/branding/mark.png", "rawBytes": 23010, "storedBytes": 23010},
+      {"path": "engine/lang/ru.json", "rawBytes": 36039, "storedBytes": 10665},
       {"path": "engine/branding/splash_blade_right.png", "rawBytes": 10644, "storedBytes": 10644},
-      {"path": "engine/lang/ru.json", "rawBytes": 35880, "storedBytes": 10618},
       {"path": "engine/branding/splash_blade_left.png", "rawBytes": 10334, "storedBytes": 10334},
-      {"path": "engine/lang/ja.json", "rawBytes": 32255, "storedBytes": 10093},
-      {"path": "engine/lang/ko.json", "rawBytes": 29584, "storedBytes": 9569},
-      {"path": "engine/lang/zh-CN.json", "rawBytes": 26500, "storedBytes": 9409},
-      {"path": "engine/lang/fr.json", "rawBytes": 29590, "storedBytes": 9337},
-      {"path": "engine/lang/de.json", "rawBytes": 28361, "storedBytes": 9226},
-      {"path": "engine/lang/es.json", "rawBytes": 28712, "storedBytes": 9176}
+      {"path": "engine/lang/ja.json", "rawBytes": 32440, "storedBytes": 10133},
+      {"path": "engine/lang/ko.json", "rawBytes": 29738, "storedBytes": 9619},
+      {"path": "engine/lang/zh-CN.json", "rawBytes": 26636, "storedBytes": 9440},
+      {"path": "engine/lang/fr.json", "rawBytes": 29751, "storedBytes": 9374},
+      {"path": "engine/lang/de.json", "rawBytes": 28517, "storedBytes": 9268},
+      {"path": "engine/lang/es.json", "rawBytes": 28849, "storedBytes": 9216}
     ]
   },
   "atlas": {

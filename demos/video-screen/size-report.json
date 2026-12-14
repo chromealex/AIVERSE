@@ -1,0 +1,49 @@
+{
+  "target": "web",
+  "artifact": "web",
+  "artifactBytes": 12247429,
+  "pack": {
+    "rawBytes": 1932748,
+    "packBytes": 984630,
+    "entries": 58,
+    "duplicates": 0,
+    "top": [
+      {"path": "videos/reel-demo.mov", "rawBytes": 720492, "storedBytes": 524283},
+      {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
+      {"path": "engine/branding/splash_engine.png", "rawBytes": 36361, "storedBytes": 36361},
+      {"path": "engine/branding/mark.png", "rawBytes": 23010, "storedBytes": 23010},
+      {"path": "engine/lang/ru.json", "rawBytes": 36090, "storedBytes": 10675},
+      {"path": "engine/branding/splash_blade_right.png", "rawBytes": 10644, "storedBytes": 10644},
+      {"path": "engine/branding/splash_blade_left.png", "rawBytes": 10334, "storedBytes": 10334},
+      {"path": "engine/lang/ja.json", "rawBytes": 32502, "storedBytes": 10142},
+      {"path": "engine/lang/ko.json", "rawBytes": 29789, "storedBytes": 9624},
+      {"path": "engine/lang/zh-CN.json", "rawBytes": 26681, "storedBytes": 9447},
+      {"path": "engine/lang/fr.json", "rawBytes": 29805, "storedBytes": 9386},
+      {"path": "engine/lang/de.json", "rawBytes": 28570, "storedBytes": 9275},
+      {"path": "engine/lang/es.json", "rawBytes": 28898, "storedBytes": 9223},
+      {"path": "engine/lang/pt-BR.json", "rawBytes": 28740, "storedBytes": 9213},
+      {"path": "engine/lang/en.json", "rawBytes": 25632, "storedBytes": 8338}
+    ]
+  },
+  "atlas": {
+    "enabled": true,
+    "profile": "web",
+    "maxPage": 2048,
+    "candidates": 0,
+    "atlased": 0,
+    "framedSheets": 0,
+    "duplicates": 0,
+    "pages": 0,
+    "occupancyPercent": 0,
+    "sourceBytes": 0,
+    "atlasBytes": 0,
+    "storedBytes": 0,
+    "bytesSaved": 0,
+    "gpuBytesBefore": 0,
+    "gpuBytesAfter": 0,
+    "textureBindsBefore": 0,
+    "textureBindsAfter": 0,
+    "groups": [],
+    "excluded": []
+  }
+}
