@@ -1,0 +1,12 @@
+{
+  "sha": "c1ce81681a8b737164369d49ed65f12c502d4667",
+  "argv": [
+    "py",
+    "-3",
+    "tests/build/content_pack_wgslpack_test.py",
+    "build/windows-msvc/Release/aiversebuild.exe"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/content-pack-skip-wgslpack-tests.log.txt",
+  "sha256": "7b8aa3189f402c6a8032395a235180719d1f94a0039b29e85091bbff3023f72f"
+}

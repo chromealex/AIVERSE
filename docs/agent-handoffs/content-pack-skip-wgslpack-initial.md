@@ -1,6 +1,7 @@
 # The game's WGSL pack stays out of content.rpak
 
-Base: main at 5c16a62d29. Branch `fix/content-pack-skip-wgslpack`, test commit 350ebd0ffa, code commit e489714de8.
+Base: main at 5c16a62d29. Branch `fix/content-pack-skip-wgslpack`, test commit 350ebd0ffa, code commit e489714de8,
+docs/webgpu.md note 8af566199b; test evidence recorded on c1ce81681a (same code).
 
 ## Problem
 
@@ -27,6 +28,7 @@ editor, Studio and MCP read the pack from the project folder through `WebGraphic
   `aiversebuild --estimate --target web` (no toolchain) and reads `size-report.json`: the root pack must be missing,
   `models/webgpu/shaders.wgslpack` and an ordinary data file must stay. The `--no-pack` removal is checked in the
   source of `placeContent` only, because running it needs a full build.
+- `docs/webgpu.md` (W7, project setting): one sentence that the pack is not game content.
 
 ## Verification
 
@@ -35,7 +37,8 @@ editor, Studio and MCP read the pack from the project folder through `WebGraphic
   commit it prints `content pack wgslpack: ok`, also through `ctest -R aiversebuild_content_skips_wgslpack`.
   Evidence: `docs/evidence/content-pack-skip-wgslpack-tests.json`.
 - `aiversebuild --estimate --target web` on the skirmish game with its pack: content.rpak 3,144,518 bytes instead of
-  3,226,367 (-81,849); every other entry has the same stored size.
+  3,226,367 (-81,849); every other entry has the same stored size. The fail run on main was a direct run of the
+  test script, not through ctest; index.data was not rebuilt, its saving is inferred from content.rpak.
 
 ## Not run
 
