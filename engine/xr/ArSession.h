@@ -94,6 +94,8 @@ public:
     // Create a backend anchor at a world pose; returns its id (0 = refused).
     virtual std::uint64_t createAnchor(const XrPose& pose, std::uint64_t plane) = 0;
     virtual void destroyAnchor(std::uint64_t id) = 0;
+    // Why the last start() failed ("" when unknown), for logs and the game's "AR unavailable" message.
+    virtual std::string lastError() const { return {}; }
 };
 
 // ---- Plane geometry ---------------------------------------------------------------------------------------

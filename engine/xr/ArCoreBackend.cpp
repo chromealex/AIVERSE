@@ -50,6 +50,12 @@ public:
         jobject activity = platform::detail::androidActivity();
         if (!env || !activity) return fail("no Android activity");
         if (eglGetCurrentContext() == EGL_NO_CONTEXT) return fail("ARCore needs the GL renderer (no current EGL context)");
+        // Camera is a runtime permission: ask once, then start() fails until the player answers (callers retry).
+        switch (cameraPermission(env, activity)) {
+        case 2: break;
+        case 3: return fail("camera permission denied");
+        default: requestCamera(env, activity); error = "waiting for camera permission"; return false;
+        }
         if (ArSession_create(env, activity, &session_) != AR_SUCCESS || !session_) return fail("ArSession_create failed");
 
         ::ArConfig* cfg = nullptr;
@@ -179,6 +185,7 @@ public:
         if (session_ && width > 0) ArSession_setDisplayGeometry(session_, rotation, width, height);
     }
 
+    std::string lastError() const override { return error; }
     std::string error;
 
 private:
@@ -187,6 +194,23 @@ private:
         AIVERSE_ARCORE_LOG("ARCore not started: %s", why);
         stop();
         return false;
+    }
+
+    // AiverseActivity.cameraPermission(): 0 never asked, 1 asking, 2 granted, 3 denied (platform/android/template).
+    static int cameraPermission(JNIEnv* env, jobject activity) {
+        jclass cls = env->GetObjectClass(activity);
+        jmethodID m = env->GetMethodID(cls, "cameraPermission", "()I");
+        int state = 3;
+        if (m) state = env->CallIntMethod(activity, m);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); state = 3; }
+        env->DeleteLocalRef(cls);
+        return state;
+    }
+    static void requestCamera(JNIEnv* env, jobject activity) {
+        jclass cls = env->GetObjectClass(activity);
+        if (jmethodID m = env->GetMethodID(cls, "requestCamera", "()V")) env->CallVoidMethod(activity, m);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(cls);
     }
 
     XrPose rawPose(const ::ArPose* p) const {

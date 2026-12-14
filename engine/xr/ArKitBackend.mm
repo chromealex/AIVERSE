@@ -10,6 +10,7 @@
 #include "engine/xr/ArNativeMapping.h"
 
 #import <ARKit/ARKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
 #include <map>
@@ -65,7 +66,8 @@ public:
 
     bool start(const ArSessionConfig& config) override {
         stop();
-        if (!ARWorldTrackingConfiguration.isSupported) return false;
+        if (!ARWorldTrackingConfiguration.isSupported) { error_ = "ARKit world tracking is not supported"; return false; }
+        error_.clear();
         ARWorldTrackingConfiguration* cfg = [ARWorldTrackingConfiguration new];
         ARPlaneDetection planes = ARPlaneDetectionNone;
         if (config.planesHorizontal) planes |= ARPlaneDetectionHorizontal;
@@ -123,6 +125,12 @@ public:
         return true;
     }
 
+    std::string lastError() const override {
+        if (!error_.empty()) return error_;
+        if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] == AVAuthorizationStatusDenied) return "camera permission denied";
+        return {};
+    }
+
     std::uint64_t createAnchor(const XrPose& pose, std::uint64_t) override {
         if (!session_) return 0;
         ARAnchor* anchor = [[ARAnchor alloc] initWithTransform:transformOf(pose)];
@@ -165,6 +173,7 @@ private:
     }
 
     ARSession* session_ = nil;
+    std::string error_;
     NSTimeInterval lastTimestamp_ = -1;
     std::map<std::string, std::uint64_t> planeIds_;
     std::map<std::uint64_t, ARAnchor*> anchors_;

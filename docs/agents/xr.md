@@ -304,3 +304,21 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Checks: `xr_ar_probe` PASS (Fixed and float, recorded session + no-backend report); root ctest `xr_` 13/13;
   aiversebuild builds on Linux. NOT RUN: iOS build with `--ar-probe`, the iPhone run.
 
+### X8c — Android ARCore from aiversebuild, camera permission (2026-12-14, branch; main frozen until v4.1.0)
+- aiversebuild `--ar` / `--ar-probe` (or game.json `"xr": {"ar": true}`) now also builds Android with ARCore: Gradle
+  `com.google.ar:core:1.58.0` (version of google-ar hello_ar_c), a task that extracts `jni/**` of the AAR into
+  `app/build/arcore-native` before the native build, CMake `-DAIVERSE_ARCORE=ON -DARCORE_INCLUDE_DIR -DARCORE_LIB_DIR`,
+  manifest `CAMERA`, `android.hardware.camera.ar` (required=false) and `com.google.ar.core` = optional. The C header
+  is not vendored (ARCore Additional Terms): the developer clones google-ar/arcore-android-sdk and sets
+  `ARCORE_SDK_DIR`; aiversebuild copies `libraries/include/arcore_c_api.h` into the generated project.
+- CMake: `ARCORE_INCLUDE_DIR` / `ARCORE_LIB_DIR` (ARCORE_SDK_DIR fills both for a hand-made layout).
+- Camera permission: `AiverseActivity.cameraPermission()/requestCamera()`; `ArCoreBackend::start` asks once and
+  fails with "waiting for camera permission" until the player answers. `ArBackend::lastError()` gives the reason
+  (ARCore, ARKit), and `ArProbe` retries `start()` once a second for a minute, logging each new reason.
+- Checks: `xr_ar_probe` PASS (Fixed and float, now with the retry case); root ctest `xr_` 13/13; ArCoreBackend.cpp
+  `-fsyntax-only -Werror` clang and GCC; aiversebuild `--target android --generate-only --ar` writes the Gradle and
+  manifest entries and copies the header; without `--ar` the generated files are unchanged (no AR lines); without
+  `ARCORE_SDK_DIR` it stops with the hint. The Gradle snippet configures in a stub Gradle project (task order:
+  extractArCoreNatives before externalNativeBuild*). NOT RUN: a real Gradle/AGP build (no Android SDK or
+  dl.google.com here), an ARCore phone.
+
