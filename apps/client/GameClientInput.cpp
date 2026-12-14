@@ -296,9 +296,11 @@ void GameClient::event(const Event& incoming) {
         return;
     }
     if (e.type == EventType::KeyDown && !e.repeat && e.key != Key::Unknown && sim_ &&
-        screen_ == Screen::Playing && !uiWants && !ui_.textInputFocused() && !howtoOpen_ &&
+        (screen_ == Screen::Playing || screen_ == Screen::Paused) && !uiWants && !ui_.textInputFocused() && !howtoOpen_ &&
         viewScripts_.hasUiHandler("keydown")) {
+        // also while paused (a script panel that pauses the match closes on its own key), like "back"
         Json args = Json::object();
+        args.set("screen", Json::string(screen_ == Screen::Paused ? "paused" : "playing"));
         args.set("key", Json::string(ClientGamepad::keyName(e.key)));
         args.set("shift", Json::fromBool(e.mods & platform::kModShift));
         args.set("ctrl", Json::fromBool(e.mods & platform::kModCtrl));

@@ -7,7 +7,9 @@
     "engine/view/game/DirectControls.cpp",
     "apps/client/ClientDirectControl.cpp",
     "tests/tests_direct_control.inc",
-    "docs/direct-control.md"
+    "docs/direct-control.md",
+    "apps/client/GameClientInput.cpp",
+    "docs/scripting.md"
   ],
   "traits": {
     "editable": false,
@@ -18,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "game.json topDown.moduleActions maps project InputFlow actions to native module commands (type 32768..65535, param); the client issues them when the action triggers in Units.DirectControl.",
+      "note": "game.json topDown.moduleActions maps project InputFlow actions to native module commands (type 32768..65535, param); the client issues them when the action triggers in Units.DirectControl. View script ui.on(\"keydown\") also runs while the match is paused (args.screen \"playing\"/\"paused\"), so a script panel that pauses the game closes on its own key.",
       "evidence": [
         "engine/view/game/DirectControls.cpp",
         "apps/client/ClientDirectControl.cpp"

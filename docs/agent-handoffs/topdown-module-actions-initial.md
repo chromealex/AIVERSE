@@ -24,3 +24,9 @@ Next: HUD override in the consumer project (engine HUD is project-overridable al
 - Web (Emscripten 6.0.13) with AIVERSE-Demo-Bear: headless Chrome pressed E, F, J; taiga_core received swat,
   interact, journal. Smoke test passed.
 - Mac quick gate: NOT RUN.
+
+## Follow-up: keydown while paused
+`ui.on("keydown")` view handlers now also get keys while the match is paused, with `screen` = `"playing"` /
+`"paused"` (same as `back`); docs/scripting.md. Reason: a game panel that pauses the match (AIVERSE-Demo-Bear field book)
+must close on its own key. Checked: the file compiles in the Linux host build (syntax-only). No automated test covers
+client key routing; the consumer project verifies it in its web build. Mac quick gate: NOT RUN.
