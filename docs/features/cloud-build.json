@@ -25,7 +25,10 @@
     "skills/workflow/aiverse-release-build/SKILL.md",
     "tools/cloudbuild/cloud_build.py",
     "tools/cloudbuild/test_cloud_build.py",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "tests/build/build-size/msl_skipped_directives.py",
+    "docs/devlog/entries/2026-12-14-cloud-build-first-run.json",
+    "docs/agent-handoffs/cloud-build-first-run.md"
   ],
   "traits": {
     "editable": true,
@@ -35,93 +38,107 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Stage C1: reusable workflow + game repo stub + gh tool done; Studio/MCP pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reusable game-build.yml, game repo stub, tools/cloudbuild/cloud_build.py, editor core CloudBuildOps, Studio BuildCloud card. cloud-build-selftest runs 49270284433 (linux, android, web, macOS ok; windows failed on engine bug fixed in main 39d4df6b), 49274550517 (windows ok), 49289009925 (iOS ok).",
+      "evidence": [
+        "docs/evidence/cloud-build-tool-tests-2.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "No AIVERSE servers: builds run in the game developer's own GitHub Actions or runner; editor core calls the Python tool over gh like other toolchain ops; secrets never on command lines.",
       "evidence": []
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "tools/cloudbuild/cloud_build.py commands (JSON) and C++ cloudBuildTool()/registerCloudBuildOps.",
+      "evidence": [
+        "docs/evidence/cloud-build-tool-tests-2.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "skills/workflow/aiverse-cloud-build/SKILL.md in skills/catalog.json.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "13 cloud_build_* ops in aiversemcp tools/list, audit_registry PASS.",
+      "evidence": [
+        "docs/evidence/cloud-build-mcp-registry.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build panel Cloud build card; browser demo on recorded real run; Studio web tests 100/100.",
+      "evidence": [
+        "docs/evidence/cloud-build-studio-logic-2.json"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No entity data.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "Stub workflow committed in the game repo; platform choice in Studio localStorage; signing as GitHub secrets.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph nodes.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "Measured first runs (no cache): web 18, windows 20, android 19, linux 20, macOS 76, iOS ~115 min; recorded in docs/cloud-build.md.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "cloud-build-selftest runs 49270284433 (linux, android, web, macOS ok; windows failed on engine bug fixed in main 39d4df6b), 49274550517 (windows ok), 49289009925 (iOS ok). Signing with real secrets not verified (no secrets in the test repository).",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "gh CLI (installable from Studio), git; GitHub-hosted actions pinned to major versions.",
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "MCP and tools/cloudbuild/cloud_build.py work without Studio.",
+      "evidence": [
+        "docs/evidence/cloud-build-tool-tests-2.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "cloud-build-selftest.yml builds the skirmish template; docs/cloud-build.md walk-through.",
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "17 tool tests (ctest cloud_build), Studio cloudBuild tests, build-size run.sh incl. MSVC Metal guard check.",
+      "evidence": [
+        "docs/evidence/cloud-build-tool-tests-2.json",
+        "docs/evidence/cloud-build-studio-logic-2.json",
+        "docs/evidence/cloud-build-msvc-guard.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "docs/agent-handoffs/cloud-build-initial.md, cloud-build-first-run.md.",
       "evidence": []
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "docs/cloud-build.md",
       "evidence": []
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "pass",
+      "note": "Devlog entries 2026-12-12-cloud-build and 2026-12-14-cloud-build-first-run with Studio captures; roadmap build/cloud-build done.",
       "evidence": []
     }
   },
