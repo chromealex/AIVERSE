@@ -73,7 +73,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Clang Release builds are affected. CI web and linux-clang builds of target aiverse_client are pending. macOS and iOS (also clang, likely the same warning in Release) not run; Mac quick gate not run.",
+      "note": "Clang Release builds are affected. CI web (Emscripten Release -Werror) build + Chromium smoke and linux-clang build of aiverse_client passed (fork runs 49395647779, 49395653009). macOS and iOS (also clang, likely the same warning in Release) not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No automated test beyond the -Werror build itself. The CI web and linux-clang builds of aiverse_client are pending.",
+      "note": "No automated test beyond the -Werror build itself. The CI web and linux-clang builds of aiverse_client passed (fork run 49395647779).",
       "evidence": []
     },
     "handoff": {

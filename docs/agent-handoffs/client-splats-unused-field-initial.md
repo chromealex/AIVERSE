@@ -25,8 +25,11 @@ another branch based on that main).
 
 No automated test beyond the `-Werror` build itself.
 
-CI web and linux-clang builds of target `aiverse_client`: GitHub Actions run 49395647779 on the fork, result pending
-at the time of writing.
+CI, GitHub Actions on the fork:
+- run 49395647779: web (Emscripten Release, `-Werror`) build + Chromium smoke passed; linux-clang build of
+  `aiverse_client` passed (its test step ran the whole CTest list without the other executables built, so those
+  tests could not start; not related to this change).
+- run 49395653009: web build + Chromium smoke of this fix merged with the single-sample canvas branch passed.
 
 ## Not run
 
