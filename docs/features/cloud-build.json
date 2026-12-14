@@ -47,7 +47,11 @@
     "architecture": {
       "status": "pass",
       "note": "No AIVERSE servers: builds run in the game developer's own GitHub Actions or runner; editor core calls the Python tool over gh like other toolchain ops; secrets never on command lines.",
-      "evidence": []
+      "evidence": [
+        "docs/cloud-build.md",
+        "apps/editor/core/CloudBuildOps.cpp",
+        "tools/cloudbuild/cloud_build.py"
+      ]
     },
     "native_api": {
       "status": "pass",
@@ -59,7 +63,10 @@
     "skill": {
       "status": "pass",
       "note": "skills/workflow/aiverse-cloud-build/SKILL.md in skills/catalog.json.",
-      "evidence": []
+      "evidence": [
+        "skills/workflow/aiverse-cloud-build/SKILL.md",
+        "skills/catalog.json"
+      ]
     },
     "mcp": {
       "status": "pass",
@@ -76,14 +83,20 @@
       ]
     },
     "inspector": {
-      "status": "not_applicable",
-      "note": "No entity data.",
-      "evidence": []
+      "status": "pass",
+      "note": "No per-entity data: cloud build options (platforms, config, TestFlight, signing secrets) are fields of the Build panel Cloud build card.",
+      "evidence": [
+        "apps/studio-web/src/panels/BuildCloud.tsx",
+        "apps/editor/core/CloudBuildOps.cpp"
+      ]
     },
     "persistence": {
       "status": "pass",
       "note": "Stub workflow committed in the game repo; platform choice in Studio localStorage; signing as GitHub secrets.",
-      "evidence": []
+      "evidence": [
+        "platform/cloud-build/aiverse-build.yml",
+        "apps/studio-web/src/panels/BuildCloud.tsx"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -93,17 +106,26 @@
     "performance": {
       "status": "pass",
       "note": "Measured first runs (no cache): web 18, windows 20, android 19, linux 20, macOS 76, iOS ~115 min; recorded in docs/cloud-build.md.",
-      "evidence": []
+      "evidence": [
+        "docs/cloud-build.md",
+        "docs/agent-handoffs/cloud-build-first-run.md"
+      ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "cloud-build-selftest runs 49270284433 (linux, android, web, macOS ok; windows failed on engine bug fixed in main 39d4df6b), 49274550517 (windows ok), 49289009925 (iOS ok). Signing with real secrets not verified (no secrets in the test repository).",
-      "evidence": []
+      "status": "not_run",
+      "note": "Cloud builds verified on GitHub-hosted runners for windows, linux, android, macos, ios, web (runs 49270284433, 49274550517, 49289009925; see handoff). Studio/MCP host verified on Linux only; NOT RUN: native Studio on macOS and Windows (Mac quick gate after landing), signing with real secrets.",
+      "evidence": [
+        "docs/agent-handoffs/cloud-build-first-run.md",
+        "docs/evidence/cloud-build-tool-tests-2.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
       "note": "gh CLI (installable from Studio), git; GitHub-hosted actions pinned to major versions.",
-      "evidence": []
+      "evidence": [
+        ".github/workflows/game-build.yml",
+        "tools/cloudbuild/cloud_build.py"
+      ]
     },
     "headless": {
       "status": "pass",
@@ -115,7 +137,10 @@
     "examples": {
       "status": "pass",
       "note": "cloud-build-selftest.yml builds the skirmish template; docs/cloud-build.md walk-through.",
-      "evidence": []
+      "evidence": [
+        ".github/workflows/cloud-build-selftest.yml",
+        "docs/cloud-build.md"
+      ]
     },
     "tests": {
       "status": "pass",
@@ -129,17 +154,26 @@
     "handoff": {
       "status": "pass",
       "note": "docs/agent-handoffs/cloud-build-initial.md, cloud-build-first-run.md.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/cloud-build-initial.md",
+        "docs/agent-handoffs/cloud-build-first-run.md"
+      ]
     },
     "documentation": {
       "status": "pass",
       "note": "docs/cloud-build.md",
-      "evidence": []
+      "evidence": [
+        "docs/cloud-build.md"
+      ]
     },
     "publishing": {
       "status": "pass",
       "note": "Devlog entries 2026-12-12-cloud-build and 2026-12-14-cloud-build-first-run with Studio captures; roadmap build/cloud-build done.",
-      "evidence": []
+      "evidence": [
+        "docs/devlog/entries/2026-12-12-cloud-build.json",
+        "docs/devlog/entries/2026-12-14-cloud-build-first-run.json",
+        "docs/devlog/media/2026-12-12-cloud-build/studio-run.jpg"
+      ]
     }
   },
   "integrations": {
@@ -168,5 +202,10 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/cloud-build-tool-tests-2.json",
+    "docs/evidence/cloud-build-studio-logic-2.json",
+    "docs/evidence/cloud-build-msvc-guard.json",
+    "docs/evidence/cloud-build-mcp-registry.json"
+  ]
 }
