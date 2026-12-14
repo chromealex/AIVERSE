@@ -74,7 +74,8 @@
     "tests/render/video_mocap_gpu_gles.cpp",
     "tests/render/video_mocap_gpu_metal.mm",
     "tests/render/video_mocap_gpu_vulkan.cpp",
-    "tools/mocap/mediapipe_landmarks.py"
+    "tools/mocap/mediapipe_landmarks.py",
+    "tools/mocap/rtmpose_footage_check.py"
   ],
   "traits": {
     "editable": true,

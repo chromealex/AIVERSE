@@ -28,3 +28,11 @@ Version gate checked by `tests/animation/video_mocap_flag_gate.sh` (the exact sn
 - Live webcam through REEL `CameraCapture` (REEL V3, not landed yet).
 - Real RTMPose / RTMW weights: the cloud container cannot reach download.openmmlab.com (or Hugging Face); needs the
   host allowed, or a device run with a downloaded model.
+
+## RTMPose on real footage (prepared for a Mac run)
+
+`tools/mocap/rtmpose_footage_check.py` runs `mocap_estimate` (estimator `neural`, SYNAPSE) on a clip converted to
+Motion-JPEG, then `mocap_process`, and compares the 12 limb joints with an image-space reference (MediaPipe sidecar
+output) in pixels and PCK@0.2 torso. Checked here end to end with `--candidate` (reference vs itself: 0 px, PCK 1.0)
+and with a fake SimCC ONNX of the halpe26 shape (386/386 pictures through the real estimator path; numbers meaningless).
+Real weights run on the Mac (the container cannot reach download.openmmlab.com).
