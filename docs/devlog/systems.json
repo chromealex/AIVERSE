@@ -7548,6 +7548,17 @@
           "textEn": "The legacy SPZ (v1-v3) reader skips empty arrays. At SH degree 0 the SH array is empty, and memcpy into its null data pointer was undefined behaviour (UBSan nonnull-attribute). Decoded data is unchanged."
         },
         {
+          "id": "client-splats-unused-field",
+          "displaySystem": "splats",
+          "status": "in-progress",
+          "date": "2026-12-14",
+          "target": null,
+          "title": "SPLAT: клиент снова собирается в Release на clang",
+          "titleEn": "SPLAT: the client builds again in clang Release",
+          "text": "Поле auditReported_ в ClientSplats используется только отладочной проверкой доступа, поэтому в Release-сборках clang с -Werror падал на -Wunused-private-field (веб-сборка клиента). Поле помечено [[maybe_unused]], поведение не меняется.",
+          "textEn": "The auditReported_ field in ClientSplats is used only by the debug access audit, so clang Release builds with -Werror stopped on -Wunused-private-field (the client web build). The field is marked [[maybe_unused]]; behaviour is unchanged."
+        },
+        {
           "id": "reel-video-playback",
           "status": "in-progress",
           "target": "4.2.0",
