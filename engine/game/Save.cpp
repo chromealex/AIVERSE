@@ -180,23 +180,56 @@ void ioGrid(Archive& a, MapGrid& g) {
     ioRle(a, g.wall); a(g.airSolid);   // dungeon walls (territory.fortify), rock-bound fliers (save version 3)
 }
 
-void ioState(Archive& a, GameState& s) {
-    a(s.mech, s.mechActive, s.players);
+void ioState(Archive& a, World& w, GameState& s) {
+    // Side economies live on the side entities (ECS-only E1.2); the stream keeps the former slot-ordered list.
+    std::vector<PlayerEconomy> sides;
+    if (a.writing()) for (const auto& e : sideEconomies(static_cast<const World&>(w))) sides.push_back(e);
+    a(s.mech, s.mechActive, sides);
+    if (!a.writing()) {
+        if (sides.size() != sideEconomySlots(w)) { a.fail(); return; }
+        // A save from before seat entities (ECS-only E1) has units at these indices.
+        const auto& bySlot = w.resourceConst<SideRoster>()->bySlot;
+        for (size_t slot = 1; slot < bySlot.size(); ++slot)
+            if (const Entity e = bySlot[slot]; !w.alive(e) || !w.has<PlayerEconomy>(e) || w.has<Transform>(e) || w.has<Unit>(e)) { a.fail(); return; }
+        for (size_t i = 0; i < sides.size(); ++i) sideEconomy(w, i) = std::move(sides[i]);
+    }
     ioGrid(a, s.grid);
     a(s.roads, s.hash, s.roadsOnly);
-    ioRle(a, s.vision);
-    a(s.visibleCells, s.fogMode);
+    // Per-side vectors are Side* components (ECS-only E1.3); the stream keeps the former slot-ordered layout.
+    auto vision = gatherSides(w, &SideVision::cells);
+    auto visibleCells = gatherSides(w, &SideVisibleCells::cells);
+    auto autoBuilt = gatherSides(w, &SideAutoBuilt::count);
+    auto territoryCells = gatherSides(w, &SideTerritory::cells);
+    auto roomCells = gatherSides(w, &SideRoomCells::perRoom);
+    auto hand = gatherSides(w, &SideHand::units);
+    auto possessed = gatherSides(w, &SidePossessed::unit);
+    auto playerAbilities = gatherSides(w, &SideAbilities::list);
+    auto fogMemory = gatherSides(w, &SideFogMemory::records);
+    ioRle(a, vision);
+    a(visibleCells, s.fogMode);
     ioRle(a, s.visionBase); ioRle(a, s.visionOcc);
     if (!a.writing()) s.visionToken = 0;   // a loaded state never matches a vision cache (Vision.cpp)
     a(s.regionCount, s.regionOwner, s.regionAdj, s.regionNames, s.regionCenter, s.victory, s.tickets, s.wavePlayers, s.waves, s.fieldsDirty,
-      s.nextWaveTick, s.score, s.autoBuilt, s.winnerTeam, s.trig, s.territoryCells, s.territoryTotal, s.territoryDirty, s.roomZones, s.roomCells,
-      s.roomsDirty, s.hand, s.possessed, s.playerAbilities, s.nextGroupId);
+      s.nextWaveTick, s.score, autoBuilt, s.winnerTeam, s.trig, territoryCells, s.territoryTotal, s.territoryDirty, s.roomZones, roomCells,
+      s.roomsDirty, hand, possessed, playerAbilities, s.nextGroupId);
     ioRle(a, s.roadComp);
     a(s.roadsDirty, s.lanes, s.lanesDirty, s.laneSignature, s.laneRoundRobin);
     a(s.resurface);   // save version 4
     if (a.formatVersion >= 14) a(s.pathSeq);   // async path requests
-    if (a.formatVersion >= 16) a(s.fogMemory);   // fog memory (FogMemory.cpp)
-    else if (!a.writing()) s.fogMemory.clear();
+    if (a.formatVersion >= 16) a(fogMemory);   // fog memory (FogMemory.cpp)
+    else if (!a.writing()) fogMemory.clear();
+    if (!a.writing() && a.ok()) {
+        const bool ok = scatterSides(w, std::move(vision), &SideVision::cells) &&
+                        scatterSides(w, std::move(visibleCells), &SideVisibleCells::cells) &&
+                        scatterSides(w, std::move(autoBuilt), &SideAutoBuilt::count) &&
+                        scatterSides(w, std::move(territoryCells), &SideTerritory::cells) &&
+                        scatterSides(w, std::move(roomCells), &SideRoomCells::perRoom) &&
+                        scatterSides(w, std::move(hand), &SideHand::units) &&
+                        scatterSides(w, std::move(possessed), &SidePossessed::unit) &&
+                        scatterSides(w, std::move(playerAbilities), &SideAbilities::list) &&
+                        scatterSides(w, std::move(fogMemory), &SideFogMemory::records);
+        if (!ok) a.fail();
+    }
 }
 
 template <class T> void ioPool(Archive& a, World& w) {
@@ -236,6 +269,11 @@ using kPools = PoolList<Transform, Owner, Unit, Orders, Mobile, Combat, Cargo, P
                         Pulled, Transfer, vehicles::VehicleDrive, vehicles::VehicleOccupant>;
 // save version 7 appended Pulled, 8 Transfer; the vehicle system (engine/vehicles) appended VehicleDrive and
 // VehicleOccupant (keep new pools at the end; saves written before them do not load)
+// Per-side components on the seat entities, saved by ioState (ECS-only E1.2/E1.3).
+using kSidePoolList = PoolList<PlayerEconomy, SideVision, SideVisibleCells, SideFogMemory, SideAutoBuilt, SideTerritory,
+                               SideRoomCells, SideHand, SidePossessed, SideAbilities>;
+constexpr size_t kSidePools = kSidePoolList::count;
+static_assert(kSidePools == kSideComponentCount);
 constexpr size_t kPoolsBefore7 = kPools::count - 4, kPoolsBefore8 = kPools::count - 3;
 } // namespace
 
@@ -253,6 +291,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         collectAvoidance(sim);              // pipelined ORCA batch in flight: into Mobile::plan (save version 17)
         // every component type the world has must be in kPools (+1: the GameState resource is not a pool)
         kPools::touch(w);   // creates the listed pools that don't exist yet
+        kSidePoolList::touch(w);
     }
     uint32_t pools = uint32_t(kPools::count);
     // The high bit versions the module hash independently of the outer save and
@@ -268,7 +307,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     pools &= ~cadenceHash;
     // Native C++ extra pools are allowed only when registered for deterministic persistence.
     // Simulation-owned pools (player seats) are saved by the Simulation itself.
-    if (a.writing() && w.poolCount() != kPools::count + sim.persistentEcs().componentCount() + Simulation::kCorePools) return false;
+    if (a.writing() && w.poolCount() != kPools::count + kSidePools + sim.persistentEcs().componentCount() + Simulation::kCorePools) return false;
     const size_t expect = a.writing() ? kPools::count : a.formatVersion < 7 ? kPoolsBefore7 : a.formatVersion < 8 ? kPoolsBefore8 : kPools::count;
     if (!a.writing() && pools != expect) { a.fail(); return false; }
     kPools::run(a, w, expect);
@@ -330,12 +369,12 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
             for (size_t i=0; i<s.remaining.size(); ++i) if (s.remaining[i] > f->modifiers[i].count) a.fail();
         });
     }
-    ioState(a, gs);
+    ioState(a, w, gs);
     if (!a.writing()) {
         // LivePatch Stage 46: a save written before types were appended to the rules (same types first, new ones
         // after). Pad the per-type player arrays to the rules; a save of the same rules is unchanged.
         const size_t nt = rules_.types.size();
-        for (auto& e : gs.players) {
+        for (auto& e : sideEconomies(w)) {
             if (!e.typeCount.empty() && e.typeCount.size() < nt) e.typeCount.resize(nt, 0);
             if (!e.typeCountAll.empty() && e.typeCountAll.size() < nt) e.typeCountAll.resize(nt, 0);
             if (!e.typeDisabled.empty() && e.typeDisabled.size() < nt) e.typeDisabled.resize(nt, 0);

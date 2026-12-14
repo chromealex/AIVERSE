@@ -742,6 +742,7 @@ private:
     void runViewScripts(float dt);
     audio::AudioEngine audio_;
     GameAudio sound_;
+    size_t speechWarned_ = 0;   // speech warnings already printed
     game::AudioScriptSound scriptSoundImpl_{audio_};   // the Lua `sound` table of view scripts and the UI Lua
     game::ScriptSound* scriptSound_ = nullptr;          // set once the audio engine is up
     std::vector<Entity> heardSelection_;  // selection when the last select sound played
@@ -814,6 +815,8 @@ private:
     void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
     void setScreenReader(bool on, bool save);
     int screenReader_ = 0, boundScreenReader_ = 0;   // pause menu "Screen reader" row (0 / 1)
+    int screenReaderVoice_ = 1, boundScreenReaderVoice_ = 1, screenReaderHover_ = 1, boundScreenReaderHover_ = 1;   // main menu Accessibility
+    void saveScreenReader();
     ClientInputRouting inputShortcuts_;  // presentation-only semantic Actions -> validated Commands
     std::vector<Entity> selection_;
     std::array<std::vector<Entity>, 10> groups_;

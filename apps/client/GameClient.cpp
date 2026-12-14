@@ -2,6 +2,9 @@
 #include "engine/ui/UiLanguage.h"
 #include "engine/ui/UiScreenReader.h"
 #include "engine/platform/SystemSpeech.h"
+#if defined(AIVERSE_NEURAL_VOICES)
+#include "engine/audio/NeuralSpeechBackend.h"
+#endif
 #include "engine/video/VideoSystem.h"   // Indirect<VideoSystem> member
 #include "ClientSplats.h"   // Indirect<ClientSplats> member
 #include "engine/ui/RaceHud.h"
@@ -328,9 +331,18 @@ void GameClient::initAudio() {
             world::addPhysisTornadoSounds(bank);
             std::string err;
             if (!audio_.loadBank(bank, platform::readContentFile, &err) || !sound_.init(audio_, rules_, bank, &err)) error_ = err;
-            else if (!scriptSoundImpl_.speech().load(bank, &err)) error_ = err;   // "speech" voices (VOCE)
+            else {
+                scriptSoundImpl_.speech().setReader(platform::readContentFile);   // "baked" voices read <dir>/<key>.wav
+                if (!scriptSoundImpl_.speech().load(bank, &err)) error_ = err;   // "speech" voices (VOCE)
+#if defined(AIVERSE_NEURAL_VOICES)
+                // "neural" voices (Piper / VITS through SYNAPSE): one render thread, started only when a voice uses it.
+                if (scriptSoundImpl_.speech().usesNeural() && !scriptSoundImpl_.speech().hasNeural())
+                    scriptSoundImpl_.speech().setNeural(audio::makeNeuralSpeechBackend(platform::readContentFile));
+#endif
+            }
             for (auto& w : sound_.warnings()) std::fprintf(stderr, "audio: %s\n", w.c_str());
             for (auto& w : scriptSoundImpl_.speech().warnings()) std::fprintf(stderr, "audio: %s\n", w.c_str());
+            speechWarned_ = scriptSoundImpl_.speech().warnings().size();
         } catch (const std::exception& e) {
             error_ = std::string("audio.json: ") + e.what();
         }
@@ -434,6 +446,14 @@ void GameClient::setupScreenReader() {
     if (const char* env = std::getenv("AIVERSE_SCREEN_READER")) rs.enabled = std::string(env) != "0";
     sr.setSettings(rs);
     screenReader_ = boundScreenReader_ = rs.enabled ? 1 : 0;
+    screenReaderVoice_ = boundScreenReaderVoice_ = rs.systemVoice ? 1 : 0;
+    screenReaderHover_ = boundScreenReaderHover_ = rs.hover ? 1 : 0;
+}
+void GameClient::saveScreenReader() {
+    const auto& rs = ui_.screenReader().settings();
+    std::ofstream f(platform::userDataDir() + "/accessibility.cfg");
+    if (f) f << "screenReader " << (rs.enabled ? 1 : 0) << "\nscreenReaderHover " << (rs.hover ? 1 : 0)
+             << "\nscreenReaderSystemVoice " << (rs.systemVoice ? 1 : 0) << "\n";
 }
 void GameClient::setScreenReader(bool on, bool save) {
     ui::ScreenReader& sr = ui_.screenReader();
@@ -444,11 +464,7 @@ void GameClient::setScreenReader(bool on, bool save) {
     if (!on) sr.announce(loc_.language().rfind("ru", 0) == 0 ? "Экранный диктор выключен" : "Screen reader off", true);
     rs.enabled = on;
     sr.setSettings(rs);
-    if (save) {
-        std::ofstream f(platform::userDataDir() + "/accessibility.cfg");
-        if (f) f << "screenReader " << (on ? 1 : 0) << "\nscreenReaderHover " << (rs.hover ? 1 : 0)
-                 << "\nscreenReaderSystemVoice " << (rs.systemVoice ? 1 : 0) << "\n";
-    }
+    if (save) saveScreenReader();
 }
 
 void GameClient::saveAudioSettings() {
@@ -489,6 +505,8 @@ void GameClient::updateAudio(double dt) {
     }
     audio_.update(dt);
     scriptSoundImpl_.speech().update();   // finished speech lines out, next queued speaker lines in
+    for (const auto& warnings = scriptSoundImpl_.speech().warnings(); speechWarned_ < warnings.size(); ++speechWarned_)
+        std::fprintf(stderr, "audio: %s\n", warnings[speechWarned_].c_str());   // later ones (neural voice fallbacks)
 }
 
 void GameClient::toMenu() {
@@ -1926,7 +1944,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
 #endif
         // REEL: decode/upload this frame's pictures and bind entity screens before the view records its draws.
         if(!presentationOnly)videoUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
-        view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
+        view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &game::sideOf<game::SideVision>(sim_->world(), human_).cells, gs.grid);
         // 3D fog of war (optional fogOfWar.volume): PRISMA LocalFog layer shaped by the field the view just updated.
         {
             const bool fog3d = !spectator_ && !planet() && view_->fogField().look().volume.enabled;
@@ -2184,7 +2202,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 if(!planet()) {
                     auto& gs=mod().state(*sim_);
                     view_->drawPreparedTerrainFog(renderer,gs.grid,
-                        spectator_?nullptr:&gs.vision[human_],time_,published.id);
+                        spectator_?nullptr:&game::sideOf<game::SideVision>(sim_->world(), human_).cells,time_,published.id);
                     view_->drawPreparedSprites(renderer,published.id);
                 }
                 // Renderer3D::beginScene reset the per-camera light list.
