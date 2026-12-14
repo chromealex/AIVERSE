@@ -25,7 +25,7 @@ after it, and the merge of main d8576a97. Lands in main as one squash.
   `REEL_PROBE_FLAGS=-DREEL_PROBE_REPLAY=1`.
 
 ## Evidence (real runs)
-`docs/evidence/reel-video-v5-linux.json`: video_* CTest on Linux (Xvfb, Vulkan lavapipe), the web encode probe plain
+`docs/evidence/reel-video-v5-merged-linux.json` (sha d0ac680a, main merged in): video_* CTest on Linux (Xvfb, Vulkan lavapipe), the web encode probe plain
 and in replay mode in headless Chromium, guards. Manual runs:
 - Live F5 under Xvfb: replay 3.04 s, 88 pictures, notice on screen (`docs/evidence/reel-video/replay-f5-*.png`).
 - Intro: 4:3 letterbox at frame 60, Escape to the menu (`intro-skip.png`).

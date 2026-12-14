@@ -1,13 +1,13 @@
- 1/10 Test #488: video_core .......................   Passed    0.03 sec
+ 1/10 Test #488: video_core .......................   Passed    0.04 sec
  2/10 Test #489: video_codec_config ...............   Passed    0.00 sec
- 3/10 Test #490: video_codec_interop ..............   Passed    5.34 sec
- 4/10 Test #491: video_clip .......................   Passed    0.86 sec
+ 3/10 Test #490: video_codec_interop ..............   Passed    4.99 sec
+ 4/10 Test #491: video_clip .......................   Passed    0.90 sec
  5/10 Test #492: video_camera .....................   Passed    0.91 sec
- 6/10 Test #493: video_player .....................   Passed    0.25 sec
- 7/10 Test #494: video_ops ........................   Passed    0.16 sec
- 8/10 Test #495: video_clip_ops ...................   Passed    3.11 sec
- 9/10 Test #497: video_ffmpeg_interop .............   Passed    1.31 sec
-10/10 Test #498: video_demo_frames ................   Passed   19.13 sec
+ 6/10 Test #493: video_player .....................   Passed    0.24 sec
+ 7/10 Test #494: video_ops ........................   Passed    0.13 sec
+ 8/10 Test #495: video_clip_ops ...................   Passed    2.96 sec
+ 9/10 Test #497: video_ffmpeg_interop .............   Passed    1.41 sec
+10/10 Test #498: video_demo_frames ................   Passed   16.03 sec
 100% tests passed, 0 tests failed out of 10
 OPEN video=webcodecs audio=builtin path=/clip.mov
 DONE path=/clip.mov video=webcodecs/h264 audio=builtin/pcm_s16le frames=60 dropped=0 320x180 bytes=432538

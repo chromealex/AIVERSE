@@ -56,7 +56,7 @@
     "docs/evidence/reel-video-v3-linux.log.txt",
     "docs/evidence/reel-video-v4a-linux.json",
     "docs/evidence/reel-video-v4a-linux.log.txt",
-    "docs/evidence/reel-video-v5-linux.json",
+    "docs/evidence/reel-video-v5-merged-linux.json",
     "docs/evidence/reel-video/clip-f6-frames.png",
     "docs/evidence/reel-video/intro-skip.png",
     "docs/evidence/reel-video/replay-f5-frames.png",
@@ -311,6 +311,6 @@
     "docs/evidence/reel-video-v3-linux.json",
     "docs/evidence/reel-video-v4a-linux.json",
     "docs/evidence/reel-video-v4b-linux.json",
-    "docs/evidence/reel-video-v5-linux.json"
+    "docs/evidence/reel-video-v5-merged-linux.json"
   ]
 }
