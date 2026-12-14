@@ -223,6 +223,50 @@ void quantRoundTrip(const std::string& dir) {
     std::cout << "  saveOnnx int types " << int8s << " 8-bit weights kept, " << saved.size() << " bytes (original " << orig.size() << ")\n";
 }
 
+// RandomNormalLike / RandomUniformLike: counter-based, same numbers on every run for one seed, other numbers for
+// another seed, right moments.
+void randomTest() {
+    auto make = [](const char* op) {
+        NeuralModel m;
+        m.opset = 17;
+        m.inputs.push_back({"x", DType::Float, {100, 200}, {}});
+        Node r;
+        r.opType = op;
+        r.inputs = {"x"};
+        r.outputs = {"y"};
+        Attribute a;
+        a.name = std::string(op) == "RandomNormalLike" ? "scale" : "high";
+        a.kind = Attribute::Kind::Float;
+        a.f = 2.f;
+        r.attributes.push_back(a);
+        m.nodes = {r};
+        m.outputs.push_back({"y", DType::Float, {}, {}});
+        return m;
+    };
+    for (const char* op : {"RandomNormalLike", "RandomUniformLike"}) {
+        const NeuralModel m = make(op);
+        std::string error;
+        SessionOptions o;
+        NeuralSession a, b, c;
+        check(a.create(m, o, error) && b.create(m, o, error), std::string(op) + ": " + error);
+        o.seed = 7;
+        check(c.create(m, o, error), error);
+        a.run(); b.run(); c.run();
+        const auto ya = a.output("y"), yb = b.output("y"), yc = c.output("y");
+        double sum = 0, sq = 0;
+        size_t same = 0;
+        for (size_t i = 0; i < ya.size(); ++i) { sum += ya[i]; sq += double(ya[i]) * ya[i]; same += ya[i] == yc[i]; }
+        const double mean = sum / double(ya.size()), var = sq / double(ya.size()) - mean * mean;
+        check(std::memcmp(ya.data(), yb.data(), ya.size() * 4) == 0, std::string(op) + ": two runs differ");
+        check(same < ya.size() / 100, std::string(op) + ": another seed gives the same numbers");
+        const bool normal = std::string(op) == "RandomNormalLike";
+        const double wantMean = normal ? 0.0 : 1.0, wantVar = normal ? 4.0 : 4.0 / 12.0;
+        check(std::fabs(mean - wantMean) < 0.05 && std::fabs(var - wantVar) < 0.05 * wantVar,
+              std::string(op) + ": mean " + std::to_string(mean) + " variance " + std::to_string(var));
+        std::printf("  %-18s 20000 samples  mean %.4f  variance %.4f (expected %.4f, %.4f)\n", op, mean, var, wantMean, wantVar);
+    }
+}
+
 // Compute Profiler rows on the CPU path: one call per run of consecutive steps of one kernel family, same results.
 void profilerTest(const std::string& dir) {
     NeuralModel m;
@@ -268,10 +312,11 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "tests/neural/fixtures";
     readerTests();
     arenaReuseTest();
-    for (const char* f : {"mlp_policy", "cnn_pose", "conv1d_vocoder", "attention_block", "image_ops", "reduce_pointwise", "recurrent", "legacy_fp16"})
+    for (const char* f : {"mlp_policy", "cnn_pose", "conv1d_vocoder", "attention_block", "image_ops", "reduce_pointwise", "recurrent", "legacy_fp16", "scatter_scan"})
         runFixture(dir, f);
     runFixture(dir, "cnn_pose", false);
     profilerTest(dir);
+    randomTest();
     quantRoundTrip(dir);
     // quantized model: one 8-bit step against onnxruntime (float requantization); the argmax may flip where two
     // logits are one step apart, at most one sample of the batch.

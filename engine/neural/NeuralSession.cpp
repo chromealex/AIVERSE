@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <climits>
+#include <cstring>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -211,7 +212,8 @@ private:
             "ReduceL1", "ReduceL2", "ReduceLogSumExp", "ArgMax", "ArgMin", "Reshape", "Flatten", "Squeeze", "Unsqueeze",
             "Transpose", "Concat", "Split", "Slice", "Gather", "Expand", "Tile", "Pad", "Resize", "Upsample",
             "DepthToSpace", "SpaceToDepth", "Shape", "Size", "Constant", "ConstantOfShape", "Range", "LSTM", "GRU",
-            "QuantizeLinear", "DequantizeLinear", "QLinearMatMul", "QLinearConv"};
+            "QuantizeLinear", "DequantizeLinear", "QLinearMatMul", "QLinearConv", "GatherElements", "GatherND", "ScatterND",
+            "CumSum", "NonZero", "RandomNormal", "RandomNormalLike", "RandomUniform", "RandomUniformLike"};
         for (const char* k : kOps)
             if (op == k) return true;
         return false;
@@ -225,9 +227,14 @@ private:
             "Transpose", "Concat", "Split", "Slice", "Gather", "Expand", "Tile", "DepthToSpace", "SpaceToDepth", "Identity",
             "Dropout", "Cast", "ArgMax", "ArgMin", "Relu", "Clip", "Max", "Min", "Equal", "Less", "Greater", "LessOrEqual",
             "GreaterOrEqual", "And", "Or", "Not", "Where", "Neg", "Abs", "Sign", "Floor", "Ceil", "Round", "MaxPool",
-            "GlobalMaxPool", "ReduceMax", "ReduceMin", "Pad", "Shape", "Size", "Constant", "ConstantOfShape", "Range"};
+            "GlobalMaxPool", "ReduceMax", "ReduceMin", "Pad", "Shape", "Size", "Constant", "ConstantOfShape", "Range",
+            "GatherElements", "GatherND", "NonZero"};
         for (const char* k : kExact)
             if (n.opType == k) return true;
+        if (n.opType == "ScatterND") {   // pure data movement unless it accumulates
+            const std::string r = n.attrString("reduction", "none");
+            return r == "none" || r == "max" || r == "min";
+        }
         return false;
     }
 
@@ -529,6 +536,12 @@ private:
         if (op == "QuantizeLinear" || op == "DequantizeLinear") return opQuantize(n, op == "DequantizeLinear");
         if (op == "QLinearMatMul") return opQMatMul(n);
         if (op == "QLinearConv") return opQConv(n);
+        if (op == "GatherElements") return opGatherElements(n);
+        if (op == "GatherND") return opGatherND(n);
+        if (op == "ScatterND") return opScatterND(n);
+        if (op == "CumSum") return opCumSum(n);
+        if (op == "NonZero") return opNonZero(n);
+        if (op == "RandomNormal" || op == "RandomNormalLike" || op == "RandomUniform" || op == "RandomUniformLike") return opRandom(n, index);
         fail("operator not implemented");
     }
 
@@ -618,6 +631,185 @@ private:
         std::vector<double> seq(static_cast<size_t>(cnt));
         for (int64_t i = 0; i < cnt; ++i) seq[size_t(i)] = s + double(i) * d;
         constant(n.outputs[0], {cnt}, std::move(seq), val(n.inputs[0]).isInt);
+    }
+
+    void opGatherElements(const Node& n) {
+        const Shape ds = val(n.inputs[0]).shape, is = val(n.inputs[1]).shape;
+        checkRank(ds);
+        if (ds.size() != is.size()) fail("data and indices must have the same rank");
+        const int64_t ax = normAxis(n.attrInt("axis", 0), ds.size());
+        if (size_t(ax) >= ds.size()) fail("axis out of range");
+        const auto st = contiguousStrides(ds);
+        StepParams p;
+        p.kernel = uint32_t(Kernel::GatherElements);
+        p.count = uint32_t(elementCount(is));
+        p.i[0] = int32_t(ds.size());
+        p.i[1] = int32_t(ax);
+        p.i[2] = int32_t(ds[size_t(ax)]);
+        for (size_t d = 0; d < ds.size(); ++d) {
+            if (int64_t(d) != ax && is[d] > ds[d]) fail("indices dimension " + std::to_string(d) + " is larger than the data");
+            p.i[8 + d] = int32_t(is[d]);
+            p.i[16 + d] = int32_t(st[d]);
+        }
+        std::array<SlotRef, 8> r{};
+        r[0] = in(n.inputs[0]);
+        r[1] = in(n.inputs[1]);
+        r[7] = out(n.outputs[0], is, val(n.inputs[0]).isInt);
+        emit(p, r);
+    }
+
+    // Shared layout of GatherND / ScatterND: batch dims b, index depth k = indices.shape[-1].
+    struct NdLayout {
+        int64_t batch = 1, rows = 1, inner = 1, depth = 0, perBatch = 1;
+        Shape idxLead;   // indices.shape[:-1]
+    };
+    NdLayout ndLayout(const Shape& ds, const Shape& is, int64_t b) {
+        if (is.empty()) fail("indices must have rank >= 1");
+        NdLayout L;
+        L.depth = is.back();
+        if (b < 0 || size_t(b) >= is.size() || size_t(b + L.depth) > ds.size()) fail("index depth does not fit the data rank");
+        if (L.depth > 8) fail("index depth above 8");
+        for (int64_t d = 0; d < b; ++d) {
+            if (is[size_t(d)] != ds[size_t(d)]) fail("batch dimensions differ");
+            L.batch *= ds[size_t(d)];
+        }
+        for (size_t d = size_t(b); d + 1 < is.size(); ++d) L.rows *= is[d];
+        for (size_t d = size_t(b + L.depth); d < ds.size(); ++d) L.inner *= ds[d];
+        for (size_t d = size_t(b); d < ds.size(); ++d) L.perBatch *= ds[d];
+        L.idxLead.assign(is.begin(), is.end() - 1);
+        return L;
+    }
+
+    void opGatherND(const Node& n) {
+        const Shape ds = val(n.inputs[0]).shape, is = val(n.inputs[1]).shape;
+        const int64_t b = n.attrInt("batch_dims", 0);
+        const NdLayout L = ndLayout(ds, is, b);
+        Shape os = L.idxLead;
+        os.insert(os.end(), ds.begin() + b + L.depth, ds.end());
+        StepParams p;
+        p.kernel = uint32_t(Kernel::GatherND);
+        p.count = uint32_t(elementCount(os));
+        p.i[0] = int32_t(L.depth);
+        p.i[1] = int32_t(L.inner);
+        p.i[2] = int32_t(L.rows);
+        p.i[3] = int32_t(L.perBatch);
+        int64_t stride = L.inner;
+        for (int64_t t = L.depth - 1; t >= 0; --t) {
+            p.i[8 + size_t(t)] = int32_t(ds[size_t(b + t)]);
+            p.i[16 + size_t(t)] = int32_t(stride);
+            stride *= ds[size_t(b + t)];
+        }
+        std::array<SlotRef, 8> r{};
+        r[0] = in(n.inputs[0]);
+        r[1] = in(n.inputs[1]);
+        r[7] = out(n.outputs[0], os, val(n.inputs[0]).isInt);
+        emit(p, r);
+    }
+
+    void opScatterND(const Node& n) {
+        const Shape ds = val(n.inputs[0]).shape, is = val(n.inputs[1]).shape, us = val(n.inputs[2]).shape;
+        const NdLayout L = ndLayout(ds, is, 0);
+        Shape expect = L.idxLead;
+        expect.insert(expect.end(), ds.begin() + L.depth, ds.end());
+        if (us != expect) fail("updates shape " + shapeText(us) + ", expected " + shapeText(expect));
+        const std::string red = n.attrString("reduction", "none");
+        int mode = 0;
+        if (red == "add") mode = 1;
+        else if (red == "mul") mode = 2;
+        else if (red == "max") mode = 3;
+        else if (red == "min") mode = 4;
+        else if (red != "none") fail("reduction '" + red + "' is not supported");
+        StepParams p;
+        p.kernel = uint32_t(Kernel::ScatterND);
+        p.count = uint32_t(elementCount(ds));
+        p.i[0] = int32_t(L.depth);
+        p.i[1] = int32_t(L.inner);
+        p.i[2] = int32_t(L.rows);
+        p.i[3] = mode;
+        int64_t stride = 1;
+        for (int64_t t = L.depth - 1; t >= 0; --t) {
+            p.i[8 + size_t(t)] = int32_t(ds[size_t(t)]);
+            p.i[16 + size_t(t)] = int32_t(stride);
+            stride *= ds[size_t(t)];
+        }
+        std::array<SlotRef, 8> r{};
+        r[0] = in(n.inputs[0]);
+        r[1] = in(n.inputs[1]);
+        r[2] = in(n.inputs[2]);
+        r[7] = out(n.outputs[0], ds, val(n.inputs[0]).isInt);
+        emit(p, r);
+    }
+
+    void opCumSum(const Node& n) {
+        const Shape xs = val(n.inputs[0]).shape;
+        if (xs.empty()) fail("CumSum needs rank >= 1");
+        const int64_t ax = normAxis(constInts(n.inputs[1]).at(0), xs.size());
+        if (size_t(ax) >= xs.size()) fail("axis out of range");
+        StepParams p;
+        p.kernel = uint32_t(Kernel::CumSum);
+        p.count = uint32_t(elementCount(xs));
+        p.i[0] = int32_t(xs[size_t(ax)]);
+        p.i[1] = int32_t(elementCount(std::span(xs).subspan(size_t(ax) + 1)));
+        p.i[2] = int32_t(n.attrInt("exclusive", 0) != 0);
+        p.i[3] = int32_t(n.attrInt("reverse", 0) != 0);
+        std::array<SlotRef, 8> r{};
+        r[0] = in(n.inputs[0]);
+        r[7] = out(n.outputs[0], xs, val(n.inputs[0]).isInt);
+        emit(p, r);
+    }
+
+    void opNonZero(const Node& n) {
+        const Value& x = val(n.inputs[0]);
+        checkRank(x.shape);
+        int64_t count = 0;
+        if (x.isConst) {
+            for (int64_t i = 0; i < x.count(); ++i) count += x.at(size_t(i)) != 0;
+        } else {
+            count = runtimeNonZeroCount(n.inputs[0]);
+        }
+        const int64_t rank = int64_t(x.shape.size());
+        StepParams p;
+        p.kernel = uint32_t(Kernel::NonZero);
+        p.count = uint32_t(rank * count);
+        p.i[0] = int32_t(rank);
+        p.i[1] = int32_t(x.count());
+        p.i[2] = int32_t(count);
+        for (size_t d = 0; d < x.shape.size(); ++d) p.i[8 + d] = int32_t(x.shape[d]);
+        std::array<SlotRef, 8> r{};
+        r[0] = in(n.inputs[0]);
+        r[7] = out(n.outputs[0], {rank, count}, true);
+        if (p.count == 0) return;
+        emit(p, r);
+    }
+
+    // Number of non-zero elements of a run-time tensor: the output shape depends on data (stage N8b).
+    int64_t runtimeNonZeroCount(const std::string& name) {
+        fail("NonZero of '" + name + "' depends on run-time data (data-dependent output shape)");
+    }
+
+    void opRandom(const Node& n, size_t index) {
+        const bool like = n.opType == "RandomNormalLike" || n.opType == "RandomUniformLike";
+        const bool normal = n.opType == "RandomNormal" || n.opType == "RandomNormalLike";
+        Shape os;
+        if (like) os = val(n.inputs[0]).shape;
+        else for (int64_t d : n.attrInts("shape")) os.push_back(d);
+        uint32_t seed = opt_.seed * 0x9e3779b9u + uint32_t(index) * 0x85ebca6bu;
+        if (n.attr("seed")) {
+            const float f = n.attrFloat("seed", 0.f);
+            uint32_t bits;
+            std::memcpy(&bits, &f, 4);
+            seed = bits ^ (opt_.seed * 0x9e3779b9u);
+        }
+        StepParams p;
+        p.kernel = uint32_t(Kernel::Random);
+        p.count = uint32_t(elementCount(os));
+        p.i[0] = normal ? 0 : 1;
+        p.i[1] = int32_t(seed);
+        p.f[0] = normal ? n.attrFloat("mean", 0.f) : n.attrFloat("low", 0.f);
+        p.f[1] = normal ? n.attrFloat("scale", 1.f) : n.attrFloat("high", 1.f);
+        std::array<SlotRef, 8> r{};
+        r[7] = out(n.outputs[0], os, false);
+        emit(p, r);
     }
 
     void opClip(const Node& n) {

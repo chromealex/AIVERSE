@@ -44,6 +44,9 @@ struct SessionOptions {
     // comparisons, ReLU / Clip / ArgMax); any float arithmetic operator is refused with a list. Quantize a float policy
     // with tools/neural/train_policy.py --quantize (calibrated int8 QLinearConv layers).
     bool deterministic = false;
+    // Seed of the random operators (RandomNormal / RandomUniform and their *Like forms): same seed, same numbers on
+    // every run and backend (counter-based, per element). Mixed with the node's own "seed" attribute when it has one.
+    uint32_t seed = 0;
     // GPU device for Backend::Gpu / Auto (a compute device, e.g. compute::ComputeRuntime::device()). The session opens
     // its own frame on it in run(); use encodeGpu() to record into a frame the caller already opened.
     gfx::Device* device = nullptr;

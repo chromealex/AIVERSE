@@ -215,6 +215,34 @@ def main():
          init('ss', np.array(1 / 255.0, np.float32)), init('sz', np.array(0, np.uint8))],
         opset=13, out_types={'yq': TensorProto.UINT8, 'act': TensorProto.INT64, 'c': TensorProto.UINT8})
 
+    # 10. index and scan operators of VITS-style speech models (stage N8): GatherElements (negative indices),
+    #     GatherND (batch_dims 0 and 1), ScatterND (none, add with duplicate rows), CumSum (all modes), NonZero of a
+    #     constant mask feeding a run-time GatherND.
+    x = f32(3, 4, 5)
+    ge = rng.integers(-4, 4, size=(3, 2, 5)).astype(np.int64)
+    gnd = np.array([[0, 1], [2, -1]], np.int64)
+    gnd1 = rng.integers(0, 4, size=(3, 2, 1)).astype(np.int64)
+    sci = np.array([[1, 2], [0, 3]], np.int64)
+    upd = f32(2, 5)
+    sca = np.array([[1], [0], [1]], np.int64)
+    upa = f32(3, 4, 5)
+    mask = rng.uniform(size=(3, 4)) > 0.6
+    save('scatter_scan', [
+        N('GatherElements', ['x', 'ge'], ['g_el'], axis=1),
+        N('GatherND', ['x', 'gnd'], ['g_nd']),
+        N('GatherND', ['x', 'gnd1'], ['g_nd1'], batch_dims=1),
+        N('ScatterND', ['x', 'sci', 'upd'], ['sc']),
+        N('ScatterND', ['x', 'sca', 'upa'], ['sc_add'], reduction='add'),
+        N('CumSum', ['x', 'ax1'], ['cs']),
+        N('CumSum', ['x', 'axm1'], ['cs_er'], exclusive=1, reverse=1),
+        N('NonZero', ['mask'], ['nz']),
+        N('Transpose', ['nz'], ['nzt'], perm=[1, 0]),
+        N('GatherND', ['x', 'nzt'], ['g_mask'])],
+        {'x': x, 'ge': ge, 'gnd1': gnd1, 'sci': sci, 'upd': upd, 'sca': sca, 'upa': upa},
+        ['g_el', 'g_nd', 'g_nd1', 'sc', 'sc_add', 'cs', 'cs_er', 'g_mask'],
+        [init('gnd', gnd), init('ax1', np.array(1, np.int64)), init('axm1', np.array(-1, np.int64)), init('mask', mask)],
+        opset=18)
+
 
 if __name__ == '__main__':
     sys.exit(main())

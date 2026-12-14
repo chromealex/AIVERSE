@@ -172,6 +172,24 @@ inline ModelBuilder layout() {
     return b;
 }
 
+// Index / scan kernels of speech models (stage N8): GatherElements, GatherND (batch dims), ScatterND (none, add with
+// duplicate rows), CumSum (all modes), RandomNormalLike / RandomUniformLike (counter-based, same hash on both sides).
+inline ModelBuilder scatter() {
+    ModelBuilder b;
+    using M = ModelBuilder;
+    const auto x = b.input("x", {3, 4, 5});
+    b.output(b.op("GatherElements", {x, b.qtensor({3, 2, 5}, DType::Int64, -4, 3)}, {M::ai("axis", 1)}));
+    b.output(b.op("GatherND", {x, b.qtensor({2, 2}, DType::Int64, 0, 2)}));
+    b.output(b.op("GatherND", {x, b.qtensor({3, 2, 1}, DType::Int64, 0, 3)}, {M::ai("batch_dims", 1)}));
+    b.output(b.op("ScatterND", {x, b.qtensor({2, 2}, DType::Int64, 0, 2), b.weights({2, 5})}));
+    b.output(b.op("ScatterND", {x, b.qtensor({3, 1}, DType::Int64, 0, 2), b.weights({3, 4, 5})}, {M::as("reduction", "add")}));
+    b.output(b.op("CumSum", {x, b.ints({1})}));
+    b.output(b.op("CumSum", {x, b.ints({-1})}, {M::ai("exclusive", 1), M::ai("reverse", 1)}));
+    b.output(b.op("RandomNormalLike", {x}, {M::af("scale", 0.5f)}));
+    b.output(b.op("RandomUniformLike", {x}, {M::af("low", -1.f)}));
+    return b;
+}
+
 inline ModelBuilder pointwise() {
     ModelBuilder b;
     using M = ModelBuilder;
@@ -378,6 +396,7 @@ inline void runNeural(gfx::Device& d) {
     compareModel(d, "layout", layout());
     compareModel(d, "pointwise", pointwise());
     compareModel(d, "recurrent", recurrent());
+    compareModel(d, "scatter", scatter());
     compareModel(d, "conv", conv(), 97);
     compareModel(d, "quantized", quantized(), 0, true);
     compareModel(d, "quantized", quantized(), 53, true);
