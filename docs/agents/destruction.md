@@ -39,6 +39,7 @@ cosmetic debris never enters the hash.
 | Deterministic debris integrator (`Debris.h` `debrisStepReference`) | D4 | `GpuDestructionDebris.h`, catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, truncating division) |
 | Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
 | Adapters: PHYSIS outbox delivery, StructureDestruction/BuildingDestruction import, breakables (`Adapters.h`, `aiverselib/mechanics/BreakablesShatter.h`) | D7 | exempt: I/O and control glue, once per event / import | — |
+| Headless asset preview (`Preview.h`), MCP `destruction_inspect` / `destruction_preview` | D8 | exempt: tool glue around the twinned tick | — |
 | Box3D debris bridge, float mode (`engine/physics/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
 | Runtime Voronoi split (`Split.h` `splitReference`: sample labelling + cell stats) | D5 | `GpuDestructionSplit.h`, catalog `destruction.runtime_split` | bit for bit in both modes (int32 distances, integer atomics) |
 | Split pieces from cells, inherited bonds (`Destruction.h` `runtimeSplit`) | D5 | exempt: bookkeeping, part of `destruction.core`, once per break | — |
@@ -82,3 +83,7 @@ cosmetic debris never enters the hash.
   pieces bonded, fracture grids as dormant children; `applyStructureDamage` maps legacy damage spheres to area damage.
   `aiverselib/mechanics/BreakablesShatter.h` maps breakables (scale, threshold, stages read from health). Keys come
   from `allocateDamageKey`. Legacy step functions are unchanged; whether to deprecate them in 4.3 is the user's call.
+- **D8a (2026-12-14)**: tools. Asset key `runtimeFracture` (optional, v1 stays), applied by `instantiate`.
+  `engine/destruction/Preview.h` (`inspectAsset`, `previewAsset`: throwaway Simulation, same install + tick as a game)
+  behind MCP ops `destruction_inspect` and `destruction_preview` in `apps/editor/core/ModelingOps.cpp` (shared by MCP,
+  CLI and Studio). Studio window and network replication are D8b.

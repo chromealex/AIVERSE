@@ -1,5 +1,5 @@
 // SHATTER D5: runtime Voronoi split (CPU reference of the GPU twin) and split pieces in the tick.
-#include "engine/destruction/Destruction.h"
+#include "engine/destruction/Preview.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <memory>
@@ -193,9 +193,45 @@ static void ticks() {
     AIVERSE_TEST_CHECK(piecesOf(pw, pwall).empty());
 }
 
+// D8: runtimeFracture in the asset format, instantiate and the headless preview.
+static void assetAndPreview() {
+    const char* text = R"({"format":"aiverse.destruction","version":1,"id":"wall",
+        "chunks":[{"id":"base","anchored":true,"health":1000,"box":[0,0,0,4,1,0.5]},
+                  {"id":"wall","health":100,"mass":60,"box":[0,1,0,4,3,0.5]}],
+        "bonds":[{"a":0,"b":1,"strength":1000}],
+        "runtimeFracture":{"pieces":6,"grid":12,"maxLevel":2,"minSize":0.25,"bondPerFace":50}})";
+    ds::Asset a;
+    std::string why;
+    AIVERSE_TEST_CHECK(ds::parseAsset(Json::parse(text), a, &why) && a.runtime && a.runtime->pieces == 6);
+    ds::Asset back;
+    AIVERSE_TEST_CHECK(ds::parseAsset(ds::assetJson(a), back) && back.runtime && back.runtime->grid == 12 &&
+                       back.runtime->minSize == a.runtime->minSize && back.runtime->bondPerFace == 50);
+    auto bad = Json::parse(text);
+    auto rf = bad["runtimeFracture"];
+    rf.set("pieces", Json::number(std::int64_t{40}));
+    bad.set("runtimeFracture", rf);
+    AIVERSE_TEST_CHECK(!ds::parseAsset(bad, back, &why) && why.find("pieces") != std::string::npos);
+    const auto info = ds::inspectAsset(a);
+    AIVERSE_TEST_CHECK(info.getInt("chunks") == 2 && info.getInt("anchoredChunks") == 1 && info.getBool("runtimeFracture"));
+    ds::PreviewShot shot;
+    shot.chunk = "wall";
+    shot.amount = 500;
+    const auto r1 = ds::previewAsset(a, {shot}, 30), r2 = ds::previewAsset(a, {shot}, 30);
+    AIVERSE_TEST_CHECK(r1.getStr("checksum") == r2.getStr("checksum") && r1.getInt("splitPieces") >= 2);
+    AIVERSE_TEST_CHECK(r1["chunks"][1].getStr("state") == "broken" && r1["chunks"][0].getStr("state") == "standing");
+    bool threw = false;
+    try {
+        ds::previewAsset(a, {}, 0);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    AIVERSE_TEST_CHECK(threw);
+}
+
 int main() {
     reference();
     ticks();
-    std::cout << "PASS SHATTER D5: Voronoi split reference, seeded sites, split pieces in the tick, inherited bonds, levels, save\n";
+    assetAndPreview();
+    std::cout << "PASS SHATTER D5: Voronoi split reference, seeded sites, split pieces in the tick, inherited bonds, levels, save; D8 asset field + preview\n";
     return 0;
 }
