@@ -333,4 +333,22 @@ std::vector<uint8_t> makeAudioSpecificConfig(int objectType, int sampleRate, int
     return {uint8_t(v >> 8), uint8_t(v)};
 }
 
+std::vector<uint8_t> esdsDescriptor(std::span<const uint8_t> asc) {
+    std::vector<uint8_t> out;
+    auto descr = [&](uint8_t tag, size_t size) {   // tag + 4-byte expandable size (as written by most muxers)
+        out.push_back(tag);
+        for (int i = 3; i > 0; --i) out.push_back(uint8_t((size >> (7 * i)) | 0x80));
+        out.push_back(uint8_t(size & 0x7f));
+    };
+    const size_t dsi = asc.size(), dcd = 13 + 5 + dsi, es = 3 + 5 + dcd;
+    descr(0x03, es);
+    out.insert(out.end(), {0, 0, 0});              // ES_ID 0, no flags
+    descr(0x04, dcd);
+    out.insert(out.end(), {0x40, 0x15, 0, 0, 0,    // MPEG-4 audio, audio stream, buffer size 0
+                           0, 0, 0, 0, 0, 0, 0, 0}); // max / average bitrate unknown
+    descr(0x05, dsi);
+    out.insert(out.end(), asc.begin(), asc.end());
+    return out;
+}
+
 } // namespace aiverse::video

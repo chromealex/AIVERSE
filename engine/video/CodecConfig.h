@@ -81,5 +81,8 @@ struct AacConfig {
 bool parseAudioSpecificConfig(std::span<const uint8_t> asc, AacConfig& out);
 // A two-byte AudioSpecificConfig (AAC-LC) for the encoder side and tests.
 std::vector<uint8_t> makeAudioSpecificConfig(int objectType, int sampleRate, int channels);
+// MPEG-4 ES descriptor (tags 03/04/05, as in an esds box without its version/flags) around an AudioSpecificConfig:
+// the AAC magic cookie AudioToolbox expects (kAudioConverterDecompressionMagicCookie).
+std::vector<uint8_t> esdsDescriptor(std::span<const uint8_t> audioSpecificConfig);
 
 } // namespace aiverse::video

@@ -4,6 +4,7 @@
 //   --annexb <file> <out>     writes the video track as an Annex B stream (parameter sets before keyframes)
 #include "engine/video/CodecConfig.h"
 #include "engine/video/Mp4.h"
+#include "engine/video/VideoCodecPlatform.h"
 
 #include <cstdio>
 #include <cstring>
@@ -77,6 +78,44 @@ void testUnits() {
     // HE-AAC v1 (explicit SBR): object 5, 24 kHz core, 48 kHz output, then AAC-LC.
     CHECK(parseAudioSpecificConfig(std::vector<uint8_t>{0x2b, 0x11, 0x88, 0x00}, aac) && aac.sampleRate == 48000 && aac.objectType == 2);
     CHECK(!parseAudioSpecificConfig(std::vector<uint8_t>{0x11}, aac));
+    // esds cookie: 03 <len> 00 00 00, 04 <len> 40 15 ..., 05 <len> ASC.
+    const std::vector<uint8_t> asc = {0x11, 0x90};
+    const auto esds = esdsDescriptor(asc);
+    CHECK(esds.size() == 5 + 3 + 5 + 13 + 5 + 2);
+    CHECK(esds[0] == 0x03 && esds[4] == 3 + 5 + 13 + 5 + 2 && esds[8] == 0x04 && esds[12] == 13 + 5 + 2 && esds[13] == 0x40);
+    CHECK(esds[26] == 0x05 && esds[30] == 2 && esds[31] == 0x11 && esds[32] == 0x90);
+}
+
+// Plane copies of the platform backends (VideoCodecPlatform.h): strides, NV21 swap, P010 rounding, I420, YUYV.
+void testPlaneCopies() {
+    const YuvColorSpace cs{YuvMatrix::Bt601, YuvRange::Limited};
+    const int w = 5, h = 3, cw = 3, ch = 2;   // odd sizes: chroma rounds up
+    std::vector<uint8_t> yp(8 * h), uvp(8 * ch);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) yp[size_t(y * 8 + x)] = uint8_t(10 * y + x);
+    for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) { uvp[size_t(y * 8 + 2 * x)] = uint8_t(100 + x); uvp[size_t(y * 8 + 2 * x + 1)] = uint8_t(200 + y); }
+    VideoFrame f = nv12Frame(w, h, cs, yp.data(), 8, uvp.data(), 8, 42);
+    CHECK(f.width == w && f.height == h && f.ptsUs == 42 && f.layout == PixelLayout::Nv12 && f.yuv.colorSpace == cs);
+    CHECK(f.yuv.y[size_t(2 * f.yuv.strideY + 4)] == 24 && f.yuv.u[size_t(f.yuv.strideC + 4)] == 102 && f.yuv.u[size_t(f.yuv.strideC + 5)] == 201);
+    VideoFrame s = nv12Frame(w, h, cs, yp.data(), 8, uvp.data(), 8, 0, true);
+    CHECK(s.yuv.u[size_t(s.yuv.strideC + 4)] == 201 && s.yuv.u[size_t(s.yuv.strideC + 5)] == 102);
+    // P010: sample in the high 10 bits; 0x3ff<<6 -> 255, 0x200<<6 = 0x8000 -> 128, 0x7f<<8 + 0x80 rounds up to 0x80.
+    std::vector<uint8_t> py(2 * 2 * 2), puv(2 * 2 * 1);
+    auto put = [](uint8_t* p, unsigned v) { p[0] = uint8_t(v); p[1] = uint8_t(v >> 8); };
+    put(&py[0], 0x3ffu << 6); put(&py[2], 0x8000); put(&py[4], 0x7f80); put(&py[6], 0);
+    put(&puv[0], 0x4000); put(&puv[2], 0xc000);
+    VideoFrame p = p010Frame(2, 2, cs, py.data(), 4, puv.data(), 4, 0);
+    CHECK(p.yuv.y[0] == 255 && p.yuv.y[1] == 128 && p.yuv.y[size_t(p.yuv.strideY)] == 128 && p.yuv.y[size_t(p.yuv.strideY) + 1] == 0);
+    CHECK(p.yuv.u[0] == 64 && p.yuv.u[1] == 192);
+    // I420 -> NV12 interleave.
+    std::vector<uint8_t> u(4 * ch, 7), v(4 * ch, 9);
+    VideoFrame i = i420Frame(w, h, cs, yp.data(), 8, u.data(), 4, v.data(), 4, 0);
+    CHECK(i.yuv.y[size_t(i.yuv.strideY + 3)] == 13 && i.yuv.u[0] == 7 && i.yuv.u[1] == 9 && i.yuv.u[size_t(i.yuv.strideC + 4)] == 7);
+    // YUYV: Y0 U Y1 V; chroma of rows 0 and 1 averaged.
+    const std::vector<uint8_t> yuyv = {16, 100, 17, 200, 18, 110, 19, 210,   // row 0 (w = 4)
+                                       20, 103, 21, 203, 22, 113, 23, 213};  // row 1
+    VideoFrame k = yuyvFrame(4, 2, cs, yuyv.data(), 8, 0);
+    CHECK(k.yuv.y[1] == 17 && k.yuv.y[size_t(k.yuv.strideY) + 3] == 23);
+    CHECK(k.yuv.u[0] == 102 && k.yuv.u[1] == 202 && k.yuv.u[2] == 112 && k.yuv.u[3] == 212);
 }
 
 const Track* videoTrack(const Movie& m) {
@@ -134,6 +173,7 @@ int cli(int argc, char** argv) {
 int main(int argc, char** argv) {
     if (argc > 2) return cli(argc, argv);
     testUnits();
+    testPlaneCopies();
     if (failures) { std::printf("REEL codec config: %d check(s) FAILED\n", failures); return 1; }
     std::printf("REEL codec config: PASS\n");
     return 0;

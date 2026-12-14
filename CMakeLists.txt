@@ -1363,6 +1363,26 @@ if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::
     find_package(Threads REQUIRED)
     target_link_libraries(aiverse_video PUBLIC Threads::Threads)
 endif()
+# Platform codec backends (stage V3): VideoToolbox/AudioToolbox on macOS/iOS, AMediaCodec on Android, Media
+# Foundation on Windows (off by default until its device check), WebCodecs on the web (site/web JS side).
+option(AIVERSE_VIDEO_PLATFORM_CODECS "REEL: use the system H.264/HEVC/AAC codecs where the platform has them" ON)
+option(AIVERSE_VIDEO_MEDIA_FOUNDATION "REEL: Media Foundation backend on Windows (not verified on a device yet)" OFF)
+if(AIVERSE_VIDEO_PLATFORM_CODECS)
+    if(APPLE)
+        target_sources(aiverse_video PRIVATE engine/video/apple/VideoCodecApple.cpp)
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_APPLE=1)
+        target_link_libraries(aiverse_video PUBLIC "-framework CoreFoundation" "-framework CoreMedia" "-framework CoreVideo"
+            "-framework VideoToolbox" "-framework AudioToolbox")
+    elseif(ANDROID)
+        target_sources(aiverse_video PRIVATE engine/video/android/VideoCodecAndroid.cpp)
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_ANDROID=1)
+        target_link_libraries(aiverse_video PUBLIC mediandk)
+    elseif(WIN32 AND AIVERSE_VIDEO_MEDIA_FOUNDATION)
+        target_sources(aiverse_video PRIVATE engine/video/windows/VideoCodecWindows.cpp)
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_WINDOWS=1)
+        target_link_libraries(aiverse_video PUBLIC mfplat mfuuid ole32)
+    endif()
+endif()
 # REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
 add_library(aiverse_video_runtime STATIC engine/video/VideoSystem.cpp)
 target_link_libraries(aiverse_video_runtime PUBLIC aiverse_video aiverse_audio)
