@@ -25,6 +25,7 @@ namespace aiverse::editor { void registerActorOps(Workspace& ws); void registerW
 #ifdef AIVERSE_BATTLE_OPS
 namespace aiverse::editor { void registerBattleNetOps(Workspace& ws); }   // agent-net-mobile
 namespace aiverse::editor { void registerLockstepOps(Workspace& ws); }    // lockstep-module
+namespace aiverse::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
 namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
 namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
 namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
@@ -60,6 +61,7 @@ namespace aiverse::editor { void registerPhysisOps(Workspace&); }
 #include "RaidOps.h"
 #include "RouteOps.h"
 #include "RoadOps.h"
+#include "FogOps.h"
 #include "WaterOps.h"
 #include "WizardOps.h"
 #include "FxOps.h"
@@ -459,11 +461,12 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
 #if AIVERSE_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFogOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
     registerLockstepOps(*this);
+    registerOnlineOps(*this);
     registerModsOps(*this);
     registerPlaytestOps(*this);
     registerTimeTravelOps(*this);

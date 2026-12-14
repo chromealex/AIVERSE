@@ -437,6 +437,12 @@ struct FogRules {
     bool lineOfSight = false;
     Real rockHeight = Real::fromInt(2);     // undug diggable rock as a blocker (0 = transparent)
     int ellipse = 1;                          // sight discs squashed along z: dx^2 + (ellipse dz)^2 <= r^2 (isometric fog: 2)
+    // Memory of the fog (FogMemory.cpp): each player keeps the last state it saw of other players' objects and
+    // sees it (not the live state) wherever the ground is explored but out of sight, until it looks again.
+    // Optional (off by default): "memory": "structures" | "all" (units too) | "units" | "none"; true = structures.
+    // Orders may target a remembered object (an attack on a ghost walks to where it was last seen).
+    enum : uint8_t { kMemoryStructures = 1, kMemoryUnits = 2 };
+    uint8_t memory = 0;
 };
 
 struct HeightRules {
@@ -563,6 +569,10 @@ struct MovementRules { bool rvo = true; bool separation = true; int neighbors = 
                        // (PathRequestQueue: priority with aging, pathBudget searches per tick); a unit waits (moving, no
                        // path) until its search runs. Default "sync": searches run when asked, bit for bit as before.
                        bool asyncPaths = false;
+                       // movement.avoidanceTiming "pipelined": the ORCA velocity solved from tick N's state is applied on tick
+                       // N+1 (Mobile::plan), so the solve can run as an asynchronous GPU twin between ticks (WebGPU, the
+                       // web game: GameCore::setAsyncCompute). Default "sync": solved and applied in the same tick.
+                       bool pipelinedAvoidance = false;
                        int pathBudget = 8;                // movement.pathBudget: searches per tick (async)
                        int pathAging = 30;                // movement.pathAging: +1 priority per this many waited ticks (0: none)
                        Real magicBox{}; };               // movement.magicBox: a group within this radius of its centre keeps its shape on a move; 0 = off
