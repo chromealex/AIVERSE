@@ -41,7 +41,7 @@
       "status": "pass",
       "note": "Reusable game-build.yml, game repo stub, tools/cloudbuild/cloud_build.py, editor core CloudBuildOps, Studio BuildCloud card. cloud-build-selftest runs 49270284433 (linux, android, web, macOS ok; windows failed on engine bug fixed in main 39d4df6b), 49274550517 (windows ok), 49289009925 (iOS ok).",
       "evidence": [
-        "docs/evidence/cloud-build-tool-tests-2.json"
+        "docs/evidence/cloud-build-tool-tests-3.json"
       ]
     },
     "architecture": {
@@ -57,7 +57,7 @@
       "status": "pass",
       "note": "tools/cloudbuild/cloud_build.py commands (JSON) and C++ cloudBuildTool()/registerCloudBuildOps.",
       "evidence": [
-        "docs/evidence/cloud-build-tool-tests-2.json"
+        "docs/evidence/cloud-build-tool-tests-3.json"
       ]
     },
     "skill": {
@@ -70,16 +70,16 @@
     },
     "mcp": {
       "status": "pass",
-      "note": "13 cloud_build_* ops in aiversemcp tools/list, audit_registry PASS.",
+      "note": "13 cloud_build_* ops in the built aiversemcp tools/list: audit FEATURE cloud-build registration \"registered\", missing []. The audit run exits 1 only because of another feature (motion_director ops are off by default, AIVERSE_MOTION_DIRECTOR).",
       "evidence": [
-        "docs/evidence/cloud-build-mcp-registry.json"
+        "docs/evidence/cloud-build-mcp-registry-2.json"
       ]
     },
     "studio": {
       "status": "pass",
       "note": "Build panel Cloud build card; browser demo on recorded real run; Studio web tests 100/100.",
       "evidence": [
-        "docs/evidence/cloud-build-studio-logic-2.json"
+        "docs/evidence/cloud-build-studio-logic-3.json"
       ]
     },
     "inspector": {
@@ -116,7 +116,7 @@
       "note": "Cloud builds verified on GitHub-hosted runners for windows, linux, android, macos, ios, web (runs 49270284433, 49274550517, 49289009925; see handoff). Studio/MCP host verified on Linux only; NOT RUN: native Studio on macOS and Windows (Mac quick gate after landing), signing with real secrets.",
       "evidence": [
         "docs/agent-handoffs/cloud-build-first-run.md",
-        "docs/evidence/cloud-build-tool-tests-2.json"
+        "docs/evidence/cloud-build-tool-tests-3.json"
       ]
     },
     "dependencies": {
@@ -131,7 +131,7 @@
       "status": "pass",
       "note": "MCP and tools/cloudbuild/cloud_build.py work without Studio.",
       "evidence": [
-        "docs/evidence/cloud-build-tool-tests-2.json"
+        "docs/evidence/cloud-build-tool-tests-3.json"
       ]
     },
     "examples": {
@@ -146,9 +146,9 @@
       "status": "pass",
       "note": "17 tool tests (ctest cloud_build), Studio cloudBuild tests, build-size run.sh incl. MSVC Metal guard check.",
       "evidence": [
-        "docs/evidence/cloud-build-tool-tests-2.json",
-        "docs/evidence/cloud-build-studio-logic-2.json",
-        "docs/evidence/cloud-build-msvc-guard.json"
+        "docs/evidence/cloud-build-tool-tests-3.json",
+        "docs/evidence/cloud-build-studio-logic-3.json",
+        "docs/evidence/cloud-build-msvc-guard-2.json"
       ]
     },
     "handoff": {
@@ -203,9 +203,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/cloud-build-tool-tests-2.json",
-    "docs/evidence/cloud-build-studio-logic-2.json",
-    "docs/evidence/cloud-build-msvc-guard.json",
-    "docs/evidence/cloud-build-mcp-registry.json"
+    "docs/evidence/cloud-build-tool-tests-3.json",
+    "docs/evidence/cloud-build-studio-logic-3.json",
+    "docs/evidence/cloud-build-msvc-guard-2.json",
+    "docs/evidence/cloud-build-mcp-registry-2.json"
   ]
 }
