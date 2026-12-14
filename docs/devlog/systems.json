@@ -7422,6 +7422,16 @@
           "textEn": "A web build with a WGSL shader pack starts on WebGPU and stays on WebGL2 where the browser lacks it, loses the device or the pack is stale. Shaders are translated to WGSL at build time from the same GLSL bodies; GPU twins (compute) and per-pass GPU timers run in the browser. Studio card, web_graphics operation, aiverse-webgpu skill."
         },
         {
+          "id": "webgpu-abort-pack-fetch",
+          "status": "in-progress",
+          "date": "2026-12-14",
+          "target": null,
+          "title": "Откат на WebGL2 прерывает загрузку пака WGSL",
+          "titleEn": "Falling back to WebGL2 aborts the WGSL pack download",
+          "text": "Страница, которая просит WebGPU, качает shaders.wgslpack параллельно с запросом адаптера. Если адаптера нет, он отклонён политикой устройств или устройство не создалось, страница уходит на WebGL2, но загрузка пака (757 КБ на сборке skirmish) продолжалась, мешала старту WebGL2 и копировалась в кучу wasm. Теперь запрос прерывается сразу при отказе от WebGPU. На Galaxy J5 в наших замерах контент монтировался примерно на 110 мс позже из-за этой загрузки; первый кадр карты в пределах шума.",
+          "textEn": "A page that asks for WebGPU downloads shaders.wgslpack in parallel with the adapter request. With no adapter, an adapter declined by the device policy or a failed device request the page falls back to WebGL2, but the pack download (757 KB on the skirmish build) kept running, competed with WebGL2 startup and was copied into the wasm heap. The request is now aborted as soon as the page gives up on WebGPU. On a Galaxy J5 the download delayed the content mount by about 110 ms in our measurements; the first map frame was within noise."
+        },
+        {
           "id": "webgpu-render-tier",
           "status": "planned",
           "date": null,
