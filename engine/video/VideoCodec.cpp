@@ -193,7 +193,7 @@ constexpr CodecBackend kBackends[] = {
     {"mediacodec", &androidVideoDecoder, &androidAudioDecoder, nullptr, nullptr},
 #endif
 #if defined(__EMSCRIPTEN__) && defined(AIVERSE_VIDEO_WEB)
-    {"webcodecs", &webVideoDecoder, nullptr, nullptr, nullptr},
+    {"webcodecs", &webVideoDecoder, nullptr, &webVideoEncoder, &webAudioEncoder},
 #endif
 #if defined(_WIN32) && defined(AIVERSE_VIDEO_WINDOWS)
     {"mediafoundation", &windowsVideoDecoder, &windowsAudioDecoder, nullptr, nullptr},

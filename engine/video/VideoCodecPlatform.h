@@ -98,6 +98,8 @@ std::unique_ptr<AudioDecoder> androidAudioDecoder(const Track& track);
 #endif
 #if defined(__EMSCRIPTEN__) && defined(AIVERSE_VIDEO_WEB)
 std::unique_ptr<VideoDecoder> webVideoDecoder(const Track& track);   // asynchronous (VideoDecoder::collect)
+std::unique_ptr<VideoEncoder> webVideoEncoder(Codec codec);           // asynchronous (VideoEncoder::collect)
+std::unique_ptr<AudioEncoder> webAudioEncoder(Codec codec);
 #endif
 #if defined(_WIN32) && defined(AIVERSE_VIDEO_WINDOWS)
 std::unique_ptr<VideoDecoder> windowsVideoDecoder(const Track& track);
