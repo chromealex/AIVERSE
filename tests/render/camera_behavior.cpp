@@ -126,6 +126,29 @@ int main() {
     in.focus = {-30, 0, 50}; in.dt = 0; follow.reset(); follow.update(fs, in, fc);
     check(fc.target.x >= 0, "focus kept inside the map");
 
+    // heading "behind": the camera turns behind the focus heading (+x: yaw -90 deg, the camera looks along +x), the
+    // player's orbit adds to it, headingSmoothing eases the turn, focusHeight + focusLift aim above the focus
+    {
+        render::CameraFollowSettings bs;
+        render::readCameraFollow(Json::parse(R"({"heading": "behind", "headingSmoothing": 9, "smoothing": 0, "focusHeight": true, "focusLift": 0.5, "orbit": {"sensitivity": 0.5, "returnDelay": 1, "returnSmoothing": 4}})"), bs);
+        render::finishCameraFollow(bs);
+        check(bs.heading == render::CameraFollowSettings::Heading::Behind && near(bs.orbitSensitivity, 0.5f) && bs.focusHeight, "behind block read");
+        render::CameraFollow b;
+        render::CameraFollowInput bi; bi.focus = {50, 3, 50}; bi.mapW = 100; bi.mapH = 100; bi.dt = 0;
+        bi.haveHeading = true; bi.headingX = 1; bi.headingZ = 0;
+        render::Camera bc;
+        b.update(bs, bi, bc);
+        check(near(bc.yaw, -90 * render::kCameraDeg) && near(-std::sin(bc.yaw), 1) && near(bc.target.y, 3.5f), "behind a +x heading, aimed above the focus");
+        bi.headingX = 0; bi.headingZ = 1; bi.dt = 1.f / 60;   // turn to +z: eased, not snapped
+        b.update(bs, bi, bc);
+        check(bc.yaw < -95 * render::kCameraDeg && bc.yaw > -179 * render::kCameraDeg, "heading eases");
+        for (int i = 0; i < 240; ++i) b.update(bs, bi, bc);
+        check(near(std::fabs(bc.yaw), 180 * render::kCameraDeg, 1e-2f), "settles behind +z");
+        bi.orbit = 30;
+        for (int i = 0; i < 240; ++i) b.update(bs, bi, bc);
+        check(near(std::remainder(bc.yaw / render::kCameraDeg - 180 - 30, 360.0f), 0, 0.1f), "orbit offsets the yaw");
+    }
+
     // chase: the defaults are the old fixed camera; a block reads in degrees
     const auto chase = render::chaseCamera({1, 0, 2}, 0.25f);
     check(near(chase.distance, 11) && near(chase.pitch, 0.26f) && near(chase.target, {3.5f, 1.4f, 2}), "chase defaults");

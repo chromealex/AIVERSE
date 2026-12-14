@@ -98,6 +98,19 @@ struct CameraFollowSettings {
     float fov = 0;
     enum class Projection { Keep, Perspective, Ortho } projection = Projection::Keep;   // "projection": "ortho"
     bool fogFollow = true;           // with a fov: distance fog as a 43-degree camera framing the same view sees it
+    // heading: "fixed" keeps `yaw`; "behind" turns the camera behind the focus heading (CameraFollowInput::heading*),
+    // `yaw` then adds to it (0: straight behind), plus the player's orbit (CameraFollowInput::orbit). The yaw eases
+    // with headingSmoothing (1/s; 0: with `smoothing`).
+    enum class Heading { Fixed, Behind } heading = Heading::Fixed;
+    float headingSmoothing = 0;
+    // "orbit": the player turns the camera around the focus (InputFlow TopDownOrbit, mouse x while TopDownOrbitHold is
+    // held): degrees per pixel; after returnDelay seconds without orbiting, moving eases it back behind the focus
+    // (returnSmoothing 1/s; 0: it stays). sensitivity 0: no orbit.
+    float orbitSensitivity = 0, orbitReturnDelay = 2.5f, orbitReturnSmoothing = 4.2f;
+    // "focusHeight": aim at the focus height (the hero's Transform y) plus focusLift metres instead of the ground plane
+    // y 0: for close cameras over high terrain, climbing and jumps
+    bool focusHeight = false;
+    float focusLift = 0;
 };
 
 // Reads the keys of one follow block onto c (absent keys keep their value; "preset" first). finishCameraFollow
@@ -121,6 +134,15 @@ inline void readCameraFollow(const Json& block, CameraFollowSettings& cam) {
     cam.lockOffsetIfNoInput = cj.getBool("lockOffsetIfNoInput", cam.lockOffsetIfNoInput);
     cam.bounds = cj.getBool("bounds", cam.bounds);
     cam.fogFollow = cj.getBool("fogFollow", cam.fogFollow);
+    if (cj.has("heading")) cam.heading = cj.getStr("heading") == "behind" ? CameraFollowSettings::Heading::Behind : CameraFollowSettings::Heading::Fixed;
+    num("headingSmoothing", cam.headingSmoothing);
+    cam.focusHeight = cj.getBool("focusHeight", cam.focusHeight);
+    num("focusLift", cam.focusLift);
+    if (const Json& ob = cj["orbit"]; ob.isObject()) {
+        cam.orbitSensitivity = float(ob["sensitivity"].toDouble(cam.orbitSensitivity));
+        cam.orbitReturnDelay = std::max(0.0f, float(ob["returnDelay"].toDouble(cam.orbitReturnDelay)));
+        cam.orbitReturnSmoothing = std::max(0.0f, float(ob["returnSmoothing"].toDouble(cam.orbitReturnSmoothing)));
+    }
     if (cj.has("projection")) {
         const std::string pr = cj.getStr("projection");
         cam.projection = pr == "ortho" ? CameraFollowSettings::Projection::Ortho
@@ -164,6 +186,11 @@ struct CameraFollowInput {
     float mapW = 0, mapH = 0;    // map bounds (0: none) ...
     float mapX = 0, mapZ = 0;    // ... starting at this corner
     bool focusHeight = false;    // false: the camera aims at the ground plane (y 0); true: at the focus height
+    // heading "behind": the focus forward on the ground (need not be unit length; zero: keep the current yaw) and the
+    // player's orbit around the focus, degrees added to the yaw
+    bool haveHeading = false;
+    float headingX = 0, headingZ = 0;
+    float orbit = 0;
     float dt = 0;
 };
 
@@ -225,12 +252,26 @@ public:
         if (const float ol = std::hypot(ox, oz); c.maxLookAhead > 0 && ol > c.maxLookAhead) { ox *= c.maxLookAhead / ol; oz *= c.maxLookAhead / ol; }
         if (in.haveFocus) { target.x = f.x + ox; target.z = f.z + oz; }
         target.yaw = c.yaw; target.pitch = c.pitch;
+        const bool behind = c.heading == CameraFollowSettings::Heading::Behind;
+        if (behind) {
+            // the camera looks along (-sin yaw, -cos yaw) (screen up): behind a heading h is yaw = atan2(-h.x, -h.z)
+            if (in.haveHeading && (in.headingX != 0 || in.headingZ != 0)) headingYaw_ = std::atan2(-in.headingX, -in.headingZ) * 180 / kPi;
+            else if (!init_) headingYaw_ = current.yaw - c.yaw;
+            target.yaw = headingYaw_ + c.yaw + in.orbit;
+        }
         // the player's own zoom (wheel / pinch) is what the camera has now minus the speed part; the speed part on top
         baseZoom_ = init_ ? std::clamp(baseZoom_ + (cam.distance - appliedZoom_), c.minDistance, c.maxDistance) : c.distance;
         target.zoom = baseZoom_ + zoomAdd_;
+        const float yawBefore = current.yaw;
+        const bool first = !init_;
         if (!init_ || c.smoothing <= 0) { gc::constrain(target, lim); current = target; init_ = in.haveFocus; }
         else if (!gc::advance(current, target, lim, dt, c.smoothing)) { gc::constrain(target, lim); current = target; }
-        cam.target = {current.x, in.focusHeight && in.haveFocus ? f.y : (in.focusHeight ? cam.target.y : 0.0f), current.z};
+        if (behind && !first && c.headingSmoothing > 0) {   // the yaw on its own response
+            const float t = 1 - std::exp(-c.headingSmoothing * dt);
+            current.yaw = std::remainder(yawBefore + std::remainder(target.yaw - yawBefore, 360.0f) * t, 360.0f);
+        }
+        const bool high = in.focusHeight || c.focusHeight;
+        cam.target = {current.x, high && in.haveFocus ? f.y + c.focusLift : (high ? cam.target.y : 0.0f), current.z};
         cam.distance = appliedZoom_ = current.zoom;
         cam.minDistance = c.minDistance + zoomAdd_; cam.maxDistance = c.maxDistance + zoomAdd_;
         cam.yaw = current.yaw * kPi / 180;
@@ -246,6 +287,7 @@ private:
     float lastX_ = 0, lastZ_ = 0, velX_ = 0, velZ_ = 0, speed_ = 0;
     float vOffX_ = 0, vOffZ_ = 0, zoomAdd_ = 0, baseZoom_ = 0, appliedZoom_ = 0;
     bool haveLast_ = false;
+    float headingYaw_ = 0;           // heading "behind": the yaw straight behind the focus, degrees
 };
 
 // ---- chase: behind and above a heading. `pos` in local render space, `yawTurns` the heading in turns

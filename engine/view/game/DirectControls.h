@@ -69,6 +69,10 @@ struct DirectControlControlConfig {
     render::CameraFollowSettings camera;
     DirectControlAimAssistConfig assist;
     float padDeadzone = 0.15f;
+    // "stick": "world" (default): the move stick / keys point in world directions under the camera yaw;
+    // "screen": the sim gets the stick in screen axes (up = +z ... as if the camera yaw were 0), for games that read
+    // it as forward / turn (tank steering) in a native module while the camera turns behind the hero
+    bool screenStick = false;
 };
 
 // game.json "topDown" (absent: enabled = false). Ability ids resolve against `heroAbilities` (missing ids: -1).
@@ -178,6 +182,12 @@ public:
     // false: the stick does not point where the hero goes (pedals of a vehicle), so the stick look-ahead is off and
     // only the velocity look-ahead moves the focus. The host sets it every frame before updateCamera.
     void setStickLookAhead(bool on) { stickLook_ = on; }
+    // camera heading "behind": the hero's forward on the ground this frame (presentation facing); the host sets it
+    // every frame before updateCamera (have false: keep the yaw)
+    void setHeading(bool have, float x, float z) { haveHeading_ = have; headingX_ = x; headingZ_ = z; }
+    // orbit (camera.orbit): mouse travel in pixels from the TopDownOrbit action this frame
+    void addOrbit(float pixels);
+    float orbit() const { return orbit_; }   // degrees
     float heroSpeed() const { return follow_.speed(); }   // smoothed, world units / s (speed camera)
     // Multiplier for the distance fog density (Renderer3D::setFogScale): 1 without a configured fov.
     float fogScale() const;
@@ -203,6 +213,8 @@ private:
     bool aiming_ = false;
     render::CameraFollow follow_;
     bool stickLook_ = true;
+    bool haveHeading_ = false;
+    float headingX_ = 0, headingZ_ = 0, orbit_ = 0, orbitIdle_ = 1e9f;
     // aim assist
     float clock_ = 0, aimDownAt_ = 0, aimMaxDefl_ = 0, tapUntil_ = 0;
     bool tapPending_ = false;

@@ -81,6 +81,7 @@ DirectControlControlConfig parseDirectControls(const Json& g, const std::vector<
     c.enabled = j.getBool("enabled", true);
     const std::string touch = j.getStr("touchControls", "auto");
     c.touch = touch == "always" ? DirectControlControlConfig::Touch::Always : touch == "never" ? DirectControlControlConfig::Touch::Never : DirectControlControlConfig::Touch::Auto;
+    c.screenStick = j.getStr("stick", "world") == "screen";
     const std::string ma = j.getStr("mouseAim", "hold");
     c.mouseAim = ma == "always" ? DirectControlControlConfig::MouseAim::Always : ma == "off" ? DirectControlControlConfig::MouseAim::Off : DirectControlControlConfig::MouseAim::Hold;
     c.move = readStick(j["joystick"], c.move);
@@ -365,7 +366,7 @@ direct_control::Input DirectControls::compose(const DirectControlFrameInput& in,
     direct_control::Input q;
     const float mag = std::min(1.0f, std::hypot(sx, sy));
     float wx = 0, wz = 0;
-    screenToWorld(sx, sy, yaw, wx, wz);
+    screenToWorld(sx, sy, cfg_.screenStick ? 0.0f : yaw, wx, wz);   // "stick": "screen": screen axes for the sim
     q.moveAngle = binaryAngle(wx, wz);
     q.moveMag = int32_t(std::lround(mag * 1000.0f));
     const float wl = std::hypot(wx, wz);
@@ -442,7 +443,19 @@ void DirectControls::updateCamera(render::Camera& cam, render::float3 hero, bool
     in.aiming = aiming_; in.aimX = aimDirX_; in.aimZ = aimDirZ_;
     in.moveLookAhead = stickLook_;
     in.mapW = mapW; in.mapH = mapH; in.dt = dt;
+    // orbit: eases back behind the hero once it moves and the player has stopped orbiting for returnDelay
+    orbitIdle_ += std::max(0.0f, dt);
+    const bool moving = moveDirX_ != 0 || moveDirZ_ != 0;
+    if (moving && orbitIdle_ > cfg_.camera.orbitReturnDelay && cfg_.camera.orbitReturnSmoothing > 0)
+        orbit_ *= std::exp(-cfg_.camera.orbitReturnSmoothing * std::max(0.0f, dt));
+    in.haveHeading = haveHeading_; in.headingX = headingX_; in.headingZ = headingZ_; in.orbit = orbit_;
     follow_.update(cfg_.camera, in, cam);
+}
+
+void DirectControls::addOrbit(float pixels) {
+    if (cfg_.camera.orbitSensitivity == 0 || pixels == 0) return;
+    orbit_ = std::remainder(orbit_ - pixels * cfg_.camera.orbitSensitivity, 360.0f);
+    orbitIdle_ = 0;
 }
 
 float DirectControls::fogScale() const { return render::cameraFogScale(cfg_.camera); }

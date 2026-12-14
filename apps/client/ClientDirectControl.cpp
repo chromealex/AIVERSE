@@ -356,7 +356,11 @@ void GameClient::directControlCamera(double dt) {
     Entity follow = hero;
     const Entity car = mod().driving() && mod().driving()->active() && hero.valid() ? mod().driving()->vehicleOf(*sim_, hero) : kNullEntity;
     if (car.valid()) follow = car;
-    for (auto& o : scene_->objects) if (o.entity == follow && follow.valid()) { pos = o.pos; have = true; break; }   // interpolated + predicted
+    bool haveHeading = false;
+    float hx = 0, hz = 0;
+    for (auto& o : scene_->objects) if (o.entity == follow && follow.valid()) {   // interpolated + predicted
+        pos = o.pos; have = true; haveHeading = true; hx = o.facing.x; hz = o.facing.z; break;
+    }
     if (!have && follow.valid() && sim_->world().alive(follow)) {   // not drawn this frame: the simulation position
         const Vec3 p = sim_->world().get<Transform>(follow).pos;
         pos = {float(p.x.toDouble()), 0, float(p.z.toDouble())}; have = true;
@@ -365,6 +369,7 @@ void GameClient::directControlCamera(double dt) {
     auto& g = mod().state(*sim_).grid;
     // the stick is pedals + steering there, not a direction: only the velocity look-ahead applies
     directControl_.setStickLookAhead(!car.valid());
+    directControl_.setHeading(haveHeading, hx, hz);   // camera heading "behind"
     directControl_.updateCamera(cam_, pos, have, float(dt), float(g.w), float(g.h));
 }
 

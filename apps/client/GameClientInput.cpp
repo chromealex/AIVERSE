@@ -248,6 +248,10 @@ void GameClient::event(const Event& incoming) {
     inputShortcuts_.setPlanetEnabled(screen_==Screen::Playing && planet());
     inputShortcuts_.setPossessionEnabled(screen_==Screen::Playing && possessedUnit().valid());
     const auto inputActions=inputShortcuts_.onEvent(e,screen_==Screen::Playing && !uiWants && !howtoOpen_ && sim_);
+    // top-down camera orbit (game.json topDown.camera.orbit): mouse deltas live until the next InputFlow update, which
+    // onEvent runs per event, so they are taken here and not in the per-frame camera update
+    if (e.type == EventType::MouseMove && screen_ == Screen::Playing && directControlActive())
+        if (const auto* orbit = inputShortcuts_.system().state("TopDownOrbit"); orbit && orbit->active) directControl_.addOrbit(orbit->value.x);
     voice_.onEvent(e, !ui_.textInputFocused());   // Voice.* actions work in menus too, never while typing
     if (platform::isTouchDevice() && (e.type == EventType::FocusLost || e.type == EventType::FocusGained))
         voice_.setPaused(e.type == EventType::FocusLost);   // mobile app in the background: microphone and voices off

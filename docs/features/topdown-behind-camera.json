@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "id": "topdown-behind-camera",
+  "owner": "game",
+  "changed_paths": [
+    "engine/render/CameraBehavior.h",
+    "engine/view/game/DirectControls.h",
+    "engine/view/game/DirectControls.cpp",
+    "engine/platform/EnhancedInputPresets.h",
+    "apps/client/ClientDirectControl.cpp",
+    "apps/client/GameClientInput.cpp",
+    "tests/render/camera_behavior.cpp",
+    "docs/direct-control.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "CameraFollow heading 'behind' + orbit + focusHeight/focusLift; DirectControls screen stick, setHeading/addOrbit; TopDownOrbit/TopDownOrbitHold InputFlow actions appended to Units.DirectControl; client feeds heading per frame and orbit deltas per event.",
+      "evidence": [
+        "engine/render/CameraBehavior.h",
+        "engine/view/game/DirectControls.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation only (no sim state). Input goes through InputFlow actions; existing mapping ids of Units.DirectControl unchanged (new mappings appended).",
+      "evidence": [
+        "engine/render/CameraBehavior.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "CameraFollowSettings::heading/headingSmoothing/orbit*/focusHeight/focusLift, CameraFollowInput::haveHeading/heading*/orbit, DirectControls::setHeading/addOrbit, DirectControlControlConfig::screenStick.",
+      "evidence": [
+        "engine/view/game/DirectControls.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Configuration keys of the existing top-down camera; documented in docs/direct-control.md.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No new MCP surface; game.json keys.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio game.json editor does not list the new keys yet.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No components.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "game.json configuration only; no runtime state saved.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph nodes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "A few float operations per frame per camera; no profile captured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Web (Emscripten 6.0.13, headless Chrome) verified in a consumer project; desktop / mobile not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies.",
+      "evidence": [
+        "engine/render/CameraBehavior.h"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Client presentation.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "No in-repo example yet; the consumer project chromealex/AIVERSE-Demo-Bear (taiga/game.json) uses every key.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "linux-release host build: aiverse_camera_behavior_tests prints 'camera_behavior: OK' (heading behind, eased turn, orbit offset, focus height). Mac quick gate not run.",
+      "evidence": [
+        "tests/render/camera_behavior.cpp"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "docs/agent-handoffs/topdown-behind-camera-initial.md",
+      "evidence": [
+        "docs/agent-handoffs/topdown-behind-camera-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/direct-control.md: Behind the hero.",
+      "evidence": [
+        "docs/direct-control.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not merged; no devlog yet.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
