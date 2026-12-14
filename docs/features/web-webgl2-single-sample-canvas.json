@@ -66,14 +66,14 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Skirmish map=0&spectate, WebGL context attribute overridden by a bench probe, ABBA x2, 40 s: Lenovo Tab M10 (PowerVR GE8320) 19.45 to 20.9 fps median (+7.5%, p50 frame 50.1 to 41.8 ms); Galaxy S7 (Mali-T880 MP12) and Galaxy J5 (Mali-T830 MP1) same (CPU-bound); iPad (Apple A16 GPU) 55.7 to 56.6 fps, frames over 20 ms 20.6% to 1.0%.",
+      "note": "Builds of this commit (CI web build, with and without the change), skirmish map=0&spectate, ABBA x2: iPhone 8 (Apple A11 GPU) 35.3 to 43.3 fps (+22.7%, frames over 20 ms 89% to 16%); iPad (Apple A16 GPU) 55.5 to 56.7 fps, frames over 20 ms 21.6% to 1.8%; Lenovo Tab M10 (PowerVR GE8320) 18.85 to 20.5 fps (+8.8%); Galaxy S7 (Mali-T880 MP12) and Galaxy J5 (Mali-T830 MP1) same (CPU-bound).",
       "evidence": [
         "docs/agent-handoffs/web-webgl2-single-sample-canvas-initial.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web only. Measured in the browser on three Android devices and an iPad with the attribute overridden at runtime, not with a build of this commit. CI web build and Chromium smoke pending. macOS and iOS native are not affected (web-only file) and not run; Mac quick gate not run.",
+      "note": "Web only. Builds of this commit run on iPhone 8, iPad, Lenovo Tab M10, Galaxy S7 and Galaxy J5; CI web build and Chromium smoke passed with the ClientSplats fix merged. macOS and iOS native are not affected (web-only file) and not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No automated test checks the canvas sample count. Device measurements and MSAA on/off screenshots (same stair-stepped 3D edges on Galaxy S7 and Lenovo Tab M10) are recorded in the handoff; the CI web build and Chromium smoke run is pending.",
+      "note": "No automated test checks the canvas sample count. Device measurements and MSAA on/off screenshots (same stair-stepped 3D edges on Galaxy S7 and Lenovo Tab M10) are recorded in the handoff; the CI web build and Chromium smoke passed (with the ClientSplats fix merged).",
       "evidence": []
     },
     "handoff": {
