@@ -33,3 +33,14 @@ Risks:
 
 Next: the Bear module writes snow/ice with `writeSnowIce` and the flood with `setMapWaterRise`; real capture from
 the Bear web build; Mac quick gate before main.
+
+## Stage 2: kUnitHidden unit flag (2026-12-14)
+
+- Change: `engine/game/Components.h` UnitFlags gains `kUnitHidden = 1024`: the unit stays in the world with all its
+  components (and in the checksum) but `sceneFromSim` (engine/view/game/GameView.cpp) leaves it out of the scene. A game
+  module sets and clears it; the Taiga salmon are persistent entities hidden by it (cooldown, ice, distance) instead of
+  being killed and respawned.
+- Evidence: `aiverse_tests view_hidden_unit_flag` (linux Release): 7 checks, 0 failed (drawn, hidden but alive,
+  checksum changes, shown again with the original checksum).
+- NOT RUN: Mac quick gate, MSL, real GPU capture.
+- Next: Bear stage 2 uses the flag for salmon; stage 3's hunt must skip units with kUnitHidden.

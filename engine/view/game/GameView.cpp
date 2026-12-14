@@ -2549,7 +2549,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     std::vector<Entity> blips;
     if (Sensors* sn = m->sensors(); sn && viewer != 0) { blips = sn->blips(sim, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
-        if (u.flags & kUnitInCargo) return;   // inside a transport (agent-mech)
+        if (u.flags & (kUnitInCargo | kUnitHidden)) return;   // inside a transport (agent-mech) / hidden by a game module
         SceneObject so;
         so.entity = e; so.type = u.type; so.owner = o.player;
         if (arsenal) if (auto* hand = arsenal->hand(sim, o.player))
