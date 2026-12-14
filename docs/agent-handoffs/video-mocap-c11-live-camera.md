@@ -3,7 +3,7 @@
 - Branch: `claude/project-thread-3361bp`, on top of main `15faf360` + the 4.2 flag gate + REEL branch
   `claude/project-thread-y73jso` (`00f9a5de`, draft PR #576, merged in for CameraCapture). Lands after the v4.1.0 tag
   and after REEL V3: squash only after REEL is in main (the squash diff must then hold only the mocap files).
-- Evidence: `docs/evidence/video-mocap-c11-live-linux.json`.
+- Evidence: `docs/evidence/video-mocap-c11-live-linux.json` (branch), `docs/evidence/video-mocap-c11-merged-linux.json` (merged with main after REEL V3 squash 8956a132).
 
 ## What changed
 
