@@ -364,6 +364,17 @@ Without `nativeModules`, old checksums and the save format stay the same. A diff
 rejected when a save is loaded. As with a regular `Simulation::deserialize`, a failed load may partially change the
 simulation: load into a new instance to check.
 
+## Collision shapes of entities (ColliderShape)
+
+`engine/game/ColliderShape.h`: the ECS component `game::ColliderShape` gives one entity its own collision shape, a
+vertical circle (`radius`) or a horizontal capsule (`halfLength` along the unit direction `dir` in x/z) around its
+`Transform` position, with a `height` above it and a `layer` mask. Use it for entities whose size varies per entity
+and that a module creates at run time (a seeded forest, rubble, props); per-type `move.radius` and map `"collider"`
+circles (`Colliders.h`) cover the rest. It is data, not a solver: `nearestColliderGap(world, game.state(sim).hash, p,
+reach, maxExtent, layers)` and `forEachColliderNear(...)` find shapes on units through the unit hash (widened by
+`maxExtent`, the largest `colliderReach` the caller expects) and give the horizontal gap to their edge.
+`registerColliderShape(sim)` from the module's `setup` puts it into saves (idempotent). Test: `collider_shape`.
+
 ## Modules of a specific project
 
 A module may implement mechanics of just one game: its factions, quests, special units or economy. There is no need to

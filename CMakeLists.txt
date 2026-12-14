@@ -740,6 +740,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
     target_link_libraries(aiverse_strategic_ai_diplomacy_test PRIVATE aiverse_game)
     add_test(NAME strategic_ai_diplomacy COMMAND aiverse_strategic_ai_diplomacy_test)
+    add_executable(aiverse_collider_shape_tests tests/game/collider_shape.cpp)
+    target_include_directories(aiverse_collider_shape_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_collider_shape_tests PRIVATE aiverse_game)
+    add_test(NAME collider_shape COMMAND aiverse_collider_shape_tests)
 endif()
 # Optional simulation systems of packaged clients (packaging.engineModules, tools/aiversebuild).
 # A system that runs only when its rules block is present can be left out: OFF compiles the adapter

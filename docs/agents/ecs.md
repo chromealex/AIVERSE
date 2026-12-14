@@ -284,3 +284,10 @@ Runtime open/close/toggle with speed for doors, gates, operable windows and the 
 "building.lockstep" v2, derived per-tick `BuildingModuleEventLog`. Do not add a second door state store or
 mirror entity; read `moduleStates`/events and issue `makeModuleCommand`. Docs: docs/building-functional-recipes.md
 (Runtime functional modules), skill skills/world/aiverse-building-modules, manifest docs/features/building-runtime-modules.json.
+
+## Entity collider shapes (2026-12-14)
+
+`engine/game/ColliderShape.h`: `game::ColliderShape`, a per-entity circle / capsule collision shape for units that
+modules create at run time (feature `entity-collider-shape`). Query it through GameState's unit hash
+(`forEachColliderNear`, `nearestColliderGap`); do not add another spatial index for it. GPU-TWIN: exempt — per-query gap
+of the few shapes the hash returns, no bulk work.
