@@ -1,6 +1,7 @@
 # A WebGL2 fallback aborts the WGSL pack download
 
-Base: main at 5c16a62d29. Branch `fix/webgpu-abort-pack-fetch`, test commit 48bd618999, code commit d526448481.
+Base: main at 5c16a62d29. Branch `fix/webgpu-abort-pack-fetch`, test commit 48bd618999, code commit d526448481,
+records e68d748e44; test evidence recorded on e68d748e44 (same code).
 
 ## Problem
 
@@ -55,7 +56,7 @@ with aiversebuild `--target web --jobs 6`, once on main and once (incremental) w
 - branch, `--webgpu --channel chrome`: `PASS webgpu pack success path: requests 1, completed 1, aborted 0`
   (pack held 8 s after the device, page on WebGPU).
 - `node tests/web/smoke_hints_test.mjs` passes; `node --check` on both smoke scripts.
-- Evidence: `docs/evidence/webgpu-abort-pack-fetch-tests.json`.
+- Evidence: `docs/evidence/webgpu-abort-pack-fetch-tests.json` (branch run on a clean checkout of e68d748e44).
 
 ## Not run
 
