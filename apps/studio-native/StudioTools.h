@@ -60,6 +60,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"xr", {"xr_bindings", "xr_ar_recording_info", "xr_ar_recording_hit"}},
         {"liqua", {"liqua_presets", "liqua_list", "liqua_get", "liqua_set", "liqua_delete", "liqua_preview"}},
         {"lockstep", {"lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"}},
+        {"online", {"online_project_get", "online_project_set", "online_server_config_set", "online_server_config_get"}},
         {"mods", {"mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"}},
         {"playtest", {"playtest_report_get", "playtest_run"}},   // agent playtest (docs/playtest.md)
         {"balance", {"balance_stats", "balance_duel", "balance_matrix", "balance_batch", "match_run", "scenario_run", "rules_lint", "number_format_preview", "prestige_preview"}},
@@ -82,7 +83,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         // Video mocap (MIMIC). Its ops exist only when the build has AIVERSE_VIDEO_MOCAP; without them the panel is hidden.
         // The panel also reads modeling_list / modeling_get / motion_list / motion_get, allowed through their own groups.
         {"video_mocap", {"mocap_estimators", "mocap_list", "mocap_import", "mocap_estimate", "mocap_get", "mocap_process", "mocap_solve",
-                         "mocap_frame", "mocap_estimate_picture"}},
+                         "mocap_frame", "mocap_estimate_picture", "mocap_record_camera"}},
         {"snapshot_diff", {"game_file_read"}},
         {"project_data", {"game_file_read", "game_file_write"}},
         {"project", {"game_info", "set_manifest", "web_graphics"}},

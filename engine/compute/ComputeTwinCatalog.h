@@ -96,6 +96,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.container", "video", "engine/video/Mp4.h", "", Exempt) \
     X("mods.signature", "mods", "engine/mods/Ed25519.h", "", Exempt) \
     X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
+    X("game.fog_memory", "game", "engine/game/FogMemory.cpp", "", Exempt) \
     X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
     X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
     X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \
@@ -119,6 +120,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("animation.capture_one_euro", "animation", "engine/animation/capture/TrackCleanup.h", "", Exempt) \
     X("animation.capture_lift_search", "animation", "engine/animation/capture/Lifting.h", "", Exempt) \
     X("animation.capture_contacts", "animation", "engine/animation/capture/FootContacts.h", "", Exempt) \
+    X("animation.capture_live", "animation", "engine/animation/capture/LiveCapture.h", "", Exempt) \
     X("animation.capture_crop_tensor", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
     X("animation.capture_heatmap_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
     X("animation.capture_simcc_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
