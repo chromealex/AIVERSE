@@ -9,6 +9,10 @@
 // --page <file>: another page of the build (default index.html), e.g. compute-gpu-web.html (W4 twins).
 // --until <regex>: stop as soon as a console line matches; --show <regex>: print the matching console lines.
 // Compute programs missing from the pack are written as <fnv>.comp.glsl.
+// --gfx default: open without ?gfx= (the build's default backend, W5); --gfx webgl2 forces WebGL2.
+// --lose-device <s>: destroy the GPUDevice after s seconds; with --play the page must settle on WebGL2.
+// --fail-on-miss 1: exit code 1 when the run found programs missing from the pack (pack freshness check).
+// --mobile 1: record as a phone (portrait, touch); record_pack.sh MOBILE=1 adds those runs.
 // --chrome <a,b>: extra Chromium flags without the dashes, e.g. disable-gpu-watchdog for long kernels on SwiftShader.
 // --play 1: open the page as a player would (no record mode): a missing pack or a pack miss must end on WebGL2;
 // the last line then names the backend the page settled on ("settled: webgpu" / "settled: webgl2").
@@ -29,8 +33,9 @@ if (!dir || !corpus || !fs.existsSync(path.join(dir, page))) { console.error('us
 fs.mkdirSync(corpus, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = http.createServer((req, res) => {
-    const f = path.join(dir, path.normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^(\.\.[/\\])+/, ''));
-    if (!f.startsWith(path.resolve(dir)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+    const root = path.resolve(dir);   // a relative --dir must match the resolved prefix below, or every file 404s
+    const f = path.join(root, path.normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^(\.\.[/\\])+/, ''));
+    if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream',
                          'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' });
     fs.createReadStream(f).pipe(res);
@@ -41,11 +46,24 @@ const { chromium } = require('playwright');
 const browser = await chromium.launch({ args: ['--headless=new', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist',
     '--enable-features=Vulkan,WebGPU', '--disable-features=SkiaGraphite', '--use-gl=angle', '--use-angle=vulkan',
     ...(typeof args.chrome === 'string' ? args.chrome.split(',').filter(Boolean).map(f => '--' + f) : [])] });
-const tab = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+// --mobile 1: a phone (portrait 412x915, DPR 2.625, touch, coarse pointer): the game picks its mobile/touch tier
+// and portrait layout, whose programs a desktop run never compiles (A05s pack misses, W7 follow-up).
+const tab = await browser.newPage(args.mobile
+    ? { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1280, height: 720 } });
+// --lose-device <s>: destroy the page's GPUDevice after s seconds (device-loss fallback check, W5).
+if (args['lose-device']) await tab.addInitScript(ms => {
+    const req = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...a) {
+        const dev = await req.apply(this, a);
+        setTimeout(() => { console.log('test: destroying the WebGPU device'); dev.destroy(); }, ms);
+        return dev;
+    };
+}, 1000 * Number(args['lose-device']));
 const logs = [];
 tab.on('console', m => logs.push(m.text()));
 tab.on('pageerror', e => logs.push('pageerror: ' + e.message + (args.verbose ? '\n' + e.stack : '')));
-await tab.goto(`http://localhost:${server.address().port}/${page}?gfx=webgpu${args.play ? '' : '&wgslrecord=1'}${args.query || ''}`);
+await tab.goto(`http://localhost:${server.address().port}/${page}?${args.gfx === 'default' ? '' : 'gfx=' + (typeof args.gfx === 'string' ? args.gfx : 'webgpu')}${args.play ? '' : '&wgslrecord=1'}${args.query || ''}`);
 // Poll: a busy page (pipeline builds on a software adapter) may not answer for a while; keep what was seen.
 const seen = new Map();
 const deadline = Date.now() + 1000 * Number(args.seconds || 90);
@@ -86,4 +104,5 @@ if (args.show) for (const l of logs.filter(l => new RegExp(args.show).test(l))) 
 if (args.verbose) for (const l of logs.slice(-40)) console.log('  >', l.slice(0, 4000));
 await browser.close().catch(() => {});
 server.close();
-process.exit(0);
+// --fail-on-miss 1: freshness check for CI / before publishing (exit 1 while the pack lacks programs).
+process.exit(args['fail-on-miss'] && misses.length ? 1 : 0);

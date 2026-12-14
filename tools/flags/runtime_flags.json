@@ -17,6 +17,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "AIVERSE_AGENT": {
+   "area": "engine/platform",
+   "summary": "marks an agent run: windows default to no focus (WindowPresence.h)"
+  },
   "AIVERSE_AGENT_LINK_DIR": {
    "area": "apps/editor",
    "summary": ""
@@ -127,7 +131,7 @@
   },
   "AIVERSE_BRIDGE_PAIR_CODE": {
    "area": "apps/client",
-   "summary": ""
+   "summary": "Single-use Agent Bridge pairing code from the launcher (run_bridge.py launch); MARKUP pairs at startup and removes it from the environment"
   },
   "AIVERSE_BUILD_TOOL": {
    "area": "apps/editor",
@@ -800,6 +804,10 @@
   "AIVERSE_MORPH_TEXTURE_MIB": {
    "area": "engine/render",
    "summary": ""
+  },
+  "AIVERSE_MOTION_PROVIDER_HOME": {
+   "area": "apps/editor",
+   "summary": "folder of installed Motion Director motion providers (default: user app data)"
   },
   "AIVERSE_MULTI_DRAW_INDIRECT": {
    "area": "engine/render",
