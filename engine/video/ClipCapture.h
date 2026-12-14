@@ -69,6 +69,7 @@ public:
         moveSound();
         if (audio_) audio_->setOutputTapEnabled(false);
         const bool ok = recorder_->stop(&last_);
+        lastReplay_ = recorder_->replayStatus();
         if (result) *result = last_;
         // Unthreaded with an asynchronous encoder: keep the recorder until it finishes (pump()).
         if (recorder_->finished()) recorder_.reset();
@@ -88,6 +89,15 @@ public:
     }
     ClipStatus status() const { return recorder_ ? recorder_->status() : last_; }
 
+    // Instant replay (ClipConfig::replaySeconds > 0): writes the last N seconds to `path`; replayStatus().saved grows
+    // when the file is closed. Recording goes on.
+    bool saveReplay(const std::string& path) {
+        if (!recorder_) return false;
+        moveSound();
+        return recorder_->saveReplay(path);
+    }
+    ReplayStatus replayStatus() const { return recorder_ ? recorder_->replayStatus() : lastReplay_; }
+
 private:
     void moveSound() {
         if (!tap_ || !recorder_) return;
@@ -104,6 +114,7 @@ private:
     audio::AudioEngine* audio_ = nullptr;
     std::shared_ptr<audio::PcmFeed> tap_;
     ClipStatus last_;
+    ReplayStatus lastReplay_;
 };
 
 } // namespace aiverse::video

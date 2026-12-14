@@ -283,6 +283,88 @@ void testDrops(const fs::path& dir) {
     CHECK(movie && std::fabs(double(movie->durationMicroseconds()) / 1e6 - 2.0) < 0.05);
 }
 
+// Instant replay: 6 s recorded with a 2 s replay kept in memory, saved twice. Each file holds about the last 2 s
+// (from a sync picture, so at most one keyframe interval more), starts at a sync picture, and its flash and click
+// (one each second) still line up; the second save is a new file while recording goes on.
+void testReplay(const fs::path& dir) {
+    for (bool threaded : {true, false}) {
+        ClipConfig cfg = builtinConfig();
+        cfg.replaySeconds = 2.0;
+        cfg.maxQueuedFrames = 1000;
+        cfg.threaded = threaded;
+        ClipRecorder r;
+        std::string err;
+        CHECK(r.start(cfg, &err));
+        CHECK(!r.saveReplay(""));
+        const int hostFps = 60;
+        const uint64_t perFrame = cfg.sampleRate / hostFps;
+        std::vector<float> pcm;
+        uint64_t soundFrames = 0;
+        std::vector<std::string> saved;
+        for (int i = 0; i < 6 * hostFps; ++i) {
+            const int64_t t = int64_t(i) * 1000000 / hostFps;
+            sound(pcm, soundFrames, perFrame, cfg.sampleRate);
+            r.pushSound(pcm);
+            soundFrames += perFrame;
+            if (r.frameDue(t)) r.pushFrame(320, 180, picture(320, 180, t, cfg.fps), t);
+            if (i == 4 * hostFps + 15 || i == 6 * hostFps - 1) {   // 4.25 s and 6.0 s
+                const std::string name = (dir / ("replay_" + std::to_string(threaded) + "_" + std::to_string(i))).string();
+                CHECK(r.saveReplay(name));
+                saved.push_back(name);
+            }
+            r.pump();
+        }
+        ClipStatus s;
+        CHECK(r.stop(&s));
+        CHECK(s.ok && s.finished);
+        // the memory held about replaySeconds, not the whole 6 s
+        std::printf("  replay held: %.3f s, %llu pictures\n", double(s.durationUs) / 1e6, (unsigned long long)s.frames);
+        CHECK(s.durationUs >= 2000000 && s.durationUs <= 3100000);
+        const ReplayStatus rs = r.replayStatus();
+        CHECK(rs.saved == 2 && rs.ok);
+        CHECK(fs::path(rs.path).extension() == ".mov");
+        std::printf("  replay (%s): last save %llu pictures, %.3f s, %llu bytes\n", threaded ? "threaded" : "unthreaded",
+                    (unsigned long long)rs.frames, double(rs.durationUs) / 1e6, (unsigned long long)rs.bytes);
+        for (const std::string& name : saved) {
+            Recorded rec{s, name + ".mov"};
+            rec.status.width = 320; rec.status.height = 180;
+            FileSource src;
+            CHECK(src.open(rec.path));
+            auto movie = readMovie(src);
+            CHECK(movie.has_value());
+            if (!movie) continue;
+            const Track* v = movie->firstTrack(TrackKind::Video);
+            const Track* a = movie->firstTrack(TrackKind::Audio);
+            CHECK(v && a);
+            if (!v || !a) continue;
+            const double vSec = double(v->toMicroseconds(int64_t(v->duration))) / 1e6;
+            const double aSec = double(a->duration) / a->sampleRate;
+            CHECK(vSec >= 2.0 - 0.001 && vSec <= 3.0 + 0.001);   // 2 s + at most one keyframe interval (1 s)
+            CHECK(std::fabs(aSec - vSec) < 0.03);
+            CHECK(!v->samples.empty() && v->samples.front().sync);
+            // The clip starts somewhere inside the recording: its flash and click (each whole second) still coincide.
+            VideoFrameReader rd;
+            CHECK(rd.open(rec.path, &err));
+            VideoFrame f;
+            std::vector<double> flashes;
+            while (rd.next(f)) { f.makeRgba(); if (brightness(f) > 240) flashes.push_back(double(f.ptsUs) / 1e6); }
+            CHECK(!flashes.empty());
+            std::vector<uint8_t> bytes;
+            double click = -1;
+            uint64_t frame = 0;
+            for (const Sample& smp : a->samples) {
+                readSample(src, smp, bytes);
+                for (size_t i = 0; i + 3 < bytes.size() && click < 0; i += 4, ++frame)
+                    if (int16_t(uint16_t(bytes[i] | bytes[i + 1] << 8)) > 26000) click = double(frame) / a->sampleRate;
+                if (click >= 0) break;
+            }
+            std::printf("    %s: %.3f s, first flash %.3f s, first click %.3f s\n", fs::path(rec.path).filename().string().c_str(), vSec,
+                        flashes.empty() ? -1.0 : flashes[0], click);
+            CHECK(!flashes.empty() && std::fabs(flashes[0] - click) < 1.0 / 30 + 0.001);
+        }
+    }
+}
+
 // The platform encoders (VideoToolbox / MediaCodec / Media Foundation / WebCodecs) when this build has them: H.264 +
 // AAC in MP4, decoded back with the same platform's decoders; pictures close to what was handed over, flash and
 // click within 10 ms (the audio edit list hides the AAC encoder's priming). Skipped where only the built-in codecs exist.
@@ -416,6 +498,7 @@ int main(int argc, char** argv) {
     testFitAndTrim(dir);
     testDrops(dir);
     testPlatform(dir);
+    testReplay(dir);
     testErrors(dir);
     testTap();
     std::error_code ec;

@@ -24,12 +24,16 @@ struct ClientClip::Impl {
     in::InputFlow flow;
     platform::InputFlowAdapter adapter{flow};
     video::ClipCapture capture;
+    video::ClipCapture replay;          // instant replay memory (config.replaySeconds > 0), during matches
+    uint64_t replaySaved = 0;           // replay.replayStatus().saved already announced
+    bool replayAsked = false;
     video::ClipStatus last;
     std::chrono::steady_clock::time_point started;
     // Tools: AIVERSE_CLIP / AIVERSE_CLIP_SECONDS; capture runs (AIVERSE_EXIT_AFTER_FRAMES) use game time.
     std::string envPath;
     double envSeconds = 0;
     bool envStarted = false, envWaitMatch = false, envQuit = false;
+    double envReplay = 0;
     long exitAfterFrames = 0;
     long frameNo = 0;
     double gameUs = 0;
@@ -38,14 +42,17 @@ struct ClientClip::Impl {
         if (exitAfterFrames > 0) return int64_t(std::llround(gameUs));
         return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
     }
-    static std::string defaultPath() {
+    static std::string defaultPath(const char* prefix = "clip") {
         const std::time_t now = std::time(nullptr);
-        char stamp[32] = "clip";
-        if (const std::tm* t = std::localtime(&now)) std::strftime(stamp, sizeof stamp, "clip_%Y%m%d_%H%M%S", t);
+        char stamp[48] = "clip";
+        const std::string format = std::string(prefix) + "_%Y%m%d_%H%M%S";
+        if (const std::tm* t = std::localtime(&now)) std::strftime(stamp, sizeof stamp, format.c_str(), t);
         return (std::filesystem::path(platform::userDataDir()) / "clips" / stamp).string();
     }
     bool start(audio::AudioEngine& audio, std::string path, const Notice& notice) {
+        stopReplay();   // one recording at a time: the replay memory resumes after this clip
         video::ClipConfig c = config;
+        c.replaySeconds = 0;
         c.path = std::move(path);
         if (exitAfterFrames > 0) c.threaded = false;   // the same clip on every machine
         std::string err;
@@ -62,6 +69,47 @@ struct ClientClip::Impl {
         if (notice) notice("recording", {});
         return true;
     }
+    // Instant replay memory: on during a match when configured and no manual clip is recording.
+    bool startReplay(audio::AudioEngine& audio) {
+        video::ClipConfig c = config;
+        c.path.clear();
+        if (exitAfterFrames > 0) c.threaded = false;
+        std::string err;
+        gameUs = 0;
+        started = std::chrono::steady_clock::now();
+        if (!replay.start(c, &audio, &err)) {
+            std::fprintf(stderr, "[clip] replay not started: %s\n", err.c_str());
+            config.replaySeconds = 0;   // do not retry every frame
+            return false;
+        }
+        replaySaved = 0;
+        replayAsked = false;
+        std::fprintf(stderr, "[clip] replay on: last %.0f s kept\n", config.replaySeconds);
+        return true;
+    }
+    void stopReplay() {
+        if (!replay.recording()) return;
+        replay.stop();
+        for (int i = 0; i < 2000 && !replay.pumpFinish(); ++i) {}
+    }
+    // Announces a finished replay save; true once one is written.
+    bool replayDone(const Notice& notice) {
+        const video::ReplayStatus r = replay.replayStatus();
+        if (r.saved <= replaySaved) return false;
+        replaySaved = r.saved;
+        replayAsked = false;
+        const std::string name = std::filesystem::path(r.path).filename().string();
+        if (r.ok) {
+            std::fprintf(stderr, "[clip] replay saved %s: %llu pictures, %.2f s, %llu bytes\n", name.c_str(), (unsigned long long)r.frames,
+                         double(r.durationUs) / 1e6, (unsigned long long)r.bytes);
+            if (notice) notice("replay", name);
+        } else {
+            std::fprintf(stderr, "[clip] replay failed: %s\n", r.error.c_str());
+            if (notice) notice("failed", r.error);
+        }
+        return true;
+    }
+
     void stop(const Notice& notice) {
         if (!capture.recording()) return;
         capture.stop(&last);
@@ -86,6 +134,7 @@ ClientClip::ClientClip() : impl_(std::make_unique<Impl>()) {
     if (const char* n = std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) impl_->exitAfterFrames = std::atol(n);
     if (const char* w = std::getenv("AIVERSE_CLIP_WAIT_MATCH")) impl_->envWaitMatch = std::atoi(w) != 0;
     if (const char* q = std::getenv("AIVERSE_CLIP_QUIT")) impl_->envQuit = std::atoi(q) != 0;
+    if (const char* r = std::getenv("AIVERSE_CLIP_REPLAY")) impl_->envReplay = std::max(0.0, std::atof(r));
 }
 
 ClientClip::~ClientClip() { shutdown(); }
@@ -101,7 +150,9 @@ bool ClientClip::configure(const Json& manifest) {
         m.config.maxHeight = int(c.getInt("maxHeight", 1080));
         m.config.bitrateKbps = int(c.getInt("bitrateKbps", 8000));
         m.config.sound = c.getBool("sound", true);
+        m.config.replaySeconds = std::clamp(c["replaySeconds"].toDouble(0), 0.0, 300.0);
     }
+    if (m.envReplay > 0) m.config.replaySeconds = std::min(m.envReplay, 300.0);
     if (const char* f = std::getenv("AIVERSE_CLIP_FPS")) m.config.fps = std::max(1, std::atoi(f));
     if (!m.envPath.empty()) m.enabled = true;   // a tool asked for a clip
     return m.enabled;
@@ -123,7 +174,23 @@ void ClientClip::frame(gfx::Device& device, audio::AudioEngine& audio, double dt
     m.adapter.pollGamepads();
     const auto events = m.flow.update(float(dt));
     if (video::clipToggleRequested(events)) toggle(audio, notice);
-    if (!m.envPath.empty() && !m.envStarted && (inMatch || !m.envWaitMatch)) {
+    if (video::replaySaveRequested(events)) saveReplay(notice);
+    // Instant replay: kept during matches (a tool run without a map keeps it from the first frame).
+    const bool replayWanted = m.config.replaySeconds > 0 && !m.capture.recording() &&
+                              (inMatch || (m.envReplay > 0 && !m.envWaitMatch));
+    if (replayWanted && !m.replay.recording()) m.startReplay(audio);
+    else if (!replayWanted && m.replay.recording()) m.stopReplay();
+    if (m.replay.recording()) {
+        const int64_t t = m.clockUs();
+        if (m.envReplay > 0 && !m.envPath.empty() && !m.replayAsked && m.replaySaved == 0 && m.envSeconds > 0 && double(t) >= m.envSeconds * 1e6) {
+            m.replayAsked = m.replay.saveReplay(m.envPath);
+            if (!m.replayAsked && m.envQuit) platform::requestQuit();
+        }
+        const bool picture = !(m.exitAfterFrames > 0 && m.frameNo + 1 >= m.exitAfterFrames);
+        m.replay.frame(device, t, picture);
+        if (m.replayDone(notice) && m.envReplay > 0 && m.envQuit) platform::requestQuit();
+    }
+    if (!m.envPath.empty() && !m.envStarted && m.envReplay <= 0 && (inMatch || !m.envWaitMatch)) {
         m.envStarted = true;
         if (!m.start(audio, m.envPath, notice) && m.envQuit) platform::requestQuit();
     }
@@ -151,8 +218,16 @@ bool ClientClip::toggle(audio::AudioEngine& audio, const Notice& notice) {
 
 bool ClientClip::recording() const { return impl_->capture.recording(); }
 
+bool ClientClip::saveReplay(const Notice&) {
+    Impl& m = *impl_;
+    if (!m.enabled || !m.replay.recording() || m.replayAsked) return false;
+    m.replayAsked = m.replay.saveReplay(Impl::defaultPath("replay"));
+    return m.replayAsked;   // "replay" notice once the file is written (frame)
+}
+
 void ClientClip::shutdown(const Notice& notice) {
     impl_->stop(notice);
+    impl_->stopReplay();
     for (int i = 0; i < 2000 && !impl_->capture.pumpFinish(); ++i) {}   // unthreaded asynchronous encoders: drain
 }
 
