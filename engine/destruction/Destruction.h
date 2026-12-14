@@ -178,8 +178,9 @@ struct DebrisBody {
     std::uint32_t mass = 1;                  // sum of chunk masses (capped at 2^31)
     std::array<std::int32_t, 3> origin{};    // Q8 centre at spawn
     DebrisState state{};                     // Debris.h integrator state (pos/sub/vel/half, flags, age)
-    std::array<std::int32_t, 4> rotation{0, 0, 0, 16384};  // Q14 quaternion x,y,z,w (external bodies only)
+    std::array<std::int32_t, 4> rotation{0, 0, 0, 16384};  // Q14 quaternion x,y,z,w (both modes)
     bool external = false;
+    std::array<std::int32_t, 4> spin{};      // Q14 rad per tick (deterministic integrator; seeded at spawn)
 };
 struct DebrisPiece {
     Entity body = kNullEntity;
@@ -195,9 +196,9 @@ inline void io(Archive& a, DebrisSettings& v) {
 inline void io(Archive& a, DebrisBody& v) {
     a(v.owner, v.key, v.spawnTick, v.mass, v.external);
     for (auto& x : v.origin) a(x);
-    for (auto* q : {&v.state.pos, &v.state.sub, &v.state.vel, &v.state.half, &v.rotation})
+    for (auto* q : {&v.state.pos, &v.state.sub, &v.state.vel, &v.state.half, &v.rotation, &v.spin})
         for (auto& x : *q) a(x);
-    if (!a.writing() && !validDebrisState(v.state)) a.fail();
+    if (!a.writing() && (!validDebrisState(v.state) || !validDebrisSpin(DebrisSpin{v.rotation, v.spin, {}}))) a.fail();
 }
 inline void io(Archive& a, DebrisPiece& v) { a(v.body, v.gone); }
 
@@ -737,19 +738,54 @@ inline Vec3 debrisOffset(const DebrisBody& b) {
             Real::fromRatio(b.state.pos[2] - b.origin[2], 256)};
 }
 inline world::Bounds debrisBox(const DebrisBody& b) {
+    const auto e = debrisExtent(b.rotation, b.state.half);
     const Vec3 c{Real::fromRatio(b.state.pos[0], 256), Real::fromRatio(b.state.pos[1], 256), Real::fromRatio(b.state.pos[2], 256)};
-    const Vec3 h{Real::fromRatio(b.state.half[0], 256), Real::fromRatio(b.state.half[1], 256), Real::fromRatio(b.state.half[2], 256)};
+    const Vec3 h{Real::fromRatio(e[0], 256), Real::fromRatio(e[1], 256), Real::fromRatio(e[2], 256)};
     return {c - h, c + h};
 }
-// The current box of a chunk: authored box, moved with its debris body (if any).
+// Where a point given in the spawn frame of a body is now: rotated about the spawn centre, moved with the body.
+inline Vec3 debrisTransform(const DebrisBody& b, Vec3 p) {
+    const Vec3 o{Real::fromRatio(b.origin[0], 256), Real::fromRatio(b.origin[1], 256), Real::fromRatio(b.origin[2], 256)};
+    const Vec3 c{Real::fromRatio(b.state.pos[0], 256), Real::fromRatio(b.state.pos[1], 256), Real::fromRatio(b.state.pos[2], 256)};
+    const auto m = debrisMatrix(b.rotation);
+    const Vec3 d = p - o;
+    auto row = [&](int r) {
+        return (d.x * Real::fromInt(m[std::size_t(r * 3)]) + d.y * Real::fromInt(m[std::size_t(r * 3 + 1)]) +
+                d.z * Real::fromInt(m[std::size_t(r * 3 + 2)])) / Real::fromInt(16384);
+    };
+    return {c.x + row(0), c.y + row(1), c.z + row(2)};
+}
+// The current box of a chunk: authored box, moved and rotated with its debris body (if any); the box of the rotated box.
 inline world::Bounds chunkBox(const World& world, Entity chunk) {
     const auto* c = world.alive(chunk) ? world.tryGetConst<Chunk>(chunk) : nullptr;
     if (!c) return {};
     const auto* piece = world.tryGetConst<DebrisPiece>(chunk);
     const auto* body = piece && world.alive(piece->body) ? world.tryGetConst<DebrisBody>(piece->body) : nullptr;
     if (!body) return c->box;
-    const Vec3 d = debrisOffset(*body);
-    return {c->box.min + d, c->box.max + d};
+    const Real two = Real::fromInt(2);
+    const Vec3 centre = debrisTransform(*body, {(c->box.min.x + c->box.max.x) / two, (c->box.min.y + c->box.max.y) / two,
+                                                (c->box.min.z + c->box.max.z) / two});
+    const auto m = debrisMatrix(body->rotation);
+    const Vec3 h{(c->box.max.x - c->box.min.x) / two, (c->box.max.y - c->box.min.y) / two, (c->box.max.z - c->box.min.z) / two};
+    auto ext = [&](int r) {
+        return (h.x * Real::fromInt(std::abs(m[std::size_t(r * 3)])) + h.y * Real::fromInt(std::abs(m[std::size_t(r * 3 + 1)])) +
+                h.z * Real::fromInt(std::abs(m[std::size_t(r * 3 + 2)]))) / Real::fromInt(16384);
+    };
+    const Vec3 e{ext(0), ext(1), ext(2)};
+    return {centre - e, centre + e};
+}
+// Spin of a new body: seeded by its event key, slower for larger bodies (Q14 rad per tick).
+inline std::array<std::int32_t, 4> debrisSpawnSpin(std::uint64_t key, const std::array<std::int32_t, 4>& half) {
+    const std::int32_t size = std::max({half[0], half[1], half[2], 256});
+    const std::int32_t range = std::max(1, 900 * 256 / size);
+    std::array<std::int32_t, 4> w{};
+    for (int a = 0; a < 3; ++a) {
+        Hasher h;
+        h.u64(key);
+        h.u32(0x5350494eu + std::uint32_t(a));  // "SPIN"
+        w[std::size_t(a)] = std::int32_t(h.value() % std::uint64_t(2 * range + 1)) - range;
+    }
+    return w;
 }
 
 // System stage 4, after publish: spawn bodies for this tick's islands, then advance the integrator.
@@ -824,6 +860,7 @@ inline void debrisStage(World& world, std::uint32_t tick) {
             b.origin = {st.pos[0], st.pos[1], st.pos[2]};
             b.state = st;
             b.external = settings.external && externalDebrisAllowed();
+            if (!b.external) b.spin = debrisSpawnSpin(b.key, st.half);
             world.add<DebrisBody>(body, b);
             for (const Entity e : chunks) world.add<DebrisPiece>(e, DebrisPiece{body, false});
             ++bodies;
@@ -839,12 +876,66 @@ inline void debrisStage(World& world, std::uint32_t tick) {
     DebrisParams params;
     if (!owned.empty() && debrisParams(settings, static_cast<std::uint32_t>(owned.size()), params)) {
         std::vector<DebrisState> states;
+        std::vector<DebrisSpin> spins;
         states.reserve(owned.size());
-        for (const Entity e : owned) states.push_back(read.tryGetConst<DebrisBody>(e)->state);
-        debrisStepReference(states, params);
+        spins.reserve(owned.size());
+        for (const Entity e : owned) {
+            const auto* b = read.tryGetConst<DebrisBody>(e);
+            states.push_back(b->state);
+            spins.push_back({b->rotation, b->spin, {}});
+        }
+        // Standing chunks are the static boxes the bodies collide with (packed order).
+        std::vector<std::pair<std::uint64_t, DebrisStatic>> boxes;
+        read.eachExistingConst<Chunk>([&](Entity e, const Chunk& c) {
+            if (!read.alive(e) || c.dormant || read.has<DebrisPiece>(e)) return;
+            const auto* m = read.tryGetConst<fracture::Member>(e);
+            AreaChunk q;
+            if (!m || m->broken || m->detached || !quantizeBox(c.box, 0, q)) return;
+            DebrisStatic b;
+            for (int a = 0; a < 3; ++a) {
+                const std::int64_t lo = q.lo[a], hi = q.hi[a];
+                b.half[std::size_t(a)] = static_cast<std::int32_t>(std::min<std::int64_t>((hi - lo) / 2, kMaxDebrisHalf));
+                b.centre[std::size_t(a)] = static_cast<std::int32_t>(lo + (hi - lo) / 2);
+            }
+            if (validDebrisStatic(b)) boxes.emplace_back(e.packed(), b);
+        });
+        std::sort(boxes.begin(), boxes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (boxes.size() > std::size_t(kMaxDebrisStatics)) boxes.resize(std::size_t(kMaxDebrisStatics));
+        std::vector<DebrisStatic> statics;
+        statics.reserve(boxes.size());
+        for (const auto& [k, b] : boxes) statics.push_back(b);
+        params.limits[3] = static_cast<std::int32_t>(statics.size());
+        // A body that is born standing on the ground or on a standing chunk does not start to spin; one born inside
+        // another box (irregular pieces have overlapping boxes) starts as a ghost until it is free.
+        for (std::size_t i = 0; i < owned.size(); ++i) {
+            if (read.tryGetConst<DebrisBody>(owned[i])->spawnTick != tick) continue;
+            auto& st = states[i];
+            auto inside = [&](const std::array<std::int32_t, 4>& c, const std::array<std::int32_t, 4>& h) {
+                for (int a = 0; a < 3; ++a)
+                    if (std::abs(st.pos[a] - c[a]) >= st.half[a] + h[a]) return false;
+                return true;
+            };
+            bool ghost = false;
+            for (const auto& b : statics) ghost = ghost || inside(b.centre, b.half);
+            for (std::size_t j = 0; j < owned.size() && !ghost; ++j)
+                if (j != i && !(states[j].pos[3] & kDebrisExpired)) ghost = inside(states[j].pos, states[j].half);
+            if (ghost) st.pos[3] |= kDebrisGhost;
+            bool supported = st.pos[1] - st.half[1] <= params.motion[1];
+            for (const auto& b : statics) {
+                if (supported) break;
+                supported = st.pos[1] - st.half[1] == b.centre[1] + b.half[1] &&
+                            std::abs(st.pos[0] - b.centre[0]) < st.half[0] + b.half[0] &&
+                            std::abs(st.pos[2] - b.centre[2]) < st.half[2] + b.half[2];
+            }
+            if (supported) spins[i].spin = {0, 0, 0, 0};
+        }
+        debrisTickReference(states, spins, statics, params);
         for (std::size_t i = 0; i < owned.size(); ++i) {
             const bool wasResting = read.tryGetConst<DebrisBody>(owned[i])->state.pos[3] & kDebrisResting;
-            world.get<DebrisBody>(owned[i]).state = states[i];
+            auto& body = world.get<DebrisBody>(owned[i]);
+            body.state = states[i];
+            body.rotation = spins[i].rot;
+            body.spin = spins[i].spin;
             if (!wasResting && (states[i].pos[3] & kDebrisResting)) grow(world.get<DirtyRegion>(r), debrisBox(*read.tryGetConst<DebrisBody>(owned[i])));
         }
     }
