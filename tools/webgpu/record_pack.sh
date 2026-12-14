@@ -36,8 +36,9 @@ for q in "$@"; do
     q=$q$load seconds=60; [ -n "$load" ] && seconds=$ladder_seconds
     for run in 1 2 3 4 5 6; do
         out=$(node "$here/record_misses.mjs" --dir "$build" --corpus "$corpus" --seconds $seconds ${q:+--query "$q"} \
-              $([ "$dev" = mobile ] && echo --mobile 1))
-        echo "$out" | grep -E 'misses this run'
+              --show '\[quality\]' $([ "$dev" = mobile ] && echo --mobile 1))
+        # ladder runs: the [quality] lines show how far down the governor got (a slow adapter may end mid-ladder)
+        echo "$out" | grep -E 'misses this run|\[quality\]' || true
         # Stop when the pack covers the scene; pairs already in the corpus (an earlier run) still need a repack.
         echo "$out" | grep -q 'misses this run: 0,' && break
         pack
