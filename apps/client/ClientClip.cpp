@@ -35,6 +35,7 @@ struct ClientClip::Impl {
     bool envStarted = false, envWaitMatch = false, envQuit = false;
     double envReplay = 0;
     long exitAfterFrames = 0;
+    bool screenshotRun = false;         // AIVERSE_SCREENSHOT: the platform owns the frame read-back slot
     long frameNo = 0;
     double gameUs = 0;
 
@@ -132,6 +133,7 @@ ClientClip::ClientClip() : impl_(std::make_unique<Impl>()) {
     if (const char* p = std::getenv("AIVERSE_CLIP"); p && *p) impl_->envPath = p;
     if (const char* s = std::getenv("AIVERSE_CLIP_SECONDS")) impl_->envSeconds = std::atof(s);
     if (const char* n = std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) impl_->exitAfterFrames = std::atol(n);
+    if (const char* s = std::getenv("AIVERSE_SCREENSHOT")) impl_->screenshotRun = *s != 0;
     if (const char* w = std::getenv("AIVERSE_CLIP_WAIT_MATCH")) impl_->envWaitMatch = std::atoi(w) != 0;
     if (const char* q = std::getenv("AIVERSE_CLIP_QUIT")) impl_->envQuit = std::atoi(q) != 0;
     if (const char* r = std::getenv("AIVERSE_CLIP_REPLAY")) impl_->envReplay = std::max(0.0, std::atof(r));
@@ -176,7 +178,10 @@ void ClientClip::frame(gfx::Device& device, audio::AudioEngine& audio, double dt
     if (video::clipToggleRequested(events)) toggle(audio, notice);
     if (video::replaySaveRequested(events)) saveReplay(notice);
     // Instant replay: kept during matches (a tool run without a map keeps it from the first frame).
+    // A screenshot run keeps the frame read-back for the platform (one capture slot per frame, the last request
+    // wins), so a replay from game.json stays off there; one asked for by AIVERSE_CLIP_REPLAY still runs.
     const bool replayWanted = m.config.replaySeconds > 0 && !m.capture.recording() &&
+                              (!m.screenshotRun || m.envReplay > 0) &&
                               (inMatch || (m.envReplay > 0 && !m.envWaitMatch));
     if (replayWanted && !m.replay.recording()) m.startReplay(audio);
     else if (!replayWanted && m.replay.recording()) m.stopReplay();
