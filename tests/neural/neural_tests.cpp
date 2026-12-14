@@ -223,6 +223,48 @@ void quantRoundTrip(const std::string& dir) {
     std::cout << "  saveOnnx int types " << int8s << " 8-bit weights kept, " << saved.size() << " bytes (original " << orig.size() << ")\n";
 }
 
+// Data-dependent shapes: one session, inputs a (T = 14) then b (T = 20) then a again. Each output matches onnxruntime;
+// the second a comes from the plan cache (two plans made).
+void dynamicTest(const std::string& dir) {
+    NeuralModel m;
+    std::string error;
+    check(loadOnnx(readFile(dir + "/dyn_len_a.onnx"), m, error), "dyn_len: " + error);
+    NeuralPlan plain;
+    bool dd = false;
+    check(!planModel(m, {}, plain, error, &dd) && dd, "dyn_len is reported as data-dependent: " + error);
+    NeuralSession s;
+    check(s.create(m, {}, error) && s.dataDependent(), "dyn_len session: " + error);
+    for (const char* set : {"a", "b", "a"}) {
+        const auto ref = readRef(dir + "/dyn_len_" + set + ".ref");
+        for (const RefTensor& t : ref)
+            if (t.kind == 0) {
+                auto in = s.input(t.name);
+                check(in.size() == t.data.size(), std::string("dyn_len input ") + t.name);
+                std::copy(t.data.begin(), t.data.end(), in.begin());
+            }
+        check(s.run(), std::string("dyn_len ") + set + " run: " + s.lastError());
+        double worst = 0;
+        for (const RefTensor& t : ref) {
+            if (t.kind != 1) continue;
+            const Shape* shape = s.outputShape(t.name);
+            check(shape && *shape == t.shape, std::string("dyn_len ") + set + " shape of " + t.name);
+            const auto out = s.output(t.name);
+            if (out.size() != t.data.size()) continue;
+            for (size_t i = 0; i < out.size(); ++i) {
+                const double err = std::fabs(double(out[i]) - double(t.data[i]));
+                worst = std::max(worst, err);
+                if (err > kAtol + kRtol * std::fabs(t.data[i])) {
+                    check(false, std::string("dyn_len ") + set + ": " + t.name + "[" + std::to_string(i) + "]");
+                    break;
+                }
+            }
+        }
+        std::printf("  dyn_len_%s          T %3lld  guards %zu  plans made %u  max err %.2e\n", set,
+                    (long long)(s.outputShape("y") ? (*s.outputShape("y"))[2] : -1), s.plan().guards.size(), s.plansMade(), worst);
+    }
+    check(s.plansMade() == 2, "the third run reuses the first plan, plans made " + std::to_string(s.plansMade()));
+}
+
 // RandomNormalLike / RandomUniformLike: counter-based, same numbers on every run for one seed, other numbers for
 // another seed, right moments.
 void randomTest() {
@@ -317,6 +359,7 @@ int main(int argc, char** argv) {
     runFixture(dir, "cnn_pose", false);
     profilerTest(dir);
     randomTest();
+    dynamicTest(dir);
     quantRoundTrip(dir);
     // quantized model: one 8-bit step against onnxruntime (float requantization); the argmax may flip where two
     // logits are one step apart, at most one sample of the batch.

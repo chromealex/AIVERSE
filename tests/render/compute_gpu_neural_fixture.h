@@ -190,6 +190,20 @@ inline ModelBuilder scatter() {
     return b;
 }
 
+// Data-dependent shapes (stage N8b): NonZero of a run-time mask into GatherND, Range up to a run-time count. Both
+// sessions plan at their first run; the GPU one checks its guards between frames.
+inline ModelBuilder dynamicShapes() {
+    ModelBuilder b;
+    using M = ModelBuilder;
+    const auto x = b.input("x", {3, 4});
+    const auto pos = b.op("Greater", {x, b.scalarF(0.f)});
+    b.output(b.op("GatherND", {x, b.op("Transpose", {b.op("NonZero", {pos})}, {M::ais("perm", {1, 0})})}));
+    const auto count = b.op("Cast", {b.op("ReduceSum", {b.op("Cast", {pos}, {M::ai("to", 1)})}, {M::ai("keepdims", 0)})}, {M::ai("to", 7)});
+    const auto r = b.op("Range", {b.qtensor({}, DType::Int64, 0, 0), count, b.qtensor({}, DType::Int64, 1, 1)});
+    b.output(b.op("Mul", {b.op("Cast", {r}, {M::ai("to", 1)}), b.scalarF(0.5f)}));
+    return b;
+}
+
 inline ModelBuilder pointwise() {
     ModelBuilder b;
     using M = ModelBuilder;
@@ -397,6 +411,7 @@ inline void runNeural(gfx::Device& d) {
     compareModel(d, "pointwise", pointwise());
     compareModel(d, "recurrent", recurrent());
     compareModel(d, "scatter", scatter());
+    compareModel(d, "dynamic shapes", dynamicShapes());
     compareModel(d, "conv", conv(), 97);
     compareModel(d, "quantized", quantized(), 0, true);
     compareModel(d, "quantized", quantized(), 53, true);

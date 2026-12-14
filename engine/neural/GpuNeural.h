@@ -711,6 +711,7 @@ public:
         outputEnd_ = 0;
         for (const PlanIo& o : plan.outputs)
             if (!(o.slot & kSlotConst)) outputEnd_ = std::max(outputEnd_, o.slot + o.count());
+        for (const PlanGuard& g : plan.guards) outputEnd_ = std::max(outputEnd_, g.slot + uint32_t(g.values.size()));
         if (!weights_.valid() || !arena_.valid()) { shutdown(d); return false; }
         return true;
     }
