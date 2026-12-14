@@ -13,10 +13,12 @@
 // GPU-TWIN: exempt — control/bookkeeping: the inbox drain is O(requests) per tick (capped by kMaxRequestsPerTick)
 // with one ECS write per hit chunk; the bulk work (area falloff, load propagation, island labelling) arrives in D3
 // with its GPU twins (docs/agents/destruction.md); the debris stage only forms islands and copies integrator state,
-// the motion itself is Debris.h with its twin GpuDestructionDebris.h.
+// the motion itself is Debris.h with its twin GpuDestructionDebris.h; the runtime split turns Split.h cells (twin
+// GpuDestructionSplit.h) into chunks once per break.
 #pragma once
 #include "engine/destruction/Debris.h"
 #include "engine/destruction/Load.h"
+#include "engine/destruction/Split.h"
 #include "engine/world/FractureEcs.h"
 #include "engine/world/SpatialWorld.h"
 #include <algorithm>
@@ -126,6 +128,36 @@ inline void io(Archive& a, Settings& v) {
     if (!a.writing() && (v.maxChunks == 0 || v.maxChunks > fracture::kMaxMembers)) a.fail();
 }
 inline void io(Archive&, Root&) {}
+
+// D5: runtime Voronoi split, on a Destructible. A breaking chunk without authored children splits into up to `pieces`
+// cells (Split.h) seeded by its break event key, while its level is below `maxLevel` and its largest extent is at
+// least `minSize`. Pieces inherit the parent's bonds to neighbours they touch; neighbouring pieces are bonded with
+// `bondPerFace` per shared sample face.
+struct RuntimeFracture {
+    std::uint32_t pieces = 8;   // 2..32 sites
+    std::uint32_t grid = 12;    // 2..32 samples per axis
+    std::uint16_t maxLevel = 2; // split chunks of level < maxLevel only
+    Real minSize = Real::fromRatio(1, 4);
+    std::int64_t bondPerFace = 4;
+};
+// On a piece made by a runtime split: its parent and the cell index (sites follow from the parent's Breakage key).
+struct SplitPiece {
+    Entity parent = kNullEntity;
+    std::uint32_t cell = 0;
+};
+// On a chunk that split at runtime: what D6/presentation needs to rebuild the exact cells.
+struct SplitRecord {
+    std::uint64_t key = 0;
+    std::uint32_t grid = 0, pieces = 0;
+};
+inline void io(Archive& a, RuntimeFracture& v) {
+    a(v.pieces, v.grid, v.maxLevel, v.minSize, v.bondPerFace);
+    if (!a.writing() && (v.pieces < kMinSplitSites || v.pieces > kMaxSplitSites || v.grid < kMinSplitGrid ||
+                         v.grid > kMaxSplitGrid || v.bondPerFace < 1 || v.bondPerFace > fracture::kMaxBondStrength))
+        a.fail();
+}
+inline void io(Archive& a, SplitPiece& v) { a(v.parent, v.cell); }
+inline void io(Archive& a, SplitRecord& v) { a(v.key, v.grid, v.pieces); }
 
 struct DebrisSettings {
     Real gravity = Real::fromRatio(98, 10);  // m/s^2, down -Y
@@ -333,6 +365,116 @@ inline void grow(DirtyRegion& d, const world::Bounds& b) {
     d.box.max = {fxMax(d.box.max.x, b.max.x), fxMax(d.box.max.y, b.max.y), fxMax(d.box.max.z, b.max.z)};
 }
 
+// The split of `chunk` (Split.h input) from its box and the destructible's RuntimeFracture; false if it must not split.
+inline bool runtimeSplitInput(const Chunk& c, const RuntimeFracture& f, std::uint64_t key, SplitInput& out,
+                              std::array<std::int64_t, 3>& lo, std::array<std::int64_t, 3>& ext) {
+    if (f.pieces < kMinSplitSites || f.pieces > kMaxSplitSites || f.grid < kMinSplitGrid || f.grid > kMaxSplitGrid ||
+        c.level >= f.maxLevel || c.level + 1 >= kMaxLevels)
+        return false;
+    AreaChunk q;
+    if (!quantizeBox(c.box, 0, q)) return false;
+    std::int64_t maxExt = 0;
+    for (int a = 0; a < 3; ++a) {
+        lo[a] = q.lo[a];
+        ext[a] = std::int64_t(q.hi[a]) - q.lo[a];
+        maxExt = std::max(maxExt, ext[a]);
+    }
+    std::int32_t minSize = 0;
+    if (!quantize(f.minSize, minSize) || maxExt < std::max<std::int64_t>(1, minSize) || maxExt > (std::int64_t(1) << 24))
+        return false;
+    SplitInput in;
+    in.grid = f.grid;
+    for (int a = 0; a < 3; ++a) in.weight[a] = static_cast<std::int32_t>(std::max<std::int64_t>(1, ext[a] * 256 / maxExt));
+    in.sites = splitSites(key, f.grid, f.pieces);
+    if (!validSplitInput(in)) return false;
+    out = std::move(in);
+    return true;
+}
+inline bool boxesTouch(const world::Bounds& a, const world::Bounds& b, Real tol) {
+    return a.min.x <= b.max.x + tol && b.min.x <= a.max.x + tol && a.min.y <= b.max.y + tol && b.min.y <= a.max.y + tol &&
+           a.min.z <= b.max.z + tol && b.min.z <= a.max.z + tol;
+}
+inline Real boxGap(const world::Bounds& a, const world::Bounds& b) {
+    auto gap = [](Real a0, Real a1, Real b0, Real b1) { return fxMax(Real{}, fxMax(b0 - a1, a0 - b1)); };
+    return gap(a.min.x, a.max.x, b.min.x, b.max.x) + gap(a.min.y, a.max.y, b.min.y, b.max.y) +
+           gap(a.min.z, a.max.z, b.min.z, b.max.z);
+}
+// Split a breaking leaf chunk into active pieces (D5). Returns the new pieces in creation order.
+inline std::vector<Entity> runtimeSplit(World& world, Entity e, std::uint64_t key) {
+    const World& read = world;
+    const Chunk parent = *read.tryGetConst<Chunk>(e);
+    const auto* f = read.alive(parent.owner) ? read.tryGetConst<RuntimeFracture>(parent.owner) : nullptr;
+    const Entity r = root(read);
+    SplitInput in;
+    std::array<std::int64_t, 3> lo{}, ext{};
+    if (!f || !r.valid() || !runtimeSplitInput(parent, *f, key, in, lo, ext)) return {};
+    const auto result = splitReference(in);
+    const std::uint32_t sc = static_cast<std::uint32_t>(in.sites.size()), g = in.grid, total = g * g * g;
+    std::vector<std::uint32_t> used;
+    for (std::uint32_t s = 0; s < sc; ++s)
+        if (result.cells[s * kSplitCellWords]) used.push_back(s);
+    const auto* settings = read.tryGetConst<Settings>(r);
+    const std::size_t have = read.countExisting<Chunk>();
+    if (used.size() < 2 || have + used.size() > settings->maxChunks || have + used.size() > fracture::kMaxMembers ||
+        read.countExisting<fracture::Bond>() + used.size() * used.size() > fracture::kMaxBonds)
+        return {};
+    // Bonds of the parent that still hold (to chunks that are not the parent's own pieces).
+    std::vector<std::pair<Entity, std::int64_t>> neighbours;
+    read.eachExistingConst<fracture::Bond>([&](Entity b, const fracture::Bond& bond) {
+        if (!read.alive(b) || !fracture::validBond(bond) || (bond.first != e && bond.second != e)) return;
+        const Entity o = bond.first == e ? bond.second : bond.first;
+        if (read.alive(o) && read.has<Chunk>(o)) neighbours.emplace_back(o, bond.strength - bond.damage);
+    });
+    std::sort(neighbours.begin(), neighbours.end(), [](const auto& a, const auto& b) { return a.first.packed() < b.first.packed(); });
+
+    auto coord = [&](int a, std::int64_t idx) { return Real::fromRatio(lo[a] + idx * ext[a] / g, 256); };
+    std::vector<Entity> pieces;
+    std::vector<world::Bounds> boxes;
+    std::map<std::uint32_t, Entity> byCell;
+    for (const std::uint32_t s : used) {
+        const auto* c = &result.cells[s * kSplitCellWords];
+        const world::Bounds b{{coord(0, c[1]), coord(1, c[2]), coord(2, c[3])}, {coord(0, c[4] + 1), coord(1, c[5] + 1), coord(2, c[6] + 1)}};
+        const std::int64_t health = std::max<std::int64_t>(1, parent.maxHealth * c[0] / total);
+        const auto mass = static_cast<std::uint32_t>(std::max<std::uint64_t>(1, std::uint64_t(parent.mass) * c[0] / total));
+        const Entity p = world.create();
+        const bool anchored = parent.anchored && c[7];
+        world.add<Chunk>(p, Chunk{parent.owner, e, static_cast<std::uint16_t>(parent.level + 1), false, anchored, health,
+                                  health, parent.armor, b, mass});
+        world.add<fracture::Member>(p, fracture::Member{anchored, false, false});
+        world.add<fracture::Collapse>(p);
+        world.add<Breakage>(p);
+        world.add<SplitPiece>(p, SplitPiece{e, s});
+        pieces.push_back(p);
+        boxes.push_back(b);
+        byCell[s] = p;
+    }
+    for (std::uint32_t a = 0; a < sc; ++a)
+        for (std::uint32_t b = a + 1; b < sc; ++b) {
+            const std::uint32_t faces = result.contacts[a * sc + b];
+            if (!faces || !byCell.count(a) || !byCell.count(b)) continue;
+            const std::int64_t strength = std::min<std::int64_t>(fracture::kMaxBondStrength, f->bondPerFace * faces);
+            world.add<fracture::Bond>(world.create(), fracture::Bond{byCell[a], byCell[b], strength, 0, true});
+        }
+    const Real tol = Real::fromRatio(1, 256);
+    for (const auto& [o, strength] : neighbours) {
+        const world::Bounds ob = read.tryGetConst<Chunk>(o)->box;
+        bool any = false;
+        for (std::size_t i = 0; i < pieces.size(); ++i)
+            if (boxesTouch(boxes[i], ob, tol)) {
+                world.add<fracture::Bond>(world.create(), fracture::Bond{pieces[i], o, std::max<std::int64_t>(1, strength), 0, true});
+                any = true;
+            }
+        if (any) continue;
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < pieces.size(); ++i)
+            if (boxGap(boxes[i], ob) < boxGap(boxes[best], ob)) best = i;
+        world.add<fracture::Bond>(world.create(), fracture::Bond{pieces[best], o, std::max<std::int64_t>(1, strength), 0, true});
+    }
+    world.add<SplitRecord>(e, SplitRecord{key, g, sc});
+    world.get<Settings>(r).loadPending = true;
+    return pieces;
+}
+
 // System stage 1, before fracture::advance: drain the inbox, break chunks, activate children, enable pending bonds.
 inline void applyStage(World& world, std::uint32_t tick) {
     const World& read = world;
@@ -417,7 +559,13 @@ inline void applyStage(World& world, std::uint32_t tick) {
         if (out.delivery == Delivery::Empty) out = Breakage{breakEventKey(e, tick), tick, Delivery::Pending};
         grow(dirty, read.tryGetConst<Chunk>(e)->box);
         auto it = children.find(e.packed());
-        if (it == children.end()) continue;
+        if (it == children.end()) {
+            for (const Entity p : runtimeSplit(world, e, read.tryGetConst<Breakage>(e)->eventKey)) {
+                grow(world.get<DirtyRegion>(r), read.tryGetConst<Chunk>(p)->box);
+                activated.push_back(p);
+            }
+            continue;
+        }
         std::sort(it->second.begin(), it->second.end(), [](Entity a, Entity b) { return a.packed() < b.packed(); });
         for (const Entity child : it->second) {
             auto& c = world.get<Chunk>(child);
@@ -834,6 +982,9 @@ inline void registerPersistence(Simulation& sim) {
     sim.registerPersistentComponent<DebrisSettings>("destruction.debris_settings", 1);
     sim.registerPersistentComponent<DebrisBody>("destruction.debris_body", 1);
     sim.registerPersistentComponent<DebrisPiece>("destruction.debris_piece", 1);
+    sim.registerPersistentComponent<RuntimeFracture>("destruction.runtime_fracture", 1);
+    sim.registerPersistentComponent<SplitPiece>("destruction.split_piece", 1);
+    sim.registerPersistentComponent<SplitRecord>("destruction.split_record", 1);
 }
 // Install once in Simulation::setup: apply -> load -> fracture.support -> publish -> debris. Also installs FRACTURE (do not install it a second time).
 inline void install(Simulation& sim) {

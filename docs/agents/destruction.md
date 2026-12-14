@@ -39,8 +39,9 @@ cosmetic debris never enters the hash.
 | Deterministic debris integrator (`Debris.h` `debrisStepReference`) | D4 | `GpuDestructionDebris.h`, catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, truncating division) |
 | Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
 | Box3D debris bridge, float mode (`engine/physics/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
-| Runtime Voronoi split | D5 | planned | bit for bit (deterministic), tolerance (float) |
-| Interior faces / UV generation | D6 | planned | tolerance |
+| Runtime Voronoi split (`Split.h` `splitReference`: sample labelling + cell stats) | D5 | `GpuDestructionSplit.h`, catalog `destruction.runtime_split` | bit for bit in both modes (int32 distances, integer atomics) |
+| Split pieces from cells, inherited bonds (`Destruction.h` `runtimeSplit`) | D5 | exempt: bookkeeping, part of `destruction.core`, once per break | — |
+| Interior faces / UV generation (mesh layer: `engine/geometry/fracture` from PR #565 once merged) | D6 | planned | tolerance |
 
 ## Stage log
 
@@ -63,3 +64,14 @@ cosmetic debris never enters the hash.
   with each other). Float mode: `DebrisSettings::external` hands bodies to Box3D through
   `engine/physics/DestructionDebris.h` (ignored in the deterministic build). Cosmetic destructibles get no bodies.
   Dirty region grows on rest and expiry, not while bodies fly.
+- **D5 (2026-12-14)**: runtime Voronoi split. `RuntimeFracture` on a destructible: a breaking chunk without authored
+  children (level < `maxLevel`, largest extent >= `minSize`) splits into cells around sites seeded by its break event
+  key (`Split.h`, SplitMix64; grid sampling, nearest site, ties to the lower index). Pieces are active chunks (level + 1,
+  `SplitPiece{parent, cell}`, health/mass by volume share, anchored if the parent was and the cell touches its bottom);
+  bonds between pieces = `bondPerFace` x shared sample faces; the parent's holding bonds go to the pieces whose box
+  touches the neighbour (else the nearest one). `SplitRecord{key, grid, pieces}` on the parent lets presentation rebuild
+  the exact cells. Piece boxes are the cells' sample bounding boxes; exact polyhedra are D6.
+- **PR #565 "Schism" review (2026-12-14)**: take its `engine/geometry/fracture` (float mesh slicer, caps, Voronoi cells,
+  glass sites, shard properties) as the SHATTER mesh layer for D6 and float-mode visual shards; deterministic chunks stay
+  integer (D5). Its demo-side destructible props, shard pool and collider sync are not taken: they would duplicate
+  SHATTER and `engine/physics/DestructionDebris.h`.

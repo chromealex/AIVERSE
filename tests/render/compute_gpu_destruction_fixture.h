@@ -3,7 +3,9 @@
 // integrator (engine/destruction/Debris.h) vs the CPU references, bit for bit.
 #include "engine/destruction/GpuDestructionDebris.h"
 #include "engine/destruction/GpuDestructionLoad.h"
+#include "engine/destruction/GpuDestructionSplit.h"
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -179,6 +181,42 @@ inline void runDestructionDebris(gfx::Device& d, destruction::GpuDestructionDebr
     destructionRequire(n < 64 || (resting > 0 && expired > 0), "debris run covers resting and expired bodies", d);
     d.destroyBuffer(buf);
 }
+inline void runDestructionSplit(gfx::Device& d, destruction::GpuDestructionSplit& k, std::uint32_t grid,
+                                std::uint32_t sites, std::array<std::int32_t, 3> weight, std::uint64_t key, bool duplicates) {
+    using namespace destruction;
+    SplitInput in;
+    in.grid = grid;
+    in.weight = weight;
+    in.sites = splitSites(key, grid, sites);
+    if (duplicates) in.sites[1] = in.sites[0];  // ties: the lower index wins on both sides
+    destructionRequire(validSplitInput(in), "valid split input", d);
+    const auto expected = splitReference(in);
+    std::vector<std::uint32_t> cells(std::size_t(sites) * kSplitCellWords, 0);
+    for (std::uint32_t s = 0; s < sites; ++s)
+        for (int a = 1; a <= 3; ++a) cells[s * kSplitCellWords + a] = 0xffffffffu;
+    const std::vector<std::uint32_t> contacts(std::size_t(sites) * sites, 0);
+    const std::uint32_t n = grid * grid * grid;
+    d.beginFrame(8, 8);
+    GpuSplitBuffers b{destructionBuffer(d, in.sites.size() * 16, in.sites.data()), destructionBuffer(d, std::size_t(n) * 4),
+                      destructionBuffer(d, cells.size() * 4, cells.data()), destructionBuffer(d, contacts.size() * 4, contacts.data())};
+    auto aliased = b;
+    aliased.cells = b.labels;
+    destructionRequire(!k.split(d, aliased, in), "reject aliased split buffers", d);
+    destructionRequire(k.split(d, b, in), "encode split", d);
+    d.endFrame();
+    destructionRequire(d.waitForSubmittedGpuWork() && d.gpuHealthy(), "GPU completion", d);
+    std::vector<std::uint32_t> labels(n), gotCells(cells.size()), gotContacts(contacts.size());
+    destructionRequire(d.readBuffer(b.labels, labels.data(), labels.size() * 4) &&
+                           d.readBuffer(b.cells, gotCells.data(), gotCells.size() * 4) &&
+                           d.readBuffer(b.contacts, gotContacts.data(), gotContacts.size() * 4),
+                       "read split results", d);
+    if (labels != expected.labels || gotCells != expected.cells || gotContacts != expected.contacts)
+        std::cerr << "split mismatch grid=" << grid << " sites=" << sites << " labels=" << (labels == expected.labels)
+                  << " cells=" << (gotCells == expected.cells) << " contacts=" << (gotContacts == expected.contacts) << '\n';
+    destructionRequire(labels == expected.labels && gotCells == expected.cells && gotContacts == expected.contacts,
+                       "GPU runtime split equals CPU reference bit for bit", d);
+    for (auto h : {b.sites, b.labels, b.cells, b.contacts}) d.destroyBuffer(h);
+}
 inline void runDestruction(gfx::Device& d) {
     destruction::GpuDestructionLoad k;
     if (!destruction::GpuDestructionLoad::supported(d)) {
@@ -206,6 +244,17 @@ inline void runDestruction(gfx::Device& d) {
     runDestructionDebris(d, debris, 100, 60, 19);
     runDestructionDebris(d, debris, 4096, 240, 23);
     debris.shutdown(d);
-    std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths, debris integrator: bit-exact)\n";
+    destruction::GpuDestructionSplit split;
+    if (!destruction::GpuDestructionSplit::supported(d)) {
+        std::cout << "SHATTER GPU split SKIP (unsupported)\n";
+        return;
+    }
+    destructionRequire(split.initialize(d), "compile split kernels", d);
+    runDestructionSplit(d, split, 2, 2, {256, 256, 256}, 1, false);
+    runDestructionSplit(d, split, 12, 8, {256, 64, 128}, 99, false);
+    runDestructionSplit(d, split, 32, 32, {1, 256, 7}, 12345, false);
+    runDestructionSplit(d, split, 16, 5, {256, 256, 256}, 7, true);
+    split.shutdown(d);
+    std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths, debris integrator, runtime split: bit-exact)\n";
 }
 }  // namespace aiverse::computegpu::test
