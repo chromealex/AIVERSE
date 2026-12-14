@@ -1,34 +1,27 @@
-web: web — 16.4 MB
+web: web — 11.3 MB
 
 контент (content.rpak):
-файлов: 62, исходный размер 4.1 MB -> пак 2.0 MB (48.0%)
+файлов: 57, исходный размер 1.2 MB -> пак 450.2 KB (37.9%)
 по папкам (в паке):
-  1.4 MB	engine/  (исходно 2.2 MB)
-  539.4 KB	_atlas/  (исходно 1.9 MB)
+  445.9 KB	engine/  (исходно 1.2 MB)
   1.2 KB	maps/  (исходно 7.7 KB)
   948 B	(корень)  (исходно 1.6 KB)
 самые большие файлы (в паке):
-  539.2 KB	_atlas/effects-0.rtex
-  518.7 KB	engine/fx/physis/flame_tall_16x4.png  [без сжатия]
-  515.3 KB	engine/fx/physis/flame_16x4.png  [без сжатия]
   215.4 KB	engine/fonts/ui.ttf
   35.5 KB	engine/branding/splash_engine.png  [без сжатия]
   22.5 KB	engine/branding/mark.png  [без сжатия]
-  10.4 KB	engine/lang/ru.json
+  10.5 KB	engine/lang/ru.json
   10.4 KB	engine/branding/splash_blade_right.png  [без сжатия]
   10.1 KB	engine/branding/splash_blade_left.png  [без сжатия]
-  9.9 KB	engine/lang/ja.json
-  9.4 KB	engine/lang/ko.json
-  9.2 KB	engine/lang/zh-CN.json
+  10.0 KB	engine/lang/ja.json
+  9.5 KB	engine/lang/ko.json
+  9.3 KB	engine/lang/zh-CN.json
   9.2 KB	engine/lang/fr.json
   9.1 KB	engine/lang/de.json
-  9.0 KB	engine/lang/es.json
-атласы текстур (профиль web, страница до 2048):
-  2 текстур -> 1 стр., заполнение 98.5%, дубликатов 0
-  в паке: было 601.0 KB -> стало 539.4 KB (экономия 61.6 KB)
-  видеопамять: было 2.0 MB -> стало 1.9 MB
-  группа effects             2 текстур (2 уник.) -> 1 стр., 98.5%
-  не в атласе: engine/fx/physis/flame_16x4.png — too large (1024x512 > 512)
-  не в атласе: engine/fx/physis/flame_tall_16x4.png — too large (1024x512 > 512)
+  9.1 KB	engine/lang/es.json
+  9.1 KB	engine/lang/pt-BR.json
+  8.2 KB	engine/lang/en.json
+  7.8 KB	engine/branding/splash_blade_top.png  [без сжатия]
+атласы текстур: нет подходящих 2D-изображений
 
 звук (профиль web):

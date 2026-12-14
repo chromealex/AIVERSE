@@ -1,68 +1,49 @@
 {
   "target": "web",
   "artifact": "web",
-  "artifactBytes": 17240809,
+  "artifactBytes": 11839073,
   "pack": {
-    "rawBytes": 4315029,
-    "packBytes": 2072401,
-    "entries": 62,
+    "rawBytes": 1218050,
+    "packBytes": 461054,
+    "entries": 57,
     "duplicates": 0,
     "top": [
-      {"path": "_atlas/effects-0.rtex", "rawBytes": 2040216, "storedBytes": 552098},
-      {"path": "engine/fx/physis/flame_tall_16x4.png", "rawBytes": 531148, "storedBytes": 531148},
-      {"path": "engine/fx/physis/flame_16x4.png", "rawBytes": 527712, "storedBytes": 527712},
       {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
       {"path": "engine/branding/splash_engine.png", "rawBytes": 36361, "storedBytes": 36361},
       {"path": "engine/branding/mark.png", "rawBytes": 23010, "storedBytes": 23010},
-      {"path": "engine/lang/ru.json", "rawBytes": 36039, "storedBytes": 10665},
+      {"path": "engine/lang/ru.json", "rawBytes": 36322, "storedBytes": 10740},
       {"path": "engine/branding/splash_blade_right.png", "rawBytes": 10644, "storedBytes": 10644},
       {"path": "engine/branding/splash_blade_left.png", "rawBytes": 10334, "storedBytes": 10334},
-      {"path": "engine/lang/ja.json", "rawBytes": 32440, "storedBytes": 10133},
-      {"path": "engine/lang/ko.json", "rawBytes": 29738, "storedBytes": 9619},
-      {"path": "engine/lang/zh-CN.json", "rawBytes": 26636, "storedBytes": 9440},
-      {"path": "engine/lang/fr.json", "rawBytes": 29751, "storedBytes": 9374},
-      {"path": "engine/lang/de.json", "rawBytes": 28517, "storedBytes": 9268},
-      {"path": "engine/lang/es.json", "rawBytes": 28849, "storedBytes": 9216}
+      {"path": "engine/lang/ja.json", "rawBytes": 32725, "storedBytes": 10220},
+      {"path": "engine/lang/ko.json", "rawBytes": 29980, "storedBytes": 9696},
+      {"path": "engine/lang/zh-CN.json", "rawBytes": 26871, "storedBytes": 9517},
+      {"path": "engine/lang/fr.json", "rawBytes": 29998, "storedBytes": 9457},
+      {"path": "engine/lang/de.json", "rawBytes": 28763, "storedBytes": 9341},
+      {"path": "engine/lang/es.json", "rawBytes": 29092, "storedBytes": 9292},
+      {"path": "engine/lang/pt-BR.json", "rawBytes": 28930, "storedBytes": 9276},
+      {"path": "engine/lang/en.json", "rawBytes": 25808, "storedBytes": 8393},
+      {"path": "engine/branding/splash_blade_top.png", "rawBytes": 7979, "storedBytes": 7979}
     ]
   },
   "atlas": {
     "enabled": true,
     "profile": "web",
     "maxPage": 2048,
-    "candidates": 4,
-    "atlased": 2,
+    "candidates": 0,
+    "atlased": 0,
     "framedSheets": 0,
     "duplicates": 0,
-    "pages": 1,
-    "occupancyPercent": 98.5,
-    "sourceBytes": 615412,
-    "atlasBytes": 2040554,
-    "storedBytes": 552316,
-    "bytesSaved": 63096,
-    "gpuBytesBefore": 2097152,
-    "gpuBytesAfter": 2040192,
-    "textureBindsBefore": 2,
-    "textureBindsAfter": 1,
-    "groups": [
-      {
-        "group": "effects",
-        "textures": 2,
-        "unique": 2,
-        "pages": 1,
-        "occupancyPercent": 98.5
-      }
-    ],
-    "excluded": [
-      {
-        "path": "engine/fx/physis/flame_16x4.png",
-        "reason": "too large (1024x512 > 512)",
-        "fixMaxSize": 512
-      },
-      {
-        "path": "engine/fx/physis/flame_tall_16x4.png",
-        "reason": "too large (1024x512 > 512)",
-        "fixMaxSize": 512
-      }
-    ]
+    "pages": 0,
+    "occupancyPercent": 0,
+    "sourceBytes": 0,
+    "atlasBytes": 0,
+    "storedBytes": 0,
+    "bytesSaved": 0,
+    "gpuBytesBefore": 0,
+    "gpuBytesAfter": 0,
+    "textureBindsBefore": 0,
+    "textureBindsAfter": 0,
+    "groups": [],
+    "excluded": []
   }
 }
