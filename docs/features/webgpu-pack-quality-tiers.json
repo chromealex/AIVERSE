@@ -75,8 +75,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Built and tested on Windows MSVC only; the web build, a re-recorded pack on the phone, macOS and Linux are not run.",
-      "evidence": []
+      "note": "Windows MSVC build and tests; web build of this branch with a re-recorded pack checked on a OnePlus Nord 2 (Mali-G77 MC9, Chrome 158, Android 13: stays on WebGPU through quality steps) and a Galaxy S23 (Adreno 740). macOS and Linux are not run.",
+      "evidence": [
+        "docs/agent-handoffs/webgpu-pack-quality-tiers-initial.md"
+      ]
     },
     "dependencies": {
       "status": "pass",

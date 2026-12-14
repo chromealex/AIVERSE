@@ -29,9 +29,10 @@ A web build with `graphics.web = "webgpu"` and a pack recorded with `MOBILE=1 to
 - The client sets no minimum frame rate (`setMinFps` has no caller in `apps/`), so the 36.7 ms bound applies and 56.7 ms frames count as slow. Only `AIVERSE_ADAPTIVE_MIN_FPS` (testing) can change that.
 - `python3 tools/flags/runtime_flags.py --check` and `tools/skills/catalog.py check` pass.
 
+- Device check (web build of this branch, Windows; pack re-recorded with this `record_pack.sh`, `MOBILE=1`, new corpus, 22 min): every map ladder run reached `shadows 1 lights 1 materials 0`; the pack grew from 50 to 70 programs (brotli 70 214 -> 87 621 bytes) and holds the 4 programs the Nord 2 missed. On the OnePlus Nord 2 (Mali-G77 MC9) with the governor on, 4 of 4 runs stayed on WebGPU through 1-2 `[quality] down` steps, with no pack miss: 50.1 fps, CPU 10.8 ms per frame, first map frame 1 782 ms (median of runs 2-4; WebGL2 on the same phone: 34.1 fps, 27.9 ms, 9 335 ms). Galaxy S23 (Adreno 740), 2 runs: WebGPU, 59.9 fps, no step down.
+
 ## Not run
 
-- A web build of this branch, a re-recorded pack and the Nord 2 check.
 - macOS, Linux, the Mac quick gate.
 
 ## Limits and alternatives
@@ -44,4 +45,4 @@ A web build with `graphics.web = "webgpu"` and a pack recorded with `MOBILE=1 to
 
 ## Next step
 
-Build the web game from this branch, re-record the pack with `MOBILE=1`, and run the Nord 2 without `ADAPTIVE=off`. The page should stay on WebGPU through the `[quality] down` steps. Then review and squash into main.
+Review and squash into main. Re-record the pack of any game with `MOBILE=1` after merging.
