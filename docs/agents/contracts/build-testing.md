@@ -49,7 +49,7 @@ headless Playwright (`tools/web/smoke.mjs`), and when a real Safari is needed us
 `engine/platform/WindowPresence.h`; docs: [game format](../../game-format.md#gamejson).
 
 **Studio UI checks run in the background (owner rule 2026-12-14, 4.2.0).** An agent checking Studio's interface never
-brings Studio to the front: no `open_application`, no `open -a`, no activating clicks. Drive the UI through MCP first:
+brings Studio to the front: no open_application from computer-use, no `open -a`, no activating clicks. Drive the UI through MCP first:
 `editor_windows` lists panels, `editor_window {id, open}` opens one, `editor_ui {panel, view, model, choose:[{label,
 value}]}` activates a dock tab, presses a view toggle (Modeling `Graph` / `Workbench`), picks the model and any dropdown
 option, then poll `editor_ui_state` until `done` (it reports `ok`/`error` and the panel's dropdowns with their options
@@ -58,7 +58,11 @@ always use `editor_ui choose`/`model` for them. Where a check needs a real click
 tabs, splitters, workbench drags), use computer-use's background click on the no-focus Studio window: on macOS every
 Studio WebView accepts the first mouse, and a gesture that starts in an inactive window stays owned by its WebView
 until shortly after release (`apps/studio-native/StudioBackgroundPointer.h`), so InputFlow resolves tab selection and
-drags without activating Studio. Keyboard input needs focus and is out of scope for background checks. Code:
+drags without activating Studio. Keyboard input needs focus and is out of scope for background checks. One Studio per check: let
+`aiversemcp` start it (it passes `--listen 47321 --no-focus`), or start the bundle executable yourself with
+`--no-focus` (a no-focus Studio listens on the default agent port 47321 when it is free; `--listen PORT` picks
+another, then give `aiversemcp --port PORT`). A Studio started with focus and without `--listen` is invisible to
+MCP, and `aiversemcp` would start a second one. Code:
 `apps/studio-web/src/uiAutomation.ts`, `editor_ui` in `apps/studio-native/StudioHost.cpp`.
 
 A change is done when: it builds without warnings on gcc/clang (`-Wall -Wextra`), tests pass, the

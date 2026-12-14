@@ -895,11 +895,11 @@ void GameView::drawPreparedTerrainFog(Renderer3D& r,const MapGrid& grid,
         terrain_->drawPrepared(r,grid,vision);
     // Terrain water is in the shared simple mesh packet snapshot. In 2D
     // tile mode we intentionally omit the legacy water draw here as well.
-    if(vision && !vision->empty() &&
-       !(hasTerrain_ && !tiles && terrain_->shaderFog())) {
+    if(vision && !vision->empty()) {
         const bool low=r.shadowQuality()==ShadowQuality::Off ||
                        r.shadowQuality()==ShadowQuality::Low;
-        fog_->draw(r,seconds,low);
+        // heightfield maps grade their own ground; the sheet still carries the fog on past the map edge
+        fog_->draw(r,seconds,low,hasTerrain_ && !tiles && terrain_->shaderFog());
     }
 }
 
@@ -2154,6 +2154,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     r.shadowQuality()==ShadowQuality::Low;
                 if(hasTerrain_ && !tiles && terrain_->shaderFog()) {
                     if(!surfaceLease)terrain_->setFog(&fog_->field(),fog_->look(),fogFieldChanged);
+                    fog_->draw(r,time,low,true);   // past the map edge only (endless fog)
                 }else if(surfaceLease)
                     fog_->drawCandidate(surfaceLease->fogSheet.get(),surfaceLease->fogUpdate.get(),r,time,low);
                 else fog_->draw(r,time,low);
@@ -2441,6 +2442,18 @@ void projectProductionAppearance(SceneObject& object, const Rules& rules, const 
     }
 }
 
+// Fog memory (rules fogOfWar.memory): the viewer's record replaces everything the live object would show.
+void fillRemembered(SceneObject& so, const FogMemoryRecord& r, const Rules& R) {
+    so.entity = r.entity; so.type = r.type; so.owner = r.owner; so.teamOwner = -1;
+    so.visible = true; so.remembered = true; so.blip = false;
+    const UnitType* ut = r.type < R.types.size() ? &R.types[r.type] : nullptr;
+    so.hp = ut && ut->maxHp > Real{} ? std::clamp(float((r.hp / ut->maxHp).toDouble()), 0.0f, 1.0f) : 1.0f;
+    so.build = (r.flags & kFogMemUnderConstruction) ? std::clamp(float(r.build.toDouble()), 0.0f, 1.0f) : 1.0f;
+    so.garrison = -1; so.carry = 0; so.carryRes = -1; so.heldWeapon.clear(); so.weaponAim = false;
+    so.action = 0; so.order = 0; so.moving = false; so.producing = false; so.hasTarget = false; so.steer = 0;
+    so.upgradeType = kNoType; so.unpowered = false; so.fade = 1;
+}
+
 void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) {
     World& w = sim.world();
     auto* m = dynamic_cast<GameCore*>(&sim.module());
@@ -2490,6 +2503,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     auto* arsenal = m->arsenal();
     auto* directControl = m->directControl();
     // radar / sonar contacts of the viewer outside its sight: drawn as blips (Sensors.h)
+    const bool fogMemory = viewer != 0 && R.fog.memory && viewer < gs.fogMemory.size();   // FogMemory.cpp
     std::vector<Entity> blips;
     if (Sensors* sn = m->sensors(); sn && viewer != 0) { blips = sn->blips(sim, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
@@ -2579,12 +2593,25 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         }
         if (so.visible && ut.trap >= 0 && viewer != 0 && o.player != viewer && !sim.allied(o.player, viewer) && w.has<TrapState>(e) &&
             (m->statusFlags(sim, e) & kStInvisible) && !(m->statusFlags(sim, e) & kStRevealed)) so.visible = false;   // hidden trap
+        if (fogMemory && o.player != viewer && !sim.allied(o.player, viewer) && !m->targetInSight(sim, viewer, e))
+            if (const FogMemoryRecord* r = m->rememberedObject(sim, viewer, e)) {   // the viewer's memory, not the live object
+                fillRemembered(so, *r, R);
+                so.pos = toF(r->pos); so.facing = toF(r->facing);
+            }
         if (!so.visible && !blips.empty()) {
             auto it = std::lower_bound(blips.begin(), blips.end(), e, [](Entity a, Entity b) { return a.index < b.index; });
             so.blip = it != blips.end() && *it == e;
         }
         out.objects.push_back(std::move(so));
     });
+    if (fogMemory)   // remembered objects that no longer exist (the viewer has not seen them go yet)
+        for (const FogMemoryRecord& r : gs.fogMemory[viewer]) {
+            if (w.alive(r.entity)) continue;
+            SceneObject so;
+            fillRemembered(so, r, R);
+            so.pos = toF(r.pos); so.facing = toF(r.facing);
+            out.objects.push_back(std::move(so));
+        }
     // bodies of native modules (kHookScene): drawn as unit types
     if (m->native().has(kHookScene)) {
         std::vector<NativeModule::Body> bodies;
