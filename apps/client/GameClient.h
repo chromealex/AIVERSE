@@ -86,6 +86,7 @@
 #include "ClientInputRouting.h"
 #include "ScreenReaderInput.h"
 #include "ClientClip.h"
+#include "ClientCutscene.h"
 #include "ClientVoice.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/compute/ComputeRuntime.h"
@@ -106,6 +107,7 @@ namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; 
 namespace aiverse::client { class ClientFx; class Minimap; }
 namespace aiverse::online { class OnlineHost; }
 namespace aiverse::video { class VideoSystem; }
+namespace aiverse::client { class ClientSplats; }
 namespace Rml { class ElementDocument; class Element; }
 typedef struct lua_State lua_State;
 
@@ -726,6 +728,7 @@ private:
     void videoShutdown();                     // voices and textures go before audio_ and the device
     ClientClip::Notice clipNotice();          // clip messages on screen (the "clip" table of the language files)
     std::vector<uint64_t> videoScreens_;      // entities whose screen is bound in view_ (sorted)
+    Indirect<ClientSplats> splats_;           // splat scans: SplatScene entities (ClientSplats.cpp, docs/splats.md)
     // fx_ through GameClient.cpp, so units that only start / stop / tune effects do not compile ClientFx.h
     int fxQuality() const;
     void setFxQuality(int quality);
@@ -786,6 +789,7 @@ private:
     void computeFrame(gfx::Device& dev, double cpuFrameMs);   // GameClient.cpp: attach to the match, re-decide paths
     std::unique_ptr<Simulation> sim_;
     std::unique_ptr<net::NetClient> net_;     // after sim_: destroyed first, so it never outlives the sim it drives
+    ClientCutscene cutscene_;                 // full-screen intro / cutscene videos, Video.Skip (ClientCutscene.h)
     ClientClip clip_;                         // one-button clip recording (ClientClip.h); stops before audio_ goes
     ClientVoice voice_;                       // after net_: destroyed first (its session talks through net_); ClientVoice.h
     struct CityLink;                          // a persistent city on a server (ClientCity.cpp, docs/city-server.md)

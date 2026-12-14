@@ -3,6 +3,7 @@
 #include "engine/ui/UiScreenReader.h"
 #include "engine/platform/SystemSpeech.h"
 #include "engine/video/VideoSystem.h"   // Indirect<VideoSystem> member
+#include "ClientSplats.h"   // Indirect<ClientSplats> member
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
 #include "engine/platform/Haptics.h"
@@ -338,6 +339,7 @@ void GameClient::initAudio() {
     loadHaptics();
     voice_.configure(manifest_);   // game.json "voice" (ClientVoice.h)
     clip_.configure(manifest_);    // game.json "clips" (ClientClip.h)
+    cutscene_.configure(manifest_);   // game.json "intro" (ClientCutscene.h)
 }
 
 void GameClient::loadHaptics() {
@@ -706,7 +708,9 @@ void GameClient::shutdown() {
     net_.reset(); // detaches from the simulation before it goes away
     stopLan();
     clip_.shutdown();   // a running clip is saved before the mixer stops
+    cutscene_.shutdown(&audio_, dev_);
     videoShutdown();
+    splats_->shutdown();
     fx_->shutdown();
     sound_.detach();
     audio_.shutdown();
@@ -1296,6 +1300,15 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     try { clip_.frame(dev, audio_, dt, inMatch(), clipNotice()); } catch (const std::exception& e) {   // asks for this presented frame
         std::fprintf(stderr, "[clip] %s\n", e.what());
     }
+    try {   // full-screen intro / cutscenes: the client's own videos and the match's VideoFullscreen entities
+        if (screen_ == Screen::Menu) cutscene_.startIntro();
+        cutscene_.frame(dev, audio_, dt, sim_ ? &sim_->world() : nullptr, &*video_, [this](const std::string& path, bool skipped) {
+            Json e = Json::object();
+            e.set("path", Json::string(path));
+            e.set("skipped", Json::fromBool(skipped));
+            luaEmit("video_ended", e);
+        });
+    } catch (const std::exception& e) { std::fprintf(stderr, "[video] %s\n", e.what()); }
 #if defined(AIVERSE_AR_PROBE)
     try { clientArProbeFrame(dt); } catch (...) {}      // AR device check (CMake AIVERSE_AR_PROBE, ClientArProbe.cpp)
 #endif
@@ -1938,6 +1951,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                    screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         }
         fx_->drawModels(*r3d_);
+        if (sim_) splats_->update(sim_->world(), scene_->objects, *r3d_, dev_);   // splat scans (docs/splats.md)
         fx_->drawChainBeams(*r3d_, shakenCam);
         fx_->addLights(r3d_->lights);   // particle lights ("light" module)
         if (auto* enc = mod().encounters(); enc && enc->active()) {   // telegraph decals + status rings (EncounterDecals.h)
@@ -2076,6 +2090,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if (!presentationOnly && cursors_.enabled() && !platform::isTouchDevice())
         cursors_.show(platform::pointerLocked() ? std::string{} : cursorState(), time_);
     dev.endPass();
+    cutscene_.draw(dev);   // a full-screen video covers the game and its UI
     g_stages.lap(6);   // hud
     g_stages.endFrame();
     // A separate offscreen path after the already presented scene/UI pass.

@@ -13,6 +13,7 @@
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 #include "engine/video/VideoSourceDocument.h"
+#include "engine/render/splat/SplatSceneDocument.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
@@ -226,15 +227,19 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
     fluid::install(sim, [this]() -> fluid::LiquaSubstep {
         if (!compute_.policy && !compute_.profiler) return {};
-        return [this](Entity volume, fluid::LiquaSolver& s) {
+        // A tick's substeps run as one batch: one GPU frame (state up once, back once) or count CPU steps.
+        return [this](Entity volume, fluid::LiquaSolver& s, uint32_t count, const std::function<void(uint32_t)>& before) {
             const auto path = compute_.choose(kLiquaTwin, {uint32_t(s.size()), false, true});
             if (path == compute::ComputePath::Gpu && computeDevice_) {
                 if (!liquaGpu_) liquaGpu_.reset(new fluid::LiquaGpuStepper());
-                if (liquaGpu_->substep(*computeDevice_, compute_.profiler, volume.packed(), s)) return true;
-                if (compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);   // refused: CPU from now on
+                if (liquaGpu_->substeps(*computeDevice_, compute_.profiler, volume.packed(), s, count, before)) return true;
+                // refused: stepVolumes restores the volume and steps it on the CPU; a device failure means CPU from
+                // now on, a reserve overflow only this time (the stepper reserves more next tick)
+                if (!liquaGpu_->retry() && compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);
+                return false;
             }
             compute::ComputeScope scope(compute_.profiler, kLiquaTwin, compute::ComputePath::Cpu);
-            s.step();
+            for (uint32_t k = 0; k < count; ++k) { before(k); s.step(); }
             return true;
         };
     });
@@ -252,6 +257,8 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
         auto& v = volumes[i];
         if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
         v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
+        // "terrain": true: the map's ground (heightfield or planet surface) is the volume's static boundary
+        if (v.terrain) v.sdf = fluid::liquaHeightSdf(v.params, [&](Real x, Real z) { return groundHeight(sim, Vec3{x, Real{}, z}); });
     }
     for (const auto& v : volumes)
         if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
@@ -531,7 +538,12 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     if (anyVideo) {
         sim.registerPersistentComponent<video::VideoSource>(video::kVideoSourceSchema, 2);
         sim.registerPersistentComponent<video::VideoPlayback>(video::kVideoPlaybackSchema, 1);
+        sim.registerPersistentComponent<video::VideoFullscreen>(video::kVideoFullscreenSchema, 1);
     }
+    // Splat scans: components.SplatScene places a scanned scene on the entity (drawn by the client, docs/splats.md).
+    bool anySplat = false;
+    for (auto& ej : map["entities"].items()) anySplat = anySplat || ej["components"].has(render::splat::kSplatSceneDocumentKey);
+    if (anySplat) sim.registerPersistentComponent<render::splat::SplatScene>(render::splat::kSplatSceneSchema, 1);
     for (auto& ej : map["entities"].items()) {
         int t = rules_.findType(ej.getStr("type"));
         if (t < 0) throw std::runtime_error("map entity: unknown type '" + ej.getStr("type") + "'");
@@ -560,6 +572,14 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             try { w.add<video::VideoSource>(e) = video::readVideoSourceDocument(ej["components"][video::kVideoSourceDocumentKey]); }
             catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
             w.add<video::VideoPlayback>(e);
+            if (ej["components"].has(video::kVideoFullscreenDocumentKey)) {   // intro / cutscene over the whole screen
+                try { w.add<video::VideoFullscreen>(e) = video::readVideoFullscreenDocument(ej["components"][video::kVideoFullscreenDocumentKey]); }
+                catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
+            }
+        }
+        if (anySplat && ej["components"].has(render::splat::kSplatSceneDocumentKey)) {
+            try { w.add<render::splat::SplatScene>(e) = render::splat::readSplatSceneDocument(ej["components"][render::splat::kSplatSceneDocumentKey]); }
+            catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
         }
         if (auto* gg = w.tryGet<Garrison>(e)) gg->count = int(ej.getInt("garrison", 0));
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");

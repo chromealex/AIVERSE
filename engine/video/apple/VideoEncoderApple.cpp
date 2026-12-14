@@ -71,6 +71,12 @@ public:
         VTSessionSetProperty(session_, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel);
         setInt(session_, kVTCompressionPropertyKey_AverageBitRate, std::max(100, c.bitrateKbps) * 1000);
         setInt(session_, kVTCompressionPropertyKey_MaxKeyFrameInterval, std::max(1, c.keyframeInterval));
+        {   // also by time: a game drawing fewer frames than fps still gets a key picture every interval/fps seconds
+            const double seconds = double(std::max(1, c.keyframeInterval)) * std::max(1, c.fpsDen) / std::max(1, c.fpsNum);
+            CFNumberRef d = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &seconds);
+            VTSessionSetProperty(session_, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, d);
+            CFRelease(d);
+        }
         setInt(session_, kVTCompressionPropertyKey_ExpectedFrameRate, std::max(1, c.fpsNum / std::max(1, c.fpsDen)));
         VTSessionSetProperty(session_, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2);
         VTSessionSetProperty(session_, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2);
@@ -242,6 +248,9 @@ public:
         if (AudioConverterNew(&pcm, &aac, &conv_) != noErr) { conv_ = nullptr; return false; }
         UInt32 bitrate = ch > 1 ? 160000 : 96000;
         AudioConverterSetProperty(conv_, kAudioConverterEncodeBitRate, sizeof(bitrate), &bitrate);
+        AudioConverterPrimeInfo prime{};
+        UInt32 primeSize = sizeof(prime);
+        priming_ = AudioConverterGetProperty(conv_, kAudioConverterPrimeInfo, &primeSize, &prime) == noErr ? prime.leadingFrames : 2112;
         UInt32 size = sizeof(maxPacket_);
         if (AudioConverterGetProperty(conv_, kAudioConverterPropertyMaximumOutputPacketSize, &size, &maxPacket_) != noErr || !maxPacket_)
             maxPacket_ = 1536 * ch;
@@ -249,6 +258,7 @@ public:
     }
 
     std::vector<uint8_t> codecConfig() const override { return makeAudioSpecificConfig(2, int(rate_), int(channels_)); }
+    uint32_t primingFrames() const override { return priming_; }
 
     bool encode(std::span<const float> in, std::vector<EncodedSample>& out) override {
         if (!conv_ || !channels_ || in.size() % channels_) return false;
@@ -323,6 +333,7 @@ private:
     uint32_t rate_ = 0;
     uint16_t channels_ = 0;
     UInt32 maxPacket_ = 0;
+    uint32_t priming_ = 0;
     std::vector<float> pending_, given_;
     size_t consumed_ = 0;
     uint64_t packetsOut_ = 0;

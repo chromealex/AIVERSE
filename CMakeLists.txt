@@ -1090,7 +1090,15 @@ endif()
 add_library(aiverse_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(aiverse_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_neural PUBLIC cxx_std_20)
+target_link_libraries(aiverse_neural PUBLIC Threads::Threads)   # SessionOptions::workers (engine/core/WorkerPool.h)
 add_library(AIVERSE::neural ALIAS aiverse_neural)
+if(EMSCRIPTEN AND NOT AIVERSE_WEB_EXCEPTIONS STREQUAL "wasm")
+    # The ONNX reader and the planner report bad or unsupported models through exceptions caught at the API boundary
+    # (loadOnnx / planModel). Web builds turn exceptions off by default, which would abort the page on such a model, so
+    # SYNAPSE compiles with JS exceptions and asks the final link for them. Other engine code stays without them.
+    target_compile_options(aiverse_neural PRIVATE -fexceptions)
+    target_link_options(aiverse_neural INTERFACE -fexceptions)
+endif()
 # SYNAPSE N4: NeuralPolicy ECS component + batched system, SYNDS1 dataset recorder.
 add_library(aiverse_neural_policy STATIC engine/neural/NeuralPolicy.cpp)
 target_link_libraries(aiverse_neural_policy PUBLIC aiverse_neural aiverse_engine)
@@ -1099,7 +1107,7 @@ add_library(AIVERSE::neural_policy ALIAS aiverse_neural_policy)
 add_library(aiverse_neural_motion STATIC engine/animation/director/NeuralLocomotionProvider.cpp)
 target_link_libraries(aiverse_neural_motion PUBLIC aiverse_neural aiverse_motionweave_core)
 add_library(AIVERSE::neural_motion ALIAS aiverse_neural_motion)
-if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_neural_tests tests/neural/neural_tests.cpp)
     target_link_libraries(aiverse_neural_tests PRIVATE aiverse_neural)
     add_test(NAME neural_tests COMMAND aiverse_neural_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # SYNAPSE CPU reference vs onnxruntime outputs
@@ -1112,6 +1120,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_neural_image_test tests/neural/neural_image_test.cpp)
     target_link_libraries(aiverse_neural_image_test PRIVATE aiverse_neural)
     add_test(NAME neural_image_test COMMAND aiverse_neural_image_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # x2 upscaler vs bilinear on a held-out frame
+    if(EMSCRIPTEN)   # same tests in WebAssembly under node: fixtures read straight from the host file system
+        foreach(_neural_test aiverse_neural_tests aiverse_neural_policy_test aiverse_neural_motion_test aiverse_neural_image_test)
+            target_link_options(${_neural_test} PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1)
+        endforeach()
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -1521,11 +1534,15 @@ target_link_libraries(aiverse_models PUBLIC aiverse_engine aiverse_pack PRIVATE 
 
 # Gaussian splat scenes (4.2.0, docs/splats.md): importers for .ply / .splat / .spz and the
 # SplatCloud data model. Presentation only; no dependency on aiverse_models or ECS.
-add_library(aiverse_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatSpz.cpp)
+add_library(aiverse_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatSpz.cpp
+    engine/render/splat/SplatAspl.cpp)
 add_library(AIVERSE::splat ALIAS aiverse_splat)
 target_include_directories(aiverse_splat PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_splat PUBLIC cxx_std_20)
 target_link_libraries(aiverse_splat PRIVATE aiverse_zstd_dec)
+if(TARGET aiverse_zstd)   # host builds: full zstd, so the .aspl writer compresses
+    target_compile_definitions(aiverse_splat PRIVATE AIVERSE_SPLAT_ZSTD_WRITE=1)
+endif()
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_splat_import_tests tests/render/splat_import.cpp)
     target_link_libraries(aiverse_splat_import_tests PRIVATE aiverse_splat)
@@ -1535,6 +1552,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_splat_project_tests PRIVATE aiverse_splat)
     add_test(NAME splat_project COMMAND aiverse_splat_project_tests)
     set_tests_properties(splat_project PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
+    add_executable(aiverse_splat_scene_tests tests/render/splat_scene.cpp)
+    target_link_libraries(aiverse_splat_scene_tests PRIVATE aiverse_splat aiverse_engine)
+    add_test(NAME splat_scene COMMAND aiverse_splat_scene_tests)
+    set_tests_properties(splat_scene PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
+endif()
+if(AIVERSE_BUILD_TOOLS AND NOT EMSCRIPTEN)
+    add_executable(splatconv tools/splat/splatconv.cpp)   # scans -> .aspl (docs/splats.md)
+    target_link_libraries(splatconv PRIVATE aiverse_splat)
 endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
@@ -3840,6 +3865,8 @@ if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LocalizationOps.cpp)   # i18n_*: languages, agent translation, fonts, fit
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/VideoOps.cpp)   # video_*: REEL codecs, file info, picture at a time
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_video)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/SplatOps.cpp)   # splat_*: scans list/info/convert/preview/place
+    target_link_libraries(aiverse_editor_core PRIVATE aiverse_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
         apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
@@ -4186,6 +4213,8 @@ set(AIVERSE_GAME_CLIENT_SOURCES apps/client/GameClient.cpp apps/client/GameClien
     apps/client/ClientTelemetry.cpp   # opt-in device telemetry host (docs/device-telemetry.md)
     apps/client/ClientVideo.cpp       # REEL: VideoSource entities play with sound and in-world screens (docs/video.md)
     apps/client/ClientClip.cpp        # REEL: one-button clip recording (Clip.Record, docs/video.md)
+    apps/client/ClientCutscene.cpp    # REEL: full-screen intro / cutscene videos (Video.Skip, docs/video.md)
+    apps/client/ClientSplats.cpp      # splat scans: SplatScene entities (docs/splats.md)
     apps/client/ClientVoice.cpp)      # voice chat in the client (docs/voice-chat.md)
 set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientMods.cpp
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
@@ -4197,6 +4226,7 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_link_libraries(${t} PRIVATE aiverse_content_reader)   # streamed world: worker-thread project reader
         target_link_libraries(${t} PRIVATE aiverse_video_runtime)    # REEL video (ClientVideo.cpp)
+        target_link_libraries(${t} PRIVATE aiverse_splat)            # splat scans (ClientSplats.cpp)
         # GameClient uses Caverns payload types even with optional physics disabled.
         target_include_directories(${t} PRIVATE "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
         target_sources(${t} PRIVATE ${AIVERSE_GAME_CLIENT_SOURCES})
@@ -4231,7 +4261,7 @@ if(TARGET aiverse_editor OR AIVERSE_BUILD_STUDIO_HTML5 OR _aiverse_test_hosted_v
     target_include_directories(aiverse_hosted_client PUBLIC "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_hosted_client PUBLIC aiverse_runtime aiverse_game_view
         aiverse_net_city aiverse_splash aiverse_net aiverse_game_audio aiverse_atlas
-        aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow aiverse_mods aiverse_video_runtime aiverse_online_lua)
+        aiverse_ui aiverse_game_fx aiverse_i18n aiverse_content_reader AIVERSE::InputFlow aiverse_mods aiverse_video_runtime aiverse_online_lua aiverse_splat)
 endif()
 # Voice chat in game clients (game.json "voice", docs/voice-chat.md). Packaging turns it off for games without voice.
 option(AIVERSE_CLIENT_WITH_VOICE "Include voice chat (Opus, microphone) in packaged clients" ON)
@@ -6152,6 +6182,11 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
         add_test(NAME video_clip_ops COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_clip_ops.py
             $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         set_tests_properties(video_clip_ops PROPERTIES LABELS "VIDEO;MCP" TIMEOUT 600 SKIP_RETURN_CODE 77)
+    endif()
+    if(Python3_EXECUTABLE AND TARGET aiversemcp)   # splat_* ops (docs/splats.md G5)
+        add_test(NAME splat_ops COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/splat_ops.py
+            $<TARGET_FILE:aiversemcp>)
+        set_tests_properties(splat_ops PROPERTIES LABELS "SPLAT;MCP" TIMEOUT 180)
     endif()
     if(Python3_EXECUTABLE)
         add_test(NAME video_ffmpeg_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ffmpeg_interop.py $<TARGET_FILE:aiverse_video_core_test>)
@@ -8575,7 +8610,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_include_directories(aiverse_splat_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(aiverse_splat_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/splat_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(aiverse_splat_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(aiverse_splat_gpu_metal PRIVATE aiverse_splat Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME splat_gpu_metal COMMAND aiverse_splat_gpu_metal)
             set_tests_properties(splat_gpu_metal PROPERTIES LABELS "SPLAT;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(aiverse_spatium_gpu_metal tests/render/spatium_gpu_metal.mm engine/gfx/metal/GfxMetal.mm
@@ -8648,7 +8683,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
     if(AIVERSE_VULKAN AND AIVERSE_PLATFORM STREQUAL "linux")
         add_executable(aiverse_splat_gpu_vulkan tests/render/splat_gpu_vulkan.cpp $<TARGET_OBJECTS:aiverse_runtime>)
-        target_link_libraries(aiverse_splat_gpu_vulkan PRIVATE aiverse_runtime)
+        target_link_libraries(aiverse_splat_gpu_vulkan PRIVATE aiverse_runtime aiverse_splat)
         add_test(NAME splat_gpu_vulkan COMMAND aiverse_splat_gpu_vulkan)
         set_tests_properties(splat_gpu_vulkan PROPERTIES LABELS "SPLAT;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         add_executable(aiverse_spatium_gpu_vulkan tests/render/spatium_gpu_vulkan.cpp $<TARGET_OBJECTS:aiverse_runtime>)
@@ -8716,7 +8751,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(game_orca_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
         add_executable(aiverse_splat_gpu_gles tests/render/splat_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
         target_include_directories(aiverse_splat_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(aiverse_splat_gpu_gles PRIVATE aiverse_engine EGL GLESv2)
+        target_link_libraries(aiverse_splat_gpu_gles PRIVATE aiverse_engine aiverse_splat EGL GLESv2)
         target_compile_features(aiverse_splat_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME splat_gpu_gles COMMAND aiverse_splat_gpu_gles)
         set_tests_properties(splat_gpu_gles PROPERTIES LABELS "SPLAT;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")

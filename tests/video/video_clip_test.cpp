@@ -212,7 +212,7 @@ void testRecord(const fs::path& dir) {
     cfg.maxQueuedFrames = 1000;   // no drops: compare threaded and unthreaded byte for byte
     const auto a = record((dir / "threaded.mp4").string(), 2.0, 320, 180, cfg);
     checkClip(a, 320, 180, 2.0, true);
-    CHECK(a.status.frames == 60 && a.status.dropped == 0);
+    CHECK(a.status.frames == 60 && a.status.dropped == 0 && a.status.missed == 0);
     CHECK(a.status.videoBackend == "builtin" && a.status.videoCodec == Codec::Mjpeg && a.status.audioCodec == Codec::PcmS16LE);
     checkSync(a, 1.0);
 
@@ -260,6 +260,25 @@ void testFitAndTrim(const fs::path& dir) {
     CHECK(c.status.frames <= 16 && c.status.frames >= 15);
 }
 
+void testSlowGame(const fs::path& dir) {
+    // The game draws 6 frames a second into a 30 fps clip (a throttled background window): nothing is dropped, the
+    // 24 slots a second without a game frame are counted in `missed`, and the clip still lasts its real length.
+    ClipConfig cfg = builtinConfig();
+    cfg.fps = 30;
+    cfg.sound = false;
+    cfg.maxQueuedFrames = 1000;
+    cfg.path = (dir / "slow").string();
+    ClipRecorder r;
+    CHECK(r.start(cfg));
+    const auto px = picture(320, 180, 0, 30);
+    for (int i = 0; i < 12; ++i) CHECK(r.pushFrame(320, 180, px, int64_t(i) * 166667));
+    ClipStatus s;
+    CHECK(r.stop(&s));
+    std::printf("  slow game: %llu pictures, %llu dropped, %llu slots without a game frame\n", (unsigned long long)s.frames,
+                (unsigned long long)s.dropped, (unsigned long long)s.missed);
+    CHECK(s.frames == 12 && s.dropped == 0 && s.missed == 44);
+}
+
 void testDrops(const fs::path& dir) {
     // A worker that cannot keep up: 1280x720 Motion-JPEG pushed as fast as possible with a queue of one.
     ClipConfig cfg = builtinConfig();
@@ -283,9 +302,91 @@ void testDrops(const fs::path& dir) {
     CHECK(movie && std::fabs(double(movie->durationMicroseconds()) / 1e6 - 2.0) < 0.05);
 }
 
+// Instant replay: 6 s recorded with a 2 s replay kept in memory, saved twice. Each file holds about the last 2 s
+// (from a sync picture, so at most one keyframe interval more), starts at a sync picture, and its flash and click
+// (one each second) still line up; the second save is a new file while recording goes on.
+void testReplay(const fs::path& dir) {
+    for (bool threaded : {true, false}) {
+        ClipConfig cfg = builtinConfig();
+        cfg.replaySeconds = 2.0;
+        cfg.maxQueuedFrames = 1000;
+        cfg.threaded = threaded;
+        ClipRecorder r;
+        std::string err;
+        CHECK(r.start(cfg, &err));
+        CHECK(!r.saveReplay(""));
+        const int hostFps = 60;
+        const uint64_t perFrame = cfg.sampleRate / hostFps;
+        std::vector<float> pcm;
+        uint64_t soundFrames = 0;
+        std::vector<std::string> saved;
+        for (int i = 0; i < 6 * hostFps; ++i) {
+            const int64_t t = int64_t(i) * 1000000 / hostFps;
+            sound(pcm, soundFrames, perFrame, cfg.sampleRate);
+            r.pushSound(pcm);
+            soundFrames += perFrame;
+            if (r.frameDue(t)) r.pushFrame(320, 180, picture(320, 180, t, cfg.fps), t);
+            if (i == 4 * hostFps + 15 || i == 6 * hostFps - 1) {   // 4.25 s and 6.0 s
+                const std::string name = (dir / ("replay_" + std::to_string(threaded) + "_" + std::to_string(i))).string();
+                CHECK(r.saveReplay(name));
+                saved.push_back(name);
+            }
+            r.pump();
+        }
+        ClipStatus s;
+        CHECK(r.stop(&s));
+        CHECK(s.ok && s.finished);
+        // the memory held about replaySeconds, not the whole 6 s
+        std::printf("  replay held: %.3f s, %llu pictures\n", double(s.durationUs) / 1e6, (unsigned long long)s.frames);
+        CHECK(s.durationUs >= 2000000 && s.durationUs <= 3100000);
+        const ReplayStatus rs = r.replayStatus();
+        CHECK(rs.saved == 2 && rs.ok);
+        CHECK(fs::path(rs.path).extension() == ".mov");
+        std::printf("  replay (%s): last save %llu pictures, %.3f s, %llu bytes\n", threaded ? "threaded" : "unthreaded",
+                    (unsigned long long)rs.frames, double(rs.durationUs) / 1e6, (unsigned long long)rs.bytes);
+        for (const std::string& name : saved) {
+            Recorded rec{s, name + ".mov"};
+            rec.status.width = 320; rec.status.height = 180;
+            FileSource src;
+            CHECK(src.open(rec.path));
+            auto movie = readMovie(src);
+            CHECK(movie.has_value());
+            if (!movie) continue;
+            const Track* v = movie->firstTrack(TrackKind::Video);
+            const Track* a = movie->firstTrack(TrackKind::Audio);
+            CHECK(v && a);
+            if (!v || !a) continue;
+            const double vSec = double(v->toMicroseconds(int64_t(v->duration))) / 1e6;
+            const double aSec = double(a->duration) / a->sampleRate;
+            CHECK(vSec >= 2.0 - 0.001 && vSec <= 3.0 + 0.001);   // 2 s + at most one keyframe interval (1 s)
+            CHECK(std::fabs(aSec - vSec) < 0.03);
+            CHECK(!v->samples.empty() && v->samples.front().sync);
+            // The clip starts somewhere inside the recording: its flash and click (each whole second) still coincide.
+            VideoFrameReader rd;
+            CHECK(rd.open(rec.path, &err));
+            VideoFrame f;
+            std::vector<double> flashes;
+            while (rd.next(f)) { f.makeRgba(); if (brightness(f) > 240) flashes.push_back(double(f.ptsUs) / 1e6); }
+            CHECK(!flashes.empty());
+            std::vector<uint8_t> bytes;
+            double click = -1;
+            uint64_t frame = 0;
+            for (const Sample& smp : a->samples) {
+                readSample(src, smp, bytes);
+                for (size_t i = 0; i + 3 < bytes.size() && click < 0; i += 4, ++frame)
+                    if (int16_t(uint16_t(bytes[i] | bytes[i + 1] << 8)) > 26000) click = double(frame) / a->sampleRate;
+                if (click >= 0) break;
+            }
+            std::printf("    %s: %.3f s, first flash %.3f s, first click %.3f s\n", fs::path(rec.path).filename().string().c_str(), vSec,
+                        flashes.empty() ? -1.0 : flashes[0], click);
+            CHECK(!flashes.empty() && std::fabs(flashes[0] - click) < 1.0 / 30 + 0.001);
+        }
+    }
+}
+
 // The platform encoders (VideoToolbox / MediaCodec / Media Foundation / WebCodecs) when this build has them: H.264 +
 // AAC in MP4, decoded back with the same platform's decoders; pictures close to what was handed over, flash and
-// click together (AAC priming allowed: one picture plus 2048 samples). Skipped where only the built-in codecs exist.
+// click within 10 ms (the audio edit list hides the AAC encoder's priming). Skipped where only the built-in codecs exist.
 void testPlatform(const fs::path& dir) {
     ClipConfig cfg;   // best available
     cfg.maxQueuedFrames = 1000;
@@ -334,7 +435,10 @@ void testPlatform(const fs::path& dir) {
         CHECK(dec);
         std::vector<uint8_t> bytes;
         std::vector<AudioBlock> blocks;
-        uint64_t frame = 0;
+        // The edit list (AAC priming) says where the sound starts: frames before it are not presented.
+        const int64_t priming = a->presentationOffset;
+        std::printf("  platform: audio edit list skips %lld frames of priming\n", (long long)priming);
+        int64_t frame = -priming;
         for (const Sample& s : a->samples) {
             if (!dec || clickSec >= 0) break;
             readSample(src, s, bytes);
@@ -342,14 +446,14 @@ void testPlatform(const fs::path& dir) {
             dec->decode(bytes, a->toMicroseconds(s.dts), blocks);
             for (const auto& b : blocks)
                 for (size_t i = 0; i < b.frames() && clickSec < 0; ++i, ++frame)
-                    if (b.samples[i * b.channels] > 0.5f) clickSec = double(frame) / double(b.sampleRate ? b.sampleRate : 48000);
+                    if (frame >= 0 && b.samples[i * b.channels] > 0.5f) clickSec = double(frame) / double(b.sampleRate ? b.sampleRate : 48000);
         }
     }
     const double flashSec = flashUs / 1e6;
     std::printf("  platform: min PSNR %.1f dB, flash at %.3f s, click at %.3f s\n", worstPsnr, flashSec, clickSec);
     CHECK(worstPsnr >= 30);
     CHECK(std::fabs(flashSec - 1.0) < 0.02);
-    CHECK(clickSec >= 0 && std::fabs(clickSec - flashSec) <= 1.0 / 30 + 2048.0 / 48000);
+    CHECK(clickSec >= 0 && std::fabs(clickSec - flashSec) <= 0.010);   // the edit list hides the encoder's priming
 }
 
 void testErrors(const fs::path& dir) {
@@ -412,7 +516,9 @@ int main(int argc, char** argv) {
     testRecord(dir);
     testFitAndTrim(dir);
     testDrops(dir);
+    testSlowGame(dir);
     testPlatform(dir);
+    testReplay(dir);
     testErrors(dir);
     testTap();
     std::error_code ec;
