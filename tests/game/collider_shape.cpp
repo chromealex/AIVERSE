@@ -52,6 +52,24 @@ int main() {
     CHECK(near(nearestColliderGap(w, hash, Vec3{r(22), {}, r(20)}, r(4), r(2.25), 2), .914, 2e-3));   // only the layer-2 circle
     CHECK(near(nearestColliderGap(w, hash, Vec3{r(50), {}, r(50)}, r(4), r(2.25)), 4));               // none: reach
 
+    // presentation sweep: along +x from (17, 1, 20) the circle at x = 20 (r .5) stops a sphere of .28 near x = 19.22
+    CHECK(near(maxColliderReach(w), 2.25));
+    {
+        const float o[3] = {17, 1, 20}, east[3] = {1, 0, 0}, north[3] = {0, 0, 1};
+        const float hit = sweepColliders(w, hash, o, east, 5, .28f, r(2.25), 1);
+        CHECK(hit > 1.9f && hit <= 2.22f);
+        CHECK(sweepColliders(w, hash, o, north, 5, .28f, r(2.25), 1) == 5.f);          // nothing there
+        CHECK(sweepColliders(w, hash, o, east, 5, .28f, r(2.25), 1, [](float x, float) { return x > 18 ? 3.f : 0.f; }) < 1.1f);  // ground rises
+        const float inside[3] = {19.7f, 1, 20};                                             // starts touching the trunk
+        CHECK(sweepColliders(w, hash, inside, north, 1.5f, .28f, r(2.25), 1) == 1.5f);
+        ColliderShape low = circle; low.height = r(.5);
+        put(20, 26, low);                                                                   // a stump: the sphere passes over it
+        const float row[3] = {17, 1.2f, 26};
+        CHECK(sweepColliders(w, hash, row, east, 5, .28f, r(2.25), 1) == 5.f);
+        const float lowRow[3] = {17, .5f, 26};
+        CHECK(sweepColliders(w, hash, lowRow, east, 5, .28f, r(2.25), 1) < 2.3f);
+    }
+
     // save round trip
     ColliderShape c0 = log; c0.height = r(1.7); c0.layer = 5;
     std::string bytes;

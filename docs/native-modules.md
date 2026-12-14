@@ -375,6 +375,11 @@ reach, maxExtent, layers)` and `forEachColliderNear(...)` find shapes on units t
 `maxExtent`, the largest `colliderReach` the caller expects) and give the horizontal gap to their edge.
 `registerColliderShape(sim)` from the module's `setup` puts it into saves (idempotent). Test: `collider_shape`.
 
+Presentation probes use `sweepColliders(world, hash, origin, dir, maxDistance, radius, maxColliderReach(world), layers,
+ground)`: how far a sphere travels before it touches a shape (or the optional ground height). The game client's LENS
+Shoulder camera (`lens.screen`, `CameraShoulderComponent`) pulls its boom in with it, so trunks, rocks and logs on
+entities no longer come between the camera and the hero; a shape the probe starts in (a trunk the hero climbs) is skipped.
+
 ## Modules of a specific project
 
 A module may implement mechanics of just one game: its factions, quests, special units or economy. There is no need to

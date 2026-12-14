@@ -7,7 +7,8 @@
 // (colliders on units are found like any unit); nearestColliderGap() / forEachColliderNear() give the horizontal gap
 // from a point to the shape's edge.
 //
-// GPU-TWIN: exempt — per-query gap of a handful of shapes found through the unit hash (control-rate lookups, no bulk work).
+// GPU-TWIN: exempt — per-query gap of a handful of shapes found through the unit hash (control-rate lookups and one
+// presentation sweep per frame, no bulk work).
 //
 // Persistent: registerColliderShape(sim) once from the game's setup (idempotent) puts it into saves.
 #pragma once
@@ -17,6 +18,10 @@
 #include "../sim/CommonComponents.h"
 #include "../sim/Simulation.h"
 #include "MapGrid.h"
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <vector>
 
 namespace aiverse::game {
 
@@ -67,6 +72,57 @@ inline Real nearestColliderGap(const World& world, const SpatialHash& hash, Vec3
     return best;
 }
 
+// Largest colliderReach() of all shapes in the world (the maxExtent argument of the queries below).
+inline Real maxColliderReach(const World& world) {
+    Real best{};
+    world.eachExistingConst<ColliderShape>([&](Entity, const ColliderShape& c) { best = fxMax(best, colliderReach(c)); });
+    return best;
+}
+// Presentation sweep (camera booms, aim probes): how far a sphere of `radius` moves from `origin` along the unit
+// `dir` before it touches a collider (horizontal gap below `radius` and not above the shape's top) or the ground
+// (`ground`, optional: height at x, z). Marches in steps of radius * 3/8 and returns the last free distance, or
+// `maxDistance` when nothing is met. A shape the sphere already touches at the origin (a trunk the target climbs or
+// leans on) does not stop it. Floats: rendering-side, not simulation state.
+inline float sweepColliders(const World& world, const SpatialHash& hash, const float origin[3], const float dir[3],
+                            float maxDistance, float radius, Real maxExtent, uint8_t layers = 0xFF,
+                            const std::function<float(float, float)>& ground = {}) {
+    if (!(maxDistance > 0) || !(radius > 0)) return std::max(0.f, maxDistance);
+    struct Shape { float x, y, top, r, half, dx, dz; };
+    std::vector<Shape> shapes;
+    const float half = maxDistance * 0.5f;
+    const auto real = [](float v) { return Real::fromRatio(int64_t(std::llround(double(v) * 1024)), 1024); };
+    const Vec3 mid{real(origin[0] + dir[0] * half), real(origin[1] + dir[1] * half), real(origin[2] + dir[2] * half)};
+    const auto gapOf = [](const Shape& s, float x, float z) {
+        float dx = x - s.x, dz = z - s.y;
+        if (s.half > 0) {
+            const float t = std::clamp(dx * s.dx + dz * s.dz, -s.half, s.half);
+            dx -= s.dx * t; dz -= s.dz * t;
+        }
+        return std::sqrt(dx * dx + dz * dz) - s.r;
+    };
+    hash.query(mid, real(half + radius) + maxExtent + Real::fromInt(1), [&](Entity e) {
+        const auto* c = world.tryGetConst<ColliderShape>(e);
+        const auto* t = world.tryGetConst<Transform>(e);
+        if (!c || !t || !(c->layer & layers)) return;
+        const float h = float(c->height.toDouble());
+        Shape s{float(t->pos.x.toDouble()), float(t->pos.z.toDouble()),
+                h > 0 ? float(t->pos.y.toDouble()) + h : INFINITY, float(c->radius.toDouble()),
+                c->kind == ColliderShape::Capsule ? float(c->halfLength.toDouble()) : 0.f,
+                float(c->dir.x.toDouble()), float(c->dir.y.toDouble())};
+        if (gapOf(s, origin[0], origin[2]) < radius && origin[1] <= s.top + radius) return;   // starts touching it
+        shapes.push_back(s);
+    });
+    const float step = radius * 0.375f;
+    float free = 0;
+    for (float d = step; d < maxDistance; d += step) {
+        const float x = origin[0] + dir[0] * d, y = origin[1] + dir[1] * d, z = origin[2] + dir[2] * d;
+        if (ground && y < ground(x, z) + radius * 0.86f) return free;
+        for (const auto& s : shapes)
+            if (y <= s.top + radius && gapOf(s, x, z) < radius) return free;
+        free = d;
+    }
+    return maxDistance;
+}
 // Saves carry ColliderShape once a game uses it (call from setup; idempotent).
 inline void registerColliderShape(Simulation& sim) {
     PersistentEcsRegistry::ComponentValue probe;

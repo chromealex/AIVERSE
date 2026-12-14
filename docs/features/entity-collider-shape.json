@@ -7,12 +7,13 @@
     "tests/game/collider_shape.cpp",
     "CMakeLists.txt",
     "docs/native-modules.md",
-    "docs/agents/ecs.md"
+    "docs/agents/ecs.md",
+    "apps/client/ClientViewCamera.cpp"
   ],
   "traits": {
     "editable": false,
     "simulation": true,
-    "visible": false,
+    "visible": true,
     "runtime": true
   },
   "checks": {
@@ -32,7 +33,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "ColliderShape, colliderGap, colliderReach, forEachColliderNear, nearestColliderGap, registerColliderShape.",
+      "note": "ColliderShape, colliderGap, colliderReach, forEachColliderNear, nearestColliderGap, registerColliderShape. Presentation sweep: maxColliderReach, sweepColliders (used by the client's Shoulder camera boom).",
       "evidence": [
         "engine/game/ColliderShape.h"
       ]
@@ -76,7 +77,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux host test; web through the consumer project; others not run.",
+      "note": "Linux host test; web build of the consumer project (camera pull-in visible in its smoke frames); others not run.",
       "evidence": []
     },
     "dependencies": {
@@ -100,16 +101,17 @@
     },
     "tests": {
       "status": "pass",
-      "note": "collider_shape: circle and capsule gaps, turned capsule, reach, hash query with layers and shapeless units, nearest gap, save round trip.",
+      "note": "collider_shape: circle and capsule gaps, turned capsule, reach, hash query with layers and shapeless units, nearest gap, save round trip. Sweep: stops at a trunk, free path, rising ground, starts inside a trunk, passes over a low stump, hits it lower down.",
       "evidence": [
         "tests/game/collider_shape.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "docs/agent-handoffs/entity-collider-shape-initial.md",
+      "note": "docs/agent-handoffs/entity-collider-shape-initial.md; docs/agent-handoffs/entity-collider-shape-camera-sweep.md",
       "evidence": [
-        "docs/agent-handoffs/entity-collider-shape-initial.md"
+        "docs/agent-handoffs/entity-collider-shape-initial.md",
+        "docs/agent-handoffs/entity-collider-shape-camera-sweep.md"
       ]
     },
     "documentation": {

@@ -8,6 +8,7 @@
 #include "engine/render/CameraRig.h"
 #include "engine/sim/CameraSceneAsset.h"
 #include "engine/sim/SceneHierarchy.h"
+#include "engine/game/ColliderShape.h"
 #include <cmath>
 #include <cstdio>
 
@@ -95,6 +96,14 @@ bool GameClient::viewCameraFrame(double dt) {
         forward = render::float3{std::sin(a), 0, std::cos(a)};
         return true;
     };
+    // Obstacles of a Shoulder boom: the ColliderShape entities of the simulation (trunks, rocks, logs), found through the
+    // unit hash. The followed entity has none of its own; a shape the probe starts in (a trunk it climbs) is skipped.
+    const GameState& gs = mod().state(*sim_);
+    const Real reach = game::maxColliderReach(sim_->world());
+    vc.rig.shoulderSweep = [&, reach](lib::gameplay::camera::V3 o, lib::gameplay::camera::V3 d, float distance, float radius) {
+        const float origin[3] = {o.x, o.y, o.z}, dir[3] = {d.x, d.y, d.z};
+        return game::sweepColliders(sim_->world(), gs.hash, origin, dir, distance, radius, reach);
+    };
     if (rig && !rig->target.valid()) rig->target = hero;   // bound for this frame only (see below)
     vc.hierarchy.update(vc.world);
     render::EcsCameraView view;
@@ -102,6 +111,7 @@ bool GameClient::viewCameraFrame(double dt) {
                     vc.rig.apply(vc.world, view, time_, float(dt));
     if (rig && rig->target == hero) rig->target = kNullEntity;   // follow whoever the hero is next frame
     vc.rig.targetResolver = nullptr;
+    vc.rig.shoulderSweep = nullptr;
     if (!ok) return false;
     // render::Camera with a pose: keep yaw / pitch consistent for screen-relative sticks and picking
     cam_ = view.camera;
