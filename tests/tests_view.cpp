@@ -3679,7 +3679,7 @@ TEST(game_season_cover) {
         SEASON_CHECK(std::abs(th.cover.band[0] + 0.04f) < 1e-6f && std::abs(th.cover.iceRange - 1.27f) < 1e-6f, "bands / range");
         const auto tb = composeSeasonCover(th.cover, g, defs, layers);   // no PHYSIS grid: deviation 0
         SEASON_CHECK(tb[0] == 0 && tb[1] == 1 + 32 && tb[2] == 1 + 63, "threshold bytes: 0 never, 1 + t / 2 x 126");
-        SEASON_CHECK(tb[4] == 1 + 16 && tb[3] == (64 | 128) && tb[7] == (1 + 32 | 128), "threshold bytes on land and water");
+        SEASON_CHECK(tb[4] == 1 + 16 && tb[3] == (64 | 128) && tb[7] == ((1 + 32) | 128), "threshold bytes on land and water");
         // an even PHYSIS grid moves only the shader level (the mean): same bytes at any level
         SeasonSurface even;
         even.width = 2; even.height = 1; even.cellSize = 2;
