@@ -149,6 +149,7 @@ match's `GameCore` (`GameCore::setCompute(ctx, device)`) and calls `runtime.fram
 | call site | twin | GPU path | evidence |
 |---|---|---|---|
 | `GameCore::moveAgents` (`engine/game/Avoidance.cpp`) ORCA solve | `nav.orca` (bit-exact) | neighbour lists recorded in the loop, one `nav::OrcaGpuBatch` (`engine/nav/OrcaGpuBatch.h`) solves all moving agents; static colliders go in as zero-velocity neighbours with full responsibility; if the device refuses, the same lines are solved on the CPU and the twin is marked unavailable | CTests `game_orca_gpu_vulkan`, `game_orca_gpu_gles`: per-tick checksums identical on CPU, GPU and alternating paths |
+| `liqua.step` of a map's `liqua` volumes (`GameCore::setupLiquids`, `engine/fluid/LiquaEcs.h`) | `fluid.liqua_substep` (bit-exact in the deterministic mode) | each substep chosen per volume: `fluid::LiquaGpuStepper` (`engine/fluid/LiquaGpuStep.h`) uploads the state, runs `GpuLiquaSolver::step`, reads state and body pushes back (`BasicLiquaSolver::adoptSubstep`); emitters and drains stay on the CPU between substeps; a refused device steps on the CPU and marks the twin unavailable | live case of the LIQUA fixture in `compute_gpu_vulkan` / `compute_gpu_gles`: 48 substeps with a jet and a drain changing the count every substep, state hash and body impulses identical |
 
 Every other catalogued twin still runs only in tests and the twin bench; each new call site adds a row here.
 
@@ -337,6 +338,30 @@ dispatch on the welded CSR topology (neighbours summed in the CPU order), and di
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
 
+`libraries/include/aiverselib/modeling/GpuSculpt.h` (`GpuSculpt`), twin of the sculpt dab in `Sculpt.h` (catalog
+`modeling.sculpt`, Tolerance `1e-5 + 1e-5 |p|`, mask `1e-5`): one dispatch per dab over the welded vertices (float4
+position + mask), ping-pong between two buffers; smooth reads neighbours in the CPU's CSR order. Fixture
+`tests/render/compute_gpu_sculpt_fixture.h`: every brush, pressure ramps, x / y / xz / xyz mirrors, mask paint, erase,
+invert and clear, as one dab sequence and stroke by stroke.
+
+`libraries/include/aiverselib/modeling/GpuJointSweep.h` (`GpuJointSweep`), twin of the joint sweep work item in
+`JointSweep.h` (catalog `modeling.joint_sweep`, Tolerance: distance `1e-5 + 1e-5 d`, inside flags equal on at least
+99.9 % of the items): one thread per (joint sample, surface point) poses the point with the sample's 3x4 transform (or
+its inverse for the other parts' points) and returns the nearest-triangle distance and the parity of a fixed ray's
+crossings against the opposite triangle set. Fixture `tests/render/compute_gpu_modeling_joints_fixture.h`: a hinged box
+swung through a sphere and a wall over 48 samples; lavapipe and llvmpipe give distance error 1.2e-7 and equal flags.
+Joint parsing, clip expansion and the physics export (`modeling.joints`) are exempt control code.
+
+`libraries/include/aiverselib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
+`TextureBake.h` (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance: baked texture data).
+Trace: one thread per texel walks the uploaded `FloatBoxHierarchy` with the CPU's stack order, slab test and
+Möller–Trumbore, front-facing cage ray, then occlusion rays from the same cosine direction table rotated by the same
+integer hash (no trigonometry on the GPU). Wear: edge wear, dirt and chips through GpuNoise's `latticeSample`. Bounds
+(fixture `tests/render/compute_gpu_modeling_bake_fixture.h`, bumpy displaced sphere, 24,000 texels): normals within
+2e-3 for 99.5% of texels and mean 1e-3, occlusion mean |delta| 0.01 and 99% within 2 samples, curvature 1e-3 relative,
+wear 2/255 for 99% of texels. Measured on lavapipe and llvmpipe: 0 on every channel. Texel rasterization, source
+curvature and seam dilation are exempt (`modeling.texture_bake_setup`, linear passes).
+
 `libraries/include/aiverselib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
 picture): `raster` (catalog `modeling.view_raster`, Tolerance) draws the screen triangles of `renderView` one thread per
 pixel with the same bounds test, edge functions and depth rule as `rasterizeView` (nearest z, ties keep the lower
@@ -353,6 +378,34 @@ thread per (profile ring, contour vertex) computes `point (1 - t) + target t` an
 (t = 1) hit the shared target exactly on both sides, so collapsed corners weld. Measured on lavapipe and llvmpipe: 0.
 Font decoding, SVG parsing, curve flattening, nesting and ear clipping are exempt (`modeling.outline_triangulate`:
 sequential per contour, once per authoring edit).
+
+Generator element meshing (`modeling.generator_mesh`, Tolerance): `GpuGenerators.h` meshes `boxes`, `skeleton` and
+`foliage` element lists one thread per vertex with the formulas of `genBoxVertex` / `genTubeVertex` / `genCardVertex`
+(`Generators.h`); positions within 1e-4 + 1e-4 |p| m, normals and UVs within 1e-3. The generator layout
+(`modeling.generator_layout`, `libraries/modeling/Generators.cpp`) is exempt: branching control over a few hundred elements.
+
+## Terrain brushes
+
+`engine/world/GpuTerrainBrush.h` (`GpuTerrainBrush`), twins of `engine/world/TerrainBrush.h` (catalog
+`world.terrain_sculpt`, `world.terrain_splat`, Tolerance: one height step (1/16 unit) and one splat step (1/255) per
+sample after a whole stroke). One invocation per sample of the dab rect; the heights live in two int buffers (the dab
+reads `grid`, writes `scratch`, then the rect is copied back), so smooth and erode read the pre-dab snapshot like the
+CPU; flatten's weighted mean runs in one invocation in the CPU's row-major order. Material paint runs in place on
+packed RGBA8. Differences come only from `sqrt` vs `hypot` and GPU division. Placement of the Vegetation brush
+(`world.terrain_scatter`, `engine/world/TerrainScatter.h`) is exempt: at most 1,024 hashed candidates per dab with an
+order-dependent spacing test. Fixture: `tests/render/compute_gpu_terrain_brush_fixture.h`.
+
+## SYNAPSE neural inference
+
+`engine/neural/GpuNeural.h` (`GpuNeuralKernels`, `GpuNeuralRunner`), twins of the per-element kernels in
+`engine/neural/NeuralOps.h` (catalog `neural.gemm`, `neural.conv`, `neural.pointwise`, `neural.reduce`, `neural.layout`,
+`neural.recurrent`, all Tolerance): one kernel per kind, one thread per output element, inner reductions in the CPU
+order, operands in a constant buffer W and an activation arena A addressed like the CPU `StepMemory`. Steps larger than
+one dispatch run as several dispatches with a base index. Check: `|gpu - cpu| <= 1e-4 + 1e-3 |cpu|`
+(`tests/render/compute_gpu_neural_fixture.h`); measured on lavapipe and llvmpipe: max error 4.8e-7. The integer path for
+the deterministic mode (`neural.int_gemm`, `neural.quantize`, BitExact) uses the same bodies: int32 accumulation and
+fixed-point requantize, GPU output compared bit for bit (lavapipe, llvmpipe: identical, also with split dispatch). Planning and ONNX parsing are control / I/O code
+outside the rule. Details: `docs/neural.md`.
 
 ## Cave density and mesh
 
@@ -400,6 +453,19 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
   indirect term by 0.7 fails the check.
 - Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
 
+## SpectraFX particle evolution
+
+`engine/fx/SpectraFxGpuEvolution.h` (catalog id `fx.particle_evolution`, Tolerance) runs one kernel body
+(`AIVERSE_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
+reference is `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`), the same function the CPU twin mode
+runs. Metal writes the RGBA32F position texture directly, Vulkan through its rgba32f storage image, GLES into a storage
+buffer that is copied into the same texture (`copyStorageBufferToTexture2D`; portable GLES compute has no RGBA32F image
+writes). Presentation-only float work, so no fixed point: the twin fixture in `compute_gpu_vulkan`, `compute_gpu_gles`
+and `compute_gpu_metal` integrates 3000 particles (not a multiple of 64; dormant, nearly expired and bouncing ones) for
+90 steps and allows 2e-3 + 2e-4·|x| per component (GPU compilers may fuse multiply-adds), at most 0.5% boundary
+outliers and 0.5% differing ground-hit flags. Measured on lavapipe and llvmpipe: max error 0, no outliers. Vulkan and
+GLES stay opt-in in `chooseSpectraFxBackend` (explicit GPU preference); Auto keeps the CPU twin there.
+
 ## Cloth
 
 `engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/cloth/ClothComputeShaders.h`) on Metal, Vulkan
@@ -408,3 +474,54 @@ and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied fr
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
 per particle; measured worst 1.4 mm on lavapipe / llvmpipe; cloth is presentation-only float simulation) and check
 GPU sleep. Details: docs/cloth.md.
+
+## Video color conversion
+
+`engine/video/GpuVideoColor.h` (`GpuVideoColor`), twins of `engine/video/VideoColor.h` for REEL video
+(docs/video.md): `video.yuv_to_rgb` (NV12 or I420 to RGBA8, BT.601 / BT.709, limited or full range) and
+`video.rgb_to_nv12` (RGBA8 to NV12 for encoders, 2x2 chroma average). Both sides use the same integer arithmetic
+(coefficients in 1/16384, round half up, clamp), so the check is BitExact. One thread per output pixel or per output
+word of four samples; frames larger than one dispatch are sliced. Measured on lavapipe: bit-identical for four color
+spaces, odd sizes with padded strides and a 2688x1600 frame (tests/render/compute_gpu_video_fixture.h). The container,
+the media clock and the built-in Motion-JPEG/PCM codec are exempt (`video.container`, `video.media_clock`,
+`video.builtin_codec`): control and I/O, and the platform hardware codecs do the production compression.
+
+## Speech synthesis
+
+`engine/audio/speech/GpuSpeechRender.h` (`GpuSpeechRender`), twin of `renderSample` in `engine/audio/speech/Speech.h`
+(VOCE, catalog `audio.speech_render`, Tolerance: max abs error 2e-3 and PSNR >= 70 dB per line). One invocation per
+output sample reads the control track (per-frame phase and linear F0, harmonic amplitudes, noise kernels); the noise
+hash is integer and identical, the harmonic phase is computed in cycles and wrapped per harmonic. Measured on lavapipe
+over seven presets: max error 5.3e-6, min PSNR 129 dB. The text front end (`audio.speech_text`) and the control track
+build (`audio.speech_controls`, one sequential pass per 2.9 ms frame) are exempt: control path, well under a millisecond
+per line. Fixture: `tests/render/compute_gpu_speech_fixture.h`.
+
+## Audio generation
+
+`engine/audio/gen/GpuNoteRender.h` (`audio.note_render`, `Tolerance`) renders a generated score on the GPU from one
+kernel body: every output frame is a closed-form sum of the notes whose span covers it (analytic phase, ADSR,
+pitch drop, vibrato, partials, integer-hash noise), with notes bucketed per 256 frames (CSR), so frames are
+independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`; both share
+`NoteRenderMath.h`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
+4.48e-4, 105.3 dB (`runAudioNotes` in the compute GPU fixture). Exempt, with the reason at the CPU entry point:
+`audio.effect_describe` (word matching, a few hundred bytes of control data), `audio.effect_synth`
+(`engine/audio/Synth.h`: short sequential IIR/delay layers rendered once at load) and `audio.spatial_mix`
+(`engine/audio/AudioMixer.h`: real-time per-voice recursive filters on the audio thread, latency-bound).
+## Volumetric liquids (LIQUA)
+
+`engine/fluid/GpuLiqua.h` (`GpuLiquaSolver`) is the twin of one substep of the Position Based Fluids solver in
+`engine/fluid/Liqua.h` (catalog id `fluid.liqua_substep`). Kernels are written once over the mode-generic scalar of
+`engine/compute/GpuReal.h` (`RT`, `rAdd`, `rMul`, `rDiv`, `rSqrt`, `R3`), which is a Fixed `uvec2` in the
+deterministic mode and `float` in the float mode. Neighbour lists come from SPATIUM's `GpuNeighborGrid` on the same
+quantised points as the CPU's `gpuNeighborReference`.
+
+- Deterministic mode: positions, velocities and body impulses bit for bit after every substep (fixture: 504
+  particles, 40 substeps, dam break plus a side jet, an SDF bowl, a moving sphere and a tilted box).
+- Float mode (CPU double, GPU float): one substep within 1e-4 kernel units of position and 1e-2 kernel units/s of
+  velocity (measured 8e-7 / 1e-4 on lavapipe and llvmpipe). Switch CPU/GPU only at a safe point in this mode.
+
+In games the substeps of live volumes run through `fluid::LiquaGpuStepper` (`engine/fluid/LiquaGpuStep.h`) when the
+host's compute policy picks the GPU (call-site table above).
+
+Tests: the LIQUA case of `compute_gpu_vulkan`, `compute_gpu_gles`, `compute_gpu_metal` (twin substeps plus the live
+stepper path).

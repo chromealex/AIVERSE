@@ -30,6 +30,18 @@ void registerPackageOps(Workspace& ws) {
         "List every Studio plugin from the package catalog with installed, running and available versions and the windows installed plugins add, without changing anything.",
         Json::parse(R"({"properties":{}})"),
         [&ws](const Json&) { return manageStudioPlugins(ws.engineDir, "status"); }});
+    ws.registerOp({"studio_plugin_dev",
+        "Dev mode loop for a plugin you are writing: action install puts the aiverse-studio-plugin-1 folder at path "
+        "(absolute; plugin.json digests from tools/studio-plugins/sdk.py digest) into Studio, action reload re-copies a "
+        "plugin installed that way by id. Works only while the user has Dev mode on in Plugin Manager; agents cannot "
+        "turn it on. Studio pages pick the change up at once.",
+        Json::parse(R"({"properties":{"action":{"type":"string","enum":["install","reload"]},"path":{"type":"string"},"id":{"type":"string"}},"required":["action"]})"),
+        [&ws](const Json& p) {
+            const auto action = p.getStr("action");
+            if (action == "install") return manageStudioPlugins(ws.engineDir, "install_local", p.getStr("path"));
+            if (action == "reload") return manageStudioPlugins(ws.engineDir, "reload_local", p.getStr("id"));
+            throw std::runtime_error("action must be install or reload");
+        }});
     ws.registerOp({"studio_plugin_runtime",
         "List the UI plugins Studio runs now (read from disk): ready (the package can load) or the reason it is off, trust, "
         "accepted permissions and the JS operations each declares. Through the Studio agent link each plugin also has page "
@@ -41,8 +53,9 @@ void registerPackageOps(Workspace& ws) {
     const Json projSchema = Json::parse(R"({"properties":{"project":{"type":"string"}}})");
     ws.registerOp({"package_search",
         "Search the package catalog (AIVERSE-PACKAGES): words match id, titles, summaries, tags and provides. "
-        "Optional category (materials, textures, models, templates, audio, vfx, ui, scripts, plugins, tools) and kind "
-        "(content, template, source, script, plugin, tool). Returns [{id, kind, category, title, latest, size, cached}].",
+        "Optional category (materials, textures, models, characters, scenes, templates, audio, vfx, ui, scripts, plugins, tools) "
+        "and kind (content, template, source, script, plugin, tool). Returns [{id, kind, category, title, latest, size, cached}]; "
+        "asset packs (characters, scenes) add counts {looks, characters, scenes, ...} and author {github, name, verified}.",
         Json::parse(R"({"properties":{"query":{"type":"string"},"category":{"type":"string"},"kind":{"type":"string"}}})"),
         [&ws](const Json& p) {
             std::vector<std::string> args{"search"};
@@ -77,6 +90,16 @@ void registerPackageOps(Workspace& ws) {
             if (p.has("domain")) { args.push_back("--domain"); args.push_back(p.getStr("domain")); }
             return runPythonJsonTool(ws.engineDir, "tools/skills/catalog.py", args);
         }, false});
+    ws.registerOp({"skill_list",
+        "Every engine skill as one line \"id: what it is\" (first clause of its catalog summary), ~330 lines, optional domain "
+        "(meta, gameplay, workflow). The way to find a feature when the user's words match nothing in skill_intent / skill_search: "
+        "read the list, choose the skills that fit the request (or none), then skill_read {id}.",
+        Json::parse(R"({"properties":{"domain":{"type":"string","enum":["all","meta","gameplay","workflow"]}}})"),
+        [&ws](const Json& p) {
+            std::vector<std::string> args{"list", "--short"};
+            if (p.has("domain")) { args.push_back("--domain"); args.push_back(p.getStr("domain")); }
+            return runPythonJsonTool(ws.engineDir, "tools/skills/catalog.py", args);
+        }, false});
     ws.registerOp({"skill_read",
         "Text of one engine skill (its SKILL.md) by catalog id, e.g. aiverse-prisma: {id, path, text}. Engine skills are "
         "not project files, so game_file_read cannot open them.",
@@ -101,7 +124,7 @@ void registerPackageOps(Workspace& ws) {
                 r.set("text", Json::string(std::string(std::istreambuf_iterator<char>(f), {})));
                 return r;
             }
-            throw std::runtime_error("unknown skill: " + id + " (use skill_search)");
+            throw std::runtime_error("unknown skill: " + id + " (use skill_list or skill_search)");
         }, false});
     ws.registerOp({"package_info",
         "Full catalog entry of a package: manifest (title, summary, description and their -<lang> translations, licence, "
@@ -120,9 +143,12 @@ void registerPackageOps(Workspace& ws) {
         }, false});
     ws.registerOp({"package_remove",
         "Remove an installed package from the open project: deletes its files and merged ids, drops it from game.json "
-        "and aiverse.lock. Dependencies stay installed.",
+        "and aiverse.lock. Dependencies stay installed. An asset pack whose files the project still names (a copied scene, "
+        "rules types) is refused with the referencing file:line list unless force is true.",
         idSchema, [&ws](const Json& p) {
-            Json r = runPackageTool(ws.engineDir, {"remove", requireId(p), "--project", projectDir(ws, p)});
+            std::vector<std::string> args{"remove", requireId(p), "--project", projectDir(ws, p)};
+            if (p.getBool("force")) args.push_back("--force");
+            Json r = runPackageTool(ws.engineDir, args);
             ws.note({Change::Rules, 0, 0, -1, -1, -1, "Пакет удалён: " + p.getStr("id")});
             return r;
         }, false});
@@ -135,6 +161,47 @@ void registerPackageOps(Workspace& ws) {
         projSchema, [&ws](const Json& p) {
             Json r = runPackageTool(ws.engineDir, {"install", "--project", projectDir(ws, p)});
             ws.note({Change::Rules, 0, 0, -1, -1, -1, "Пакеты восстановлены"});
+            return r;
+        }, false});
+    // Asset packs (catalog categories characters / scenes): read-only libraries in content/packs/<id>; editing an
+    // item first makes a local copy (tools/pkg/asset_packs.py, docs/asset-packs.md).
+    ws.registerOp({"pack_assets",
+        "Items of the asset packs installed in the open project (VIVID characters and scenes from AIVERSE-PACKAGES): "
+        "{packs:[{id, version, mount, category, texts}], items:[{pack, packVersion, type, id, title, title-<lang>, path, "
+        "thumbnail?, look?, slot?, present}]}. type filters looks, characters, wardrobe, scenes, prefabs, environments, "
+        "models or materials; pack filters one pack. Paths are project-relative; pack files are read-only.",
+        Json::parse(R"({"properties":{"type":{"type":"string","enum":["looks","characters","wardrobe","scenes","prefabs","environments","models","materials"]},"pack":{"type":"string"},"project":{"type":"string"}}})"),
+        [&ws](const Json& p) {
+            std::vector<std::string> args{"assets", "--project", projectDir(ws, p)};
+            if (p.has("type")) { args.push_back("--type"); args.push_back(p.getStr("type")); }
+            if (p.has("pack")) { args.push_back("--pack"); args.push_back(p.getStr("pack")); }
+            return runPackageTool(ws.engineDir, args);
+        }, false});
+    ws.registerOp({"pack_copy",
+        "Make an editable local copy of an asset pack item with a free name (name optional, 1-64 of A-Z a-z 0-9 _ -): "
+        "looks -> human-looks/<name>.json (+ .png), characters -> content/Characters/<name>/, wardrobe -> "
+        "content/Wardrobe/<name>/, scenes -> maps/<name>.json added to game.json maps plus the pack prefabs its entities "
+        "use (into rules types), prefabs -> rules types, environments -> merged into map (project-relative map file). "
+        "Models and textures stay in the pack; the pack itself never changes.",
+        Json::parse(R"({"properties":{"pack":{"type":"string"},"type":{"type":"string","enum":["looks","characters","wardrobe","scenes","prefabs","environments"]},"item":{"type":"string"},"name":{"type":"string"},"map":{"type":"string"},"project":{"type":"string"}},"required":["pack","type","item"]})"),
+        [&ws](const Json& p) {
+            const std::string ref = p.getStr("pack") + "/" + p.getStr("type") + "/" + p.getStr("item");
+            std::vector<std::string> args{"copy", ref, "--project", projectDir(ws, p)};
+            if (p.has("name")) { args.push_back("--name"); args.push_back(p.getStr("name")); }
+            if (p.has("map")) { args.push_back("--map"); args.push_back(p.getStr("map")); }
+            Json r = runPackageTool(ws.engineDir, args);
+            ws.note({Change::Rules, 0, 0, -1, -1, -1, "Копия из набора: " + ref});
+            return r;
+        }, false});
+    ws.registerOp({"scene_add_from_pack",
+        "Add a ready scene of an installed scenes pack to the open project as a new map (same as pack_copy with "
+        "type scenes): maps/<name>.json, a game.json maps entry and the pack prefabs it uses. Returns {name, path, title, prefabs}.",
+        Json::parse(R"({"properties":{"pack":{"type":"string"},"scene":{"type":"string"},"name":{"type":"string"},"project":{"type":"string"}},"required":["pack","scene"]})"),
+        [&ws](const Json& p) {
+            std::vector<std::string> args{"copy", p.getStr("pack") + "/scenes/" + p.getStr("scene"), "--project", projectDir(ws, p)};
+            if (p.has("name")) { args.push_back("--name"); args.push_back(p.getStr("name")); }
+            Json r = runPackageTool(ws.engineDir, args);
+            ws.note({Change::Rules, 0, 0, -1, -1, -1, "Сцена из набора: " + p.getStr("scene")});
             return r;
         }, false});
     ws.registerOp({"package_skill",

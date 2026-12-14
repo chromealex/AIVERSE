@@ -1,4 +1,6 @@
 #include "engine/view/MaterialLibraryFiles.h"
+#include "engine/view/game/GameLiquids.h"
+#include "engine/fluid/LiquaEcs.h"
 #include "GameViewParts.h"
 #include "GameSelectionPresentation.h"
 #include "engine/view/View.h"
@@ -174,7 +176,7 @@ uint64_t mapLeaseFingerprint(const MapGrid& g) noexcept {
     h.array(g.territory);h.array(g.wall);h.array(g.room);
     h.array(g.foundation);h.array(g.fieldRes);h.array(g.creep);
     h.scalar(g.fieldAmt.size());
-    for(const auto& field:g.fieldAmt)h.scalar(field.raw);
+    for(const auto& field:g.fieldAmt)h.scalar(q16(field));
     return h.value;
 }
 uint64_t sceneLeaseFingerprint(const GameScene& s) noexcept {
@@ -210,9 +212,9 @@ uint64_t sceneLeaseFingerprint(const GameScene& s) noexcept {
             h.scalar(lane.a.packed());h.scalar(lane.b.packed());
             h.scalar(lane.offset);h.scalar(lane.points.size());
             for(const auto& point:lane.points) {
-                h.scalar(point.x.raw);
-                h.scalar(point.y.raw);
-                h.scalar(point.z.raw);
+                h.scalar(q16(point.x));
+                h.scalar(q16(point.y));
+                h.scalar(q16(point.z));
             }
         }
     }
@@ -319,7 +321,8 @@ struct GameView::PreparedSurfaceLease final {
     }
 };
 
-GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()) {}
+GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),
+    liquids_(std::make_unique<GameLiquidsView>()) {}
 GameView::~GameView() { pendingSurfaceLease_.reset(); }
 void GameView::discardPendingSurfaceLease() noexcept {
     pendingSurfaceLease_.reset();
@@ -723,7 +726,7 @@ void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
         }
         if(signature.empty())return;
         const auto eye=r.camera().eye();
-        const auto fixed=[](float v){return Fixed::fromRaw(int64_t(std::llround(double(std::clamp(v,-1e6f,1e6f))*Fixed::kOne)));};
+        const auto fixed=[](float v){return fromQ16(int64_t(std::llround(double(std::clamp(v,-1e6f,1e6f))*kQ16One)));};
         const Vec3 observer{fixed(eye.x),fixed(eye.y),fixed(eye.z)};
         nereidLegacy_->update(*dev_,&observer);
         nereidLegacy_->draw(r,{},1);
@@ -753,6 +756,7 @@ void GameView::shutdown(gfx::Device& dev) {
     framePublication_.invalidate();
     nereidLegacy_->shutdown(dev);
     nereidLegacySignature_.clear();
+    liquids_->shutdown();
     if(pendingSpriteRecovery_) {
         // The barrier above proves safe retirement of the failed staged view.
         pendingSpriteRecovery_->shutdown(dev);
@@ -1786,6 +1790,10 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     layers.append("surface paint",LayerPhase::Effects,[&] {
         paintLayers_->draw(r,*dev_,s.paintLayers,grid,*this,vision,time,s.viewer);
     });
+    // LIQUA particle liquids (GameLiquids.h): offscreen surface passes now, composite in the main pass.
+    layers.append("liquids",LayerPhase::Effects,[&] {
+        if(s.liquids&&!s.liquids->particles.empty())liquids_->draw(r,*dev_,*s.liquids);
+    });
     layers.append("surface links",LayerPhase::Overlay,[&] {
         if(tiles || !groundFx_->drawsLinks())
             for(const auto& [a,b]:s.roads)
@@ -2004,7 +2012,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             return !(setting && std::strcmp(setting, "0") == 0);
         }();
         const bool groundEligible = cacheGround && !o.moving && !o.parented &&
-            (L.structure || rules_->types[o.modelType()].speed <= Fixed{});
+            (L.structure || rules_->types[o.modelType()].speed <= Real{});
         auto& cachedGround = st.ground;
         const uint64_t roadsGeneration = roads_ ? roads_->surfaceGeneration() : 0;
         const bool reuseGround = groundEligible && cachedGround.valid &&
@@ -2466,6 +2474,11 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
                 out.fields.push_back({int(i), f.w, f.h, gf->defs()[i].resolution, f.layers, f.v.data(), f.version});
             }
         }
+    // LIQUA volumes (view-only copy of the particles; GameLiquids.h)
+    if (w.countExisting<fluid::LiquaVolume>() != 0) {
+        if (!out.liquids) out.liquids = std::make_shared<LiquidSceneFrame>();
+        liquidsFromWorld(w, alpha, sim.tickRate(), *out.liquids);
+    } else out.liquids.reset();
     if (const Surface* surf = gs.surface.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
     out.planetForestMotion.clear();
     const Driving* drivingCars = m->driving() && m->driving()->active() ? m->driving() : nullptr;
@@ -2516,10 +2529,10 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
                 if (cell < gs.grid.territory.size()) so.teamOwner = gs.grid.territory[cell];
             }
         }
-        so.hp = ut.maxHp.raw > 0 ? float((u.hp / ut.maxHp).toDouble()) : 1.0f;
+        so.hp = ut.maxHp > Real{} ? float((u.hp / ut.maxHp).toDouble()) : 1.0f;
         if (!gs.routes.walks.empty()) so.fade = float(m->routeAlpha(sim, e).toDouble());   // route end fade
         if (auto* c = w.tryGet<Construction>(e)) so.build = float(c->progress.toDouble());
-        so.unpowered = (u.flags & kUnitDisabled) || (o.player < gs.players.size() && gs.players[o.player].productionMult < Fixed::fromInt(1));
+        so.unpowered = (u.flags & kUnitDisabled) || (o.player < gs.players.size() && gs.players[o.player].productionMult < Real::fromInt(1));
         if (auto* ap = w.tryGet<AuthoredPose>(e)) {
             so.posed = true; so.poseHasY = ap->hasY;
             so.poseY = float(ap->y.toDouble());
@@ -2615,7 +2628,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             }
         }
         const Vec3 delta=t.pos-t.prevPos;
-        so.facing=toF(delta.lengthSq().raw>0?delta:pr.aim-t.pos);
+        so.facing=toF(delta.lengthSq() > Real{}?delta:pr.aim-t.pos);
         so.pos = lerp(toF(t.prevPos), toF(t.pos), alpha);
         if (viewer != 0) {
             int x = int(t.pos.x.floorInt()), y = int(t.pos.z.floorInt());

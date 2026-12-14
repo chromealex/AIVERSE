@@ -1,11 +1,15 @@
 #include "engine/net/online/OnlineLua.h"
+#include "engine/ui/UiLanguage.h"
+#include "engine/ui/UiScreenReader.h"
+#include "engine/platform/SystemSpeech.h"
+#include "engine/video/VideoSystem.h"   // Indirect<VideoSystem> member
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
 #include "engine/platform/Haptics.h"
 #include "engine/render/PrismaVolumeData.h"
 #include "engine/render/PrismaDlss.h"
 #include "engine/game/InitialVars.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/livepatch/NativeParity.h"
 #include "engine/pack/Sha256.h"
 #endif
@@ -103,7 +107,7 @@ std::string GameClient::lensHybridAoStatus(uint64_t cameraEntity)const{
 bool GameClient::bindLensColorTarget(int slot,uint64_t key) const {
     return lensCamerasActive_&&dev_&&lensCameras_->bindColorTarget(*dev_,slot,key);
 }
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return std::exchange(markupOpaqueCapture_,{}); }
 markup::PerfFrame GameClient::markupPerfSnapshot() const {
     markup::PerfFrame p;std::vector<markup::PerfEntry> cpu;
@@ -157,6 +161,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             gpuDeviceLease_=ownedGpuLifetime_->lease();
         }
         dev_ = &dev;
+        telemetry_.prepare();   // consent storage before UI Lua can ask for it
         { // settings (language, online name) are saved here; platforms do not create it
             std::error_code ec;
             std::filesystem::create_directories(platform::userDataDir(), ec);
@@ -316,17 +321,21 @@ void GameClient::initAudio() {
     if (platform::readContentFile(manifest_.getStr("audio", "audio.json"), text)) { // a game without audio.json is silent
         try {
             Json bank = Json::parse(text);
+            if (!bank.has("speech")) bank.set("speech", Json::object());   // VOCE default voice for the screen reader
             world::addPhysisNatureSounds(bank);   // synth fallbacks unless audio.json has its own
             world::addPhysisTornadoSounds(bank);
             std::string err;
             if (!audio_.loadBank(bank, platform::readContentFile, &err) || !sound_.init(audio_, rules_, bank, &err)) error_ = err;
+            else if (!scriptSoundImpl_.speech().load(bank, &err)) error_ = err;   // "speech" voices (VOCE)
             for (auto& w : sound_.warnings()) std::fprintf(stderr, "audio: %s\n", w.c_str());
+            for (auto& w : scriptSoundImpl_.speech().warnings()) std::fprintf(stderr, "audio: %s\n", w.c_str());
         } catch (const std::exception& e) {
             error_ = std::string("audio.json: ") + e.what();
         }
     }
     menuMusic();
     loadHaptics();
+    voice_.configure(manifest_);   // game.json "voice" (ClientVoice.h)
 }
 
 void GameClient::loadHaptics() {
@@ -386,6 +395,58 @@ void GameClient::hapticSimEvent(const SimEvent& ev) {
     }
 }
 
+// Screen reader (VOCE S5): lines go to the "narrator" voice (default voice when audio.json defines none) as one
+// speaker, so a new focus cuts the previous line. Setting: <userData>/accessibility.cfg, game.json
+// "accessibility": {"screenReader": true} as the default, AIVERSE_SCREEN_READER=1 to force it on.
+static constexpr uint64_t kScreenReaderSpeaker = 0x5C2EE9EADE2ull;
+void GameClient::setupScreenReader() {
+    ui::ScreenReader& sr = ui_.screenReader();
+    sr.setNarrator([this](const std::string& text, bool interrupt) {
+        const auto& set = ui_.screenReader().settings();
+        if (set.systemVoice && platform::systemSpeak(text, loc_.language(), interrupt)) return;   // the player's OS voice
+        audio::SpeakOrder o;
+        o.speaker = kScreenReaderSpeaker;
+        o.voice = scriptSoundImpl_.speech().voice("narrator") ? "narrator" : "";
+        o.text = text;
+        o.interrupt = interrupt;
+        o.priority = 10;
+        scriptSoundImpl_.speech().speak(std::move(o));
+    });
+    ui::ScreenReaderSettings rs;
+    rs.lang = loc_.language();
+    rs.enabled = manifest_["accessibility"].getBool("screenReader", false);
+    rs.hover = manifest_["accessibility"].getBool("screenReaderHover", true);
+    rs.systemVoice = manifest_["accessibility"].getStr("screenReaderVoice", "system") != "engine";
+    std::ifstream f(platform::userDataDir() + "/accessibility.cfg");
+    bool saved = false;
+    for (std::string k; f >> k;) {
+        int v = 0;
+        if (!(f >> v)) break;
+        if (k == "screenReader") { rs.enabled = v != 0; saved = true; }
+        else if (k == "screenReaderHover") rs.hover = v != 0;
+        else if (k == "screenReaderSystemVoice") rs.systemVoice = v != 0;
+    }
+    if (!saved && platform::systemScreenReaderActive()) rs.enabled = true;   // VoiceOver / Narrator runs: start reading
+    if (const char* env = std::getenv("AIVERSE_SCREEN_READER")) rs.enabled = std::string(env) != "0";
+    sr.setSettings(rs);
+    screenReader_ = boundScreenReader_ = rs.enabled ? 1 : 0;
+}
+void GameClient::setScreenReader(bool on, bool save) {
+    ui::ScreenReader& sr = ui_.screenReader();
+    auto rs = sr.settings();
+    screenReader_ = boundScreenReader_ = on ? 1 : 0;
+    if (model_) model_.DirtyVariable("screenReader");
+    if (rs.enabled == on) return;
+    if (!on) sr.announce(loc_.language().rfind("ru", 0) == 0 ? "Экранный диктор выключен" : "Screen reader off", true);
+    rs.enabled = on;
+    sr.setSettings(rs);
+    if (save) {
+        std::ofstream f(platform::userDataDir() + "/accessibility.cfg");
+        if (f) f << "screenReader " << (on ? 1 : 0) << "\nscreenReaderHover " << (rs.hover ? 1 : 0)
+                 << "\nscreenReaderSystemVoice " << (rs.systemVoice ? 1 : 0) << "\n";
+    }
+}
+
 void GameClient::saveAudioSettings() {
     std::ofstream f(platform::userDataDir() + "/audio.cfg");
     if (f) f << audio_.saveSettings();
@@ -423,6 +484,7 @@ void GameClient::updateAudio(double dt) {
         saveAudioSettings();
     }
     audio_.update(dt);
+    scriptSoundImpl_.speech().update();   // finished speech lines out, next queued speaker lines in
 }
 
 void GameClient::toMenu() {
@@ -447,6 +509,16 @@ void GameClient::toMenu() {
 }
 
 
+// "@font" of the game's other languages: the language picker shows each language's own name.
+std::vector<std::string> GameClient::pickerFonts() const {
+    auto reader = [](const std::string& path, std::string& out) { return platform::readContentFile(path, out); };
+    std::vector<std::string> out;
+    for (auto& l : langs_.available)
+        if (l != loc_.language())
+            for (auto& f : i18n::languageFonts(reader, l)) out.push_back(f);
+    return out;
+}
+
 // Display copy of the rules and every data text in the chosen language. Safe at any time: a running
 // simulation has its own Rules and never sees translated names.
 void GameClient::applyLanguage(const std::string& tag, bool save) {
@@ -462,6 +534,7 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
     langNames_.clear();
     for (auto& l : langs_.available) langNames_.push_back(i18n::languageSelfName(reader, l));
     gameName_ = loc_.trOr("game.name", manifest_.getStr("name", "AIVERSE"));
+    if (ui_.context()) { auto rs = ui_.screenReader().settings(); rs.lang = loc_.language(); ui_.screenReader().setSettings(rs); }
     if (!platform::hostedView()) platform::setTitle(gameName_);   // hosted: the editor keeps its title
     rules_ = loadRules(rulesJson_);
     localizeRules(rules_, loc_);
@@ -472,13 +545,13 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
         maps_.push_back({file, loc_.trOr("map." + mapStem(file) + ".title", m.getStr("title", file))});
     }
     if (!netMaps_.empty()) describeNetMaps(); // localized titles
-    ui_.setKeyboardLanguage(loc_.language());
+    if (ui_.context()) ui::applyUiLanguage(ui_, loc_, pickerFonts());   // fonts, direction, keyboard (initUi does it at start)
     luaEmit("language", Json::string(loc_.language()));
 }
 
 Json GameClient::startRuntimeTextureMaterial(size_t type,size_t choice,size_t material,
         const Json& graph,const Json& overrides,const render::texture_graph::ResidentMaterialOptions& options){
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if(livePatchAppearanceActive_)throw std::runtime_error("LivePatch owns the appearance slot");
 #endif
     if(!dev_||!gpuDeviceLease_.validFor(*dev_)||!inMatch()||runtimeTextureTask_)
@@ -603,6 +676,7 @@ void GameClient::tickRuntimeTextureMaterial(gfx::Device& dev){
 }
 
 void GameClient::shutdown() {
+    telemetry_.flush();
     if(view_->modelMutationBlocked())
         throw std::logic_error("GameClient shutdown: live Model read or graph transaction");
     if (campaignCamera_) {
@@ -629,6 +703,7 @@ void GameClient::shutdown() {
     loadingSplash_.shutdown();
     net_.reset(); // detaches from the simulation before it goes away
     stopLan();
+    videoShutdown();
     fx_->shutdown();
     sound_.detach();
     audio_.shutdown();
@@ -974,13 +1049,14 @@ bool GameClient::hostCanControl() const {
         (screen_ == Screen::Playing || screen_ == Screen::Paused);
 }
 bool GameClient::hostCanDebug() const {
-    return hostCanControl()&&!playback_&&!sim_->hasCommandSink();
+    return (hostCanControl()&&!playback_&&!sim_->hasCommandSink())||netLiveEditHold();
 }
 bool GameClient::hostPaused() const {
-    return hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || directControlPaused());
+    return (hostCanControl() && (hostPaused_ || screen_ == Screen::Paused || directControlPaused())) ||
+        (markupNetMatch() && net_->pauseReached());   // a network match held at MARKUP's stop tick (Stage 47)
 }
 bool GameClient::hostCanStep() const {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked())return false;
 #endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !directControlPaused();
@@ -1003,14 +1079,14 @@ double GameClient::simulationSpeed() const {
     return hostCanControl()&&hostSpeed_>0?hostSpeed_:defaultSimSpeed;
 }
 bool GameClient::setHostSpeed(double speed) {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if(studioObjectAuthority_.locked())return false;
 #endif
     if(!hostCanControl()||!(speed>=0.25&&speed<=100))return false;
     hostSpeed_=speed;return true;
 }
 bool GameClient::setHostPaused(bool paused) {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked()))return false;
 #endif
     if (!hostCanControl()) return false;
@@ -1106,7 +1182,7 @@ std::string GameClient::cursorState() {
     }
     return "normal";
 }
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 bool GameClient::canRenderPausedPresentation() const {
     // Use only an already published local scene, never a replay/network
     // session, map-load or hosted target transition.
@@ -1177,8 +1253,12 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
             std::printf("[compute] runtime CPU/GPU selection: compute device %s\n", device ? device->info().name.c_str() : "none (CPU only)");
         core->setCompute(computeRuntime_->context(), device);
     }
-    computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs());
+    computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs(), telemetry_.thermalThrottled());
 }
+
+#if defined(AIVERSE_AR_PROBE)
+void clientArProbeFrame(double dt);   // ClientArProbe.cpp
+#endif
 
 void GameClient::frame(gfx::Device& dev, double dt) {
     // CPU frame time for the compute policy, closed however this frame returns
@@ -1189,18 +1269,22 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
     } computeFrameGuard{*this, dev};
     if (online_) online_->update(dt);   // online backend: replies to UI Lua, matchmaking poll (docs/online-backend.md)
+    try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
+#if defined(AIVERSE_AR_PROBE)
+    try { clientArProbeFrame(dt); } catch (...) {}      // AR device check (CMake AIVERSE_AR_PROBE, ClientArProbe.cpp)
+#endif
     // Retry an exceptional previous-view CPU detachment before live reload
     // or a new primary submission. Empty ticket list is a no-op.
     const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);
     if(!residentReplayReady)
         std::fprintf(stderr,"[lens vsm] previous resident packet detachment pending; original replay only\n");
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     const bool presentationOnly=pausedPresentation_;
     if(studioObjectAuthority_.locked()&&!presentationOnly)return;
 #else
     constexpr bool presentationOnly=false;
 #endif
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
     const auto markupOpaqueEpoch=markupContextRequested?markupContextEpoch:markupOpaqueOnlyEpoch_;
@@ -1248,7 +1332,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_->pollPendingModelPipelineJobs();
     framePostLoadWarm(dev); // budgeted: one program link per frame
     if(inMatch()&&view_->automaticGraphImageCollectionEnabled()&&!runtimeTextureTask_
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
        &&!livePatchAppearanceActive_
 #endif
        ){
@@ -1295,6 +1379,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     bool netAdvanced = false;
     updateNet(dt, netAdvanced);   // online: the network session drives the sim, even behind the pause menu
+    voice_.sync(net_.get(), &audio_);   // voice chat follows the online connection (lobby rooms and matches)
+    voice_.update(dt);
     if (netAdvanced && sim_) {
         alpha = float(sim_->alpha());
         processEvents();
@@ -1405,7 +1491,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     }
     g_stages.lap(0);   // sim (and everything before it)
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if (presentationOnly && sim_ && livePatchObjectSceneDirty_) {
         // Stage 31: re-extract the scene read model once after an object edit; derived view inputs are kept.
         auto layers = scene_->paintLayers; auto entityFx = scene_->entityFx; auto markers = scene_->moveMarkers;
@@ -1495,13 +1581,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         if (!presentationOnly && worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
             horizonFrameTiming_->begin(dev,worldScene_.get());
-            const Vec3 focus{Fixed::fromInt(int64_t(cam_.target.x)), Fixed{}, Fixed::fromInt(int64_t(cam_.target.z))};
+            const Vec3 focus{Real::fromInt(int64_t(cam_.target.x)), Real{}, Real::fromInt(int64_t(cam_.target.z))};
             const auto worldStarted=std::chrono::steady_clock::now();
             worldScene_->update(dev, {&focus, 1}, worldRadius_);
             worldMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-worldStarted).count();
         }
         prisma_->setViewId(3ULL);
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         prisma_->enableLiveTuning(3ULL);
 #endif
         prisma_->applyCameraVolumes(*prismaVolumes_, cam_.eye());
@@ -1686,7 +1772,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                r3d_->shadowQuality()==render::ShadowQuality::High&&
                dev.supportsPersistentDepthAtlas()&&
                (dev.info().backend==gfx::Backend::Metal||dev.info().backend==gfx::Backend::Vulkan)
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
                &&!markupContextRequested
 #endif
                ){
@@ -1788,7 +1874,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_->setCameraPreparedCapture(lensModelSnapshot_.get());
         }
         g_stages.lap(7);
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         const bool markupOpaqueRequested=markupOpaqueEpoch&&hostPaused()&&sim_;
         if(markupOpaqueRequested)r3d_->requestMarkupOpaqueCapture(markupOpaqueEpoch,1,fbW(),fbH());
         if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_) {
@@ -1796,8 +1882,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 r3d_->requestMarkupReactiveCapture({markupContextEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
         }
 #endif
+        // REEL: decode/upload this frame's pictures and bind entity screens before the view records its draws.
+        if(!presentationOnly)videoUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &gs.vision[human_], gs.grid);
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(markupContextRequested)
             captureMarkupContext(renderCam,dev.frameSerial(),float(renderW),float(renderH));
 #endif
@@ -1841,7 +1929,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_->lighting.fogDensity = 0;
         }
         fx_->contributeVolumes(*prisma_);
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         const auto markupPostView=prisma_->viewId();
         std::uint64_t markupPriorPostSequence=0;
         if(markupContextRequested)
@@ -1851,7 +1939,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
            (worldScene_?worldScene_->lumaAuthoredGeometryRevision():0)!=sunVsmRigidWorldRevision_))
             r3d_->rejectSunVsmCasterSource();
         r3d_->render(pass, mainPost);
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         // Retain the primary result before secondary views can alter renderer state.
         if(markupOpaqueRequested)markupOpaqueCapture_=r3d_->takeMarkupOpaqueCapture();
 #endif
@@ -1891,7 +1979,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             });
         r3d_->lighting.fogDensity = fogBase;
         r3d_->resolvePrisma();   // post effects (if any) under the HUD
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         // Consume before any secondary camera can reset its own renderer state.
         if(markupContextRequested)markupReactiveCoverage_=r3d_->takeMarkupReactiveCapture();
         if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0) {
@@ -1938,7 +2026,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
     static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
     if (!hideUi || !sim_) {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(markupOpaqueEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0)
             markupUiCoverage_=ui_.renderMarkupCoverage({markupOpaqueEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
         else

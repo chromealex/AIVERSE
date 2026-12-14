@@ -89,6 +89,14 @@ For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `aiv
 - `engine/platform/EnhancedInputConfig.h`: validated `Json` project mapping asset `readAsset/installAsset/writeAsset` and per-user `readProfile/applyProfile/writeProfile`. Includes engine `Json` (not standalone lib-only code).
 - FPS reference: `apps/actor/client.cpp` maps Action state/events to existing `fps::Input` network commands, without changing authoritative protocol.
 - For settings read `docs/gameplay-settings.md`; do not invent keys in `libraries/spec/gameplay.json`.
+- For a Studio list activation, give the widget its own viewport and send one modifier sample with
+  `widgetSelection: true` through `studio.panelInput`. Apply the returned `selection` intent in order
+  (replace, toggle, range, extend). Ignore unfocused and obsolete replies. The native host cancels that owner
+  after each activation. See `docs/enhanced-input.md` and the Assets folder list.
+- Desktop Studio tabs use `PanelInput.captureWidget` on the workspace/dock-tabs owner. Preserve
+  pointer cancellation and forward the host's resolved select, drag and cancel gestures. The
+  browser-only preview uses the platform drag-and-drop widget lifecycle.
+- Game UI (RmlUi) scroll boxes: `UiLayer` already pans any `overflow: auto | scroll` box with a finger and flings it on release (`engine/ui/UiTouchScroll.h`, InputFlow context `UI.TouchScroll`). Make a list scroll by giving it a size and `overflow-y: auto`; do not add Lua or C++ drag handlers for it. See `docs/enhanced-input.md` § Touch scrolling in game UI.
 - 2D Studio Web panels and package panels (plans, schematics, site maps): `createPanelInput` from `studio-ui` forwards DOM samples to `studio.panelInput`; `apps/studio-native/StudioPanelInput.h` resolves select/drag/pan/zoom/hover/rotate/delete/cancel. See `docs/enhanced-input.md` § 2D Studio Web panels. Do not attach raw pointer handlers that decide actions.
 
 ## Implementation workflow
@@ -152,3 +160,16 @@ call `unavailable()` / `canceled()` on microphone failure or abort. Read slots w
 Action triggers. Never build a separate voice dispatcher, never record audio in InputFlow, and confirm risky actions
 before sending Commands. JSON: `{"device":"voice","code":8}`. Test: `library_inputflow_voice`.
 
+**Stage 69 XR:** headset controllers and tracked hands are `Device::XrButton` / `Device::XrAxis` controls (code =
+`XrButton`/`XrAxis`, deviceIndex = hand 0 left / 1 right) from `engine/platform/input/XrInput.h`. Hosts fill an
+`XrFrame` and call `XrInput::submit()` before `update()`; call `focusLost()` when XR focus goes. Bind with
+`xrButton(XrButton::Grab, XrHand::Right)`; pinch/grab/point work for hands and controllers alike. Poses come from
+`XrInput::tracking()` / `pointer()`, never as actions or ECS state. Start from `inputflow_presets::xrReference()`;
+test without a headset through `platform::XrSimulator`. JSON: `{"device":"xrButton","code":"grab","deviceIndex":1}`.
+Test: `library_inputflow_xr`.
+
+
+For Studio splitters and object reference transfers, use the existing per-owner
+`PanelInput.captureWidget` transport. Only opt into `latestPosition` for gestures where the final
+position suffices. Preserve the final held sample and release. Cancel temporary visuals on capture
+loss, focus loss and unmount. Do not send raw motion to the scene when a divider owns capture.

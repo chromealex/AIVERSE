@@ -1,4 +1,5 @@
 #include "PackWriter.h"
+#include "engine/core/WorkerPool.h"
 
 #include <algorithm>
 #include <atomic>
@@ -292,10 +293,7 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     };
     unsigned nt = opt.threads ? opt.threads : std::max(1u, std::thread::hardware_concurrency());
     nt = unsigned(std::min<size_t>(nt, std::max<size_t>(1, blobs.size())));
-    std::vector<std::thread> pool;
-    for (unsigned i = 1; i < nt; ++i) pool.emplace_back(worker);
-    worker();
-    for (auto& t : pool) t.join();
+    runOnThreads(nt, [&](size_t) { worker(); });
     if (failed) return fail(error, "compression failed");
     auto storedOf = [&](const Blob& b) -> const std::string& { return b.codec == Codec::Zstd ? b.stored : b.raw; };
 
@@ -451,6 +449,10 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
         std::string z(ZSTD_compressBound(toc.size()), '\0');
         size_t n = ZSTD_compress(z.data(), z.size(), toc.data(), toc.size(), std::clamp(opt.level, 1, ZSTD_maxCLevel()));
         if (!ZSTD_isError(n) && n < toc.size()) { z.resize(n); tocStored = std::move(z); flags |= kFlagTocZstd; }
+    }
+    if (opt.encrypt && opt.encryptToc) {
+        tocStored = sealBytes(opt.key, tocNonce(contentValue), tocStored);
+        flags |= kFlagTocEncrypted;
     }
     while (out.size() % 16) out += '\0';
     uint64_t tocOff = out.size();

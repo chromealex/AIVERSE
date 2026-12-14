@@ -62,9 +62,16 @@ tablets are always fullscreen, the web build fills the page). Editor: **Сбор
 | `macos`, `windows`, `linux` | objects with any of the keys above that override them on that platform |
 
 Runs with `AIVERSE_EXIT_AFTER_FRAMES` (screenshots, CI) and `--size WxH` stay windowed at the asked size.
-On macOS `AIVERSE_BACKGROUND=1` keeps such a run out of the way: no Dock icon, no activation or focus, the window is
-placed off every screen (it still renders and captures) and window modes are not applied; it gets no input.
-Code: `engine/platform/WindowSettings.h` (parser, checks), `AppConfig` window fields, `AppCallbacks::configure`.
+`AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux) opens the window without taking keyboard focus from the person at the
+computer: the window is visible, but the app never activates itself (macOS: no Dock icon, `orderFrontRegardless`;
+Windows: `SW_SHOWNOACTIVATE`; Linux: `_NET_WM_USER_TIME` 0) and window modes are not applied; a click on the window
+activates it as usual. Agent and test runs use it by default (ctest, `run-tests.sh`, Studio started by `aiversemcp`;
+Studio `--no-focus`; any run from an agent or CI shell, detected by `CLAUDECODE`, `CODEX_SANDBOX`, `CI`, `GITHUB_ACTIONS`
+or `AIVERSE_AGENT`, unless `AIVERSE_NO_FOCUS=0`; macOS `open` does not pass the environment, start the bundle's
+executable or use `open -g --env AIVERSE_NO_FOCUS=1`). `AIVERSE_BACKGROUND=1` is stricter: the window never activates, not even on a click, and on macOS
+it is placed off every screen without a Dock icon (it still renders and captures); it gets no input.
+Code: `engine/platform/WindowSettings.h` (parser, checks), `engine/platform/WindowPresence.h` (focus modes),
+`AppConfig` window fields, `AppCallbacks::configure`.
 
 Optional `"ui"` block: how the in-game UI (RmlUi documents) blends.
 `"ui": {"blend": "linear"}` makes translucent UI blend in linear light, as a Unity project in linear colour space does
@@ -75,6 +82,10 @@ in linear light and uploaded as sRGB textures), font atlases stay coverage (alph
 sRGB-encoded layer and one full-screen pass composites it over the scene in linear light (skipped when the UI draws
 nothing). GPUs without sRGB render targets silently keep the default. Code: `engine/ui/UiColor.h` (curves, key),
 `UiLinear.*` (layer + composite, GLSL and MSL), RHI `PixelFormat::RGBA8_sRGB`, `Device::copyColor`.
+
+Optional `"accessibility"` block: `{"screenReader": false, "screenReaderHover": true, "screenReaderVoice": "system"}`
+sets the default of the screen reader that reads the UI aloud (`"engine"` = always the VOCE voice) (VOCE, [docs/speech.md](speech.md#screen-reader)); the player's own choice (Ctrl+Alt+R,
+Lua `game.screenReader(on)`) is saved and wins.
 
 Optional `"camera"` block (2D games, see "2D games" below):
 `{"projection": "ortho", "pitch": 90, "yaw": 0, "fov": 43, "zoom": 20, "zoomMin": 8, "zoomMax": 40, "pixelsPerCell": 32, "rotate": false}`.
@@ -97,6 +108,12 @@ game's objects — `previewTicks` (ticks the edit-mode preview runs after setup,
 naming the row), `categories` (tags in priority order: an object's category), `groupings` (`[{"title", "by": [keys]}]`,
 keys `owner`, `type`, `kind`, `category`, `origin`, `region`, `parent`, `tag`, `component`, `data:<key>`). Only the
 editor reads it. Details: docs/editor-world-tree.md § Game hooks.
+
+Optional `"voice": true` or `"voice": {"enabled": true, "microphoneReason": "..."}`: the game uses multiplayer voice chat
+(docs/voice-chat.md). aiversebuild then adds the microphone permission: `NSMicrophoneUsageDescription` (the reason text,
+default "Talk to other players with voice chat.") on iOS and macOS, `RECORD_AUDIO` + `MODIFY_AUDIO_SETTINGS` on Android
+(asked at run time through `engine/platform/Microphone.h`). The web build needs no key: the browser asks on the first
+capture (HTTPS only). Without the key no permission is requested and the microphone never opens.
 
 ## rules.json — top level
 
@@ -540,6 +557,12 @@ a bus off without changing its volume; saved in the user folder's audio.cfg).
 the client never plays the `menu` / `match` / `battle` / `victory` / `defeat` playlists by itself, and starting or
 leaving a match stops only voices on the `sfx` bus.
 
+`"speech"`: voices for lines synthesized from text (VOCE): `{"voices": {"guard": {"preset": "male", "vary": true}},
+"sound": "speech", "cache": 64}`. With this section the bank gets a built-in `speech` sound (voice bus, 8 at once,
+music ducked by 40 %) unless it defines one. Lua `sound.say(text, {voice, seed, x, z})`; keys and presets in
+[docs/speech.md](speech.md). The game client adds an empty section when the bank has none, so the screen reader always
+has a voice; a voice named `narrator` reads the UI when present.
+
 ### spatial — 3D sound and distance
 
 Positional sounds are placed in 3D around the listener (the RTS client puts the ear on the view
@@ -556,6 +579,8 @@ grows with the square root of the zoom.
 | `reverb` | `false`, or `{"size": 0.5, "damping": 0.5, "wet": 0.35, "near": 0.05, "far": 0.6}` — `near` / `far` = reverb send at min / max distance: far sounds get roomy and lose their attack |
 | `speedOfSound` | world units per second; distant sounds arrive late (0 = off; capped at 3 s) |
 | `rear` | 0..1: sources behind the listener get duller and a bit quieter (0) |
+| `binaural` | headphone 3D: a per-ear delay (up to 0.66 ms), head shadow on the far ear and a duller sound from below, so direction is heard, not only left/right (false; the player can override it with the headphones setting, `AudioEngine::setHeadphones`) |
+| `doppler` | 0..2: moving sources change pitch from how fast their distance changes, using `speedOfSound` (343 when 0); 1 = physical, 0 = off (0) |
 
 The distance keys (`model`, `minDistance`, `maxDistance`, `rolloff`) are defaults for every sound;
 a sound can override them and add `air` / `reverb` multipliers (below).
@@ -564,7 +589,7 @@ a sound can override them and add `air` / `reverb` multipliers (below).
 
 | key | meaning |
 |---|---|
-| `file` / `files` / `synth` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
+| `file` / `files` / `synth` / `generate` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
 | `bus` | `sfx` (default), `ambient`, `voice`, `ui`, `music` |
 | `spatial` | attenuated and panned around the camera when the event has a position; default true for `sfx` / `ambient`, false otherwise (announcements are heard anywhere) |
 | `volume` | 0..4 (1) |
@@ -599,6 +624,10 @@ array of layers that are mixed:
 | `lowpass` | cutoff Hz (off) |
 | `crush` | keep only N bits, 1..15 (off) |
 | `delay` | seconds before this layer starts (0) |
+
+`generate` — a sound made from a description (see "Sound generation" below): `"generate": "heavy
+explosion, distant"` or an object `{"text", "variations", "seed", "duration", "provider"}`. Each take is
+a variation (like `files`). A looping sound or one on the `ambient` bus is generated as ambience.
 
 ### groups
 
@@ -667,9 +696,32 @@ A playlist is a file name, an array of entries, or an object:
 | `bpm`, `beatsPerBar`, `offset` | beat grid (`offset`: seconds before the first beat); used by `transition` and by synced stingers |
 | `transition` | switching away from this playlist waits for the next `beat` or `bar` (default `bar` when `bpm` is set, else `now`) |
 
+A playlist can also be generated: `"generate": "calm mysterious exploration, 90 bpm, 8 bars"` (or an
+object with `text`, `bpm`, `bars`, `beatsPerBar`, `key`, `scale`, `seed`, `provider`) gives adaptive
+`layers` (pad, bass, melody, drums with growing `intensity`) and the beat grid; `files` / `layers`
+cannot be combined with it.
+
 Stingers are sounds on the `music` bus: `"sync": "beat"` or `"bar"` starts them on the playing
 music's grid. Any sound can duck the music while it plays: `"duckMusic": 0.5` lowers it by half
 (default 0.4 for the `voice` bus, so announcements are always heard; 0 otherwise).
+
+### Sound generation
+
+Effects, ambience and music from a short text, English or Russian ("laser shot, retro",
+"тяжёлый взрыв вдали", "battle music, epic, 140 bpm"). The built-in providers `sfx.procedural` and
+`music.procedural` are repeatable (the same text and seed give the same sound), run at
+load time in any build and need no network. Effects know ~30 kinds of sound (explosion, laser, coin,
+jump, footstep, sword, door, rain, wind, engine, ...) and modifiers (heavy, short, distant, retro,
+metallic, soft, ...); music knows moods (calm, happy, sad, tense, epic, battle, mysterious, victory,
+menu, explore), styles (soft, retro, electronic, orchestral, ambient, lofi), tempo, bars, key, minor /
+major and waltz. The seed defaults to a hash of the sound name.
+
+External generators (ML models, cloud services) plug in through `<game>/audio/providers.json` and run
+only in the editor: `audio_generate_sound` / `audio_generate_music` with `"mode": "bake"` save their
+output as files in the game folder and write a normal `file` / `files` / `layers` entry; a game build
+refuses a non-runtime provider in `generate`. Music notes are rendered by a closed-form renderer
+with a GPU twin (`audio.note_render` in the compute twin catalog). On pause, MARKUP can replace a
+generated sound or playlist live (LivePatch targets `sound-gen:<name>` and `music-gen:<name>`).
 
 ### Compression at build time
 
@@ -3047,7 +3099,7 @@ sample `templates/boss_arena`). Map players with `"monsters": true` and hostile 
   (source / aim), `offset`, `windup`, `active`, `recovery`, `interval`, `cooldown`, `damage`, `damageMin`, `falloff`,
   `damageType`, `statuses` (rules status ids or `{"status", "duration"}`), `statusDuration`, `oncePerTarget`,
   `trackAim`, `sweep`, `cancelOnDeath`, `friendlyFire`, `minRange`, `maxRange`, `ability` (a unit ability starts it).
-- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `phases[]` (`hpBelow`, `after`,
+- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `weaponDamage`, `phases[]` (`hpBelow`, `after`,
   `damage`, `speed`, `cooldown`, `globalCooldown`, `transition`, `mode` byRange / sequence / weighted, `pattern[]`
   (`attack`, `alternate`, `minRange`, `maxRange`, `weight`), `adds[]` (`unit`, `count`, `every`, `maxAlive`,
   `minRadius`, `maxRadius`)), `enrage` (`after`, `hpBelow`, `damage`, `speed`, `cooldown`).

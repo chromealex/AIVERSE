@@ -140,18 +140,23 @@ after branches can be safely combined. Docs:
 `docs/motionweave-facial-native-preview.md`, Stage 183 handoff. The
 extended `animation_facial_control_rig` source fixture is **NOT RUN**.
 
-## Motion Director: guided animation (4.1.0 preview, flag `AIVERSE_MOTION_DIRECTOR`)
+## Motion Director: guided animation (4.1.0, flag `AIVERSE_MOTION_DIRECTOR`, default ON)
 
 Author a motion from constraints instead of keys: a `*.motion.json` sequence holds a root path (spline + timing +
 facing), effector targets (hands, feet, pelvis, any bone; world or root space; weight; contact hold), key poses,
 prompt text, reference clips and notifies. A **motion provider** turns it into a skeleton clip and reports how well
-each constraint was met. The built-in `director.stub` uses interpolation and the engine IK; a learned text-to-motion
-model will register as another provider (`MotionProvider`, `MotionProviderRegistry`).
+each constraint was met. Providers: `director.stub` (interpolation + engine IK), `neural.locomotion` (SYNAPSE ONNX
+gait model, `providerParams.model` = project-relative `.onnx`) and external processes (your own model server or script)
+registered from `*.provider.json` manifests in the user's provider home (`AIVERSE_MOTION_PROVIDER_HOME`), protocol
+`aiverse.motion/1`, example in `examples/animation/motion-provider/`. Every non-stub clip is measured by the host
+(`audited: true`), so trust the returned `constraints`, not the provider's claims.
 
 - Headers: `engine/animation/director/MotionSequence.h` (document, sampling, validation, JSON), `MotionPath.h`,
-  `MotionProvider.h`, `StubMotionProvider.h`, `ClipBake.h`. Curve formulas: `engine/core/CurveKernels.h`.
-- Operations (registered only in builds with `-DAIVERSE_MOTION_DIRECTOR=ON`): `motion_list`, `motion_create`,
-  `motion_get`, `motion_set`, `motion_undo`, `motion_redo`, `motion_validate`, `motion_providers`, `motion_sample`,
+  `MotionProvider.h`, `StubMotionProvider.h` (`plan`, `evaluateStubFrame`, `audit`), `ExternalMotionProvider.h`,
+  `NeuralLocomotionProvider.h`, `ClipBake.h`, GPU twin `GpuMotionEval.h`. Curve formulas: `engine/core/CurveKernels.h`.
+- Operations (in every default build; absent with `-DAIVERSE_MOTION_DIRECTOR=OFF`): `motion_list`, `motion_create`,
+  `motion_get`, `motion_set`, `motion_undo`, `motion_redo`, `motion_validate`, `motion_providers` (`reload` rescans
+  external manifests; lists `external`, `externalErrors`), `motion_sample`,
   `motion_generate` (writes the clip into an authoring model via `modeling_edit`; `dryRun` previews constraints),
   `motion_retarget` (humanoid or generic, into another model).
 - Workflow: `motion_create` → `motion_set` (expectedRevision) → `motion_generate dryRun` and read `constraints`
@@ -159,3 +164,23 @@ model will register as another provider (`MotionProvider`, `MotionProviderRegist
   `motion_retarget` to other rigs.
 - Rules: presentation only, float, no genre code; reuse existing IK/retarget/clip code; area rules in
   `docs/agents/motionweave.md` (section "Motion Director").
+
+## Video mocap: animation from ordinary video (4.2.0 preview, flag `AIVERSE_VIDEO_MOCAP`)
+
+Turn a video or a keypoint file into a skeleton clip on any humanoid authoring model, with face channels when present.
+
+- Headers: `engine/animation/capture/` (`LandmarkJson.h` import, `TrackCleanup.h`, `Lifting.h`, `FootContacts.h`,
+  `PoseSolver.h`, `FaceCapture.h`, `FingerSolver.h`, `PoseEstimator.h`, `NeuralPoseEstimator.h`, `CaptureVideo.h`;
+  GPU twins `GpuCapture.h`, `GpuPoseImage.h`).
+- Operations (registered only in builds with `-DAIVERSE_VIDEO_MOCAP=ON`): `mocap_estimators`, `mocap_list`,
+  `mocap_import`, `mocap_estimate`, `mocap_get` (`contacts: true` adds planted-foot flags), `mocap_process`,
+  `mocap_solve`, `mocap_frame` (a video picture as PNG for overlays), `mocap_estimate_picture` (one PNG/JPEG picture,
+  e.g. a webcam frame; nothing written). The Studio "Video mocap" panel drives the same operations.
+- Workflow: get keypoints, either `mocap_estimate` (project video, `estimator: "neural"`, `options.model` = the
+  project's own ONNX pose model, `options.preset` e.g. `rtmpose-coco17`) or an external file through `mocap_import`
+  (MediaPipe via `tools/mocap/mediapipe_landmarks.py`, OpenPose, raw sets) → `mocap_get` to check coverage →
+  `mocap_process` (read the `clean`, `lift`, `feet` reports: slide, penetration, contact segments) →
+  `mocap_solve dryRun` (read `missingRoles`) → `mocap_solve` with `expectedModelRevision` (optionally `sequence` to
+  add it to a Motion Director sequence as a reference clip).
+- Rules: never invent missing joints or roles, report them; models must be the project's own files (nothing is
+  downloaded); presentation only, float; area rules in `docs/agents/motionweave.md` (section "Video mocap (MIMIC)").

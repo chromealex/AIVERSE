@@ -559,7 +559,7 @@ void setClipboardText(const std::string& s) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(cls);
 }
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>16u*1024u*1024u) return false;
     if (!g_app || !g_app->activity) return false;
@@ -665,9 +665,7 @@ bool mountPack(const std::string& path) {
     return detail::mountPackWith(openAssetPack, path.rfind("content/", 0) == 0 ? path : "content/" + path);
 }
 
-bool readContentFile(const std::string& rel, std::string& out) {
-    if (!g_app) return false;
-    detail::ensurePacks(openAssetPack);
+static bool readOwnContentFile(const std::string& rel, std::string& out) {
     if (!state().packs.empty()) {
         if (state().packs.read(rel, out)) return true;
         detail::requestChunkFor(rel);
@@ -690,6 +688,13 @@ bool readContentFile(const std::string& rel, std::string& out) {
     if (!AAsset_isAllocated(a) && n >= 4 * page && hi > lo) madvise(reinterpret_cast<void*>(lo), hi - lo, MADV_DONTNEED);
     AAsset_close(a);
     return true;
+}
+
+bool readContentFile(const std::string& rel, std::string& out) {
+    if (!g_app) return false;
+    detail::ensurePacks(openAssetPack);
+    if (detail::overlayRead(rel, out, readOwnContentFile)) return true;   // player mods (docs/mods.md)
+    return readOwnContentFile(rel, out);
 }
 
 int run(const AppConfig& cfg, AppCallbacks cb) {

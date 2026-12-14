@@ -8,8 +8,10 @@
 #import <QuartzCore/CATransaction.h>
 #import "StudioAssetSchemeHandler.h"
 #import "StudioPreviewPackageWindow.h"
+#include "apps/studio-native/StudioBackgroundPointer.h"
 #include "apps/studio-native/StudioHost.h"
 #include "apps/studio-native/StudioFramePolicy.h"
+#import "StudioWindowPresence.h"
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/editor/core/BuildTool.h"
@@ -517,8 +519,22 @@ void writePpm(const std::string& path,int w,int h,const std::vector<uint8_t>& rg
 // Last left press inside the WebView: HTML asks the host to start a title-bar
 // window drag asynchronously, after the press was already delivered.
 static NSEvent* gStudioLastWebMouseDown=nil;
+// A press into a Studio window that is not key (an agent's background click) keeps
+// its WebView focused for panel input until shortly after release (StudioBackgroundPointer.h).
+static studio::StudioBackgroundPointer gStudioBackgroundPointer;
 @implementation StudioFileDropWebView
-- (void)mouseDown:(NSEvent*)event { gStudioLastWebMouseDown=event; [super mouseDown:event]; }
+// Deliver the first click to the page instead of spending it on activation, so dock
+// tabs, buttons and splitters work in an inactive or no-focus Studio window.
+- (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
+- (void)mouseDown:(NSEvent*)event {
+    gStudioLastWebMouseDown=event;
+    gStudioBackgroundPointer.press(reinterpret_cast<std::uintptr_t>((__bridge void*)self),self.window.isKeyWindow,event.timestamp);
+    [super mouseDown:event];
+}
+- (void)mouseUp:(NSEvent*)event {
+    gStudioBackgroundPointer.release(reinterpret_cast<std::uintptr_t>((__bridge void*)self),event.timestamp);
+    [super mouseUp:event];
+}
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
     NSArray* urls=[[sender draggingPasteboard]
         readObjectsForClasses:@[[NSURL class]]
@@ -893,15 +909,20 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
                 core_->setPendingProject(dir);
                 hasFinderProject_=YES;
             } else if (mainWebReady_ && core_->session().workspace().project.dir==dir) {
-                [window_ makeKeyAndOrderFront:nil];
+                studioPresentWindow(window_);
             } else {
                 platform_->openProjectStudio(NSBundle.mainBundle.executablePath.fileSystemRepresentation,dir);
             }
         } catch (const std::exception& e) {
-            NSAlert* alert=[[NSAlert alloc] init];
-            alert.messageText=@"Could not open project";
-            alert.informativeText=ns(e.what());
-            [alert runModal];
+            if (!studioTakesFocus() && !NSApp.isActive) {
+                // without focus a modal alert would activate Studio over the person's app: log instead
+                std::fprintf(stderr,"Could not open project: %s\n",e.what());
+            } else {
+                NSAlert* alert=[[NSAlert alloc] init];
+                alert.messageText=@"Could not open project";
+                alert.informativeText=ns(e.what());
+                [alert runModal];
+            }
             [app replyToOpenOrPrint:NSApplicationDelegateReplyFailure];
             return;
         }
@@ -913,6 +934,8 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     window_=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1440,900)
         styleMask:(NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView)
         backing:NSBackingStoreBuffered defer:NO];
+    // The shell retains its main window through core shutdown, as for owned floats.
+    window_.releasedWhenClosed=NO;
     window_.title=@"AIVERSE";
     window_.titleVisibility=NSWindowTitleHidden;
     window_.titlebarAppearsTransparent=YES;
@@ -984,8 +1007,14 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     [window_.contentView addSubview:chrome positioned:NSWindowAbove relativeTo:nil];
     window_.acceptsMouseMovedEvents=YES;
     [self installEditMenu];
-    [window_ makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
+    if (studioTakesFocus()) {
+        [window_ makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    } else {
+        // --no-focus / AIVERSE_NO_FOCUS (agent runs, MCP launch): on screen, the person keeps keyboard focus
+        [window_ orderFrontRegardless];
+        if (NSApp.isActive) [NSApp deactivate];
+    }
     if (devURL_) [web_ loadRequest:[NSURLRequest requestWithURL:devURL_]];
     else {
         NSString* entry=[dist_ stringByAppendingPathComponent:@"index.html"];
@@ -1108,7 +1137,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     }
     NSString* nsKey=ns(key);
     if (NSWindow* existing=floatWindows_[nsKey]) {
-        [existing makeKeyAndOrderFront:nil];
+        studioPresentWindow(existing);
         result.set("opened",Json::fromBool(true));return result;
     }
     if (panels.empty()) throw std::runtime_error("A floating window needs a panel");
@@ -1144,7 +1173,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     NSURL* url=devURL_ ? [NSURL URLWithString:query relativeToURL:devURL_]
                        : [NSURL URLWithString:[@"aiverse-studio://shell/index.html" stringByAppendingString:query]];
     [web loadRequest:[NSURLRequest requestWithURL:url]];
-    [window makeKeyAndOrderFront:nil];
+    studioPresentWindow(window);
     result.set("opened",Json::fromBool(true));
     return result;
 }
@@ -1178,6 +1207,9 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
 - (void)windowWillClose:(NSNotification*)note {
     NSWindow* window=note.object;
     if (window==window_) {
+        // No frame or docking callback may query a closing window's surfaces.
+        [timer_ invalidate]; timer_=nil;
+        [dockWatch_ invalidate]; dockWatch_=nil;
         // Floats belong to the main window; their list stays saved for the next launch.
         closingFloats_=YES;
         for (NSWindow* f in floatWindows_.allValues.copy) [f close];
@@ -1480,8 +1512,10 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     currentWeb_=message.webView;
     core_->handleMessage(std::string((const char*)data.bytes,(size_t)data.length),
                          reinterpret_cast<std::uintptr_t>((__bridge void*)message.webView),
-                         message.webView.window.isKeyWindow&&[message.webView.window.firstResponder isKindOfClass:[NSView class]]&&
-                         [(NSView*)message.webView.window.firstResponder isDescendantOf:message.webView]);
+                         (message.webView.window.isKeyWindow&&[message.webView.window.firstResponder isKindOfClass:[NSView class]]&&
+                          [(NSView*)message.webView.window.firstResponder isDescendantOf:message.webView])||
+                         gStudioBackgroundPointer.owns(reinterpret_cast<std::uintptr_t>((__bridge void*)message.webView),
+                                                       [NSProcessInfo processInfo].systemUptime));
     currentWeb_=nil;
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app { (void)app; return YES; }
@@ -1509,7 +1543,9 @@ int aiverseMain(int argc,char** argv) {
                 if(!listenPort){std::fprintf(stderr,"Invalid --listen port\n");return 2;}
             }
             else if(arg=="--project"&&i+1<argc)project=argv[++i];
-            else { std::fprintf(stderr,"Usage: AiverseStudioHTML5 [--dev] [--html-composite] [--listen PORT] [--project /path/to/project]\n"); return 2; }
+            else if(const auto p=aiverse::platform::windowPresenceArgument(argv[i]);p!=aiverse::platform::WindowPresence::Foreground)
+                setenv(aiverse::platform::windowPresenceEnvName(p),"1",1);   // Studio and every game it starts
+            else { std::fprintf(stderr,"Usage: AiverseStudioHTML5 [--dev] [--html-composite] [--listen PORT] [--project /path/to/project] [--no-focus|--background]\n"); return 2; }
         }
         // Without --project, reopen the last project chosen in the Open panel.
         if(project.empty()) {
@@ -1517,9 +1553,13 @@ int aiverseMain(int argc,char** argv) {
             if (last.length) project=aiverse::editor::resolveProjectDir(last.fileSystemRepresentation, nullptr);
         }
         try {
+            // argv is parsed above: AppKit must not also turn arguments (--no-focus, --project <dir>) into
+            // openFiles requests, whose "Could not open project" alert activated Studio before its window existed
+            [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen": @"NO"}];
             [NSApplication sharedApplication];
             const auto association = aiverse::editor::ensureFileAssociation(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
             if (!association.empty()) std::fprintf(stderr, "%s\n", association.c_str());
+            // Regular even without focus: Studio keeps its Dock icon and menu bar; it just never activates itself
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
             StudioShell* shell=[[StudioShell alloc] initWithProject:project dev:dev composite:composite listenPort:listenPort];
             [NSApp setDelegate:shell];

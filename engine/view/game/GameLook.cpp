@@ -195,7 +195,7 @@ void GameView::buildLook(gfx::Device& dev, const UnitType& t, TypeLook& L) {
     L.air = t.layer & kLayerAir;
     // a flyer gets a shadow blob to read its height by; a prop that only uses the air layer to stay out of the way
     // (it never moves: a stop marker, a support) gets none - it showed as a black ring on the ground
-    L.flyer = L.air && t.speed.raw > 0;
+    L.flyer = L.air && t.speed > Real{};
     L.scale = num(v["scale"], 1);
     const Json& c = v["color"];
     L.tint = c.size() >= 3 ? float4{srgb(num(c[0], 1)), srgb(num(c[1], 1)), srgb(num(c[2], 1)), 1} : float4{1, 1, 1, 1};
@@ -1145,7 +1145,7 @@ bool GameView::applyGraphMaterial(size_t type,size_t choice,const view::LiveAppe
     }
 }
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 std::optional<GameView::ScalarPbrState> GameView::scalarPbrState(
         size_t type,size_t choice,size_t material) const {
     if(activeStagedModels_||cameraPreparedCapture_)return {};
@@ -1341,7 +1341,7 @@ bool GameView::collectAutomaticGraphImages(){
 void GameView::requestDetail(uint16_t type, bool detailed) {
     if(!rules_ || type>=requestedModels_.size() || modelMutationBlocked())return;
     const auto& t=rules_->types[type];const auto coarse=t.view["streaming"].getStr("coarseModel");
-    if(coarse.empty() || t.speed.raw!=0)return;
+    if(coarse.empty() || t.speed != Real{})return;
 #ifndef __EMSCRIPTEN__
     if(resources_.preparation().active())return; // never replace an in-flight publication
 #endif

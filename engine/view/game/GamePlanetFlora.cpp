@@ -1,5 +1,6 @@
 // TerraWeave trees and rocks on cube-sphere bodies (GamePlanetFlora.h).
 #include "GamePlanetFlora.h"
+#include "engine/core/HashPrimitives.h"
 #include "../../game/MapGrid.h"
 #include "engine/render/TerraWeaveModelAdapter.h"
 #include "engine/render/TerraWeaveRockModel.h"
@@ -152,7 +153,7 @@ bool collectPlanetForestVisuals(const World& world,const Surface& surface,
                 // Acknowledged and retired physical source stays hidden.
                 if(receipt!=falls.end()&&receipt->second->acknowledged)continue;
                 const auto direction=receipt==falls.end()?frame->east:receipt->second->fall.tangentDirection;
-                visual.up=asFloat(direction.lengthSq().raw>0?fxNormalize(direction):frame->east);
+                visual.up=asFloat(direction.lengthSq() > Real{}?fxNormalize(direction):frame->east);
                 visual.forward=asFloat(frame->up);
                 visual.local=asFloat(surface.project(binding.plantedPosition)-anchor);
             }
@@ -181,7 +182,7 @@ void PlanetForestMotionHistory::interpolate(PlanetForestVisualSnapshot& snapshot
             a.rotation.z==b.rotation.z&&a.rotation.w==b.rotation.w;
     };
     const auto toFloat=[](Vec3 p){return float3{float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())};};
-    const auto fraction=Fixed::fromRaw(int64_t(std::clamp(std::isfinite(alpha)?alpha:1.f,0.f,1.f)*float(Fixed::kOne)));
+    const auto fraction=fromQ16(int64_t(std::clamp(std::isfinite(alpha)?alpha:1.f,0.f,1.f)*float(kQ16One)));
     for(auto& plant:snapshot.plants){
         if(!plant.physical||!plant.motion||plant.body<0||size_t(plant.body)>=surface.bodies.size())continue;
         const auto& sample=*plant.motion;
@@ -330,8 +331,7 @@ void PlanetFlora::setWorld(gfx::Device& dev, const PlanetWorld& w, const std::ve
         const float cell = 6.2831853f * R / float(4 * N);   // world units across one cell
         const float sea = pb.seaLevel > -1e8f ? pb.seaLevel : -1e9f;
         // the climate fields on a sphere of the body's size (1 world unit = 1 m), seeded by the body id
-        uint64_t seed = 0xcbf29ce484222325ULL;
-        for (char ch : pb.id) seed = (seed ^ uint8_t(ch)) * 0x100000001b3ULL;
+        const uint64_t seed = fnv1a64(pb.id);
         tw::SphereSettings sph;
         sph.radiusCm = std::clamp<int64_t>(int64_t(R * 100.0f), 100, tw::kWorldLimitCm / 4);
         tw::BiomeSettings bs;

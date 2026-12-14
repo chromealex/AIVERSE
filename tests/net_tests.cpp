@@ -19,6 +19,7 @@
 #include "engine/net/lockstep/Lockstep.h"
 #include "engine/net/lockstep/Desync.h"
 #include "engine/net/lockstep/MatchRecord.h"
+#include "engine/net/lockstep/TimeTravel.h"
 #include "engine/sim/ReplayKeyframes.h"
 #include "engine/game/Components.h"
 #include "engine/net/MatchTicket.h"
@@ -819,6 +820,106 @@ TEST(net_markup_pause_stops_everyone_at_one_tick) {
     if (sa) CHECK(verifyLatestReplay(sa->resultHash()));
 }
 
+// ---------------- LivePatch edits in a paused network match (Stage 50) ----------------
+TEST(net_markup_live_edit_reaches_everyone_at_the_stop_tick) {
+    {
+        net::LivePatchMsg m; m.tick = 77; m.byClient = 5; m.first = 2;
+        LiveEdit e; e.op = LiveEditOp::Remove; e.entity = {4, 1};
+        m.commands.push_back(encodeLiveEdit(e));
+        net::Bytes bytes = net::encode(m, true);
+        ByteReader r(bytes.data(), bytes.size());
+        CHECK(net::Msg(r.u8()) == net::Msg::LivePatchApply);
+        net::LivePatchMsg d;
+        CHECK(net::decode(r, d) && d.tick == 77 && d.byClient == 5 && d.first == 2 && d.commands.size() == 1 &&
+              sameLiveCommand(d.commands[0], m.commands[0]));
+        net::LivePatchMsg bad = m; bad.commands[0].player = 1;   // only system live commands travel
+        net::Bytes bb = net::encode(bad, false);
+        ByteReader r2(bb.data(), bb.size());
+        net::LivePatchMsg bd;
+        CHECK(net::Msg(r2.u8()) == net::Msg::LivePatchCommit && !net::decode(r2, bd));
+    }
+
+    net::Server srv(testServerConfig());
+    NetPlayer a{"Editor", kMushrooms}, b{"Peer", kMushrooms};
+    uint64_t now = 1000, outageEnd = 0;
+    auto cut = std::make_shared<bool>(false);
+    auto open = [&](net::LoopbackOptions link) -> std::unique_ptr<net::Conn> {
+        auto [c, sv] = net::makeLoopbackPair(link);
+        srv.addConnection(std::move(sv));
+        *cut = false;
+        return std::make_unique<CuttableConn>(std::move(c), cut);
+    };
+    uint64_t outageA = 0;
+    auto cutA = std::make_shared<bool>(false);
+    auto openA = [&](net::LoopbackOptions link) -> std::unique_ptr<net::Conn> {
+        auto [c, sv] = net::makeLoopbackPair(link);
+        srv.addConnection(std::move(sv));
+        *cutA = false;
+        return std::make_unique<CuttableConn>(std::move(c), cutA);
+    };
+    a.net = std::make_unique<net::NetClient>(openA({30, 15, 51}), net::ClientIdentity{"Editor", gameIdOf(kMushrooms), 811});
+    a.net->setReconnect([&]() -> std::unique_ptr<net::Conn> { return now < outageA ? nullptr : openA({30, 15, 54}); });
+    b.net = std::make_unique<net::NetClient>(open({40, 15, 52}), net::ClientIdentity{"Peer", gameIdOf(kMushrooms), 812});
+    b.net->setReconnect([&]() -> std::unique_ptr<net::Conn> { return now < outageEnd ? nullptr : open({40, 15, 53}); });
+    net::RoomSettings rs; rs.rollbackWindow = 8;
+    CHECK(startRoomMatch(srv, a, b, now, rs));
+    auto step = [&](int ms) { for (int i = 0; i < ms; i += 5, now += 5) { srv.update(now); pump(a, now, .005); pump(b, now, .005); } };
+    auto count = [](NetPlayer& p, const char* key) { return std::count(p.log.begin(), p.log.end(), std::string(key)); };
+    step(3000);
+    CHECK(a.sim && b.sim && a.net->session() && b.net->session());
+    if (!a.sim || !b.sim || !a.net->session() || !b.net->session()) return;
+
+    // Without the pause nobody may edit: the session owns the ticks.
+    LiveEdit move; move.op = LiveEditOp::SetField; move.component = "Transform"; move.field = "pos";
+    a.sim->world().each<game::Unit>([&](Entity e, game::Unit&) { if (move.entity == kNullEntity && !a.sim->world().has<game::Footprint>(e)) move.entity = e; });
+    CHECK(move.entity != kNullEntity);
+    move.value = {q16(Real::fromInt(3)), 0, q16(Real::fromInt(4))};
+    CHECK(a.sim->applyLiveEdit(move) == LiveEditResult::Hosted);
+
+    a.net->requestMarkupPause(true);
+    step(2000);
+    CHECK(a.net->pauseReached() && b.net->pauseReached());
+    const uint32_t stopAt = a.sim->tick();
+    CHECK(b.sim->tick() == stopAt && a.sim->checksum() == b.sim->checksum());
+
+    // B is not the pauser: it may not edit or commit.
+    b.sim->setLiveEditHold(b.net->pausedByMe() && b.net->pauseReached());
+    CHECK(b.sim->applyLiveEdit(move) == LiveEditResult::Hosted);
+    CHECK(!b.net->commitLivePatch({encodeLiveEdit(move)}));
+
+    // A edits at the stop tick (MARKUP Accept), B's link is down while A commits.
+    a.sim->setLiveEditHold(a.net->pausedByMe() && a.net->pauseReached());
+    { auto r = a.sim->applyLiveEdit(move); CHECK(r == LiveEditResult::Ok); if (r != LiveEditResult::Ok) std::printf("    move: %s %s\n", liveEditResultName(r), a.sim->liveEditWhy().c_str()); }
+    LiveEdit heal = move; heal.component = "Unit"; heal.field = "hp"; heal.value = {q16(Real::fromInt(1))};
+    CHECK(a.sim->applyLiveEdit(heal) == LiveEditResult::Ok);
+    const auto sent = a.sim->boundaryLiveCommands();
+    CHECK(sent.size() == 2);
+    CHECK(a.sim->checksum() != b.sim->checksum());
+    // Both links are down while A commits and asks to resume: A resends after its reconnect, the server keeps
+    // the edits once and B gets them after its own reconnect; A's resume waits for the server's acknowledgement.
+    *cut = true; outageEnd = now + 1500;
+    *cutA = true; outageA = now + 2500;
+    CHECK(a.net->commitLivePatch(sent));
+    CHECK(!a.net->livePatchAcknowledged());
+    a.net->requestMarkupPause(false);                    // held until the server has the edits
+    step(1000);
+    CHECK(a.net->matchPause() && a.sim->tick() == stopAt && b.sim->tick() == stopAt);
+    step(6000);                                          // both back; A resent, the server acknowledged, then resumed
+    CHECK(a.net->livePatchAcknowledged());
+    CHECK(b.net->livePatchTick() == stopAt && !b.net->livePatchPending());
+    CHECK(count(b, "net.markup.patch_applied") == 1 && count(b, "net.markup.patch_refused") == 0);
+    CHECK(count(a, "net.markup.patch_unsent") == 0);
+    CHECK(!a.net->matchPause() && !b.net->matchPause() && a.sim->tick() > stopAt + 20 && b.sim->tick() > stopAt + 20);
+    a.sim->setLiveEditHold(false);
+
+    // The same match runs on with the edit on both sides, no desync, and the replay agrees.
+    runUntilEnd(srv, {&a, &b}, now, 400000);
+    CHECK(a.ended && b.ended && a.endResult == b.endResult && !a.desync && !b.desync);
+    auto* sa = a.net->session(); auto* sb = b.net->session();
+    CHECK(sa && sb && sa->resultHash() == sb->resultHash());
+    if (sa) CHECK(verifyLatestReplay(sa->resultHash()));
+}
+
 // ---------------- localization of network texts ----------------
 TEST(net_texts_are_localization_keys) {
     auto readTable = [](const std::string& lang) {
@@ -972,7 +1073,7 @@ TEST(desync_sections_keep_the_checksum_and_name_the_diverged_entity) {
 
     // Diverge one unit's hit points on B only.
     Entity victim = kNullEntity;
-    b->world().each<game::Unit>([&](Entity e, game::Unit& u) { if (victim == kNullEntity) { victim = e; u.hp = u.hp + Fixed::fromInt(1); } });
+    b->world().each<game::Unit>([&](Entity e, game::Unit& u) { if (victim == kNullEntity) { victim = e; u.hp = u.hp + Real::fromInt(1); } });
     CHECK(victim != kNullEntity);
     rb = net::lockstep::captureDesync(*b, 2, true);
     CHECK(!rb.state.empty());
@@ -997,6 +1098,147 @@ TEST(desync_sections_keep_the_checksum_and_name_the_diverged_entity) {
     CHECK(net::lockstep::diffDesync(ra, back).sections.size() == 1);
     rb.tick += 1;
     CHECK(!net::lockstep::diffDesync(ra, rb).comparable);
+}
+
+// ---------------- time-travel debugger (docs/time-travel.md) ----------------
+// A bot match on skirmish recorded as a replay (commands + checkpoints every 20 ticks) and its straight-run checksums.
+static Replay recordBotReplay(uint32_t ticks, std::vector<uint64_t>& straight) {
+    auto sim = makeSim(kSkirmish, "maps/valley.json", 9);
+    std::vector<game::ComputerPlayer> bots;
+    for (auto& p : sim->players()) bots.emplace_back(p.slot, 9);
+    Replay rep;
+    rep.module = "game"; rep.rulesPath = kSkirmish + "/rules.json"; rep.mapPath = kSkirmish + "/maps/valley.json";
+    rep.dataHash = hashFileContents({rep.rulesPath, rep.mapPath}); rep.seed = 9;
+    rep.tickRate = sim->config().tickRate; rep.inputDelay = sim->config().inputDelayTicks;
+    straight = {sim->checksum()};
+    while (sim->tick() < ticks) {
+        for (auto& bot : bots) bot.update(*sim);
+        sim->step();
+        straight.push_back(sim->checksum());
+        if (sim->tick() % rep.checksumInterval == 0) rep.checksums.push_back({sim->tick(), straight.back()});
+    }
+    rep.endTick = sim->tick(); rep.finalChecksum = straight.back();
+    rep.commands = sim->executedCommands();
+    return rep;
+}
+
+static std::unique_ptr<Simulation> timeTravelSim(const Replay& r) {
+    SimConfig cfg; cfg.seed = r.seed; cfg.tickRate = r.tickRate; cfg.inputDelayTicks = r.inputDelay;
+    auto sim = std::make_unique<Simulation>(cfg, std::make_unique<game::GameCore>());
+    sim->setup(Json::parseFile(r.rulesPath), Json::parseFile(r.mapPath));
+    return sim;
+}
+
+TEST(time_travel_seeks_any_tick_and_shows_component_values) {
+    std::vector<uint64_t> straight;
+    const Replay rep = recordBotReplay(400, straight);
+    CHECK(!rep.commands.empty());
+    net::lockstep::ReplaySession s; std::string err;
+    CHECK(s.open(rep, timeTravelSim, &err, 50));
+    CHECK(s.tick() == 0 && s.checksum() == straight[0]);
+    // forward, back past several keyframes, forward again: every tick reproduces the straight run
+    for (uint32_t t : {250u, 37u, 399u, 120u, 121u, 0u, 400u, 260u}) {
+        CHECK(s.seek(t));
+        CHECK(s.tick() == t && s.checksum() == straight[t]);
+    }
+    CHECK(s.seek(100000) && s.tick() == 400);   // clamped to the end
+    CHECK(s.step(-15) && s.tick() == 385 && s.checksum() == straight[385]);
+    CHECK(s.seek(240));
+    CHECK(s.recordedChecksum() && *s.recordedChecksum() == straight[240]);
+    CHECK(s.seek(241) && !s.recordedChecksum());
+    CHECK(s.keyframes() > 2);
+    const auto cmds = s.commandsIn(0, 400);
+    CHECK(cmds.size() == rep.commands.size());
+
+    // State with values: a value-capturing pass changes no checksum and labels unit components.
+    const uint64_t before = s.checksum();
+    const auto state = s.capture(2, true);
+    CHECK(s.checksum() == before && state.checksum == before && state.sections.captureValues);
+    std::set<std::string> components;
+    size_t unitSections = 0;
+    for (auto& e : state.sections.entries) {
+        if (e.name != "game.unit") continue;
+        ++unitSections;
+        CHECK(!e.values.empty());
+        for (auto& v : e.values) if (v.label < state.sections.labels.size()) components.insert(state.sections.labels[v.label]);
+    }
+    CHECK(unitSections > 0 && components.count("Unit") && components.count("Transform") && components.count("Owner"));
+    // Section hashes do not depend on value capture.
+    const auto plain = s.capture(2, false);
+    CHECK(plain.sections.entries.size() == state.sections.entries.size());
+    bool sameHashes = plain.sections.entries.size() == state.sections.entries.size();
+    for (size_t i = 0; sameHashes && i < plain.sections.entries.size(); ++i) sameHashes = plain.sections.entries[i].hash == state.sections.entries[i].hash;
+    CHECK(sameHashes);
+
+    // Reports with values survive a round trip; a v1 report (before values) still reads.
+    net::lockstep::DesyncReport back;
+    CHECK(back.decode(state.encode(), &err) && back.sections.captureValues && back.sections.labels == state.sections.labels);
+    CHECK(back.sections.entries.size() == state.sections.entries.size() &&
+          back.sections.entries.back().values.size() == state.sections.entries.back().values.size());
+    std::string v1 = plain.encode();
+    v1.resize(v1.size() - 4 - 4 - plain.sections.entries.size());   // v2 adds the mark levels and one u32 (no values)
+    v1[4] = 1; v1[5] = v1[6] = v1[7] = 0;
+    CHECK(back.decode(v1, &err) && !back.sections.captureValues && back.sections.entries.size() == plain.sections.entries.size());
+}
+
+TEST(time_travel_finds_the_first_divergent_tick_and_component) {
+    std::vector<uint64_t> straight;
+    const Replay rep = recordBotReplay(400, straight);
+    // B: the same match with one player command missing (a lost input).
+    Replay other = rep;
+    size_t drop = 0;
+    while (drop < other.commands.size() && (other.commands[drop].tick < 100 || other.commands[drop].units.empty())) ++drop;
+    CHECK(drop < other.commands.size());
+    if (drop >= other.commands.size()) return;
+    const uint32_t lostTick = other.commands[drop].tick;
+    other.commands.erase(other.commands.begin() + ptrdiff_t(drop));
+
+    net::lockstep::ReplaySession a, b; std::string err;
+    CHECK(a.open(rep, timeTravelSim, &err, 50) && b.open(other, timeTravelSim, &err, 50));
+    const auto d = net::lockstep::findFirstDivergence(a, b);
+    CHECK(d.comparable && d.diverged);
+    CHECK(d.tick >= lostTick && d.tick <= lostTick + 2);
+    CHECK(d.lastEqualTick + 1 == d.tick && d.checksumA != d.checksumB);
+    CHECK(a.tick() == d.tick && b.tick() == d.tick);
+    CHECK(d.hasDiff && !d.diff.sections.empty());
+    bool named = false;
+    for (auto& x : d.diff.sections) if (x.hasValue && !x.label.empty()) named = true;
+    if (!named) std::printf("%s", net::lockstep::formatDesyncDiff(d.diff).c_str());
+    CHECK(named);   // a differing unit section names the component and value
+    CHECK(net::lockstep::formatDesyncDiff(d.diff).find(" value ") != std::string::npos);
+    // A stride finds the same tick (narrowed back through keyframes).
+    const auto coarse = net::lockstep::findFirstDivergence(a, b, 0, net::lockstep::kToEnd, 64);
+    CHECK(coarse.diverged && coarse.tick == d.tick && coarse.lastEqualTick == d.lastEqualTick && coarse.comparedTicks < d.comparedTicks);
+    // Identical replays never diverge.
+    net::lockstep::ReplaySession c;
+    CHECK(c.open(rep, timeTravelSim, &err));
+    const auto same = net::lockstep::findFirstDivergence(a, c, 0, net::lockstep::kToEnd, 25);
+    CHECK(same.comparable && !same.diverged && same.tick == 400);
+    // Another match is not comparable.
+    Replay seed = rep; seed.seed = 10;
+    net::lockstep::ReplaySession e;
+    CHECK(e.open(seed, timeTravelSim, &err));
+    CHECK(!net::lockstep::findFirstDivergence(a, e).comparable);
+
+    // Across machines: A's per-tick trace against B's run gives the same exact tick.
+    auto trace = net::lockstep::traceReplay(a);
+    CHECK(trace.startTick == 0 && trace.checksums.size() == 401 && trace.checksums[123] == straight[123]);
+    net::lockstep::ChecksumTrace back;
+    CHECK(back.decode(trace.encode(), &err) && back.checksums == trace.checksums && back.seed == trace.seed);
+    const auto t = net::lockstep::compareTrace(b, back);
+    CHECK(t.comparable && t.diverged && t.tick == d.tick && b.tick() == d.tick && !t.hasDiff);
+    CHECK(!net::lockstep::compareTrace(c, back).diverged);
+}
+
+TEST(time_travel_restore_check_reproduces_the_straight_run) {
+    std::vector<uint64_t> straight;
+    const Replay rep = recordBotReplay(300, straight);
+    const auto snap = net::lockstep::checkRestore(rep, timeTravelSim, net::lockstep::RestoreKind::Snapshot, 50, 10);
+    if (!snap.ok) std::printf("snapshot restore: %s %s", snap.problem.c_str(), net::lockstep::formatDesyncDiff(snap.divergence.diff).c_str());
+    CHECK(snap.ok && snap.restores == 6 && snap.divergence.comparedTicks == 60);
+    const auto save = net::lockstep::checkRestore(rep, timeTravelSim, net::lockstep::RestoreKind::Save, 100, 10);
+    if (!save.ok) std::printf("save restore at %u: %s %s", save.restoredAt, save.problem.c_str(), net::lockstep::formatDesyncDiff(save.divergence.diff).c_str());
+    CHECK(save.ok && save.restores == 3);
 }
 
 // ---------------- lockstep numeric mode (lockstep-module L1) ----------------

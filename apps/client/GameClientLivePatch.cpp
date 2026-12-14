@@ -10,18 +10,21 @@
 #include <string>
 #include <vector>
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "ClientFx.h"
 #include "engine/livepatch/NativeParity.h"
 #include "engine/livepatch/UiPatch.h"
 #include "engine/livepatch/LookPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/SoundGenHost.h"
 #include "engine/pack/Sha256.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/graph/TextureGraphGpuOwner.h"
 #include "engine/view/game/GameView.h"
+#include "engine/view/game/GameTerrainDetail.h"
+#include "engine/platform/ContentReader.h"
 #if AIVERSE_NATIVE_HOT_RELOAD
 #include "engine/game/NativeHotReload.h"
 #endif
@@ -35,7 +38,7 @@ using i18n::Args;
 
 namespace aiverse::client {
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 
 void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t serial,
                                       float width,float height) {
@@ -231,8 +234,15 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
         auto* const owner=sim_.get();
         if(!hostCanDebug())return {};
         // Stage 46: target "types" (new types from scratch) beside the Stage 33 owners.
-        auto types=std::make_unique<livepatch::TypesPatchAdapter>(livepatch::TypesPatchHost{
+        std::unique_ptr<livepatch::Adapter> types=std::make_unique<livepatch::TypesPatchAdapter>(livepatch::TypesPatchHost{
             [this](const livepatch::TypesCandidate& c,std::string* why){return prepareLivePatchTypes(c,why);}});
+        // Terrain editor on pause: target "terrain" (sculpt / paint strokes through the shared brush kernel).
+        auto terrain=std::make_unique<livepatch::TerrainPatchAdapter>(livepatch::TerrainPatchHost{
+            [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&!netMatch_&&!playback_&&
+                                !pausedPresentation_&&!pausedPresentationFault_&&!hostColor_.valid();},
+            [this](livepatch::TerrainState& out,std::string* why){return currentLivePatchTerrain(out,why);},
+            [this](const livepatch::TerrainState& state){return installLivePatchTerrain(state);}});
+        types=std::make_unique<livepatch::EitherAdapter>(std::move(types),std::move(terrain));
         return std::make_unique<livepatch::EitherAdapter>(std::move(types),
             std::make_unique<livepatch::LogicPatchAdapter>(livepatch::LogicPatchHost{owner,
             [this,owner]{return sim_.get()==owner&&hostCanDebug()&&hostPaused()&&pendingHostSteps_==0&&
@@ -293,7 +303,10 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
     }
     if(kind==livepatch::Kind::Sound) {
         // Stage 32: replace the clips of one loaded sound; voices already playing keep their clip.
-        return std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
+        // Sound generation (4.1.0): sound-gen:/music-gen: render a description or synth on the device (SoundGenPatch.h).
+        return std::make_unique<livepatch::EitherAdapter>(
+            std::make_unique<livepatch::SoundGenAdapter>(livepatch::makeSoundGenHost(audio_)),
+            std::make_unique<livepatch::SoundPatchAdapter>(livepatch::SoundPatchHost{
             [this](const std::string& name){return audio_.find(name)!=audio::kNoSound;},
             [](const std::string& encoded)->std::shared_ptr<const audio::Clip>{
                 auto clip=std::make_shared<audio::Clip>();
@@ -310,7 +323,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             },
             [this](const std::string& name,livepatch::SoundClips clips){
                 return audio_.replaceSoundClips(audio_.find(name),std::move(clips));
-            }});
+            }}));
     }
     if(kind==livepatch::Kind::PresentationSettings)
         return std::make_unique<livepatch::PrismaAdapter>([this](const livepatch::PrismaCandidate& candidate){
@@ -331,7 +344,11 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             });
 #if !defined(AIVERSE_CLIENT_NO_FX)
     if(kind==livepatch::Kind::Effect)
-        return std::make_unique<livepatch::EffectAdapter>(
+        return std::make_unique<livepatch::EitherAdapter>(
+            std::make_unique<livepatch::EntityEffectsAdapter>([this](const livepatch::EntityEffectsCandidate& candidate){
+                return prepareLivePatchEntityEffects(candidate);
+            }),
+            std::make_unique<livepatch::EffectAdapter>(
             [this](int id,const livepatch::EffectCandidate& candidate){
                 return prepareLivePatchEffect(id,candidate);
             },[this](uint64_t publication,const livepatch::EffectCandidate& candidate){
@@ -348,7 +365,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                 return prepareLivePatchProgram(publication,candidate);
             },[this](uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
                 return prepareLivePatchGraphEffect(publication,candidate);
-            });
+            }));
 #endif
     if(kind!=livepatch::Kind::Material)return {};
     // Stage 40: look:<type> edits the type's view authoring block (named materials, node assignments, variant,
@@ -614,6 +631,53 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffec
 #endif
 }
 
+// Stage 49: fx-entities replaces the live "spectraFx" layer (read after the rules and the map). Presentation only:
+// the simulation, its hash and every saved value stay as they were; rollback restores the previous layer.
+std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEntityEffects(
+        const livepatch::EntityEffectsCandidate& candidate){
+#if defined(AIVERSE_CLIENT_NO_FX)
+    (void)candidate;return {};
+#else
+    using namespace livepatch;
+    if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||!gpuDeviceLease_.validFor(*dev_)||
+       runtimeTextureTask_||livePatchAppearanceActive_||!fx_->entityEffectsConfigured()||
+       candidate.version!=fx_->entityEffectsLayerVersion())return {};
+    // Check every name before the transaction, so a refused edit never touches the running table.
+    if(!candidate.block.isNull()){
+        fx::SpectraFxEntityTable probe;
+        if(!probe.read(candidate.block))return {};
+        for(const auto& name:probe.effectNames())
+            if(!fx_->entityEffectResolves(name)){
+                const auto& errors=fx_->particles().errors();
+                std::fprintf(stderr,"[livepatch] fx-entities: effect '%s' resolves to no valid fx/gpu or fx file%s%s\n",
+                             name.c_str(),errors.empty()?"":": ",errors.empty()?"":errors.back().c_str());
+                return {};
+            }
+    }
+    auto* const owner=sim_.get();const auto tick=owner->tick();
+    auto safe=[this,owner,tick]{
+        return livePatchAppearanceActive_&&sim_.get()==owner&&sim_->tick()==tick&&
+            canRenderPausedPresentation()&&dev_&&dev_->gpuHealthy()&&gpuDeviceLease_.validFor(*dev_);
+    };
+    auto transaction=std::make_unique<TexturePreparation>(
+        [safe]{return safe()?Preparation::Ready:Preparation::Failed;},
+        [this,candidate,safe]{
+            if(!safe())return Mutation::Unchanged;
+            std::string why;
+            if(fx_->setEntityEffectsLayer(candidate.block,&why))return Mutation::Done;
+            std::fprintf(stderr,"[livepatch] fx-entities refused: %s\n",why.c_str());
+            return Mutation::Unchanged;
+        },
+        [this,previous=fx_->entityEffectsLayer(),safe]{
+            if(!safe())return Mutation::Unchanged;
+            return fx_->setEntityEffectsLayer(previous)?Mutation::Done:Mutation::Unchanged;
+        },
+        [this]{livePatchAppearanceActive_=false;});
+    livePatchAppearanceActive_=true;
+    return transaction;
+#endif
+}
+
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchPrisma(const livepatch::PrismaCandidate& candidate){
     using namespace livepatch;
     if(!canRenderPausedPresentation()||!dev_||!dev_->gpuHealthy()||
@@ -737,6 +801,48 @@ bool GameClient::reopenPausedWithRules(const Json& rules,const MatchFile& paused
     return true;
 }
 
+// Terrain editor on pause: the live detail heights and splat (the last installed patch, else the map's files, else a
+// detail surface synthesised from the cell grid the player sees, like Studio's first detail sculpt).
+bool GameClient::currentLivePatchTerrain(livepatch::TerrainState& out,std::string* why){
+    auto fail=[&](const char* r){if(why)*why=r;return false;};
+    if(!sim_||netMatch_||city_||playback_||mapLoading_||!view_.get())return fail("a local paused match is required");
+    if(view_->planetMode())return fail("terrain edits on pause work on flat maps");
+    if(livePatchTerrain_){out=*livePatchTerrain_;return true;}
+    const auto& grid=mod().state(*sim_).grid;
+    game::terrain::DetailSurface d;std::vector<uint8_t> splat;std::string err;
+    if(!game::terrain::loadMapDetail(livePatchTerrainMap_,platform::makeContentReader(platform::contentRoot()),d,splat,&err)){
+        if(grid.w<=0||grid.h<=0)return fail("this map has no terrain grid");
+        game::terrain::DetailParams p;p.scale=4;p.bevel=0.12f;p.wobble=0;p.noise=0;   // classic look: keep the cliffs, only sample them
+        d.init(grid.w,grid.h,4);
+        if(grid.hasCorners())game::terrain::synthCorners(grid,p,d);
+        else game::terrain::synthLevels(grid,float(rules_.levelHeight.toDouble()),false,p,d);
+        splat.clear();
+    }
+    out.w=d.w;out.h=d.h;out.k=d.k;out.heights=game::terrain::detailToInt16(d);out.splat=std::move(splat);
+    if(!out.valid())return fail("the map's detail surface has an unexpected size");
+    return true;
+}
+bool GameClient::installLivePatchTerrain(const livepatch::TerrainState& state){
+    if(!state.valid()||!view_.get()||!dev_)return false;
+    // Heightfield simulation: units stand on the corners, so a paused height edit would leave them floating or buried.
+    // Material paint is presentation and always allowed; heights there are authored in Studio.
+    const auto& grid=mod().state(*sim_).grid;
+    if(rules_.terrain.heightfield()&&grid.hasCorners()){
+        livepatch::TerrainState base;std::string why;
+        if(livePatchTerrain_)base=*livePatchTerrain_;
+        else if(!currentLivePatchTerrain(base,&why))return false;
+        if(base.heights!=state.heights){
+            std::fputs("[livepatch] terrain: heights on a heightfield-simulation map are edited in Studio; paint only on pause\n",stderr);
+            return false;
+        }
+    }
+    game::terrain::DetailSurface d;
+    game::terrain::detailFromInt16(state.w,state.h,state.k,state.heights,d);
+    view_->setTerrainDetail(&d,state.splat.empty()?nullptr:&state.splat);
+    view_->buildTerrain(*dev_,grid);
+    livePatchTerrain_=state;livePatchObjectSceneDirty_=true;
+    return true;
+}
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(const livepatch::TypesCandidate& c,std::string* why){
     using namespace livepatch;
     auto fail=[&](const char* r)->std::unique_ptr<PreparedPatch>{if(why)*why=r;return {};};
@@ -744,6 +850,10 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(cons
     if(!hostCanDebug()||!hostPaused()||pendingHostSteps_||!canRenderPausedPresentation()||runtimeTextureTask_||
        livePatchAppearanceActive_)return fail("not at the paused barrier");
     Json next;
+    if(netMatch_){   // Stage 50: a types patch reopens the match, which a lockstep session cannot do on one client
+        if(why)*why="new types reopen the match: not in a network match yet (edit objects, rules and modules instead)";
+        return {};
+    }
     if(!appendTypes(rulesJson_,c,next,why))return {};
     try{
         const Rules check=loadRules(next);
@@ -776,7 +886,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(cons
             }
             for(const auto& s:c.spawn) {
                 LiveEdit e;e.op=LiveEditOp::Spawn;e.component=s.type;e.value={int64_t(s.owner)};
-                e.point=Vec3{Fixed::fromRatio(int64_t(std::llround(s.x*256.0)),256),Fixed{},Fixed::fromRatio(int64_t(std::llround(s.z*256.0)),256)};
+                e.point=Vec3{Real::fromRatio(int64_t(std::llround(s.x*256.0)),256),Real{},Real::fromRatio(int64_t(std::llround(s.z*256.0)),256)};
                 Entity made=kNullEntity;
                 const auto r=sim_->applyLiveEdit(e,&made);
                 if(made==kNullEntity)std::fprintf(stderr,"[livepatch] types: spawn of %s refused (%d)\n",s.type.c_str(),int(r));
@@ -1217,6 +1327,17 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
         out+="program-effect:"+std::to_string(target.publication)+" "+row.dump(-1)+"\n";
         ++count;
     }
+    if(fx_->entityEffectsConfigured()){
+        // Stage 49: the live entity-effects layer (add/replace/remove effects carried by objects on this pause).
+        Json row=Json::object();
+        row.set("version",Json::string(std::to_string(fx_->entityEffectsLayerVersion())));
+        row.set("spectraFx",fx_->entityEffectsLayer());
+        Json names=Json::array();
+        for(const auto& name:fx_->entityEffectNames())if(names.size()<64)names.push(Json::string(name.substr(0,128)));
+        out+="\nLivePatch entity effects layer (selector rules read after rules and map; effects in use: "+names.dump(-1)+"):\n";
+        out+=std::string(livepatch::kEntityEffectsTarget)+" "+row.dump(-1)+"\n";
+        ++count;
+    }
     const auto graphs=fx_->liveGraphTargets();
     if(!graphs.empty())out+="\nLivePatch compatible full graph replacement targets (future births only):\n";
     for(const auto& target:graphs){
@@ -1288,7 +1409,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 }
 #endif
 
-#if !defined(NDEBUG)   // declared with the other MARKUP hooks (GameClient.h)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared with the other MARKUP hooks (GameClient.h)
 std::string GameClient::livePatchLogicContext() const {
     if(!sim_)return {};
     auto* core=dynamic_cast<game::GameCore*>(&sim_->module());
@@ -1319,6 +1440,14 @@ std::string GameClient::livePatchLogicContext() const {
         out+="\nNew types: Kind Logic target types. Existing type ids:";
         std::size_t n=0;
         for(const auto& t:rules_.types){if(++n>64){out+=" ...";break;}out+=" "+t.id;}
+    }
+    // Terrain editor on pause: sculpt / paint strokes (engine/livepatch/TerrainPatch.h payload).
+    if(!netMatch_&&!city_&&!playback_&&view_.get()&&!view_->planetMode()&&sim_) {
+        const auto& grid=core->state(*sim_).grid;
+        out+="\nTerrain: Kind Logic target terrain, {\"strokes\":[{\"tool\":\"sculpt\",\"op\":\"raise|lower|smooth|flatten|noise|set|erode|stamp\","
+             "\"points\":[[x,z],...],\"radius\":R,\"strength\":S,\"hardness\":0..1},{\"tool\":\"paint\",\"layer\":0..3,...}]}; map "+
+             std::to_string(grid.w)+" x "+std::to_string(grid.h)+" cells (x, z in cells)";
+        if(rules_.terrain.heightfield()&&grid.hasCorners())out+="; heightfield simulation: paint only on pause, heights in Studio";
     }
     return out+"\n";
 }

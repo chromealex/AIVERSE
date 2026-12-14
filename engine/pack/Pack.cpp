@@ -1,10 +1,12 @@
 #include "Pack.h"
+#include "engine/core/HashPrimitives.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 #include "third_party/monocypher/monocypher.h"
+#include "engine/core/Obfuscate.h"
 #include "third_party/zstd/zstd.h"
 
 namespace aiverse::pack {
@@ -93,10 +95,7 @@ std::string normalizePath(std::string_view p) {
 }
 
 uint64_t hashBytes(const void* data, size_t n) {
-    auto* p = static_cast<const uint8_t*>(data);
-    uint64_t h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 0x100000001b3ull; }
-    return h;
+    return fnv1a64(static_cast<const uint8_t*>(data), n);
 }
 
 std::unique_ptr<Pack> Pack::openFile(const std::string& path, std::string* error) {
@@ -126,13 +125,28 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     uint64_t tocOff = rd64(h + 16), tocStored = rd64(h + 24), tocRaw = rd64(h + 32), tocHash = rd64(h + 40);
     const uint64_t total = src->size();
     if (tocOff > total || tocStored > total - tocOff) { fail(error, "truncated pack (TOC out of range)"); return nullptr; }
-    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31) || ((flags & kFlagTocZstd) && !zstdCanHold(tocRaw, tocStored))) {
+    const bool tocSealed = (flags & kFlagTocEncrypted) != 0;
+    if (tocSealed && (!(flags & kFlagEncrypted) || tocStored < kPackMacSize)) { fail(error, "corrupt TOC (sealed TOC flags)"); return nullptr; }
+    const uint64_t tocInner = tocSealed ? tocStored - kPackMacSize : tocStored;
+    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31) || ((flags & kFlagTocZstd) && !zstdCanHold(tocRaw, tocInner))) {
         fail(error, "corrupt TOC size"); return nullptr;
     }
 
     std::unique_ptr<Pack> p(new Pack());
     std::string stored(size_t(tocStored), '\0');
     if (!src->read(tocOff, stored.data(), stored.size())) { fail(error, "cannot read TOC"); return nullptr; }
+    if (tocSealed) {
+        // Protected build with a sealed TOC: without the key even the file list stays closed.
+        if (!key) { fail(error, "protected pack: the table of contents needs the build's key"); return nullptr; }
+        std::string plain;
+        if (!openBytes(*key, tocNonce(rd64(h + 48)), stored, plain)) {
+            fail(error, "protected pack: wrong key or tampered table of contents");
+            return nullptr;
+        }
+        wipeString(stored);
+        stored = std::move(plain);
+        tocStored = tocInner;
+    }
     if (flags & kFlagTocZstd) {
         p->toc_.resize(size_t(tocRaw));
         size_t r = ZSTD_decompress(p->toc_.data(), p->toc_.size(), stored.data(), stored.size());
@@ -203,8 +217,8 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     if (flags & kFlagEncrypted) {
         crypto_blake2b_ctx ctx;
         crypto_blake2b_init(&ctx, 32);
-        static const char kDomain[] = "aiverse-protect-toc-v1";
-        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(kDomain), sizeof kDomain - 1);
+        const std::string domain = AIVERSE_OBF("aiverse-protect-toc-v1");
+        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
         crypto_blake2b_update(&ctx, h, kHeaderSize);
         crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(p->toc_.data()), p->toc_.size());
         crypto_blake2b_final(&ctx, p->tocDigest_.data());
