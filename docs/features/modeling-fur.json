@@ -49,6 +49,8 @@
     "docs/evidence/modeling-fur-lod-android.log.txt",
     "docs/evidence/modeling-fur-lod-mac.json",
     "docs/evidence/modeling-fur-lod-mac.log.txt",
+    "docs/evidence/modeling-fur-mac-ci-parity.json",
+    "docs/evidence/modeling-fur-mac-ci-parity.log.txt",
     "docs/evidence/modeling-fur-mac-nav-studio.json",
     "docs/evidence/modeling-fur-mac-nav-studio.log.txt",
     "docs/evidence/modeling-fur-mac.json",
@@ -244,6 +246,7 @@
       "status": "pass",
       "note": "Focused 6/6 and five sparse navigation fixtures passed. Native Studio and shader shadow controls verified. Full gate tracked separately in the handoff.",
       "evidence": [
+        "docs/evidence/modeling-fur-mac-ci-parity.json",
         "docs/evidence/modeling-fur-mac-nav-studio.json",
         "docs/evidence/modeling-fur-numeric-mac.json",
         "docs/evidence/modeling-fur-sync-mac.json",
@@ -299,6 +302,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/modeling-fur-mac-nav-studio.json"
+    "docs/evidence/modeling-fur-mac-ci-parity.json"
   ]
 }

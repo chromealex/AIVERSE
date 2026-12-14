@@ -1021,3 +1021,28 @@ Branch `feature/aiv20261213_fur_integrate`, implementation
   Terrain native output is identical on the base and candidate but both differ
   from stage 23 at byte 1707. Next test parity on both pinned lighting revisions.
   Feature audit, platform, performance and publication remain open.
+
+### 2026-12-14 · PR 575 shader parity
+
+- Branch `feature/aiv20261213_fur_integrate`, implementation
+  `d4384ff8657b40b591f04fc07e6e965bbffedd9a`.
+  [Terrain run](https://github.com/chromealex/AIVERSE/actions/runs/49230209606)
+  first differed at byte 1707. Compiled base 892859d90d and candidate outputs
+  were identical (47,967,864 bytes). The stage 23 snapshot emits 47,532,311 bytes.
+  Changing LightShaders.h alone did not reproduce parity. Both Shaders.h
+  and LightShaders.h supply embedded code. The comparison needs the same
+  inputs on both sides.
+- In `.github/workflows/web-terrain-shader-storage.yml` compare the
+  original stage 23 build with current factories using stage 23 lighting.
+  Separately compare the actual checkout with stage 23 factories using
+  the two lighting headers from 495dbfe4dd and their Metal macro header.
+  Both references are pinned. The Web opt-out comparison remains intact.
+  No shader, runtime or permissions change.
+- The first local shell extraction included an unrelated checkout key.
+  Repeated from the committed workflow with only its shell blocks and
+  bash -e. All seven 270-variant runs and three byte comparisons passed.
+  The runtime flag catalog (362), layer guard, six focused tests, shadow
+  controls, registry, skills, site and web tests passed. See the command
+  and log at `docs/evidence/modeling-fur-mac-ci-parity.json`.
+  Next verify the GitHub rerun and full Mac quick. Feature readiness
+  remains blocked by unverified runtime and release checks.
