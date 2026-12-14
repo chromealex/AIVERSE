@@ -33,7 +33,9 @@ frozen until the v4.1.0 tag (coordinator, 2026-12-14); the roadmap item now targ
   unchanged, numeric debt ok, skill catalog, `aiverse_online_tests --unit`.
 - `docs/evidence/online-backend-studio-web-f7d7d208.json`: tsc clean, test:dock 96 pass, test:shell 100 pass.
 - gcc `-Wall -Wextra -Werror` syntax-only over every changed TU (client with and without voice) clean.
-- NOT RUN: web build (no emsdk in the container; ClientVoice relay code is behind `__EMSCRIPTEN__` guards), MinGW,
+- Web (emsdk 6.0.13, `CMAKE_COMPILE_WARNING_AS_ERROR=ON`, ci.yml web configure): `Online.cpp`, `OnlineLua.cpp`,
+  `ClientScript.cpp`, `ClientVoice.cpp`, `GameClient.cpp` objects of `aiverse_client` compile clean.
+- NOT RUN: full web link, MinGW,
   full game client link, real microphones, macOS / Windows / Android / iOS, Mac quick gate, lockstep_mcp (needs
   aiverse_headless, not built here).
 
