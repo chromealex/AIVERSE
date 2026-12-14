@@ -320,6 +320,22 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   difference 1/255, PSNR 84 dB; GI against off: max 90/255. Captures `docs/evidence/webgpu-render-tier/gi-{off,gpu,cpu}.jpg`.
 - **Not checked:** Chrome on a real GPU (Mac/Windows/Android), Safari, Firefox.
 
+## W6c result (2026-12-14): GPU-authored model draws with compute culling on WebGPU
+
+- **RHI.** `GfxWebGPU::supportsGpuAuthoredIndirectDraw()` (resident compute + the `indirect-first-instance`
+  feature) and `drawIndexedGpuIndirect` (one `DrawIndexedIndirect` per command, as on Vulkan); Storage buffers
+  also carry Indirect usage, since the culling kernel writes the arguments into a storage buffer.
+- **Renderer.** `GpuDrawPolicy` admits WebGPU and `GpuSceneDrawCommands` runs its Vulkan kernel there (same
+  buffer + push-constant ABI): per-item frustum test, LOD range and `DrawIndexedIndirectCommand` written on the GPU,
+  drawn without a CPU readback. On WebGPU it is opt-in until real-device checks: `AIVERSE_GPU_AUTHORED_DRAWS=1`.
+  Fix found by WebGPU validation: the "visible count and LOD ranges" buffer is at least one LOD element long
+  (WebGPU checks the binding against the shader's minimum size; Vulkan does not).
+- **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?boxes=48&gpudraws=1`): 32 of 32 eligible model draws
+  submitted from GPU-written arguments, no validation errors; the frame equals the CPU-submitted frame
+  (`gpudraws=0`) exactly (max difference 0). Capture `docs/evidence/webgpu-render-tier/gpu-draws.jpg`.
+- **Not yet:** Hi-Z occlusion and GPU LOD on WebGPU (the two-pass Hi-Z path needs depth pyramid kernels in the
+  pack), Strata virtualized geometry culling (Vulkan multi-draw), VSM shadows; real-GPU browsers.
+
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
 - **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
@@ -384,5 +400,5 @@ vendor/architecture/description names a Qualcomm Adreno of generation 6 or older
 ## Stages
 
 W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
-the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page done) ·
+the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page, W6c GPU-authored draws done) ·
 W7 Studio, MCP, skill, devlog (done).

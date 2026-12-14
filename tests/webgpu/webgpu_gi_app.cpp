@@ -4,6 +4,8 @@
 // game build, the page never blocks; GI jobs complete through WebGPU fences while frames keep running.
 //
 // ?gi=gpu (default) | cpu (GiMainCpuBridge, the reference transport) | off. ?gfx=webgpu|webgl2 as everywhere.
+// GPU culling check: ?boxes=N adds N small boxes (half on the floor, half behind the camera) and ?gpudraws=1 turns
+// on the GPU-authored model draws (compute frustum culling writes the indexed indirect arguments; WebGPU opt-in).
 // The page logs "[gi-web] ..." lines; when GI has converged (or with gi=off after 30 frames) it reads the frame
 // back and publishes Module.aiverseGiWeb = {backend, gi, frames, ms, rgb: [red wall, floor, green wall]}.
 // Run: node tools/webgpu/record_misses.mjs --dir $WEB --corpus $C --page webgpu-gi.html --play 1 --query '&gi=gpu'
@@ -17,6 +19,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -39,7 +42,9 @@ std::string query(const char* key) {
 struct Surface { float3 a, b, c, d; float3 albedo; };
 struct App {
     Renderer3D renderer;
-    std::unique_ptr<Model> room;
+    std::unique_ptr<Model> room, box;
+    std::vector<mat4> boxes;
+    bool gpuDraws = false;
     GiMainGpuBridge gpu;
     GiMainCpuBridge cpu;
     std::string mode = "gpu";
@@ -93,6 +98,21 @@ void init(gfx::Device& d) {
         albedos.push_back(s.albedo);
     }
     g.room = modelFromParts("gi room", parts);
+    const int boxes = std::atoi(query("boxes").c_str());
+    if (boxes > 0) {
+        MeshBuilder cube;
+        cube.box({0, .15f, 0}, {.3f, .3f, .3f});
+        Material bm;
+        bm.shading = ShadingModel::Pbr; bm.baseColor = {.35f, .45f, .8f, 1}; bm.roughness = .7f; bm.vertexColors = false;
+        g.box = modelFromParts("gi boxes", {{"box", &cube, bm, {}}});
+        if (!uploadModel(d, *g.box)) { g.failed = true; return; }
+        for (int i = 0; i < boxes; ++i) {
+            const bool behind = i % 2 == 1;   // behind the camera: frustum culling drops these
+            const int k = i / 2, row = k / 12, col = k % 12;
+            const float x = -3.3f + float(col) * .6f, z = behind ? 14.f + float(row) * .6f : -3.3f + float(row % 12) * .6f;
+            g.boxes.push_back(mat4::translate({x, behind ? 0.f : .001f, z}));
+        }
+    }
     if (!uploadModel(d, *g.room)) { std::printf("[gi-web] FAIL model upload: %s\n", d.lastError().c_str()); g.failed = true; return; }
     geometry.replace(1, tris, albedos);
     auto scene = std::make_shared<GiChunkedGeometrySnapshot>(geometry.publish());
@@ -179,11 +199,21 @@ void frame(gfx::Device& d) {
     draw.model = g.room.get();
     draw.flags = kDrawStatic;
     g.renderer.drawModel(draw);
+    for (const mat4& world : g.boxes) {
+        ModelDraw b;
+        b.model = g.box.get();
+        b.world = world;
+        b.flags = kDrawStatic;
+        g.renderer.drawModel(b);
+    }
     gfx::PassDesc screen;
     screen.clearColor[0] = .02f; screen.clearColor[1] = .02f; screen.clearColor[2] = .03f;
     g.renderer.render(screen);
     if (converged && !g.captured && g.frames > 10) {
         g.captured = true;
+        const auto st = g.renderer.gpuModelDrawStats();
+        std::printf("[gi-web] draws: calls=%u gpuDraws=%d eligible=%u gpuSubmitted=%u boxes=%zu\n", g.renderer.drawCalls(),
+                    int(g.gpuDraws), st.eligible, st.submitted, g.boxes.size());
         d.captureNextFrame([&d](int cw, int ch, std::vector<uint8_t> px) {
             if (cw < 16 || ch < 16 || px.size() != size_t(cw * ch * 4)) { std::printf("[gi-web] FAIL capture\n"); return; }
             publish(d, cw, ch, px);
@@ -194,6 +224,9 @@ void frame(gfx::Device& d) {
 } // namespace
 
 int aiverseMain(int, char**) {
+    // Before the renderer reads its policy (GpuDrawPolicy::current() is evaluated once).
+    g.gpuDraws = query("gpudraws") == "1";
+    if (g.gpuDraws) setenv("AIVERSE_GPU_AUTHORED_DRAWS", "1", 1);
     platform::AppConfig c;
     c.title = "AIVERSE compute GI on WebGPU";
     c.width = 960; c.height = 600;

@@ -240,6 +240,7 @@ public:
         if (!blitPresent_)
             EM_ASM({ var c = document.querySelector(UTF8ToString($0)); if (c) c.style.transform = "scaleY(-1)"; }, canvas_.c_str());
         float32Filterable_ = device_.HasFeature(wgpu::FeatureName::Float32Filterable);
+        indirectFirstInstance_ = device_.HasFeature(wgpu::FeatureName::IndirectFirstInstance);
         loadPack(pack);
         if (blitPresent_) createBlit();
         if (statsOn_) enableGpuPassTimeline(true);
@@ -1140,6 +1141,19 @@ public:
     void drawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instanceCount) override {
         if (indexCount && instanceCount && prepareDraw(true)) pass_.DrawIndexed(indexCount, instanceCount, firstIndex, baseVertex, 0);
     }
+    // One compute-authored indexed draw (W6: GPU culling writes the arguments). The GPU-written firstInstance
+    // needs the indirect-first-instance feature; Indirect and Storage buffers both carry Indirect usage.
+    bool supportsGpuAuthoredIndirectDraw() const override { return supportsResidentCompute() && indirectFirstInstance_; }
+    bool drawIndexedGpuIndirect(BufferHandle arguments, size_t offset) override {
+        if (!supportsGpuAuthoredIndirectDraw() || !pass_ || (offset & 3u)) return false;
+        auto it = buffers_.find(arguments.id);
+        if (it == buffers_.end() || (it->second.type != BufferType::Indirect && it->second.type != BufferType::Storage) ||
+            offset > it->second.size || sizeof(DrawIndexedIndirectCommand) > it->second.size - offset)
+            return false;
+        if (!prepareDraw(true)) return false;
+        pass_.DrawIndexedIndirect(it->second.buffer, offset);
+        return true;
+    }
 
 private:
     wgpu::Buffer makeBuffer(BufferType type, size_t size, const char* label) {
@@ -1149,7 +1163,7 @@ private:
         switch (type) {
         case BufferType::Vertex: bd.usage |= wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage; break;
         case BufferType::Index: bd.usage |= wgpu::BufferUsage::Index | wgpu::BufferUsage::Storage; break;
-        case BufferType::Storage: bd.usage |= wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex; break;
+        case BufferType::Storage: bd.usage |= wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Indirect; break;
         case BufferType::Indirect: bd.usage |= wgpu::BufferUsage::Indirect | wgpu::BufferUsage::Storage; break;
         }
         if (label) bd.label = label;
@@ -1961,7 +1975,7 @@ private:
     int passColorCount_ = 0, passSamples_ = 1, passW_ = 0, passH_ = 0;
     wgpu::TextureFormat passDepth_ = wgpu::TextureFormat::Undefined;
     bool hdrPass_ = false, passSkipped_ = false;
-    bool record_ = false, packMissed_ = false, computeOptIn_ = false, statsOn_ = false;
+    bool record_ = false, packMissed_ = false, computeOptIn_ = false, statsOn_ = false, indirectFirstInstance_ = false;
     // ?webgpustats=1: per-frame command counts, printed every 120 frames (Adreno cost hunt).
     struct Stats { uint64_t frames = 0, passes = 0, screenPasses = 0, colorLoads = 0, depthLoads = 0, depthStores = 0, screenDepthLoads = 0, gpuFrames = 0,
                    draws = 0, pipelines = 0, vbs = 0, ibs = 0, groups = 0, groupsNew = 0, pixels = 0;
