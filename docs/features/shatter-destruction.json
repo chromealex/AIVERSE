@@ -10,6 +10,7 @@
     "docs/agent-handoffs/shatter-destruction-D1-2026-12-13.md",
     "docs/agent-handoffs/shatter-destruction-D2-D3-2026-12-13.md",
     "docs/agent-handoffs/shatter-destruction-D4-2026-12-13.md",
+    "docs/agent-handoffs/shatter-destruction-D5-2026-12-14.md",
     "docs/agents/destruction.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
@@ -29,6 +30,12 @@
     "docs/evidence/shatter-destruction-d4-gpu-vulkan-2026-12-13.log.txt",
     "docs/evidence/shatter-destruction-d4-tests-2026-12-13.json",
     "docs/evidence/shatter-destruction-d4-tests-2026-12-13.log.txt",
+    "docs/evidence/shatter-destruction-d5-gpu-gles-2026-12-14.json",
+    "docs/evidence/shatter-destruction-d5-gpu-gles-2026-12-14.log.txt",
+    "docs/evidence/shatter-destruction-d5-gpu-vulkan-2026-12-14.json",
+    "docs/evidence/shatter-destruction-d5-gpu-vulkan-2026-12-14.log.txt",
+    "docs/evidence/shatter-destruction-d5-tests-2026-12-14.json",
+    "docs/evidence/shatter-destruction-d5-tests-2026-12-14.log.txt",
     "docs/features/shatter-destruction.json",
     "docs/modeling.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -37,7 +44,9 @@
     "engine/destruction/Destruction.h",
     "engine/destruction/GpuDestructionDebris.h",
     "engine/destruction/GpuDestructionLoad.h",
+    "engine/destruction/GpuDestructionSplit.h",
     "engine/destruction/Load.h",
+    "engine/destruction/Split.h",
     "engine/physics/DestructionDebris.h",
     "libraries/include/aiverselib/modeling/Modeling.h",
     "libraries/modeling/Destruction.cpp",
@@ -47,6 +56,7 @@
     "tests/destruction_core_test.cpp",
     "tests/destruction_debris_test.cpp",
     "tests/destruction_load_test.cpp",
+    "tests/destruction_split_test.cpp",
     "tests/modeling/physics.cpp",
     "tests/render/compute_gpu_destruction_fixture.h",
     "tests/render/compute_gpu_fixture.h"
@@ -60,14 +70,16 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "D1-D4 done: core ECS, assets, area damage and load paths, debris (islands, deterministic integrator, Box3D bridge) with GPU twins. D5-D9 (runtime fracture, render, world, network, tools) pending.",
+      "note": "D1-D5 done: core ECS, assets, area damage and load paths, debris (islands, deterministic integrator, Box3D bridge), runtime Voronoi split, all with GPU twins. D6-D9 (interior faces, adapters, tools/network, demo) pending.",
       "evidence": [
         "engine/destruction/Asset.h",
         "engine/destruction/Debris.h",
         "engine/destruction/Destruction.h",
         "engine/destruction/GpuDestructionDebris.h",
         "engine/destruction/GpuDestructionLoad.h",
+        "engine/destruction/GpuDestructionSplit.h",
         "engine/destruction/Load.h",
+        "engine/destruction/Split.h",
         "engine/physics/DestructionDebris.h"
       ]
     },
@@ -160,12 +172,13 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoffs D0, D1, D2-D3, D4.",
+      "note": "Stage handoffs D0, D1, D2-D3, D4, D5.",
       "evidence": [
         "docs/agent-handoffs/shatter-destruction-D0-2026-12-13.md",
         "docs/agent-handoffs/shatter-destruction-D1-2026-12-13.md",
         "docs/agent-handoffs/shatter-destruction-D2-D3-2026-12-13.md",
-        "docs/agent-handoffs/shatter-destruction-D4-2026-12-13.md"
+        "docs/agent-handoffs/shatter-destruction-D4-2026-12-13.md",
+        "docs/agent-handoffs/shatter-destruction-D5-2026-12-14.md"
       ]
     },
     "documentation": {
@@ -190,6 +203,9 @@
     "studio_methods": []
   },
   "test_reports": [
+    "docs/evidence/shatter-destruction-d5-tests-2026-12-14.json",
+    "docs/evidence/shatter-destruction-d5-gpu-vulkan-2026-12-14.json",
+    "docs/evidence/shatter-destruction-d5-gpu-gles-2026-12-14.json",
     "docs/evidence/shatter-destruction-d4-tests-2026-12-13.json",
     "docs/evidence/shatter-destruction-d4-gpu-vulkan-2026-12-13.json",
     "docs/evidence/shatter-destruction-d4-gpu-gles-2026-12-13.json",
