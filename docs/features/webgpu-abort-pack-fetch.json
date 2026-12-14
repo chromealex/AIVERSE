@@ -32,9 +32,11 @@
       ]
     },
     "native_api": {
-      "status": "not_applicable",
-      "note": "No API signature changes.",
-      "evidence": []
+      "status": "pass",
+      "note": "The fix is inside gfx::requestWebGPUDevice; its signature and contract (ready callback with a device or an error) are unchanged.",
+      "evidence": [
+        "engine/gfx/webgpu/WebGPU.h"
+      ]
     },
     "skill": {
       "status": "not_applicable",
