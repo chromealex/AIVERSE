@@ -6566,6 +6566,13 @@
           "titleEn": "Version 3.2.0 in the build system"
         },
         {
+          "id": "engine-release-410",
+          "status": "done",
+          "date": "2026-12-14",
+          "title": "Версия 4.1.0 в системе сборки",
+          "titleEn": "Version 4.1.0 in the build system"
+        },
+        {
           "id": "engine-release-400",
           "status": "done",
           "date": "2026-12-12",
