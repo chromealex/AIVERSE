@@ -1,3 +1,4 @@
+#include "engine/net/online/OnlineLua.h"
 #include "engine/ui/UiLanguage.h"
 #include "engine/ui/UiScreenReader.h"
 #include "engine/platform/SystemSpeech.h"
@@ -81,7 +82,7 @@ using i18n::Args;
 namespace aiverse::client {
 
 GameClient::GameClient() = default;
-GameClient::~GameClient() = default;
+GameClient::~GameClient() = default;   // online_ (OnlineHost) is complete here
 
 // Accessors of members held through Indirect<T> (GameClient.h forward-declares their types).
 bool GameClient::canShutdown() const noexcept { return !view_->modelMutationBlocked(); }
@@ -1259,6 +1260,7 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
 
 #if defined(AIVERSE_AR_PROBE)
 void clientArProbeFrame(double dt);   // ClientArProbe.cpp
+void clientArProbeDraw(gfx::Device& dev, render::Renderer3D& r);
 #endif
 
 void GameClient::frame(gfx::Device& dev, double dt) {
@@ -1269,6 +1271,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             try { c.computeFrame(d, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } catch (...) {}
         }
     } computeFrameGuard{*this, dev};
+    if (online_) online_->update(dt);   // online backend: replies to UI Lua, matchmaking poll (docs/online-backend.md)
     try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
 #if defined(AIVERSE_AR_PROBE)
     try { clientArProbeFrame(dt); } catch (...) {}      // AR device check (CMake AIVERSE_AR_PROBE, ClientArProbe.cpp)
@@ -1728,6 +1731,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
         r3d_->beginScene(renderCam,renderW,renderH);
+#if defined(AIVERSE_AR_PROBE)
+        try { clientArProbeDraw(dev, *r3d_); } catch (...) {}   // AR device check: camera picture behind the scene
+#endif
         auto& gs = mod().state(*sim_);
         bool sunVsmSubmitted=false;
         bool fixedTerrainRequested=false;
