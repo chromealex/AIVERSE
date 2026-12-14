@@ -71,7 +71,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux CI (clang and gcc, the ECS test targets and ctest) pending; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
+      "note": "Linux CI x64 clang and arm64 gcc: the eight ECS tests build and pass; x64 gcc: four of them build and pass; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "The test is the build: the existing ECS tests (ecs_wave_executor_test, ecs_guarded_world_test, ecs_cow_parallel_test, ecs_experiments_test, ecs_wave_replay_test) failed to compile with clang -Werror on main; Linux CI with clang and gcc is pending, and ecs_cow_parallel_test is not in that run's target list.",
+      "note": "The test is the build: eight existing ECS tests failed to compile with -Werror on main (clang and gcc); with the fix Linux CI x64 clang and arm64 gcc build and pass all eight.",
       "evidence": [
         "docs/agent-handoffs/system-access-stage-default-initial.md"
       ]
