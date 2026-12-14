@@ -2686,6 +2686,9 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
     target_sources(aiverse_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)   # without the option: stubs only
     if(AIVERSE_WEBGPU)
         target_compile_definitions(aiverse_runtime PUBLIC AIVERSE_WITH_WEBGPU=1)
+        # Engine headers keep their WebGPU compute bodies (GiGpuVulkanShaders.h, SpectraFxComputeShaders.h):
+        # every target of the build must see the same definitions.
+        target_compile_definitions(aiverse_engine PUBLIC AIVERSE_WITH_WEBGPU=1)
         if(AIVERSE_WEBGPU_PACK)   # a build that ships the pack starts on WebGPU (GraphicsSettings.h wantWebGPU)
             target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_WEBGPU_DEFAULT=1)
         endif()

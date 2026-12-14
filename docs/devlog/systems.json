@@ -7417,7 +7417,7 @@
         },
         {
           "id": "webgpu-render-tier",
-          "status": "planned",
+          "status": "in-progress",
           "date": null,
           "target": "4.2.0",
           "title": "Уровень рендера WebGPU: compute-GI, тени и отсечение в браузере",

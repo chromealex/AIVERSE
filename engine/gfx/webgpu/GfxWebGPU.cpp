@@ -429,14 +429,17 @@ public:
     // StorageUniforms buffers 0..N-1 with the uniform block at 8. Split samplers sit at group 1, same number.
     // A program missing from the pack makes createCompute fail (recorded for record_misses.mjs); callers keep
     // the CPU reference, so a stale pack never breaks a GPU twin's result.
-    // Twins read results back synchronously; without ASYNCIFY (the game build) the page cannot block, so
-    // compute is reported unsupported there and every twin keeps its CPU reference.
+    // Twins that read results back synchronously need ASYNCIFY: without it (the game build) the page cannot
+    // block, so supportsCompute() is false there and those twins keep their CPU reference. Resident compute
+    // (results sampled on the GPU, or read with readBufferAsync / readTextureAsync and GPU fences) works in
+    // every build (W6).
     bool supportsCompute() const override { return !lost_ && (emscripten_has_asyncify() || computeOptIn_); }
+    bool supportsResidentCompute() const override { return !lost_; }
     bool supportsStorageUniformCompute(uint32_t slots) const override {
-        return supportsCompute() && slots >= 9 && slots - 1 <= limits_.maxStorageBuffersPerShaderStage;
+        return supportsResidentCompute() && slots >= 9 && slots - 1 <= limits_.maxStorageBuffersPerShaderStage;
     }
     bool supportsBufferPushConstantCompute(uint32_t buffers) const override {
-        return supportsCompute() && buffers + 1 <= limits_.maxStorageBuffersPerShaderStage;
+        return supportsResidentCompute() && buffers + 1 <= limits_.maxStorageBuffersPerShaderStage;
     }
     bool supportsStorageTexture(PixelFormat f, TextureDimension dim) const override {
         return dim == TextureDimension::Texture2D &&
@@ -510,7 +513,7 @@ public:
         if (!activeCompute_ || slot < 0 || slot >= int(cBuffers_.size()) || !buffers_.count(b.id)) { computeValid_ = false; return; }
         cBuffers_[size_t(slot)] = b.id;
     }
-    bool supportsComputeGeometryRead() const override { return supportsCompute(); }
+    bool supportsComputeGeometryRead() const override { return supportsResidentCompute(); }
     bool computeGeometryReadable(BufferHandle h) const override { return buffers_.count(h.id) != 0; }
     bool computeVertexStreamReadable(BufferHandle h) const override {
         auto it = buffers_.find(h.id);
@@ -1010,6 +1013,12 @@ public:
         queue_.Submit(1, &cmd);
         encoder_ = nullptr;
         completed_ = frameSerial_;
+        // GPU fence of this frame: the queue completes in order, so the greatest finished token is contiguous.
+        // One-off submits outside a frame (withEncoder) precede the next frame's submit and are covered by it.
+        queue_.OnSubmittedWorkDone(wgpu::CallbackMode::AllowSpontaneous,
+            [done = gpuDone_, token = frameSerial_](wgpu::QueueWorkDoneStatus status, wgpu::StringView) {
+                if (status == wgpu::QueueWorkDoneStatus::Success) *done = std::max(*done, token);
+            });
         startMaps();
         frameTex_ = nullptr; frameView_ = nullptr;
         if (readback) mapCapture(readback, rowBytes, cw, ch, true, std::move(capture), bgra);
@@ -1018,7 +1027,12 @@ public:
     // after the frame and mapped asynchronously; the callback gets top-down RGBA8.
     void captureNextFrame(CaptureFn fn) override { pendingCapture_ = std::move(fn); }
     uint64_t frameSerial() const override { return frameSerial_; }
+    // completedFrameSerial is the submitted serial: WebGPU orders writeBuffer after earlier submits, so a ring
+    // range retired at a submitted frame is safe to rewrite. gpuCompletedFence is real GPU completion
+    // (OnSubmittedWorkDone), for resources whose GPU readers must have finished.
     uint64_t completedFrameSerial() const override { return completed_; }
+    uint64_t gpuSubmissionFence() const override { return encoder_ && !lost_ ? frameSerial_ : 0; }
+    uint64_t gpuCompletedFence() const override { return *gpuDone_; }
     bool gpuHealthy() const override { return !lost_; }
 
     // Rects come in top-left window coordinates (as on GL). Targets are stored in GL row order (vertex stage
@@ -1055,6 +1069,23 @@ public:
             fn(data ? std::vector<uint8_t>(data, data + size) : std::vector<uint8_t>());
         });
         return true;
+    }
+    // One 2D mip of an uncompressed color texture (storage results of resident compute, e.g. the GI atlas).
+    bool readTextureAsync(TextureHandle h, TextureReadbackDesc request, TextureReadFn fn) override {
+        WTexture* t = texture(h);
+        if (!t || !fn || lost_ || t->desc.sampleCount > 1 || isDepthFormat(t->format) ||
+            isCompressedTextureFormat(t->desc.format) || request.arrayLayer != 0 ||
+            request.mipLevel < 0 || request.mipLevel >= t->mips)
+            return false;
+        const int px = uncompressedTexturePixelBytes(t->desc.format);
+        const int w = std::max(1, t->desc.width >> request.mipLevel), ht = std::max(1, t->desc.height >> request.mipLevel);
+        if (px <= 0) return false;
+        const PixelFormat format = t->desc.format;
+        return readTexture(*t, request.mipLevel, 0, 0, 0, w, ht, px, [w, ht, format, fn = std::move(fn)](std::vector<uint8_t> data) {
+            TextureReadbackResult r;
+            if (!data.empty()) { r.width = w; r.height = ht; r.format = format; r.pixels = std::move(data); }
+            fn(std::move(r));
+        });
     }
     bool readColorTextureAsync(TextureHandle h, ColorReadFn fn) override {
         WTexture* t = texture(h);
@@ -1918,6 +1949,7 @@ private:
     std::unordered_map<uint32_t, wgpu::RenderPipeline> mipPipelines_;
     std::vector<PendingMap> maps_;
     std::shared_ptr<std::vector<Delivery>> deliveries_ = std::make_shared<std::vector<Delivery>>();   // outlives late callbacks
+    std::shared_ptr<uint64_t> gpuDone_ = std::make_shared<uint64_t>(0);   // GPU-completed frame serial (fence)
     std::vector<UniformChunk> chunks_;
     size_t nextChunk_ = 0;
     std::array<UniformRef, vk::kUniformSlots> uniform_{};
