@@ -65,7 +65,8 @@ struct ClientClip::Impl {
     bool envStarted = false, envWaitMatch = false, envQuit = false;
     double envReplay = 0;
     long exitAfterFrames = 0;
-    bool screenshotRun = false;         // AIVERSE_SCREENSHOT: the platform owns the frame read-back slot
+    bool screenshotRun = false;
+    bool announcePending = false;       // a stopped clip still finishing (asynchronous encoder, unthreaded)         // AIVERSE_SCREENSHOT: the platform owns the frame read-back slot
     long frameNo = 0;
     double gameUs = 0;
 
@@ -145,6 +146,13 @@ struct ClientClip::Impl {
     void stop(const Notice& notice) {
         if (!capture.recording()) return;
         capture.stop(&last);
+        // Unthreaded with an asynchronous encoder (web): the file is closed a few frames later (frame() pumps it);
+        // the notice and the download wait for that.
+        if (capture.pumpFinish(&last)) announce(notice);
+        else announcePending = true;
+    }
+    void announce(const Notice& notice) {
+        announcePending = false;
         const std::string name = std::filesystem::path(last.path).filename().string();
         if (last.ok) {
             std::fprintf(stderr, "[clip] saved %s: %dx%d, %llu pictures (%llu dropped, %llu slots without a game frame), %.2f s, %llu bytes\n",
@@ -242,7 +250,7 @@ void ClientClip::frame(gfx::Device& device, audio::AudioEngine& audio, double dt
         const bool picture = !(m.exitAfterFrames > 0 && m.frameNo + 1 >= m.exitAfterFrames);
         if (m.capture.recording()) m.capture.frame(device, t, picture);
     }
-    m.capture.pumpFinish();
+    if (m.capture.pumpFinish(&m.last) && m.announcePending) m.announce(notice);
     m.gameUs += std::max(0.0, dt) * 1e6;
     ++m.frameNo;
 }
@@ -260,9 +268,9 @@ bool ClientClip::saveReplay(const Notice&) {
     Impl& m = *impl_;
     if (!m.enabled || !m.replay.recording() || m.replayAsked) return false;
     const video::ClipStatus held = m.replay.status();
-    std::fprintf(stderr, "[clip] saving replay: %llu pictures held (%.2f s, %s), %llu dropped, %llu slots without a game frame\n",
-                 (unsigned long long)held.frames, double(held.durationUs) / 1e6, held.videoBackend.c_str(),
-                 (unsigned long long)held.dropped, (unsigned long long)held.missed);
+    std::fprintf(stderr, "[clip] saving replay: %llu pictures held (%dx%d, %.2f s, %s), %llu dropped, %llu slots without a game frame%s%s\n",
+                 (unsigned long long)held.frames, held.width, held.height, double(held.durationUs) / 1e6, held.videoBackend.c_str(),
+                 (unsigned long long)held.dropped, (unsigned long long)held.missed, held.ok ? "" : ", error: ", held.error.c_str());
     m.replayAsked = m.replay.saveReplay(Impl::defaultPath("replay"));
     return m.replayAsked;   // "replay" notice once the file is written (frame)
 }

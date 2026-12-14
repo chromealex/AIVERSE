@@ -201,6 +201,7 @@ struct ClipRecorder::Impl {
         const int64_t fromFrame = heldVideo.front().dts * int64_t(cfg.sampleRate) / kVideoTimescale;
         while (heldAudio.size() > 1 && heldAudio[1].start <= fromFrame) { heldBytes -= heldAudio.front().data.size(); heldAudio.pop_front(); }
         std::lock_guard<std::mutex> l(mu);
+        status.width = clipW; status.height = clipH;
         status.frames = heldVideo.size();
         status.bytes = heldBytes;
         status.durationUs = (newest - heldVideo.front().dts) * 1000000 / kVideoTimescale + 1000000 / std::max(1, cfg.fps);
@@ -434,6 +435,10 @@ struct ClipRecorder::Impl {
                 std::lock_guard<std::mutex> l(mu);
                 if (droppedEndUs != INT64_MIN && firstUs >= 0) lastVideoEndUs = std::max(lastVideoEndUs, droppedEndUs - firstUs);
             }
+            // The last picture stays on screen until the clip stops: a game frame that took long (or the stop key
+            // pressed well after the last picture) must not leave the sound running past the picture track.
+            if (aenc && cfg.sampleRate)
+                lastVideoEndUs = std::max(lastVideoEndUs, int64_t(soundFramesIn * 1000000 / cfg.sampleRate));
             if (!failed && videoBegun) {
                 if (!venc->finish(out)) fail("video encoder finish");
                 videoOut(out);
