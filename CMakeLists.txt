@@ -2262,6 +2262,9 @@ if(AIVERSE_BUILD_TOOLS AND NOT EMSCRIPTEN)
             # Pose performance regression tool (tools/perf/pose_regress.py) against a fake renderbench.
             add_test(NAME perf_pose_regress COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/pose_regress_test.py)
             set_tests_properties(perf_pose_regress PROPERTIES SKIP_RETURN_CODE 77)
+            # Android bench picks a Python 3 that runs (tools/perf/android-bench.sh); stubs only, no device, skips without bash
+            add_test(NAME perf_android_bench_python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/android_bench_python_test.py)
+            set_tests_properties(perf_android_bench_python PROPERTIES SKIP_RETURN_CODE 77)
         endif()
         find_program(AIVERSE_NODE_FOR_TESTS node)
         if(AIVERSE_NODE_FOR_TESTS)   # web smoke test failure hints (tools/web/smoke.mjs, #484); no browser needed
