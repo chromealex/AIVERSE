@@ -47,14 +47,17 @@ Not wired into CI: no CI job builds the web client with `AIVERSE_WEBGPU` and a p
 
 Windows 11, Emscripten 6.0.13, skirmish web build (`graphics.web: "webgpu"`, recorded pack, 757,139 bytes) made
 with aiversebuild `--target web --jobs 6`, once on main and once (incremental) with the fix; headless Chromium
-(Playwright).
+(Playwright). The aiversebuild binary predates `--numeric-mode`, so both builds use the CMake default numeric mode
+(deterministic); the current tool would pick float for this game. That does not touch the code under test.
 
 - main: `FAIL pack download aborted`, `FAIL webgpu pack abort on fallback: requests 1, completed 1, aborted 0`
   (page on WebGL2, no page errors).
 - branch: `PASS webgpu pack abort on fallback: requests 1, completed 0, aborted 1`; Playwright reports the pack
   request as `net::ERR_ABORTED`.
 - branch, `--webgpu --channel chrome`: `PASS webgpu pack success path: requests 1, completed 1, aborted 0`
-  (pack held 8 s after the device, page on WebGPU).
+  (pack held 8 s after the device, page on WebGPU). The Playwright headless shell gives a null adapter on this
+  host, so this mode needs the installed Chrome; a copy that also waited for the engine's first map frame log
+  passed the same way. The Linux flag path of `--webgpu` was not run.
 - `node tests/web/smoke_hints_test.mjs` passes; `node --check` on both smoke scripts.
 - Evidence: `docs/evidence/webgpu-abort-pack-fetch-tests.json` (branch run on a clean checkout of e68d748e44).
 
@@ -64,9 +67,13 @@ with aiversebuild `--target web --jobs 6`, once on main and once (incremental) w
   review only).
 - Safari, Firefox, real phones with the fix (the J5 timing is from the unfixed build); Linux and macOS hosts;
   the Mac quick gate.
-- `tools/web/smoke.mjs` on a pack build (exemption checked with `node --check` only). `platform/web/smoke.mjs` on
-  the fixed build in a headless shell without a WebGPU adapter fails as on main, on the existing
-  "no WebGPU adapter ... using WebGL2" console line, not on the pack request.
+- `tools/web/smoke.mjs` on a pack build; the edited `requestfailed` handlers are checked with `node --check` only.
+  The stock `platform/web/smoke.mjs` did not reproduce the abort race (on localhost the pack finished before the
+  adapter callback). On the main and the fixed build alike it fails in a headless shell without a WebGPU adapter,
+  on the existing "no WebGPU adapter ... using WebGL2" console line, not on the pack request.
+- `tests/webgpu/compute_gpu_web.cpp` (the other caller) was not rebuilt; it waits for the device in an
+  `emscripten_sleep` loop, so the runtime stays alive while the pack downloads without the keepalive that
+  `emscripten_async_wget_data` held.
 - CI's own build flags (`-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`); the aiversebuild log of the fix build has no warnings.
 
 ## Next step
