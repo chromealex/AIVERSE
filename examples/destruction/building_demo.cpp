@@ -165,6 +165,7 @@ std::vector<Element> generatorElements(const Json& doc) {
     return out;
 }
 
+void finishTower(Built& b);
 Built buildBuilding() {
     Json params = Json::object();
     auto set = [&](const char* k, double v) { params.set(k, Json::number(v, 4)); };
@@ -227,8 +228,14 @@ Built buildBuilding() {
             auto piece = e;
             if (clipToBox(piece.shape, r.lo, r.hi) && ds::shapeVolume(piece.shape) > 1e-6) r.elements.push_back(std::move(piece));
         }
-    // Bonds where regions share a face; strength = base per m^2 plus a safety factor on the load the bond carries
-    // in the intact building (load paths solved once at authoring time, like a structural pre-check).
+    finishTower(b);
+    return b;
+}
+
+// Bonds where regions share a face; strength = base per m^2 plus a safety factor on the load the bond carries in the
+// intact building (load paths solved once at authoring time, like a structural pre-check). Chunks and runtime fracture.
+void finishTower(Built& b) {
+    auto& R = b.regions;
     const std::size_t n = R.size();
     std::vector<std::tuple<std::size_t, std::size_t, double>> touch;
     for (std::size_t i = 0; i < n; ++i)
@@ -288,6 +295,88 @@ Built buildBuilding() {
     rf.minSize = Real::fromRatio(1, 3);
     rf.bondPerFace = 60;
     b.asset.runtime = rf;
+}
+
+// ---- a frame building (--layout "frame"): reinforced-concrete columns per floor carry the slabs; the walls are
+// non-bearing infill between the columns; the front of the ground floor can be open (columns only).
+Json kFrame;
+Built buildFrameBuilding() {
+    Built b;
+    auto& R = b.regions;
+    const double hw = kWidth / 2, hd = kDepth / 2, x0 = kCentreX - hw, x1 = kCentreX + hw, z0 = kCentreZ - hd, z1 = kCentreZ + hd;
+    const double top = floorBase(kFloors), m = .4;  // margin outside the walls
+    const bool openGround = kFrame["openGround"].boolean();
+    auto add = [&](std::string id, V lo, V hi, bool anchored, std::int64_t health, double density) {
+        Region r{std::move(id), lo, hi, anchored, health, density, {}};
+        r.elements.push_back({ds::boxShape(lo, hi), pack(kConcrete), pack(kConcrete)});
+        R.push_back(std::move(r));
+    };
+    add("plinth", {x0 - m, 0, z0 - m}, {x1 + m, kPlinth, z1 + 1.2}, true, 100000000, 100);
+    struct Rect { double lo[2], hi[2]; bool perimeter; };
+    std::vector<Rect> cols;
+    for (const auto& c : kFrame["columns"].items())
+        cols.push_back({{c[0].toDouble(), c[1].toDouble()}, {c[2].toDouble(), c[3].toDouble()}, c[4].boolean()});
+    // Bands of the wall ring: front/back span the width (corners included), sides fit between them. Along a band the
+    // perimeter columns cut it into infill panels.
+    struct Band { int axis; double a0, a1, d0, d1; const char* name; };  // axis: run along X (0) or Z (2)
+    const Band bands[4] = {{0, x0 - m, x1 + m, z1 - kWall, z1 + m, "front"}, {0, x0 - m, x1 + m, z0 - m, z0 + kWall, "back"},
+                           {2, z0 + kWall, z1 - kWall, x1 - kWall, x1 + m, "right"}, {2, z0 + kWall, z1 - kWall, x0 - m, x0 + kWall, "left"}};
+    for (int f = 0; f < kFloors; ++f) {
+        const double fb = floorBase(f), ft = f + 1 == kFloors ? top + .8 : floorBase(f + 1);
+        for (const auto& bd : bands) {
+            const int run = bd.axis == 0 ? 0 : 1, across = 1 - run;  // index into Rect lo/hi (x, z)
+            std::vector<std::pair<double, double>> cuts;
+            for (std::size_t i = 0; i < cols.size(); ++i) {
+                const auto& c = cols[i];
+                if (!c.perimeter || c.hi[across] <= bd.d0 + 1e-6 || c.lo[across] >= bd.d1 - 1e-6) continue;
+                if (c.hi[run] <= bd.a0 + 1e-6 || c.lo[run] >= bd.a1 - 1e-6) continue;
+                const double a = std::max(bd.a0, c.lo[run]), e = std::min(bd.a1, c.hi[run]);
+                cuts.emplace_back(a, e);
+                V lo{0, fb, 0}, hi{0, ft, 0};
+                lo[std::size_t(bd.axis)] = a, hi[std::size_t(bd.axis)] = e;
+                lo[std::size_t(2 - bd.axis)] = bd.d0, hi[std::size_t(2 - bd.axis)] = bd.d1;
+                add("col" + std::to_string(i) + ".f" + std::to_string(f), lo, hi, false, 420, 240);
+            }
+            std::sort(cuts.begin(), cuts.end());
+            if (f == 0 && openGround && std::string(bd.name) == "front") continue;
+            double at = bd.a0;
+            cuts.emplace_back(bd.a1, bd.a1);
+            int k = 0;
+            for (const auto& [a, e] : cuts) {
+                if (a - at > .05) {
+                    const int pieces = std::max(1, int(std::round((a - at) / 2.2)));
+                    for (int p = 0; p < pieces; ++p)
+                        for (int row = 0; row < kRows; ++row) {
+                            V lo{0, fb + (ft - fb) * row / kRows, 0}, hi{0, fb + (ft - fb) * (row + 1) / kRows, 0};
+                            lo[std::size_t(bd.axis)] = at + (a - at) * p / pieces, hi[std::size_t(bd.axis)] = at + (a - at) * (p + 1) / pieces;
+                            lo[std::size_t(2 - bd.axis)] = bd.d0, hi[std::size_t(2 - bd.axis)] = bd.d1;
+                            add("f" + std::to_string(f) + "r" + std::to_string(row) + "." + bd.name + std::to_string(k++), lo, hi, false, 90, 55);
+                        }
+                }
+                at = std::max(at, e);
+            }
+        }
+        // Interior columns between the slabs.
+        for (std::size_t i = 0; i < cols.size(); ++i) {
+            const auto& c = cols[i];
+            if (c.perimeter) continue;
+            add("col" + std::to_string(i) + ".f" + std::to_string(f), {c.lo[0], f == 0 ? kPlinth : fb + .2, c.lo[1]},
+                {c.hi[0], floorBase(f + 1) - .2, c.hi[1]}, false, 420, 240);
+        }
+    }
+    // Slabs: cells between the slab lines (interior column centre lines), inside the wall ring.
+    std::vector<double> sx{x0 + kWall}, sz{z0 + kWall};
+    for (const auto& v : kFrame["slabX"].items()) sx.push_back(v.toDouble());
+    for (const auto& v : kFrame["slabZ"].items()) sz.push_back(v.toDouble());
+    sx.push_back(x1 - kWall), sz.push_back(z1 - kWall);
+    for (int f = 1; f <= kFloors; ++f) {
+        const double y = floorBase(f), y0 = y - .2, y1 = f == kFloors ? y + .3 : y + .2;
+        for (std::size_t i = 0; i + 1 < sx.size(); ++i)
+            for (std::size_t j = 0; j + 1 < sz.size(); ++j)
+                add("slab" + std::to_string(f) + "." + std::to_string(i) + "." + std::to_string(j), {sx[i], y0, sz[j]}, {sx[i + 1], y1, sz[j + 1]},
+                    false, 300, 140);
+    }
+    finishTower(b);
     return b;
 }
 
@@ -647,13 +736,14 @@ int main(int argc, char** argv) {
         kFloors = int(b["floors"].toDouble(kFloors)), kWall = b["wall"].toDouble(kWall);
         kCarX = c["x"].toDouble(kCarX), kCarZ = c["z"].toDouble(kCarZ);
         kCarScale = {c["length"].toDouble(4.6) / 4.6, c["height"].toDouble(1.5) / 1.5, c["width"].toDouble(1.8) / 1.8};
+        if (l.has("frame")) kFrame = l["frame"];
     }
     const std::filesystem::path out = argv[1];
     const int frames = argc > 2 ? std::atoi(argv[2]) : 450, width = argc > 3 ? std::atoi(argv[3]) : 960,
               height = argc > 4 ? std::atoi(argv[4]) : 540;
     const bool draw = width > 0 && height > 0;
     if (draw) std::filesystem::create_directories(out);
-    const Built tower = buildBuilding(), car = buildCar();
+    const Built tower = kFrame.isObject() ? buildFrameBuilding() : buildBuilding(), car = buildCar();
 
     auto sim = std::make_unique<Simulation>(SimConfig{1, 30, 0, false}, std::make_unique<Host>());
     sim->setup(Json::object(), Json::object());
@@ -696,6 +786,14 @@ int main(int argc, char** argv) {
                                            {float(kCarX - 1.4 * cs[0]), float(.7 * cs[1]), float(kCarZ + .9 * cs[2])},
                                            {float(kCarX + .1 * cs[0]), float(1.25 * cs[1]), float(kCarZ + .9 * cs[2])}};
     const float fz = front + .3f;
+    if (kFrame.isObject()) {  // shoot the front columns of the ground floor, left to right, until they give
+        std::vector<float> xs;
+        for (const auto& c : kFrame["columns"].items())
+            if (c[4].boolean() && c[3].toDouble() > front - .5) xs.push_back(float((c[0].toDouble() + c[2].toDouble()) / 2));
+        std::sort(xs.begin(), xs.end(), [&](float a, float b) { return std::abs(a - cx) < std::abs(b - cx); });
+        for (int round = 0; round < 4; ++round)
+            for (float x : xs) targets.push_back({x, 1.2f + float(round % 3) * .6f, fz});
+    } else
     for (int round = 0; round < 6; ++round)
         for (float x : {.8f, 1.9f, -.6f, -1.9f, 3.6f, 5.0f})
             targets.push_back({cx + (x + float((round * 37) % 7) * .1f - .3f) * sx, 1.0f + float((round * 3 + int(x * 10)) % 4) * .45f, fz});
@@ -802,6 +900,8 @@ int main(int argc, char** argv) {
                 if (exSeen.insert(e.packed()).second) {
                     const auto rit = scene.region.find(scene.rootOf(w, e).packed());
                     const auto& cell = scene.shapes.shape(w, e);
+                    const auto* sp = w.tryGetConst<ds::SplitPiece>(e);
+                    const std::string parent = sp ? std::to_string(sp->parent.packed()) : "";
                     std::string planes;
                     for (const auto& fc : cell.faces) {
                         if (fc.loop.empty()) continue;
@@ -810,7 +910,7 @@ int main(int argc, char** argv) {
                     }
                     exPieces += (exPieces.empty() ? "\"" : ",\n\"") + id + "\":{\"region\":" +
                                 std::to_string(rit == scene.region.end() ? -1 : int(rit->second)) + ",\"root\":" +
-                                (scene.rootOf(w, e) == e ? "true" : "false") + ",\"planes\":[" + planes + "]}";
+                                (scene.rootOf(w, e) == e ? "true" : "false") + ",\"parent\":\"" + parent + "\",\"planes\":[" + planes + "]}";
                 }
                 const auto pose = ds::chunkPose(w, e);
                 bool identity = true;

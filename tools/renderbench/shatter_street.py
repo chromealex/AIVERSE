@@ -3,8 +3,11 @@
 as glTF + procedural PBR textures + a renderbench recipe (engine renderer: PBR, sun shadows, dynamic GI, physical
 sky, PRISMA). Everything is procedural (numpy + Pillow); no downloaded assets.
 
-Usage: python3 shatter_street.py <output-folder>
-Writes street.gltf, street.bin, textures/*.png and scene.json. Run fetch_street_car.py into the same folder first
+Usage: python3 shatter_street.py <output-folder> [--shatter]
+Writes street.gltf, street.bin, textures/*.png and scene.json. With --shatter the hero building and the first car are
+left out of street.gltf: the building's solids go to hero_solids.json, the placement for the SHATTER simulation to
+layout.json and the shared materials to materials.json (tools/renderbench/shatter_collapse.py builds the animated
+destruction from them). Run fetch_street_car.py into the same folder first
 for the detailed car (otherwise a simple lofted sedan is generated).
 The hero building occupies x -9..9, z -12..0 (front facade at z = 0 facing +Z); the car is parked at the kerb.
 """
@@ -17,6 +20,9 @@ import numpy as np
 from PIL import Image
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+SHATTER = "--shatter" in sys.argv[2:]
+FRAME = "--frame" in sys.argv[2:]  # hero building as a column frame with an open ground floor
+CAPTURE = None  # list of (key, lo, hi, tile) while the destructible building is generated
 TEX = OUT / "textures"
 RNG = np.random.default_rng(20261214)
 
@@ -132,6 +138,18 @@ def concrete(size=1024):
     return tex_set("concrete", lin, 0.85 + 0.1 * fine, mid * 0.4 + fine * 0.6 - pores * 0.8, 2.0)
 
 
+def fracture(size=1024):
+    """Broken concrete: aggregate stones in grey paste, sharp relief, dusty."""
+    paste, mid, fine = fbm(size, 4, 6), fbm(size, 4, 24), fbm(size, 3, 128)
+    stones = fbm(size, 3, 40)
+    agg = np.clip((stones - 0.58) * 6, 0, 1)
+    tone = fbm(size, 2, 10)
+    lin = 0.3 + 0.06 * paste + 0.04 * fine - 0.07 * agg * (tone - 0.3)
+    lin = np.stack([lin * (1 + 0.04 * agg), lin, lin * (0.96 - 0.03 * agg)], -1)
+    height = 0.5 * mid + 0.3 * fine + 0.6 * agg
+    return tex_set("fracture", lin, 0.92 + 0.06 * fine, height, 6.0)
+
+
 def wallpaper(size=512):
     v = np.arange(size)[:, None] / size
     stripe = 0.5 + 0.5 * np.sin(np.arange(size)[None, :] / size * 2 * math.pi * 12)
@@ -198,6 +216,10 @@ def mesh(key):
 
 def box(key, lo, hi, tile=1.0):
     """Axis-aligned box, UVs in metres / tile on every face (world planar)."""
+    if CAPTURE is not None:
+        if min(hi[i] - lo[i] for i in range(3)) > 1e-5:
+            CAPTURE.append((key, [float(v) for v in lo], [float(v) for v in hi], float(tile)))
+        return
     m = mesh(key)
     x0, y0, z0 = lo
     x1, y1, z1 = hi
@@ -217,6 +239,10 @@ def box(key, lo, hi, tile=1.0):
 
 
 def cylinder(key, a, b, r, seg=12, caps=True, tile=1.0):
+    if CAPTURE is not None:  # destructible: a square pipe of the same size
+        lo = [min(a[i], b[i]) - (r if abs(a[i] - b[i]) < 1e-6 else 0) for i in range(3)]
+        hi = [max(a[i], b[i]) + (r if abs(a[i] - b[i]) < 1e-6 else 0) for i in range(3)]
+        return box(key, lo, hi, tile)
     a, b = np.array(a, float), np.array(b, float)
     axis = b - a
     length = np.linalg.norm(axis)
@@ -331,7 +357,25 @@ def window(plane_axis, plane_pos, facing, a0, a1, y0, y1, curtain, shop=False):
         oriented_box(f"curtain{colour}", plane_axis, plane_pos, facing, c0, c1, y0 + 0.05, y1 - 0.02, depth - 0.25, depth - 0.23)
 
 
-def building(x0, x1, z0, z1, floors, ground_h, floor_h, bays_front, bays_side, plaster_key, hero, seed):
+def frame_columns(x0, x1, z0, z1, bays_front):
+    """Reinforced-concrete frame of the hero building: perimeter columns at every front/back bay line and mid-side
+    (proud of the facade by 5 cm, 0.45 m deep), two interior columns. Rects [x0, z0, x1, z1, perimeter]."""
+    cols = []
+    bay = (x1 - x0) / bays_front
+    for k in range(bays_front + 1):
+        xc = x0 + bay * k
+        a, b = (x0 - 0.05, x0 + 0.45) if k == 0 else (x1 - 0.45, x1 + 0.05) if k == bays_front else (xc - 0.25, xc + 0.25)
+        cols.append([a, z1 - 0.4, b, z1 + 0.05, True])
+        cols.append([a, z0 - 0.05, b, z0 + 0.4, True])
+    zm = (z0 + z1) / 2
+    cols.append([x1 - 0.4, zm - 0.25, x1 + 0.05, zm + 0.25, True])
+    cols.append([x0 - 0.05, zm - 0.25, x0 + 0.4, zm + 0.25, True])
+    for xc in (x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3):
+        cols.append([xc - 0.25, zm - 0.25, xc + 0.25, zm + 0.25, False])
+    return cols
+
+
+def building(x0, x1, z0, z1, floors, ground_h, floor_h, bays_front, bays_side, plaster_key, hero, seed, frame=False):
     rng = np.random.default_rng(seed)
     t = 0.4
     top = ground_h + (floors - 1) * floor_h
@@ -361,6 +405,18 @@ def building(x0, x1, z0, z1, floors, ground_h, floor_h, bays_front, bays_side, p
                 else:
                     holes.append((c - 0.72, c + 0.72, fy0 + 0.85, fy0 + 2.45))
             key = "rustic" if f == 0 else plaster_key
+            if frame and f == 0 and fi == 0:
+                # Open ground floor: the front stands on its columns; the shop fronts are set back 1.8 m.
+                sb = z1 - 1.8
+                box("paving", (x0 + t, plinth, sb), (x1 - t, plinth + 0.03, z1 + 0.05), 2.4)
+                box("frame", (x0 + t, plinth, sb - 0.08), (x1 - t, plinth + 0.25, sb), 1.0)
+                box("frame", (x0 + t, ground_h - 0.75, sb - 0.08), (x1 - t, ground_h - 0.25, sb), 1.0)
+                n = int(round((x1 - x0 - 2 * t) / 1.5))
+                for k in range(n + 1):
+                    xm = x0 + t + (x1 - x0 - 2 * t) * k / n
+                    box("frame", (xm - 0.04, plinth, sb - 0.08), (xm + 0.04, ground_h - 0.25, sb), 1.0)
+                box("glass", (x0 + t, plinth + 0.25, sb - 0.05), (x1 - t, ground_h - 0.75, sb - 0.04), 1.0)
+                continue
             facade_wall(key, axis, pos, facing, r0, r1, fy0, fy1, holes, t, 2.0 if f == 0 else 4.0)
             for (h0, h1, hy0, hy1) in holes:
                 if f == 0 and fi == 0 and abs((h0 + h1) / 2 - (r0 + bay * (bays // 2 + 0.5))) < 0.01:
@@ -382,6 +438,9 @@ def building(x0, x1, z0, z1, floors, ground_h, floor_h, bays_front, bays_side, p
                          top + dy, top + dy + 0.18, -0.05, out, 2.0)
         oriented_box(plaster_key, axis, pos, facing, r0 - ext, r1 + ext, top + 0.52, top + 1.4, -0.3, 0.02, 4.0)
         oriented_box("sill", axis, pos, facing, r0 - ext, r1 + ext, top + 1.4, top + 1.46, -0.34, 0.06)
+    if frame:
+        for c in frame_columns(x0, x1, z0, z1, bays_front):
+            box(plaster_key + "_trim", (c[0], plinth if not c[4] else 0.0, c[1]), (c[2], top + (0.5 if c[4] else 0), c[3]), 2.0)
     # floor slabs, interiors, roof
     for f in range(floors):
         fy = plinth if f == 0 else ground_h + (f - 1) * floor_h
@@ -602,7 +661,7 @@ def build():
         "plaster2": plaster("plaster2", (0.85, 0.86, 0.88)),
         "plaster3": plaster("plaster3", (0.95, 0.78, 0.66)),
         "rustic": rustication(), "asphalt": asphalt(), "paving": paving(), "granite": granite(),
-        "concrete": concrete(), "wallpaper": wallpaper(), "parquet": parquet(), "tread": tread(),
+        "concrete": concrete(), "fracture": fracture(), "wallpaper": wallpaper(), "parquet": parquet(), "tread": tread(),
     }
     images, textures = [], []
 
@@ -662,9 +721,18 @@ def build():
     mat("headlight", (0.9, 0.92, 0.95), 0, 0.05, emissive=[0.6, 0.6, 0.55], strength=1)
     mat("taillight", (0.5, 0.02, 0.02), 0, 0.1, emissive=[0.4, 0.0, 0.0], strength=1)
     mat("plate", (0.9, 0.9, 0.88), 0.2, 0.4)
+    mat("fracture", (1, 1, 1), 0, 1, "fracture", 1.0)
+    mat("rebar", (0.23, 0.15, 0.1), 0.7, 0.75)
 
     # Scene: hero building, neighbours, street, car.
-    building(-9, 9, -12, 0, 8, 4.2, 3.1, 6, 4, "plaster", True, 1)
+    global CAPTURE
+    hero = []
+    CAPTURE = hero if SHATTER else None
+    building(-9, 9, -12, 0, 8, 4.2, 3.1, 6, 4, "plaster", True, 1, frame=FRAME)
+    CAPTURE = None
+    if SHATTER:
+        (OUT / "hero_solids.json").write_text(json.dumps(hero))
+        (OUT / "layout.json").write_text(json.dumps(LAYOUT, indent=2))
     building(-31, -12, -12, 0, 6, 4.0, 3.0, 6, 4, "plaster2", False, 2)
     building(12, 30, -12, 0, 7, 4.0, 3.05, 6, 4, "plaster3", False, 3)
     street()
@@ -710,8 +778,20 @@ def build():
             "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
             "buffers": [{"uri": "street.bin", "byteLength": len(blob)}], "bufferViews": views, "accessors": accessors}
     (OUT / "street.gltf").write_text(json.dumps(gltf))
+    (OUT / "materials.json").write_text(json.dumps({"materials": materials, "images": images, "textures": textures,
+                                                    "index": index}))
     return total
 
+
+# The hero building and the first car as the SHATTER simulation sees them (examples/destruction/building_demo.cpp
+# --layout). Car: CarConcept, yaw 90 so its length runs along X; the box covers the mirrors.
+CAR_AT = [2.4, 0.16, 5.3]
+LAYOUT = {"building": {"x0": -9, "x1": 9, "z0": -12, "z1": 0, "plinth": 0.45, "groundTop": 4.2, "floorHeight": 3.1,
+                       "floors": 8, "wall": 0.4},
+          "car": {"x": 2.64, "z": 5.3, "length": 4.4, "width": 2.75, "height": 1.32},
+          "carModel": {"path": "car.glb", "translation": CAR_AT, "yawDegrees": 90}}
+if FRAME:
+    LAYOUT["frame"] = {"columns": frame_columns(-9, 9, -12, 0, 6), "slabX": [-3, 3], "slabZ": [-6], "openGround": True}
 
 CAMERAS = [
     {"name": "Street", "eye": [-7.0, 1.7, 15.8], "target": [0.5, 10.5, -3.0], "fovYDegrees": 72},
@@ -752,7 +832,7 @@ def recipe(triangles):
             ]
         },
         "materialQuality": "high",
-        "models": ([{"path": "car.glb", "instances": [{"translation": [2.4, 0.16, 5.3], "yawDegrees": 90}, {"translation": [-8.2, 0.16, 5.3], "yawDegrees": 90}]}]
+        "models": ([{"path": "car.glb", "instances": ([] if SHATTER else [{"translation": CAR_AT, "yawDegrees": 90}]) + [{"translation": [-8.2, 0.16, 5.3], "yawDegrees": 90}]}]
                    if (OUT / "car.glb").exists() else []),
         "autoExposureEnabled": False
     }
