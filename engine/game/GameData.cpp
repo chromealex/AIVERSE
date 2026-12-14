@@ -238,6 +238,15 @@ Rules loadRules(const Json& j) {
         r.fog.rockHeight = f.getFx("rockHeight", r.fog.rockHeight);
         r.fog.ellipse = int(f.getInt("ellipse", 1));
         if (r.fog.ellipse < 1 || r.fog.ellipse > 8) throw std::runtime_error("fogOfWar.ellipse: 1..8");
+        if (const Json& mem = f["memory"]; mem.type() == Json::Type::Bool) r.fog.memory = mem.boolean(true) ? FogRules::kMemoryStructures : 0;
+        else if (mem.isString()) {
+            const std::string k = mem.str();
+            if (k == "structures") r.fog.memory = FogRules::kMemoryStructures;
+            else if (k == "all") r.fog.memory = FogRules::kMemoryStructures | FogRules::kMemoryUnits;
+            else if (k == "units") r.fog.memory = FogRules::kMemoryUnits;
+            else if (k == "none" || k == "off") r.fog.memory = 0;
+            else throw std::runtime_error("fogOfWar.memory: unknown '" + k + "' (structures, all, units, none)");
+        } else if (!mem.isNull()) throw std::runtime_error("fogOfWar.memory: a string or a boolean");
     }
     if (const Json& h = j["heights"]; h.isObject()) {
         r.heights.blockVision = h.getBool("blockVision", true);
@@ -884,6 +893,11 @@ Rules loadRules(const Json& j) {
             const std::string pr = mv.getStr("pathRequests");
             if (pr != "sync" && pr != "async") fail("movement.pathRequests", "expected 'sync' or 'async', got '" + pr + "'");
             r.movement.asyncPaths = pr == "async";
+        }
+        if (mv.has("avoidanceTiming")) {
+            const std::string av = mv.getStr("avoidanceTiming");
+            if (av != "sync" && av != "pipelined") fail("movement.avoidanceTiming", "expected 'sync' or 'pipelined', got '" + av + "'");
+            r.movement.pipelinedAvoidance = av == "pipelined";
         }
         if (mv.has("pathBudget")) {
             const int64_t b = mv.getInt("pathBudget", r.movement.pathBudget);

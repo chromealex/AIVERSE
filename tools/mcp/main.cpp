@@ -190,6 +190,9 @@ public:
                 if (projectDir_.empty()) return false;
                 args.insert(args.end(), {"--project", projectDir_});
             }
+            // Also as an argument: the environment does not survive every launch path (macOS LaunchServices).
+            const char* env = std::getenv(platform::kNoFocusEnv);
+            if (!opt_.focus && !(env && std::string(env) == "0")) args.push_back("--no-focus");
         } else {
             args.insert(args.end(), {"--engine", opt_.engine});
             if (!opt_.game.empty()) args.insert(args.end(), {"--game", opt_.game});
@@ -333,7 +336,8 @@ const char* kInstructions =
     "PHYSIS map authoring: physis_get -> physis_validate -> physis_set with expectedRevision from physis_get; "
     "these edit map configuration only, not live simulation or visual fog. "
     "fog of war: rules_merge {path: \"fogOfWar\"} (mode, colour, style, softness, grid, lineOfSight for 3D visibility by heights, "
-    "vision.blocks on wall types, delivery.blocksVision on smoke skills); "
+    "vision.blocks on wall types, delivery.blocksVision on smoke skills); look presets fog_presets / fog_preset "
+    "(classic, memory, clouds, paper, tactical, pixel), optional fog memory (ghosts of last seen objects, orders on them) fog_memory; optional 3D fog layer fog_volume; "
     "Scene entities/components: scene_entity_list -> scene_entity_get -> scene_component_set. "
     "Lights: scene_light_create/delete with persistent entityId; configure GI/Luma with scene_render_lighting_get/set. "
     "Read engine skills/editor/aiverse-scene-entities/SKILL.md and skills/visuals/aiverse-lighting/SKILL.md; "
