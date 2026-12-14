@@ -1356,7 +1356,7 @@ target_link_libraries(aiverse_game_audio PUBLIC aiverse_game aiverse_audio)
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies; platform codec backends join in later stages.
 add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp)
+    engine/video/VideoPlayer.cpp engine/video/CodecConfig.cpp)
 target_include_directories(aiverse_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_video PUBLIC cxx_std_20)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
@@ -6019,6 +6019,15 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_video_core_test PRIVATE aiverse_video)
     add_test(NAME video_core COMMAND aiverse_video_core_test)
     set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 300)   # Debug under Rosetta is ~30x slower
+    add_executable(aiverse_video_codec_config_test tests/video/video_codec_config_test.cpp)
+    target_link_libraries(aiverse_video_codec_config_test PRIVATE aiverse_video)
+    add_test(NAME video_codec_config COMMAND aiverse_video_codec_config_test)
+    set_tests_properties(video_codec_config PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    if(Python3_EXECUTABLE)
+        # H.264/HEVC parameter sets, keyframes and Annex B output against ffprobe/ffmpeg (skipped without ffmpeg).
+        add_test(NAME video_codec_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_codec_interop.py $<TARGET_FILE:aiverse_video_codec_config_test>)
+        set_tests_properties(video_codec_interop PROPERTIES LABELS "VIDEO" TIMEOUT 300 SKIP_RETURN_CODE 77)
+    endif()
     add_executable(aiverse_video_player_test tests/video/video_player_test.cpp)
     target_link_libraries(aiverse_video_player_test PRIVATE aiverse_video_runtime)
     add_test(NAME video_player COMMAND aiverse_video_player_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
