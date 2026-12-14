@@ -1387,7 +1387,7 @@ target_link_libraries(aiverse_game_audio PUBLIC aiverse_game aiverse_audio)
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies; platform codec backends join in later stages.
 add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/CodecConfig.cpp engine/video/CameraCapture.cpp)
+    engine/video/VideoPlayer.cpp engine/video/CodecConfig.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(aiverse_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_video PUBLIC cxx_std_20)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
@@ -1400,20 +1400,20 @@ option(AIVERSE_VIDEO_PLATFORM_CODECS "REEL: use the system H.264/HEVC/AAC codecs
 option(AIVERSE_VIDEO_MEDIA_FOUNDATION "REEL: Media Foundation backend on Windows (not verified on a device yet)" OFF)
 if(AIVERSE_VIDEO_PLATFORM_CODECS)
     if(APPLE)
-        target_sources(aiverse_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/CameraApple.mm)
+        target_sources(aiverse_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.mm)
         set_source_files_properties(engine/video/apple/CameraApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_APPLE=1)
         target_link_libraries(aiverse_video PUBLIC "-framework CoreFoundation" "-framework CoreMedia" "-framework CoreVideo"
             "-framework VideoToolbox" "-framework AudioToolbox" "-framework AVFoundation" "-framework Foundation")
     elseif(ANDROID)
-        target_sources(aiverse_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/CameraAndroid.cpp)
+        target_sources(aiverse_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/VideoEncoderAndroid.cpp engine/video/android/CameraAndroid.cpp)
         target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_ANDROID=1)
         target_link_libraries(aiverse_video PUBLIC mediandk camera2ndk)
     elseif(EMSCRIPTEN)
-        target_sources(aiverse_video PRIVATE engine/video/web/VideoCodecWeb.cpp)
+        target_sources(aiverse_video PRIVATE engine/video/web/VideoCodecWeb.cpp engine/video/web/VideoEncoderWeb.cpp)
         target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_WEB=1)
     elseif(WIN32 AND AIVERSE_VIDEO_MEDIA_FOUNDATION)
-        target_sources(aiverse_video PRIVATE engine/video/windows/VideoCodecWindows.cpp)
+        target_sources(aiverse_video PRIVATE engine/video/windows/VideoCodecWindows.cpp engine/video/windows/VideoEncoderWindows.cpp)
         target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_WINDOWS=1)
         target_link_libraries(aiverse_video PUBLIC mfplat mfuuid ole32)
     endif()
@@ -4184,6 +4184,7 @@ set(AIVERSE_GAME_CLIENT_SOURCES apps/client/GameClient.cpp apps/client/GameClien
     apps/client/GameClientMatch.cpp apps/client/GameClientLivePatch.cpp
     apps/client/ClientTelemetry.cpp   # opt-in device telemetry host (docs/device-telemetry.md)
     apps/client/ClientVideo.cpp       # REEL: VideoSource entities play with sound and in-world screens (docs/video.md)
+    apps/client/ClientClip.cpp        # REEL: one-button clip recording (Clip.Record, docs/video.md)
     apps/client/ClientVoice.cpp)      # voice chat in the client (docs/voice-chat.md)
 set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLIENT_SOURCES} apps/client/ClientUi.cpp apps/client/ClientActions.cpp apps/client/ClientScript.cpp apps/client/ClientMods.cpp
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
@@ -6130,6 +6131,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
         add_test(NAME video_codec_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_codec_interop.py $<TARGET_FILE:aiverse_video_codec_config_test>)
         set_tests_properties(video_codec_interop PROPERTIES LABELS "VIDEO" TIMEOUT 300 SKIP_RETURN_CODE 77)
     endif()
+    add_executable(aiverse_video_clip_test tests/video/video_clip_test.cpp)
+    target_link_libraries(aiverse_video_clip_test PRIVATE aiverse_video_runtime)
+    add_test(NAME video_clip COMMAND aiverse_video_clip_test)
+    set_tests_properties(video_clip PROPERTIES LABELS "VIDEO" TIMEOUT 300)
     add_executable(aiverse_video_camera_test tests/video/video_camera_test.cpp)
     target_link_libraries(aiverse_video_camera_test PRIVATE aiverse_video)
     add_test(NAME video_camera COMMAND aiverse_video_camera_test)
@@ -6142,6 +6147,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
         add_test(NAME video_ops COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ops.py
             $<TARGET_FILE:aiversemcp> $<TARGET_FILE:aiverse_video_core_test>)
         set_tests_properties(video_ops PROPERTIES LABELS "VIDEO;MCP" TIMEOUT 180)
+        # clip_record runs the real game client next to aiversemcp: skipped without it or without a display
+        add_test(NAME video_clip_ops COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_clip_ops.py
+            $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(video_clip_ops PROPERTIES LABELS "VIDEO;MCP" TIMEOUT 600 SKIP_RETURN_CODE 77)
     endif()
     if(Python3_EXECUTABLE)
         add_test(NAME video_ffmpeg_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_ffmpeg_interop.py $<TARGET_FILE:aiverse_video_core_test>)
