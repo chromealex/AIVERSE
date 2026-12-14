@@ -11,6 +11,7 @@
 
 #import <ARKit/ARKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <CoreVideo/CoreVideo.h>
 #import <UIKit/UIKit.h>
 
 #include <map>
@@ -85,6 +86,7 @@ public:
         if (!session_) return;
         [session_ pause];
         session_ = nil;
+        lastFrame_ = nil;
         planeIds_.clear();
         anchors_.clear();
         lastTimestamp_ = -1;
@@ -95,6 +97,7 @@ public:
         ARFrame* frame = session_.currentFrame;
         if (!frame || frame.timestamp == lastTimestamp_) return false;
         lastTimestamp_ = frame.timestamp;
+        lastFrame_ = frame;
 
         out = {};
         out.time = time;
@@ -124,6 +127,37 @@ public:
             out.light = arLightFromArKit(float(light.ambientIntensity), float(light.ambientColorTemperature));
         return true;
     }
+
+    // capturedImage (420f: full-range Y plane + interleaved CbCr plane) of the last polled frame; view -> image is the
+    // inverse of displayTransformForOrientation:viewportSize: for the interface orientation and the view's aspect.
+    bool cameraImage(ArCameraImage& out) override {
+        ARFrame* frame = lastFrame_;
+        if (!frame) return false;
+        CVPixelBufferRef pb = frame.capturedImage;
+        if (!pb || CVPixelBufferGetPlaneCount(pb) < 2) return false;
+        if (CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return false;
+        const int w = int(CVPixelBufferGetWidthOfPlane(pb, 0)), h = int(CVPixelBufferGetHeightOfPlane(pb, 0));
+        const auto* y = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb, 0));
+        const auto* c = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb, 1));
+        const bool ok = arPackYuv420(out, w, h, y, int(CVPixelBufferGetBytesPerRowOfPlane(pb, 0)), c, c ? c + 1 : nullptr,
+                                     int(CVPixelBufferGetBytesPerRowOfPlane(pb, 1)), 2);
+        CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+        if (!ok) return false;
+        CGSize view = CGSizeMake(viewWidth_, viewHeight_);
+        if (view.width <= 0 || view.height <= 0) view = UIScreen.mainScreen.bounds.size;
+        UIInterfaceOrientation o = UIInterfaceOrientationPortrait;
+        for (UIScene* scene in UIApplication.sharedApplication.connectedScenes)
+            if ([scene isKindOfClass:[UIWindowScene class]]) { o = ((UIWindowScene*)scene).interfaceOrientation; break; }
+        const CGAffineTransform t = [frame displayTransformForOrientation:o viewportSize:view];
+        ArUvTransform imageToView;
+        imageToView.a = float(t.a); imageToView.b = float(t.b); imageToView.c = float(t.c); imageToView.d = float(t.d);
+        imageToView.tx = float(t.tx); imageToView.ty = float(t.ty);
+        out.viewToImage = arUvTransformInverse(imageToView);
+        out.time = frame.timestamp;
+        return true;
+    }
+
+    void setDisplay(int width, int height) { viewWidth_ = width; viewHeight_ = height; }
 
     std::string lastError() const override {
         if (!error_.empty()) return error_;
@@ -173,6 +207,8 @@ private:
     }
 
     ARSession* session_ = nil;
+    ARFrame* lastFrame_ = nil;
+    int viewWidth_ = 0, viewHeight_ = 0;
     std::string error_;
     NSTimeInterval lastTimestamp_ = -1;
     std::map<std::string, std::uint64_t> planeIds_;
@@ -191,6 +227,9 @@ std::unique_ptr<ArBackend> makeNativeArBackend(std::string* why) {
     return std::make_unique<ArKitBackend>();
 }
 
-void nativeArSetDisplay(ArBackend&, int, int, int) {}   // ARKit: the interface orientation is read every frame
+// ARKit reads the interface orientation every frame; the size gives the view's aspect for the camera background.
+void nativeArSetDisplay(ArBackend& backend, int, int width, int height) {
+    if (auto* b = dynamic_cast<ArKitBackend*>(&backend)) b->setDisplay(width, height);
+}
 
 } // namespace aiverse::xr

@@ -37,9 +37,9 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/ArNativeBackend.h`, `ArNativeNone.cpp` | backend selection, no computation |
 | `engine/xr/ArCoreBackend.cpp`, `ArKitBackend.mm` | SDK glue: a handful of planes and anchors per frame |
 | `engine/xr/ArProbe.h` | device diagnostics: one ray against a handful of planes per frame |
+| `engine/xr/ArCameraBackground.h` | rendering: the YCbCr→RGB conversion runs in its shader; `arCameraRgb` is the CPU test reference |
 
-Planned and to be recorded here when they land: AR plane triangulation (convex ≤ 64 vertices, a few times per second). AR depth
-occlusion and the camera background are render passes and are compared to reference frames by PSNR.
+AR depth occlusion (not done yet) is a render pass and is compared to reference frames by PSNR.
 
 Every exempt file has a row in `engine/compute/ComputeTwinCatalog.h` (area `xr`). Before each landing run
 `python3 tools/compute/check_twin_catalog.py` and `python3 tools/numeric/check_numeric_mode.py`.
@@ -321,4 +321,24 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `ARCORE_SDK_DIR` it stops with the hint. The Gradle snippet configures in a stub Gradle project (task order:
   extractArCoreNatives before externalNativeBuild*). NOT RUN: a real Gradle/AGP build (no Android SDK or
   dl.google.com here), an ARCore phone.
+
+### X8d — camera picture behind the scene (2026-12-14, branch; main frozen until v4.1.0)
+- `ArBackend::cameraImage(ArCameraImage&)` (`ArSession::cameraImage`): full-range YCbCr 4:2:0 (luma + interleaved
+  Cb,Cr, rows packed, row 0 = top) and `viewToImage`, the affine map from the game view to the image for the current
+  display orientation and aspect. ARCore: `ArFrame_acquireCameraImage` (YUV_420_888) + `ArFrame_transformCoordinates2d`
+  of three view corners; ARKit: `capturedImage` (420f) + inverse of `displayTransformForOrientation:viewportSize:`
+  (`nativeArSetDisplay` now also passes the view size on iOS). Recorded and WebXR backends have none (the browser
+  composites the camera itself).
+- `engine/xr/ArNativeMapping.h`: `arUvTransformFromCorners`, `arUvTransformInverse`, `arPackYuv420` (separate planes
+  with pixel stride or interleaved), `arCameraRgb` (BT.601 full range; the shader's CPU reference).
+- `engine/xr/ArCameraBackground.h`: luma R8 + chroma RG8 textures, a full-screen triangle at depth 0.9999 without
+  depth write queued as the first opaque draw (like the planet sky); GLSL + MSL. The AR probe client
+  (`ClientArProbe.cpp`) draws it after `beginScene`, so the iPhone/ARCore check shows the camera behind the game.
+- XR room `?ar-preview`: a synthetic camera picture (warm top, white stripe, cool bottom) behind the room through the
+  same class; `check.cjs` reads the screenshot and checks camera pixels in the corners and the stripe (±12/255).
+- Checks: `xr_ar_native_mapping` PASS (Fixed and float, new transform/packing/colour cases); XR room check PASS in
+  headless Chromium (WebGL2 swiftshader): "replay, held cube, panel press, spectator view, AR camera background";
+  `ArCoreBackend.cpp` syntax PASS (clang, GCC). NOT RUN: Metal (MSL) path, ARKit/ARCore pictures on phones. The
+  CPU copy of the picture each frame (ARKit 1920×1440) is the simple first path; zero-copy (CVMetalTextureCache,
+  ARCore OES texture) is the next step if phones show it costs too much.
 

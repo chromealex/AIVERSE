@@ -180,6 +180,41 @@ public:
         anchors_.erase(it);
     }
 
+    // The CPU camera image of the last polled frame (YUV_420_888) and the view -> image map for the display set by
+    // setDisplay (ArFrame_transformCoordinates2d of three view corners).
+    bool cameraImage(ArCameraImage& out) override {
+        if (!session_ || !frame_ || lastTimestamp_ < 0) return false;
+        ::ArImage* image = nullptr;
+        if (ArFrame_acquireCameraImage(session_, frame_, &image) != AR_SUCCESS || !image) return false;
+        bool ok = false;
+        ArImageFormat format = AR_IMAGE_FORMAT_INVALID;
+        ArImage_getFormat(session_, image, &format);
+        int32_t planes = 0;
+        ArImage_getNumberOfPlanes(session_, image, &planes);
+        if (format == AR_IMAGE_FORMAT_YUV_420_888 && planes == 3) {
+            int32_t w = 0, h = 0, yStride = 0, cStride = 0, cPixel = 0, len = 0;
+            ArImage_getWidth(session_, image, &w);
+            ArImage_getHeight(session_, image, &h);
+            const uint8_t *y = nullptr, *cb = nullptr, *cr = nullptr;
+            ArImage_getPlaneData(session_, image, 0, &y, &len);
+            ArImage_getPlaneData(session_, image, 1, &cb, &len);
+            ArImage_getPlaneData(session_, image, 2, &cr, &len);
+            ArImage_getPlaneRowStride(session_, image, 0, &yStride);
+            ArImage_getPlaneRowStride(session_, image, 1, &cStride);
+            ArImage_getPlanePixelStride(session_, image, 1, &cPixel);
+            ok = arPackYuv420(out, w, h, y, yStride, cb, cr, cStride, cPixel);
+        }
+        ArImage_release(image);
+        if (!ok) return false;
+        const float view[6] = {0, 0, 1, 0, 0, 1};
+        float img[6];
+        ArFrame_transformCoordinates2d(session_, frame_, AR_COORDINATES_2D_VIEW_NORMALIZED, 3, view,
+                                       AR_COORDINATES_2D_IMAGE_NORMALIZED, img);
+        out.viewToImage = arUvTransformFromCorners(img);
+        out.time = double(lastTimestamp_) * 1e-9;
+        return true;
+    }
+
     void setDisplay(int rotation, int width, int height) {
         displayRotation_ = rotation; displayWidth_ = width; displayHeight_ = height;
         if (session_ && width > 0) ArSession_setDisplayGeometry(session_, rotation, width, height);
