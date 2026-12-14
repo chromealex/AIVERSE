@@ -1,6 +1,7 @@
 #include <aiverselib/modeling/Modeling.h>
 #include <aiverselib/modeling/Generators.h>
 #include <aiverselib/modeling/Inspector.h>
+#include <aiverselib/modeling/Joints.h>
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/Subsurface.h"
 #include <algorithm>
@@ -101,7 +102,7 @@ Json emptyDocument() {
 }
 Json catalog() {
     Json out = Json::parse(
-        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","loft","cable","mesh","boolean","volumeCsg","ref","text","svg","outline","boxes","skeleton","foliage"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","bevelEdges","fillet","symmetrize","reflect","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude","unwrap"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","materials","pattern"],"lod":["levels","ratio","error","maxPixels"],"curve":["polyline","catmullRom","bezier","circle","rect"],"curveOptions":["closed","samples","round","radius","size","angle","center","resample","axisEnds","offset"],"snap":["vertex","edge","face","grid"],"pattern":["linear","radial","curve"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
+        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","loft","cable","mesh","boolean","volumeCsg","ref","text","svg","outline","boxes","skeleton","foliage"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","bevelEdges","fillet","symmetrize","reflect","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude","unwrap","sculpt"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","materials","pattern"],"lod":["levels","ratio","error","maxPixels"],"curve":["polyline","catmullRom","bezier","circle","rect"],"curveOptions":["closed","samples","round","radius","size","angle","center","resample","axisEnds","offset"],"snap":["vertex","edge","face","grid"],"pattern":["linear","radial","curve"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
     // Built-in parts (stage M3): id, description and default parameters; documents may add their own under "parts".
     auto parts = Json::array();
     const Json library = builtinParts();
@@ -118,6 +119,7 @@ Json catalog() {
     for (auto &[k, v] : materialPresets().members()) presets.push(Json::string(k));
     out.set("materialPresets", presets);
     out.set("textureBake", textureBakeCatalog());
+    out.set("joints", jointCatalog());   // Joints.cpp
     return out;
 }
 Json edit(const Json &doc, const Json &commands) {
@@ -174,7 +176,7 @@ Json edit(const Json &doc, const Json &commands) {
 Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *cache) {
     require(input.isObject() && input.getInt("version") == 1, "unsupported document version");
     require(input.dump(-1).size() <= 16 * 1024 * 1024, "document exceeds 16 MiB");
-    auto doc = evaluateDocument(expandParts(input));
+    auto doc = applyJoints(evaluateDocument(expandParts(input)));   // Joints.cpp: joint values -> node transforms
     require(doc["nodes"].isArray() && doc["nodes"].size() <= 512, "nodes must be array of at most 512 entries");
     auto m = std::make_unique<Model>();
     m->path = "authoring";

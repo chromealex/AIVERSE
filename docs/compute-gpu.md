@@ -338,6 +338,20 @@ dispatch on the welded CSR topology (neighbours summed in the CPU order), and di
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
 
+`libraries/include/aiverselib/modeling/GpuSculpt.h` (`GpuSculpt`), twin of the sculpt dab in `Sculpt.h` (catalog
+`modeling.sculpt`, Tolerance `1e-5 + 1e-5 |p|`, mask `1e-5`): one dispatch per dab over the welded vertices (float4
+position + mask), ping-pong between two buffers; smooth reads neighbours in the CPU's CSR order. Fixture
+`tests/render/compute_gpu_sculpt_fixture.h`: every brush, pressure ramps, x / y / xz / xyz mirrors, mask paint, erase,
+invert and clear, as one dab sequence and stroke by stroke.
+
+`libraries/include/aiverselib/modeling/GpuJointSweep.h` (`GpuJointSweep`), twin of the joint sweep work item in
+`JointSweep.h` (catalog `modeling.joint_sweep`, Tolerance: distance `1e-5 + 1e-5 d`, inside flags equal on at least
+99.9 % of the items): one thread per (joint sample, surface point) poses the point with the sample's 3x4 transform (or
+its inverse for the other parts' points) and returns the nearest-triangle distance and the parity of a fixed ray's
+crossings against the opposite triangle set. Fixture `tests/render/compute_gpu_modeling_joints_fixture.h`: a hinged box
+swung through a sphere and a wall over 48 samples; lavapipe and llvmpipe give distance error 1.2e-7 and equal flags.
+Joint parsing, clip expansion and the physics export (`modeling.joints`) are exempt control code.
+
 `libraries/include/aiverselib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
 `TextureBake.h` (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance: baked texture data).
 Trace: one thread per texel walks the uploaded `FloatBoxHierarchy` with the CPU's stack order, slab test and

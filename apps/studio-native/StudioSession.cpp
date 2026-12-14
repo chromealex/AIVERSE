@@ -373,6 +373,13 @@ spectra::InstanceParameterTable studioSpectraParameterSchema(const Json& graph){
     return schema;
 }
 double studioFacingToYaw(double facing){double y=std::fmod(360.0-std::fmod(facing,360.0),360.0);return y<0?y+360.0:y;}
+std::string typeMeshPath(const Json& view) {
+    const auto& model=view["model"];
+    if(model.isString())return model.str();
+    if(!model.isArray() || !model.size())return {};
+    const auto& first=model[size_t(0)];
+    return first.isString()?first.str():first.getStr("file");
+}
 bool studioModelAssetPath(const std::string& path) {
     if(path.rfind("content/",0)!=0 || path.size()>512 || path.find("..")!=std::string::npos || path.find('\\')!=std::string::npos)
         return false;
@@ -552,52 +559,49 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
                 if(fields.size())components.push(component("PlanetForestMarker","Planet forest marker",fields,
                     "Read-only placement links. Edit the forest document in Rules > Planet forest."));
             }
-            // Mesh Renderer: authored StaticModel (editable) or the type's view (read-only).
+            // Editing a type view creates an instance override in the same undo step.
             const Json& view=ws_.project.rulesJson["types"][e.type]["view"];
+            const bool inherited=!comps.has("StaticModel");
+            const auto& model=inherited?view:comps["StaticModel"];
+            const auto& overrides=model["materials"];
+            std::string asset=editor::authoredModelAsset(e);
+            if(asset.empty())asset=typeMeshPath(view);
+            const bool procedural=inherited && asset.empty();
+            if(procedural) {
+                const auto& type=ws_.project.rulesJson["types"][e.type];
+                const bool structure=type.has("structure") && !type["structure"].isNull() && type["structure"].boolean(true);
+                if(type.isObject())asset="Shape · "+view.getStr("shape",structure?(type.has("resourceNode")?"mine":"structure"):"generic")+" (built-in)";
+            }
             Json mesh=Json::array();
+            Json field=prop("asset","Mesh","asset",str(asset.empty()?"builtin:cube":asset),!water);
+            Json kinds=Json::array();kinds.push(str("model"));field.set("assetKinds",kinds);
+            field.set("reference",str("mesh"));
+            if(inherited)field.set("inherited",Json::fromBool(true));
+            mesh.push(field);
             const Json library=editor::loadMaterialLibrary(ws_);
             Json options=Json::array();
             {Json none=Json::object();none.set("label",str("Default (owner colour)"));none.set("value",str(""));options.push(none);}
             for(const auto& [name,value]:library.members()){(void)value;Json o=Json::object();o.set("label",str(name));o.set("value",str(name));options.push(o);}
-            // A Transform alone (authored pose) keeps the type's look: only StaticModel overrides it.
-            if(comps.has("StaticModel")) {
-                const std::string asset=editor::authoredModelAsset(e);
-                // No mesh = the built-in cube the Scene actually draws.
-                Json field=prop("asset","Mesh","asset",str(asset.empty()?"builtin:cube":asset),authored);
-                Json kinds=Json::array();kinds.push(str("model"));field.set("assetKinds",kinds);
-                mesh.push(field);
-                const Json& overrides=comps["StaticModel"]["materials"];
-                std::vector<std::string> slots;
-                if(materialSlots_ && asset.rfind("content/",0)==0)slots=materialSlots_(asset);
-                if(slots.empty())slots.push_back("*");
-                for(const auto& [name,value]:overrides.members())
-                    if(std::find(slots.begin(),slots.end(),name)==slots.end())slots.push_back(name);
-                for(const auto& slot:slots) {
-                    const std::string key="material:"+slot;
-                    const std::string label=slot=="*"?"Material (all slots)":"Material · "+slot;
-                    Json f=prop(key.c_str(),label.c_str(),"text",str(overrides[slot].isString()?overrides[slot].str():""),authored);
-                    f.set("options",options);mesh.push(f);
+            std::vector<std::string> slots;
+            if(materialSlots_ && asset.rfind("content/",0)==0)slots=materialSlots_(asset);
+            if(slots.empty())slots.push_back("*");
+            for(const auto& [name,value]:overrides.members())
+                if(std::find(slots.begin(),slots.end(),name)==slots.end())slots.push_back(name);
+            for(const auto& slot:slots) {
+                const std::string key="material:"+slot;
+                const std::string label=slot=="*"?"Material (all slots)":"Material · "+slot;
+                const auto& current=overrides[slot];
+                const bool simple=current.isNull()||current.isString();
+                Json f=prop(key.c_str(),label.c_str(),"text",str(simple?(current.isString()?current.str():""):current.dump(-1)),!water && !procedural && simple);
+                if(simple) {
+                    f.set("options",options);f.set("reference",str("material"));
+                    if(inherited)f.set("inherited",Json::fromBool(true));
+                    if(procedural)f.set("description",str("Choose a mesh before assigning a material."));
                 }
-                components.push(component("MeshRenderer","Mesh Renderer",mesh));
-            } else {
-                const Json& model=view["model"];
-                std::string path=model.isString()?model.str():model.isArray()&&model.size()?
-                    (model[size_t(0)].isString()?model[size_t(0)].str():model[size_t(0)].getStr("file")):"";
-                std::string look=path;
-                if(look.empty()) {
-                    // RTS types without a model are drawn as built-in procedural shapes (game and Scene).
-                    const Json& type=ws_.project.rulesJson["types"][e.type];
-                    const bool structure=type.has("structure") && !type["structure"].isNull() && type["structure"].boolean(true);
-                    look=type.isObject() ? "Shape · "+view.getStr("shape",structure?(type.has("resourceNode")?"mine":"structure"):"generic")+" (built-in)"
-                                         : std::string("Cube (built-in)");
-                }
-                mesh.push(readOnly(prop("asset","Mesh","text",str(look))));
-                for(const auto& [slot,ref]:view["materials"].members())
-                    mesh.push(readOnly(prop(("material:"+slot).c_str(),(slot=="*"?std::string("Material (all slots)"):"Material · "+slot).c_str(),
-                        "text",str(ref.isString()?ref.str():ref.dump(-1)))));
-                components.push(component("MeshRenderer","Mesh Renderer",mesh,
-                    ("Defined by entity type '"+e.type+"' in rules.json.").c_str()));
+                mesh.push(f);
             }
+            components.push(component("MeshRenderer","Mesh Renderer",mesh,
+                inherited?"Changing a reference overrides this object only.":""));
             Json unit=Json::array();
             unit.push(readOnly(prop("type","Type","text",str(e.type))));
             unit.push(numericProp("owner","Owner",num(int64_t(e.owner)),true));
@@ -818,16 +822,22 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
 Json StudioSession::setMeshRenderer(int index,const std::string& key,const Json& value) {
     if(index<0)throw std::runtime_error("Unknown document object");
     const auto& source=ws_.map.data.entities[size_t(index)];
-    if(!editor::authoredEntity(source))
-        throw std::runtime_error("This entity's mesh is defined by its type in rules.json");
+    if(source.extra["components"].has("NereidWater"))throw std::runtime_error("Water entities are drawn by NEREID");
     if(!value.isString())throw std::runtime_error("Mesh Renderer values are text");
-    auto candidate=source;
+    const auto& view=ws_.project.rulesJson["types"][source.type]["view"];
+    auto candidate=promotedAuthored(index);
     Json components=candidate.extra["components"];
     Json model=components["StaticModel"].isObject()?components["StaticModel"]:Json::object();
+    if(!components.has("StaticModel")) {
+        // An omitted asset keeps the type mesh. Do not copy arbitrary type paths
+        // into the document or lose sibling slots on the first instance edit.
+        if(key!="asset" && typeMeshPath(view).empty())throw std::runtime_error("Choose a mesh before assigning a material");
+        if(view["materials"].isObject())model.set("materials",view["materials"]);
+    }
     if(key=="asset") {
         std::string path=value.str();
-        if(path=="builtin:cube")path.clear(); // default primitive: no explicit asset
-        if(!path.empty() && path!="builtin:sphere" && path.rfind("content/",0)!=0) {
+        if(path=="builtin:cube" && typeMeshPath(view).empty())path.clear();
+        if(!path.empty() && path!="builtin:cube" && path!="builtin:sphere" && path.rfind("content/",0)!=0) {
             // The shared asset picker returns stable GUIDs; documents keep content paths.
             if(!studioValidGuid(path))throw std::runtime_error("Mesh must be a content/ path or asset GUID");
             StudioAssetCatalog catalog(ws_.project.dir);
@@ -835,7 +845,7 @@ Json StudioSession::setMeshRenderer(int index,const std::string& key,const Json&
             if(!entry || entry->directory)throw std::runtime_error("Asset GUID not found; refresh Assets");
             path="content/"+entry->path;
         }
-        if(path=="builtin:sphere") model.set("asset",str(path));
+        if(path=="builtin:sphere" || path=="builtin:cube") model.set("asset",str(path));
         else if(!path.empty()) {
             if(!studioModelAssetPath(path))throw std::runtime_error("Mesh must be a .glb, .gltf or .obj file in content/");
             if(!std::filesystem::is_regular_file(std::filesystem::path(ws_.project.dir)/path))
@@ -3069,7 +3079,7 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         if (!changes.isObject()) throw std::runtime_error("Expected protection settings.");
         Json next=original.isObject()?original:Json::object();
         for (const auto& [key,value]:changes.members()) {
-            if (key=="encryptAssets" || key=="stripSymbols" || key=="offlineAfterActivation" || key=="antiDebug") {
+            if (key=="encryptAssets" || key=="stripSymbols" || key=="offlineAfterActivation" || key=="antiDebug" || key=="obfuscateCode") {
                 if (value.type()!=Json::Type::Bool) throw std::runtime_error("Expected a boolean protection setting: "+key);
             } else if (key=="keySource") {
                 if (!value.isString() || (value.str()!="derived" && value.str()!="server"))
@@ -3089,6 +3099,58 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             const Json result=ws_.call("set_manifest",patch);
             if (result.has("error")) throw std::runtime_error(result.getStr("error"));
         }
+        return snapshot();
+    }
+    // Shipped build size (game.json "packaging", docs/build-size.md): Release size optimisation, automatic
+    // engine module selection and the Android emulator ABI. Same optimistic revision check as protection.
+    if (method == "studio.buildSize") {
+        const Json& packaging=manifest["packaging"];
+        auto sizeRevision=[](const Json& pk){
+            Json r=Json::object();
+            r.set("optimizeSize",pk["optimizeSize"]);r.set("engineModules",pk["engineModules"]);
+            r.set("abis",pk["targets"]["android"]["abis"]);
+            return r.dump();
+        };
+        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=sizeRevision(packaging))
+            throw std::runtime_error("Size settings changed or a build is running. Reload the Build window.");
+        const Json& changes=params["changes"];
+        if (!changes.isObject()) throw std::runtime_error("Expected size settings.");
+        Json next=packaging.isObject()?packaging:Json::object();
+        for (const auto& [key,value]:changes.members()) {
+            if (value.type()!=Json::Type::Bool) throw std::runtime_error("Expected a boolean size setting: "+key);
+            if (key=="optimizeSize") {
+                if (value.boolean(true)) next.erase("optimizeSize"); else next.set("optimizeSize",value);
+            } else if (key=="autoModules") {
+                // Since 4.1.0 a missing list means ["auto"]; ["all"] links every optional module (docs/build-size.md).
+                const Json& cur=next["engineModules"];
+                auto only=[&](const char* n){return cur.isArray() && cur.size()==1 && cur[size_t(0)].isString() && cur[size_t(0)].str()==n;};
+                if (!cur.isNull() && !only("auto") && !only("all")) throw std::runtime_error("The project lists its engine modules itself; edit packaging.engineModules.");
+                if (value.boolean(true)) next.erase("engineModules");
+                else { Json a=Json::array(); a.push(str("all")); next.set("engineModules",a); }
+            } else if (key=="androidEmulatorAbi") {
+                Json targets=next["targets"].isObject()?next["targets"]:Json::object();
+                Json android=targets["android"].isObject()?targets["android"]:Json::object();
+                if (value.boolean(false)) { Json a=Json::array(); a.push(str("arm64-v8a")); a.push(str("x86_64")); android.set("abis",a); }
+                else android.erase("abis");
+                if (android.size()) targets.set("android",android); else targets.erase("android");
+                if (targets.size()) next.set("targets",targets); else next.erase("targets");
+            } else throw std::runtime_error("Unknown size setting: "+key);
+        }
+        if (next!=packaging) {
+            Json patch=Json::object();patch.set("path",str("packaging"));patch.set("value",next);
+            const Json result=ws_.call("set_manifest",patch);
+            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
+        }
+        return snapshot();
+    }
+    // Web graphics backend (game.json graphics.web, docs/webgpu.md): auto / webgpu / webgl2 through the editor
+    // op web_graphics, which also reports the project's WGSL pack. Same optimistic revision check as size.
+    if (method == "studio.buildWebGraphics") {
+        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=manifest["graphics"].dump())
+            throw std::runtime_error("Web graphics settings changed or a build is running. Reload the Build window.");
+        Json q=Json::object();q.set("mode",params["mode"]);
+        const Json result=ws_.call("web_graphics",q);
+        if (result.has("error")) throw std::runtime_error(result.getStr("error"));
         return snapshot();
     }
     if (method == "studio.buildAtlasEnabled") {
@@ -3136,6 +3198,27 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         out.set("windowRevision",str(manifest["window"].dump()));
         out.set("protection",manifest["protection"]);
         out.set("protectionRevision",str(manifest["protection"].dump()));
+        {   // shipped build size card (studio.buildSize)
+            const Json& pk=manifest["packaging"];
+            Json size=Json::object(), rev=Json::object();
+            size.set("optimizeSize",Json::fromBool(pk["optimizeSize"].boolean(true)));
+            const Json& mods=pk["engineModules"];
+            auto only=[&](const char* n){return mods.isArray() && mods.size()==1 && mods[size_t(0)].isString() && mods[size_t(0)].str()==n;};
+            size.set("engineModules",str(mods.isNull()||only("auto")?"auto":only("all")?"all":"custom"));
+            size.set("androidAbis",pk["targets"]["android"]["abis"]);
+            rev.set("optimizeSize",pk["optimizeSize"]);rev.set("engineModules",mods);rev.set("abis",pk["targets"]["android"]["abis"]);
+            out.set("size",size);
+            out.set("sizeRevision",str(rev.dump()));
+        }
+        {   // web graphics card (studio.buildWebGraphics, docs/webgpu.md): mode + WGSL pack state
+            const Json wg=ws_.call("web_graphics",Json::object());
+            if (!wg.has("error")) {
+                Json web=Json::object();
+                for (const char* k:{"mode","webgpu","pack","packPath","packBytes","summary"}) web.set(k,wg[k]);
+                out.set("webGraphics",web);
+                out.set("webGraphicsRevision",str(manifest["graphics"].dump()));
+            }
+        }
         out.set("markup",manifest["markup"]);
         out.set("markupRevision",str(manifest["markup"].dump()));
         auto fileRules = [](const Json& rules) {
@@ -3217,7 +3300,19 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             const int completed = ws_.runCount() + 1;
             ws_.startBuild(target, config, "--estimate " + flags, (builds / ".temp" / "estimate").string());
             estimateRun_=completed;estimateProject_=ws_.project.dir;estimateTarget_=target;estimateManifest_=manifest.dump();
-        } else ws_.startBuild(target, config, flags + (params.getBool("installMissing") ? " --install-missing" : ""));
+        } else {
+            // MARKUP + Agent Bridge (Debug) and "install and run on the connected phone": with both, the
+            // phone pairs with the agent by itself (docs/agent-bridge.md "Pairing without typing a code").
+            if (params.getBool("markup")) {
+                if (config != "Debug") throw std::runtime_error("MARKUP (Send to Agent) builds Debug only");
+                flags += " --markup";
+            }
+            if (params.getBool("install")) {
+                if (target != "android") throw std::runtime_error("Install and run is for the Android target");
+                flags += " --install";
+            }
+            ws_.startBuild(target, config, flags + (params.getBool("installMissing") ? " --install-missing" : ""));
+        }
         Json out = Json::object(); out.set("started", Json::fromBool(true));
         return out;
     }
@@ -5731,7 +5826,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",sceneBrushJson());
         } else if (method == "studio.agentInfo" || method == "studio.agentStart" || method == "studio.agentStop" || method == "studio.agentReset") {
             reply.set("result", agentRequest(method, params));
-        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildMarkup" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
+        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildSize" || method == "studio.buildWebGraphics" || method == "studio.buildMarkup" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
                    method == "studio.buildLog" || method == "studio.buildEstimate" || method == "studio.buildCancel") {
             reply.set("result", buildRequest(method, params));
         } else if(method=="studio.worldProcessAreaBatchResize"){
@@ -6371,7 +6466,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 if(!at.isObject())throw std::runtime_error("Missing canonical planet placement");
                 if(key=="placement"){
                     if(!value.isObject()||!value["body"].isString()||!value["face"].isNumber()||
-                       value["face"].fx()!=Fixed::fromInt(value["face"].integer())||
+                       value["face"].fx()!=Real::fromInt(value["face"].integer())||
                        value["face"].integer(-1)<0||value["face"].integer(-1)>5)
                         throw std::runtime_error("Invalid complete planet placement");
                     for(const char* axis:{"body","face","x","y"})at.set(axis,value[axis]);
@@ -6380,7 +6475,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     at.set(key,value);
                 }else if(key=="face"){
                     if(!value.isNumber()||value.integer(-1)<0||value.integer(-1)>5||
-                       value.fx()!=Fixed::fromInt(value.integer()))
+                       value.fx()!=Real::fromInt(value.integer()))
                         throw std::runtime_error("Expected cube face integer 0..5");
                     at.set(key,value);
                 }else if(key=="x"||key=="y"){

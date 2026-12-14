@@ -1255,6 +1255,10 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
     computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs(), telemetry_.thermalThrottled());
 }
 
+#if defined(AIVERSE_AR_PROBE)
+void clientArProbeFrame(double dt);   // ClientArProbe.cpp
+#endif
+
 void GameClient::frame(gfx::Device& dev, double dt) {
     // CPU frame time for the compute policy, closed however this frame returns
     struct ComputeFrameGuard {
@@ -1264,6 +1268,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
     } computeFrameGuard{*this, dev};
     try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
+#if defined(AIVERSE_AR_PROBE)
+    try { clientArProbeFrame(dt); } catch (...) {}      // AR device check (CMake AIVERSE_AR_PROBE, ClientArProbe.cpp)
+#endif
     // Retry an exceptional previous-view CPU detachment before live reload
     // or a new primary submission. Empty ticket list is a no-op.
     const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);
@@ -1572,7 +1579,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         if (!presentationOnly && worldScene_ && !planet()) {   // load / unload chunks for where the camera looks (GPU uploads: before the scene pass)
             horizonFrameTiming_->begin(dev,worldScene_.get());
-            const Vec3 focus{Fixed::fromInt(int64_t(cam_.target.x)), Fixed{}, Fixed::fromInt(int64_t(cam_.target.z))};
+            const Vec3 focus{Real::fromInt(int64_t(cam_.target.x)), Real{}, Real::fromInt(int64_t(cam_.target.z))};
             const auto worldStarted=std::chrono::steady_clock::now();
             worldScene_->update(dev, {&focus, 1}, worldRadius_);
             worldMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-worldStarted).count();

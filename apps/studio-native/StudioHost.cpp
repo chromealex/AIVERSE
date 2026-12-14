@@ -23,6 +23,7 @@
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
+#include "apps/studio-native/StudioProjectAssetPath.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
 #if defined(AIVERSE_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -65,6 +66,21 @@
 #include "apps/editor/core/PhysisNatureCommandSchema.h"
 
 namespace aiverse::studio {
+// Old ImGui/HTML panel ids still accepted by editor_window and editor_ui.
+static std::string currentPanelId(const std::string& id) {
+    static const std::map<std::string,std::string> migratedPanels{
+        {"animation_assets","anim_assets"}, {"animation_graph","anim_graph"},
+        {"animation_rig","anim_rig"}, {"animation_attachments","attachments"},
+        {"animation_authoring","animation"}, {"studio_asset_audit","asset_audit"},
+        {"lens_cameras","actor"}, {"studio_camera_bookmarks","scene"}, {"tools","scene"},
+        {"FpsWindow","actor"}, {"ModelingWindow","modeling"}, {"AnimationWindow","model_anim"},
+        {"spectrafx_gpu_assets","fx_functions"}, {"spectrafx_graph","fx_graph"},
+        {"spectrafx_vfx_graph","fx_graph"}, {"static-geometry","static_geometry"}, {"studio_extensions","extensions"},
+        {"studio_frame_capture","frame_capture"}, {"studio_snapshot_diff","snapshot_diff"}
+    };
+    const auto migrated=migratedPanels.find(id);
+    return migrated==migratedPanels.end()?id:migrated->second;
+}
 namespace fs = std::filesystem;
 
 namespace {
@@ -525,18 +541,7 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
         Json::parse(R"({"properties":{"id":{"type":"string"},"open":{"type":"boolean"},"resetLayout":{"type":"boolean"},"workspace":{"type":"string","enum":["scene","world","look","animate","character","logic","publish"]}}})"),[this](const Json& params){
             if (!panelInventory_.isObject()) throw std::runtime_error("Studio layout is loading");
             Json command = params;
-            static const std::map<std::string,std::string> migratedPanels{
-                {"animation_assets","anim_assets"}, {"animation_graph","anim_graph"},
-                {"animation_rig","anim_rig"}, {"animation_attachments","attachments"},
-                {"animation_authoring","animation"}, {"studio_asset_audit","asset_audit"},
-                {"lens_cameras","actor"}, {"studio_camera_bookmarks","scene"}, {"tools","scene"},
-                {"FpsWindow","actor"}, {"ModelingWindow","modeling"}, {"AnimationWindow","model_anim"},
-                {"spectrafx_gpu_assets","fx_functions"}, {"spectrafx_graph","fx_graph"},
-                {"spectrafx_vfx_graph","fx_graph"}, {"static-geometry","static_geometry"}, {"studio_extensions","extensions"},
-                {"studio_frame_capture","frame_capture"}, {"studio_snapshot_diff","snapshot_diff"}
-            };
-            const auto migrated=migratedPanels.find(command.getStr("id"));
-            if(migrated!=migratedPanels.end())command.set("id",Json::string(migrated->second));
+            if(command.has("id"))command.set("id",Json::string(currentPanelId(command.getStr("id"))));
             if (!params.getBool("resetLayout",false)) {
                 if (params.has("workspace")) {
                     const auto name=params.getStr("workspace");
@@ -557,6 +562,51 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
         Json::object(),[this](const Json&){
             if (!panelInventory_.isObject()) throw std::runtime_error("Studio layout is loading");
             return panelInventory_;
+        },true});
+    // editor_ui / editor_ui_state: background UI checks without pointer focus (docs/agents/contracts/build-testing.md).
+    session_->workspace().registerOp({"editor_ui","Open a Studio panel, press a view toggle in it and choose dropdown options, without the pointer or window focus. "
+        "Returns a request number; read the outcome and the panel's dropdowns and views with editor_ui_state.",
+        Json::parse(R"({"properties":{"panel":{"type":"string"},"view":{"type":"string"},"model":{"type":"string"},"choose":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"string"}},"required":["label","value"]}}}})"),[this](const Json& params){
+            if (!panelInventory_.isObject()) throw std::runtime_error("Studio layout is loading");
+            Json command=Json::object();
+            if (params.has("panel")) {
+                const auto id=currentPanelId(params.getStr("panel"));
+                bool found=false;
+                for (const auto& panel:panelInventory_["windows"].items())
+                    if (panel.getStr("id")==id) {found=true;break;}
+                if (!found) throw std::runtime_error("unknown window (see editor_windows)");
+                command.set("panel",Json::string(id));
+            }
+            for (const char* key:{"view","model"}) if (params.has(key)) {
+                const auto value=params.getStr(key);
+                if (value.empty() || value.size()>200) throw std::runtime_error(std::string("invalid ")+key);
+                command.set(key,Json::string(value));
+            }
+            if (params.has("choose")) {
+                const auto& rows=params["choose"];
+                if (!rows.isArray() || rows.size()>16) throw std::runtime_error("choose takes at most 16 {label,value} rows");
+                for (const auto& row:rows.items())
+                    if (row.getStr("label").empty() || row.getStr("label").size()>200 || !row.has("value") || row.getStr("value").size()>200)
+                        throw std::runtime_error("each choose row needs a label and a value");
+                command.set("choose",rows);
+            }
+            if (!command.has("panel") && !command.has("view") && !command.has("model") && !command.has("choose"))
+                throw std::runtime_error("give panel, view, model or choose");
+            command.set("request",Json::number(int64_t(++uiAutomationRequest_)));
+            uiAutomationReport_=Json::object();
+            uiAutomationReport_.set("request",command["request"]);
+            uiAutomationReport_.set("done",Json::fromBool(false));
+            sendEventPayload("ui.automation",command);
+            Json out=Json::object();
+            out.set("ok",Json::fromBool(true));
+            out.set("request",command["request"]);
+            out.set("summary",Json::string("UI change requested; poll editor_ui_state until done"));
+            return out;
+        },true});
+    session_->workspace().registerOp({"editor_ui_state","Outcome of the last editor_ui request: done, ok or error, the window and the panel's dropdowns (label, value, options) and views (label, pressed).",
+        Json::object(),[this](const Json&){
+            if (!uiAutomationRequest_) throw std::runtime_error("No editor_ui request yet");
+            return uiAutomationReport_;
         },true});
     session_->workspace().registerOp({"play_status","Read the running Game window match.",
         Json::object(),[this](const Json&){return game_?game_->playStatus():Json::parse(R"({"playing":false})");},true});
@@ -2467,8 +2517,8 @@ void StudioHost::tickScene(bool preloadOnly) {
             if(natureLayers_.physisOutlines){
                 if(const auto* world=game_->localPhysisWorld()){
                     auto rings=std::make_shared<StudioScene::FieldOutlines>();
-                    editor::eachPhysisOverlayVolume(*world,world->resourceConst<physis::State>()->tick,[&](Vec3 center,Fixed radius,physis::DebugColor color){
-                        if(rings->size()<32 && radius>Fixed{})rings->push_back({center,radius,color});
+                    editor::eachPhysisOverlayVolume(*world,world->resourceConst<physis::State>()->tick,[&](Vec3 center,Real radius,physis::DebugColor color){
+                        if(rings->size()<32 && radius>Real{})rings->push_back({center,radius,color});
                     });
                     outlines_=std::move(rings);
                 }
@@ -4571,11 +4621,14 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
 Json StudioHost::assetThumbnail(const std::string& path) {
     const auto& ws = session_->workspace();
     if (ws.project.dir.empty()) throw std::runtime_error("Open a project first");
-    static const std::regex valid(R"(^content/[^\\]{1,500}$)");
-    if (!std::regex_match(path, valid) || path.find("..") != std::string::npos) throw std::runtime_error("Invalid asset path");
-    const fs::path source = fs::path(ws.project.dir) / fs::path(path);
+    // Type meshes may live in the project's models directory outside the catalog.
+    const auto ext = lowerExt(fs::path(path));
+    const bool typeMesh = path.starts_with("models/") && (ext == ".glb" || ext == ".gltf" || ext == ".obj");
+    if ((!path.starts_with("content/") && !typeMesh) || path.find("..") != std::string::npos)
+        throw std::runtime_error("Invalid asset path");
+    const auto source = studioProjectAssetPath(ws.project.dir, path);
+    if (source.empty()) throw std::runtime_error("Asset not found");
     std::error_code ec;
-    if (fs::is_symlink(fs::symlink_status(source, ec)) || !fs::is_regular_file(source, ec)) throw std::runtime_error("Asset not found");
     const auto size = fs::file_size(source, ec);
     const auto stamp = fs::last_write_time(source, ec).time_since_epoch().count();
     uint64_t hash = 1469598103934665603ull;
@@ -4599,7 +4652,6 @@ Json StudioHost::assetThumbnail(const std::string& path) {
         return true;
     };
     if (fs::is_regular_file(file, ec) && dataUrl(file)) return out;
-    const std::string ext = lowerExt(source);
     static const std::set<std::string> images = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".psd", ".hdr"};
     static const std::set<std::string> models = {".glb", ".gltf", ".obj", ".fbx", ".dae", ".ply", ".stl"};
     if (images.count(ext)) {
@@ -5055,7 +5107,7 @@ Json StudioHost::viewportInput(const Json& input) {
     // Pointer/keyboard navigation comes from HTML only in composite mode (the native view handles it
     // otherwise); toolbar commands work in both.
     const bool toolbarCommand = kind == "focus" || kind == "reset" || kind == "view" || kind == "projection" || kind == "tool" ||
-                                kind == "hover" || kind == "frameAll" || kind == "camera";
+                                kind == "hover" || kind == "frameAll" || kind == "camera" || kind == "placeAsset";
     if (!preview_ || (!htmlComposite_ && !toolbarCommand) ||
         (kind != "tool" && (!placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene))))
         throw std::runtime_error("Viewport input unavailable");
@@ -5287,11 +5339,22 @@ Json StudioHost::viewportInput(const Json& input) {
         zoom(wheel);
         return ok();
     }
-    if (kind == "pick") {
+    if (kind == "pick" || kind == "placeAsset") {
         const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
         if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
             !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000 || x < 0 || y < 0 || x > w || y > h)
             throw std::runtime_error("Invalid pick coordinates");
+        if (kind=="placeAsset") {
+            // A resolved in-window Assets drag uses the same scene placement
+            // and document validation as a native file drop on the GPU view.
+            const auto path=input.getStr("asset");
+            if(projectLoading_ || !session_ || session_->workspace().project.dir.empty() ||
+               input.getStr("projectPath")!=session_->workspace().project.dir ||
+               path.empty() || path.size()>1024 || path.rfind("content/",0)!=0)
+                throw std::runtime_error("Invalid project asset drop");
+            result.set("ok",Json::fromBool(placeAsset(path,x,y,w,h)));
+            return result;
+        }
         if (input.has("roadToken")) {
             if (pickingRoad_ && input.getStr("roadToken")==scenePickerToken_)
                 roadPick(x,y,w,h,input.getBool("chain"));
@@ -5853,6 +5916,17 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         try { (void)platform_.windowRequest(method, params); } catch (const std::exception&) {}
         return true;
     }
+    if (method=="studio.uiAutomation") return answer([&] {
+        // Only the latest editor_ui request is kept; an older or duplicate reply is ignored.
+        const auto request=params["request"].toDouble(-1);
+        if (request!=double(uiAutomationRequest_) || uiAutomationReport_.getBool("done",false)) return Json::parse(R"({"ok":false})");
+        if (!params["controls"].isArray() || params["controls"].size()>512 || !params["applied"].isArray() || params["applied"].size()>32)
+            throw std::invalid_argument("Invalid UI automation report");
+        Json report=params;
+        report.set("done",Json::fromBool(true));
+        uiAutomationReport_=std::move(report);
+        return Json::parse(R"({"ok":true})");
+    });
     if (method=="studio.panelInventory") return answer([&] {
         if (!params["windows"].isArray() || params["windows"].size()>512) throw std::invalid_argument("Invalid panel inventory");
         for (const auto& row:params["windows"].items())
@@ -5967,7 +6041,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
     if(method=="studio.worldProcessDiagnostics")return answer([&]{
         const auto cap=params.has("budget")?params["budget"].integer(-1):64;
         if(cap<0||cap>512||(params.has("budget")&&(!params["budget"].isNumber()||
-            params["budget"].fx()!=Fixed::fromInt(cap))))
+            params["budget"].fx()!=Real::fromInt(cap))))
             throw std::invalid_argument("Diagnostic budget must be an integer 0..512");
         if(params.has("focus")&&params["focus"].type()!=Json::Type::String)
             throw std::invalid_argument("Diagnostic focus must be an entity reference string");
@@ -6020,11 +6094,11 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             const auto action=params.getStr("action","plant");
             if(action!="plant"&&action!="pick"&&action!="move")throw std::runtime_error("Invalid forest Scene action");
             if(action!="pick"&&(!params["species"].isNumber()||params["species"].integer()<1||params["species"].integer()>1000000||
-               params["species"].fx()!=Fixed::fromInt(params["species"].integer())))throw std::runtime_error("Invalid forest species");
+               params["species"].fx()!=Real::fromInt(params["species"].integer())))throw std::runtime_error("Invalid forest species");
             if(action=="plant"&&params.getStr("habit")!="tree"&&params.getStr("habit")!="shrub")
                 throw std::runtime_error("Invalid planting habit");
             if(action=="move"&&(!params["key"].isNumber()||params["key"].integer()<1||params["key"].integer()>1000000000||
-               params["key"].fx()!=Fixed::fromInt(params["key"].integer())))throw std::runtime_error("Invalid plant key");
+               params["key"].fx()!=Real::fromInt(params["key"].integer())))throw std::runtime_error("Invalid plant key");
             if(wpLiveOptions_.live&&wpLiveOptions_.forest)throw std::runtime_error("Disable live forest before authoring");
             if(mouse_.active||wpDrag_.active)throw std::runtime_error("Finish the active Scene gesture first");
             const auto sceneBody=worldProcessSceneBody();if(sceneBody.empty())throw std::runtime_error("Wait for a current planetary Scene");
@@ -7267,7 +7341,8 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         platform_.runInBackground(
             [engineDir = session_->workspace().engineDir, approvedArt = session_->wizardArtDir(), method, params, result, error] {
                 try {
-                    if (method == "studio.pluginManager") *result = editor::manageStudioPlugins(engineDir, params.getStr("action"), params.getStr("id"));
+                    if (method == "studio.pluginManager") *result = editor::manageStudioPlugins(engineDir, params.getStr("action"),
+                        params.getStr("action") == "install_local" ? params.getStr("path") : params.getStr("id"));
                     else if (method == "studio.pluginProgress") *result = editor::manageStudioPlugins(engineDir, "progress");
                     else if (method == "studio.pluginWindows") *result = editor::studioPluginWindows();
                     else if (method == "studio.pluginRuntime") *result = editor::studioPluginRuntime();

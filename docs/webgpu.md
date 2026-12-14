@@ -170,8 +170,173 @@ the canvas come out black. Plain JS pages show the same. `smoke.mjs` launches Ch
 - **Still to do:** cube/array/3D textures and views (the engine falls back while `supportsTextureDimension`
   says no), `readTextureAsync`, `copyColor`; building the pack in the normal build (W3).
 
+## W3 result (2026-12-13): the pack ships with the build
+
+- **Format 2, smaller.** `wgsl_pack.py` stores every distinct stage module once (`M` records) and programs
+  refer to them by number (`P <vfnv> <ffnv> <vmod> <fmod>`); `wgsl_corpus.py` also writes a Tint-minified copy
+  of each module (`--minify`: entry points and binding numbers kept), which the pack prefers. The game's pack
+  went from 4.13 MB (930 KB gzip) to 1.84 MB (580 KB gzip): 107 programs, 86 modules. `WgslPack` still reads
+  format 1; CTest `webgpu_wgsl_pack` covers both.
+- **A file next to index.html, not inside index.data.** `shaders.wgslpack` is fetched only when the page asks
+  for WebGPU, in parallel with the adapter/device request (`emscripten_async_wget_data`), so WebGL2 visits
+  download nothing extra and fast startup is unchanged. CMake `AIVERSE_WEBGPU_PACK` copies it into the game's
+  build directory; `aiversebuild` web output and `tools/web/stage_static.py` carry it. A pack preloaded at
+  `/shaders.wgslpack` (the smoke app) still wins.
+- **Never draw with missing programs.** No pack, an empty or malformed pack: the device request ends with
+  WebGL2. A program the pack lacks (stale pack after a shader change): the page reloads itself with
+  `?gfx=webgl2`. A reload, not an in-place restart: the game client's init is not re-entrant after a
+  shutdown, and with exception catching off a throw aborts the page. `?wgslrecord=1` (record mode) keeps the
+  page on WebGPU and lists misses instead.
+- **Recording.** `tools/webgpu/record_pack.sh $WEB_BUILD $CORPUS $TINT $GLSL_TOOL [query ...]` records each
+  query (default: menu and `&map=0&spectate`) until a run finds nothing new, translates and writes
+  `$WEB_BUILD/shaders.wgslpack`. From an empty corpus the menu needs one pass (23 programs, about 2 minutes on
+  SwiftShader). `record_misses.mjs --play 1` opens the page as a player and prints the backend it settled on.
+- **Checked** (headless Chromium, SwiftShader): pack fetched lazily, match on WebGPU, `settled: webgpu`; pack
+  removed, `settled: webgl2`, match drawn; a third of the programs removed from the pack, the page reloads on
+  WebGL2 and the match is drawn; `smoke.mjs` PASS x3; incremental web build with
+  `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` clean.
+- **Open:** the pack is per game build and has to be recorded again after shader changes (otherwise players
+  get WebGL2). Recording in CI with a cached Tint, or translating misses in the browser, is W5 work, before
+  WebGPU becomes the default.
+
+## W4 result (2026-12-13): compute and GPU twins in the browser
+
+- **Compute on the WebGPU device.** `GfxWebGPU` now implements the compute part of the RHI with the same ABI as
+  Vulkan (`VkCompute.cpp`): texture-resource kernels (storage images 0..3, sampled 4..11, buffers 12..15,
+  uniforms 16), buffer + push-constant kernels (push block becomes a read-only storage buffer at group 3) and
+  storage-uniform kernels (buffers 0..N-1, uniforms 8). Kernels come from the same pack as graphics programs
+  (`C <fnv> <module>` records keyed by the hash of the final compute source), so a twin whose kernel the pack
+  lacks reports itself unsupported and the CPU reference runs. Storage textures RGBA8/RGBA16F/RGBA32F; an unbound
+  image gets a 1x1 dummy; pipelines are cached per unfilterable-texture mask.
+- **Blocking reads only with ASYNCIFY.** `readBuffer` and `waitForSubmittedGpuWork` wait with
+  `emscripten_sleep` (600 s limit) and work only in `-sASYNCIFY` builds. The game build has no ASYNCIFY, so in-game
+  twins on the web stay on the CPU for now (`supportsCompute` is false there); asynchronous readback for the game
+  runtime is W6 work. `GpuFlatQuery::supported` accepts WebGPU with 9 storage slots; SpectraFx keeps its
+  compute GLSL when the WebGPU backend is built (its execution policy still excludes WebGPU).
+- **Translation fixes for kernels.** `aiverse_glsl_webgpu_spv` rewrites the -Inf bit pattern to `-3.4e38` and
+  NaN bit patterns to a private variable (Tint aborts on NaN constants). `wgsl_corpus.py` moves every split
+  `<name>_sampler` to group 1 with its image's binding, translates browser-recorded `.comp.glsl` files and
+  works around a Tint minifier bug (`/*` produced by division by a dereference). The compute corpus is recorded
+  natively (`AIVERSE_SHADER_CORPUS_DIR` with `aiverse_compute_gpu_vulkan` on lavapipe): the browser-recorded
+  texts were a byte-identical subset, so native and web hashes agree. `record_misses.mjs` gained `--page`,
+  `--until` and `--show` and writes compute misses.
+- **Test page.** CMake target `aiverse_compute_gpu_web` (AIVERSE_WEBGPU=ON, EXCLUDE_FROM_ALL) builds
+  `compute-gpu-web.html` from `tests/webgpu/compute_gpu_web.cpp`: the 19 fixture families of the native
+  `compute_gpu_*` tests on the browser's WebGPU device, unchanged tolerances, `?only=a,b` to pick families,
+  output `TWIN <family> PASS|FAIL|SKIP` and `TWINS p/t`. Run it with the pack of 101 kernels next to it:
+  `node tools/webgpu/record_misses.mjs --dir $DIR --page compute-gpu-web.html --until 'TWINS [0-9]+/' --show '^TWIN'`.
+- **Checked** (headless Chromium, WebGPU on SwiftShader, pack of 101 compute kernels): 16 of 19 families pass
+  against unchanged tolerances (noise, grid fields, BC encode, gen, bake SDF, vision, caves, modeling bake,
+  terrain brush, modeling image, fx evolution, video colour, speech, neural, destruction, voice denoise).
+  Two miss by a hair, probably WGSL builtin precision on the software adapter: modeling SDF (one "frames" node
+  2.5e-4 off, tolerance 2.2e-4) and audio notes (max error 2.69e-3, tolerance 2e-3; PSNR 88.7 dB passes).
+  LIQUA: its kernels compile (pipeline validation passes), but the browser's GPU process drops the device on the
+  first fixed-point substep (also with the GPU watchdog off), so it needs a real GPU. Native
+  `aiverse_compute_gpu_vulkan` on lavapipe: all families pass. Web build (game + test page) with
+  `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` clean; CTest `webgpu_glsl_prepare` and `webgpu_wgsl_pack` pass.
+- **Chrome on a real GPU** (Chrome 158, Mac M3 Ultra, WebGPU on Metal, same files): 18 of 19 pass, modeling SDF
+  and LIQUA included, no device loss. Only audio notes misses: synthetic/chunked max error 2.45e-3 against 2e-3
+  (PSNR 93.6 dB passes; the other 23 stems pass). The kernel already range-reduces phases; the likely cause is
+  the browser compiling WGSL with fast math. Native Metal/Vulkan twins pass the same bound.
+- **Open:** audio notes precision under browser fast math (W6 with the game-runtime twins); asynchronous twins
+  in the game build (W6).
+
+## W5 result (2026-12-13): WebGPU by default, timers, loss and freshness
+
+- **Default backend.** A web build that ships a WGSL pack (CMake `AIVERSE_WEBGPU=ON` + `AIVERSE_WEBGPU_PACK`,
+  which defines `AIVERSE_WEBGPU_DEFAULT`) starts on WebGPU; builds without a pack keep WebGL2 and fetch nothing
+  extra. Order: `?gfx=webgpu|webgl2`, then game.json `"graphics"` (now accepts `"webgpu"` / `"webgl2"`, also per
+  platform: `{"web": "webgl2"}`), then the build default (`GraphicsSettings.h` `wantWebGPU`).
+- **Every failure ends on WebGL2.** No adapter / device / pack: WebGL2 at start. A lost device (also a device
+  destroyed from outside) or a program missing from the pack: the page reloads itself with `?gfx=webgl2`, so a
+  session switches at most once. Previously a lost device re-initialised the app in place, which the game
+  client cannot do.
+- **GPU timers.** `enableGpuPassTimeline` / `setGpuPassLabel` / `takeGpuPassTimeline` on WebGPU: begin/end
+  timestamp queries on every render and compute pass, resolved at `endFrame` and mapped asynchronously (no
+  stall); needs the `timestamp-query` feature (requested when the adapter has it). Browsers quantise the values
+  (Chrome: 100 us without "WebGPU Developer Features").
+- **Pack freshness.** The pack belongs to one game build. `record_misses.mjs --play 1 --fail-on-miss 1` (menu,
+  then `--query '&map=0&spectate'`) exits 1 while the pack lacks programs: run it before publishing, and
+  `tools/webgpu/record_pack.sh` to refresh. A stale pack is safe for players (they get WebGL2), only slower.
+  `record_misses.mjs` also got `--gfx default` (open without `?gfx=`) and `--lose-device <s>`.
+- **Checked** (headless Chromium, SwiftShader): game page without `?gfx=` settles on WebGPU and draws a match;
+  `--lose-device 40` -> "WebGPU device lost; reloading on WebGL2", the match is drawn on WebGL2;
+  `tools/webgpu/smoke.mjs` PASS x3 with the new timeline check (2 labelled passes per frame on WebGPU);
+  fast startup (`tools/web/smoke.mjs --webgpu --ready 'first menu frame'`): default WebGPU cold 3.76 s / repeat
+  3.73 s, `?gfx=webgl2` 3.98 / 3.77 s (W2: 3.85 / 3.86 s). Real browsers: Chrome on Mac (W4 run).
+- **Open:** Safari/Firefox/Android Chrome device checks on real hardware; compute in the game build (W6).
+
+## W6 moved to 4.2 (user decision, 2026-12-13)
+
+The web uses the mobile/WebGL2 render tier (`Renderer3D::mobileGlslBackend`), which creates no compute
+programs: with compute switched on (`?webgpucompute=1`, a diagnostic flag) the game still records zero compute
+kernels. Compute GI, shadows and GPU culling on the web need a WebGPU render tier of their own, plus an
+asynchronous path for in-game twins (the game build has no ASYNCIFY, and hosts such as `DynamicGiHost` block on
+GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
+
+## W7 result (2026-12-13): Studio, MCP, skill, devlog
+
+- **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
+  `<project>/webgpu/shaders.wgslpack`. `tools/aiversebuild/WebGraphics.h` turns both into the web build's CMake
+  variables: auto + pack -> `AIVERSE_WEBGPU=ON` + `AIVERSE_WEBGPU_PACK` (WebGPU by default), no pack -> WebGL2
+  only, webgl2 -> no WebGPU code. aiversebuild prints the choice ("Web graphics: ...").
+- **MCP.** Editor op `web_graphics` (`{}` reports mode, pack presence and size; `{mode}` saves, a string
+  `graphics` becomes per-platform entries so desktop/Android keep their backend; `expectedManifest` guard).
+  Test `tools/mcp/test_web_graphics_stdio.py`.
+- **Studio.** Build window, target Web: card **Web graphics** (backend select, pack state, warning when WebGPU is
+  asked without a pack), `studio.buildWebGraphics` + `studio.buildInfo.webGraphics`. Captures:
+  `docs/evidence/webgpu-web/studio-web-graphics-{pack,nopack}.png`.
+- **Skill** `skills/visuals/aiverse-webgpu/SKILL.md` (catalog regenerated). Devlog entry `2026-12-13-webgpu-web`,
+  roadmap `webgpu-web` done, `webgpu-render-tier` planned for 4.2.0.
+
+## Device check fixes (2026-12-13, after the Mac/A05s run of templates/mushrooms)
+
+- **Missing UI in the menu** (title, "How to play", "Difficulty" absent on Chrome Metal and the A05s): the WebGPU
+  backend stores targets in GL row order (WGSL negates clip y) but set viewport and scissor rects in top-down
+  order, so every clipped UI widget drew into the mirrored strip. `setViewport`/`setScissor` now flip y like GL
+  (`passH - (y + h)`). Regression: `webgpu-smoke` clips a 16 px corner and reads it back
+  (`scissor=[top-right, bottom-right]` in `tools/webgpu/smoke.mjs`; it FAILs without the fix).
+- **Pack misses on phones** (A05s match fell back to WebGL2): touch devices pick the mobile tier and portrait
+  layout, whose programs a desktop recording never compiles. `record_misses.mjs --mobile 1` records as a phone
+  (412x915 portrait, touch, coarse pointer); `MOBILE=1 tools/webgpu/record_pack.sh ...` adds those runs, and the
+  loop now repacks whenever a run still misses (pairs written by an earlier run used to be skipped). Mushrooms:
+  56 -> 71 programs, 0 misses on desktop and phone emulation. **Record every game with `MOBILE=1`.**
+
+## Mobile bandwidth (2026-12-13, A05s match ~37 fps on WebGPU vs ~59 on WebGL2)
+
+Measured with `?webgpustats=1` (phone emulation, mushrooms match): ~34 draws, 20 pipeline switches and
+~2.9 passes per frame, 2.6 Mpx screen. CPU command cost is negligible; the WebGPU path paid for extra memory
+traffic that WebGL2 does not have, and that costs most on a tiled mobile GPU such as the Adreno 610:
+- **No present blit.** Screen passes draw straight into the canvas texture, still in GL row order, and
+  the canvas is shown flipped with CSS `transform: scaleY(-1)`. That removes one screen-sized read plus one
+  screen-sized write per frame. Pointer and touch coordinates come from the element's bounding box, which
+  the transform does not change. A mouse click in the menu was checked on both backends. Captures copy the
+  canvas texture: the canvas is configured with CopySrc only while a capture is pending, and BGRA is swizzled.
+- **Screen depth** is Depth24Plus (it was Depth32Float). Its store is skipped until a screen pass loads depth.
+  The engine's "resume" passes do load it, so in the mushrooms match the store comes back about 1 s in; the
+  log says "screen depth is stored from now on".
+- **A/B switches for device measurements:** `?webgpublit=1` brings back the old back buffer and blit.
+  `?webgpudepthstore=1` always stores depth. `?webgpustats=1` prints command counts every 120 frames, plus
+  GPU ms per pass kind (screen/target/depth/blit) through timestamp queries when the browser has them.
+- Shader precision is not the cause: GfxGL compiles `precision highp float`, the same as WGSL f32.
+
+## Device policy (2026-12-13): WebGL2 by default on Adreno 6xx and older
+
+Measured on a Samsung A05s (Chrome 158, Adreno 6xx, 2.11 Mpx) with main 64788d8b: the mushrooms match ran
+35.8 fps on WebGPU and 59.9 fps on WebGL2. GPU time per frame was 23.7-24.8 ms, almost all of it in the screen
+pass. Shadow/target passes took about 0.05 ms, and the old blit path measured 34.5 fps, so present and depth
+traffic are not the cause: the browser's WebGPU path on this GPU is slower at the same fragment work.
+So in **auto** mode (no `?gfx=`, no game.json `graphics.web`) the page declines a WebGPU adapter whose
+vendor/architecture/description names a Qualcomm Adreno of generation 6 or older, and starts on WebGL2.
+- The policy is `platform::webGPUAutoPrefersWebGL2` (GraphicsSettings.h; tests in tests_gameplay_kits
+  graphics_setting). It is passed into `gfx::requestWebGPUDevice` as an adapter filter.
+- It does not apply to Adreno 7xx+, the laptop Adreno X1, Mali, Apple or desktop GPUs. These are not
+  measured slower and keep WebGPU.
+- `?gfx=webgpu` or game.json `"graphics": {"web": "webgpu"}` skips the policy. The console says
+  "WebGPU adapter ... declined: Adreno 6xx or older ...".
+
 ## Stages
 
-W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack · W4 compute and twins in
-the browser · W5 GPU timers, WebGPU by default, device checks · W6 compute GI / shadows / GPU culling ·
-W7 Studio, MCP, skill, devlog.
+W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
+the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (moved to 4.2) ·
+W7 Studio, MCP, skill, devlog (done).

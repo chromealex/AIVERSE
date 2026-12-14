@@ -150,7 +150,17 @@ endif()
 # Release already omits it; web drops the wasm name/debug sections with -g0). Applied before any
 # target so engine, third-party and client objects are built the same way.
 set(AIVERSE_PROTECT_STRIP OFF CACHE BOOL "Protected build: hidden symbol visibility + strip the symbol table")
-if(AIVERSE_PROTECT_STRIP)
+# Shipped build size (docs/build-size.md). Set by aiversebuild for packaged Release clients unless
+# game.json "packaging.optimizeSize" is false; OFF leaves the build as before and Debug is never touched.
+# It reuses the protected-build strip above (hidden visibility + stripped symbol table: on Android the
+# visibility alone removes the exported symbol table of every engine function from libmain.so) and adds:
+#   - per-function / per-object sections and --gc-sections (ELF) or -dead_strip (Apple) so the linker drops
+#     code and constant data no entry point reaches; identical code folding where the linker is lld;
+#   - AIVERSE_STRIP_FOREIGN_SHADERS: shader text the platform's graphics backend can never compile is
+#     replaced by an empty literal (Metal source outside Apple, engine/gfx/MetalShaderSource.h).
+# Web already links with -Oz and LTO (AIVERSE_WEB_OPTIMIZE_SIZE above), so only the shader part applies there.
+set(AIVERSE_RELEASE_SIZE OFF CACHE BOOL "Packaged Release: drop unreached sections, strip symbols and foreign shader text")
+if(AIVERSE_PROTECT_STRIP OR AIVERSE_RELEASE_SIZE)
     add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-fvisibility=hidden>"
                         "$<$<NOT:$<CONFIG:Debug>>:-fvisibility-inlines-hidden>")
     if(EMSCRIPTEN)
@@ -160,7 +170,57 @@ if(AIVERSE_PROTECT_STRIP)
     elseif(NOT MSVC)
         add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-s>")
     endif()
-    message(STATUS "AIVERSE protected build: symbol stripping on")
+    if(AIVERSE_PROTECT_STRIP)
+        message(STATUS "AIVERSE protected build: symbol stripping on")
+    endif()
+endif()
+if(AIVERSE_RELEASE_SIZE)
+    add_compile_definitions("$<$<NOT:$<CONFIG:Debug>>:AIVERSE_STRIP_FOREIGN_SHADERS=1>")
+    if(MSVC)
+        # Release already implies them without /DEBUG; explicit so a /DEBUG (PDB) build keeps them.
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:/OPT:REF>" "$<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>")
+    elseif(NOT EMSCRIPTEN)
+        add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>" "$<$<NOT:$<CONFIG:Debug>>:-fdata-sections>")
+        if(APPLE)
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-dead_strip>")
+        else()
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:--gc-sections>")
+            if(ANDROID)
+                # The NDK links with lld: fold functions whose code is identical (address-significance safe).
+                add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:--icf=safe>")
+                add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-faddrsig>")
+            endif()
+        endif()
+    endif()
+    message(STATUS "AIVERSE release size: unreached sections dropped, symbols stripped, foreign shader text removed")
+endif()
+
+# Protected build, Stage 6 (docs/protected-build.md, "Native code obfuscation"). A per-build seed from
+# aiversebuild (hex, < 2^63):
+#  - AIVERSE_OBFUSCATE + AIVERSE_OBF_SEED for the engine's protection code (aiverse_pack) and the project's
+#    native modules (engine/game/native/Build.cmake): AIVERSE_OBF(...) literals and constants are hidden
+#    (engine/core/Obfuscate.h);
+#  - per-build code layout where the linker is lld (Android NDK; Linux when -fuse-ld=lld links): every function
+#    in its own section, shuffled with the seed, so byte signatures and offsets differ from build to build.
+set(AIVERSE_PROTECT_OBF_SEED "" CACHE STRING "Protected build: per-build obfuscation seed (hex), set by aiversebuild")
+if(AIVERSE_PROTECT_OBF_SEED AND NOT EMSCRIPTEN AND NOT APPLE AND NOT MSVC)
+    set(_aiverse_protect_lld OFF)
+    if(ANDROID)
+        set(_aiverse_protect_lld ON)
+    else()
+        include(CheckLinkerFlag)
+        check_linker_flag(CXX "-fuse-ld=lld" AIVERSE_HAVE_LLD)
+        if(AIVERSE_HAVE_LLD)
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:-fuse-ld=lld>")
+            set(_aiverse_protect_lld ON)
+        endif()
+    endif()
+    if(_aiverse_protect_lld)
+        math(EXPR _aiverse_shuffle_seed "${AIVERSE_PROTECT_OBF_SEED} & 2147483647")
+        add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>")
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:--shuffle-sections=.text.*=${_aiverse_shuffle_seed}>")
+        message(STATUS "AIVERSE protected build: per-build code layout on")
+    endif()
 endif()
 
 set(AIVERSE_DESKTOP OFF)
@@ -216,7 +276,7 @@ option(AIVERSE_BUILD_STUDIO_HTML5 "Build the HTML5 Studio desktop editor" ${_aiv
 option(AIVERSE_BUILD_EDITOR "Build the legacy ImGui map editor for migration checks" OFF)
 # Motion Director guided animation (sequencer, target points, root paths, motion providers). Ships in 4.1.0; OFF keeps
 # the editor operations and the Studio panel out of the build, so 4.0.0 behaviour is unchanged.
-option(AIVERSE_MOTION_DIRECTOR "Enable the Motion Director guided-animation editor surfaces (4.1.0 preview)" OFF)
+option(AIVERSE_MOTION_DIRECTOR "Motion Director guided-animation editor surfaces (on by default since 4.1.0; OFF builds drop motion_* ops and the Studio panel)" ON)
 # MIMIC mocap from ordinary video (mocap_* editor operations, Studio panel). Ships in 4.2.0; OFF keeps the editor
 # surfaces out of the build, the engine/animation/capture headers and their tests are always built.
 option(AIVERSE_VIDEO_MOCAP "Enable the MIMIC video mocap editor surfaces (4.2.0 preview)" OFF)
@@ -739,6 +799,7 @@ endif()
 # link aiverse_pack_writer, which carries the full zstd library (in host builds the decoder target
 # forwards to it, see below).
 # ---------------------------------------------------------------------------
+set(AIVERSE_WEB_PRE_JS "" CACHE FILEPATH "Web protected build with an online key: activation pre-js (set by aiversebuild)")
 set(AIVERSE_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead of loose content (set by aiversebuild)")
 # Host builds (tools or tests on) also compile the full zstd for pack writers; there aiverse_zstd_dec
 # forwards to it, so a binary that mixes runtime and tool libraries carries one zstd copy instead of two
@@ -794,6 +855,9 @@ set(AIVERSE_PROTECT_SHARE "" CACHE STRING "Protected build: 32-byte key layout s
 set(AIVERSE_PROTECT_PERM "" CACHE STRING "Protected build: 32-byte key layout byte order (byte list)")
 set(AIVERSE_PROTECT_CONTENT "" CACHE STRING "Protected build: BLAKE2b-256 TOC digest of the build's content pack (byte list)")
 set(AIVERSE_PROTECT_ANTIDEBUG "" CACHE STRING "Protected build: refuse to unlock content under a debugger (1/0)")
+if(AIVERSE_PROTECT_OBF_SEED)
+    target_compile_definitions(aiverse_pack PRIVATE AIVERSE_OBFUSCATE=1 "AIVERSE_OBF_SEED=${AIVERSE_PROTECT_OBF_SEED}ull")
+endif()
 if(AIVERSE_PROTECTED_KEY)
     if(NOT AIVERSE_PROTECT_SHARE OR NOT AIVERSE_PROTECT_PERM)
         message(FATAL_ERROR "AIVERSE_PROTECTED_KEY needs AIVERSE_PROTECT_SHARE and AIVERSE_PROTECT_PERM (set by aiversebuild)")
@@ -943,6 +1007,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_collab_relay_tests tests/collab/collab_relay_tests.cpp)
     target_link_libraries(aiverse_collab_relay_tests PRIVATE aiverse_collab)
     add_test(NAME collab_relay_tests COMMAND aiverse_collab_relay_tests)
+    # Native side of the browser participant interop test (apps/studio-web tests/collabWebInterop.test.mjs).
+    add_executable(aiverse_collab_web_host tests/collab/collab_web_host.cpp)
+    target_link_libraries(aiverse_collab_web_host PRIVATE aiverse_collab)
+    find_program(AIVERSE_NODE_FOR_TESTS node)
+    if(AIVERSE_NODE_FOR_TESTS)
+        add_test(NAME collab_web_interop
+            COMMAND ${AIVERSE_NODE_FOR_TESTS} --experimental-strip-types --test tests/collabWebInterop.test.mjs
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/apps/studio-web)
+        set_tests_properties(collab_web_interop PROPERTIES ENVIRONMENT "AIVERSE_COLLAB_WEB_HOST=$<TARGET_FILE:aiverse_collab_web_host>" TIMEOUT 120)
+    endif()
 endif()
 
 # gRPC client + protobuf codegen (agent-grpc, docs/grpc.md). Libraries are opt-in (EXCLUDE_FROM_ALL);
@@ -1546,13 +1620,16 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_generic_retarget_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_generic_retarget COMMAND aiverse_generic_retarget_tests)
     # Motion Director (guided animation, release 4.1.0): the core document/path library is header-only and always
-    # tested; editor and Studio surfaces stay behind AIVERSE_MOTION_DIRECTOR.
+    # tested; editor and Studio surfaces follow AIVERSE_MOTION_DIRECTOR (default ON since 4.1.0).
     add_executable(aiverse_motion_director_core_tests tests/animation/motion_director_core.cpp)
     target_link_libraries(aiverse_motion_director_core_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_motion_director_core COMMAND aiverse_motion_director_core_tests)
     add_executable(aiverse_motion_director_stub_tests tests/animation/motion_director_stub.cpp)
     target_link_libraries(aiverse_motion_director_stub_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_motion_director_stub COMMAND aiverse_motion_director_stub_tests)
+    add_executable(aiverse_motion_director_external_tests tests/animation/motion_director_external.cpp)
+    target_link_libraries(aiverse_motion_director_external_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
+    add_test(NAME animation_motion_director_external COMMAND aiverse_motion_director_external_tests)   # G7 external provider adapter + audit
     # MIMIC video mocap (release 4.2.0): engine/animation/capture is header-only and always tested; editor, MCP and
     # Studio surfaces will stay behind AIVERSE_VIDEO_MOCAP.
     add_executable(aiverse_video_mocap_core_tests tests/animation/video_mocap_core.cpp)
@@ -2230,11 +2307,18 @@ elseif(AIVERSE_PLATFORM STREQUAL "ios")
     if(AIVERSE_ARKIT)
         list(APPEND AIVERSE_RUNTIME_SRC engine/xr/ArKitBackend.mm)
         set(_aiverse_ar_native arkit)
+        # Info.plist (platform/ios/Info.plist.in): ARKit needs the camera; games may override the text with a plugin key.
+        set(AIVERSE_IOS_AR_PLIST "<key>NSCameraUsageDescription</key><string>Augmented reality uses the camera to place the game in your room.</string>")
     endif()
+endif()
+if(NOT DEFINED AIVERSE_IOS_AR_PLIST)
+    set(AIVERSE_IOS_AR_PLIST "")
 endif()
 if(NOT _aiverse_ar_native)
     list(APPEND AIVERSE_RUNTIME_SRC engine/xr/ArNativeNone.cpp)
 endif()
+# Device check (X8b): the game client starts engine/xr/ArProbe.h and logs AR tracking/planes/anchors to the console.
+option(AIVERSE_AR_PROBE "Game client: log the native AR backend's tracking, planes and anchors (device check)" OFF)
 
 # Vulkan RHI backend next to GL (Windows, Linux, Android): opt-in at run time (AIVERSE_GFX=vulkan, --gfx vulkan,
 # game.json "graphics"), GL stays the default and the fallback. The loader is opened at run time; shaders are
@@ -2373,6 +2457,13 @@ if(AIVERSE_VULKAN)
         add_test(NAME rt_terrain_vulkan COMMAND aiverse_rt_terrain_vulkan_test)
         set_tests_properties(rt_terrain_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT;Prisma")
         set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_quality_governor PROPERTIES LABELS "Render;RT;Prisma")
+        # On lavapipe these frames take minutes of CPU each; run in parallel they starved each other until a frame
+        # fence passed its 120 s bound (rt_denoise / rt_hit_lighting aborted in main CI). Even with only the RT tests
+        # serialised, the rest of the -j4 suite starved rt_reflections_vulkan past 300 s, so they run alone
+        # (RUN_SERIAL) with a 900 s fence bound.
+        set_tests_properties(rt_gbuffer_vulkan rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan
+            rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_dynamic_geometry_vulkan rt_terrain_vulkan
+            PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "AIVERSE_VK_GPU_WAIT_SECONDS=900" TIMEOUT 3600)
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
@@ -2574,12 +2665,16 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
         target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_WEBGL_CONTEXT_ACCEPTANCE=1)
     endif()
     # WebGPU backend (docs/webgpu.md, feature webgpu-web): compiled in with the emdawnwebgpu port; chosen at
-    # run time by game.json "graphics": "webgpu" or ?gfx=webgpu, WebGL2 otherwise and as the fallback.
+    # run time by ?gfx=, game.json "graphics" ({"web": "webgpu"|"webgl2"}), else WebGPU when the build ships
+    # a WGSL pack (AIVERSE_WEBGPU_PACK), WebGL2 otherwise and as the fallback.
     option(AIVERSE_WEBGPU "Web: compile the WebGPU backend next to WebGL2 (emdawnwebgpu port)" OFF)
-    set(AIVERSE_WEBGPU_PACK "" CACHE FILEPATH "Web: WGSL pack (tools/webgpu/wgsl_pack.py) mounted into game builds")
+    set(AIVERSE_WEBGPU_PACK "" CACHE FILEPATH "Web: WGSL pack (tools/webgpu/wgsl_pack.py) copied next to index.html of game builds")
     target_sources(aiverse_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)   # without the option: stubs only
     if(AIVERSE_WEBGPU)
         target_compile_definitions(aiverse_runtime PUBLIC AIVERSE_WITH_WEBGPU=1)
+        if(AIVERSE_WEBGPU_PACK)   # a build that ships the pack starts on WebGPU (GraphicsSettings.h wantWebGPU)
+            target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_WEBGPU_DEFAULT=1)
+        endif()
         target_compile_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
         target_link_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
     endif()
@@ -2708,18 +2803,28 @@ function(aiverse_package_app target)
         foreach(f ${_aiverse_projfiles})
             list(APPEND _aiverse_rm_bundle "${res_dir}/content/${f}")
         endforeach()
-        if(AIVERSE_CONTENT_PACK)
-            add_custom_command(TARGET ${target} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}/content"
-                COMMAND ${CMAKE_COMMAND} -E copy "${AIVERSE_CONTENT_PACK}" "${res_dir}/content/content.rpak"
-                COMMENT "Bundling content pack" VERBATIM)
-        elseif(IOS AND target STREQUAL "aiverse_renderbench" AND CMAKE_GENERATOR STREQUAL "Xcode")
+        if(IOS AND target STREQUAL "aiverse_renderbench" AND CMAKE_GENERATOR STREQUAL "Xcode" AND NOT AIVERSE_CONTENT_PACK)
             # Xcode resolves the device/simulator suffix only at build time.
             find_package(Python3 REQUIRED COMPONENTS Interpreter)
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} "-DPYTHON=${Python3_EXECUTABLE}" "-DSCENE=${AIVERSE_CONTENT_DIR}" "-DASSETS=${AIVERSE_ENGINE_ASSETS}"
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/demos/museum/BundleIOS.cmake"
                 VERBATIM)
+        elseif(AIVERSE_PLATFORM STREQUAL "ios" AND CMAKE_GENERATOR STREQUAL "Xcode"
+               AND (AIVERSE_CONTENT_PACK OR AIVERSE_CLIENT_BUNDLE_CONTENT))
+            # The bundle path of an Xcode iOS target is known only at build time (device/simulator suffix):
+            # platform/ios/BundleContent.cmake reads it from Xcode's environment.
+            string(REPLACE ";" "|" _aiverse_rm_ios "${_aiverse_projfiles}")
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} "-DPACK=${AIVERSE_CONTENT_PACK}" "-DCONTENT=${AIVERSE_CONTENT_DIR}"
+                    "-DASSETS=${AIVERSE_ENGINE_ASSETS}" "-DRM=${_aiverse_rm_ios}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/platform/ios/BundleContent.cmake"
+                COMMENT "Bundling content" VERBATIM)
+        elseif(AIVERSE_CONTENT_PACK)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}/content"
+                COMMAND ${CMAKE_COMMAND} -E copy "${AIVERSE_CONTENT_PACK}" "${res_dir}/content/content.rpak"
+                COMMENT "Bundling content pack" VERBATIM)
         elseif(AIVERSE_CLIENT_BUNDLE_CONTENT)
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${res_dir}"
@@ -2745,10 +2850,13 @@ function(aiverse_package_app target)
         endif()
     elseif(AIVERSE_PLATFORM STREQUAL "web")
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "index" SUFFIX ".html")
-        # WebGPU: offline-translated WGSL of the game's programs (docs/webgpu.md); W3 generates it in the build.
+        # WebGPU: offline-translated WGSL of the game's programs (docs/webgpu.md, W3). A file next to
+        # index.html that the page fetches only when it runs on WebGPU, so WebGL2 visits download nothing
+        # extra and index.data (fast startup) stays as it was.
         if(AIVERSE_WEBGPU AND AIVERSE_WEBGPU_PACK)
-            target_link_options(${target} PRIVATE "--preload-file=${AIVERSE_WEBGPU_PACK}@/shaders.wgslpack")
-            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${AIVERSE_WEBGPU_PACK}")
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AIVERSE_WEBGPU_PACK}" "$<TARGET_FILE_DIR:${target}>/shaders.wgslpack"
+                VERBATIM)
         endif()
         if(AIVERSE_CONTENT_PACK)
             target_link_options(${target} PRIVATE "--preload-file=${AIVERSE_CONTENT_PACK}@/content/content.rpak")
@@ -2763,6 +2871,11 @@ function(aiverse_package_app target)
             file(GLOB_RECURSE _aiverse_web_content CONFIGURE_DEPENDS LIST_DIRECTORIES false
                 "${AIVERSE_CONTENT_DIR}/*" "${AIVERSE_ENGINE_ASSETS}/*")
             set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${_aiverse_web_content})
+        endif()
+        # Protected build, online key (docs/protected-build.md): aiversebuild generates the activation pre-js.
+        if(AIVERSE_WEB_PRE_JS)
+            target_link_options(${target} PRIVATE "--pre-js=${AIVERSE_WEB_PRE_JS}")
+            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${AIVERSE_WEB_PRE_JS}")
         endif()
         target_link_options(${target} PRIVATE "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
@@ -2855,7 +2968,7 @@ if(AIVERSE_BUILD_CLIENT)
     # Mach-O keeps otherwise unused functions from directly linked client
     # objects unless dead stripping is requested explicitly. Static archives
     # above select translation units; this also removes unreachable sections.
-    if(AIVERSE_PLATFORM STREQUAL "macos")
+    if(AIVERSE_PLATFORM STREQUAL "macos" OR AIVERSE_PLATFORM STREQUAL "ios")
         target_link_options(aiverse_client PRIVATE "LINKER:-dead_strip")
     endif()
     # Native plugins (platforms agent): C++ / Objective-C++ sources compiled into the game itself,
@@ -3427,7 +3540,7 @@ if(NOT MSVC)
     target_compile_options(aiverse_rmlui_lua PRIVATE -w)
 endif()
 
-add_library(aiverse_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
+add_library(aiverse_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
     engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
 target_include_directories(aiverse_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(aiverse_ui PUBLIC aiverse_rmlui aiverse_rmlui_lua aiverse_lua aiverse_engine aiverse_text)
@@ -3438,6 +3551,10 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
         target_link_libraries(${t} PRIVATE aiverse_ui aiverse_net aiverse_mods)   # aiverse_mods: player mods (ClientMods.cpp)
         if(NOT EMSCRIPTEN)
             target_link_libraries(${t} PRIVATE aiverse_net_server)
+        endif()
+        if(AIVERSE_AR_PROBE)
+            target_sources(${t} PRIVATE apps/client/ClientArProbe.cpp)
+            target_compile_definitions(${t} PRIVATE AIVERSE_AR_PROBE=1)
         endif()
         if(AIVERSE_CLIENT_WITH_FX)
             target_sources(${t} PRIVATE apps/client/ClientFx.cpp)
@@ -3595,6 +3712,31 @@ if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS OR TARGET aiverse_editor_core)
     add_library(aiverse_branding STATIC tools/branding/BrandImage.cpp tools/branding/Icons.cpp tools/branding/Splash.cpp)
     target_include_directories(aiverse_branding PRIVATE third_party/stb_image_write)
     target_link_libraries(aiverse_branding PUBLIC aiverse_splash)
+    set(ui_art_data "${CMAKE_CURRENT_BINARY_DIR}/UiArtData.cpp")
+    add_custom_command(OUTPUT "${ui_art_data}"
+        COMMAND "${CMAKE_COMMAND}" "-DOUT=${ui_art_data}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/art2d/EmbedArt.cmake"
+        DEPENDS tools/art2d/EmbedArt.cmake tools/art2d/frames.png tools/art2d/resources.png
+                tools/art2d/kingdoms.png tools/art2d/depths.png tools/art2d/stations.png tools/art2d/alien.png
+        VERBATIM)
+    add_library(aiverse_ui_art STATIC tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp "${ui_art_data}")
+    target_link_libraries(aiverse_ui_art PUBLIC aiverse_branding PRIVATE AIVERSE::lib_themes)
+    if(AIVERSE_BUILD_TOOLS)
+        add_executable(aiverse_ui_sprites tools/art2d/ui_sprites_main.cpp)
+        target_link_libraries(aiverse_ui_sprites PRIVATE aiverse_ui_art)
+    endif()
+    if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+        add_executable(aiverse_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
+        target_link_libraries(aiverse_ui_sprite_tests PRIVATE aiverse_ui_art aiverse_rmlui)
+        add_test(NAME ui_sprites COMMAND aiverse_ui_sprite_tests)
+        if(TARGET aiversemcp AND Python3_EXECUTABLE)
+            if(TARGET aiverse_ui_sprites)
+                add_test(NAME ui_constructor_review COMMAND ${Python3_EXECUTABLE}
+                    ${PROJECT_SOURCE_DIR}/tests/ui_constructor.py $<TARGET_FILE:aiverse_ui_sprites>)
+            endif()
+            add_test(NAME ui_sprites_mcp COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/editor/ui_sprites_mcp.py
+                     $<TARGET_FILE:aiversemcp> ${PROJECT_SOURCE_DIR})
+        endif()
+    endif()
     foreach(t aiversebuild aiverse_tests)
         if(TARGET ${t})
             target_link_libraries(${t} PRIVATE aiverse_branding)
@@ -3608,7 +3750,7 @@ if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BrandingOps.cpp)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/DeviceLinkOps.cpp)
     target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_devicelink)
-    target_link_libraries(aiverse_editor_core PUBLIC aiverse_branding)
+    target_link_libraries(aiverse_editor_core PUBLIC aiverse_branding PRIVATE aiverse_ui_art)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/UiOps.cpp)   # UI agent: game screens + ui_preview
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LocalizationOps.cpp)   # i18n_*: languages, agent translation, fonts, fit
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/VideoOps.cpp)   # video_*: REEL codecs, file info, picture at a time
@@ -3756,7 +3898,7 @@ if(TARGET aiverse_editor)
 endif()
 
 if(AIVERSE_BUILD_TESTS)
-    add_executable(aiverse_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp)
+    add_executable(aiverse_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp tests/ui_touch_scroll.cpp)
     target_link_libraries(aiverse_ui_viewport_tests PRIVATE aiverse_ui)
     add_test(NAME aiverse_ui_viewport_tests COMMAND aiverse_ui_viewport_tests)
 endif()
@@ -3851,6 +3993,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     endif()
     # Package catalog client (tools/pkg): local index, no network
     add_test(NAME aiverse_pkg COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/test_aiverse_pkg.py)
+    add_test(NAME asset_packs COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/test_asset_packs.py)
     add_test(NAME aiverse_signing COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/test_aiverse_signing.py)
     # Cloud build tool (tools/cloudbuild): fake gh, real git repos, no network
     add_test(NAME cloud_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/cloudbuild/test_cloud_build.py)
@@ -3928,6 +4071,11 @@ if(AIVERSE_BUILD_TESTS AND NOT AIVERSE_PLATFORM STREQUAL "web")
     target_include_directories(aiverse_xr_ar_native_mapping_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(aiverse_xr_ar_native_mapping_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_native_mapping COMMAND aiverse_xr_ar_native_mapping_tests)
+    # XR stage X8b: AR device probe on a recorded session.
+    add_executable(aiverse_xr_ar_probe_tests tests/xr/ar_probe_tests.cpp engine/xr/ArNativeNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    target_include_directories(aiverse_xr_ar_probe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+    target_compile_features(aiverse_xr_ar_probe_tests PRIVATE cxx_std_20)
+    add_test(NAME xr_ar_probe COMMAND aiverse_xr_ar_probe_tests)
     # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
     add_executable(aiverse_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
     target_include_directories(aiverse_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
@@ -4441,8 +4589,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         demos/order-upgrade/native/CourtyardRules.cpp demos/campaign-encounter/native/EncounterRules.cpp
         demos/selection-targeting/native/SelectionRules.cpp)
     target_link_libraries(aiverse_lua_port_parity_test PRIVATE aiverse_game)
-    add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR}
-        --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_port/baseline.txt)
+    # The baseline digests are bit-exact goldens: compared in the deterministic mode only; the float
+    # build still plays every project and seed to the end.
+    if(AIVERSE_NUMERIC_MODE STREQUAL "float")
+        add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR})
+    else()
+        add_test(NAME lua_port_parity COMMAND aiverse_lua_port_parity_test ${CMAKE_CURRENT_SOURCE_DIR}
+            --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/lua_port/baseline.txt)
+    endif()
     set_tests_properties(lua_port_parity PROPERTIES LABELS "Gameplay;ECS" TIMEOUT 600)
 
     add_executable(aiverse_unit_authored_pose_test tests/unit_authored_pose_test.cpp)
@@ -4495,9 +4649,18 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_ecs_aether_gas_test tests/ecs_aether_gas_test.cpp)
     target_link_libraries(aiverse_ecs_aether_gas_test PRIVATE aiverse_engine AIVERSE::libraries)
     add_test(NAME ecs_aether_gas_test COMMAND aiverse_ecs_aether_gas_test)
+    # EVOLVE forest demo (PHYSIS climate, NEREID water, TerraWeave forest ecology) and its rollback / save-load /
+    # continuation acceptance: the native scene acceptance of the SPATIUM-migrated EVOLVE, PHYSIS and NEREID indices
+    # (issue #490). Needs physics (the gameplay host includes the Box3D scene).
     if(AIVERSE_ENABLE_PHYSICS)
         add_executable(aiverse_evolve_forest_demo examples/world/world_processes_native/EvolveForestDemo.cpp)
         target_link_libraries(aiverse_evolve_forest_demo PRIVATE aiverse_engine AIVERSE::libraries AIVERSE::physics)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME evolve_forest_demo_acceptance
+                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/evolve-demo-acceptance.py $<TARGET_FILE:aiverse_evolve_forest_demo>
+                             --map ${CMAKE_SOURCE_DIR}/examples/native/world_processes/evolve-forest-demo.json)
+            set_tests_properties(evolve_forest_demo_acceptance PROPERTIES LABELS "SPATIUM;EVOLVE;PHYSIS;NEREID")
+        endif()
     endif()
     add_executable(aiverse_world_processes_inspector_test tests/world_processes_inspector_test.cpp)
     target_link_libraries(aiverse_world_processes_inspector_test PRIVATE aiverse_engine AIVERSE::libraries)
@@ -4980,8 +5143,10 @@ if(AIVERSE_DESKTOP AND (TARGET aiverse_editor_core OR AIVERSE_BUILD_TESTS))
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
         libraries/modeling/Curves.cpp
         libraries/modeling/Edges.cpp
+        libraries/modeling/Joints.cpp
         libraries/modeling/TextureBake.cpp
-        libraries/modeling/Generators.cpp)
+        libraries/modeling/Generators.cpp
+        libraries/modeling/Sculpt.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
     include(cmake/ModelingEmbedFonts.cmake)
     aiverse_modeling_embed_fonts(${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
@@ -4996,9 +5161,10 @@ endif()
 
 if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/ModelingImageOps.cpp apps/editor/core/ModelingGeneratorOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
-    if(AIVERSE_MOTION_DIRECTOR)   # motion_* operations (Motion Director, 4.1.0 preview)
+    if(AIVERSE_MOTION_DIRECTOR)   # motion_* operations (Motion Director, 4.1.0)
         target_sources(aiverse_editor_core PRIVATE apps/editor/core/MotionDirectorOps.cpp)
         target_compile_definitions(aiverse_editor_core PRIVATE AIVERSE_MOTION_DIRECTOR=1)
+        target_link_libraries(aiverse_editor_core PRIVATE aiverse_neural_motion)   # provider neural.locomotion
     endif()
     if(AIVERSE_VIDEO_MOCAP)   # mocap_* operations (MIMIC video mocap, 4.2.0 preview)
         target_sources(aiverse_editor_core PRIVATE apps/editor/core/MocapOps.cpp)
@@ -5025,6 +5191,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
         add_test(NAME studio_plugin_manager COMMAND ${Python3_EXECUTABLE} -B
             ${CMAKE_SOURCE_DIR}/tests/studio_plugin_manager.py)
+        # The Python files the packaged Studio stages (apps/studio-native AIVERSE_STUDIO_PKG_TOOLS) import and run alone.
+        add_test(NAME studio_bundle_tools COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_SOURCE_DIR}/tests/studio_plugins/bundle_tools.py)
         if(TARGET aiverse_medical_sdk AND EXISTS "${AIVERSE_MEDICAL_WEB_DIST}/panel.js")
             add_test(NAME medical_plugin_lifecycle COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
@@ -5086,6 +5255,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     add_executable(aiverse_modeling_edges_tests tests/modeling/edges.cpp)
     target_link_libraries(aiverse_modeling_edges_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_test(NAME modeling_edges COMMAND aiverse_modeling_edges_tests)
+    add_executable(aiverse_modeling_sculpt_tests tests/modeling/sculpt.cpp)
+    target_link_libraries(aiverse_modeling_sculpt_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    add_test(NAME modeling_sculpt COMMAND aiverse_modeling_sculpt_tests)
     add_executable(aiverse_modeling_examples_tests tests/modeling/examples.cpp)
     target_link_libraries(aiverse_modeling_examples_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
     add_executable(aiverse_modeling_physics_tests tests/modeling/physics.cpp)
@@ -5096,6 +5268,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
         target_compile_definitions(aiverse_modeling_physics_tests PRIVATE AIVERSE_MODELING_TEST_BOX3D=1)
     endif()
     add_test(NAME modeling_physics COMMAND aiverse_modeling_physics_tests)
+    add_executable(aiverse_modeling_joints_tests tests/modeling/joints.cpp)
+    target_link_libraries(aiverse_modeling_joints_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
+    if(TARGET AIVERSE::physics)   # run the exported joint scene in a real Box3D World when the physics owner is built
+        target_link_libraries(aiverse_modeling_joints_tests PRIVATE AIVERSE::physics)
+        target_compile_definitions(aiverse_modeling_joints_tests PRIVATE AIVERSE_MODELING_TEST_BOX3D=1)
+    endif()
+    add_test(NAME modeling_joints COMMAND aiverse_modeling_joints_tests)
     add_test(NAME modeling_examples COMMAND aiverse_modeling_examples_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling/scripts)
     add_executable(aiverse_modeling_surface_tests tests/modeling/surface.cpp)
     target_link_libraries(aiverse_modeling_surface_tests PRIVATE aiverse_modeling aiverse_zstd_dec)
@@ -5839,7 +6018,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_video_core_test tests/video/video_core_test.cpp)
     target_link_libraries(aiverse_video_core_test PRIVATE aiverse_video)
     add_test(NAME video_core COMMAND aiverse_video_core_test)
-    set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 300)   # Debug under Rosetta is ~30x slower
     add_executable(aiverse_video_player_test tests/video/video_player_test.cpp)
     target_link_libraries(aiverse_video_player_test PRIVATE aiverse_video_runtime)
     add_test(NAME video_player COMMAND aiverse_video_player_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
@@ -6139,6 +6318,22 @@ if(AIVERSE_PLATFORM STREQUAL "web")   # without AIVERSE_WEBGPU it exercises the 
         target_link_options(aiverse_webgpu_smoke PRIVATE "--preload-file=${AIVERSE_WEBGPU_SMOKE_PACK}@/shaders.wgslpack")
         set_property(TARGET aiverse_webgpu_smoke APPEND PROPERTY LINK_DEPENDS "${AIVERSE_WEBGPU_SMOKE_PACK}")
     endif()
+    # GPU twins in the browser (W4): the native compute twin fixtures on WebGPU against their CPU references.
+    # Test-only flags: -sASYNCIFY (blocking readbacks yield to the browser) and C++ exceptions (fixture checks).
+    # The page fetches shaders.wgslpack next to it (tools/webgpu/compute_web.mjs records and packs it).
+    if(AIVERSE_WEBGPU)
+        add_executable(aiverse_compute_gpu_web EXCLUDE_FROM_ALL tests/webgpu/compute_gpu_web.cpp engine/game/gen/GenNoise.cpp
+            engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp
+            engine/voice/VoiceDsp.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)
+        target_include_directories(aiverse_compute_gpu_web PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_definitions(aiverse_compute_gpu_web PRIVATE AIVERSE_WITH_WEBGPU=1)
+        target_compile_features(aiverse_compute_gpu_web PRIVATE cxx_std_20)
+        target_compile_options(aiverse_compute_gpu_web PRIVATE -fexceptions --use-port=emdawnwebgpu)
+        target_link_libraries(aiverse_compute_gpu_web PRIVATE aiverse_engine aiverse_speech aiverse_neural)
+        target_link_options(aiverse_compute_gpu_web PRIVATE --use-port=emdawnwebgpu -fexceptions -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=1048576
+            -sINITIAL_MEMORY=268435456 -sEXIT_RUNTIME=1)
+        set_target_properties(aiverse_compute_gpu_web PROPERTIES OUTPUT_NAME "compute-gpu-web" SUFFIX ".html")
+    endif()
 endif()
 
 # WebGPU web backend: WGSL pack reader and binding parser (CPU).
@@ -6147,6 +6342,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(aiverse_wgsl_pack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_wgsl_pack_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_wgsl_pack COMMAND aiverse_wgsl_pack_test)
+    add_executable(aiverse_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_web_graphics_settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_web_graphics_settings_test PRIVATE cxx_std_20)
+    add_test(NAME webgpu_web_graphics_settings COMMAND aiverse_web_graphics_settings_test)
 endif()
 
 # GPU-independent descriptor validation; a foundation for subsequent texture backends.
@@ -8274,6 +8473,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_link_libraries(aiverse_video_mocap_gpu_metal PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME video_mocap_gpu_metal COMMAND aiverse_video_mocap_gpu_metal)
             set_tests_properties(video_mocap_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
+            add_executable(aiverse_motion_director_gpu_metal tests/render/motion_director_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            target_include_directories(aiverse_motion_director_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+            target_compile_features(aiverse_motion_director_gpu_metal PRIVATE cxx_std_20)
+            set_source_files_properties(tests/render/motion_director_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+            target_link_libraries(aiverse_motion_director_gpu_metal PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            add_test(NAME motion_director_gpu_metal COMMAND aiverse_motion_director_gpu_metal)
+            set_tests_properties(motion_director_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(aiverse_bake_gpu_metal tests/bake/bake_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
             target_include_directories(aiverse_bake_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(aiverse_bake_gpu_metal PRIVATE cxx_std_20)
@@ -8312,6 +8518,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_video_mocap_gpu_vulkan PRIVATE AIVERSE::animation_ecs aiverse_gfx_vulkan aiverse_zstd_dec)
         add_test(NAME video_mocap_gpu_vulkan COMMAND aiverse_video_mocap_gpu_vulkan)
         set_tests_properties(video_mocap_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
+        # Motion Director frame evaluation GPU twin (engine/animation/director/GpuMotionEval.h), tolerance vs evaluateStubFrame.
+        add_executable(aiverse_motion_director_gpu_vulkan tests/render/motion_director_gpu_vulkan.cpp)
+        target_include_directories(aiverse_motion_director_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_features(aiverse_motion_director_gpu_vulkan PRIVATE cxx_std_20)
+        target_link_libraries(aiverse_motion_director_gpu_vulkan PRIVATE AIVERSE::animation_ecs aiverse_gfx_vulkan aiverse_zstd_dec)
+        add_test(NAME motion_director_gpu_vulkan COMMAND aiverse_motion_director_gpu_vulkan)
+        set_tests_properties(motion_director_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # GPU lightmap baker vs the CPU path tracer (tolerance: PSNR / mean error, GPU-TWIN exempt baked output)
         add_executable(aiverse_bake_gpu_vulkan tests/bake/bake_gpu_vulkan.cpp)
         target_compile_features(aiverse_bake_gpu_vulkan PRIVATE cxx_std_20)
@@ -8377,6 +8590,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_features(aiverse_video_mocap_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME video_mocap_gpu_gles COMMAND aiverse_video_mocap_gpu_gles)
         set_tests_properties(video_mocap_gpu_gles PROPERTIES LABELS "GPU;GLES;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+        add_executable(aiverse_motion_director_gpu_gles tests/render/motion_director_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        target_include_directories(aiverse_motion_director_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_motion_director_gpu_gles PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec EGL GLESv2)
+        target_compile_features(aiverse_motion_director_gpu_gles PRIVATE cxx_std_20)
+        add_test(NAME motion_director_gpu_gles COMMAND aiverse_motion_director_gpu_gles)
+        set_tests_properties(motion_director_gpu_gles PROPERTIES LABELS "GPU;GLES;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
         add_executable(aiverse_bake_gpu_gles tests/bake/bake_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
         target_include_directories(aiverse_bake_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(aiverse_bake_gpu_gles PRIVATE aiverse_bake aiverse_models aiverse_zstd_dec EGL GLESv2)
@@ -9609,4 +9828,42 @@ if(AIVERSE_PCH AND CMAKE_GENERATOR MATCHES "Ninja|Visual Studio" AND CMAKE_CXX_C
         endif()
     endforeach()
     message(STATUS "Precompiled standard headers: reused by ${_aiverse_pch_count} targets")
+endif()
+
+# Agent and test runs must not take keyboard focus from the person at the computer: every registered test starts its
+# windows with AIVERSE_NO_FOCUS=1 (engine/platform/WindowPresence.h: shown, never activated; macOS tests that also set
+# AIVERSE_BACKGROUND=1 stay off screen). Applied last, after every add_subdirectory, so it reaches all directories.
+# set_property(TEST ... DIRECTORY) needs CMake 3.28; older CMake (Macs with 3.27) covers the tests of this directory
+# only (the large majority), run-tests.sh exports the variable for the rest.
+function(aiverse_tests_without_focus dir)
+    get_property(_tests DIRECTORY "${dir}" PROPERTY TESTS)
+    if(_tests)
+        set_property(TEST ${_tests} DIRECTORY "${dir}" APPEND PROPERTY ENVIRONMENT "AIVERSE_NO_FOCUS=1")
+    endif()
+    get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(_sub IN LISTS _subdirs)
+        aiverse_tests_without_focus("${_sub}")
+    endforeach()
+endfunction()
+
+# Numeric mode (docs/numeric-mode.md): lockstep sessions, rollback over inputs and the lockstep match server refuse a
+# float build by design (engine/net/LockstepMode.h), so their suites (and the voice relay tests, which ride the lockstep
+# server) run only in the deterministic build. Every other
+# suite runs in both modes; bit-exact goldens inside them are checked only when kDeterministicSimulation.
+if(AIVERSE_NUMERIC_MODE STREQUAL "float" AND AIVERSE_BUILD_TESTS)
+    foreach(_aiverse_det_test IN ITEMS aiverse_net_tests aiverse_battle_tests ecs_cow_rollback_session_test
+            building_native_world_lockstep voice_net voice_chat aiverse_remote_tests)
+        if(TEST ${_aiverse_det_test})
+            set_tests_properties(${_aiverse_det_test} PROPERTIES DISABLED TRUE)
+        endif()
+    endforeach()
+endif()
+
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+    aiverse_tests_without_focus("${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+    get_property(_aiverse_top_tests DIRECTORY PROPERTY TESTS)
+    if(_aiverse_top_tests)
+        set_property(TEST ${_aiverse_top_tests} APPEND PROPERTY ENVIRONMENT "AIVERSE_NO_FOCUS=1")
+    endif()
 endif()
